@@ -342,7 +342,7 @@
   "extendParams.preserveThinking.desc": "Lorsqu'elle est activée, le raisonnement historique de l'assistant sera renvoyé comme contexte pour les modèles. Cela peut augmenter l'utilisation des jetons.",
   "extendParams.preserveThinking.title": "Préserver le raisonnement historique",
   "extendParams.reasoningBudgetToken.title": "Jeton de consommation de réflexion",
-  "extendParams.reasoningEffort.title": "Intensité de la réflexion",
+  "extendParams.reasoningEffort.title": "Niveau de réflexion",
   "extendParams.reasoningMode.desc": "Standard équilibre vitesse et coût. Pro effectue plus de travail de modélisation pour les tâches difficiles et peut utiliser plus de jetons.",
   "extendParams.reasoningMode.title": "Mode de Raisonnement",
   "extendParams.textVerbosity.title": "Niveau de détail du texte généré",

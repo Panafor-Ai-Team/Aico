@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import ModelSelect from '@/features/ModelSelect';
 import RunPriorityHint from '@/features/ProfileEditor/AgentUserTools/RunPriorityHint';
+import ThinkingLevelSelect from '@/features/ThinkingLevelSelect';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
@@ -182,6 +183,14 @@ const ProfileEditor = memo(() => {
 
                     void updateAgentConfigById(agentId, value);
                   }}
+                />
+                <ThinkingLevelSelect
+                  agentId={agentId}
+                  disabled={!canEdit}
+                  label={t('settingModel.reasoningEffort.title')}
+                  model={config?.model}
+                  provider={config?.provider}
+                  size={'middle'}
                 />
               </Flexbox>
               <AgentTool />
