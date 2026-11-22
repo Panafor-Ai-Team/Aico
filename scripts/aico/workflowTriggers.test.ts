@@ -29,6 +29,8 @@ const REVIEWED_AUTOMATIC: Record<string, string> = {
   'migration-ledger.yml': 'Aico migration scenarios on PRs',
   'preview.yml': 'ephemeral full-stack PR preview on the PR runner',
   'release.yml': 'runs on v* release tags; pushes a README sync commit',
+  'repo-visibility-private.yml': 'makes the repo private after a merge when no PR is open',
+  'repo-visibility-public.yml': 'makes the repo public before PR jobs run',
   'sync-database-schema.yml': 'schema docs sync on main',
   'sync-main-to-canary.yaml': 'opens the main → canary sync PR',
   'type-check.yml': 'type-check on PRs and pushes',

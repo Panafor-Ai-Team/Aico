@@ -41,7 +41,28 @@ env:
   PREVIEW_PASSWORD: ${{ secrets.PREVIEW_ACCOUNT_PASSWORD || 'Preview-2026!' }}
 
 jobs:
+  # First job: make the repo public before the preview builds (all PR
+  # workflows start in parallel on the event; this gate serializes ours).
+  # Steps are skipped on the `closed` event so the kill run neither flips
+  # visibility nor blocks.
+  repo-public:
+    name: Repo public (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        uses: actions/checkout@v6
+
+      - name: Make repository public
+        if: github.event_name == 'pull_request' && github.event.action != 'closed'
+        uses: ./.github/actions/set-repo-visibility
+        with:
+          visibility: public
+          token: ${{ secrets.REPO_ADMIN_PAT }}
+
   preview:
+    needs: repo-public
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 350

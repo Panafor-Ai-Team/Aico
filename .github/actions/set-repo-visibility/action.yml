@@ -1,0 +1,39 @@
+name: 'Set repository visibility'
+description: >
+  Make this repository public or private. GITHUB_TOKEN cannot change visibility, so this needs a token with Administration:write (REPO_ADMIN_PAT).
+
+inputs:
+  visibility:
+    description: 'Target visibility: public or private'
+    required: true
+  token:
+    description: 'Token with Administration:write on this repository'
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set visibility to ${{ inputs.visibility }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.token }}
+        TARGET_VISIBILITY: ${{ inputs.visibility }}
+      run: |
+        set -euo pipefail
+        case "$TARGET_VISIBILITY" in
+          public) private=false ;;
+          private) private=true ;;
+          *) echo "::error::invalid visibility input: $TARGET_VISIBILITY"; exit 1 ;;
+        esac
+        # Visibility changes apply asynchronously: a PATCH while a previous one
+        # is still in progress returns 422 "previous visibility change is still
+        # in progress". The first action and the per-workflow gates race each
+        # other, so retry until GitHub accepts it.
+        for i in $(seq 1 18); do
+          if gh api --method PATCH "repos/${GITHUB_REPOSITORY}" -F "private=${private}" --jq '"private=\(.private)"'; then
+            exit 0
+          fi
+          sleep 10
+        done
+        echo "::error::failed to set visibility=${TARGET_VISIBILITY} after retries"
+        exit 1
