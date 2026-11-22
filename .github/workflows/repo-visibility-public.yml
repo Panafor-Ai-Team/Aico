@@ -1,0 +1,43 @@
+name: Repo Public (first action)
+
+# First action on a PR: make the repository public.
+#
+# pull_request_target, not pull_request, on purpose: the workflow definition is
+# read from the base branch, so it runs for every PR — including PRs whose head
+# branch was cut before this file existed (a pull_request workflow only runs
+# when the file is already in the PR branch). It never checks out PR code, so
+# the PAT is not exposed to it.
+#
+# type-check / preview / docker-smoke / aico-tests / migration-ledger each start
+# with a repo-public gate job that runs this same call, so their real jobs do
+# not start while the repo is still private (fail-closed: if this fails, the
+# gated jobs do not run).
+#
+# GITHUB_TOKEN cannot change visibility — REPO_ADMIN_PAT is a fine-grained
+# token with Administration:Read and write on this repository only.
+on:
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: repo-visibility-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  make-public:
+    name: Make repo public
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      # pull_request_target checks out the base branch (trusted) by default.
+      - uses: actions/checkout@v6
+
+      - name: Make repository public
+        uses: ./.github/actions/set-repo-visibility
+        with:
+          visibility: public
+          token: ${{ secrets.REPO_ADMIN_PAT }}

@@ -22,8 +22,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # First job: make the repo public before anything else runs (the PR event
+  # fires all workflows in parallel; this gate is what actually serializes
+  # them). Steps are skipped on push/workflow_dispatch so those runs neither
+  # flip visibility nor block `needs`.
+  repo-public:
+    name: Repo public (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+
+      - name: Make repository public
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/set-repo-visibility
+        with:
+          visibility: public
+          token: ${{ secrets.REPO_ADMIN_PAT }}
+
   type-check:
     name: Type Check
+    needs: repo-public
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

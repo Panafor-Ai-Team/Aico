@@ -37,7 +37,28 @@ env:
   AICO_TODAY_SHA: 0044f80ffbab88df57ffbbcc4c6aa683298fed16
 
 jobs:
+  # First job: make the repo public before the scenarios run (all PR workflows
+  # start in parallel on the event; this gate serializes ours). Steps are
+  # skipped on workflow_dispatch so those runs neither flip visibility nor
+  # block `needs`.
+  repo-public:
+    name: Repo public (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+
+      - name: Make repository public
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/set-repo-visibility
+        with:
+          visibility: public
+          token: ${{ secrets.REPO_ADMIN_PAT }}
+
   scenarios:
+    needs: repo-public
     name: Dual-journal scenarios on ParadeDB
     runs-on: ubuntu-latest
     timeout-minutes: 30

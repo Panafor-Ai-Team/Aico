@@ -41,8 +41,29 @@ env:
   S3_ENDPOINT: https://smoke-mock-s3.localhost
 
 jobs:
+  # First job: make the repo public before the image jobs run (all PR
+  # workflows start in parallel on the event; this gate serializes ours).
+  # Steps are skipped on workflow_dispatch so those runs neither flip
+  # visibility nor block `needs`.
+  repo-public:
+    name: Repo public (gate)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@v6
+
+      - name: Make repository public
+        if: github.event_name == 'pull_request'
+        uses: ./.github/actions/set-repo-visibility
+        with:
+          visibility: public
+          token: ${{ secrets.REPO_ADMIN_PAT }}
+
   chat:
     name: Chat image boots and migrates
+    needs: repo-public
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -146,6 +167,7 @@ jobs:
 
   control-plane:
     name: Control-plane image boots
+    needs: repo-public
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
