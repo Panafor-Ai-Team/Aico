@@ -2,8 +2,9 @@ name: Repo Private (last action)
 
 # Last action after a merge (push to canary/main) or a PR close: wait until
 # every other workflow run in the repository has finished, then make the
-# repository private again — but never while a PR is still open (an open PR
-# keeps the repo public; the first action re-publicizes on the next PR event).
+# repository private again. Open PRs do not block this — a PR event (opened,
+# synchronize, reopened) re-publicizes the repo before its jobs run, and the
+# wait loop above already guarantees nothing is still running.
 #
 # Uses REPO_ADMIN_PAT: GITHUB_TOKEN cannot change visibility.
 on:
@@ -69,19 +70,7 @@ jobs:
               core.warning('Timed out after 90 minutes waiting for other runs; proceeding.');
             }
 
-            // 2) Never go private while any PR is open.
-            const { data: openPrs } = await github.rest.pulls.list({
-              owner,
-              repo,
-              state: 'open',
-              per_page: 1,
-            });
-            if (openPrs.length > 0) {
-              core.notice('An open PR exists — keeping the repository public.');
-              return;
-            }
-
-            // 3) Make it private (retry: visibility changes apply async and a
+            // 2) Make it private (retry: visibility changes apply async and a
             // PATCH during the in-progress window returns 422).
             for (let attempt = 1; attempt <= 18; attempt++) {
               try {
