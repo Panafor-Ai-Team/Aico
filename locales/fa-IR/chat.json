@@ -342,7 +342,7 @@
   "extendParams.preserveThinking.desc": "هنگامی که فعال شود، استدلال تاریخی دستیار به عنوان زمینه برای مدل‌ها ارسال می‌شود. این ممکن است مصرف توکن را افزایش دهد.",
   "extendParams.preserveThinking.title": "حفظ تفکر تاریخی",
   "extendParams.reasoningBudgetToken.title": "توکن مصرف تفکر",
-  "extendParams.reasoningEffort.title": "شدت تفکر",
+  "extendParams.reasoningEffort.title": "سطح تفکر",
   "extendParams.reasoningMode.desc": "حالت استاندارد تعادل بین سرعت و هزینه را حفظ می‌کند. حالت حرفه‌ای برای وظایف دشوار کار بیشتری انجام می‌دهد و ممکن است از توکن‌های بیشتری استفاده کند.",
   "extendParams.reasoningMode.title": "حالت استدلال",
   "extendParams.textVerbosity.title": "سطح جزئیات متن خروجی",

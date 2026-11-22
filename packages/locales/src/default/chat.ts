@@ -258,7 +258,7 @@ export default {
   'extendParams.imageAspectRatio.title': 'Image Aspect Ratio',
   'extendParams.imageResolution.title': 'Image Resolution',
   'extendParams.reasoningBudgetToken.title': 'Thinking Consumption Token',
-  'extendParams.reasoningEffort.title': 'Reasoning Intensity',
+  'extendParams.reasoningEffort.title': 'Thinking Level',
   'extendParams.reasoningMode.desc':
     'Standard balances speed and cost. Pro performs more model work for difficult tasks and may use more tokens.',
   'extendParams.reasoningMode.title': 'Reasoning Mode',
