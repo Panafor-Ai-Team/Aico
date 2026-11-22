@@ -79,6 +79,9 @@ const AUTO_CATALOG_CARD: OpenRouterCatalogModelInput = {
     'Routes each request to the best available model based on context length, topic, and complexity.',
   displayName: OPENROUTER_AUTO_DISPLAY_NAME,
   id: OPENROUTER_AUTO_MODEL_ID,
+  // Auto lists `reasoning_effort` in its supported parameters and forwards it to
+  // the model it picks, so the thinking-level control must not be hidden here.
+  settings: { extendParams: ['reasoningEffort'] },
   type: 'chat',
 };
 
@@ -248,19 +251,29 @@ const withCheapVibeCodeReasoningEffort = (
 };
 
 /**
- * Stamp router abilities onto the served Auto card. Rows written before
- * `AUTO_CATALOG_CARD` published them still read as `abilities: {}`, and an
- * upstream snapshot may contribute its own ability-less Auto row — both must
- * serve as tool-capable and vision-capable without waiting for the next cron
- * sync, because agent mode (and every other `functionCall` gate) and image
- * uploads (gated on `vision`) key off served abilities.
+ * Stamp router capabilities onto the served Auto card. Rows written before
+ * `AUTO_CATALOG_CARD` published them still read as `abilities: {}` and
+ * `settings: {}`, and an upstream snapshot may contribute its own ability-less
+ * Auto row — all of them must serve as tool-capable, vision-capable and
+ * thinking-level-capable without waiting for the next cron sync, because agent
+ * mode (and every other `functionCall` gate) and image uploads (gated on
+ * `vision`) key off served abilities, and the composer hides the thinking-level
+ * control unless the model advertises `reasoningEffort`.
  */
-const withAutoRouterAbilities = (models: AiProviderModelListItem[]): AiProviderModelListItem[] =>
-  models.map((model) =>
-    model.id === OPENROUTER_AUTO_MODEL_ID
-      ? { ...model, abilities: { ...model.abilities, functionCall: true, vision: true } }
-      : model,
-  );
+const withAutoRouterCapabilities = (models: AiProviderModelListItem[]): AiProviderModelListItem[] =>
+  models.map((model) => {
+    if (model.id !== OPENROUTER_AUTO_MODEL_ID) return model;
+
+    const extendParams = model.settings?.extendParams ?? [];
+
+    return {
+      ...model,
+      abilities: { ...model.abilities, functionCall: true, vision: true },
+      settings: extendParams.includes('reasoningEffort')
+        ? model.settings
+        : { ...model.settings, extendParams: [...extendParams, 'reasoningEffort'] },
+    };
+  });
 
 /**
  * CheapVibeCode publishes no per-model tool/vision flags, so every concrete
@@ -483,7 +496,7 @@ export class OpenRouterModelCatalogModel {
         type: normalizeAiModelType(row.type),
       } as AiProviderModelListItem;
     });
-    const mapped = withAutoRouterAbilities(
+    const mapped = withAutoRouterCapabilities(
       withCheapVibeCodeChatAbilities(
         withCheapVibeCodeReasoningEffort(
           withManagedGenerationCards(withoutRetiredCodeOwnedRows(rowModels)),
@@ -504,14 +517,16 @@ export class OpenRouterModelCatalogModel {
 
     return [
       {
-        // `withAutoRouterAbilities` above only covers rows; the injected card
-        // carries the same abilities explicitly so the literal is never a lie.
+        // `withAutoRouterCapabilities` above only covers rows; the injected card
+        // carries the same abilities and settings explicitly so the literal is
+        // never a lie.
         abilities: { functionCall: true, vision: true },
         contextWindowTokens: AUTO_CATALOG_CARD.contextWindowTokens,
         description: AUTO_CATALOG_CARD.description,
         displayName: OPENROUTER_AUTO_DISPLAY_NAME,
         enabled: true,
         id: OPENROUTER_AUTO_MODEL_ID,
+        settings: AUTO_CATALOG_CARD.settings,
         source: AiModelSourceEnum.Remote,
         type: 'chat',
       } as AiProviderModelListItem,

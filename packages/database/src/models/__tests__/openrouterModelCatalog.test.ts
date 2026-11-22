@@ -401,6 +401,31 @@ describe('OpenRouterModelCatalogModel', () => {
     });
   });
 
+  it('serves the Auto router as thinking-level capable: the composer hides the control otherwise', async () => {
+    // Regression: the Auto card advertised no `extendParams`, so the composer
+    // hid the thinking-level control and a stored `chatConfig.reasoningEffort`
+    // was never sent to the wire. Auto lists `reasoning_effort` among its
+    // supported parameters and forwards it to the model it picks.
+    const now = new Date();
+    await db.insert(openrouterModelCatalog).values([
+      {
+        abilities: {},
+        displayName: 'Panachat Auto',
+        enabled: true,
+        id: 'openrouter/auto',
+        payload: {},
+        settings: {},
+        syncedAt: now,
+        type: 'chat',
+      },
+    ]);
+
+    const rows = await catalog.listAsProviderModels();
+    expect(rows.find((r) => r.id === 'openrouter/auto')?.settings?.extendParams).toContain(
+      'reasoningEffort',
+    );
+  });
+
   describe('withCheapVibeCodeChatAbilities', () => {
     const rows = [
       { abilities: {}, id: 'glm-5.3-flash', type: 'chat' },
