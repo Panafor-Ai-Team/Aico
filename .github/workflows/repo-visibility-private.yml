@@ -43,7 +43,7 @@ jobs:
             // 1) Wait until no other run in this repository is still active.
             let timedOut = true;
             while (Date.now() < deadline) {
-              const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              const runs = await github.paginate(github.rest.actions.listWorkflowRunsForRepo, {
                 owner,
                 repo,
                 per_page: 100,
