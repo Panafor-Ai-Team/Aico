@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { OpenAIChatMessage } from '../../types';
 import { serializeScopedSignature, type SignatureScope } from '../../utils/signatureScope';
+import type { parseDataUri as realParseDataUri } from '../../utils/uriParser';
 import { parseDataUri } from '../../utils/uriParser';
 import {
   convertImageUrlToFile,
@@ -18,7 +19,12 @@ vi.mock('@lobechat/utils', () => ({
   imageUrlToBase64: vi.fn(),
   videoUrlToBase64: vi.fn(),
 }));
-vi.mock('../../utils/uriParser');
+vi.mock('../../utils/uriParser', async (importOriginal) => {
+  const actual = await importOriginal<{ parseDataUri: typeof realParseDataUri }>();
+  // Default to the real parser: these tests exercise data URLs whose bytes decide
+  // whether the image is forwarded, so a stub returning undefined hides that.
+  return { ...actual, parseDataUri: vi.fn(actual.parseDataUri) };
+});
 
 // Real first bytes so the Responses image format detection can identify them.
 const PNG_BASE64 =
@@ -158,7 +164,7 @@ describe('convertMessageContent', () => {
 
     vi.mocked(parseDataUri).mockReturnValue({ type: 'url', base64: null, mimeType: null });
     vi.mocked(imageUrlToBase64).mockResolvedValue({
-      base64: 'base64String',
+      base64: JPEG_BASE64,
       mimeType: 'image/jpeg',
     });
 
@@ -166,11 +172,13 @@ describe('convertMessageContent', () => {
 
     expect(result).toEqual({
       type: 'image_url',
-      image_url: { url: 'data:image/jpeg;base64,base64String' },
+      image_url: { url: `data:image/jpeg;base64,${JPEG_BASE64}` },
     });
 
     expect(parseDataUri).toHaveBeenCalledWith('https://example.com/image.jpg');
-    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg');
+    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg', {
+      checkResponseStatus: true,
+    });
   });
 
   it('should not convert image URL when not necessary', async () => {
@@ -199,7 +207,7 @@ describe('convertMessageContent', () => {
 
     vi.mocked(parseDataUri).mockReturnValue({ type: 'url', base64: null, mimeType: null });
     vi.mocked(imageUrlToBase64).mockResolvedValue({
-      base64: 'forcedBase64',
+      base64: JPEG_BASE64,
       mimeType: 'image/jpeg',
     });
 
@@ -207,10 +215,109 @@ describe('convertMessageContent', () => {
 
     expect(result).toEqual({
       type: 'image_url',
-      image_url: { url: 'data:image/jpeg;base64,forcedBase64' },
+      image_url: { url: `data:image/jpeg;base64,${JPEG_BASE64}` },
     });
 
-    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg');
+    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg', {
+      checkResponseStatus: true,
+    });
+  });
+
+  it('should replace an unsupported inline image with a text placeholder', async () => {
+    const content = {
+      type: 'image_url',
+      image_url: { url: `data:image/svg+xml;base64,${SVG_BASE64}` },
+    } as OpenAI.ChatCompletionContentPart;
+
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: SVG_BASE64,
+      mimeType: 'image/svg+xml',
+      type: 'base64',
+    });
+
+    await expect(convertMessageContent(content)).resolves.toEqual({
+      text: '[Image unavailable]',
+      type: 'text',
+    });
+    expect(imageUrlToBase64).not.toHaveBeenCalled();
+  });
+
+  it('should replace an inline image whose declared MIME lies about its bytes', async () => {
+    const content = {
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${SVG_BASE64}` },
+    } as OpenAI.ChatCompletionContentPart;
+
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: SVG_BASE64,
+      mimeType: 'image/png',
+      type: 'base64',
+    });
+
+    await expect(convertMessageContent(content)).resolves.toEqual({
+      text: '[Image unavailable]',
+      type: 'text',
+    });
+  });
+
+  it('should relabel a valid inline image from its bytes', async () => {
+    const content = {
+      type: 'image_url',
+      image_url: { url: `data:image/jpg;base64,${PNG_BASE64}` },
+    } as OpenAI.ChatCompletionContentPart;
+
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: PNG_BASE64,
+      mimeType: 'image/jpg',
+      type: 'base64',
+    });
+
+    await expect(convertMessageContent(content)).resolves.toEqual({
+      type: 'image_url',
+      image_url: { url: `data:image/png;base64,${PNG_BASE64}` },
+    });
+  });
+
+  it('should replace a downloaded image whose bytes are not a supported image', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+
+    const content = {
+      type: 'image_url',
+      image_url: { url: 'https://example.com/renamed-logo.png' },
+    } as OpenAI.ChatCompletionContentPart;
+
+    vi.mocked(parseDataUri).mockReturnValue({ type: 'url', base64: null, mimeType: null });
+    // Object storage serves Content-Type: image/png over non-image bytes.
+    vi.mocked(imageUrlToBase64).mockResolvedValue({
+      base64: SVG_BASE64,
+      mimeType: 'image/png',
+    });
+
+    await expect(convertMessageContent(content)).resolves.toEqual({
+      text: '[Image unavailable]',
+      type: 'text',
+    });
+
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
+  });
+
+  it('should replace an image that fails to download with a text placeholder', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+
+    const content = {
+      type: 'image_url',
+      image_url: { url: 'https://example.com/missing.png' },
+    } as OpenAI.ChatCompletionContentPart;
+
+    vi.mocked(parseDataUri).mockReturnValue({ type: 'url', base64: null, mimeType: null });
+    vi.mocked(imageUrlToBase64).mockRejectedValue(new Error('HTTP 404'));
+
+    await expect(convertMessageContent(content)).resolves.toEqual({
+      text: '[Image unavailable]',
+      type: 'text',
+    });
+
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
   });
 
   it('should convert video URL to base64 when necessary', async () => {
@@ -367,7 +474,7 @@ describe('convertOpenAIMessages', () => {
     vi.spyOn(Promise, 'all');
     vi.mocked(parseDataUri).mockReturnValue({ type: 'url', base64: null, mimeType: null });
     vi.mocked(imageUrlToBase64).mockResolvedValue({
-      base64: 'base64String',
+      base64: JPEG_BASE64,
       mimeType: 'image/jpeg',
     });
 
@@ -382,7 +489,7 @@ describe('convertOpenAIMessages', () => {
           { type: 'text', text: 'Hello' },
           {
             type: 'image_url',
-            image_url: { url: 'data:image/jpeg;base64,base64String' },
+            image_url: { url: `data:image/jpeg;base64,${JPEG_BASE64}` },
           },
         ],
       },
@@ -823,7 +930,7 @@ describe('convertOpenAIResponseInputs', () => {
           {
             type: 'image_url',
             image_url: {
-              url: 'data:image/jpeg;base64,test123',
+              url: `data:image/jpeg;base64,${JPEG_BASE64}`,
             },
           },
         ],
@@ -839,7 +946,7 @@ describe('convertOpenAIResponseInputs', () => {
           { type: 'input_text', text: 'Here is an image' },
           {
             type: 'input_image',
-            image_url: 'data:image/jpeg;base64,test123',
+            image_url: `data:image/jpeg;base64,${JPEG_BASE64}`,
           },
         ],
       },
@@ -887,7 +994,7 @@ describe('convertOpenAIResponseInputs', () => {
           {
             type: 'image_url',
             image_url: {
-              url: 'data:image/jpeg;base64,test123',
+              url: `data:image/jpeg;base64,${JPEG_BASE64}`,
             },
           },
           {
@@ -909,7 +1016,7 @@ describe('convertOpenAIResponseInputs', () => {
           { type: 'input_text', text: 'Here is an image and a video' },
           {
             type: 'input_image',
-            image_url: 'data:image/jpeg;base64,test123',
+            image_url: `data:image/jpeg;base64,${JPEG_BASE64}`,
           },
           {
             type: 'input_video',

@@ -197,18 +197,32 @@ export const convertMessageContent = async (
   if (content.type === 'audio_url') return convertAudioContent(content, options);
 
   if (content.type === 'image_url') {
-    const { type } = parseDataUri(content.image_url.url);
+    const { base64, type } = parseDataUri(content.image_url.url);
+
+    // Same byte check as the Responses builder: the declared MIME can be an
+    // image while the bytes are an SVG, HEIC or another unsupported format.
+    const withSupportedImage = (rawBase64: string) => {
+      const imageUrl = toOpenAIInputImageUrl(rawBase64);
+      return imageUrl
+        ? { ...content, image_url: { ...content.image_url, url: imageUrl } }
+        : { text: IMAGE_UNAVAILABLE_PLACEHOLDER, type: 'text' as const };
+    };
+
+    if (type === 'base64') return base64 ? withSupportedImage(base64) : content;
 
     const shouldUseBase64 =
       options?.forceImageBase64 || process.env.LLM_VISION_IMAGE_USE_BASE64 === '1';
 
     if (type === 'url' && shouldUseBase64) {
-      const { base64, mimeType } = await imageUrlToBase64(content.image_url.url);
+      try {
+        const converted = await imageUrlToBase64(content.image_url.url, {
+          checkResponseStatus: true,
+        });
 
-      return {
-        ...content,
-        image_url: { ...content.image_url, url: `data:${mimeType};base64,${base64}` },
-      };
+        return withSupportedImage(converted.base64);
+      } catch {
+        return { text: IMAGE_UNAVAILABLE_PLACEHOLDER, type: 'text' as const };
+      }
     }
   }
 
