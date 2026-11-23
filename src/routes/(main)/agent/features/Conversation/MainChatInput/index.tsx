@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useMemo } from 'react';
+import { memo } from 'react';
 
 import { type ActionKeys } from '@/features/ChatInput';
 import { ChatInput } from '@/features/Conversation';
@@ -13,6 +13,7 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import AgentConfigError from './AgentConfigError';
+import { MAIN_CHAT_INPUT_LEFT_ACTIONS } from './leftActions';
 import { useSendMenuItems } from './useSendMenuItems';
 
 const contextWindowRightActions: ActionKeys[] = ['voiceMessage', 'contextWindow'];
@@ -43,9 +44,7 @@ const MainChatInput = memo(() => {
     ? promptTransformRightActions
     : contextWindowRightActions;
 
-  // Reasoning effort lives inside the "+" menu (Plus → 推理强度) rather than as
-  // a standalone action — per the effort parameter refactoring.
-  const leftActions: ActionKeys[] = useMemo(() => ['model', 'plus'], []);
+  const leftActions = MAIN_CHAT_INPUT_LEFT_ACTIONS;
 
   return (
     <>
