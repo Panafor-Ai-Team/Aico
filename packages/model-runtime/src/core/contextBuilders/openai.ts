@@ -110,17 +110,48 @@ const IMAGE_UNAVAILABLE_PLACEHOLDER = '[Image unavailable]';
 type ResponsesImageContentPart =
   { image_url: string; type: 'input_image' } | { text: string; type: 'input_text' };
 
-const isSupportedImageMimeType = (mimeType: string | null | undefined) => {
-  const normalized = mimeType?.toLowerCase();
-  // SVG is an image MIME but the Responses API rejects it alongside non-image types.
-  return !!normalized && normalized.startsWith('image/') && normalized !== 'image/svg+xml';
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * The Responses API only decodes PNG, JPEG, WebP and GIF. Detect the format
+ * from the bytes instead of trusting the declared MIME: a renamed file (an SVG
+ * saved as `.png`) or an unsupported image type (HEIC, AVIF, BMP) reaches the
+ * upstream as `unsupported image format: unknown` and rejects the whole turn.
+ */
+const detectOpenAIInputImageFormat = (base64: string): string | undefined => {
+  const header = Buffer.from(base64.replaceAll(/\s/g, '').slice(0, 64), 'base64');
+
+  if (header.length >= 8 && PNG_SIGNATURE.every((byte, index) => header[index] === byte)) {
+    return 'image/png';
+  }
+  if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (header.length >= 6) {
+    const gifHeader = header.toString('ascii', 0, 6);
+    if (gifHeader === 'GIF87a' || gifHeader === 'GIF89a') return 'image/gif';
+  }
+  if (
+    header.length >= 12 &&
+    header.toString('ascii', 0, 4) === 'RIFF' &&
+    header.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+
+  return undefined;
+};
+
+const toOpenAIInputImageUrl = (base64: string): string | undefined => {
+  const mimeType = detectOpenAIInputImageFormat(base64);
+  return mimeType ? `data:${mimeType};base64,${base64}` : undefined;
 };
 
 /**
- * Convert one image part for the Responses API. A data URL whose MIME is not
- * `image/*` (an SVG whose bytes sniff as `application/xml`) or an image that
- * cannot be fetched becomes a text placeholder instead of rejecting the whole
- * conversation.
+ * Convert one image part for the Responses API. A data URL whose bytes are not
+ * a supported image (an SVG, a mislabeled file, an unsupported format) or an
+ * image that cannot be fetched becomes a text placeholder instead of rejecting
+ * the whole conversation.
  */
 const toResponsesImageContentPart = async (
   content: OpenAI.ChatCompletionContentPart,
@@ -136,12 +167,11 @@ const toResponsesImageContentPart = async (
   const url = content.image_url?.url;
   if (!url) return unavailable;
 
-  const { type, mimeType } = parseDataUri(url);
+  const { base64, type } = parseDataUri(url);
 
   if (type === 'base64') {
-    return isSupportedImageMimeType(mimeType)
-      ? { image_url: url, type: 'input_image' }
-      : unavailable;
+    const normalizedUrl = base64 ? toOpenAIInputImageUrl(base64) : undefined;
+    return normalizedUrl ? { image_url: normalizedUrl, type: 'input_image' } : unavailable;
   }
 
   if (type !== 'url') return unavailable;
@@ -152,13 +182,9 @@ const toResponsesImageContentPart = async (
 
   try {
     const converted = await imageUrlToBase64(url, { checkResponseStatus: true });
+    const normalizedUrl = toOpenAIInputImageUrl(converted.base64);
 
-    return isSupportedImageMimeType(converted.mimeType)
-      ? {
-          image_url: `data:${converted.mimeType};base64,${converted.base64}`,
-          type: 'input_image',
-        }
-      : unavailable;
+    return normalizedUrl ? { image_url: normalizedUrl, type: 'input_image' } : unavailable;
   } catch {
     return unavailable;
   }
