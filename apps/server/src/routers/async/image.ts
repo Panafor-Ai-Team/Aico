@@ -25,6 +25,7 @@ import { parseAicoBillingContext } from '@/server/services/aico/billingContext';
 import { toManagedGenerationModelId } from '@/server/services/aico/generationBilling';
 import { resolveManagedPricingContext } from '@/server/services/aico/usageMultiplier';
 import { GenerationService } from '@/server/services/generation';
+import { withEditableReferences } from '@/server/services/generation/referenceImage';
 import { sanitizeFileName } from '@/utils/sanitizeFileName';
 
 import { categorizeImageGenerationError } from './imageError';
@@ -189,10 +190,17 @@ export const imageRouter = router({
             // prices are — the unit does not matter, the rate is what scales.
             pricingContext: await resolveManagedPricingContext(ctx.serverDB),
           };
+          // Vector logos (SVG) and other non-editable formats are rejected by the
+          // image edit endpoint, so rasterize them to PNG before the call. ComfyUI
+          // resolves its own reference filenames and must keep the URL form.
+          const editableParams =
+            isEditingImage && provider !== 'comfyui'
+              ? ((await withEditableReferences(params)) as unknown as RuntimeImageGenParams)
+              : (params as unknown as RuntimeImageGenParams);
           const response = await modelRuntime.createImage!(
             {
               model: resolvedModelId,
-              params: params as unknown as RuntimeImageGenParams,
+              params: editableParams,
             },
             runtimeOptions,
           );
