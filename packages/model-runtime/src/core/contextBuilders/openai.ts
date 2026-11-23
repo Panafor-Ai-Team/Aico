@@ -105,6 +105,91 @@ const isInternalThinkingContentPart = (
   content: OpenAICompatibleContentPart,
 ): content is Extract<UserMessageContentPart, { type: 'thinking' }> => content.type === 'thinking';
 
+const IMAGE_UNAVAILABLE_PLACEHOLDER = '[Image unavailable]';
+
+type ResponsesImageContentPart =
+  { image_url: string; type: 'input_image' } | { text: string; type: 'input_text' };
+
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+
+/**
+ * The Responses API only decodes PNG, JPEG, WebP and GIF. Detect the format
+ * from the bytes instead of trusting the declared MIME: a renamed file (an SVG
+ * saved as `.png`) or an unsupported image type (HEIC, AVIF, BMP) reaches the
+ * upstream as `unsupported image format: unknown` and rejects the whole turn.
+ */
+const detectOpenAIInputImageFormat = (base64: string): string | undefined => {
+  const header = Buffer.from(base64.replaceAll(/\s/g, '').slice(0, 64), 'base64');
+
+  if (header.length >= 8 && PNG_SIGNATURE.every((byte, index) => header[index] === byte)) {
+    return 'image/png';
+  }
+  if (header.length >= 3 && header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff) {
+    return 'image/jpeg';
+  }
+  if (header.length >= 6) {
+    const gifHeader = header.toString('ascii', 0, 6);
+    if (gifHeader === 'GIF87a' || gifHeader === 'GIF89a') return 'image/gif';
+  }
+  if (
+    header.length >= 12 &&
+    header.toString('ascii', 0, 4) === 'RIFF' &&
+    header.toString('ascii', 8, 12) === 'WEBP'
+  ) {
+    return 'image/webp';
+  }
+
+  return undefined;
+};
+
+const toOpenAIInputImageUrl = (base64: string): string | undefined => {
+  const mimeType = detectOpenAIInputImageFormat(base64);
+  return mimeType ? `data:${mimeType};base64,${base64}` : undefined;
+};
+
+/**
+ * Convert one image part for the Responses API. A data URL whose bytes are not
+ * a supported image (an SVG, a mislabeled file, an unsupported format) or an
+ * image that cannot be fetched becomes a text placeholder instead of rejecting
+ * the whole conversation.
+ */
+const toResponsesImageContentPart = async (
+  content: OpenAI.ChatCompletionContentPart,
+  options?: ConvertMessageContentOptions,
+): Promise<ResponsesImageContentPart> => {
+  const unavailable: ResponsesImageContentPart = {
+    text: IMAGE_UNAVAILABLE_PLACEHOLDER,
+    type: 'input_text',
+  };
+
+  if (content.type !== 'image_url') return unavailable;
+
+  const url = content.image_url?.url;
+  if (!url) return unavailable;
+
+  const { base64, type } = parseDataUri(url);
+
+  if (type === 'base64') {
+    const normalizedUrl = base64 ? toOpenAIInputImageUrl(base64) : undefined;
+    return normalizedUrl ? { image_url: normalizedUrl, type: 'input_image' } : unavailable;
+  }
+
+  if (type !== 'url') return unavailable;
+
+  const shouldUseBase64 =
+    options?.forceImageBase64 || process.env.LLM_VISION_IMAGE_USE_BASE64 === '1';
+  if (!shouldUseBase64) return { image_url: url, type: 'input_image' };
+
+  try {
+    const converted = await imageUrlToBase64(url, { checkResponseStatus: true });
+    const normalizedUrl = toOpenAIInputImageUrl(converted.base64);
+
+    return normalizedUrl ? { image_url: normalizedUrl, type: 'input_image' } : unavailable;
+  } catch {
+    return unavailable;
+  }
+};
+
 export const convertMessageContent = async (
   content: ConvertibleMessageContentPart,
   options?: ConvertMessageContentOptions,
@@ -112,18 +197,32 @@ export const convertMessageContent = async (
   if (content.type === 'audio_url') return convertAudioContent(content, options);
 
   if (content.type === 'image_url') {
-    const { type } = parseDataUri(content.image_url.url);
+    const { base64, type } = parseDataUri(content.image_url.url);
+
+    // Same byte check as the Responses builder: the declared MIME can be an
+    // image while the bytes are an SVG, HEIC or another unsupported format.
+    const withSupportedImage = (rawBase64: string) => {
+      const imageUrl = toOpenAIInputImageUrl(rawBase64);
+      return imageUrl
+        ? { ...content, image_url: { ...content.image_url, url: imageUrl } }
+        : { text: IMAGE_UNAVAILABLE_PLACEHOLDER, type: 'text' as const };
+    };
+
+    if (type === 'base64') return base64 ? withSupportedImage(base64) : content;
 
     const shouldUseBase64 =
       options?.forceImageBase64 || process.env.LLM_VISION_IMAGE_USE_BASE64 === '1';
 
     if (type === 'url' && shouldUseBase64) {
-      const { base64, mimeType } = await imageUrlToBase64(content.image_url.url);
+      try {
+        const converted = await imageUrlToBase64(content.image_url.url, {
+          checkResponseStatus: true,
+        });
 
-      return {
-        ...content,
-        image_url: { ...content.image_url, url: `data:${mimeType};base64,${base64}` },
-      };
+        return withSupportedImage(converted.base64);
+      } catch {
+        return { text: IMAGE_UNAVAILABLE_PLACEHOLDER, type: 'text' as const };
+      }
     }
   }
 
@@ -400,16 +499,34 @@ export const convertOpenAIResponseInputs = async (
         // item — Responses pairs outputs to calls by `call_id`, so a message
         // item between outputs is fine.
         let outputText = message.content as string;
-        let imageParts: UserMessageContentPart[] = [];
+        let imageContent: Array<{ image_url: string; type: 'input_image' }> = [];
+        let unavailableImages = 0;
 
         if (Array.isArray(message.content)) {
           const parts = message.content as any[];
-          imageParts = parts.filter((c) => c?.type === 'image_url');
-          outputText =
-            parts
-              .filter((c) => c?.type === 'text' && typeof c.text === 'string')
-              .map((c) => c.text)
-              .join('\n\n') || (imageParts.length > 0 ? '[Image output attached below]' : '');
+          const imageParts = parts.filter((c) => c?.type === 'image_url');
+          const text = parts
+            .filter((c) => c?.type === 'text' && typeof c.text === 'string')
+            .map((c) => c.text)
+            .join('\n\n');
+
+          const converted = await Promise.all(
+            imageParts.map((c) => toResponsesImageContentPart(c, options)),
+          );
+          imageContent = converted.filter(
+            (c): c is { image_url: string; type: 'input_image' } => c.type === 'input_image',
+          );
+          unavailableImages = converted.length - imageContent.length;
+
+          outputText = text || (imageContent.length > 0 ? '[Image output attached below]' : '');
+        }
+
+        if (unavailableImages > 0) {
+          const placeholders = Array.from(
+            { length: unavailableImages },
+            () => IMAGE_UNAVAILABLE_PLACEHOLDER,
+          ).join('\n');
+          outputText = outputText ? `${outputText}\n\n${placeholders}` : placeholders;
         }
 
         items.push({
@@ -418,33 +535,18 @@ export const convertOpenAIResponseInputs = async (
           type: 'function_call_output',
         } as OpenAI.Responses.ResponseFunctionToolCallOutputItem);
 
-        if (imageParts.length > 0) {
-          const imageContent = (
-            await Promise.all(
-              imageParts.map(async (c) => {
-                const image = await convertMessageContent(
-                  c as OpenAI.ChatCompletionContentPart,
-                  options,
-                );
-                const url = (image as OpenAI.ChatCompletionContentPartImage).image_url?.url;
-                return url ? { image_url: url, type: 'input_image' as const } : undefined;
-              }),
-            )
-          ).filter((c) => !!c);
-
-          if (imageContent.length > 0) {
-            items.push({
-              content: [
-                {
-                  text: `Image output of tool call ${message.tool_call_id}:`,
-                  type: 'input_text' as const,
-                },
-                ...imageContent,
-              ],
-              role: 'user',
-              type: 'message',
-            } as OpenAI.Responses.ResponseInputItem);
-          }
+        if (imageContent.length > 0) {
+          items.push({
+            content: [
+              {
+                text: `Image output of tool call ${message.tool_call_id}:`,
+                type: 'input_text' as const,
+              },
+              ...imageContent,
+            ],
+            role: 'user',
+            type: 'message',
+          } as OpenAI.Responses.ResponseInputItem);
         }
 
         return items;
@@ -495,17 +597,7 @@ export const convertOpenAIResponseInputs = async (
                 if (c.type === 'audio_url') {
                   throw new TypeError('OpenAI raw audio input requires the Chat Completions API');
                 }
-                const image = await convertMessageContent(
-                  c as OpenAI.ChatCompletionContentPart,
-                  options,
-                );
-                if (!(image as OpenAI.ChatCompletionContentPartImage).image_url?.url) {
-                  return undefined;
-                }
-                return {
-                  image_url: (image as OpenAI.ChatCompletionContentPartImage).image_url?.url,
-                  type: 'input_image',
-                };
+                return toResponsesImageContentPart(c as OpenAI.ChatCompletionContentPart, options);
               }),
             );
 

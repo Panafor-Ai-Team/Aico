@@ -41,6 +41,8 @@ export const imageToBase64 = ({
 };
 
 export interface ImageUrlToBase64Options {
+  /** Throw on a non-2xx response instead of decoding the error body. */
+  checkResponseStatus?: boolean;
   /** Abort the download once the response exceeds this many bytes. */
   maxBytes?: number;
 }
@@ -102,6 +104,10 @@ export const imageUrlToBase64 = async (
     const res = isServer
       ? await import('@lobechat/ssrf-safe-fetch').then((m) => m.ssrfSafeFetch(imageUrl))
       : await fetch(imageUrl);
+
+    if (options.checkResponseStatus && !res.ok) {
+      throw new Error(`Failed to fetch image: ${res.status} ${res.statusText}`);
+    }
 
     const blob = options.maxBytes
       ? await readBlobWithLimit(res, options.maxBytes)
