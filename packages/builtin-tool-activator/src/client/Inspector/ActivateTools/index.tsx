@@ -10,7 +10,7 @@ import { useTranslation } from 'react-i18next';
 import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
 import type { ActivateToolsParams, ActivateToolsState } from '../../../types';
-import { getActivateToolsDisplay } from './display';
+import { getActivateToolsDisplay } from '../../activateToolsDisplay';
 
 const styles = createStaticStyles(({ css }) => ({
   notFoundHint: css`

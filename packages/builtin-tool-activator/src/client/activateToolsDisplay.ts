@@ -1,6 +1,6 @@
 import { pluginHelpers } from '@/store/tool/helpers';
 
-import type { ActivateToolsState } from '../../../types';
+import type { ActivateToolsState } from '../types';
 
 type ToolNameTranslator = Parameters<typeof pluginHelpers.getToolDisplayName>[1];
 
@@ -20,8 +20,8 @@ export interface ActivateToolsDisplay {
 }
 
 /**
- * Turns activator arguments/state into the labels the inspector shows. Users
- * see tool titles; internal identifiers such as `lobe-skill-store` (and the raw
+ * Turns activator arguments/state into the labels the chat shows. Users see
+ * tool titles; internal identifiers such as `lobe-skill-store` (and the raw
  * names persisted in older tool results) never reach the chip text.
  */
 export const getActivateToolsDisplay = (
