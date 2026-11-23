@@ -117,6 +117,34 @@ describe('imageUrlToBase64', () => {
     await expect(imageUrlToBase64('https://example.com/image.jpg')).rejects.toThrow('Fetch failed');
   });
 
+  it('should throw a non-2xx response when checkResponseStatus is enabled', async () => {
+    mockFetch.mockResolvedValue({
+      ok: false,
+      status: 403,
+      statusText: 'Forbidden',
+      blob: () => Promise.resolve(new Blob([mockArrayBuffer], { type: 'application/xml' })),
+    });
+
+    await expect(
+      imageUrlToBase64('https://example.com/visaland-logo.svg', { checkResponseStatus: true }),
+    ).rejects.toThrow('Failed to fetch image: 403 Forbidden');
+  });
+
+  it('should decode a 2xx response when checkResponseStatus is enabled', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: 'OK',
+      blob: () => Promise.resolve(new Blob([mockArrayBuffer], { type: 'image/png' })),
+    });
+
+    const result = await imageUrlToBase64('https://example.com/logo.png', {
+      checkResponseStatus: true,
+    });
+
+    expect(result).toEqual({ base64: 'mockBase64String', mimeType: 'image/png' });
+  });
+
   it('should cancel a streaming download once it exceeds the configured byte limit', async () => {
     const cancel = vi.fn().mockResolvedValue(undefined);
     const read = vi

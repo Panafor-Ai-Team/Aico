@@ -1547,7 +1547,264 @@ describe('convertOpenAIResponseInputs', () => {
       },
     ]);
 
-    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg');
+    expect(imageUrlToBase64).toHaveBeenCalledWith('https://example.com/image.jpg', {
+      checkResponseStatus: true,
+    });
+  });
+});
+
+describe('convertOpenAIResponseInputs invalid images', () => {
+  afterEach(() => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
+    vi.resetAllMocks();
+  });
+
+  it('replaces a historical XML data URL with a placeholder and keeps the conversation', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: 'PHN2Zy8+',
+      mimeType: 'application/xml',
+      type: 'base64',
+    });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          { text: 'Redesign the Visaland landing page', type: 'text' },
+          {
+            image_url: { url: 'data:application/xml;base64,PHN2Zy8+' },
+            type: 'image_url',
+          },
+        ] as any,
+        role: 'user',
+      },
+      { content: 'Continue fixing it.', role: 'user' },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        content: [
+          { text: 'Redesign the Visaland landing page', type: 'input_text' },
+          { text: '[Image unavailable]', type: 'input_text' },
+        ],
+        role: 'user',
+      },
+      { content: 'Continue fixing it.', role: 'user' },
+    ]);
+  });
+
+  it('keeps valid inline images unchanged', async () => {
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: 'aW1n',
+      mimeType: 'image/png',
+      type: 'base64',
+    });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [{ image_url: { url: 'data:image/png;base64,aW1n' }, type: 'image_url' }] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        content: [{ image_url: 'data:image/png;base64,aW1n', type: 'input_image' }],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('replaces an SVG typed as image/svg+xml with a placeholder', async () => {
+    vi.mocked(parseDataUri).mockReturnValue({
+      base64: 'PHN2Zy8+',
+      mimeType: 'image/svg+xml',
+      type: 'base64',
+    });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          { image_url: { url: 'data:image/svg+xml;base64,PHN2Zy8+' }, type: 'image_url' },
+        ] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        content: [{ text: '[Image unavailable]', type: 'input_text' }],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('replaces a fetched non-image response with a placeholder', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+    vi.mocked(parseDataUri).mockReturnValue({ base64: null, mimeType: null, type: 'url' });
+    vi.mocked(imageUrlToBase64).mockResolvedValue({
+      base64: 'PHN2Zy8+',
+      mimeType: 'application/xml',
+    });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          {
+            image_url: { url: 'https://files.example.com/visaland-logo.svg' },
+            type: 'image_url',
+          },
+        ] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(imageUrlToBase64).toHaveBeenCalledWith('https://files.example.com/visaland-logo.svg', {
+      checkResponseStatus: true,
+    });
+    expect(result).toEqual([
+      {
+        content: [{ text: '[Image unavailable]', type: 'input_text' }],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('replaces an image that fails to download with a placeholder', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+    vi.mocked(parseDataUri).mockReturnValue({ base64: null, mimeType: null, type: 'url' });
+    vi.mocked(imageUrlToBase64).mockRejectedValue(
+      new Error('Failed to fetch image: 403 Forbidden'),
+    );
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          {
+            image_url: { url: 'https://files.example.com/visaland-logo.svg' },
+            type: 'image_url',
+          },
+        ] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        content: [{ text: '[Image unavailable]', type: 'input_text' }],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('keeps remote URLs unchanged when base64 conversion is off', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
+    vi.mocked(parseDataUri).mockReturnValue({ base64: null, mimeType: null, type: 'url' });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          {
+            image_url: { url: 'https://files.example.com/visaland-logo.svg' },
+            type: 'image_url',
+          },
+        ] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(imageUrlToBase64).not.toHaveBeenCalled();
+    expect(result).toEqual([
+      {
+        content: [
+          {
+            image_url: 'https://files.example.com/visaland-logo.svg',
+            type: 'input_image',
+          },
+        ],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('inlines a fetched image with an image MIME', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = '1';
+    vi.mocked(parseDataUri).mockReturnValue({ base64: null, mimeType: null, type: 'url' });
+    vi.mocked(imageUrlToBase64).mockResolvedValue({ base64: 'aW1n', mimeType: 'image/png' });
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          { image_url: { url: 'https://files.example.com/logo.png' }, type: 'image_url' },
+        ] as any,
+        role: 'user',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        content: [
+          {
+            image_url: 'data:image/png;base64,aW1n',
+            type: 'input_image',
+          },
+        ],
+        role: 'user',
+      },
+    ]);
+  });
+
+  it('keeps valid tool images and puts placeholders for invalid ones in the tool output', async () => {
+    process.env.LLM_VISION_IMAGE_USE_BASE64 = undefined;
+    vi.mocked(parseDataUri).mockImplementation((url: string) =>
+      url.startsWith('data:image/png')
+        ? { base64: 'aW1n', mimeType: 'image/png', type: 'base64' }
+        : { base64: 'PHN2Zy8+', mimeType: 'application/xml', type: 'base64' },
+    );
+
+    const messages: OpenAIChatMessage[] = [
+      {
+        content: [
+          { text: 'Read the logo files', type: 'text' },
+          { image_url: { url: 'data:image/png;base64,valid' }, type: 'image_url' },
+          { image_url: { url: 'data:application/xml;base64,invalid' }, type: 'image_url' },
+        ] as any,
+        role: 'tool',
+        tool_call_id: 'call_123',
+      },
+    ];
+
+    const result = await convertOpenAIResponseInputs(messages);
+
+    expect(result).toEqual([
+      {
+        call_id: 'call_123',
+        output: 'Read the logo files\n\n[Image unavailable]',
+        type: 'function_call_output',
+      },
+      {
+        content: [
+          { text: 'Image output of tool call call_123:', type: 'input_text' },
+          { image_url: 'data:image/png;base64,valid', type: 'input_image' },
+        ],
+        role: 'user',
+        type: 'message',
+      },
+    ]);
   });
 });
 
