@@ -97,20 +97,33 @@ jobs:
           BIN="$RUNNER_TEMP/cloudflared"
           curl -fsSL https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o "$BIN"
           chmod +x "$BIN"
-          "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:3210 >/tmp/app-tunnel.log 2>&1 &
-          "$BIN" tunnel --no-autoupdate --url http://127.0.0.1:9000 >/tmp/s3-tunnel.log 2>&1 &
-          APP_URL='' S3_URL=''
-          for _ in $(seq 1 60); do
-            APP_URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/app-tunnel.log | head -1 || true)
-            S3_URL=$(grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' /tmp/s3-tunnel.log | head -1 || true)
-            if [ -n "$APP_URL" ] && [ -n "$S3_URL" ]; then break; fi
-            sleep 2
-          done
-          if [ -z "$APP_URL" ] || [ -z "$S3_URL" ]; then
-            echo "::error::Cloudflare quick tunnels did not come up"
-            tail -n 50 /tmp/app-tunnel.log /tmp/s3-tunnel.log || true
-            exit 1
-          fi
+          # Provision in sequence and retry only the tunnel Cloudflare throttles.
+          start_tunnel() {
+            local port=$1 log=$2 output=$3 delay pid url
+            for delay in 0 15 45 90; do
+              sleep "$delay"
+              "$BIN" tunnel --no-autoupdate --url "http://127.0.0.1:$port" >"$log" 2>&1 &
+              pid=$!
+              for _ in $(seq 1 60); do
+                kill -0 "$pid" 2>/dev/null || break
+                url=$(grep -m1 -oE 'https://[a-z0-9-]+\.trycloudflare\.com' "$log" || true)
+                if [[ -n "$url" ]]; then
+                  printf -v "$output" '%s' "$url"
+                  return 0
+                fi
+                sleep 2
+              done
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              grep -qE 'provisioning failed with status 429([: ]|$)' "$log" || break
+            done
+            echo "::error::Cloudflare quick tunnel did not start for local port $port"
+            tail -n 50 "$log" || true
+            return 1
+          }
+
+          start_tunnel 3210 "$RUNNER_TEMP/app-tunnel.log" APP_URL
+          start_tunnel 9000 "$RUNNER_TEMP/s3-tunnel.log" S3_URL
           echo "APP_URL=$APP_URL" >> "$GITHUB_ENV"
           echo "S3_URL=$S3_URL" >> "$GITHUB_ENV"
           echo "Preview: $APP_URL (storage $S3_URL)"
