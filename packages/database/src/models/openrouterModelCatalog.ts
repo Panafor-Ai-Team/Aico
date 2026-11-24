@@ -456,7 +456,9 @@ export class OpenRouterModelCatalogModel {
     return ids.length;
   };
 
-  listAsProviderModels = async (): Promise<AiProviderModelListItem[]> => {
+  listAsProviderModels = async (
+    loadEmptyCatalogFallback?: () => Promise<AiProviderModelListItem[]>,
+  ): Promise<AiProviderModelListItem[]> => {
     const rows = await this.db.select().from(openrouterModelCatalog);
 
     const rowModels = rows.map((row) => {
@@ -483,10 +485,12 @@ export class OpenRouterModelCatalogModel {
         type: normalizeAiModelType(row.type),
       } as AiProviderModelListItem;
     });
+    const models =
+      rows.length === 0 && loadEmptyCatalogFallback ? await loadEmptyCatalogFallback() : rowModels;
     const mapped = withAutoRouterAbilities(
       withCheapVibeCodeChatAbilities(
         withCheapVibeCodeReasoningEffort(
-          withManagedGenerationCards(withoutRetiredCodeOwnedRows(rowModels)),
+          withManagedGenerationCards(withoutRetiredCodeOwnedRows(models)),
         ),
       ),
     );

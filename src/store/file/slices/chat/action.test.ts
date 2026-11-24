@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fileService } from '@/services/file';
+import { ragService } from '@/services/rag';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 
 import { useFileStore as useStore } from '../../store';
@@ -267,6 +268,24 @@ describe('useFileStore:chat', () => {
 
     expect(toast.error).not.toHaveBeenCalled();
     expect(uploadWithProgress).toHaveBeenCalledTimes(1);
+  });
+
+  it('submits the registered ID of a one-GiB document for analysis in chat', async () => {
+    mockAgentMode({ enableAgentMode: false, heterogeneous: false });
+    const file = new File(['amount\n42'], 'ledger.csv', { type: 'text/csv' });
+    Object.defineProperty(file, 'size', { value: 1024 ** 3 });
+    const { result } = renderHook(() => useStore());
+    const upload = vi.spyOn(result.current, 'uploadWithProgress').mockResolvedValue({
+      id: 'registered-ledger',
+      url: '/f/registered-ledger',
+    });
+
+    await act(async () => {
+      await result.current.uploadChatFiles([file], AGENT_ID);
+    });
+
+    expect(upload).toHaveBeenCalledWith(expect.objectContaining({ file }));
+    expect(ragService.parseFileContent).toHaveBeenCalledWith('registered-ledger');
   });
 
   it('keeps a permission-denied upload in place with a retryable error', async () => {

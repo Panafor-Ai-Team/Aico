@@ -1,12 +1,11 @@
 import { LOBE_CHAT_CLOUD } from '@lobechat/business-const';
-import { inferImageMimeTypeFromBytes } from '@lobechat/utils';
 import { toast } from '@lobehub/ui/base-ui';
 import { t } from 'i18next';
 import { sha256 } from 'js-sha256';
 
 import { handleFileUploadError } from '@/business/client/handleFileUploadError';
 import { fileService } from '@/services/file';
-import { uploadService } from '@/services/upload';
+import { MULTIPART_CHUNK_SIZE, uploadService } from '@/services/upload';
 import { type StoreSetter } from '@/store/types';
 import { type UploadFileItem } from '@/types/files';
 import { getAudioDuration } from '@/utils/client/audioDuration';
@@ -71,18 +70,20 @@ interface UploadWithProgressResult {
   url: string;
 }
 
-const normalizeUploadedImageFileType = async (
-  file: File,
-  fileArrayBuffer: ArrayBuffer,
-): Promise<File> => {
-  const detectedMimeType = await inferImageMimeTypeFromBytes(fileArrayBuffer);
+const readUploadInfo = async (file: File, throwIfCancelled: () => void) => {
+  const { fileTypeFromBlob, fileTypeFromBuffer } = await import('file-type');
+  if (file.size <= MULTIPART_CHUNK_SIZE) {
+    const bytes = await file.arrayBuffer();
+    return { hash: sha256(bytes), mime: (await fileTypeFromBuffer(bytes))?.mime };
+  }
 
-  if (!detectedMimeType || detectedMimeType === file.type) return file;
-
-  return new File([file], file.name, {
-    lastModified: file.lastModified,
-    type: detectedMimeType,
-  });
+  const hash = sha256.create();
+  for (let offset = 0; offset < file.size; offset += MULTIPART_CHUNK_SIZE) {
+    throwIfCancelled();
+    hash.update(await file.slice(offset, offset + MULTIPART_CHUNK_SIZE).arrayBuffer());
+  }
+  throwIfCancelled();
+  return { hash: hash.hex(), mime: (await fileTypeFromBlob(file))?.mime };
 };
 
 /** Same text `uploadService` rejects with when an XHR is aborted. */
@@ -149,8 +150,18 @@ export class FileUploadActionImpl {
     const statusId = uploadId ?? file.name;
 
     try {
-      const fileArrayBuffer = await file.arrayBuffer();
-      const normalizedFile = await normalizeUploadedImageFileType(file, fileArrayBuffer);
+      const throwIfCancelled = () => {
+        if (!abortController?.signal.aborted) return;
+        onStatusUpdate?.({ id: statusId, type: 'updateFile', value: { status: 'cancelled' } });
+        throw new Error(UPLOAD_CANCELLED_MESSAGE);
+      };
+      throwIfCancelled();
+      const { hash, mime } = await readUploadInfo(file, throwIfCancelled);
+      const imageMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
+      const normalizedFile =
+        imageMime?.startsWith('image/') && imageMime !== file.type
+          ? new File([file], file.name, { lastModified: file.lastModified, type: imageMime })
+          : file;
       const extensionAudioMime = audioMimeFromExtension(normalizedFile.name);
       const audioDurationPromise =
         normalizedFile.type.startsWith('audio/') || extensionAudioMime
@@ -161,14 +172,6 @@ export class FileUploadActionImpl {
       const dimensions = await getImageDimensions(normalizedFile);
 
       // 2. check file hash
-      const hash = sha256(fileArrayBuffer);
-
-      const throwIfCancelled = () => {
-        if (!abortController?.signal.aborted) return;
-        onStatusUpdate?.({ id: statusId, type: 'updateFile', value: { status: 'cancelled' } });
-        throw new Error(UPLOAD_CANCELLED_MESSAGE);
-      };
-
       throwIfCancelled();
       const checkStatus = await fileService.checkFileHash(hash);
       throwIfCancelled();
@@ -213,14 +216,7 @@ export class FileUploadActionImpl {
       }
 
       // 4. use more powerful file type detector to get file type
-      let fileType = normalizedFile.type;
-
-      if (!normalizedFile.type) {
-        const { fileTypeFromBuffer } = await import('file-type');
-
-        const type = await fileTypeFromBuffer(fileArrayBuffer);
-        fileType = type?.mime || 'text/plain';
-      }
+      let fileType = normalizedFile.type || mime || 'text/plain';
 
       // Audio containers like .m4a share the ISO-BMFF box with .mp4, so both the browser and
       // byte-sniffing may report an empty or `video/*` mime. Trust the extension to keep these

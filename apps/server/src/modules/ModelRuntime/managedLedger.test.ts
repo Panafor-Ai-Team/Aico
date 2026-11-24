@@ -1,6 +1,7 @@
 // @vitest-environment node
+import type * as BusinessConst from '@lobechat/business-const';
 import type { ModelRuntimeHooks } from '@lobechat/model-runtime';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeChatDatabase } from '@/database/type';
 import type * as ManagedPolicyModule from '@/server/services/aico/managedPolicy';
@@ -12,9 +13,15 @@ const h = vi.hoisted(() => ({
   billingHooks: undefined as ModelRuntimeHooks | undefined,
   createManagedBillingHooks: vi.fn(),
   gate: vi.fn(),
+  getAiProviderById: vi.fn(),
   order: [] as string[],
   releaseTrialRequest: vi.fn(),
   tracingHooks: undefined as ModelRuntimeHooks | undefined,
+}));
+
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<typeof BusinessConst>()),
+  MANAGED_PROVIDER_ID: 'cheapvibecode',
 }));
 
 vi.mock('@/database/models/aicoBilling', () => ({
@@ -25,7 +32,7 @@ vi.mock('@/database/models/aicoBilling', () => ({
 
 vi.mock('@/database/models/aiProvider', () => ({
   AiProviderModel: class {
-    getAiProviderById = async () => ({ keyVaults: {}, settings: {} });
+    getAiProviderById = h.getAiProviderById;
   },
 }));
 
@@ -65,6 +72,7 @@ const managedOptions = { billingContext: { source: 'personal' }, modelId: 'glm-5
 beforeEach(() => {
   vi.clearAllMocks();
   h.order = [];
+  h.getAiProviderById.mockResolvedValue({ keyVaults: {}, settings: {} });
   h.gate.mockResolvedValue({ authoritative: true, mode: 'enforce', sharedKey: null });
   h.authorize.mockResolvedValue({
     apiKey: 'sk-subject',
@@ -116,6 +124,103 @@ describe('initModelRuntimeFromDB usage ledger wiring', () => {
 
     expect(h.gate).not.toHaveBeenCalled();
     expect(h.createManagedBillingHooks).not.toHaveBeenCalled();
+  });
+});
+
+describe('image generation upstream selection', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  const captureImageRequests = () => {
+    const requests: Request[] = [];
+    const nativeFetch = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: RequestInfo | URL, init?: RequestInit) => {
+      // The SDK checks local FormData support using a data URI before editing.
+      if (url === 'data:,') return nativeFetch(url, init);
+      requests.push(new Request(url, init));
+      return Response.json({ data: [{ b64_json: 'aW1hZ2U=' }] });
+    });
+    return requests;
+  };
+
+  it.each([
+    ['openrouter', 'gpt-image-2', '2048x1152'],
+    ['aico', 'gpt-image-2.5-sunburst', '2160x3840'],
+    ['cheapvibecode', 'gpt-image-2.5-flare', 'auto'],
+  ])('uses the managed CVC Images API for %s/%s', async (slot, model, size) => {
+    vi.stubEnv('OPENROUTER_API_KEY', '');
+    vi.stubEnv('CHEAPVIBECODE_PROXY_URL', 'https://cvc.example.test/v1');
+    h.getAiProviderById.mockResolvedValue({
+      keyVaults: { baseURL: 'https://personal.example.test/v1' },
+    });
+    const requests = captureImageRequests();
+    const runtime = await initModelRuntimeFromDB(db, 'u1', slot, undefined, {
+      billingContext: { source: 'personal' },
+      modelId: model,
+    });
+    const result = await runtime.createImage({
+      model,
+      params: { prompt: 'a bird', quality: 'medium', size },
+    });
+
+    expect(result?.imageUrl).toBe('data:image/png;base64,aW1hZ2U=');
+    expect(h.getAiProviderById).toHaveBeenCalledWith('cheapvibecode', expect.any(Function));
+    expect(requests.map((request) => request.url)).toEqual([
+      'https://cvc.example.test/v1/images/generations',
+    ]);
+    expect(requests[0].headers.get('authorization')).toBe('Bearer sk-subject');
+    expect(await requests[0].json()).toEqual({
+      model,
+      n: 1,
+      prompt: 'a bird',
+      quality: 'medium',
+      ...(size === 'auto' ? {} : { size }),
+    });
+  });
+
+  it('sends a reference image and portrait dimensions to CVC as a multipart edit', async () => {
+    vi.stubEnv('CHEAPVIBECODE_PROXY_URL', 'https://cvc.example.test/v1');
+    const requests = captureImageRequests();
+    const model = 'gpt-image-2';
+    const runtime = await initModelRuntimeFromDB(db, 'u1', 'openrouter', undefined, {
+      billingContext: { source: 'personal' },
+      modelId: model,
+    });
+    await runtime.createImage({
+      model,
+      params: {
+        imageUrls: ['data:image/png;base64,aW1hZ2U='],
+        prompt: 'make it taller',
+        quality: 'high',
+        size: '1024x1536',
+      },
+    });
+
+    expect(requests.map((request) => request.url)).toEqual([
+      'https://cvc.example.test/v1/images/edits',
+    ]);
+    const form = await requests[0].formData();
+    expect(form.get('model')).toBe(model);
+    expect(form.get('size')).toBe('1024x1536');
+    expect(form.get('quality')).toBe('high');
+    expect(form.get('image')).toMatchObject({ size: 5, type: 'image/png' });
+  });
+
+  it('keeps an explicit BYOK image endpoint and credential', async () => {
+    h.getAiProviderById.mockResolvedValue({
+      keyVaults: { apiKey: 'personal-test-key', baseURL: 'https://personal.example.test/v1' },
+    });
+    const requests = captureImageRequests();
+    const runtime = await initModelRuntimeFromDB(db, 'u1', 'openai');
+    await runtime.createImage({ model: 'gpt-image-2', params: { prompt: 'a bird' } });
+
+    expect(requests.map((request) => request.url)).toEqual([
+      'https://personal.example.test/v1/images/generations',
+    ]);
+    expect(requests[0].headers.get('authorization')).toBe('Bearer personal-test-key');
+    expect(h.authorize).not.toHaveBeenCalled();
   });
 });
 

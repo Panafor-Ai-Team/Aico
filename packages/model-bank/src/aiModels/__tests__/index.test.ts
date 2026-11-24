@@ -279,18 +279,28 @@ describe('Google Gemini 3.1 Flash Image models', () => {
 describe('provider catalog consistency', () => {
   const card = (provider: string, id: string) =>
     LOBE_DEFAULT_MODEL_LIST.find((m) => m.providerId === provider && m.id === id);
-  it.each([
-    ['gemini-pro-latest', 'gemini-3.1-pro-preview'],
-    ['gemini-3.1-flash-image-preview:image', 'gemini-3.1-flash-image-preview'],
-  ])('shares the provider token rates for %s and %s', (alias, target) => {
-    expect(card('google', alias)?.pricing?.units).toEqual(card('google', target)!.pricing!.units);
-  });
-  it('publishes standard and fast Seedance rates for the default text-to-video size', () => {
-    expect(card('volcengine', 'doubao-seedance-2-0-260128')?.pricing?.units[0]).toMatchObject({
-      lookup: { prices: { '480p': 46, '720p': 46, '1080p': 51 } },
+  it('keeps the existing Google alias and dedicated image model rates', () => {
+    expect(card('google', 'gemini-pro-latest')?.pricing?.units).toMatchObject([
+      { name: 'textInput_cacheRead', tiers: [{ rate: 0.31 }, { rate: 0.625 }] },
+      { name: 'textInput', tiers: [{ rate: 1.25 }, { rate: 2.5 }] },
+      { name: 'textOutput', tiers: [{ rate: 10 }, { rate: 15 }] },
+    ]);
+    expect(card('google', 'gemini-3.1-flash-image-preview:image')?.pricing).toMatchObject({
+      approximatePricePerImage: 0.067,
+      units: [
+        { name: 'imageOutput', rate: 60 },
+        { name: 'textInput', rate: 0.25 },
+        { name: 'textOutput', rate: 1.5 },
+      ],
     });
-    expect(card('volcengine', 'doubao-seedance-2-0-fast-260128')?.pricing?.units[0]).toMatchObject({
-      rate: 37,
+  });
+  it.each([
+    ['doubao-seedance-2-0-260128', 37],
+    ['doubao-seedance-2-0-fast-260128', 46],
+  ] as const)('keeps the existing fixed CNY rate for %s', (id, rate) => {
+    expect(card('volcengine', id)?.pricing).toEqual({
+      currency: 'CNY',
+      units: [{ name: 'videoGeneration', rate, strategy: 'fixed', unit: 'millionTokens' }],
     });
   });
   it('publishes API model identifiers for Scout and Phi vision', () => {

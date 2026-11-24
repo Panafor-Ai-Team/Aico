@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { toast } from '@lobehub/ui/base-ui';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -30,12 +32,20 @@ vi.mock('@/utils/client/imageDimensions', () => ({
 }));
 
 // Mock for sha256
-vi.mock('js-sha256', () => ({
-  sha256: vi.fn(() => 'mock-hash-value'),
-}));
+vi.mock(import('js-sha256'), async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    sha256: Object.assign(
+      vi.fn(() => 'mock-hash-value'),
+      actual.sha256,
+    ),
+  };
+});
 
 // Mock file-type module (dynamic import)
 vi.mock('file-type', () => ({
+  fileTypeFromBlob: vi.fn(),
   fileTypeFromBuffer: vi.fn(),
 }));
 
@@ -61,6 +71,30 @@ afterEach(() => {
 });
 
 describe('FileUploadAction', () => {
+  it('hashes a large document in bounded reads and registers its original size', async () => {
+    const bytes = new Uint8Array(10 * 1024 * 1024 + 11).fill(7);
+    bytes[bytes.length - 1] = 42;
+    const file = new File([bytes], 'ledger.csv', { type: 'text/csv' });
+    const expected = createHash('sha256').update(bytes).digest('hex');
+    const wholeFile = vi.spyOn(file, 'arrayBuffer').mockRejectedValue(new Error('whole-file read'));
+    const slices = vi.spyOn(file, 'slice');
+    vi.spyOn(fileService, 'checkFileHash').mockResolvedValue({ isExist: false });
+    vi.spyOn(uploadService, 'uploadFileToS3').mockResolvedValue({
+      data: { date: 'today', dirname: 'files', filename: 'ledger.csv', path: 'files/ledger.csv' },
+      success: true,
+    });
+    vi.spyOn(fileService, 'createFile').mockResolvedValue({ id: 'id', url: '/f/id' });
+
+    await useStore.getState().uploadWithProgress({ file });
+
+    expect(wholeFile).not.toHaveBeenCalled();
+    expect(slices.mock.calls.length).toBeGreaterThan(1);
+    expect(fileService.createFile).toHaveBeenCalledWith(
+      expect.objectContaining({ fileType: 'text/csv', hash: expected, size: bytes.length }),
+      undefined,
+    );
+  });
+
   describe('uploadBase64FileWithProgress', () => {
     it('should upload base64 image and return result with dimensions', async () => {
       const { result } = renderHook(() => useStore());

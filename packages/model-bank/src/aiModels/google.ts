@@ -5,87 +5,12 @@ import {
   nanoBananaProParameters,
 } from '../const/imageParameters';
 import type { ModelParamsSchema } from '../standard-parameters';
-import type { AIChatModelCard, AIImageModelCard, AIVideoModelCard, Pricing } from '../types';
+import type { AIChatModelCard, AIImageModelCard, AIVideoModelCard } from '../types';
 
 /**
  * gemini implicit caching not extra cost
  * https://openrouter.ai/docs/features/prompt-caching#implicit-caching
  */
-
-const gemini31ProPricing = {
-  units: [
-    {
-      name: 'textInput_cacheRead',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 0.2, upTo: 200_000 },
-        { rate: 0.4, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      name: 'textInput',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 2, upTo: 200_000 },
-        { rate: 4, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      name: 'imageInput',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 2, upTo: 200_000 },
-        { rate: 4, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      name: 'videoInput',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 2, upTo: 200_000 },
-        { rate: 4, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      name: 'audioInput',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 2, upTo: 200_000 },
-        { rate: 4, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      name: 'textOutput',
-      strategy: 'tiered',
-      tiers: [
-        { rate: 12, upTo: 200_000 },
-        { rate: 18, upTo: 'infinity' },
-      ],
-      unit: 'millionTokens',
-    },
-    {
-      lookup: { prices: { '1h': 4.5 }, pricingParams: ['ttl'] },
-      name: 'textInput_cacheWrite',
-      strategy: 'lookup',
-      unit: 'millionTokens',
-    },
-  ],
-} satisfies Pricing;
-
-const nanoBanana2Pricing = {
-  approximatePricePerImage: 0.067,
-  units: [
-    { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
-    { name: 'textInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-    { name: 'imageInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
-    { name: 'textOutput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
-  ],
-} satisfies Pricing;
 
 const googleChatModels: AIChatModelCard[] = [
   {
@@ -105,7 +30,37 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-pro-latest',
     knowledgeCutoff: '2025-01',
     maxOutput: 65_536,
-    pricing: gemini31ProPricing,
+    pricing: {
+      units: [
+        {
+          name: 'textInput_cacheRead',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 0.31, upTo: 200_000 },
+            { rate: 0.625, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'textInput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 1.25, upTo: 200_000 },
+            { rate: 2.5, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'textOutput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 10, upTo: 200_000 },
+            { rate: 15, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+      ],
+    },
     settings: {
       extendParams: ['thinkingLevel3', 'urlContext'],
       searchImpl: 'params',
@@ -428,7 +383,15 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-3.1-flash-image-preview',
     knowledgeCutoff: '2025-01',
     maxOutput: 32_768,
-    pricing: nanoBanana2Pricing,
+    pricing: {
+      approximatePricePerImage: 0.067,
+      units: [
+        { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'imageInput', rate: 0.5, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 3, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
     releasedAt: '2026-02-26',
     settings: {
       extendParams: ['imageAspectRatio2', 'imageResolution2', 'thinkingLevel4'],
@@ -491,7 +454,70 @@ const googleChatModels: AIChatModelCard[] = [
     id: 'gemini-3.1-pro-preview',
     knowledgeCutoff: '2025-01',
     maxOutput: 65_536,
-    pricing: gemini31ProPricing,
+    pricing: {
+      units: [
+        {
+          name: 'textInput_cacheRead',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 0.2, upTo: 200_000 },
+            { rate: 0.4, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'textInput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 2, upTo: 200_000 },
+            { rate: 4, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'imageInput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 2, upTo: 200_000 },
+            { rate: 4, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'videoInput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 2, upTo: 200_000 },
+            { rate: 4, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'audioInput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 2, upTo: 200_000 },
+            { rate: 4, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          name: 'textOutput',
+          strategy: 'tiered',
+          tiers: [
+            { rate: 12, upTo: 200_000 },
+            { rate: 18, upTo: 'infinity' },
+          ],
+          unit: 'millionTokens',
+        },
+        {
+          lookup: { prices: { '1h': 4.5 }, pricingParams: ['ttl'] },
+          name: 'textInput_cacheWrite',
+          strategy: 'lookup',
+          unit: 'millionTokens',
+        },
+      ],
+    },
     releasedAt: '2026-02-19',
     settings: {
       extendParams: ['thinkingLevel3', 'urlContext'],
@@ -1036,7 +1062,14 @@ const googleImageModels: AIImageModelCard[] = [
       "Gemini 3.1 Flash Image (Nano Banana 2) is Google's fastest native image generation model with thinking support, conversational image generation and editing.",
     releasedAt: '2026-02-26',
     parameters: nanoBanana2Parameters,
-    pricing: nanoBanana2Pricing,
+    pricing: {
+      approximatePricePerImage: 0.067,
+      units: [
+        { name: 'imageOutput', rate: 60, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textInput', rate: 0.25, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 1.5, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    },
   },
   {
     displayName: 'Nano Banana 2 Lite',

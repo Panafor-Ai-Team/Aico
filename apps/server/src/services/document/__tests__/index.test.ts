@@ -1799,6 +1799,31 @@ describe('DocumentService', () => {
       expect(result).toEqual({ id: 'doc-1', title: 'Readme' });
     });
 
+    it('parses a caller-owned local file using its scoped file ID and leaves cleanup to the caller', async () => {
+      const file = {
+        id: 'staged-file',
+        name: 'report.md',
+        parentId: null,
+        url: 'reports/report.md',
+      };
+      vi.mocked(loadFile).mockResolvedValue({
+        content: 'Report',
+        fileType: 'markdown',
+        metadata: {},
+        totalCharCount: 6,
+        totalLineCount: 1,
+      } as Awaited<ReturnType<typeof loadFile>>);
+
+      await service.parseFile({ file, filePath: '/tmp/staged/report.md' });
+
+      expect(loadFile).toHaveBeenCalledWith('/tmp/staged/report.md');
+      expect(mockDocumentModel.create).toHaveBeenCalledWith(
+        expect.objectContaining({ fileId: file.id, source: file.url }),
+      );
+      expect(mockFileService.downloadFileToLocal).not.toHaveBeenCalled();
+      expect(mockCleanup).not.toHaveBeenCalled();
+    });
+
     it('should use file name as title (stripping extension) when metadata has no title', async () => {
       vi.mocked(loadFile).mockResolvedValue({
         content: 'Content',

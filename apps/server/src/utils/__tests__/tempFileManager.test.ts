@@ -1,5 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { Writable } from 'node:stream';
 
 import { describe, expect, it, vi } from 'vitest';
 
@@ -49,6 +50,25 @@ describe('TempFileManager', () => {
     expect(filePath).toBe(`${mockFullTmpDir}/${fileName}`);
   });
 
+  it('cleans a partial file when streaming to disk fails', async () => {
+    const manager = new TempFileManager(mockDirname);
+    const sink = new Writable({
+      write(_chunk, _encoding, done) {
+        done(new Error('disk full'));
+      },
+    });
+    vi.mocked(createWriteStream).mockReturnValue(sink as ReturnType<typeof createWriteStream>);
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([42]));
+        controller.close();
+      },
+    });
+
+    await expect(manager.writeTempFile(stream, 'document.pdf')).rejects.toThrow('disk full');
+    expect(rmSync).toHaveBeenCalledWith(mockFullTmpDir, { force: true, recursive: true });
+  });
+
   it('should cleanup on write failure', async () => {
     const manager = new TempFileManager(mockDirname);
     const testData = new Uint8Array([1, 2, 3]);
@@ -84,6 +104,17 @@ describe('TempFileManager', () => {
 
     expect(existsSync).toHaveBeenCalledWith(mockFullTmpDir);
     expect(rmSync).not.toHaveBeenCalled();
+  });
+
+  it('releases its process listeners after a staged document has been processed', () => {
+    const previous = process.listenerCount('exit');
+    const manager = new TempFileManager(mockDirname);
+    expect(process.listenerCount('exit')).toBe(previous + 1);
+
+    manager.cleanup();
+    manager.cleanup();
+
+    expect(process.listenerCount('exit')).toBe(previous);
   });
 
   it('should register cleanup hooks on process events', () => {

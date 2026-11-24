@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+
 import type { FileMetadata } from '@lobechat/types';
 import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
 import { and, count, desc, eq, gte, ilike, inArray, lte, sum } from 'drizzle-orm';
-import { sha256 } from 'js-sha256';
 
 import type { PERMISSION_ACTIONS } from '@/const/rbac';
 import { ALL_SCOPE } from '@/const/rbac';
@@ -28,6 +30,7 @@ import { isChunkingUnsupported } from '@/utils/isChunkingUnsupported';
 import { nanoid } from '@/utils/uuid';
 
 import { BaseService } from '../common/base.service';
+import { MAX_UPLOAD_FILE_BYTES } from '../helpers/file';
 import { processPaginationConditions } from '../helpers/pagination';
 import { projectPublicFile, projectPublicUser } from '../helpers/public-fields';
 import type {
@@ -678,8 +681,10 @@ export class FileUploadService extends BaseService {
       await this.validateFile(file, options.skipCheckFileType);
 
       // 2. Calculate file hash
-      const fileArrayBuffer = await file.arrayBuffer();
-      const hash = sha256(fileArrayBuffer);
+      const digest = createHash('sha256');
+      const stream = Readable.fromWeb(file.stream() as Parameters<typeof Readable.fromWeb>[0]);
+      for await (const chunk of stream) digest.update(chunk);
+      const hash = digest.digest('hex');
       const resolvedSessionId = await this.resolveSessionId(options);
 
       // 3. Check if file already exists (deduplication logic)
@@ -762,8 +767,7 @@ export class FileUploadService extends BaseService {
       const metadata = this.generateFileMetadata(file, options.directory);
 
       // 5. Upload to S3
-      const fileBuffer = Buffer.from(fileArrayBuffer);
-      await this.s3Service.uploadBuffer(metadata.path, fileBuffer, file.type);
+      await this.s3Service.uploadBlob(metadata.path, file, file.type);
 
       // 7. Save file record to database
       const fileRecord = {
@@ -780,7 +784,12 @@ export class FileUploadService extends BaseService {
         userId: this.userId,
       };
 
-      const createResult = await this.fileModel.create(fileRecord, true);
+      const createResult = await this.fileModel
+        .create(fileRecord, true)
+        .catch(async (error: unknown) => {
+          await this.coreFileService.deleteStorageForRemovedFiles([{ url: metadata.path }]);
+          throw error;
+        });
 
       // If sessionId is provided (supports agentId resolution), create file-session association
       if (resolvedSessionId) {
@@ -1029,11 +1038,9 @@ export class FileUploadService extends BaseService {
    * Validate file
    */
   private async validateFile(file: File, skipCheckFileType = false): Promise<void> {
-    // File size limit (1GB, large files go through S3 multipart upload)
-    const maxSize = 1024 * 1024 * 1024;
-    if (file.size > maxSize) {
+    if (file.size > MAX_UPLOAD_FILE_BYTES) {
       throw this.createBusinessError(
-        `File size exceeds maximum limit of ${maxSize / 1024 / 1024}MB`,
+        `File size exceeds maximum limit of ${MAX_UPLOAD_FILE_BYTES / 1024 / 1024}MB`,
       );
     }
 

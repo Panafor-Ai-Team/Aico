@@ -1,6 +1,7 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createWriteStream, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve } from 'node:path';
+import path from 'node:path';
+import { Writable } from 'node:stream';
 
 /**
  * Utility class for safely storing temporary files
@@ -11,22 +12,31 @@ export class TempFileManager {
 
   constructor(dirname: string) {
     // Create unique temporary directory (cross-platform safe)
-    this.tempDir = mkdtempSync(join(tmpdir(), dirname));
+    this.tempDir = mkdtempSync(path.join(tmpdir(), dirname));
     // Register cleanup hook for process exit
-    this.registerCleanupHook();
+    process.on('exit', this.onExit);
+    process.on('uncaughtException', this.onUncaughtException);
+    process.on('SIGINT', this.onSignal);
+    process.on('SIGTERM', this.onSignal);
   }
 
   /**
-   * Write Uint8Array data to a temporary file
-
+   * Write file bytes or stream directly from storage.
    */
-  async writeTempFile(data: Uint8Array, name: string): Promise<string> {
+  async writeTempFile(
+    data: Uint8Array | ReadableStream<Uint8Array>,
+    name: string,
+  ): Promise<string> {
     // Sanitize filename to prevent path traversal (GHSA-2g9j-v25c-4j97)
-    const safeName = basename(name);
-    const filePath = resolve(this.tempDir, safeName);
+    const safeName = path.basename(name);
+    const filePath = path.resolve(this.tempDir, safeName);
 
     try {
-      writeFileSync(filePath, data);
+      if ('pipeTo' in data) {
+        await data.pipeTo(Writable.toWeb(createWriteStream(filePath)));
+      } else {
+        writeFileSync(filePath, data);
+      }
       this.filePaths.add(filePath);
       return filePath;
     } catch (error) {
@@ -44,26 +54,22 @@ export class TempFileManager {
       rmSync(this.tempDir, { force: true, recursive: true });
       this.filePaths.clear();
     }
+    process.off('exit', this.onExit);
+    process.off('uncaughtException', this.onUncaughtException);
+    process.off('SIGINT', this.onSignal);
+    process.off('SIGTERM', this.onSignal);
   }
 
-  /**
-   * Register automatic cleanup on process exit/exception
-   */
-  private registerCleanupHook(): void {
-    // Normal exit
-    process.on('exit', () => this.cleanup());
-    // Exception exit
-    process.on('uncaughtException', (err) => {
-      console.error('Uncaught exception, cleaning temp files:', err);
-      this.cleanup();
-      process.exit(1);
-    });
-    // Signal termination
-    ['SIGINT', 'SIGTERM'].forEach((signal) => {
-      process.on(signal, () => {
-        this.cleanup();
-        process.exit(0);
-      });
-    });
-  }
+  private onExit = () => this.cleanup();
+
+  private onUncaughtException = (error: Error) => {
+    console.error('Uncaught exception, cleaning temp files:', error);
+    this.cleanup();
+    process.exit(1);
+  };
+
+  private onSignal = () => {
+    this.cleanup();
+    process.exit(0);
+  };
 }

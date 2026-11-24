@@ -564,7 +564,9 @@ export const initModelRuntimeFromDB = async (
       userId,
     });
     trialRequestReserved = authorized.trialRequestReserved === true;
-    keyVaults = { ...keyVaults, apiKey: authorized.apiKey };
+    // Managed credentials belong to the deployment's gateway. A personal
+    // endpoint saved on this provider only applies to user-owned credentials.
+    keyVaults = { apiKey: authorized.apiKey };
     try {
       billingHooks = createManagedBillingHooks({ authorized, db, gate: ledgerGate });
     } catch (error) {

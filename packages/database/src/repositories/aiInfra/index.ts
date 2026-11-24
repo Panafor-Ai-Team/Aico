@@ -601,6 +601,14 @@ export class AiInfraRepos {
       // them over the static model-bank snapshot so pricing/abilities stay fresh.
       if (servesSyncedCatalog) {
         const catalog = new OpenRouterModelCatalogModel(this.db);
+        // CVC's catalog is private. Until its first sync, combine its own
+        // snapshot with the same code-owned media cards as the synced catalog.
+        if (syncedCatalogProviderId !== 'openrouter') {
+          return this.withUsageMultiplier(
+            await catalog.listAsProviderModels(() => this.staticModelList(syncedCatalogProviderId)),
+            syncedCatalogProviderId,
+          );
+        }
         if ((await catalog.count()) > 0) {
           return this.withUsageMultiplier(
             await catalog.listAsProviderModels(),
@@ -608,14 +616,8 @@ export class AiInfraRepos {
           );
         }
 
-        // First setup: one-shot live sync before falling back to static
-        // model-bank. Only OpenRouter can bootstrap from here — its `/models` is
-        // public. Other managed providers need a credential this process does
-        // not hold, so their first catalog arrives via the sync cron instead.
-        // Gated on the live gateway, not the slot: with CheapVibeCode active and
-        // the slot still named `openrouter`, bootstrapping from OpenRouter's
-        // public `/models` would write the wrong gateway's catalogue.
-        if (!allowBootstrap || syncedCatalogProviderId !== 'openrouter') {
+        // OpenRouter's public listing can bootstrap an enabled provider on first use.
+        if (!allowBootstrap) {
           return this.withUsageMultiplier(
             await this.staticModelList(providerId),
             syncedCatalogProviderId,

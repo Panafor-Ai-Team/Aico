@@ -23,6 +23,7 @@ vi.mock('../impls', () => ({
     deleteFile: vi.fn(),
     deleteFiles: vi.fn(),
     getFileContent: vi.fn(),
+    getFileStream: vi.fn(),
     getFileByteArray: vi.fn(),
     getFileMetadata: vi.fn(),
     createPreSignedUpload: vi.fn(),
@@ -107,7 +108,7 @@ describe('FileService', () => {
 
     it('should throw error if file content is empty', async () => {
       mockFileModel.findById.mockResolvedValue(mockFile);
-      vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(undefined as any);
+      vi.mocked(service['impl'].getFileStream).mockResolvedValue(undefined as any);
 
       await expect(service.downloadFileToLocal('test-file-id')).rejects.toThrow(
         new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' }),
@@ -116,7 +117,7 @@ describe('FileService', () => {
 
     it('should delete file from db and throw error if file not found in storage', async () => {
       mockFileModel.findById.mockResolvedValue(mockFile);
-      vi.mocked(service['impl'].getFileByteArray).mockRejectedValue({ Code: 'NoSuchKey' });
+      vi.mocked(service['impl'].getFileStream).mockRejectedValue({ Code: 'NoSuchKey' });
 
       await expect(service.downloadFileToLocal('test-file-id')).rejects.toThrow(
         new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' }),
@@ -128,11 +129,9 @@ describe('FileService', () => {
     it('should log error and rethrow for non-NoSuchKey errors', async () => {
       const originalError = new Error('Network error');
       mockFileModel.findById.mockResolvedValue(mockFile);
-      vi.mocked(service['impl'].getFileByteArray).mockRejectedValue(originalError);
+      vi.mocked(service['impl'].getFileStream).mockRejectedValue(originalError);
 
-      await expect(service.downloadFileToLocal('test-file-id')).rejects.toThrow(
-        new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' }),
-      );
+      await expect(service.downloadFileToLocal('test-file-id')).rejects.toThrow(originalError);
 
       // 验证错误被记录到控制台
       expect(consoleErrorSpy).toHaveBeenCalledWith(originalError);
@@ -140,9 +139,9 @@ describe('FileService', () => {
       expect(mockFileModel.delete).not.toHaveBeenCalled();
     });
 
-    it('should handle getFileByteArray returning null content', async () => {
+    it('should handle getFileStream returning null content', async () => {
       mockFileModel.findById.mockResolvedValue(mockFile);
-      vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(null as any);
+      vi.mocked(service['impl'].getFileStream).mockResolvedValue(null as any);
 
       await expect(service.downloadFileToLocal('test-file-id')).rejects.toThrow(
         new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' }),
@@ -150,11 +149,11 @@ describe('FileService', () => {
     });
 
     it('should successfully download file to local', async () => {
-      const mockContent = new Uint8Array([1, 2, 3]);
+      const mockContent = new ReadableStream<Uint8Array>();
       const mockFilePath = '/tmp/test.txt';
 
       mockFileModel.findById.mockResolvedValue(mockFile);
-      vi.mocked(service['impl'].getFileByteArray).mockResolvedValue(mockContent);
+      vi.mocked(service['impl'].getFileStream).mockResolvedValue(mockContent);
       mockTempManager.writeTempFile.mockResolvedValue(mockFilePath);
 
       const result = await service.downloadFileToLocal('test-file-id');

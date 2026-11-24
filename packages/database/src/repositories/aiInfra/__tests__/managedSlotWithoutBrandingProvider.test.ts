@@ -1,4 +1,5 @@
 import type * as BusinessConst from '@lobechat/business-const';
+import { fetchOpenRouterModels } from '@lobechat/model-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
@@ -36,9 +37,7 @@ const seedCatalog = async () => {
 const createRepo = async () => {
   const { __resetUsageMultiplierCache, AiInfraRepos } = await import('../index');
   __resetUsageMultiplierCache();
-  const repo = new AiInfraRepos(db, 'test-user-id', { openrouter: { enabled: true } });
-  vi.spyOn(repo as any, 'resolveUsageMultiplierBp').mockResolvedValue(12_500);
-  return repo;
+  return new AiInfraRepos(db, 'test-user-id', { openrouter: { enabled: true } });
 };
 
 beforeEach(async () => {
@@ -48,6 +47,21 @@ beforeEach(async () => {
 }, 30_000);
 
 describe('the openrouter slot when BRANDING_PROVIDER is not configured', () => {
+  it('lists the CVC image generators before the first sync', async () => {
+    const repo = await createRepo();
+    const models = await repo.getAiProviderModelList('openrouter', {
+      enabled: true,
+      type: 'image',
+    });
+
+    expect(models.map((model) => model.id).sort()).toEqual([
+      'gpt-image-2',
+      'gpt-image-2.5-flare',
+      'gpt-image-2.5-sunburst',
+    ]);
+    expect(fetchOpenRouterModels).not.toHaveBeenCalled();
+  });
+
   it('serves the admin-managed catalog, not the static OpenRouter list', async () => {
     await seedCatalog();
     const repo = await createRepo();

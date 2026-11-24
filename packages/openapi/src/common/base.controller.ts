@@ -6,7 +6,6 @@ import { getServerDB } from '@/database/core/db-adaptor';
 import { RbacModel } from '@/database/models/rbac';
 import type { LobeChatDatabase } from '@/database/type';
 
-import { parseFormData } from '../helpers/file';
 import type { ApiResponse } from '../types';
 
 /**
@@ -142,15 +141,6 @@ export abstract class BaseController {
   protected async getBody<T = any>(c: Context): Promise<T> {
     // @ts-ignore
     return c.req.valid('json') as T;
-  }
-
-  /**
-   * Get request form data
-   * @param c Hono Context
-   * @returns Request form data object
-   */
-  protected async getFormData<T = any>(c: Context): Promise<T> {
-    return parseFormData(c) as T;
   }
 
   /**

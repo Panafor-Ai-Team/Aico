@@ -56,6 +56,10 @@ export class S3StaticFileImpl implements FileServiceImpl {
     return this.s3.getFileContent(key);
   }
 
+  async getFileStream(key: string) {
+    return this.s3.getFileStream(key);
+  }
+
   async getFileByteArray(key: string): Promise<Uint8Array> {
     return this.s3.getFileByteArray(key);
   }

@@ -1204,18 +1204,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     },
     pricing: {
       currency: 'CNY',
-      // This runtime accepts text and reference images. Volcengine prices video inputs separately.
-      units: [
-        {
-          lookup: {
-            prices: { '480p': 46, '720p': 46, '1080p': 51 },
-            pricingParams: ['resolution'],
-          },
-          name: 'videoGeneration',
-          strategy: 'lookup',
-          unit: 'millionTokens',
-        },
-      ],
+      units: [{ name: 'videoGeneration', rate: 37, strategy: 'fixed', unit: 'millionTokens' }],
     },
     releasedAt: '2026-01-28',
     type: 'video',
@@ -1235,7 +1224,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     },
     pricing: {
       currency: 'CNY',
-      units: [{ name: 'videoGeneration', rate: 37, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'videoGeneration', rate: 46, strategy: 'fixed', unit: 'millionTokens' }],
     },
     releasedAt: '2026-01-28',
     type: 'video',

@@ -1,5 +1,9 @@
+import { openAsBlob } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
-import { Readable, Writable } from 'node:stream';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import formidable from 'formidable';
 import type { Context } from 'hono';
@@ -41,78 +45,96 @@ export function addFilesUrlPrefix<T extends { path?: string; url?: string }>(fil
   return files.map(addFileUrlPrefix);
 }
 
-// Larger files use direct-to-storage multipart uploads.
-const MAX_MULTIPART_BYTES = 100 * 1024 * 1024;
+export const MAX_UPLOAD_FILE_BYTES = 1024 ** 3;
+// Binary payload and multipart framing are separate limits. Both routes allow
+// 1 GiB of file content; filenames, boundaries and text fields have their own allowance.
+const MAX_FORM_OVERHEAD = 1024 ** 2;
+const MAX_REQUEST_BYTES = MAX_UPLOAD_FILE_BYTES + MAX_FORM_OVERHEAD;
+const INPUT_CHUNK_BYTES = 64 * 1024;
 
-export async function parseFormData(c: Context): Promise<FormData> {
+export async function withUploadForm<T>(
+  c: Context,
+  handle: (data: FormData) => Promise<T>,
+): Promise<T> {
   const request = c.req.raw;
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data')) {
     throw new HTTPException(400, { message: 'Content-Type must be multipart/form-data' });
   }
-  const tooLarge = () => new HTTPException(413, { message: 'Multipart request exceeds 100 MiB' });
-  if (Number(request.headers.get('content-length')) > MAX_MULTIPART_BYTES) throw tooLarge();
+  const tooLarge = () =>
+    new HTTPException(413, { message: 'Multipart upload exceeds the file or form size limit' });
+  if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) throw tooLarge();
   if (!request.body) throw new HTTPException(400, { message: 'Missing multipart request body' });
 
-  let received = 0;
-  const boundedBody = request.body.pipeThrough(
-    new TransformStream({
-      transform(chunk, controller) {
-        received += chunk.byteLength;
-        if (received > MAX_MULTIPART_BYTES) throw tooLarge();
-        controller.enqueue(chunk);
-      },
-    }),
-  );
-  const input = Object.assign(
-    Readable.fromWeb(boundedBody as Parameters<typeof Readable.fromWeb>[0]),
-    {
-      headers: { ...Object.fromEntries(request.headers), 'transfer-encoding': 'chunked' },
-      method: request.method,
-    },
-  );
-
-  const parts = new Map<object, BlobPart[]>();
-  const parser = formidable({
-    allowEmptyFiles: false,
-    maxFileSize: MAX_MULTIPART_BYTES,
-    maxFiles: 20,
-    fileWriteStreamHandler(file) {
-      const chunks: BlobPart[] = [];
-      if (!file) throw new Error('Missing multipart file');
-      parts.set(file, chunks);
-      return new Writable({
-        write(chunk: Buffer<ArrayBuffer>, _encoding, callback) {
-          chunks.push(chunk);
-          callback();
-        },
-      });
-    },
-  });
+  const dir = await mkdtemp(path.join(tmpdir(), 'lobechat-upload-'));
   try {
-    const [fields, files] = await parser.parse(input as unknown as IncomingMessage);
-    const data = new FormData();
-    for (const [name, values] of Object.entries(fields)) {
-      for (const value of values ?? []) data.append(name, value);
-    }
-    for (const [name, entries] of Object.entries(files)) {
-      for (const file of entries ?? []) {
-        const chunks = parts.get(file);
-        if (!chunks) throw new Error('Multipart file data missing');
-        data.append(
-          name,
-          new File(chunks, file.originalFilename || file.newFilename, {
-            type: file.mimetype || 'application/octet-stream',
-          }),
-        );
+    const parser = formidable({
+      allowEmptyFiles: false,
+      maxFieldsSize: MAX_FORM_OVERHEAD,
+      maxFileSize: MAX_UPLOAD_FILE_BYTES,
+      maxFiles: 20,
+      maxTotalFileSize: MAX_UPLOAD_FILE_BYTES,
+      uploadDir: dir,
+    });
+
+    let fileBytes = 0;
+    const onPart = parser.onPart.bind(parser);
+    parser.onPart = (part) => {
+      if (part.mimetype)
+        part.on('data', (chunk: Buffer) => {
+          fileBytes += chunk.length;
+        });
+      return onPart(part);
+    };
+
+    const source = Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]);
+    // Feed small pieces with backpressure so a malformed header cannot consume
+    // the entire binary allowance before Formidable recognizes a file part.
+    async function* boundedInput() {
+      let received = 0;
+      for await (const chunk of source) {
+        const bytes = chunk as Buffer;
+        for (let i = 0; i < bytes.length; i += INPUT_CHUNK_BYTES) {
+          const piece = bytes.subarray(i, i + INPUT_CHUNK_BYTES);
+          received += piece.length;
+          if (
+            received > MAX_REQUEST_BYTES ||
+            received - fileBytes > MAX_FORM_OVERHEAD + 2 * INPUT_CHUNK_BYTES
+          )
+            throw tooLarge();
+          yield piece;
+        }
       }
     }
-    return data;
-  } catch (error) {
-    if (error instanceof HTTPException) throw error;
-    if (error && typeof error === 'object' && 'httpCode' in error && error.httpCode === 413)
-      throw tooLarge();
-    throw new HTTPException(400, { cause: error, message: 'Invalid multipart request' });
+    const input = Object.assign(Readable.from(boundedInput(), { highWaterMark: 1 }), {
+      headers: { ...Object.fromEntries(request.headers), 'transfer-encoding': 'chunked' },
+      method: request.method,
+    });
+
+    const data = new FormData();
+    try {
+      const [fields, files] = await parser.parse(input as unknown as IncomingMessage);
+      for (const [name, values] of Object.entries(fields)) {
+        for (const value of values ?? []) data.append(name, value);
+      }
+      for (const [name, entries] of Object.entries(files)) {
+        for (const file of entries ?? []) {
+          const blob = await openAsBlob(file.filepath, {
+            type: file.mimetype || 'application/octet-stream',
+          });
+          data.append(name, blob, file.originalFilename || file.newFilename);
+        }
+      }
+    } catch (error) {
+      if (error instanceof HTTPException) throw error;
+      if (error && typeof error === 'object' && 'httpCode' in error && error.httpCode === 413)
+        throw tooLarge();
+      throw new HTTPException(400, { cause: error, message: 'Invalid multipart request' });
+    } finally {
+      input.destroy();
+      source.destroy();
+    }
+    return await handle(data);
   } finally {
-    input.destroy();
+    await rm(dir, { force: true, recursive: true });
   }
 }

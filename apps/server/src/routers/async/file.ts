@@ -226,9 +226,12 @@ export const fileRouter = router({
         };
       }
 
-      let content: Uint8Array | undefined;
+      const asyncTask = await asyncTaskModel.findById(input.taskId);
+      if (!asyncTask) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Async Task not found' });
+
+      let localFile: Awaited<ReturnType<FileService['downloadStorageFileToLocal']>>;
       try {
-        content = await fileService.getFileByteArray(file.url);
+        localFile = await fileService.downloadStorageFileToLocal(file);
       } catch (e) {
         console.error(e);
         const errorCode = (e as any).Code;
@@ -261,33 +264,30 @@ export const fileRouter = router({
         throw e;
       }
 
-      if (!content) return;
-
-      const asyncTask = await asyncTaskModel.findById(input.taskId);
-
-      if (!asyncTask) throw new TRPCError({ code: 'BAD_REQUEST', message: 'Async Task not found' });
-
+      const deadline = new AbortController();
+      let timeout: ReturnType<typeof setTimeout> | undefined;
       try {
         const startAt = Date.now();
 
         const timeoutPromise = new Promise((_, reject) => {
-          setTimeout(() => {
-            reject(
-              new AsyncTaskError(
-                AsyncTaskErrorType.Timeout,
-                'chunking task is timeout, please try again',
-              ),
+          timeout = setTimeout(() => {
+            const error = new AsyncTaskError(
+              AsyncTaskErrorType.Timeout,
+              'chunking task is timeout, please try again',
             );
+            deadline.abort(error);
+            reject(error);
           }, ASYNC_TASK_TIMEOUT);
         });
 
-        const chunkingPromise = async () => {
+        const readChunks = async () => {
           // update the task status to processing
           await asyncTaskModel.update(input.taskId, { status: AsyncTaskStatus.Processing });
 
-          // parse file to document record first (for detailed content viewing)
+          deadline.signal.throwIfAborted();
+          // The detail view and chunker read the same local file, sequentially.
           try {
-            await documentService.parseFile(input.fileId);
+            await documentService.parseFile({ file: localFile.file, filePath: localFile.filePath });
           } catch (e) {
             // document parsing failure should not block chunking
             console.warn(
@@ -296,22 +296,25 @@ export const fileRouter = router({
             );
           }
 
-          // partition file to chunks
-          const chunkResult = await chunkService.chunkContent({
-            content,
+          deadline.signal.throwIfAborted();
+          return chunkService.chunkContent({
+            content: { filePath: localFile.filePath },
             fileType: file.fileType,
             filename: file.name,
           });
+        };
 
+        const chunkingPromise = async () => {
+          // A parser may still be reading after the deadline. Clean up as soon as it settles.
+          const chunkResult = await readChunks().finally(localFile.cleanup);
+          deadline.signal.throwIfAborted();
           // after finish partition, we need to filter out some elements
-          const chunks = chunkResult.chunks.map(
-            ({ text, ...item }): NewChunkItem => ({
-              ...item,
-              text: text ? sanitizeUTF8(text) : '',
-              userId: ctx.userId,
-              workspaceId,
-            }),
-          );
+          const chunks = chunkResult.chunks.map(({ text, ...item }): NewChunkItem => ({
+            ...item,
+            text: text ? sanitizeUTF8(text) : '',
+            userId: ctx.userId,
+            workspaceId,
+          }));
 
           const duration = Date.now() - startAt;
 
@@ -326,18 +329,18 @@ export const fileRouter = router({
 
           await chunkModel.bulkCreate(chunks, input.fileId);
 
+          deadline.signal.throwIfAborted();
           if (chunkResult.unstructuredChunks) {
-            const unstructuredChunks = chunkResult.unstructuredChunks.map(
-              (item): NewChunkItem => ({
-                ...item,
-                fileId: input.fileId,
-                userId: ctx.userId,
-                workspaceId,
-              }),
-            );
+            const unstructuredChunks = chunkResult.unstructuredChunks.map((item): NewChunkItem => ({
+              ...item,
+              fileId: input.fileId,
+              userId: ctx.userId,
+              workspaceId,
+            }));
             await chunkModel.bulkCreateUnstructuredChunks(unstructuredChunks);
           }
 
+          deadline.signal.throwIfAborted();
           // update the task status to success
           await asyncTaskModel.update(input.taskId, {
             duration,
@@ -351,7 +354,6 @@ export const fileRouter = router({
 
           return { success: true };
         };
-        // Race between the chunking process and the timeout
         return await Promise.race([chunkingPromise(), timeoutPromise]);
       } catch (e) {
         const error = e as any;
@@ -370,6 +372,8 @@ export const fileRouter = router({
           message: `File ${file.name}(${input.taskId}) failed to chunking: ${(e as Error).message}`,
           success: false,
         };
+      } finally {
+        clearTimeout(timeout);
       }
     }),
 });
