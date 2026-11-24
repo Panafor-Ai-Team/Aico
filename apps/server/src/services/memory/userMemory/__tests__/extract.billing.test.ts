@@ -1,8 +1,11 @@
 // @vitest-environment node
+import { AgentRuntimeErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { type MemoryExtractionPrivateConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { AicoManagedPolicyError } from '@/server/services/aico/managedPolicy';
+import { AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
 import { MemorySourceType } from '@/types/userMemory';
 
 const mocks = vi.hoisted(() => ({
@@ -169,6 +172,39 @@ describe('MemoryExtractionExecutor billing', () => {
         'failed',
         expect.anything(),
       );
+    });
+
+    it('reports the runtime error type without storing provider response details', async () => {
+      const executor = prepare();
+      const providerError = {
+        error: { headers: { authorization: 'fixture-secret' }, message: 'private response' },
+        errorType: AgentRuntimeErrorType.ModelNotFound,
+      };
+      vi.mocked((executor as any).getRuntime).mockRejectedValue(providerError);
+      const updateTask = vi.spyOn(AsyncTaskModel.prototype, 'update').mockResolvedValue({
+        command: 'UPDATE',
+        fields: [],
+        oid: 0,
+        rowCount: 1,
+        rows: [],
+      });
+      const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        await expect(
+          executor.extractTopic({ ...job, asyncTaskId: 'task-1', userInitiated: true }),
+        ).rejects.toBe(providerError);
+
+        expect(updateTask).toHaveBeenCalledWith('task-1', {
+          error: {
+            body: { detail: 'The configured memory analysis model was not found.' },
+            name: AsyncTaskErrorType.ServerError,
+          },
+          status: AsyncTaskStatus.Error,
+        });
+      } finally {
+        errorLog.mockRestore();
+        updateTask.mockRestore();
+      }
     });
 
     it('surfaces the refusal for user-initiated extraction', async () => {
