@@ -981,7 +981,7 @@ export class MemoryExtractionExecutor {
   ) {
     const insertedIds: string[] = [];
     const errors: MemoryExtractionTaskErrorItem[] = [];
-    const userMemoryModel = new UserMemoryModel(db, job.userId, model);
+    const userMemoryModel = new UserMemoryModel(db, job.userId);
 
     for (const [index, rawItem] of (result?.memories ?? []).entries()) {
       const normalizedItem = normalizeActivityMemoryCandidate(rawItem);
@@ -1085,7 +1085,7 @@ export class MemoryExtractionExecutor {
     db: Awaited<ReturnType<typeof getServerDB>>,
   ) {
     const insertedIds: string[] = [];
-    const userMemoryModel = new UserMemoryModel(db, job.userId, model);
+    const userMemoryModel = new UserMemoryModel(db, job.userId);
 
     for (const item of result?.memories ?? []) {
       const [summaryVector, detailsVector, descriptionVector] = await this.generateEmbeddings(
@@ -1148,7 +1148,7 @@ export class MemoryExtractionExecutor {
     db: Awaited<ReturnType<typeof getServerDB>>,
   ) {
     const insertedIds: string[] = [];
-    const userMemoryModel = new UserMemoryModel(db, job.userId, model);
+    const userMemoryModel = new UserMemoryModel(db, job.userId);
 
     for (const item of result?.memories ?? []) {
       const [summaryVector, detailsVector, situationVector, actionVector, keyLearningVector] =
@@ -1215,7 +1215,7 @@ export class MemoryExtractionExecutor {
     db: Awaited<ReturnType<typeof getServerDB>>,
   ) {
     const insertedIds: string[] = [];
-    const userMemoryModel = new UserMemoryModel(db, job.userId, model);
+    const userMemoryModel = new UserMemoryModel(db, job.userId);
 
     for (const item of result?.memories ?? []) {
       const [summaryVector, detailsVector, directiveVector] = await this.generateEmbeddings(
@@ -1273,7 +1273,7 @@ export class MemoryExtractionExecutor {
     db: Awaited<ReturnType<typeof getServerDB>>,
   ) {
     const insertedIds: string[] = [];
-    const userMemoryModel = new UserMemoryModel(db, job.userId, model);
+    const userMemoryModel = new UserMemoryModel(db, job.userId);
 
     const addActions = result?.add ?? [];
     const updateActions = result?.update ?? [];
@@ -1423,7 +1423,7 @@ export class MemoryExtractionExecutor {
     tokenLimit?: number,
   ): Promise<UserMemoryHybridSearchAggregatedResult> {
     const db = await this.db;
-    const userMemoryModel = new UserMemoryModel(db, userId, embeddingModel);
+    const userMemoryModel = new UserMemoryModel(db, userId);
     // TODO: make topK configurable
     const topK = 10;
     const aggregatedContent = await this.trimTextToTokenLimit(

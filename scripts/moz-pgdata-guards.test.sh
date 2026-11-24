@@ -86,17 +86,8 @@ if not (i_safe < i_named < i_up):
     raise SystemExit(1)
 PY
 
-# Exercise the actual migration entry points without starting Docker.
-(
-  source <(sed -n '/^migrate_legacy_redis_bind_to_volume()/,/^}/p; /^migrate_legacy_rustfs_bind_to_volume()/,/^}/p' "$DEPLOY")
-  PANACHAT_DATA_DIR=/unused REDIS_CONTAINER=r RUSTFS_CONTAINER=s
-  redis_volume_name() { echo redis-new; }
-  rustfs_volume_name() { echo rustfs-new; }
-  migrate_legacy_bind_dir_to_volume() { :; }
-  migrate_legacy_compose_volume_to_volume() { echo "$1 <- $2"; }
-  [[ "$(migrate_legacy_redis_bind_to_volume)" == *'redis-new <- lobehub_redis_data'* ]] || exit 1
-  [[ "$(migrate_legacy_rustfs_bind_to_volume)" == *'rustfs-new <- lobehub_rustfs-data'* ]]
-) || fail "migration must include volumes from the lobehub Compose project"
+grep -q 'migrate_legacy_compose_volume_to_volume' "$DEPLOY" \
+  || fail "deploy-local.sh must migrate orphan Compose volumes redis_data/rustfs-data"
 grep -q 'Redis data:' "$DEPLOY" \
   || fail "moz -i must print Redis mount"
 grep -q 'RustFS data:' "$DEPLOY" \

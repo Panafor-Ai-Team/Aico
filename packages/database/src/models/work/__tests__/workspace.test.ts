@@ -228,7 +228,7 @@ describe('WorkModel · listByWorkspace', () => {
     expect(work).toMatchObject({ userId, visibility: 'private' });
     expect((await ownerWorks.listByWorkspace({})).items).toHaveLength(1);
     expect((await memberWorks.listByWorkspace({})).items).toHaveLength(0);
-    const memberWork = await memberWorks.registerExternal({
+    const update = {
       changeType: 'updated',
       identifier: 'lobehub/lobehub#42',
       resourceId: 'lobehub/lobehub#42',
@@ -236,9 +236,34 @@ describe('WorkModel · listByWorkspace', () => {
       toolIdentifier: 'github',
       toolName: 'update_issue',
       toolCallId: 'member-call',
+    } as const;
+    const conflict = { code: 'CONFLICT' };
+    await Promise.all([
+      expect(memberWorks.registerExternal(update)).rejects.toMatchObject(conflict),
+      expect(memberWorks.registerExternal(update)).rejects.toMatchObject(conflict),
+    ]);
+    expect(await memberWorks.listVersions(work!.id)).toEqual([]);
+    expect(await ownerWorks.listVersions(work!.id)).toHaveLength(1);
+
+    const retry = await ownerWorks.registerExternal({
+      ...update,
+      toolCallId: 'tool-call-private-external',
     });
-    expect(memberWork).toMatchObject({ userId: userId2 });
-    expect(memberWork?.id).not.toEqual(work?.id);
+    expect(retry?.id).toBe(work!.id);
+    expect(await ownerWorks.listVersions(work!.id)).toHaveLength(1);
+    expect((await ownerWorks.registerExternal(update))?.id).toBe(work!.id);
+    expect(await ownerWorks.listVersions(work!.id)).toHaveLength(2);
+
+    // External resources have no backing-resource write authorization. Even a
+    // historically public projection must keep its original registrant.
+    await serverDB.update(works).set({ visibility: 'public' }).where(eq(works.id, work!.id));
+    await expect(memberWorks.registerExternal(update)).rejects.toMatchObject(conflict);
+    expect((await ownerWorks.listByWorkspace({})).items[0]).toMatchObject({ id: work!.id });
+    expect(await serverDB.query.works.findFirst({ where: eq(works.id, work!.id) })).toMatchObject({
+      resourceId: update.resourceId,
+      userId,
+      visibility: 'public',
+    });
   });
 
   it('flags an orphaned task work whose task was deleted without the tool', async () => {

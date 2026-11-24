@@ -7,6 +7,7 @@ import type {
   WorkType,
   WorkVisibility,
 } from '@lobechat/types';
+import { TRPCError } from '@trpc/server';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { documents } from '../../schemas/file';
@@ -167,6 +168,10 @@ export const registerWorkVersion = async (
           .onConflictDoNothing()
           .returning();
 
+        const writeScope = and(
+          workOwnership(txCtx),
+          identity.type === 'external' ? eq(works.userId, ctx.userId) : undefined,
+        );
         const [resolved] = inserted
           ? [inserted]
           : await tx
@@ -174,18 +179,29 @@ export const registerWorkVersion = async (
               .from(works)
               .where(
                 and(
-                  workOwnership(txCtx),
+                  writeScope,
                   eq(works.resourceType, identity.resourceType),
                   eq(works.resourceId, identity.resourceId),
                 ),
               )
               .limit(1);
-        if (!resolved) throw new Error(`Failed to resolve ${identity.type} Work identity`);
+        if (!resolved) {
+          // The workspace index identifies one Work per external resource. A
+          // registration alone cannot grant write access to its existing row.
+          if (ctx.workspaceId && identity.type === 'external') {
+            throw new TRPCError({
+              code: 'CONFLICT',
+              message:
+                'This workspace cannot register a second Work for the same external resource.',
+            });
+          }
+          throw new Error(`Failed to resolve ${identity.type} Work identity`);
+        }
 
         const [locked] = await tx
           .select()
           .from(works)
-          .where(and(eq(works.id, resolved.id), workOwnership(txCtx)))
+          .where(and(eq(works.id, resolved.id), writeScope))
           .for('update');
         if (!locked) throw new Error(`Work ${resolved.id} no longer exists`);
 
@@ -262,7 +278,7 @@ export const registerWorkVersion = async (
             userId: identity.userId,
             visibility: identity.visibility,
           })
-          .where(and(eq(works.id, locked.id), workOwnership(txCtx)))
+          .where(and(eq(works.id, locked.id), writeScope))
           .returning();
         if (!updatedWork) throw new Error(`Work ${locked.id} no longer exists`);
 

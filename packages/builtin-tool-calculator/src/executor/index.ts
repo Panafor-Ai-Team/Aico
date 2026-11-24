@@ -1,6 +1,6 @@
 import { BaseExecutor, type BuiltinToolResult, type IBuiltinToolExecutor } from '@lobechat/types';
 import { defBase } from '@thi.ng/base-n/base';
-import { all, create, format } from 'mathjs';
+import { format } from 'mathjs';
 import nerdamer from 'nerdamer-prime/all';
 
 import {
@@ -17,6 +17,14 @@ import {
   type SolveParams,
   type SortParams,
 } from '../types';
+import { createCalculatorMath } from './math';
+
+function clearSymbolicState() {
+  // Nerdamer retains expression history and declarations at module scope.
+  nerdamer.flush();
+  nerdamer.clearVars();
+  nerdamer.clearFunctions();
+}
 
 /**
  * Calculator Tool Executor
@@ -36,7 +44,12 @@ class CalculatorExecutor
   private evaluateMathExpression(expression: string, variables: Record<string, number> = {}): any {
     try {
       // Unit definitions and other evaluator state belong to this request.
-      const node = create(all).parse(expression);
+      const node = createCalculatorMath().parse(expression);
+
+      let nodes = 0;
+      node.traverse(() => {
+        if (++nodes > 512) throw new Error('Calculator expression exceeds 512 nodes');
+      });
 
       // Compile and evaluate with variables
       const compiled = node.compile();
@@ -416,6 +429,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 
@@ -447,6 +462,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 
@@ -478,6 +495,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 
@@ -520,6 +539,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 
@@ -550,6 +571,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 
@@ -590,6 +613,8 @@ class CalculatorExecutor
         },
         success: false,
       };
+    } finally {
+      clearSymbolicState();
     }
   };
 

@@ -1,9 +1,8 @@
 import { and, desc, eq } from 'drizzle-orm';
 
-import type { NewUserMemoryContext } from '../../schemas';
+import type { NewUserMemoryContext, UserMemoryContext } from '../../schemas';
 import { userMemories, userMemoriesContexts } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
-import { modelForVector } from './vectorModel';
 
 export class UserMemoryContextModel {
   private userId: string;
@@ -21,11 +20,7 @@ export class UserMemoryContextModel {
   create = async (params: Omit<NewUserMemoryContext, 'userId'>) => {
     const [result] = await this.db
       .insert(userMemoriesContexts)
-      .values({
-        ...params,
-        embeddingModel: modelForVector(params.descriptionVector, params.embeddingModel),
-        userId: this.userId,
-      })
+      .values({ ...params, userId: this.userId })
       .returning();
 
     return result;
@@ -81,14 +76,10 @@ export class UserMemoryContextModel {
     });
   };
 
-  update = async (id: string, value: Partial<NewUserMemoryContext>) => {
+  update = async (id: string, value: Partial<UserMemoryContext>) => {
     return this.db
       .update(userMemoriesContexts)
-      .set({
-        ...value,
-        embeddingModel: modelForVector(value.descriptionVector, value.embeddingModel),
-        updatedAt: new Date(),
-      })
+      .set({ ...value, updatedAt: new Date() })
       .where(and(eq(userMemoriesContexts.id, id), this.memoryWhere(userMemoriesContexts)));
   };
 }

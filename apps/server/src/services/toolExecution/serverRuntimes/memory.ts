@@ -278,7 +278,6 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     return this.memoryModel.searchMemory(
       { ...normalizedParams, queries: normalizedQueries, topK: effortConstrainedLimits },
       queryEmbeddings,
-      embeddingModel,
     ) as Promise<SearchMemoryResult>;
   };
 
@@ -896,12 +895,7 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       // fallback to medium
     }
 
-    const memoryModel = new UserMemoryModel(
-      context.serverDB,
-      context.userId,
-      (getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM)
-        .model,
-    );
+    const memoryModel = new UserMemoryModel(context.serverDB, context.userId);
 
     const service = new MemoryServerRuntimeService({
       agentId: context.agentId,

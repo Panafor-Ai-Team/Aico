@@ -539,7 +539,6 @@
     "dpdm-fast": "^1.0.14",
     "drizzle-dbml-generator": "^0.10.0",
     "drizzle-kit": "^0.31.10",
-    "esbuild": "^0.27.7",
     "eslint": "10.0.2",
     "eslint-plugin-mdx": "^3.8.1",
     "fake-indexeddb": "^6.2.5",

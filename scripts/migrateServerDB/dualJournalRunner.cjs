@@ -27,7 +27,7 @@ const DEFAULT_LOCK_KEY = 726_000_001;
  * @typedef {{ createdAt: number, hash: string, id: number }} LedgerRow
  * @typedef {{
  *   exec: (sql: string) => Promise<void>,
- *   query: <T = Record<string, any>>(sql: string, params?: unknown[]) => Promise<T[]>,
+ *   query: (sql: string, params?: unknown[]) => Promise<Record<string, any>[]>,
  * }} MigrationExecutor
  * @typedef {{
  *   applied: string[],

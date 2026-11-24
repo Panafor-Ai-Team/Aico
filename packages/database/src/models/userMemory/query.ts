@@ -658,7 +658,6 @@ export class UserMemoryQueryModel {
   constructor(
     private readonly db: LobeChatDatabase,
     private readonly userId: string,
-    private readonly embeddingModel?: string,
   ) {}
 
   private memoryWhere(table: { userId: any }) {
@@ -1767,7 +1766,6 @@ export class UserMemoryQueryModel {
   ) {
     const conditions = [
       isNotNull(userMemoriesActivities.narrativeVector),
-      sql`${userMemoriesActivities.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
       this.memoryWhere(userMemoriesActivities),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1829,7 +1827,6 @@ export class UserMemoryQueryModel {
   ) {
     const conditions = [
       isNotNull(userMemoriesContexts.descriptionVector),
-      sql`${userMemoriesContexts.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
       this.memoryWhere(userMemoriesContexts),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1931,7 +1928,6 @@ export class UserMemoryQueryModel {
   ) {
     const conditions = [
       isNotNull(userMemoriesExperiences.situationVector),
-      sql`${userMemoriesExperiences.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
       this.memoryWhere(userMemoriesExperiences),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1986,7 +1982,6 @@ export class UserMemoryQueryModel {
   ) {
     const conditions = [
       isNotNull(userMemoriesPreferences.conclusionDirectivesVector),
-      sql`${userMemoriesPreferences.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
       this.memoryWhere(userMemoriesPreferences),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -2040,7 +2035,6 @@ export class UserMemoryQueryModel {
   ): Promise<UserMemoryIdentitiesWithoutVectors[]> {
     const conditions = [
       isNotNull(userMemoriesIdentities.descriptionVector),
-      sql`${userMemoriesIdentities.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
       this.memoryWhere(userMemoriesIdentities),
       this.memoryWhere(userMemories),
       params.categories?.length

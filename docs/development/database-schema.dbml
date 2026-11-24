@@ -3537,7 +3537,6 @@ table user_memories_activities {
   associated_locations jsonb
   notes text
   narrative text
-  embedding_model text
   narrative_vector vector(1024)
   feedback text
   feedback_vector vector(1024)
@@ -3566,7 +3565,6 @@ table user_memories_contexts {
   associated_subjects jsonb
   title text
   description text
-  embedding_model text
   description_vector vector(1024)
   type varchar(255)
   current_status text
@@ -3592,7 +3590,6 @@ table user_memories_experiences {
   tags text[]
   type varchar(255)
   situation text
-  embedding_model text
   situation_vector vector(1024)
   reasoning text
   possible_outcome text
@@ -3624,7 +3621,6 @@ table user_memories_identities {
   tags text[]
   type varchar(255)
   description text
-  embedding_model text
   description_vector vector(1024)
   episodic_date "timestamp with time zone"
   relationship varchar(255)
@@ -3649,7 +3645,6 @@ table user_memories_preferences {
   metadata jsonb
   tags text[]
   conclusion_directives text
-  embedding_model text
   conclusion_directives_vector vector(1024)
   type varchar(255)
   suggestions text
@@ -4023,7 +4018,6 @@ table works {
   indexes {
     (resource_type, resource_id, user_id) [name: 'works_resource_user_unique', unique]
     (workspace_id, resource_type, resource_id) [name: 'works_resource_workspace_unique', unique]
-    (workspace_id, resource_type, resource_id, user_id) [name: 'works_external_workspace_owner_unique', unique]
     user_id [name: 'works_user_id_idx']
     workspace_id [name: 'works_workspace_id_idx']
     (workspace_id, visibility, user_id) [name: 'works_workspace_visibility_idx']

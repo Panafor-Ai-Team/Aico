@@ -23,16 +23,4 @@ const nextConfig = defineConfig({
   ...(isVercel ? vercelConfig : {}),
 });
 
-export default async function config(phase: string) {
-  if (phase === 'phase-development-server' || phase === 'phase-production-build') {
-    const { buildCalculatorWorker } = await import('./scripts/buildCalculatorWorker.cjs');
-    buildCalculatorWorker();
-  }
-  return {
-    ...nextConfig,
-    outputFileTracingIncludes: {
-      ...nextConfig.outputFileTracingIncludes,
-      '*': [...(nextConfig.outputFileTracingIncludes?.['*'] ?? []), 'dist/calculator-worker.cjs'],
-    },
-  };
-}
+export default nextConfig;

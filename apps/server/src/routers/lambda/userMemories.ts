@@ -242,12 +242,7 @@ const memoryProcedure = authedProcedure.use(serverDatabase).use(async (opts) => 
       activityModel: new UserMemoryActivityModel(ctx.serverDB, ctx.userId),
       experienceModel: new UserMemoryExperienceModel(ctx.serverDB, ctx.userId),
       identityModel: new UserMemoryIdentityModel(ctx.serverDB, ctx.userId),
-      memoryModel: new UserMemoryModel(
-        ctx.serverDB,
-        ctx.userId,
-        (getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM)
-          .model,
-      ),
+      memoryModel: new UserMemoryModel(ctx.serverDB, ctx.userId),
       memoryEffort,
     },
   });

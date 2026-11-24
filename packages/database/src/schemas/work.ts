@@ -6,7 +6,7 @@ import type {
   WorkVersionMetadata,
   WorkVisibility,
 } from '@lobechat/types';
-import { isNotNull, isNull, sql } from 'drizzle-orm';
+import { isNotNull, isNull } from 'drizzle-orm';
 import { index, integer, jsonb, pgTable, text, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 import { idGenerator } from '../utils/idGenerator';
@@ -110,10 +110,7 @@ export const works = pgTable(
     /** Deduplicates workspace Works and serves the workspace resource upsert conflict target. */
     uniqueIndex('works_resource_workspace_unique')
       .on(t.workspaceId, t.resourceType, t.resourceId)
-      .where(sql`${t.workspaceId} is not null and ${t.type} <> 'external'`),
-    uniqueIndex('works_external_workspace_owner_unique')
-      .on(t.workspaceId, t.resourceType, t.resourceId, t.userId)
-      .where(sql`${t.workspaceId} is not null and ${t.type} = 'external'`),
+      .where(isNotNull(t.workspaceId)),
     /** Supports user-scoped ownership filters and cascading cleanup when a user is deleted. */
     index('works_user_id_idx').on(t.userId),
     /** Supports workspace-scoped ownership filters and cascading cleanup when a workspace is deleted. */
