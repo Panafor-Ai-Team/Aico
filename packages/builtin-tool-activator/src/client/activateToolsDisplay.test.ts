@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import pluginLocale from '@/locales/default/plugin';
 
-import { getActivateToolsDisplay } from './display';
+import { getActivateToolsDisplay } from './activateToolsDisplay';
 
 /** i18next stand-in backed by the real default `plugin` namespace. */
 const t = (key: string, options: { defaultValue: string }) =>
@@ -53,5 +53,14 @@ describe('getActivateToolsDisplay', () => {
     );
 
     expect(display.visibleTools.map((tool) => tool.name)).toEqual(['GitHub']);
+  });
+
+  it('names lobe-image-generation "Image Generation Assistant" in the expanded tool call', () => {
+    const display = getActivateToolsDisplay(['lobe-image-generation'], undefined, t);
+
+    expect(display.visibleTools).toEqual([
+      { identifier: 'lobe-image-generation', name: 'Image Generation Assistant' },
+    ]);
+    expect(allLabels(display).join(' ')).not.toMatch(LEAK);
   });
 });

@@ -1,5 +1,10 @@
 import { WEB_ONBOARDING } from '@lobechat/builtin-agents';
 import {
+  ActivatorApiName,
+  LobeActivatorIdentifier,
+  LobeActivatorRenders,
+} from '@lobechat/builtin-tool-activator/client';
+import {
   ClaudeCodeIdentifier as ClaudeCodeToolIdentifier,
   ClaudeCodeInspectors,
   ClaudeCodeInterventions,
@@ -61,6 +66,11 @@ describe('builtin tool registry', () => {
   it('registers group agent builder createGroup inspector', () => {
     expect(builtinToolIdentifiers).toContain(GroupAgentBuilderIdentifier);
     expect(GroupAgentBuilderInspectors[GroupAgentBuilderApiName.createGroup]).toBeDefined();
+  });
+
+  it('registers an activateTools render so the chat shows localized tool names', () => {
+    expect(LobeActivatorRenders[ActivatorApiName.activateTools]).toBeDefined();
+    expect(getBuiltinRender(LobeActivatorIdentifier, ActivatorApiName.activateTools)).toBeDefined();
   });
 
   it('registers shared Linear MCP surfaces for Claude Code server variants', () => {
