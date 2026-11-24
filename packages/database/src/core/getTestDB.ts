@@ -10,6 +10,7 @@ import { Pool as NodePool } from 'pg';
 
 import { serverDBEnv } from '@/config/db';
 
+import { isOptionalPgSearchMigration } from '../../../../scripts/migrateServerDB/bm25Compatibility';
 import * as schema from '../schemas';
 import type { LobeChatDatabase } from '../type';
 
@@ -79,11 +80,7 @@ export const getTestDB = async (): Promise<LobeChatDatabase> => {
   `);
 
   for (const migration of migrations) {
-    const skipSql = migration.sql.some(
-      (s) => s.toLowerCase().includes('pg_search') || s.toLowerCase().includes('bm25'),
-    );
-
-    if (!skipSql) {
+    if (!isOptionalPgSearchMigration(migration)) {
       for (const stmt of migration.sql) {
         await testClientDB.execute(sql.raw(stmt));
       }
