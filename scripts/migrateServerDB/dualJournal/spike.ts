@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
-import { migrationUsesPgSearchOrBm25 } from '../bm25Compatibility';
+import { isOptionalPgSearchMigration } from '../bm25Compatibility';
 import { diffSnapshots, schemaSnapshot } from './catalog';
 import {
   AICO_EQUIVALENCES,
@@ -101,7 +101,7 @@ const createDb = async (): Promise<SpikeDb> => {
 };
 
 /** Set in main: BM25/pg_search migrations are recorded as skipped only where unavailable. */
-let skip: ((entry: { statements: string[] }) => boolean) | undefined;
+let skip: typeof isOptionalPgSearchMigration | undefined;
 
 /** Row checksums of every table, so an upgrade provably leaves existing rows untouched. */
 const dataChecksums = async (executor: MigrationExecutor) => {
@@ -166,7 +166,7 @@ const main = async () => {
     `SELECT EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'pg_search') AS available`,
   );
   await probe.close();
-  skip = available ? undefined : (entry) => migrationUsesPgSearchOrBm25(entry.statements);
+  skip = available ? undefined : isOptionalPgSearchMigration;
 
   const results: Record<string, unknown> = {
     backend: pgUrl ? 'postgres' : 'pglite',

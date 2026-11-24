@@ -195,6 +195,17 @@ describe('diagnoseTopic', () => {
       expect(diagnoseTopic(branched).issues).toHaveLength(0);
     });
 
+    it('preserves the inferred visible branch when the stored index exceeds the branch count', () => {
+      const branched = build([
+        { id: 'u1', meta: { activeBranchIndex: 5 }, role: 'user', t: 0 },
+        { content: 'kept', id: 'a1', parent: 'u1', role: 'assistant', t: 10 },
+        { content: 'discarded', id: 'a2', parent: 'u1', role: 'assistant', t: 20 },
+        { content: 'continue', id: 'u2', parent: 'a1', role: 'user', t: 30 },
+      ]);
+      expect(renderedIds(branched).has('u2')).toBe(true);
+      expect(diagnoseTopic(branched).patch).toEqual([]);
+    });
+
     it('leaves a stale index above a single child alone', () => {
       // With nothing to choose between, the reader never consults the index — the answer
       // renders fine and there is nothing to repair.

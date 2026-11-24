@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { CUSTOM_DOCUMENT_FILE_TYPE, CUSTOM_FOLDER_FILE_TYPE } from '@lobechat/const';
 import { type LobeChatDatabase } from '@lobechat/database';
-import { type DocumentItem } from '@lobechat/database/schemas';
+import { type DocumentItem, type FileItem } from '@lobechat/database/schemas';
 import { documents, files } from '@lobechat/database/schemas';
 import { loadFile, UnsupportedFileTypeError } from '@lobechat/file-loaders';
 import { TRPCError } from '@trpc/server';
@@ -840,12 +840,19 @@ export class DocumentService {
    * transaction scoped, so a nested call would hold it until the outer
    * transaction commits instead of releasing it after the insert.
    */
-  async parseFile(fileId: string): Promise<LobeDocument> {
+  async parseFile(
+    source: string | { file: Pick<FileItem, 'id' | 'name' | 'parentId' | 'url'>; filePath: string },
+  ): Promise<LobeDocument> {
+    // A prepared file comes from the caller's scoped storage lookup. Its caller owns cleanup.
+    const fileId = typeof source === 'string' ? source : source.file.id;
     // Idempotent: return existing document if already parsed
     const existingDoc = await this.documentModel.findByFileId(fileId);
     if (existingDoc) return existingDoc as LobeDocument;
 
-    const { filePath, file, cleanup } = await this.fileService.downloadFileToLocal(fileId);
+    const { filePath, file, cleanup } =
+      typeof source === 'string'
+        ? await this.fileService.downloadFileToLocal(fileId)
+        : { ...source, cleanup: undefined };
 
     const logPrefix = `[${file.name}]`;
     log(`${logPrefix} Starting to parse file, path: ${filePath}`);
@@ -917,7 +924,7 @@ export class DocumentService {
       console.error(`${logPrefix} File parsing failed:`, parseError);
       throw parseError;
     } finally {
-      cleanup();
+      cleanup?.();
     }
   }
 }

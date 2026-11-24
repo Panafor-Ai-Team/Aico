@@ -132,6 +132,7 @@ export class GroupMessageFlattenProcessor extends BaseProcessor {
                 };
 
                 // Preserve parent message references
+                if (message.agentId) toolMsg.agentId = message.agentId;
                 if (message.parentId) toolMsg.parentId = message.parentId;
                 if (message.threadId) toolMsg.threadId = message.threadId;
                 if (message.groupId) toolMsg.groupId = message.groupId;

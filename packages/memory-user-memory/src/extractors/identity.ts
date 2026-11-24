@@ -41,7 +41,8 @@ export class IdentityExtractor extends BaseMemoryExtractor<
   protected getTemplateProps(options: IdentityExtractorOptions) {
     return {
       availableCategories: options.availableCategories,
-      existingIdentitiesContext: options.existingIdentitiesContext,
+      existingIdentitiesContext:
+        options.existingIdentitiesContext ?? options.retrievedIdentitiesContext,
       language: options.language,
       retrievedContext: options.retrievedContexts?.join('\n\n') || 'No similar memories retrieved.',
       sessionDate: options.sessionDate,

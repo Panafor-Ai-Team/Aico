@@ -385,7 +385,7 @@ export class QQGatewayConnection {
 
     // Send first heartbeat after a random jitter (as per spec)
     const jitter = Math.random() * intervalMs;
-    setTimeout(() => {
+    this.heartbeatTimer = setTimeout(() => {
       if (this.closed || this.abortSignal?.aborted) return;
       this.sendHeartbeat();
 
@@ -427,9 +427,11 @@ export class QQGatewayConnection {
       t: payload.t,
     };
 
+    const body = JSON.stringify(webhookPayload);
     fetch(this.webhookUrl, {
-      body: JSON.stringify(webhookPayload),
-      headers: { 'Content-Type': 'application/json' },
+      body,
+      headers: { 'Content-Type': 'application/json', ...this.api.webhookHeaders(body) },
+      redirect: 'error',
       method: 'POST',
       signal: AbortSignal.timeout(30_000),
     }).catch((err) => {

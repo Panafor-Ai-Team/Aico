@@ -773,6 +773,10 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
             includeUsageRequested,
             model: payload.model,
             pricing: await getModelPricing(payload.model, this.id, options?.pricingContext),
+            ...('enable_thinking' in postPayload &&
+              typeof postPayload.enable_thinking === 'boolean' && {
+                pricingOptions: { lookupParams: { thinkingMode: postPayload.enable_thinking } },
+              }),
             provider: this.id,
             thoughtSignatureScope,
           },

@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
-import { migrationUsesPgSearchOrBm25 } from '../bm25Compatibility';
+import { isOptionalPgSearchMigration } from '../bm25Compatibility';
 import { diffSnapshots, schemaSnapshot } from './catalog';
 import { type MigrationExecutor, type MigrationTrack, readTrack, runDualJournal } from './runner';
 import { AICO_MIGRATIONS_FOLDER, MAIN_MIGRATIONS_FOLDER } from './tracks';
@@ -45,7 +45,7 @@ const createDb = async () => {
 const migrate = (executor: MigrationExecutor, tracks: MigrationTrack[]) =>
   runDualJournal({
     executor,
-    skip: (entry) => migrationUsesPgSearchOrBm25(entry.statements),
+    skip: isOptionalPgSearchMigration,
     tracks,
   });
 

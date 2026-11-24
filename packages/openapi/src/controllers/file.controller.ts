@@ -2,6 +2,7 @@ import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 
 import { BaseController } from '../common/base.controller';
+import { withUploadForm } from '../helpers/file';
 import { FileUploadService } from '../services/file.service';
 import type {
   BatchFileUploadFormFields,
@@ -55,60 +56,60 @@ export class FileController extends BaseController {
       const db = await this.getDatabase();
       const fileService = new FileUploadService(db, userId, this.getWorkspaceId(c));
 
-      // Process multipart/form-data (returns object: { fields, files })
-      const formData = await this.getFormData(c);
-      const files: File[] = [];
+      return await withUploadForm(c, async (formData) => {
+        const files: File[] = [];
 
-      // Compatibility: get files from 'files' or 'files[]' field
-      // because the Stainless SDK automatically appends [] suffix to array fields
-      let fileEntries = formData.getAll('files');
-      if (fileEntries.length === 0) {
-        fileEntries = formData.getAll('files[]');
-      }
-
-      for (const file of fileEntries) {
-        if (!(file instanceof File)) {
-          throw new HTTPException(400, { message: 'Every files entry must be a binary file' });
+        // Compatibility: get files from 'files' or 'files[]' field
+        // because the Stainless SDK automatically appends [] suffix to array fields
+        let fileEntries = formData.getAll('files');
+        if (fileEntries.length === 0) {
+          fileEntries = formData.getAll('files[]');
         }
-        files.push(file);
-      }
 
-      if (!files.length) {
-        return this.error(c, 'No files provided', 400);
-      }
+        for (const file of fileEntries) {
+          if (!(file instanceof File)) {
+            throw new HTTPException(400, { message: 'Every files entry must be a binary file' });
+          }
+          files.push(file);
+        }
 
-      if (files.length > 20) {
-        return this.error(c, 'A batch can contain at most 20 files', 400);
-      }
+        if (!files.length) {
+          return this.error(c, 'No files provided', 400);
+        }
 
-      const fields = parseMultipartFields<BatchFileUploadFormFields>(
-        BatchFileUploadFormFieldsSchema.safeParse(
-          getMultipartTextFields(formData, [
-            'agentId',
-            'directory',
-            'knowledgeBaseId',
-            'sessionId',
-            'skipCheckFileType',
-          ]),
-        ),
-      );
+        if (files.length > 20) {
+          return this.error(c, 'A batch can contain at most 20 files', 400);
+        }
 
-      const request: BatchFileUploadRequest = {
-        agentId: fields.agentId,
-        directory: fields.directory,
-        files,
-        knowledgeBaseId: fields.knowledgeBaseId,
-        sessionId: fields.sessionId,
-        skipCheckFileType: fields.skipCheckFileType,
-      };
+        const fields = parseMultipartFields<BatchFileUploadFormFields>(
+          BatchFileUploadFormFieldsSchema.safeParse(
+            getMultipartTextFields(formData, [
+              'agentId',
+              'directory',
+              'knowledgeBaseId',
+              'sessionId',
+              'skipCheckFileType',
+            ]),
+          ),
+        );
 
-      const result = await fileService.uploadFiles(request);
+        const request: BatchFileUploadRequest = {
+          agentId: fields.agentId,
+          directory: fields.directory,
+          files,
+          knowledgeBaseId: fields.knowledgeBaseId,
+          sessionId: fields.sessionId,
+          skipCheckFileType: fields.skipCheckFileType,
+        };
 
-      return this.success(
-        c,
-        result,
-        `Batch upload completed: ${result.summary.successful} successful, ${result.summary.failed} failed`,
-      );
+        const result = await fileService.uploadFiles(request);
+
+        return this.success(
+          c,
+          result,
+          `Batch upload completed: ${result.summary.successful} successful, ${result.summary.failed} failed`,
+        );
+      });
     } catch (error) {
       return this.handleError(c, error);
     }
@@ -191,33 +192,34 @@ export class FileController extends BaseController {
       const db = await this.getDatabase();
       const fileService = new FileUploadService(db, userId, this.getWorkspaceId(c));
 
-      const formData = await this.getFormData(c);
-      const file = formData.get('file');
+      return await withUploadForm(c, async (formData) => {
+        const file = formData.get('file');
 
-      if (!(file instanceof File)) {
-        return this.error(c, 'No file provided', 400);
-      }
+        if (!(file instanceof File)) {
+          return this.error(c, 'No file provided', 400);
+        }
 
-      const fields = parseMultipartFields<FileUploadFormFields>(
-        FileUploadFormFieldsSchema.safeParse(
-          getMultipartTextFields(formData, [
-            'agentId',
-            'directory',
-            'knowledgeBaseId',
-            'sessionId',
-            'skipCheckFileType',
-            'skipDeduplication',
-          ]),
-        ),
-      );
+        const fields = parseMultipartFields<FileUploadFormFields>(
+          FileUploadFormFieldsSchema.safeParse(
+            getMultipartTextFields(formData, [
+              'agentId',
+              'directory',
+              'knowledgeBaseId',
+              'sessionId',
+              'skipCheckFileType',
+              'skipDeduplication',
+            ]),
+          ),
+        );
 
-      const options: PublicFileUploadRequest = {
-        ...fields,
-      };
+        const options: PublicFileUploadRequest = {
+          ...fields,
+        };
 
-      const result = await fileService.uploadFile(file, options);
+        const result = await fileService.uploadFile(file, options);
 
-      return this.success(c, result, 'Public file uploaded successfully');
+        return this.success(c, result, 'Public file uploaded successfully');
+      });
     } catch (error) {
       return this.handleError(c, error);
     }

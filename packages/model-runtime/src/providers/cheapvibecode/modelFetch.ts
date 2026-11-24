@@ -48,11 +48,9 @@ export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
   const supportsReasoning = model.supports_reasoning === true;
 
   return {
-    abilities: {
-      functionCall: model.supports_tools ?? undefined,
-      reasoning: model.supports_reasoning ?? undefined,
-      vision: model.supports_vision ?? undefined,
-    },
+    functionCall: model.supports_tools ?? undefined,
+    reasoning: model.supports_reasoning ?? undefined,
+    vision: model.supports_vision ?? undefined,
     contextWindowTokens: Number.isFinite(contextWindowTokens) ? contextWindowTokens : undefined,
     description: model.description ?? undefined,
     displayName: model.display_name ?? model.name ?? model.id,

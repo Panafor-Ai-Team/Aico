@@ -101,26 +101,26 @@ const executePreparedCall = async (
   let lastOutput: LLMAttemptOutput | undefined;
   let terminalError: unknown;
 
-  // Clear photo asks: skip the chat model and run generateImage the same way
-  // Create → Image does (user text → image pipeline), so reasoning models cannot
-  // invent a plaintext prompt instead of producing a photo.
-  const directToolCalls = prepared.context.directToolCalls;
-  if (directToolCalls?.length) {
-    return await finalizeCallLlmTurn({
-      assistantMessageId: prepared.assistantMessageId,
-      events,
-      host,
-      model: prepared.model,
-      output: emptyDirectToolCallOutput(directToolCalls),
-      provider: prepared.provider,
-      recordResult: trace?.recordResult?.bind(trace),
-      shouldReplayAssistantReasoning: prepared.context.replayAssistantReasoning,
-      state: prepared.state,
-      stepLabel: prepared.stepLabel,
-    });
-  }
-
   try {
+    // Clear photo asks: skip the chat model and run generateImage the same way
+    // Create → Image does (user text → image pipeline), so reasoning models cannot
+    // invent a plaintext prompt instead of producing a photo.
+    const directToolCalls = prepared.context.directToolCalls;
+    if (directToolCalls?.length) {
+      return await finalizeCallLlmTurn({
+        assistantMessageId: prepared.assistantMessageId,
+        events,
+        host,
+        model: prepared.model,
+        output: emptyDirectToolCallOutput(directToolCalls),
+        provider: prepared.provider,
+        recordResult: trace?.recordResult?.bind(trace),
+        shouldReplayAssistantReasoning: prepared.context.replayAssistantReasoning,
+        state: prepared.state,
+        stepLabel: prepared.stepLabel,
+      });
+    }
+
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       const execution = await runWithTrace(trace, () =>
         llm.runAttempt({

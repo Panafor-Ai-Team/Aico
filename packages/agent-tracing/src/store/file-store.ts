@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -20,20 +21,28 @@ export class FileSnapshotStore implements ISnapshotStore {
     await fs.mkdir(this.dir, { recursive: true });
 
     const ts = new Date(snapshot.startedAt).toISOString().replaceAll(':', '-');
-    const shortId = snapshot.traceId.slice(0, 12);
-    const filename = `${ts}_${shortId}.json`;
+    const encodedId = encodeURIComponent(snapshot.traceId.slice(0, 12));
+    const filename = `${ts}_${encodedId}.json`;
     const filePath = path.join(this.dir, filename);
-
-    await fs.writeFile(filePath, JSON.stringify(snapshot, null, 2), 'utf8');
-
-    // Update latest symlink
-    const latestPath = path.join(this.dir, 'latest.json');
+    const content = JSON.stringify(snapshot, null, 2);
     try {
-      await fs.unlink(latestPath);
-    } catch {
-      // ignore if doesn't exist
+      await fs.writeFile(filePath, content, { flag: 'wx' });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+      const previous = JSON.parse(await fs.readFile(filePath, 'utf8')) as ExecutionSnapshot;
+      if (previous.traceId !== snapshot.traceId) {
+        throw new Error(`Another trace already occupies snapshot ${filename}`, { cause: error });
+      }
+      await fs.writeFile(filePath, content, 'utf8');
     }
-    await fs.symlink(filename, latestPath);
+
+    const temporaryLink = path.join(this.dir, randomUUID() + '.tmp');
+    try {
+      await fs.symlink(filename, temporaryLink);
+      await fs.rename(temporaryLink, path.join(this.dir, 'latest.json'));
+    } finally {
+      await fs.rm(temporaryLink, { force: true });
+    }
   }
 
   async get(traceId: string): Promise<ExecutionSnapshot | null> {
@@ -41,17 +50,21 @@ export class FileSnapshotStore implements ISnapshotStore {
 
     // Search completed snapshots first
     const files = await this.listFiles();
-    const match = files.find((f) => f.includes(traceId.slice(0, 12)));
-    if (match) {
-      const content = await fs.readFile(path.join(this.dir, match), 'utf8');
-      return JSON.parse(content) as ExecutionSnapshot;
+    let prefixMatch: ExecutionSnapshot | undefined;
+    const prefix = traceId.slice(0, 12);
+    for (const file of files) {
+      if (!file.includes(prefix) && !file.includes(encodeURIComponent(prefix))) continue;
+      const content = await fs.readFile(path.join(this.dir, file), 'utf8');
+      const snapshot = JSON.parse(content) as ExecutionSnapshot;
+      if (snapshot.traceId === traceId || snapshot.operationId === traceId) return snapshot;
+      if (snapshot.traceId.startsWith(traceId)) prefixMatch ??= snapshot;
     }
 
     // Fallback to partials
     const partial = await this.getPartial(traceId);
     if (partial) return partialToSnapshot(partial);
 
-    return null;
+    return prefixMatch ?? null;
   }
 
   async list(options?: { limit?: number }): Promise<SnapshotSummary[]> {

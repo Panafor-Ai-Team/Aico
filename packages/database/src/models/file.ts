@@ -297,7 +297,8 @@ export class FileModel {
       // 4. Delete file record
       await tx.delete(files).where(and(eq(files.id, id), this.ownership()));
 
-      if (!fileHash) return;
+      if (!removeGlobalFile) return;
+      if (!fileHash) return { ...file, globalFileUrl: undefined };
 
       const result = await tx
         .select({ count: count() })
@@ -308,7 +309,7 @@ export class FileModel {
 
       // delete the file from global file if it is not used by other files
       // if `DISABLE_REMOVE_GLOBAL_FILE` is true, we will not remove the global file
-      if (fileCount === 0 && removeGlobalFile) {
+      if (fileCount === 0) {
         const [globalRow] = await tx
           .delete(globalFiles)
           .where(eq(globalFiles.hashId, fileHash))
@@ -319,6 +320,8 @@ export class FileModel {
         // up both instead of leaking the global object.
         return { ...file, globalFileUrl: globalRow?.url as string | undefined };
       }
+      const unused = await this.filterUnreferencedStorageKeys([file.url], tx);
+      if (unused.length) return { ...file, globalFileUrl: undefined };
     };
 
     return await (trx ? executeInTransaction(trx) : this.db.transaction(executeInTransaction));
@@ -425,7 +428,7 @@ export class FileModel {
       await trx.delete(files).where(and(inArray(files.id, targetIds), this.ownership()));
 
       // If global files don't need to be deleted, no storage object should be removed.
-      if (!removeGlobalFile || hashList.length === 0) return [];
+      if (!removeGlobalFile) return [];
 
       // 4. Find hashes that are no longer referenced
       const remainingFiles = await trx
@@ -441,8 +444,6 @@ export class FileModel {
       // Find hashes to delete (those no longer used by any file)
       const hashesToDelete = hashList.filter((hash) => !usedHashes.has(hash));
 
-      if (hashesToDelete.length === 0) return [];
-
       // 5. Delete global files that are no longer referenced
       const deletedGlobals = await trx
         .delete(globalFiles)
@@ -451,10 +452,19 @@ export class FileModel {
       const globalUrlByHash = new Map(deletedGlobals.map((row) => [row.hashId, row.url]));
 
       const hashesToDeleteSet = new Set(hashesToDelete);
+      const unusedUrls = new Set(
+        await this.filterUnreferencedStorageKeys(
+          fileList.map((f) => f.url),
+          trx,
+        ),
+      );
 
       // Return only files whose backing global object became unreferenced.
       return fileList
-        .filter((file) => file.fileHash && hashesToDeleteSet.has(file.fileHash))
+        .filter(
+          (file) =>
+            unusedUrls.has(file.url) || (file.fileHash && hashesToDeleteSet.has(file.fileHash)),
+        )
         .map((file) => ({
           ...file,
           globalFileUrl: globalUrlByHash.get(file.fileHash!) as string | undefined,

@@ -225,80 +225,8 @@ export class FlatListBuilder {
       // narration step that heads a tool-using chain — the latter must seed the
       // group instead of splitting into its own standalone bubble. Supervisors
       // are excluded from the toolless-head path so they still fall to 2b.
-      if (
-        message.role === 'assistant' &&
-        ((message.tools && message.tools.length > 0) ||
-          (!isSupervisorMessage(message) && this.messageCollector.isToolChainHead(message)))
-      ) {
-        // Collect the entire assistant group chain
-        const assistantChain: Message[] = [];
-        const allToolMessages: Message[] = [];
-        this.messageCollector.collectAssistantChain(
-          message,
-          allMessages,
-          assistantChain,
-          allToolMessages,
-          processedIds,
-        );
-
-        // Gather external-signal callback blocks () for any
-        // tool in the chain that fired toolless reactive replies
-        // (Monitor stdout pushes, etc.). Snapshot now so the UI doesn't
-        // need to query messageMap; mark callback messages as processed
-        // so they don't render as separate top-level bubbles.
-        const signalBlocks = this.messageCollector.collectFlatSignalCallbacks(
-          allToolMessages,
-          allMessages,
-        );
-
-        // Post-task-summary turns () — toolless siblings of
-        // the callbacks under the same tool_result, tagged with
-        // `signal.type === 'task-completion'`. Belong inside the same
-        // AssistantGroup, rendered AFTER the SignalCallbacks accordion.
-        const taskCompletionMessages = this.messageCollector.collectFlatTaskCompletions(
-          allToolMessages,
-          allMessages,
-        );
-
-        // A broadcast turn renders its members as one in-bubble council block.
-        // Gather them before building the group so they embed inside it.
-        const council = this.collectCouncilMembers(allToolMessages, allMessages, processedIds);
-
-        // Create assistantGroup virtual message
-        const groupMessage = this.createAssistantGroupMessage(
-          assistantChain[0],
-          assistantChain,
-          allToolMessages,
-          signalBlocks,
-          taskCompletionMessages,
-          council?.members,
-        );
-        flatList.push(groupMessage);
-
-        // Mark all as processed
-        assistantChain.forEach((m) => processedIds.add(m.id));
-        allToolMessages.forEach((m) => processedIds.add(m.id));
-        for (const block of signalBlocks) {
-          for (const cb of block.callbacks) processedIds.add(cb.id);
-        }
-        for (const completion of taskCompletionMessages) {
-          processedIds.add(completion.id);
-        }
-
-        // Surface the supervisor's post-council reply (attached to one member).
-        if (council) {
-          for (const memberId of council.memberIds) {
-            this.buildFlatListRecursive(memberId, flatList, processedIds, allMessages);
-          }
-        }
-
-        this.continueAfterAssistantGroup(
-          assistantChain,
-          allToolMessages,
-          flatList,
-          processedIds,
-          allMessages,
-        );
+      if (this.isAssistantGroupHead(message)) {
+        this.processAssistantGroup(message, flatList, processedIds, allMessages);
         continue;
       }
 
@@ -376,47 +304,11 @@ export class FlatListBuilder {
         const activeBranchMsg = this.messageMap.get(activeBranchId);
         if (activeBranchMsg) {
           // Check if active branch is assistant with tools (should be assistantGroup)
-          if (
-            activeBranchMsg.role === 'assistant' &&
-            activeBranchMsg.tools &&
-            activeBranchMsg.tools.length > 0
-          ) {
-            // Collect the entire assistant group chain
-            const assistantChain: Message[] = [];
-            const allToolMessages: Message[] = [];
-            this.messageCollector.collectAssistantChain(
-              activeBranchMsg,
-              allMessages,
-              assistantChain,
-              allToolMessages,
-              processedIds,
-            );
-
-            // Create assistantGroup virtual message with branch metadata
-            const groupMessage = this.createAssistantGroupMessage(
-              assistantChain[0],
-              assistantChain,
-              allToolMessages,
-            );
-            // Add branch info to the assistantGroup message
-            const groupMessageWithBranches = this.createMessageWithBranches(
-              groupMessage,
-              nonToolChildMessages.length,
-              activeBranchIndex,
-            );
-            flatList.push(groupMessageWithBranches);
-
-            // Mark all as processed
-            assistantChain.forEach((m) => processedIds.add(m.id));
-            allToolMessages.forEach((m) => processedIds.add(m.id));
-
-            this.continueAfterAssistantGroup(
-              assistantChain,
-              allToolMessages,
-              flatList,
-              processedIds,
-              allMessages,
-            );
+          if (this.isAssistantGroupHead(activeBranchMsg)) {
+            this.processAssistantGroup(activeBranchMsg, flatList, processedIds, allMessages, {
+              count: nonToolChildMessages.length,
+              index: activeBranchIndex,
+            });
           } else {
             // Regular assistant message (not assistantGroup) - add branch info
             const activeBranchWithBranches = this.createMessageWithBranches(
@@ -484,15 +376,20 @@ export class FlatListBuilder {
     }
   }
 
-  /**
-   * Process an assistant message with tools into an AssistantGroup
-   * Extracted to avoid code duplication in task children handling
-   */
+  private isAssistantGroupHead(message: Message): boolean {
+    return (
+      message.role === 'assistant' &&
+      (!!message.tools?.length ||
+        (!isSupervisorMessage(message) && this.messageCollector.isToolChainHead(message)))
+    );
+  }
+
   private processAssistantGroup(
     message: Message,
     flatList: Message[],
     processedIds: Set<string>,
     allMessages: Message[],
+    branch?: { count: number; index: number },
   ): void {
     // Collect the entire assistant group chain
     const assistantChain: Message[] = [];
@@ -505,7 +402,27 @@ export class FlatListBuilder {
       processedIds,
     );
 
-    // A broadcast turn embeds its members as an in-bubble council block.
+    // Gather external-signal callback blocks for any
+    // tool in the chain that fired toolless reactive replies
+    // (Monitor stdout pushes, etc.). Snapshot now so the UI doesn't
+    // need to query messageMap; mark callback messages as processed
+    // so they don't render as separate top-level bubbles.
+    const signalBlocks = this.messageCollector.collectFlatSignalCallbacks(
+      allToolMessages,
+      allMessages,
+    );
+
+    // Post-task-summary turns are toolless siblings of
+    // the callbacks under the same tool_result, tagged with
+    // `signal.type === 'task-completion'`. Belong inside the same
+    // AssistantGroup, rendered AFTER the SignalCallbacks accordion.
+    const taskCompletionMessages = this.messageCollector.collectFlatTaskCompletions(
+      allToolMessages,
+      allMessages,
+    );
+
+    // A broadcast turn renders its members as one in-bubble council block.
+    // Gather them before building the group so they embed inside it.
     const council = this.collectCouncilMembers(allToolMessages, allMessages, processedIds);
 
     // Create assistantGroup virtual message
@@ -513,16 +430,27 @@ export class FlatListBuilder {
       assistantChain[0],
       assistantChain,
       allToolMessages,
-      undefined,
-      undefined,
+      signalBlocks,
+      taskCompletionMessages,
       council?.members,
     );
-    flatList.push(groupMessage);
+    flatList.push(
+      branch
+        ? this.createMessageWithBranches(groupMessage, branch.count, branch.index)
+        : groupMessage,
+    );
 
     // Mark all as processed
     assistantChain.forEach((m) => processedIds.add(m.id));
     allToolMessages.forEach((m) => processedIds.add(m.id));
+    for (const block of signalBlocks) {
+      for (const cb of block.callbacks) processedIds.add(cb.id);
+    }
+    for (const completion of taskCompletionMessages) {
+      processedIds.add(completion.id);
+    }
 
+    // Surface the supervisor's post-council reply (attached to one member).
     if (council) {
       for (const memberId of council.memberIds) {
         this.buildFlatListRecursive(memberId, flatList, processedIds, allMessages);

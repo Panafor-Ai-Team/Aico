@@ -33,6 +33,22 @@ describe('ToolMessageReorder', () => {
     expect(res.messages.map((m) => m.id)).toEqual(['u1', 'a1', 't1']);
   });
 
+  it('preserves multimodal tool results', async () => {
+    const content = [{ type: 'image_url', image_url: { url: 'data:image/png;base64,AA==' } }];
+    const result = await new ToolMessageReorder().process(
+      createContext([
+        {
+          role: 'assistant',
+          tool_calls: [
+            { id: 'c', type: 'function', function: { name: 'screenshot', arguments: '{}' } },
+          ],
+        },
+        { role: 'tool', tool_call_id: 'c', content },
+      ]),
+    );
+    expect(result.messages[1].content).toEqual(content);
+  });
+
   it('should reorderToolMessages', async () => {
     const proc = new ToolMessageReorder();
     const messages = [

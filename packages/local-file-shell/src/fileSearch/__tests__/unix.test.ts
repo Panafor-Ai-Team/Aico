@@ -51,6 +51,17 @@ describe('UnixFileSearch glob fallback root', () => {
     fgMock.mockResolvedValue([]);
   });
 
+  it('passes a dash-prefixed glob as an fd operand', async () => {
+    execaMock.mockResolvedValue({ stdout: '', exitCode: 0 });
+    const impl = new LinuxSearchServiceImpl({ getBestTool: async () => 'fd' } as ToolDetector);
+    await impl.glob({ pattern: '--notes', scope: '/repo' });
+    expect(execaMock.mock.calls.find(([command]) => command === 'fd')?.[1].slice(-3)).toEqual([
+      '--',
+      '--notes',
+      '/repo',
+    ]);
+  });
+
   it('runs glob inside the user home directory when no scope is provided', async () => {
     // Regression: previously fell back to process.cwd(), which inside a
     // packaged Electron app is the bundle path — making `**/*foo*` searches

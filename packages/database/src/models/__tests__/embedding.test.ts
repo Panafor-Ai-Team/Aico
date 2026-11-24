@@ -73,7 +73,7 @@ describe('EmbeddingModel', () => {
       expect(created).toHaveLength(2);
     });
 
-    it('should handle duplicate chunkId with onConflictDoNothing', async () => {
+    it('re-embeds an existing chunk when the model changes', async () => {
       // Create a chunk
       const [chunk] = await serverDB
         .insert(chunks)
@@ -98,7 +98,7 @@ describe('EmbeddingModel', () => {
 
       // Should still have only 1 embedding due to unique constraint
       expect(created).toHaveLength(1);
-      expect(created[0].model).toBe('text-embedding-ada-002');
+      expect(created[0].model).toBe('text-embedding-3-small');
     });
   });
 

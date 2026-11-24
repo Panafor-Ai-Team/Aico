@@ -195,9 +195,11 @@ export class ChunkModel {
 
   semanticSearch = async ({
     embedding,
+    model,
     fileIds,
   }: {
     embedding: number[];
+    model: string;
     fileIds: string[] | undefined;
     query: string;
   }) => {
@@ -215,7 +217,7 @@ export class ChunkModel {
         type: chunks.type,
       })
       .from(chunks)
-      .leftJoin(embeddings, eq(chunks.id, embeddings.chunkId))
+      .innerJoin(embeddings, and(eq(chunks.id, embeddings.chunkId), eq(embeddings.model, model)))
       .leftJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))
       .leftJoin(files, eq(fileChunks.fileId, files.id))
       .where(
@@ -236,10 +238,12 @@ export class ChunkModel {
 
   semanticSearchForChat = async ({
     embedding,
+    model,
     fileIds,
     topK = 15,
   }: {
     embedding: number[];
+    model: string;
     fileIds: string[] | undefined;
     query: string;
     topK?: number;
@@ -262,7 +266,7 @@ export class ChunkModel {
         type: chunks.type,
       })
       .from(chunks)
-      .leftJoin(embeddings, eq(chunks.id, embeddings.chunkId))
+      .innerJoin(embeddings, and(eq(chunks.id, embeddings.chunkId), eq(embeddings.model, model)))
       .leftJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))
       .leftJoin(files, eq(files.id, fileChunks.fileId))
       .where(and(inArray(fileChunks.fileId, fileIds), this.ownership(), this.fileChunksOwnership()))

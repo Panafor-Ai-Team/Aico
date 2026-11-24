@@ -23,6 +23,7 @@ const addAbuseBlocklist = vi.fn();
 
 const mockUser = (user: Record<string, any> | undefined) => {
   vi.mocked(getServerDB).mockResolvedValue({
+    transaction: (fn: (tx: object) => Promise<unknown>) => fn({ transactionMarker: true }),
     query: { users: { findFirst: vi.fn().mockResolvedValue(user) } },
   } as any);
 };
@@ -69,6 +70,19 @@ describe('accountDeletionRouter.requestDeletion', () => {
       reason: 'account_deletion',
     });
     expect(UserModel.deleteUser).toHaveBeenCalledWith(expect.anything(), 'test-user');
+  });
+
+  it('performs the blocklist write and the failed deletion inside the same transaction', async () => {
+    mockUser({ email: 'user@example.com', phone: '1234' });
+    vi.mocked(UserModel.deleteUser).mockRejectedValueOnce(new Error('owner restriction'));
+    await expect(caller().requestDeletion({ confirmEmail: 'user@example.com' })).rejects.toThrow(
+      'owner restriction',
+    );
+    expect(AicoBillingModel).toHaveBeenCalledWith({ transactionMarker: true });
+    expect(UserModel.deleteUser).toHaveBeenCalledWith(
+      vi.mocked(AicoBillingModel).mock.calls[0][0],
+      'test-user',
+    );
   });
 
   it('rejects a mismatched confirmEmail without deleting anything', async () => {

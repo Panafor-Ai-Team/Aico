@@ -109,6 +109,9 @@ describe('IdentityExtractor', () => {
     const extractor = new IdentityExtractor(extractorConfig);
 
     await extractor.ensurePromptTemplate();
+    expect(
+      (extractor as any).buildUserPrompt({ retrievedIdentitiesContext: 'db identity #42' }),
+    ).toContain('db identity #42');
     const result = (extractor as any).buildUserPrompt(templateOptions);
     const expectedProps = (extractor as any).getTemplateProps(templateOptions);
 

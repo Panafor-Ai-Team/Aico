@@ -1,7 +1,13 @@
-import { PassThrough, Readable } from 'node:stream';
+import { openAsBlob } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import type { IncomingMessage } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 
 import formidable from 'formidable';
 import type { Context } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import urlJoin from 'url-join';
 
 import { fileEnv } from '@/envs/file';
@@ -39,94 +45,96 @@ export function addFilesUrlPrefix<T extends { path?: string; url?: string }>(fil
   return files.map(addFileUrlPrefix);
 }
 
-/**
- * Generic multipart/form-data parser
- * Fallback when the native formData() fails
- */
-export async function parseFormData(c: Context): Promise<FormData> {
-  const contentType = c.req.header('content-type') || '';
-  if (!/multipart\/form-data/i.test(contentType)) {
-    throw new Error('Content-Type must be multipart/form-data');
+export const MAX_UPLOAD_FILE_BYTES = 1024 ** 3;
+// Binary payload and multipart framing are separate limits. Both routes allow
+// 1 GiB of file content; filenames, boundaries and text fields have their own allowance.
+const MAX_FORM_OVERHEAD = 1024 ** 2;
+const MAX_REQUEST_BYTES = MAX_UPLOAD_FILE_BYTES + MAX_FORM_OVERHEAD;
+const INPUT_CHUNK_BYTES = 64 * 1024;
+
+export async function withUploadForm<T>(
+  c: Context,
+  handle: (data: FormData) => Promise<T>,
+): Promise<T> {
+  const request = c.req.raw;
+  if (!request.headers.get('content-type')?.toLowerCase().startsWith('multipart/form-data')) {
+    throw new HTTPException(400, { message: 'Content-Type must be multipart/form-data' });
   }
+  const tooLarge = () =>
+    new HTTPException(413, { message: 'Multipart upload exceeds the file or form size limit' });
+  if (Number(request.headers.get('content-length')) > MAX_REQUEST_BYTES) throw tooLarge();
+  if (!request.body) throw new HTTPException(400, { message: 'Missing multipart request body' });
 
-  // Prefer formidable (streaming, robust); fall back to native formData() on failure
+  const dir = await mkdtemp(path.join(tmpdir(), 'lobechat-upload-'));
   try {
-    const webReq = c.req.raw as Request;
-    const webBody = webReq.body;
-    if (!webBody) {
-      throw new Error('Parse failed: request body stream is not readable');
-    }
-
-    // Convert Web ReadableStream to Node Readable (Node 18+)
-    const nodeReadable =
-      typeof Readable?.fromWeb === 'function' ? Readable.fromWeb(webBody as any) : null;
-    if (!nodeReadable) {
-      throw new Error(
-        'Parse failed: Readable.fromWeb is not supported in this runtime, no fallback applied',
-      );
-    }
-
-    // Construct a minimal Node-like IncomingMessage for formidable
-    const fakeReq: any = nodeReadable;
-    fakeReq.headers = Object.fromEntries((webReq.headers as any) || []);
-    fakeReq.method = webReq.method;
-
-    const form = formidable({
+    const parser = formidable({
       allowEmptyFiles: false,
-      fileWriteStreamHandler: () => {
-        const pass = new PassThrough();
-        const chunks: Buffer[] = [];
-        pass.on('data', (d: Buffer) => chunks.push(Buffer.isBuffer(d) ? d : Buffer.from(d)));
-        pass.on('end', function (this: any) {
-          // Store the merged buffer temporarily for the parse callback to read
-          this._buffer = Buffer.concat(chunks);
-        });
-        return pass;
-      },
-      maxFileSize: 1024 * 1024 * 1024,
-      multiples: true,
+      maxFieldsSize: MAX_FORM_OVERHEAD,
+      maxFileSize: MAX_UPLOAD_FILE_BYTES,
+      maxFiles: 20,
+      maxTotalFileSize: MAX_UPLOAD_FILE_BYTES,
+      uploadDir: dir,
     });
 
-    const { fields, files } = await new Promise<{ fields: Record<string, any>; files: any }>(
-      (resolve, reject) => {
-        form.parse(fakeReq, (err: any, fds: any, fls: any) => {
-          if (err) return reject(err);
-          resolve({ fields: fds || {}, files: fls || {} });
+    let fileBytes = 0;
+    const onPart = parser.onPart.bind(parser);
+    parser.onPart = (part) => {
+      if (part.mimetype)
+        part.on('data', (chunk: Buffer) => {
+          fileBytes += chunk.length;
         });
-      },
-    );
+      return onPart(part);
+    };
 
-    const fd = new FormData();
-
-    // Append regular fields (append each value individually for multi-value fields)
-    for (const [name, value] of Object.entries(fields)) {
-      if (Array.isArray(value)) value.forEach((v) => fd.append(name, String(v)));
-      else fd.append(name, String(value));
-    }
-
-    // Append file fields (compatible with single-value and multi-value)
-    for (const [name, entry] of Object.entries(files)) {
-      const list = Array.isArray(entry) ? entry : [entry];
-      for (const f of list) {
-        const buf: Buffer | undefined = (f as any)?._writeStream?._buffer || (f as any)?._buffer;
-        const filename = (f as any).originalFilename || (f as any).newFilename || 'file';
-        const mime = (f as any).mimetype || 'application/octet-stream';
-        if (buf && typeof File !== 'undefined') {
-          const file = new File([Uint8Array.from(buf)], filename, { type: mime });
-          fd.append(name, file);
-        } else if ((f as any).filepath) {
-          // @ts-ignore
-          const fs = require('node:fs');
-          const bin = fs.readFileSync((f as any).filepath);
-          const file = new File([Uint8Array.from(bin)], filename, { type: mime });
-          fd.append(name, file);
+    const source = Readable.fromWeb(request.body as Parameters<typeof Readable.fromWeb>[0]);
+    // Feed small pieces with backpressure so a malformed header cannot consume
+    // the entire binary allowance before Formidable recognizes a file part.
+    async function* boundedInput() {
+      let received = 0;
+      for await (const chunk of source) {
+        const bytes = chunk as Buffer;
+        for (let i = 0; i < bytes.length; i += INPUT_CHUNK_BYTES) {
+          const piece = bytes.subarray(i, i + INPUT_CHUNK_BYTES);
+          received += piece.length;
+          if (
+            received > MAX_REQUEST_BYTES ||
+            received - fileBytes > MAX_FORM_OVERHEAD + 2 * INPUT_CHUNK_BYTES
+          )
+            throw tooLarge();
+          yield piece;
         }
       }
     }
+    const input = Object.assign(Readable.from(boundedInput(), { highWaterMark: 1 }), {
+      headers: { ...Object.fromEntries(request.headers), 'transfer-encoding': 'chunked' },
+      method: request.method,
+    });
 
-    return fd;
-  } catch (e) {
-    // Re-throw the error to let the caller handle it via unified exception handling
-    throw e instanceof Error ? e : new Error('parseFormData failed');
+    const data = new FormData();
+    try {
+      const [fields, files] = await parser.parse(input as unknown as IncomingMessage);
+      for (const [name, values] of Object.entries(fields)) {
+        for (const value of values ?? []) data.append(name, value);
+      }
+      for (const [name, entries] of Object.entries(files)) {
+        for (const file of entries ?? []) {
+          const blob = await openAsBlob(file.filepath, {
+            type: file.mimetype || 'application/octet-stream',
+          });
+          data.append(name, blob, file.originalFilename || file.newFilename);
+        }
+      }
+    } catch (error) {
+      if (error instanceof HTTPException) throw error;
+      if (error && typeof error === 'object' && 'httpCode' in error && error.httpCode === 413)
+        throw tooLarge();
+      throw new HTTPException(400, { cause: error, message: 'Invalid multipart request' });
+    } finally {
+      input.destroy();
+      source.destroy();
+    }
+    return await handle(data);
+  } finally {
+    await rm(dir, { force: true, recursive: true });
   }
 }

@@ -49,6 +49,19 @@ describe('resolveClaudeCodeTranscriptPath', () => {
 });
 
 describe('ensureClaudeCodeResumeTranscript', () => {
+  it('writes a rebuilt transcript inside the session config directory', async () => {
+    const configDir = path.join(home, 'quota-account');
+    const result = await ensureClaudeCodeResumeTranscript({
+      cwd,
+      configDir,
+      home,
+      messages,
+      sessionId: SESSION_ID,
+    });
+    expect(result.path?.startsWith(path.join(configDir, 'projects') + path.sep)).toBe(true);
+    expect(result.written).toBe(true);
+  });
+
   it('writes a rebuilt transcript when the file is missing', async () => {
     const res = await ensureClaudeCodeResumeTranscript({
       cwd,

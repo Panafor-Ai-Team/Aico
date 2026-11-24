@@ -645,6 +645,28 @@ describe('MessagesEngine', () => {
   });
 
   describe('tools config', () => {
+    it('refreshes the date for web browsing on each request', async () => {
+      vi.useFakeTimers();
+      try {
+        for (const date of ['2026-01-04', '2026-01-05']) {
+          vi.setSystemTime(new Date(date + 'T12:00:00Z'));
+          const engine = new MessagesEngine(
+            createBasicParams({
+              enableSystemDate: true,
+              timezone: 'UTC',
+              toolsConfig: { tools: ['lobe-web-browsing'] },
+            }),
+          );
+          const result = await engine.process();
+          expect(result.messages.find((m) => m.role === 'system')?.content).toContain(
+            'Current date: ' + date,
+          );
+        }
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should handle tools configuration with manifests', async () => {
       const mockManifests = [
         {

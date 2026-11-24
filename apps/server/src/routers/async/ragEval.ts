@@ -78,41 +78,34 @@ export const ragEvalRouter = router({
 
         const { question, languageModel, embeddingModel } = evalRecord;
 
-        let questionEmbeddingId = evalRecord.questionEmbeddingId;
         let context = evalRecord.context;
+        if (!context?.length) {
+          const cached = evalRecord.questionEmbeddingId
+            ? await scopedEmbeddingModel.findById(evalRecord.questionEmbeddingId)
+            : undefined;
+          let queryVector = cached?.embeddings;
+          let queryModel = cached?.model;
+          if (!queryVector || !queryModel) {
+            queryModel = embeddingModel || DEFAULT_EMBEDDING_MODEL;
+            const embeddings = await modelRuntime.embeddings(
+              { dimensions: 1024, input: question, model: queryModel },
+              { metadata: { trigger: RequestTrigger.Eval }, user: ctx.userId },
+            );
+            queryVector = embeddings?.[0];
+            if (!queryVector) throw new Error('Missing question embedding');
 
-        // If questionEmbeddingId does not exist, perform an embedding
-        if (!questionEmbeddingId) {
-          const embeddings = await modelRuntime.embeddings(
-            {
-              dimensions: 1024,
-              input: question,
-              model: !!embeddingModel ? embeddingModel : DEFAULT_EMBEDDING_MODEL,
-            },
-            { metadata: { trigger: RequestTrigger.Eval }, user: ctx.userId },
-          );
+            const questionEmbeddingId = await scopedEmbeddingModel.create({
+              embeddings: queryVector,
+              model: queryModel,
+            });
+            await evalRecordModel.update(evalRecord.id, { questionEmbeddingId });
+          }
 
-          const embeddingId = await scopedEmbeddingModel.create({
-            embeddings: embeddings?.[0],
-            model: embeddingModel,
-          });
-
-          await evalRecordModel.update(evalRecord.id, {
-            questionEmbeddingId: embeddingId,
-          });
-
-          questionEmbeddingId = embeddingId;
-        }
-
-        // If context does not exist, perform a retrieval
-        if (!context || context.length === 0) {
           const datasetRecord = await datasetRecordModel.findById(evalRecord.datasetRecordId);
-
-          const embeddingItem = await scopedEmbeddingModel.findById(questionEmbeddingId);
-
           const chunks = await scopedChunkModel.semanticSearchForChat({
-            embedding: embeddingItem!.embeddings!,
+            embedding: queryVector,
             fileIds: datasetRecord!.referenceFiles!,
+            model: queryModel,
             query: evalRecord.question,
           });
 

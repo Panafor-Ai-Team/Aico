@@ -10,6 +10,9 @@ interface SafePathAuditParams {
 
 interface PathScopeAuditOptions {
   areAllPathsSafe?: (params: SafePathAuditParams) => boolean | Promise<boolean>;
+  areWorkspacePathsSafe?: (
+    params: SafePathAuditParams & { workingDirectory: string },
+  ) => Promise<boolean>;
 }
 
 const isWithinPathPrefixes = (targetPath: string, prefixes: readonly string[]): boolean =>
@@ -30,7 +33,10 @@ const isPathWithinWorkingDirectory = (
   );
 };
 
-const extractPaths = (toolArgs: Record<string, any>): string[] => {
+export const globApprovalPaths = (pattern: string, scope?: string): string[] =>
+  scope ? [scope, resolvePathWithScope(pattern, scope) ?? pattern] : [pattern];
+
+const extractPaths = (toolArgs: Record<string, any>, apiName?: string): string[] => {
   const paths: string[] = [];
   const pathParamNames = ['path', 'file_path', 'directory', 'oldPath', 'newPath'];
 
@@ -41,13 +47,15 @@ const extractPaths = (toolArgs: Record<string, any>): string[] => {
     }
   }
 
-  if (typeof toolArgs.pattern === 'string' && toolArgs.pattern.startsWith('/')) {
+  if (typeof toolArgs.pattern === 'string' && apiName !== 'grepContent') {
     paths.push(toolArgs.pattern);
   }
 
+  if (apiName === 'grepContent' && typeof toolArgs.glob === 'string') paths.push(toolArgs.glob);
+
   if (Array.isArray(toolArgs.items)) {
     for (const item of toolArgs.items) {
-      if (typeof item === 'object') {
+      if (item && typeof item === 'object') {
         if (item.oldPath) paths.push(item.oldPath);
         if (item.newPath) paths.push(item.newPath);
       }
@@ -71,7 +79,7 @@ const areAllPathsSafeCandidates = (paths: string[], resolveAgainstScope: string)
 export const createPathScopeAudit = (
   options: PathScopeAuditOptions = {},
 ): DynamicInterventionResolver => {
-  const { areAllPathsSafe } = options;
+  const { areAllPathsSafe, areWorkspacePathsSafe } = options;
 
   return async (
     toolArgs: Record<string, any>,
@@ -91,16 +99,23 @@ export const createPathScopeAudit = (
     const effectiveScope =
       resolvePathWithScope(toolScope, workingDirectory) ?? toolScope ?? workingDirectory;
 
-    const paths = extractPaths(toolArgs);
+    const paths = extractPaths(toolArgs, metadata?.apiName);
 
     if (areAllPathsSafe && areAllPathsSafeCandidates(paths, effectiveScope)) {
       const allSafe = await areAllPathsSafe({ paths, resolveAgainstScope: effectiveScope });
       if (allSafe) return false;
     }
 
-    return paths.some(
-      (currentPath) => !isPathWithinWorkingDirectory(currentPath, workingDirectory, effectiveScope),
-    );
+    if (paths.some((p) => !isPathWithinWorkingDirectory(p, workingDirectory, effectiveScope)))
+      return true;
+    if (areWorkspacePathsSafe) {
+      return !(await areWorkspacePathsSafe({
+        paths: [effectiveScope, ...paths],
+        resolveAgainstScope: effectiveScope,
+        workingDirectory,
+      }));
+    }
+    return false;
   };
 };
 

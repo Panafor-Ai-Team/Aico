@@ -193,7 +193,7 @@ export class ClaudeAgentSdkSession {
 
       this.emitStatus('closed');
     } catch (error) {
-      if (this.closedByHost) {
+      if (this.closedByHost && !this.closeReason) {
         this.emitStatus('closed');
         return;
       }
@@ -210,6 +210,7 @@ export class ClaudeAgentSdkSession {
 
   close(): void {
     this.closedByHost = true;
+    this.clearInactivityTimer();
     this.closeInput = true;
     this.emitStatus('closing');
     this.abortController.abort();

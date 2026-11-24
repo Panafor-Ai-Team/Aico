@@ -32,6 +32,19 @@ beforeEach(async () => {
 }, 30_000);
 
 describe('π yield — raw catalog prices on the model serve path', () => {
+  it('shares an offline bootstrap attempt across concurrent readers and backs off', async () => {
+    const { fetchOpenRouterModels } = await import('@lobechat/model-runtime');
+    vi.mocked(fetchOpenRouterModels).mockClear();
+    await repo['fetchBuiltinModels']('openrouter', false);
+    expect(fetchOpenRouterModels).not.toHaveBeenCalled();
+    await Promise.all([
+      repo['fetchBuiltinModels']('openrouter'),
+      repo['fetchBuiltinModels']('openrouter'),
+    ]);
+    await repo['fetchBuiltinModels']('openrouter');
+    expect(fetchOpenRouterModels).toHaveBeenCalledTimes(1);
+  });
+
   it('serves catalog prices without platform markup (margin is at top-up)', async () => {
     await new OpenRouterModelCatalogModel(db).replaceCatalog({
       models: [

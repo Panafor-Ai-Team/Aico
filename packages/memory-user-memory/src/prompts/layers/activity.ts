@@ -91,4 +91,4 @@ export const activityPrompt = [
   '1. Extract each distinct activity memory as a separate item.',
   '2. Ensure memories are self-contained and in {{ language }}.',
   '3. Return JSON matching the schema. Use `{ "memories": [] }` when nothing should be extracted.',
-].join('\\n');
+].join('\n');

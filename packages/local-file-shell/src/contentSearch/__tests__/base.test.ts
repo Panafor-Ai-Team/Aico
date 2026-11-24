@@ -64,6 +64,17 @@ describe('BaseContentSearch', () => {
   });
 
   describe('buildGrepArgs', () => {
+    it.each(['ag', 'grep', 'rg'] as const)(
+      'passes leading dashes as pattern data to %s',
+      (tool) => {
+        expect(contentSearch.testBuildGrepArgs(tool, { pattern: '--notes' }).slice(-3)).toEqual([
+          '--',
+          '--notes',
+          '.',
+        ]);
+      },
+    );
+
     describe('ripgrep (rg)', () => {
       it('should build basic rg args for files_with_matches mode', () => {
         const params: GrepContentParams = {

@@ -1,5 +1,5 @@
 import type { ImporterEntryData } from '@lobechat/types';
-import { and, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 
 import { sanitizeUTF8 } from '@/utils/sanitizeUTF8';
 
@@ -213,6 +213,7 @@ export class DeprecatedDataImporterRepos {
         // 1. find skip ones
         const skipQuery = await trx.query.messages.findMany({
           where: and(
+            eq(messages.userId, this.userId),
             this.workspaceWhere(messages),
             inArray(
               messages.clientId,
@@ -259,6 +260,7 @@ export class DeprecatedDataImporterRepos {
             .from(messages)
             .where(
               and(
+                eq(messages.userId, this.userId),
                 this.workspaceWhere(messages),
                 inArray(
                   messages.clientId,
@@ -272,26 +274,27 @@ export class DeprecatedDataImporterRepos {
           );
 
           // 3. update parentId for messages
-          const parentIdUpdates = shouldInsertMessages
-            .filter((msg) => msg.parentId) // Only process messages with parentId
-            .map((msg) => {
-              if (messageIdMap[msg.parentId as string])
-                return sql`WHEN ${messages.clientId} = ${msg.id} THEN ${messageIdMap[msg.parentId as string]} `;
-
-              return undefined;
-            })
-            .filter(Boolean);
-
-          if (parentIdUpdates.length > 0) {
+          const children = shouldInsertMessages.filter(
+            (msg) => msg.parentId && messageIdMap[msg.parentId],
+          );
+          if (children.length > 0) {
+            const parentIdUpdates = children.map(
+              (msg) =>
+                sql`WHEN ${messages.id} = ${messageIdMap[msg.id]} THEN ${messageIdMap[msg.parentId!]}`,
+            );
             await trx
               .update(messages)
               .set({
-                parentId: sql`CASE ${sql.join(parentIdUpdates)} END`,
+                parentId: sql`CASE ${sql.join(parentIdUpdates, sql` `)} ELSE ${messages.parentId} END`,
               })
               .where(
-                inArray(
-                  messages.clientId,
-                  data.messages.map((msg) => msg.id),
+                and(
+                  eq(messages.userId, this.userId),
+                  this.workspaceWhere(messages),
+                  inArray(
+                    messages.id,
+                    children.map((msg) => messageIdMap[msg.id]),
+                  ),
                 ),
               );
 

@@ -640,12 +640,16 @@ describe('LobeOpenRouterAI - custom features', () => {
 
       const models = await params.models();
 
-      expect(fetch).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models');
+      expect(fetch).toHaveBeenCalledWith('https://openrouter.ai/api/v1/models', {
+        signal: expect.any(AbortSignal),
+      });
       expect(fetch).toHaveBeenCalledWith(
         'https://openrouter.ai/api/v1/models?output_modalities=image',
+        { signal: expect.any(AbortSignal) },
       );
       expect(fetch).toHaveBeenCalledWith(
         'https://openrouter.ai/api/v1/models?output_modalities=video',
+        { signal: expect.any(AbortSignal) },
       );
       expect(models.length).toBeGreaterThan(0);
     });

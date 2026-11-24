@@ -119,6 +119,7 @@ export interface WriteLocalFileParams {
 export interface AuditSafePathsParams {
   paths: string[];
   resolveAgainstScope: string;
+  workingDirectory?: string;
 }
 
 export interface AuditSafePathsResult {

@@ -103,41 +103,37 @@ export class MockPlayer {
   }
 
   stepNextEvent() {
-    if (this.cursor >= this.events.length) return;
-    this.dispatch(this.events[this.cursor]);
-    this.cursor += 1;
-    if (this.cursor >= this.events.length) this.setState({ status: 'complete' });
+    this.seekToEventIndex(Math.min(this.cursor + 1, this.events.length));
   }
 
   stepNextStep() {
-    while (this.cursor < this.events.length) {
-      const ev = this.events[this.cursor];
-      this.dispatch(ev);
-      this.cursor += 1;
-      if (ev.type === 'step_complete') break;
-    }
-    if (this.cursor >= this.events.length) this.setState({ status: 'complete' });
+    this.advanceToBoundary('step_complete');
   }
 
   stepNextTool() {
-    while (this.cursor < this.events.length) {
-      const ev = this.events[this.cursor];
-      this.dispatch(ev);
-      this.cursor += 1;
-      if (ev.type === 'tool_end') break;
-    }
-    if (this.cursor >= this.events.length) this.setState({ status: 'complete' });
+    this.advanceToBoundary('tool_end');
+  }
+
+  private advanceToBoundary(type: MockEvent['type']) {
+    const end = this.events.findIndex(
+      (event, index) => index >= this.cursor && event.type === type,
+    );
+    this.seekToEventIndex(end < 0 ? this.events.length : end + 1);
   }
 
   seekToEventIndex(idx: number) {
-    if (idx < 0 || idx > this.events.length) return;
+    if (!Number.isInteger(idx) || idx < 0 || idx > this.events.length) return;
+    const wasRunning = this.state.status === 'running';
     this.clearTimer();
-    if (idx < this.cursor) {
-      this.stop();
-    }
+    if (idx < this.cursor) this.stop();
     while (this.cursor < idx) {
       this.dispatch(this.events[this.cursor]);
       this.cursor += 1;
+    }
+    if (this.cursor === this.events.length) this.setState({ status: 'complete' });
+    else if (wasRunning) {
+      if (this.state.status !== 'running') this.setState({ status: 'running' });
+      this.scheduleNext();
     }
   }
 

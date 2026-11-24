@@ -482,6 +482,8 @@ describe('semantic search (non-BM25 vector paths)', () => {
       title: 'far',
     });
 
+    await createActivityPair({ narrative: 'no embedding' });
+
     const rows = await getQueryModel().searchActivitiesSemantic(vec(1), 5, {});
 
     expect(rows.map((row) => row.id)).toEqual([near.id, far.id]);

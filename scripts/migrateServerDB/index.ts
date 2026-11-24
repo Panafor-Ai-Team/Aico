@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import * as dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
 
-import { isPgSearchUnavailableError, migrationUsesPgSearchOrBm25 } from './bm25Compatibility';
+import { isOptionalPgSearchMigration, isPgSearchUnavailableError } from './bm25Compatibility';
 import {
   AICO_EQUIVALENCES,
   createPgExecutor,
@@ -63,7 +63,7 @@ const runDualJournalMigrations = async () => {
       return runDualJournal({
         equivalences: AICO_EQUIVALENCES,
         executor,
-        skip: (entry) => migrationUsesPgSearchOrBm25(entry.statements),
+        skip: isOptionalPgSearchMigration,
         tracks,
       });
     });

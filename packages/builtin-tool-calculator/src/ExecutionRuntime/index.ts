@@ -1,4 +1,4 @@
-import { type BuiltinServerRuntimeOutput } from '@lobechat/types';
+import type { BuiltinServerRuntimeOutput, BuiltinToolResult } from '@lobechat/types';
 
 import { calculatorExecutor } from '../executor';
 import {
@@ -24,6 +24,20 @@ import {
   type SortState,
 } from '../types';
 
+async function runCalculation<T>(
+  calculate: (args: T) => Promise<BuiltinToolResult>,
+  args: T,
+): Promise<BuiltinToolResult> {
+  if (Buffer.byteLength(JSON.stringify(args), 'utf8') > 16 * 1024) {
+    throw new Error('Calculator input exceeds 16 KiB');
+  }
+  const result = await calculate(args);
+  if (Buffer.byteLength(JSON.stringify(result), 'utf8') > 128 * 1024) {
+    throw new Error('Calculator result is too large');
+  }
+  return result;
+}
+
 /**
  * Calculator Execution Runtime
  *
@@ -33,7 +47,7 @@ import {
 export class CalculatorExecutionRuntime {
   async calculate(args: CalculateParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.calculate(args);
+      const result = await runCalculation(calculatorExecutor.calculate, args);
 
       const state: CalculateState = {
         expression: result.state?.expression,
@@ -58,7 +72,7 @@ export class CalculatorExecutionRuntime {
 
   async evaluate(args: EvaluateParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.evaluate(args);
+      const result = await runCalculation(calculatorExecutor.evaluate, args);
 
       const state: EvaluateState = {
         expression: result.state?.expression,
@@ -84,7 +98,7 @@ export class CalculatorExecutionRuntime {
 
   async sort(args: SortParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.sort(args);
+      const result = await runCalculation(calculatorExecutor.sort, args);
 
       const state: SortState = {
         largest: result.state?.largest as number | string | undefined,
@@ -114,7 +128,7 @@ export class CalculatorExecutionRuntime {
 
   async base(args: BaseParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.base(args);
+      const result = await runCalculation(calculatorExecutor.base, args);
 
       const state: BaseState = {
         convertedNumber: result.state?.convertedNumber,
@@ -141,7 +155,7 @@ export class CalculatorExecutionRuntime {
 
   async solve(args: SolveParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.solve(args);
+      const result = await runCalculation(calculatorExecutor.solve, args);
 
       const state: SolveState = {
         equation: result.state?.equation,
@@ -166,7 +180,7 @@ export class CalculatorExecutionRuntime {
 
   async differentiate(args: DifferentiateParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.differentiate(args);
+      const result = await runCalculation(calculatorExecutor.differentiate, args);
 
       const state: DifferentiateState = {
         expression: result.state?.expression,
@@ -191,7 +205,7 @@ export class CalculatorExecutionRuntime {
 
   async execute(args: ExecuteParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.execute(args);
+      const result = await runCalculation(calculatorExecutor.execute, args);
 
       const state: ExecuteState = {
         expression: result.state?.expression,
@@ -215,7 +229,7 @@ export class CalculatorExecutionRuntime {
 
   async defintegrate(args: DefintegrateParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.defintegrate(args);
+      const result = await runCalculation(calculatorExecutor.defintegrate, args);
 
       const state: DefintegrateState = {
         expression: result.state?.expression,
@@ -242,7 +256,7 @@ export class CalculatorExecutionRuntime {
 
   async integrate(args: IntegrateParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.integrate(args);
+      const result = await runCalculation(calculatorExecutor.integrate, args);
 
       const state: IntegrateState = {
         expression: result.state?.expression,
@@ -267,7 +281,7 @@ export class CalculatorExecutionRuntime {
 
   async limit(args: LimitParams): Promise<BuiltinServerRuntimeOutput> {
     try {
-      const result = await calculatorExecutor.limit(args);
+      const result = await runCalculation(calculatorExecutor.limit, args);
 
       const state: LimitState = {
         expression: result.state?.expression,

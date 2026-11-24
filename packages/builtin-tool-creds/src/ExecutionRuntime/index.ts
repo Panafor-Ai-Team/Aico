@@ -6,6 +6,7 @@ import {
 } from '@lobechat/const';
 import type { BuiltinServerRuntimeOutput } from '@lobechat/types';
 
+import { injectionResult } from '../injectionResult';
 import type {
   ConnectComposioServiceParams,
   InitiateOAuthConnectParams,
@@ -235,37 +236,7 @@ export class CredsExecutionRuntime {
         userId,
       });
 
-      const credentials = result.credentials || {};
-      const notFound = result.notFound || [];
-      const unsupportedInSandbox = result.unsupportedInSandbox || [];
-
-      // Build response content
-      const injectedKeys = args.keys.filter((k) => !notFound.includes(k));
-      let content = '';
-
-      if (injectedKeys.length > 0) {
-        content = `Credentials injected successfully: ${injectedKeys.join(', ')}.`;
-      }
-
-      if (notFound.length > 0) {
-        content += ` Not found: ${notFound.join(', ')}. Please configure them in Settings > Credentials.`;
-      }
-
-      if (unsupportedInSandbox.length > 0) {
-        content += ` Not supported in sandbox: ${unsupportedInSandbox.join(', ')}.`;
-      }
-
-      return {
-        content: content.trim(),
-        state: {
-          credentials,
-          injected: injectedKeys,
-          notFound,
-          success: notFound.length === 0,
-          unsupportedInSandbox,
-        },
-        success: true,
-      };
+      return injectionResult(args.keys, result);
     } catch (error) {
       return {
         content: `Failed to inject credentials: ${error instanceof Error ? error.message : 'Unknown error'}`,

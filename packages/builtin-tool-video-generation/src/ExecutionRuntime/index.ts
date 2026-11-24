@@ -223,7 +223,8 @@ const fitDuration = (
 const toOption = (value: unknown) =>
   typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : undefined;
 
-const resolutionHeight = (value: string) => Number.parseInt(value, 10);
+const resolutionHeight = (value: string) =>
+  value.toLowerCase() === '4k' ? 2160 : Number.parseInt(value, 10);
 
 /** The requested resolution if offered, otherwise the offered one closest in height. */
 const fitResolution = (requested: string, options: string[]) => {
@@ -277,7 +278,10 @@ const resolveOutputSettings = (
       ? fitResolution(resolution, schema.resolution.enum)
       : undefined;
     if (fitted) params.resolution = fitted;
-    if (fitted?.toLowerCase() !== resolution) {
+    if (
+      fitted?.toLowerCase() !== resolution &&
+      (!fitted || resolutionHeight(fitted) !== resolutionHeight(resolution))
+    ) {
       notes.push(
         fitted
           ? `Note: the selected model does not offer ${resolution}; it was generated at the closest supported quality, ${fitted}.`

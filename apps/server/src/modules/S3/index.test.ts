@@ -324,6 +324,17 @@ describe('FileS3', () => {
     });
   });
 
+  it('hands the S3 body stream to the document reader without buffering the object', async () => {
+    const bytes = new ReadableStream<Uint8Array>();
+    const buffer = vi.fn();
+    mockS3ClientSend.mockResolvedValue({
+      Body: { transformToByteArray: buffer, transformToWebStream: () => bytes },
+    });
+    expect(await new FileS3().getFileStream('document.pdf')).toBe(bytes);
+    expect(GetObjectCommand).toHaveBeenCalledWith({ Bucket: 'test-bucket', Key: 'document.pdf' });
+    expect(buffer).not.toHaveBeenCalled();
+  });
+
   describe('getFileByteArray', () => {
     it('should retrieve file content as byte array', async () => {
       const s3 = new FileS3();

@@ -212,14 +212,25 @@ postgres_running() {
 archive_rustfs_volume() {
   local out="$1"
   # shellcheck disable=SC2016
-  local pack='find "$1" -type f ! -path "*/.*" | grep -q . || exit 2
-    d="$(mktemp -d)" && ln -s "$1" "$d/rustfs" && tar -C "$d" -chzf - rustfs; rc=$?; rm -rf "$d"; exit $rc'
+  local pack='first="$(find "$1" -type f ! -path "*/.*" -print -quit)" || exit 1
+    [ -n "$first" ] || exit 2
+    d="$(mktemp -d)" && ln -s "$1" "$d/rustfs" && tar -C "$d" -chzf - rustfs; rc=$?; rm -rf "$d"; [ "$rc" = 0 ]'
   if container_running "$RUSTFS_CONTAINER"; then
     echo "    via: docker exec $RUSTFS_CONTAINER"
     timeout "$DOCKER_TIMEOUT" docker exec "$RUSTFS_CONTAINER" sh -c "$pack" sh /data >"$out"
     return
   fi
-  docker volume inspect "$RUSTFS_VOLUME_NAME" >/dev/null 2>&1 || return 2
+  # Only fall back to the legacy bind when Docker confirms the named volume is absent.
+  local volumes
+  volumes="$(docker volume ls --format '{{.Name}}')" || return 1
+  if ! grep -Fxq "$RUSTFS_VOLUME_NAME" <<<"$volumes"; then
+    local legacy="$PANACHAT_DATA_DIR/rustfs" first_file
+    [[ -d "$legacy" ]] || return 2
+    first_file="$(find "$legacy" -type f ! -path '*/.*' -print -quit)" || return 1
+    [[ -n "$first_file" ]] || return 2
+    tar -C "$PANACHAT_DATA_DIR" -czf "$out" rustfs || return 1
+    return 0
+  fi
   echo "    via: docker run alpine (--network none)"
   timeout "$DOCKER_TIMEOUT" docker run --rm --network none -v "$RUSTFS_VOLUME_NAME:/rustfs:ro" \
     alpine sh -c "$pack" sh /rustfs >"$out"
@@ -462,7 +473,6 @@ create_backup() {
   local base="panachat-${stamp}-${REASON}"
   local sql_path="$PANACHAT_BACKUP_DIR/${base}.sql.gz"
   local rustfs_path="$PANACHAT_BACKUP_DIR/${base}.rustfs.tar.gz"
-  local rustfs_src="$PANACHAT_DATA_DIR/rustfs"
   local live_users="?" fstype="?" fp_users="" rustfs_archived=0 rustfs_rc=0
 
   echo "==> Backup reason=$REASON"
@@ -503,20 +513,19 @@ EOF
     live_users="$(postgres_user_count)"
     fstype="$(postgres_pgdata_fstype)"
     echo "==> Dumping database '$LOBE_DB_NAME' from $POSTGRES_CONTAINER"
-    docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres -d "$LOBE_DB_NAME" --no-owner --no-acl \
-      | gzip -c >"$sql_path"
-    echo "    SQL: $(basename "$sql_path") ($(du -h "$sql_path" | awk '{print $1}'))"
-    if [[ "$live_users" =~ ^[0-9]+$ && "$live_users" -gt 0 ]]; then
-      mkdir -p "$(dirname "$(fingerprint_file)")"
-      cat >"$(fingerprint_file)" <<EOF
-saved_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-users=${live_users}
-postgres_volume=${POSTGRES_VOLUME_NAME}
-EOF
+    local sql_tmp
+    sql_tmp="$(mktemp "${sql_path}.partial.XXXXXX")"
+    if ! docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres -d "$LOBE_DB_NAME" --no-owner --no-acl | gzip -c >"$sql_tmp"; then
+      rm -f "$sql_tmp"
+      echo "Error: database dump failed" >&2
+      return 1
     fi
+    mv "$sql_tmp" "$sql_path"
+    echo "    SQL: $(basename "$sql_path") ($(du -h "$sql_path" | awk '{print $1}'))"
   fi
 
   archive_rustfs_volume "$rustfs_path" || rustfs_rc=$?
+  if [[ $rustfs_rc -eq 0 && ! -s "$rustfs_path" ]]; then rustfs_rc=1; fi
   if [[ $rustfs_rc -eq 0 ]]; then
     rustfs_archived=1
   else
@@ -525,16 +534,10 @@ EOF
       echo "Error: RustFS archive failed (exit $rustfs_rc) — uploads NOT backed up" >&2
     fi
   fi
-  if [[ $rustfs_archived -eq 0 ]] \
-    && [[ -d "$rustfs_src" ]] \
-    && find "$rustfs_src" -type f ! -path '*/.*' 2>/dev/null | grep -q .; then
-    tar -C "$PANACHAT_DATA_DIR" -czf "$rustfs_path" rustfs
-    rustfs_archived=1
-  fi
   if [[ $rustfs_archived -eq 1 ]]; then
     echo "==> Archiving RustFS uploads"
     echo "    RustFS: $(basename "$rustfs_path") ($(du -h "$rustfs_path" | awk '{print $1}'))"
-  elif [[ $rustfs_rc -eq 0 || $rustfs_rc -eq 2 ]]; then
+  elif [[ $rustfs_rc -eq 2 ]]; then
     echo "==> RustFS empty/missing — skipped"
   fi
   RUSTFS_FAILED=$(( rustfs_archived == 0 && rustfs_rc != 0 && rustfs_rc != 2 ))

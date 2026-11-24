@@ -106,16 +106,10 @@ const getEmbeddingRuntime = async (
     userId,
   );
 
-  const agentRuntime = await initEmbeddingRuntimeFromDB(
-    serverDB,
-    userId,
-    provider,
-    workspaceId,
-    {
-      billingContext,
-      modelId: embeddingModel,
-    },
-  );
+  const agentRuntime = await initEmbeddingRuntimeFromDB(serverDB, userId, provider, workspaceId, {
+    billingContext,
+    modelId: embeddingModel,
+  });
 
   return { agentRuntime, embeddingModel };
 };

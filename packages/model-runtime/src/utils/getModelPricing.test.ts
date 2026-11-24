@@ -30,6 +30,10 @@ describe('getModelPricing', () => {
     ]);
   });
 
+  it('leaves subscription usage unpriced even when a pay-as-you-go card matches', async () => {
+    expect(await getModelPricing('gpt-4o', 'chatgpt')).toBeUndefined();
+  });
+
   it('should use injected LobeHub pricing before same-id fallback pricing', async () => {
     loadModelsMock.mockResolvedValue([
       {

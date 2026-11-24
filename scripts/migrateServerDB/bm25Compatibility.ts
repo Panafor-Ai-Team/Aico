@@ -1,14 +1,12 @@
-/**
- * Neon (and some managed Postgres) no longer allow ParadeDB `pg_search`.
- * BM25 index migrations must be recorded as applied without executing when
- * the extension is unavailable — same idea as packages/database getTestDB.
- */
+// These two shipped SQL files contain only optional pg_search setup. Match the
+// whole file so mixed migrations and later edits still run transactionally.
+const optionalPgSearchHashes = new Set([
+  'f5ff69f21db850b260ca8f3be5e615b78a7425fb030d0ca42a963e9d0c0e0f91', // 0090_enable_pg_search
+  'ae390b474eaaacfc943db4762348aac5bbc7a87af1bcdf99737719d04fd7e7bc', // 0093_add_bm25_indexes_with_icu
+]);
 
-export const migrationUsesPgSearchOrBm25 = (sqlStatements: string[]): boolean =>
-  sqlStatements.some((statement) => {
-    const lower = statement.toLowerCase();
-    return lower.includes('pg_search') || lower.includes('bm25');
-  });
+export const isOptionalPgSearchMigration = (migration: { hash: string }): boolean =>
+  optionalPgSearchHashes.has(migration.hash);
 
 export const isPgSearchUnavailableError = (error: unknown): boolean => {
   const parts: string[] = [];

@@ -6,6 +6,8 @@ import { vector } from '@electric-sql/pglite/vector';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { beforeAll, describe, expect, it } from 'vitest';
 
+import { isOptionalPgSearchMigration } from '../../../../../scripts/migrateServerDB/bm25Compatibility';
+
 /**
  * 0160 creates the five foreign keys `aicoOrganization.ts` declared but no
  * migration ever created. Existing databases may hold references to rows that
@@ -20,8 +22,6 @@ const migrations = ['migrations', 'migrations-aico'].flatMap((folder) =>
 const target = migrations.find((m) => m.folderMillis === 1_793_469_018_920);
 if (!target) throw new Error(`${TAG} not found in the journal`);
 const before = migrations.filter((m) => m.folderMillis !== target.folderMillis);
-
-const usesPgSearch = (statements: string[]) => statements.some((s) => /pg_search|bm25/i.test(s));
 
 const apply = async (db: PGlite, statements: string[]) => {
   for (const statement of statements) await db.exec(statement);
@@ -43,7 +43,7 @@ const rowOf = async <T>(sql: string) => (await db.query<T>(sql)).rows[0];
 beforeAll(async () => {
   db = new PGlite({ extensions: { vector } });
   for (const migration of before) {
-    if (!usesPgSearch(migration.sql)) await apply(db, migration.sql);
+    if (!isOptionalPgSearchMigration(migration)) await apply(db, migration.sql);
   }
 
   // Today's databases have no FKs on these columns, so dangling ids can exist.

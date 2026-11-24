@@ -145,6 +145,14 @@ export class S3 {
     return response.Body.transformToString();
   }
 
+  public async getFileStream(key: string): Promise<ReadableStream<Uint8Array>> {
+    const { Body } = await this.client.send(
+      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
+    if (!Body) throw new Error(`No body in response with ${key}`);
+    return Body.transformToWebStream();
+  }
+
   public async getFileByteArray(key: string): Promise<Uint8Array> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
@@ -301,6 +309,39 @@ export class S3 {
     return getSignedUrl(this.signingClient, command, {
       expiresIn: expiresIn ?? fileEnv.S3_PREVIEW_URL_EXPIRE_IN,
     });
+  }
+
+  /** Upload one bounded part at a time, including when the Blob is backed by a file. */
+  public async uploadBlob(key: string, blob: Blob, contentType?: string): Promise<void> {
+    const partSize = 8 * 1024 * 1024;
+    if (blob.size <= partSize) {
+      await this.uploadBuffer(key, Buffer.from(await blob.arrayBuffer()), contentType);
+      return;
+    }
+
+    const uploadId = await this.createMultipartUpload(key, contentType);
+    try {
+      const parts: Array<{ ETag: string; PartNumber: number }> = [];
+      for (let offset = 0; offset < blob.size; offset += partSize) {
+        const partNumber = parts.length + 1;
+        const buffer = Buffer.from(await blob.slice(offset, offset + partSize).arrayBuffer());
+        const { ETag } = await this.client.send(
+          new UploadPartCommand({
+            Body: buffer,
+            Bucket: this.bucket,
+            Key: key,
+            PartNumber: partNumber,
+            UploadId: uploadId,
+          }),
+        );
+        if (!ETag) throw new Error(`Missing ETag for upload part ${partNumber}`);
+        parts.push({ ETag, PartNumber: partNumber });
+      }
+      await this.completeMultipartUpload(key, uploadId, parts);
+    } catch (error) {
+      await this.abortMultipartUpload(key, uploadId);
+      throw error;
+    }
   }
 
   /**

@@ -92,18 +92,19 @@ export async function buildSimpleSDWorkflow(
   let selectedVAE: string | undefined;
 
   // Determine if this is a custom SD model by checking the filename
-  const isCustomSD = modelFileName === CUSTOM_SD_CONFIG.MODEL_FILENAME;
+  const isCustomSD =
+    modelFileName === CUSTOM_SD_CONFIG.MODEL_FILENAME ||
+    modelFileName === CUSTOM_SD_CONFIG.LEGACY_MODEL_FILENAME;
 
   // VAE selection logic:
   // 1. Custom SD models: Try to use the configured custom VAE file if it exists
   //    If not available, fall back to built-in VAE (selectedVAE remains undefined)
   if (isCustomSD && context?.modelResolverService) {
-    const fixedVAEFileName = CUSTOM_SD_CONFIG.VAE_FILENAME;
     const serverVAEs = await context.modelResolverService.getAvailableVAEFiles();
 
-    if (serverVAEs.includes(fixedVAEFileName)) {
-      selectedVAE = fixedVAEFileName;
-    }
+    selectedVAE = [CUSTOM_SD_CONFIG.VAE_FILENAME, CUSTOM_SD_CONFIG.LEGACY_VAE_FILENAME].find(
+      (name) => serverVAEs.includes(name),
+    );
     // If custom VAE not found, use built-in VAE (selectedVAE remains undefined)
   }
   // 2. Non-custom models: Try to find optimal VAE based on model family

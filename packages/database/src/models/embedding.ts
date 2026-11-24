@@ -1,4 +1,4 @@
-import { and, count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 
 import type { NewEmbeddingsItem } from '../schemas';
 import { embeddings } from '../schemas';
@@ -38,7 +38,9 @@ export class EmbeddingModel {
           workspaceId: this.workspaceId ?? null,
         })),
       )
-      .onConflictDoNothing({
+      .onConflictDoUpdate({
+        set: { embeddings: sql`excluded.embeddings`, model: sql`excluded.model` },
+        setWhere: and(this.ownership(), sql`${embeddings.model} IS DISTINCT FROM excluded.model`),
         target: [embeddings.chunkId],
       });
   };

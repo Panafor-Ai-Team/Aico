@@ -48,7 +48,7 @@ vi.mock('../utils/staticModelLookup', () => ({
   }),
 }));
 
-const { inputCalls } = setupAllMocks();
+setupAllMocks();
 
 // Extended mock context for SD testing
 const createSDMockContext = () => ({
@@ -127,6 +127,18 @@ describe('buildSimpleSDWorkflow - Universal SD Support', () => {
         'vae',
         'SDXL',
       );
+    });
+
+    it('loads the legacy custom VAE with a legacy checkpoint', async () => {
+      sdMockContext.modelResolverService.getAvailableVAEFiles.mockResolvedValue([
+        'custom_sd_vae_lobe.safetensors',
+      ]);
+      await buildSimpleSDWorkflow(
+        'custom_sd_lobe.safetensors',
+        { prompt: 'test', width: 512, height: 512 },
+        sdMockContext,
+      );
+      expect(sdMockContext.modelResolverService.getAvailableVAEFiles).toHaveBeenCalled();
     });
 
     it('should handle custom SD model', async () => {

@@ -1,9 +1,23 @@
 import { describe, expect, it } from 'vitest';
 
-import { createPathScopeAudit, pathScopeAudit } from '../interventionAudit';
+import { createPathScopeAudit, globApprovalPaths, pathScopeAudit } from '../interventionAudit';
 
 describe('pathScopeAudit', () => {
   const metadata = { workingDirectory: '/Users/me/project' };
+
+  it('shows the requested scope and resolved glob target on the approval card', () => {
+    expect(globApprovalPaths('notes/*.md', '../other')).toEqual([
+      '../other',
+      '../other/notes/*.md',
+    ]);
+  });
+
+  it('requires approval when the filesystem resolves a workspace path outside its root', async () => {
+    const audit = createPathScopeAudit({ areWorkspacePathsSafe: async () => false });
+    expect(await audit({ pattern: 'linked/*.md' }, { ...metadata, apiName: 'globFiles' })).toBe(
+      true,
+    );
+  });
 
   describe('no intervention needed', () => {
     it('should return false when no working directory in metadata', async () => {
@@ -87,6 +101,27 @@ describe('pathScopeAudit', () => {
     it('should ignore relative glob patterns (not a path)', async () => {
       await expect(pathScopeAudit({ pattern: '**/*.ts' }, metadata)).resolves.toBe(false);
       await expect(pathScopeAudit({ pattern: 'src/**/*.tsx' }, metadata)).resolves.toBe(false);
+    });
+
+    it.each(['../sibling/*.ts', 'D:\\docs\\*.ts'])('checks glob target %s', async (pattern) => {
+      await expect(
+        pathScopeAudit({ pattern }, { ...metadata, apiName: 'globFiles' }),
+      ).resolves.toBe(true);
+    });
+
+    it('checks the grep file glob against its scope', async () => {
+      expect(
+        await pathScopeAudit(
+          { pattern: 'notes', glob: '../docs/*.txt' },
+          { ...metadata, apiName: 'grepContent' },
+        ),
+      ).toBe(true);
+    });
+
+    it('treats a slash-prefixed grep pattern as text', async () => {
+      await expect(
+        pathScopeAudit({ pattern: '/docs/' }, { ...metadata, apiName: 'grepContent' }),
+      ).resolves.toBe(false);
     });
 
     it('should ignore regex patterns from grepContent', async () => {

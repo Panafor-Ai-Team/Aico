@@ -275,3 +275,43 @@ describe('Google Gemini 3.1 Flash Image models', () => {
     );
   });
 });
+
+describe('provider catalog consistency', () => {
+  const card = (provider: string, id: string) =>
+    LOBE_DEFAULT_MODEL_LIST.find((m) => m.providerId === provider && m.id === id);
+  it('keeps the existing Google alias and dedicated image model rates', () => {
+    expect(card('google', 'gemini-pro-latest')?.pricing?.units).toMatchObject([
+      { name: 'textInput_cacheRead', tiers: [{ rate: 0.31 }, { rate: 0.625 }] },
+      { name: 'textInput', tiers: [{ rate: 1.25 }, { rate: 2.5 }] },
+      { name: 'textOutput', tiers: [{ rate: 10 }, { rate: 15 }] },
+    ]);
+    expect(card('google', 'gemini-3.1-flash-image-preview:image')?.pricing).toMatchObject({
+      approximatePricePerImage: 0.067,
+      units: [
+        { name: 'imageOutput', rate: 60 },
+        { name: 'textInput', rate: 0.25 },
+        { name: 'textOutput', rate: 1.5 },
+      ],
+    });
+  });
+  it.each([
+    ['doubao-seedance-2-0-260128', 37],
+    ['doubao-seedance-2-0-fast-260128', 46],
+  ] as const)('keeps the existing fixed CNY rate for %s', (id, rate) => {
+    expect(card('volcengine', id)?.pricing).toEqual({
+      currency: 'CNY',
+      units: [{ name: 'videoGeneration', rate, strategy: 'fixed', unit: 'millionTokens' }],
+    });
+  });
+  it('publishes API model identifiers for Scout and Phi vision', () => {
+    expect(card('github', 'meta/Llama-4-Scout-17B-16E-Instruct')).toBeDefined();
+    expect(card('higress', 'Phi-3.5-vision-instruct')).toBeDefined();
+  });
+  it('uses colon-delimited square aspect ratios for Seedance Pro', () => {
+    const cards = LOBE_DEFAULT_MODEL_LIST.filter(
+      (m) => m.providerId === 'volcengine' && m.id.includes('seedance-1-0-pro'),
+    );
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    for (const model of cards) expect(model.parameters?.aspectRatio?.enum).toContain('1:1');
+  });
+});

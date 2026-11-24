@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import type { ProviderResponseDiagnostics } from '../../types/providerDiagnostics';
 import {
+  recordOpenAIChatCompletionChunk,
+  recordOpenAIChatCompletionResponse,
+} from '../openaiCompatibleFactory/providerDiagnostics';
+import {
   appendRawProviderEvent,
   captureRawProviderResponse,
   waitForRawProviderResponse,
@@ -25,6 +29,15 @@ const createDiagnostics = (): ProviderResponseDiagnostics => ({
 });
 
 describe('providerDiagnostics', () => {
+  it('preserves usage on responses and chunks without choices', async () => {
+    const diagnostics = createDiagnostics();
+    const value = { choices: null, object: 'chat.completion', usage: { total_tokens: 12 } };
+    recordOpenAIChatCompletionChunk(diagnostics, value as never);
+    await recordOpenAIChatCompletionResponse(diagnostics, value as never);
+    expect(diagnostics.eventCount).toBe(2);
+    expect(diagnostics.usage).toEqual(value.usage);
+  });
+
   it('caps the number of retained provider events', () => {
     const diagnostics = createDiagnostics();
 

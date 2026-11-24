@@ -28,8 +28,9 @@ export const isValidClaudeSessionId = (sessionId: string): boolean =>
 
 /**
  * Resolve the on-disk transcript path the CC CLI reads for `--resume`:
- * `<home>/.claude/projects/<encode(realpath(cwd))>/<sessionId>.jsonl`.
+ * `<configDir>/projects/<encode(realpath(cwd))>/<sessionId>.jsonl`.
  *
+ * The config directory defaults to CLAUDE_CONFIG_DIR or ~/.claude.
  * `cwd` is realpath-resolved (symlinks + macOS `/tmp` → `/private/tmp`) to
  * match the directory the CLI itself computes; a missing/invalid cwd falls back
  * to the literal path. The cwd segment is sanitized by `encodeClaudeProjectDir`
@@ -41,19 +42,23 @@ export const isValidClaudeSessionId = (sessionId: string): boolean =>
 export const resolveClaudeCodeTranscriptPath = async (params: {
   cwd: string;
   home?: string;
+  configDir?: string;
   sessionId: string;
 }): Promise<string | null> => {
   const { cwd, sessionId } = params;
   if (!isValidClaudeSessionId(sessionId)) return null;
 
-  const home = params.home ?? homedir();
+  const configDir =
+    params.configDir ??
+    process.env.CLAUDE_CONFIG_DIR ??
+    path.join(params.home ?? homedir(), '.claude');
   let realCwd = cwd;
   try {
     realCwd = await realpath(cwd);
   } catch {
     // cwd may not exist yet — fall back to the literal path, same as the CLI
   }
-  const projectDir = path.join(home, '.claude', 'projects', encodeClaudeProjectDir(realCwd));
+  const projectDir = path.resolve(cwd, configDir, 'projects', encodeClaudeProjectDir(realCwd));
   const filePath = path.join(projectDir, `${sessionId}.jsonl`);
 
   // Belt-and-braces: the regex already forbids separators, but assert the
@@ -98,12 +103,13 @@ export interface EnsureResumeTranscriptResult {
 export const ensureClaudeCodeResumeTranscript = async (params: {
   cwd: string;
   home?: string;
+  configDir?: string;
   messages: HeteroSessionImportMessage[];
   sessionId: string;
   transcriptOptions?: Partial<Omit<BuildClaudeCodeTranscriptOptions, 'cwd' | 'sessionId'>>;
 }): Promise<EnsureResumeTranscriptResult> => {
   const { cwd, messages, sessionId } = params;
-  const filePath = await resolveClaudeCodeTranscriptPath({ cwd, home: params.home, sessionId });
+  const filePath = await resolveClaudeCodeTranscriptPath(params);
   if (!filePath) return { path: null, reason: 'invalid-session-id', written: false };
 
   if (await fileExists(filePath)) return { path: filePath, reason: 'exists', written: false };

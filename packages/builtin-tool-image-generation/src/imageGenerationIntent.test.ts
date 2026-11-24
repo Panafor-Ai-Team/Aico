@@ -69,15 +69,43 @@ describe('isImageGenerationUserIntent', () => {
     expect(isImageGenerationUserIntent('یه عکس از بتمن با علی دایی')).toBe(true);
   });
 
+  it.each([
+    ['لطفا یک تصویر از گربه بساز.', true],
+    ['یک نقاشی از گربه بکش', true],
+    ['عکس‌العمل درست در این موقعیت چیه؟', false],
+    ['عکس این جمله رو بنویس', false],
+    ['اسم متغیر رو تغییر بده', false],
+    ['remove the docker image from the registry', false],
+    ['I prefer that one', false],
+    ['edit the last picture to make the sky blue', false],
+  ] as const)('classifies %s', (text, expected) => {
+    expect(isImageGenerationUserIntent(text)).toBe(expected);
+    expect(
+      Boolean(
+        resolveDirectImageGenerationToolCall({ messages: [{ role: 'user', content: text }] }),
+      ),
+    ).toBe(expected);
+  });
+
   it('detects English generate-image phrasings', () => {
     expect(isImageGenerationUserIntent('Generate an image of a red apple')).toBe(true);
     expect(isImageGenerationUserIntent('draw a picture of a cat')).toBe(true);
   });
 
   it('detects edit / continuation asks that refer to a previous image', () => {
-    expect(isImageGenerationUserIntent('add a bird to the previous image')).toBe(true);
-    expect(isImageGenerationUserIntent('edit the last picture to make the sky blue')).toBe(true);
-    expect(isImageGenerationUserIntent('به عکس قبلی یه پرنده اضافه کن')).toBe(true);
+    expect(
+      isImageGenerationUserIntent('add a bird to the previous image', {
+        hasPreviousGenerated: true,
+      }),
+    ).toBe(true);
+    expect(
+      isImageGenerationUserIntent('edit the last picture to make the sky blue', {
+        hasPreviousGenerated: true,
+      }),
+    ).toBe(true);
+    expect(
+      isImageGenerationUserIntent('به عکس قبلی یه پرنده اضافه کن', { hasPreviousGenerated: true }),
+    ).toBe(true);
     expect(isImageEditContinuationIntent('add a bird to the previous image')).toBe(true);
     expect(isImageEditContinuationIntent('Generate an image of a dog')).toBe(false);
   });
@@ -353,6 +381,18 @@ describe('resolveDirectImageGenerationToolCall', () => {
       identifier: 'lobe-image-generation',
     });
     expect(JSON.parse(call!.arguments)).toEqual({ prompt: 'another one' });
+  });
+
+  it('requires a reusable reference for editing when the previous image tool failed', () => {
+    expect(
+      resolveDirectImageGenerationToolCall({
+        messages: [
+          { role: 'user', content: 'Generate an image' },
+          { role: 'tool', name: IMAGE_GENERATION_TOOL_FUNCTION_NAME, content: 'Generation failed' },
+          { role: 'user', content: 'Edit the previous image' },
+        ],
+      }),
+    ).toBeUndefined();
   });
 
   it('reuses the previous generateImage URL when the user asks to edit that image', () => {

@@ -1,10 +1,10 @@
 import { type DocumentChunk } from '../../types';
 
-export const CsVLoader = async (fileBlob: Blob): Promise<DocumentChunk[]> => {
+export const CsVLoader = async (source: Blob | string): Promise<DocumentChunk[]> => {
   const { dsvFormat } = await import('d3-dsv');
   const csvParse = dsvFormat(',');
 
-  const text = await fileBlob.text();
+  const text = typeof source === 'string' ? source : await source.text();
   const rows = csvParse.parse(text);
 
   return rows.map((row, index) => {

@@ -70,11 +70,7 @@ export const buildBm25MatchCondition = (
 };
 
 export type SearchLayerKey =
-  | 'activities'
-  | 'contexts'
-  | 'experiences'
-  | 'identities'
-  | 'preferences';
+  'activities' | 'contexts' | 'experiences' | 'identities' | 'preferences';
 
 interface HybridLayerLimitRecord {
   activities?: number;
@@ -1769,6 +1765,7 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ) {
     const conditions = [
+      isNotNull(userMemoriesActivities.narrativeVector),
       this.memoryWhere(userMemoriesActivities),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1829,6 +1826,7 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ) {
     const conditions = [
+      isNotNull(userMemoriesContexts.descriptionVector),
       this.memoryWhere(userMemoriesContexts),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1929,6 +1927,7 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ) {
     const conditions = [
+      isNotNull(userMemoriesExperiences.situationVector),
       this.memoryWhere(userMemoriesExperiences),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -1982,6 +1981,7 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ) {
     const conditions = [
+      isNotNull(userMemoriesPreferences.conclusionDirectivesVector),
       this.memoryWhere(userMemoriesPreferences),
       this.memoryWhere(userMemories),
       params.categories?.length
@@ -2034,6 +2034,7 @@ export class UserMemoryQueryModel {
     params: SearchMemoryParams,
   ): Promise<UserMemoryIdentitiesWithoutVectors[]> {
     const conditions = [
+      isNotNull(userMemoriesIdentities.descriptionVector),
       this.memoryWhere(userMemoriesIdentities),
       this.memoryWhere(userMemories),
       params.categories?.length

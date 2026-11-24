@@ -198,6 +198,7 @@ export const getCodexLinearMcpApiName = ({
   const { apiName, hasLinearPrefix } = normalizeCodexLinearToolName(toolName);
   const isLinearContext = hasLinearPrefix || isLinearServerName(server);
 
+  if (isGithubServerName(server) && !hasLinearPrefix) return '';
   if (apiName === 'fetch') return getCodexLinearFetchApiName(input, isLinearContext);
   if (apiName === 'search') return isLinearContext ? apiName : '';
 

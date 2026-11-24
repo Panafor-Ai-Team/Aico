@@ -67,6 +67,12 @@ describe('getCodexLinearMcpApiName', () => {
     ).toBe('search');
   });
 
+  it('reserves a GitHub issue lookup for the GitHub renderer', () => {
+    const call = { server: 'mcp__codex_apps__github', toolName: 'get_issue' };
+    expect(getCodexLinearMcpApiName(call)).toBe('');
+    expect(getCodexGithubMcpApiName(call)).toBe('get_issue');
+  });
+
   it('treats bare issue identifiers as issue fetch calls', () => {
     expect(getCodexLinearMcpApiName({ input: { id: 'TEST-0000' }, toolName: 'linear_fetch' })).toBe(
       'get_issue',

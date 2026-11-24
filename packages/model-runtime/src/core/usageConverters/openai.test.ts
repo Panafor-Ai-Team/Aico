@@ -5,6 +5,29 @@ import { describe, expect, it } from 'vitest';
 import { convertOpenAIImageUsage, convertOpenAIResponseUsage, convertOpenAIUsage } from './openai';
 
 describe('convertUsage', () => {
+  it('uses the requested thinking mode for Qwen output pricing even with no reported reasoning tokens', () => {
+    const usage = convertOpenAIUsage(
+      { completion_tokens: 10, prompt_tokens: 4, total_tokens: 14 },
+      {
+        pricing: {
+          units: [
+            {
+              name: 'textOutput',
+              unit: 'millionTokens',
+              strategy: 'lookup',
+              lookup: {
+                pricingParams: ['textInputRange', 'thinkingMode'],
+                prices: { '[0, infinity]_[false]': 2, '[0, infinity]_[true]': 8 },
+              },
+            },
+          ],
+        },
+        pricingOptions: { lookupParams: { thinkingMode: true } },
+      },
+    );
+    expect(usage.cost).toBe(0.00008);
+  });
+
   it('should convert basic OpenAI usage data correctly', () => {
     // Arrange
     const openaiUsage: OpenAI.Completions.CompletionUsage = {

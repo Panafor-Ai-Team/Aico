@@ -72,6 +72,28 @@ const createActivityPair = async (opts: {
   return { activity, memory };
 };
 
+it('keeps existing vectors searchable and excludes missing vectors from semantic matches', async () => {
+  const { activity: embedded } = await createActivityPair({ narrative: 'A vector-backed memory' });
+  const { activity: unembedded } = await createActivityPair({
+    narrative: 'A text-only memory',
+    tags: ['text-only'],
+  });
+  const vector = Array.from({ length: 1024 }, () => 0.25);
+  await serverDB
+    .update(userMemoriesActivities)
+    .set({ narrativeVector: vector })
+    .where(eq(userMemoriesActivities.id, embedded.id));
+
+  expect(
+    (await memoryModel.searchActivities({ embedding: vector, limit: 1 })).map((item) => item.id),
+  ).toEqual([embedded.id]);
+  const lexical = await memoryModel.searchMemory({
+    layers: [LayersEnum.Activity],
+    tags: ['text-only'],
+  });
+  expect(lexical.activities.map((item) => item.id)).toEqual([unembedded.id]);
+});
+
 const createContextPair = async (opts: {
   description?: string;
   memoryTags?: string[];

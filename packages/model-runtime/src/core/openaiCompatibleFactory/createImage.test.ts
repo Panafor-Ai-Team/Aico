@@ -7,6 +7,10 @@ import type { CreateImagePayload } from '../../types/image';
 import * as uriParserModule from '../../utils/uriParser';
 import { createOpenAICompatibleImage } from './createImage';
 
+vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+  ssrfSafeFetch: (url: string) => fetch(url),
+}));
+
 // Mock the console to avoid polluting test output
 vi.spyOn(console, 'error').mockImplementation(() => {});
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
@@ -1066,7 +1070,7 @@ describe('createOpenAICompatibleImage', () => {
     };
     const payload: CreateImagePayload = {
       model: 'google/gemini-3.1-flash-image-preview:image',
-      params: { prompt: 'make it red' },
+      params: { prompt: 'make it red', aspectRatio: '3:2', resolution: '512' },
     };
 
     const runWithMessage = async (message: any) => {
@@ -1081,6 +1085,9 @@ describe('createOpenAICompatibleImage', () => {
       const result = await runWithMessage({
         images: [{ image_url: { url: 'https://cdn/img.png' } }],
       });
+      expect(mockClient.chat.completions.create).toHaveBeenCalledWith(
+        expect.objectContaining({ image_config: { aspect_ratio: '3:2', image_size: '0.5K' } }),
+      );
       expect(result.imageUrl).toBe('https://cdn/img.png');
       expect(result.modelUsage).toBeDefined();
     });

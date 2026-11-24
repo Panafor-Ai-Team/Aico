@@ -12,7 +12,10 @@ import { LatexLoader } from './latex';
 import { MarkdownLoader } from './markdown';
 import { PdfLoader } from './pdf';
 import { PPTXLoader } from './pptx';
+import { type ChunkSource, readChunkText } from './source';
 import { TextLoader } from './txt';
+
+export type { ChunkSource } from './source';
 
 class DocumentLoaderError extends Error {
   constructor(message: string) {
@@ -22,37 +25,34 @@ class DocumentLoaderError extends Error {
 }
 
 export class ChunkingLoader {
-  partitionContent = async (filename: string, content: Uint8Array): Promise<DocumentChunk[]> => {
+  partitionContent = async (filename: string, content: ChunkSource): Promise<DocumentChunk[]> => {
     try {
-      const fileBlob = new Blob([Buffer.from(content)]);
-      const txt = this.uint8ArrayToString(content);
-
       const type = this.getType(filename?.toLowerCase());
 
       switch (type) {
         case 'code': {
           const ext = filename.split('.').pop();
-          return await CodeLoader(txt, ext!);
+          return await CodeLoader(await readChunkText(content), ext!);
         }
 
         case 'ppt': {
-          return await PPTXLoader(fileBlob);
+          return await PPTXLoader(content);
         }
 
         case 'latex': {
-          return await LatexLoader(txt);
+          return await LatexLoader(await readChunkText(content));
         }
 
         case 'pdf': {
-          return await PdfLoader(fileBlob);
+          return await PdfLoader(content);
         }
 
         case 'markdown': {
-          return await MarkdownLoader(txt);
+          return await MarkdownLoader(await readChunkText(content));
         }
 
         case 'docx': {
-          return await DocxLoader(fileBlob);
+          return await DocxLoader(content);
         }
 
         case 'doc': {
@@ -60,11 +60,11 @@ export class ChunkingLoader {
         }
 
         case 'text': {
-          return await TextLoader(txt);
+          return await TextLoader(await readChunkText(content));
         }
 
         case 'csv': {
-          return await CsVLoader(fileBlob);
+          return await CsVLoader(await readChunkText(content));
         }
 
         case 'epub': {
@@ -74,6 +74,7 @@ export class ChunkingLoader {
         case 'ipynb': {
           // Notebook JSON → markdown so chunks carry semantic text instead
           // of base64 payloads; non-nbformat-v4 files fall back to raw text.
+          const txt = await readChunkText(content);
           const markdown = convertIpynbToMarkdown(txt);
           return markdown === null
             ? await TextLoader(scrubIpynbFallbackText(txt))
@@ -136,9 +137,4 @@ export class ChunkingLoader {
 
     if (ext && SUPPORT_TEXT_LIST.includes(ext)) return 'text';
   };
-
-  private uint8ArrayToString(uint8Array: Uint8Array) {
-    const decoder = new TextDecoder();
-    return decoder.decode(uint8Array);
-  }
 }

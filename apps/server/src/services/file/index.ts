@@ -498,24 +498,29 @@ export class FileService {
       throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
     }
 
-    let content: Uint8Array | undefined;
     try {
-      content = await this.getFileByteArray(file.url);
-    } catch (e) {
-      console.error(e);
-      // if file not found, delete it from db
-      if ((e as any).Code === 'NoSuchKey') {
+      return await this.downloadStorageFileToLocal(file);
+    } catch (error) {
+      console.error(error);
+      if (error && typeof error === 'object' && 'Code' in error && error.Code === 'NoSuchKey') {
         await this.fileModel.delete(fileId, serverDBEnv.REMOVE_GLOBAL_FILE);
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
       }
+      throw error;
     }
+  }
 
+  /** Stage an already-authorized file for a parser. The caller owns cleanup. */
+  async downloadStorageFileToLocal(file: FileItem) {
+    const content = await this.impl.getFileStream(file.url);
     if (!content) throw new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' });
-
-    const dir = nanoid();
-    const tempManager = new TempFileManager(dir);
-
-    const filePath = await tempManager.writeTempFile(content, file.name);
-    return { cleanup: () => tempManager.cleanup(), file, filePath };
+    try {
+      const tempManager = new TempFileManager(nanoid());
+      const filePath = await tempManager.writeTempFile(content, file.name);
+      return { cleanup: () => tempManager.cleanup(), file, filePath };
+    } catch (error) {
+      await content.cancel().catch(() => {});
+      throw error;
+    }
   }
 }

@@ -176,6 +176,28 @@ describe('VerifyRubricModel getCriteria / setCriteria', () => {
     expect(resolved.map((r) => r.title)).toEqual(['a', 'b']);
   });
 
+  it('rejects a foreign criterion and hides stale foreign links', async () => {
+    const model = new VerifyRubricModel(serverDB, userId);
+    const rubric = await model.create({ title: 'mine' });
+    const other = await insertCriterion(otherUserId, 'foreign');
+    await expect(model.setCriteria(rubric.id, [{ criterionId: other.id }])).rejects.toThrow();
+    await serverDB
+      .insert(verifyRubricCriteria)
+      .values({ rubricId: rubric.id, criterionId: other.id, userId });
+    expect(await model.getCriteria(rubric.id)).toEqual([]);
+  });
+
+  it('keeps existing criteria when inserting replacements fails', async () => {
+    const model = new VerifyRubricModel(serverDB, userId);
+    const rubric = await model.create({ title: 'rubric' });
+    const first = await insertCriterion(userId, 'first');
+    const replacement = await insertCriterion(userId, 'next');
+    await model.setCriteria(rubric.id, [{ criterionId: first.id }]);
+    const duplicate = { criterionId: replacement.id };
+    await expect(model.setCriteria(rubric.id, [duplicate, duplicate])).rejects.toThrow();
+    expect((await model.getCriteria(rubric.id)).map((c) => c.id)).toEqual([first.id]);
+  });
+
   it('replaces existing criteria idempotently', async () => {
     const model = new VerifyRubricModel(serverDB, userId);
     const rubric = await model.create({ title: 'replace' });

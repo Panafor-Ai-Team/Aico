@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
 import { TRPCError } from '@trpc/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -48,9 +49,12 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
   beforeEach(() => {
     vi.clearAllMocks();
 
-    asyncTaskModelMock = { findById: vi.fn(), update: vi.fn() };
+    asyncTaskModelMock = { findById: vi.fn().mockResolvedValue({ id: 'task_1' }), update: vi.fn() };
     fileModelMock = { findById: vi.fn(), delete: vi.fn() };
-    fileServiceMock = { getFileByteArray: vi.fn() };
+    fileServiceMock = {
+      downloadStorageFileToLocal: vi.fn(),
+      getFileByteArray: vi.fn().mockResolvedValue(Uint8Array.of(10)),
+    };
     chunkServiceMock = {
       asyncEmbeddingFileChunks: vi.fn(),
       chunkContent: vi.fn(),
@@ -76,7 +80,7 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
       name: 'doc.pdf',
       url: 'https://example.com/doc.pdf',
     });
-    fileServiceMock.getFileByteArray.mockRejectedValue({ Code: 'NoSuchKey' });
+    fileServiceMock.downloadStorageFileToLocal.mockRejectedValue({ Code: 'NoSuchKey' });
 
     const caller = fileRouter.createCaller(mockCtx);
 
@@ -109,13 +113,99 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
       taskId: 'task_2',
     });
 
-    expect(fileServiceMock.getFileByteArray).not.toHaveBeenCalled();
+    expect(fileServiceMock.downloadStorageFileToLocal).not.toHaveBeenCalled();
     expect(fileModelMock.delete).not.toHaveBeenCalled();
     expect(asyncTaskModelMock.update).toHaveBeenCalledWith(
       'task_2',
       expect.objectContaining({ status: AsyncTaskStatus.Error }),
     );
     expect(result).toMatchObject({ success: false });
+  });
+
+  it.each([false, true])(
+    'reuses one staged file when document parsing fails=%s',
+    async (parseFailure) => {
+      const file = {
+        id: 'file_xyz',
+        name: 'doc.pdf',
+        fileType: 'application/pdf',
+        url: 'docs/raw',
+      };
+      const cleanup = vi.fn();
+      const filePath = '/tmp/staged/doc.pdf';
+      fileModelMock.findById.mockResolvedValue(file);
+      fileServiceMock.downloadStorageFileToLocal.mockResolvedValue({ cleanup, file, filePath });
+      chunkServiceMock.chunkContent.mockResolvedValue({ chunks: [{ text: 'chapter' }] });
+      if (parseFailure)
+        documentServiceMock.parseFile.mockRejectedValue(new Error('Preview unavailable'));
+
+      const result = await fileRouter.createCaller(mockCtx).parseFileToChunks({
+        fileId: file.id,
+        taskId: 'task_1',
+        workspaceId: 'workspace-1',
+      });
+
+      expect(result).toEqual({ success: true });
+      expect(fileServiceMock.getFileByteArray).not.toHaveBeenCalled();
+      expect(fileServiceMock.downloadStorageFileToLocal).toHaveBeenCalledExactlyOnceWith(file);
+      expect(documentServiceMock.parseFile).toHaveBeenCalledWith({ file, filePath });
+      expect(chunkServiceMock.chunkContent).toHaveBeenCalledWith({
+        content: { filePath },
+        filename: file.name,
+        fileType: file.fileType,
+      });
+      expect(documentServiceMock.parseFile.mock.invocationCallOrder[0]).toBeLessThan(
+        chunkServiceMock.chunkContent.mock.invocationCallOrder[0],
+      );
+      expect(chunkModelMock.bulkCreate).toHaveBeenCalledWith(
+        [expect.objectContaining({ text: 'chapter', workspaceId: 'workspace-1' })],
+        file.id,
+      );
+      expect(cleanup).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('keeps the staged file until the active parser settles after a timeout', async () => {
+    vi.useFakeTimers();
+    try {
+      const cleanup = vi.fn();
+      const file = {
+        id: 'file_xyz',
+        name: 'doc.pdf',
+        fileType: 'application/pdf',
+        url: 'docs/raw',
+      };
+      fileModelMock.findById.mockResolvedValue(file);
+      fileServiceMock.downloadStorageFileToLocal.mockResolvedValue({
+        cleanup,
+        file,
+        filePath: '/tmp/staged/doc.pdf',
+      });
+      let finish!: () => void;
+      const parsing = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      documentServiceMock.parseFile.mockReturnValue(parsing);
+
+      const pending = fileRouter
+        .createCaller(mockCtx)
+        .parseFileToChunks({ fileId: file.id, taskId: 'task_1' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(documentServiceMock.parseFile).toHaveBeenCalledOnce();
+      await vi.advanceTimersByTimeAsync(ASYNC_TASK_TIMEOUT);
+      expect(await pending).toMatchObject({ success: false });
+      expect(cleanup).not.toHaveBeenCalled();
+      finish();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(chunkServiceMock.chunkContent).not.toHaveBeenCalled();
+      expect(asyncTaskModelMock.update).not.toHaveBeenCalledWith(
+        'task_1',
+        expect.objectContaining({ status: AsyncTaskStatus.Success }),
+      );
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('resolves workspaceId from the file row when async payload omits it', async () => {
@@ -154,7 +244,7 @@ describe('fileRouter.parseFileToChunks — NoSuchKey + internal:// branches', ()
       name: 'doc.pdf',
       url: 'https://example.com/doc.pdf',
     });
-    fileServiceMock.getFileByteArray.mockRejectedValue({
+    fileServiceMock.downloadStorageFileToLocal.mockRejectedValue({
       Code: 'AccessDenied',
       message: 'forbidden',
     });

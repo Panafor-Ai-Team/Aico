@@ -32,6 +32,17 @@ vi.mock('./gateway', () => ({
 
 const { FeishuClientFactory } = await import('./client');
 
+it('requires a verification token only for webhook connections', async () => {
+  const factory = new FeishuClientFactory();
+  const credentials = { appSecret: 'test_secret' };
+  expect(
+    (await factory.validateCredentials(credentials, { connectionMode: 'webhook' }, 'app')).valid,
+  ).toBe(false);
+  expect(
+    (await factory.validateCredentials(credentials, { connectionMode: 'websocket' }, 'app')).valid,
+  ).toBe(true);
+});
+
 describe('FeishuWebhookClient.extractFiles', () => {
   // Verifies the post-Redis re-download path: when Feishu messages
   // round-trip through the chat-sdk debounce/queue, `Message.toJSON`

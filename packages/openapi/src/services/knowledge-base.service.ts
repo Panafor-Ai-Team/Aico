@@ -254,13 +254,7 @@ export class KnowledgeBaseService extends BaseService {
 
       if (result.deletedFiles.length > 0) {
         const fileService = new CoreFileService(this.db, this.userId, this.workspaceId);
-        const urls = result.deletedFiles
-          .map((f: { url: string | null }) => f.url)
-          .filter(Boolean) as string[];
-
-        if (urls.length > 0) {
-          await fileService.deleteFiles(urls);
-        }
+        await fileService.deleteStorageForRemovedFiles(result.deletedFiles);
       }
 
       this.log('info', 'Knowledge base deleted successfully', { id });

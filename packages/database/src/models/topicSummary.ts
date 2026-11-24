@@ -72,11 +72,21 @@ export class TopicSummaryModel {
     limit,
     topicCreatedAfter,
   }: ListTopicSummaryCandidatesOptions): Promise<TopicSummaryCandidate[]> => {
-    const lastMessageUpdatedAt = max(messages.updatedAt).mapWith(messages.updatedAt);
+    // Cursors use JavaScript Dates. Bucket only pagination to milliseconds.
+    const latest = max(messages.updatedAt);
+    const lastMessageUpdatedAt = sql<Date>`date_trunc('milliseconds', ${latest})`.mapWith(
+      messages.updatedAt,
+    );
     const cursorCondition = cursor
       ? or(
-          gt(lastMessageUpdatedAt, cursor.lastMessageUpdatedAt),
-          and(eq(lastMessageUpdatedAt, cursor.lastMessageUpdatedAt), gt(topics.id, cursor.id)),
+          gt(lastMessageUpdatedAt, sql`${cursor.lastMessageUpdatedAt.toISOString()}::timestamptz`),
+          and(
+            eq(
+              lastMessageUpdatedAt,
+              sql`${cursor.lastMessageUpdatedAt.toISOString()}::timestamptz`,
+            ),
+            gt(topics.id, cursor.id),
+          ),
         )
       : undefined;
 
@@ -102,8 +112,8 @@ export class TopicSummaryModel {
       .groupBy(topics.id, topics.userId, topics.workspaceId, topics.metadata)
       .having(
         and(
-          lte(lastMessageUpdatedAt, idleBefore),
-          force ? undefined : ne(getAutoSummaryWatermark(), lastMessageUpdatedAt),
+          lte(latest, idleBefore),
+          force ? undefined : ne(getAutoSummaryWatermark(), latest),
           cursorCondition,
         ),
       )
@@ -114,13 +124,18 @@ export class TopicSummaryModel {
   updateSummaryIfCurrent = async (input: {
     description: string;
     lastMessageId: string;
-    lastMessageUpdatedAt: Date;
+    lastMessageUpdatedAt: Date | string;
     summary: string;
     topicId: string;
   }): Promise<boolean> => {
+    const timestamp =
+      typeof input.lastMessageUpdatedAt === 'string'
+        ? input.lastMessageUpdatedAt
+        : input.lastMessageUpdatedAt.toISOString();
+    const snapshotTime = sql`${timestamp}::timestamptz`;
     const marker: NonNullable<ChatTopicMetadata['autoSummary']> = {
       lastMessageId: input.lastMessageId,
-      lastMessageUpdatedAt: input.lastMessageUpdatedAt.toISOString(),
+      lastMessageUpdatedAt: timestamp,
       summarizedAt: new Date().toISOString(),
       version: 1,
     };
@@ -132,7 +147,7 @@ export class TopicSummaryModel {
           eq(messages.topicId, input.topicId),
           topicSummaryEligibleMessage,
           eq(messages.id, input.lastMessageId),
-          eq(messages.updatedAt, input.lastMessageUpdatedAt),
+          eq(messages.updatedAt, snapshotTime),
         ),
       );
     const newerMessage = this.db
@@ -143,11 +158,8 @@ export class TopicSummaryModel {
           eq(messages.topicId, input.topicId),
           topicSummaryEligibleMessage,
           or(
-            gt(messages.updatedAt, input.lastMessageUpdatedAt),
-            and(
-              eq(messages.updatedAt, input.lastMessageUpdatedAt),
-              gt(messages.id, input.lastMessageId),
-            ),
+            gt(messages.updatedAt, snapshotTime),
+            and(eq(messages.updatedAt, snapshotTime), gt(messages.id, input.lastMessageId)),
           ),
         ),
       );

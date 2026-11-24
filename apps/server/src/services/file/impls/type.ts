@@ -59,6 +59,8 @@ export interface FileServiceImpl {
     key: string,
   ) => Promise<{ contentLength: number; contentType?: string; lastModified?: Date }>;
 
+  getFileStream: (key: string) => Promise<ReadableStream<Uint8Array>>;
+
   /**
    * Get full file URL
    */

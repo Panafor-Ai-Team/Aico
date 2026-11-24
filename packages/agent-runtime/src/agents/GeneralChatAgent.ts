@@ -219,6 +219,7 @@ export class GeneralChatAgent implements Agent {
       const isDynamicConfig = this.isDynamicInterventionConfig(config);
       const dynamicPolicy = await this.resolveDynamicPolicy(config, toolArgs, {
         ...state.metadata,
+        apiName,
         approvalMode,
       });
       const staticConfig = isDynamicConfig

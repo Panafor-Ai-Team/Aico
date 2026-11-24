@@ -4,6 +4,7 @@ import { ModelProvider } from 'model-bank';
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
 import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
 import { createOpenRouterVideo, pollOpenRouterVideoStatus } from './createVideo';
+import { openRouterImageConfig } from './imageConfig';
 import { fetchOpenRouterModels } from './modelFetch';
 import type { OpenRouterReasoning } from './type';
 
@@ -54,27 +55,9 @@ export const params = {
       const modalities =
         (payload as any).modalities ?? (isImageModel ? ['image', 'text'] : undefined);
 
-      // Map imageResolution to image_size: '512' → '0.5K', others pass through.
-      // OpenRouter's image_size field expects '0.5K' for 512px output; the rest
-      // ('1K'/'2K'/'4K') are passed through verbatim.
-      const imageSizeValue = imageResolution
-        ? imageResolution === '512'
-          ? '0.5K'
-          : imageResolution
-        : undefined;
-
-      // 'auto' means use model default — omit the parameter
-      const aspectRatioValue =
-        imageAspectRatio && imageAspectRatio !== 'auto' ? imageAspectRatio : undefined;
-
       const image_config =
         (payload as any).image_config ??
-        (isImageModel && (aspectRatioValue || imageSizeValue)
-          ? {
-              ...(aspectRatioValue && { aspect_ratio: aspectRatioValue }),
-              ...(imageSizeValue && { image_size: imageSizeValue }),
-            }
-          : undefined);
+        (isImageModel ? openRouterImageConfig(imageAspectRatio, imageResolution) : undefined);
 
       return {
         ...rest,

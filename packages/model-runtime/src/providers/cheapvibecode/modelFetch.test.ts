@@ -65,7 +65,9 @@ describe('mapCheapVibeCodeModelCard', () => {
     });
 
     expect(card).toMatchObject({
-      abilities: { functionCall: false, reasoning: true, vision: true },
+      functionCall: false,
+      reasoning: true,
+      vision: true,
       contextWindowTokens: 1_050_000,
       displayName: 'GPT-5.6 Luna',
       id: 'gpt-5.6-luna',

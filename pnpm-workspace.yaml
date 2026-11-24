@@ -22,6 +22,9 @@ overrides:
   react: 19.2.4
   react-dom: 19.2.4
   '@react-pdf/image': 3.0.4
+  # textkit 7.0.2 requires an unpublished hyphenate release. Keep the compatible renderer pair.
+  '@react-pdf/renderer@4.3.2>@react-pdf/render': 4.7.0
+  '@react-pdf/render@4.7.0>@react-pdf/textkit': 7.0.1
 
 patchedDependencies:
   '@upstash/qstash': patches/@upstash__qstash.patch

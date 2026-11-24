@@ -1,7 +1,7 @@
 import { TRACING_SCENARIOS } from '@lobechat/const';
 import type { TracingOptions } from '@lobechat/llm-generation-tracing';
 import type { SystemAgentItem, UserSystemAgentConfig } from '@lobechat/types';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import { topicSummaryEligibleMessage, TopicSummaryModel } from '@/database/models/topicSummary';
 import { UserModel } from '@/database/models/user';
@@ -78,11 +78,11 @@ export class TopicAutoSummaryService {
         content: messages.content,
         id: messages.id,
         role: messages.role,
-        updatedAt: messages.updatedAt,
+        updatedAt: sql<string>`${messages.updatedAt}::text`,
       })
       .from(messages)
       .where(and(ownership, eq(messages.topicId, topicId), topicSummaryEligibleMessage))
-      .orderBy(desc(messages.updatedAt))
+      .orderBy(desc(messages.updatedAt), desc(messages.id))
       .limit(MAX_MESSAGES);
 
     const latest = recent[0];

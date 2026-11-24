@@ -15,13 +15,17 @@ const configFingerprint = (config: SandboxRuntimeConfig): string => JSON.stringi
 
 export class SrtSandboxRuntime {
   private activeCommands = 0;
-  private initialization?: Promise<void>;
+  private policyTransition = Promise.resolve();
   private initializedFingerprint?: string;
+
+  private serializePolicyTransition(action: () => Promise<void>): Promise<void> {
+    const next = this.policyTransition.then(action);
+    this.policyTransition = next.catch(() => {});
+    return next;
+  }
 
   private async ensureInitialized(config: SandboxRuntimeConfig): Promise<void> {
     const requestedFingerprint = configFingerprint(config);
-
-    if (this.initialization) await this.initialization;
 
     if (this.initializedFingerprint) {
       if (this.initializedFingerprint === requestedFingerprint) return;
@@ -33,8 +37,6 @@ export class SrtSandboxRuntime {
       //
       // Re-initializing is safe only while nothing is running under the old
       // policy: a live command's fence must never be swapped out from under it.
-      // `shutdown` enforces that and throws SANDBOX_BUSY otherwise, which is the
-      // honest answer — the caller retries once the other command finishes.
       if (this.activeCommands > 0) {
         throw new SandboxError(
           'SANDBOX_POLICY_CONFLICT',
@@ -42,23 +44,18 @@ export class SrtSandboxRuntime {
         );
       }
 
-      await this.shutdown();
+      await this.reset();
     }
 
-    this.initialization = SandboxManager.initialize(config, undefined, true);
-    try {
-      await this.initialization;
-      const initializedConfig = SandboxManager.getConfig();
-      if (!initializedConfig || configFingerprint(initializedConfig) !== requestedFingerprint) {
-        throw new SandboxError(
-          'SANDBOX_POLICY_CONFLICT',
-          'Sandbox Runtime is owned by another caller with a different device policy',
-        );
-      }
-      this.initializedFingerprint = requestedFingerprint;
-    } finally {
-      this.initialization = undefined;
+    await SandboxManager.initialize(config, undefined, true);
+    const initializedConfig = SandboxManager.getConfig();
+    if (!initializedConfig || configFingerprint(initializedConfig) !== requestedFingerprint) {
+      throw new SandboxError(
+        'SANDBOX_POLICY_CONFLICT',
+        'Sandbox Runtime is owned by another caller with a different device policy',
+      );
     }
+    this.initializedFingerprint = requestedFingerprint;
   }
 
   async createLaunchPlan(
@@ -66,54 +63,63 @@ export class SrtSandboxRuntime {
     capability: SandboxCapability,
   ): Promise<SandboxLaunchPlan> {
     const config = createSrtConfig(options.policy);
-    await this.ensureInitialized(config);
-
-    // The shell the sandboxed child runs under has to be one that exists on
-    // this OS. `/bin/sh` was hardcoded here, which is why every Windows launch
-    // died with `CreateProcessAsUserW(/bin/sh): path not found` even after the
-    // fence itself came up cleanly.
-    //
-    // The caller already resolved the right shell for the platform
-    // (`getShellConfig` → Git Bash / PowerShell / cmd, with the command as the
-    // final argv entry), so reuse it rather than guessing again: the sandboxed
-    // spawn then matches the unsandboxed one exactly, flags included.
-    const { args, cmd } = options.command;
-    const [command, binShell] =
-      process.platform === 'win32'
-        ? [args.at(-1) ?? '', { args: args.slice(0, -1), exe: cmd }]
-        : [serializeCommand(options.command), '/bin/sh'];
-
-    const wrapped = await SandboxManager.wrapWithSandboxArgv(
-      command,
-      binShell,
-      undefined,
-      undefined,
-      options.cwd ?? process.cwd(),
-    );
-
-    this.activeCommands += 1;
-    let released = false;
-
-    return {
-      args: wrapped.argv.slice(1),
-      capability,
-      cmd: wrapped.argv[0],
-      env:
+    await this.serializePolicyTransition(async () => {
+      await this.ensureInitialized(config);
+      this.activeCommands += 1;
+    });
+    try {
+      // The shell the sandboxed child runs under has to be one that exists on
+      // this OS. `/bin/sh` was hardcoded here, which is why every Windows launch
+      // died with `CreateProcessAsUserW(/bin/sh): path not found` even after the
+      // fence itself came up cleanly.
+      //
+      // The caller already resolved the right shell for the platform
+      // (`getShellConfig` → Git Bash / PowerShell / cmd, with the command as the
+      // final argv entry), so reuse it rather than guessing again: the sandboxed
+      // spawn then matches the unsandboxed one exactly, flags included.
+      const { args, cmd } = options.command;
+      const [command, binShell] =
         process.platform === 'win32'
-          ? wrapped.env
-          : createSandboxEnv(options.env ?? process.env, options.policy),
-      release: () => {
-        if (released) return;
-        released = true;
-        this.activeCommands -= 1;
-        SandboxManager.cleanupAfterCommand();
-      },
-      sandboxed: true,
-    };
+          ? [args.at(-1) ?? '', { args: args.slice(0, -1), exe: cmd }]
+          : [serializeCommand(options.command), '/bin/sh'];
+
+      const wrapped = await SandboxManager.wrapWithSandboxArgv(
+        command,
+        binShell,
+        undefined,
+        undefined,
+        options.cwd ?? process.cwd(),
+      );
+
+      let released = false;
+
+      return {
+        args: wrapped.argv.slice(1),
+        capability,
+        cmd: wrapped.argv[0],
+        env:
+          process.platform === 'win32'
+            ? wrapped.env
+            : createSandboxEnv(options.env ?? process.env, options.policy),
+        release: () => {
+          if (released) return;
+          released = true;
+          this.activeCommands -= 1;
+          SandboxManager.cleanupAfterCommand();
+        },
+        sandboxed: true,
+      };
+    } catch (error) {
+      this.activeCommands -= 1;
+      throw error;
+    }
   }
 
   async shutdown(): Promise<void> {
-    if (this.initialization) await this.initialization;
+    await this.serializePolicyTransition(() => this.reset());
+  }
+
+  private async reset(): Promise<void> {
     if (this.activeCommands > 0) {
       throw new SandboxError(
         'SANDBOX_BUSY',

@@ -113,7 +113,7 @@ export class ToolMessageReorder extends BaseProcessor {
     // 3. Reorder messages
     const reorderedMessages: any[] = [];
 
-    for (const [index, message] of messages.entries()) {
+    for (const message of messages) {
       if (message.role === 'tool') continue;
 
       if (message.role !== 'assistant' || !Array.isArray(message.tool_calls)) {
@@ -152,7 +152,8 @@ export class ToolMessageReorder extends BaseProcessor {
           reorderedMessages.push({
             ...matchedToolMessage,
             content:
-              typeof matchedToolMessage.content === 'string' &&
+              (Array.isArray(matchedToolMessage.content) ||
+                typeof matchedToolMessage.content === 'string') &&
               (matchedToolMessage.content.length > 0 || !pluginErrorMessage)
                 ? matchedToolMessage.content
                 : pluginErrorMessage || DEFAULT_TOOL_FAILURE_CONTENT,

@@ -1,7 +1,12 @@
+import { topics, users } from '@lobechat/database/schemas';
+import { getTestDB } from '@lobechat/database/test-utils';
 import { MemorySourceType } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 
-import { LobeChatTopicContextProvider } from './chatTopic';
+import { LobeChatTopicContextProvider, LobeChatTopicResultRecorder } from './chatTopic';
+
+const db = await getTestDB();
 
 const job = {
   source: MemorySourceType.ChatTopic,
@@ -49,4 +54,26 @@ describe('LobeChatTopicContextProvider', () => {
     expect(result.sourceId).toBe('topic-1');
     expect(result.userId).toBe('user-1');
   });
+});
+
+it('preserves concurrent topic metadata for completed and failed extraction', async () => {
+  await db.insert(users).values({ id: job.userId });
+  try {
+    await db.insert(topics).values({ id: job.sourceId, userId: job.userId });
+    const recorder = new LobeChatTopicResultRecorder({ database: db, topicId: job.sourceId });
+    await db
+      .update(topics)
+      .set({ metadata: { workingDirectory: '/latest' } })
+      .where(eq(topics.id, job.sourceId));
+    await recorder.recordFail(job, new Error('interrupted'));
+    expect(
+      (await db.query.topics.findFirst({ where: eq(topics.id, job.sourceId) }))?.metadata,
+    ).toMatchObject({ workingDirectory: '/latest', userMemoryExtractStatus: 'failed' });
+    await recorder.recordComplete(job, { createdIds: [], layers: {}, processedMemoryCount: 1 });
+    expect(
+      (await db.query.topics.findFirst({ where: eq(topics.id, job.sourceId) }))?.metadata,
+    ).toMatchObject({ workingDirectory: '/latest', userMemoryExtractStatus: 'completed' });
+  } finally {
+    await db.delete(users).where(eq(users.id, job.userId));
+  }
 });

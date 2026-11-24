@@ -4,12 +4,16 @@ import { nanoid } from '@/utils/uuid';
 import { splitText } from '../../splitter';
 import { type DocumentChunk } from '../../types';
 import { loaderConfig } from '../config';
+import type { ChunkSource } from '../source';
 
-export const EPubLoader = async (content: Uint8Array): Promise<DocumentChunk[]> => {
-  const tempManager = new TempFileManager('epub-');
+export const EPubLoader = async (content: ChunkSource): Promise<DocumentChunk[]> => {
+  const tempManager = 'filePath' in content ? undefined : new TempFileManager(nanoid());
 
   try {
-    const tempPath = await tempManager.writeTempFile(content, `${nanoid()}.epub`);
+    const tempPath =
+      'filePath' in content
+        ? content.filePath
+        : await tempManager!.writeTempFile(content, 'book.epub');
 
     const { EPub } = await import('epub2');
     const htmlToText = await import('html-to-text');
@@ -47,6 +51,6 @@ export const EPubLoader = async (content: Uint8Array): Promise<DocumentChunk[]> 
   } catch (e) {
     throw new Error(`EPubLoader error: ${(e as Error).message}`, { cause: e });
   } finally {
-    tempManager.cleanup();
+    tempManager?.cleanup();
   }
 };

@@ -116,13 +116,13 @@ export const normalizeIranianPhoneForFingerprint = (raw: string): string => {
  * Error and hangs the original off `cause`, so the code is not always on the
  * error we are handed.
  */
-const isUniqueConstraintViolation = (error: unknown): boolean => {
+const findUniqueConstraintViolation = (error: unknown): { constraint?: string } | undefined => {
   let current = error;
   for (let depth = 0; current && typeof current === 'object' && depth < 5; depth += 1) {
-    if ((current as { code?: string }).code === '23505') return true;
+    if ((current as { code?: string }).code === '23505') return current as { constraint?: string };
     current = (current as { cause?: unknown }).cause;
   }
-  return false;
+  return undefined;
 };
 
 export const fingerprintPhone = (phone: string): string =>
@@ -275,7 +275,7 @@ export class AicoBillingModel {
       // FIN-013: a concurrent submit carrying the same key won the race. The
       // credit it committed is the one this caller asked for, so return it —
       // surfacing an error here is what makes an admin retry into a double credit.
-      if (!isUniqueConstraintViolation(error)) throw error;
+      if (!findUniqueConstraintViolation(error)) throw error;
       const existingTx = await this.db.query.walletTransactions.findFirst({
         where: eq(walletTransactions.gatewayRefId, params.idempotencyKey),
       });
@@ -397,7 +397,7 @@ export class AicoBillingModel {
     } catch (error) {
       // A concurrent submit with the same key committed first: return its debit
       // rather than an error an admin would answer with a second debit.
-      if (!isUniqueConstraintViolation(error)) throw error;
+      if (!findUniqueConstraintViolation(error)) throw error;
       const raced = await replay();
       if (!raced) throw error;
       return raced;
@@ -1072,8 +1072,9 @@ export class AicoBillingModel {
         .returning();
       return trial;
     } catch (error) {
-      if (!isUniqueConstraintViolation(error)) throw error;
-      const constraint = (error as { constraint?: string }).constraint ?? '';
+      const violation = findUniqueConstraintViolation(error);
+      if (!violation) throw error;
+      const constraint = violation.constraint ?? '';
       throw new Error(
         constraint.includes('user_id') ? 'TRIAL_ALREADY_USED' : 'TRIAL_PHONE_ALREADY_USED',
         { cause: error },

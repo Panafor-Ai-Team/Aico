@@ -1,12 +1,12 @@
 import { type NewChunkItem, type NewUnstructuredChunkItem } from '@/database/schemas';
 import { knowledgeEnv } from '@/envs/knowledge';
-import { ChunkingLoader } from '@/libs/document-loaders';
+import { ChunkingLoader, type ChunkSource } from '@/libs/document-loaders';
 
 import { type ChunkingService } from './rules';
 import { ChunkingRuleParser } from './rules';
 
 export interface ChunkContentParams {
-  content: Uint8Array;
+  content: ChunkSource;
   filename: string;
   fileType: string;
   mode?: 'fast' | 'hi-res';
@@ -62,7 +62,7 @@ export class ContentChunk {
     return !!(knowledgeEnv.UNSTRUCTURED_API_KEY && knowledgeEnv.UNSTRUCTURED_SERVER_URL);
   }
 
-  private chunkByDefault = async (filename: string, content: Uint8Array): Promise<ChunkResult> => {
+  private chunkByDefault = async (filename: string, content: ChunkSource): Promise<ChunkResult> => {
     const res = await this.chunkingClient.partitionContent(filename, content);
 
     const documents = res.map((item, index) => ({

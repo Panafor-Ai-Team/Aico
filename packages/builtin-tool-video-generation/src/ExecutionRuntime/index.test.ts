@@ -2,7 +2,11 @@ import { AsyncTaskStatus } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ListVideoModelsState } from '../types';
-import { VideoGenerationExecutionRuntime, type VideoGenerationRuntimeService } from './index';
+import {
+  resolveVideoRequest,
+  VideoGenerationExecutionRuntime,
+  type VideoGenerationRuntimeService,
+} from './index';
 
 const grokParameters = {
   aspectRatio: { default: '16:9', enum: ['16:9', '9:16'] },
@@ -69,6 +73,18 @@ const createService = (overrides: Partial<VideoGenerationRuntimeService> = {}) =
 describe('VideoGenerationExecutionRuntime.generateVideo', () => {
   beforeEach(() => {
     vi.useRealTimers();
+  });
+
+  it('sends a supported 4k option for a 2160p request', () => {
+    const result = resolveVideoRequest(
+      { prompt: 'Make a 4K video of a cat' },
+      {
+        ...grokParameters,
+        resolution: { default: '720p', enum: ['720p', '1080p', '4k'] },
+      },
+    );
+    expect(result.params.resolution).toBe('4k');
+    expect(result.notes).toEqual([]);
   });
 
   it('pins the default video model and sends schema defaults like Create → Video', async () => {

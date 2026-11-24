@@ -1,3 +1,4 @@
+import { USD_TO_CNY } from '@lobechat/const/currency';
 import type { Pricing } from 'model-bank';
 
 export interface VideoSinglePriceResult {
@@ -23,21 +24,14 @@ export const resolveVideoSinglePrice = (pricing?: Pricing): VideoSinglePriceResu
   const videoUnit = pricing.units.find((unit) => unit.name === 'videoGeneration');
   if (!videoUnit) return {};
 
-  if (videoUnit.strategy === 'fixed') {
-    if (videoUnit.unit === 'video') return { approximatePrice: videoUnit.rate };
-    if (videoUnit.unit === 'second') {
-      return { approximatePrice: videoUnit.rate * DEFAULT_CLIP_SECONDS };
-    }
-    return {};
-  }
+  const rate =
+    videoUnit.strategy === 'fixed'
+      ? videoUnit.rate
+      : videoUnit.strategy === 'lookup'
+        ? lowestLookupPrice(videoUnit.lookup.prices)
+        : undefined;
+  if (rate === undefined || (videoUnit.unit !== 'video' && videoUnit.unit !== 'second')) return {};
 
-  if (videoUnit.strategy === 'lookup') {
-    const lowest = lowestLookupPrice(videoUnit.lookup.prices);
-    if (typeof lowest !== 'number') return {};
-    if (videoUnit.unit === 'second') return { approximatePrice: lowest * DEFAULT_CLIP_SECONDS };
-    if (videoUnit.unit === 'video') return { approximatePrice: lowest };
-    return {};
-  }
-
-  return {};
+  const price = videoUnit.unit === 'second' ? rate * DEFAULT_CLIP_SECONDS : rate;
+  return { approximatePrice: pricing.currency === 'CNY' ? price / USD_TO_CNY : price };
 };

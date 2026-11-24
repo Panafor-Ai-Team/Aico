@@ -2,7 +2,7 @@ import type { LobeChatDatabase } from '@lobechat/database';
 import { topics } from '@lobechat/database/schemas';
 import type { OpenAIChatMessage } from '@lobechat/model-runtime';
 import type { ChatTopicMetadata } from '@lobechat/types';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { u } from 'unist-builder';
 import { toXml } from 'xast-util-to-xml';
 import type { Child } from 'xastscript';
@@ -29,7 +29,6 @@ export interface ChatTopicProviderOptions {
 }
 
 export interface ChatTopicResultRecorderOptions {
-  currentMetadata?: ChatTopicMetadata;
   database: LobeChatDatabase;
   lastMessageAt?: string;
   messageCount?: number;
@@ -136,66 +135,31 @@ export class LobeChatTopicResultRecorder implements MemoryResultRecorder<{
     job: MemoryExtractionJob,
     result: PersistedMemoryResult & { processedMemoryCount: number },
   ): Promise<void> {
-    const existingMetadata = (this.options.currentMetadata as ChatTopicMetadata | undefined) ?? {};
-
-    const now = new Date().toISOString();
-    const memoryExtraction = existingMetadata.userMemoryExtractRunState ?? {
-      error: undefined,
-      lastMessageAt: this.options.lastMessageAt,
-      lastRunAt: now,
-      messageCount: this.options.messageCount,
-      processedMemoryCount: result.processedMemoryCount,
-      traceId: this.options.traceId,
-    };
-
-    memoryExtraction.lastMessageAt = this.options.lastMessageAt;
-    memoryExtraction.lastRunAt = now;
-    memoryExtraction.messageCount = this.options.messageCount;
-    memoryExtraction.processedMemoryCount = result.processedMemoryCount;
-    memoryExtraction.traceId = this.options.traceId;
-
-    const updatedMetadata: ChatTopicMetadata = {
-      ...existingMetadata,
-      userMemoryExtractRunState: memoryExtraction,
-      userMemoryExtractStatus: 'completed',
-    };
-
-    await this.options.database
-      .update(topics)
-      .set({ metadata: updatedMetadata, updatedAt: topics.updatedAt })
-      .where(and(eq(topics.id, this.options.topicId), eq(topics.userId, job.userId)));
+    await this.record(job, result.processedMemoryCount);
   }
 
   async recordFail(job: MemoryExtractionJob, error: Error): Promise<void> {
-    const existingMetadata = (this.options.currentMetadata as ChatTopicMetadata | undefined) ?? {};
+    await this.record(job, 0, error);
+  }
 
-    const now = new Date().toISOString();
-    const memoryExtraction = existingMetadata.userMemoryExtractRunState ?? {
-      error: error.message,
-      lastMessageAt: this.options.lastMessageAt,
-      lastRunAt: now,
-      messageCount: this.options.messageCount,
-      processedMemoryCount: 0,
-      status: 'failed' as const,
-      traceId: this.options.traceId,
+  private async record(job: MemoryExtractionJob, processedMemoryCount: number, error?: Error) {
+    const patch: ChatTopicMetadata = {
+      userMemoryExtractRunState: {
+        error: error?.message,
+        lastMessageAt: this.options.lastMessageAt,
+        lastRunAt: new Date().toISOString(),
+        messageCount: this.options.messageCount,
+        processedMemoryCount,
+        traceId: this.options.traceId,
+      },
+      userMemoryExtractStatus: error ? 'failed' : 'completed',
     };
-
-    memoryExtraction.error = error.message;
-    memoryExtraction.lastMessageAt = this.options.lastMessageAt;
-    memoryExtraction.lastRunAt = now;
-    memoryExtraction.messageCount = this.options.messageCount;
-    memoryExtraction.processedMemoryCount = 0;
-    memoryExtraction.traceId = this.options.traceId;
-
-    const updatedMetadata: ChatTopicMetadata = {
-      ...existingMetadata,
-      userMemoryExtractRunState: memoryExtraction,
-      userMemoryExtractStatus: 'failed',
-    };
-
     await this.options.database
       .update(topics)
-      .set({ metadata: updatedMetadata, updatedAt: topics.updatedAt })
+      .set({
+        metadata: sql`coalesce(${topics.metadata}, '{}'::jsonb) || ${JSON.stringify(patch)}::jsonb`,
+        updatedAt: topics.updatedAt,
+      })
       .where(and(eq(topics.id, this.options.topicId), eq(topics.userId, job.userId)));
   }
 }

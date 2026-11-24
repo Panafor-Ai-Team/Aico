@@ -1,4 +1,9 @@
-import { createDecipheriv, createHash } from 'node:crypto';
+import { createDecipheriv, createHash, createHmac } from 'node:crypto';
+
+export function gatewayVerificationToken(appSecret: string): string {
+  if (!appSecret) throw new Error('Feishu app secret is required');
+  return createHmac('sha256', appSecret).update('lobe-feishu-gateway-v1').digest('hex');
+}
 
 /**
  * Decrypt Lark event body encrypted with AES-256-CBC.

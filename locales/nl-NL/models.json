@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "Hetzelfde Phi-3-small model met een groter contextvenster voor RAG of few-shot prompts.",
   "Phi-3-small-8k-instruct.description": "Een model met 7 miljard parameters van hogere kwaliteit dan Phi-3-mini, gericht op hoogwaardige, redeneerintensieve data.",
   "Phi-3.5-mini-instruct.description": "Een bijgewerkte versie van het Phi-3-mini model.",
-  "Phi-3.5-vision-instrust.description": "Een bijgewerkte versie van het Phi-3-vision model.",
+  "Phi-3.5-vision-instruct.description": "Een bijgewerkte versie van het Phi-3-vision model.",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5 is het nieuwste grote taalmodel ontwikkeld door MiniMax, getraind door grootschalige versterkingsleren in honderdduizenden complexe, echte omgevingen. Met een MoE-architectuur en 229 miljard parameters bereikt het toonaangevende prestaties in taken zoals programmeren, agent-toolgebruik, zoeken en kantooromgevingen.",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instruct maakt deel uit van de nieuwste LLM-serie van Alibaba Cloud. Het 7 miljard model biedt aanzienlijke verbeteringen in programmeren en wiskunde, ondersteunt meer dan 29 talen en verbetert het volgen van instructies, begrip van gestructureerde data en gestructureerde output (vooral JSON).",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1 is een redeneringsmodel aangedreven door reinforcement learning dat herhaling vermindert en de leesbaarheid verbetert. Het gebruikt cold-start data vóór RL om redenering verder te verbeteren, evenaart OpenAI-o1 op wiskunde-, code- en redeneertaken, en verbetert de algehele resultaten door zorgvuldige training.",

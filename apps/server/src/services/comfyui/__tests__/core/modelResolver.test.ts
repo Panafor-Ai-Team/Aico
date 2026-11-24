@@ -153,6 +153,13 @@ describe('ModelResolverService', () => {
   });
 
   describe('resolveModelFileName', () => {
+    it('resolves an existing custom SD checkpoint using its legacy filename', async () => {
+      mockClientService.getCheckpoints.mockResolvedValue(['custom_sd_lobe.safetensors']);
+      expect(await service.resolveModelFileName('stable-diffusion-custom')).toBe(
+        'custom_sd_lobe.safetensors',
+      );
+    });
+
     it('should return undefined for unregistered model ID', async () => {
       // Model not in registry and not on server should return undefined
       mockClientService.getCheckpoints.mockResolvedValue([TEST_SD35_MODELS.LARGE]);

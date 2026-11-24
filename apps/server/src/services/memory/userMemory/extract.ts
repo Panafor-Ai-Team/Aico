@@ -1663,7 +1663,6 @@ export class MemoryExtractionExecutor {
           const topicContext = await topicContextProvider.buildContext(extractionJob.userId);
 
           resultRecorder = new LobeChatTopicResultRecorder({
-            currentMetadata: topic.metadata || {},
             database: db,
             lastMessageAt: (conversations?.at(-1)?.createdAt || topic.updatedAt).toISOString(),
             messageCount: conversations.length,

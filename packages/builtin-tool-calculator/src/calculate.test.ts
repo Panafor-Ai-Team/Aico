@@ -4,6 +4,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { calculatorExecutor } from '../src/executor';
 
 describe('Unit Conversion', () => {
+  it('keeps a user-defined unit within its own calculation', async () => {
+    expect(
+      (await calculatorExecutor.calculate({ expression: 'createUnit("testspan", "2 m")' })).success,
+    ).toBe(true);
+    expect((await calculatorExecutor.calculate({ expression: '1 testspan to m' })).success).toBe(
+      false,
+    );
+  });
   it('should handle temperature conversion with mathjs syntax', async () => {
     const result = await calculatorExecutor.calculate({ expression: '25 degC to degF' });
     expect(result.success).toBe(true);

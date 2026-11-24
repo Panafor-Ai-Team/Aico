@@ -30,7 +30,7 @@ const seedOperation = async ({
     id,
     status,
     userId,
-    ...(createdAt ? { createdAt } : {}),
+    ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
   });
 };
 
@@ -332,6 +332,26 @@ describe('TopicModel - Update', () => {
       });
 
       await expect(topicModel.tryReserveTaskCallback(topicId, 'callback-1')).resolves.toBe(false);
+    });
+
+    it('keeps a resumed operation alive from its last update', async () => {
+      await seedOperation({
+        id: 'resumed',
+        createdAt: new Date(0),
+        status: 'waiting_for_async_tool',
+      });
+      await serverDB
+        .update(agentOperations)
+        .set({ status: 'running' })
+        .where(eq(agentOperations.id, 'resumed'));
+      await serverDB.insert(topics).values({
+        userId,
+        id: 'resumed-topic',
+        metadata: {
+          runningOperation: { assistantMessageId: 'assistant', operationId: 'resumed' },
+        },
+      });
+      expect(await topicModel.tryReserveTaskCallback('resumed-topic', 'callback')).toBe(false);
     });
 
     it('ages out a run that still claims running long after its process died', async () => {

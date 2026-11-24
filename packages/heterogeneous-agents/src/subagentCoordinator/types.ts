@@ -120,6 +120,7 @@ export interface SubagentRunSnapshot {
   currentAssistantId: string;
   /** CC `message.id` of the in-flight turn, from the latest assistant's `metadata.subagentMessageId`. */
   currentSubagentMessageId?: string;
+  currentToolState?: SubagentTurnToolState;
   /** Chain anchor for the next turn's assistant — last tool row of the thread, else the assistant. */
   lastChainParentId?: string;
   /** Every inner tool_call_id already persisted in the thread (delayed tool_results resolve via this). */
@@ -133,9 +134,9 @@ export interface SubagentRunSnapshot {
 /**
  * Rebuild a {@link SubagentRunsState} from DB-derived snapshots of in-flight
  * runs. Use on a cold start so a continuing subagent reuses its existing thread
- * instead of forking a new one. `accContent` / `accReasoning` / per-turn
- * `toolState` start empty — the next turn boundary opens a fresh in-thread
- * assistant, and inner tool_results still resolve through `lifetimeToolCallIds`.
+ * instead of forking a new one. `accContent` and `accReasoning` start empty. The current turn retains its persisted
+ * tools until a turn boundary opens a fresh assistant. Delayed inner tool_results
+ * resolve through `lifetimeToolCallIds`.
  *
  * `finalizedParentToolCallIds` seeds {@link SubagentRunsState.finalizedParents}
  * — `parentToolCallId`s whose thread already finalized (`Active`). These are NOT
@@ -156,7 +157,11 @@ export const rehydrateSubagentRunsState = (
       lastChainParentId: s.lastChainParentId ?? s.currentAssistantId,
       lifetimeToolCallIds: new Set(s.lifetimeToolCallIds ?? []),
       threadId: s.threadId,
-      toolState: { payloads: [], persistedIds: new Set(), toolMsgIdByCallId: new Map() },
+      toolState: s.currentToolState ?? {
+        payloads: [],
+        persistedIds: new Set(),
+        toolMsgIdByCallId: new Map(),
+      },
     });
   }
   return { finalizedParents: new Set(finalizedParentToolCallIds), runs };

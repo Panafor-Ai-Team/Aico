@@ -377,24 +377,62 @@ export class DataImporterRepos {
 
     // Initialize ID mapping for this table
     if (!this.idMaps[tableName]) {
-      this.idMaps[tableName] = {};
+      this.idMaps[tableName] = Object.create(null);
     }
 
     try {
       // 1. Find existing records (based on clientId and userId)
       let existingRecords: any[] = [];
 
+      const workspaceFilter =
+        'userId' in table
+          ? and(
+              eq(table.userId, this.userId),
+              'workspaceId' in table
+                ? buildWorkspaceWhere({ userId: this.userId, workspaceId: this.workspaceId }, table)
+                : undefined,
+            )
+          : tableName === 'userSettings'
+            ? eq(table.id, this.userId)
+            : undefined;
+      const messageIdIsPrimaryKey =
+        preserveId &&
+        relations.some(
+          (relation) => relation.field === 'id' && relation.sourceTable === 'messages',
+        );
+      const messageIds = this.idMaps.messages ?? Object.create(null);
+      if (messageIdIsPrimaryKey) {
+        // A partial export may include translations/plugins for messages already in
+        // this account. Resolve those IDs only against the caller's own messages.
+        const unresolved = tableData.map((item) => item.id).filter((id) => !messageIds[id]);
+        if (unresolved.length) {
+          const messages = EXPORT_TABLES.messages;
+          const existing = await trx
+            .select({ id: messages.id })
+            .from(messages)
+            .where(
+              and(
+                eq(messages.userId, this.userId),
+                buildWorkspaceWhere(
+                  { userId: this.userId, workspaceId: this.workspaceId },
+                  messages,
+                ),
+                inArray(messages.id, unresolved),
+              ),
+            );
+          for (const { id } of existing) messageIds[id] = id;
+        }
+        this.idMaps.messages = messageIds;
+        const resolved = tableData.filter((item) => messageIds[item.id]);
+        result.skips = tableData.length - resolved.length;
+        tableData = resolved;
+      }
+      const targetId = (item: any) => (messageIdIsPrimaryKey ? messageIds[item.id] : item.id);
+
       if ('clientId' in table && 'userId' in table) {
         const clientIds = tableData.map((item) => item.clientId || item.id).filter(Boolean);
 
         if (clientIds.length > 0) {
-          const workspaceFilter =
-            'workspaceId' in table
-              ? buildWorkspaceWhere(
-                  { userId: this.userId, workspaceId: this.workspaceId },
-                  table as any,
-                )
-              : eq(table.userId, this.userId);
           existingRecords = await trx.query[tableName].findMany({
             where: and(workspaceFilter, inArray(table.clientId, clientIds)),
           });
@@ -403,10 +441,10 @@ export class DataImporterRepos {
 
       // If need to preserve original ID, also check if ID already exists
       if (preserveId && !isCompositeKey) {
-        const ids = tableData.map((item) => item.id).filter(Boolean);
+        const ids = tableData.map(targetId).filter(Boolean);
         if (ids.length > 0) {
           const idExistingRecords = await trx.query[tableName].findMany({
-            where: inArray(table.id, ids),
+            where: and(workspaceFilter, inArray(table.id, ids)),
           });
 
           // Merge into existing records set
@@ -419,7 +457,7 @@ export class DataImporterRepos {
         }
       }
 
-      result.skips = existingRecords.length;
+      result.skips += existingRecords.length;
 
       // 2. Establish ID mapping for existing records
       for (const record of existingRecords) {
@@ -432,7 +470,9 @@ export class DataImporterRepos {
 
           // Any other ID identifiers that may be used in records
           const originalRecord = tableData.find(
-            (item) => item.id === record.id || item.clientId === record.clientId,
+            (item) =>
+              targetId(item) === record.id ||
+              (record.clientId && item.clientId === record.clientId),
           );
 
           if (originalRecord) {
@@ -448,7 +488,7 @@ export class DataImporterRepos {
           !existingRecords.some(
             (record) =>
               (record.clientId === (item.clientId || item.id) && record.clientId) ||
-              (preserveId && !isCompositeKey && record.id === item.id),
+              (preserveId && !isCompositeKey && record.id === targetId(item)),
           ),
       );
 
@@ -491,6 +531,9 @@ export class DataImporterRepos {
             ...('workspaceId' in table ? { workspaceId: this.workspaceId ?? null } : {}),
           };
         }
+
+        // AI infra exports carry a surrogate primary key owned by the source DB.
+        if (tableName === 'aiProviders' || tableName === 'aiModels') delete newRecord._id;
 
         // Apply field processors
         for (const field in fieldProcessors) {
@@ -543,18 +586,7 @@ export class DataImporterRepos {
             .map((field) => eq(table[field], record.newRecord[field]));
 
           // Add userId/workspaceId condition (if table has these fields)
-          if ('userId' in table) {
-            if ('workspaceId' in table) {
-              whereConditions.push(
-                buildWorkspaceWhere(
-                  { userId: this.userId, workspaceId: this.workspaceId },
-                  table as any,
-                ),
-              );
-            } else {
-              whereConditions.push(eq(table.userId, this.userId));
-            }
-          }
+          if (workspaceFilter) whereConditions.push(workspaceFilter);
 
           if (whereConditions.length > 0) {
             const exists = await trx.query[tableName].findFirst({
@@ -613,7 +645,7 @@ export class DataImporterRepos {
 
             // Check if field value already exists
             const exists = await trx.query[tableName].findFirst({
-              where: eq(table[field], record.newRecord[field]),
+              where: and(workspaceFilter, eq(table[field], record.newRecord[field])),
             });
 
             if (exists) {
@@ -652,7 +684,7 @@ export class DataImporterRepos {
                   await trx
                     .update(table)
                     .set(record.newRecord)
-                    .where(eq(table[field], record.newRecord[field]));
+                    .where(and(workspaceFilter, eq(table[field], record.newRecord[field])));
                   record.newRecord._skip = true;
                   if (result.updated) result.updated++;
                   else {

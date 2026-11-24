@@ -63,8 +63,9 @@ const withPricingOrProviderCost = (
   pricing: Pricing | undefined,
   providerUsage: unknown,
   providerId?: string,
+  pricingOptions?: ChatPayloadForTransformStream['pricingOptions'],
 ): ModelUsage => {
-  const priced = withUsageCost(usage, pricing);
+  const priced = withUsageCost(usage, pricing, pricingOptions);
   // Only OpenRouter documents usage.cost as billed USD. CheapVibeCode's
   // figure (when present) is denominated in its own token unit — trusting it
   // as USD debited hundreds of phantom "dollars" from the optimistic wallet
@@ -171,6 +172,7 @@ export const convertOpenAIUsage = (
     payload?.pricing,
     usage,
     payload?.provider,
+    payload?.pricingOptions,
   );
 };
 
@@ -243,6 +245,7 @@ export const convertOpenAIResponseUsage = (
     payload?.pricing,
     usage,
     payload?.provider,
+    payload?.pricingOptions,
   );
 };
 

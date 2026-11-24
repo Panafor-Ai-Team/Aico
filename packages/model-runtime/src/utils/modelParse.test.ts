@@ -585,6 +585,27 @@ describe('modelParse', () => {
       });
     });
 
+    it('keeps a remote USD rate separate from known CNY units', async () => {
+      loadModelsMock.mockResolvedValueOnce([
+        {
+          id: 'qwen-custom',
+          type: 'chat',
+          pricing: {
+            currency: 'CNY',
+            units: [
+              { name: 'textInput_cacheRead', rate: 1, strategy: 'fixed', unit: 'millionTokens' },
+            ],
+          },
+        },
+      ]);
+      const units = [{ name: 'textInput', rate: 3, strategy: 'fixed', unit: 'millionTokens' }];
+      const [card] = await processMultiProviderModelList([
+        { id: 'qwen-custom', pricing: { units } },
+      ]);
+      expect(card.pricing?.currency ?? 'USD').toBe('USD');
+      expect(card.pricing?.units).toEqual(units);
+    });
+
     it('keeps known approximate generator prices while live units override stale units', async () => {
       const [model] = await processMultiProviderModelList([
         {

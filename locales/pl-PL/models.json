@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "Ten sam model Phi-3-small z większym oknem kontekstu do zadań RAG lub few-shot.",
   "Phi-3-small-8k-instruct.description": "Model z 7 mld parametrów, o wyższej jakości niż Phi-3-mini, skoncentrowany na danych wymagających intensywnego rozumowania.",
   "Phi-3.5-mini-instruct.description": "Zaktualizowana wersja modelu Phi-3-mini.",
-  "Phi-3.5-vision-instrust.description": "Zaktualizowana wersja modelu Phi-3-vision.",
+  "Phi-3.5-vision-instruct.description": "Zaktualizowana wersja modelu Phi-3-vision.",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5 to najnowszy duży model językowy opracowany przez MiniMax, trenowany za pomocą uczenia wzmacniającego na dużą skalę w setkach tysięcy złożonych, rzeczywistych środowisk. Dzięki architekturze MoE z 229 miliardami parametrów osiąga wiodące wyniki w zadaniach takich jak programowanie, wywoływanie narzędzi agentowych, wyszukiwanie i scenariusze biurowe.",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instruct to część najnowszej serii LLM Alibaba Cloud. Model 7B przynosi znaczące ulepszenia w kodowaniu i matematyce, obsługuje ponad 29 języków i poprawia wykonywanie instrukcji, rozumienie danych strukturalnych i generowanie strukturalnych wyników (szczególnie JSON).",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1 to model rozumowania oparty na RL, który redukuje powtórzenia i poprawia czytelność. Wykorzystuje dane cold-start przed RL, by dodatkowo zwiększyć zdolności rozumowania, dorównuje OpenAI-o1 w zadaniach matematycznych, kodowych i rozumowania, a dzięki starannemu treningowi poprawia ogólne wyniki.",

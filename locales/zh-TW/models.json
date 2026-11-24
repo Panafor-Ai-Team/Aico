@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "與 Phi-3-small 相同的模型，具備更大的上下文視窗，適用於 RAG 或少量示例提示。",
   "Phi-3-small-8k-instruct.description": "一個擁有 70 億參數的模型，品質優於 Phi-3-mini，專注於高品質、需推理的資料。",
   "Phi-3.5-mini-instruct.description": "Phi-3-mini 模型的更新版本。",
-  "Phi-3.5-vision-instrust.description": "Phi-3-vision 模型的更新版本。",
+  "Phi-3.5-vision-instruct.description": "Phi-3-vision 模型的更新版本。",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5 是 MiniMax 開發的最新大型語言模型，通過大規模增強學習在數十萬個複雜的實際環境中進行訓練。採用 MoE 架構，擁有 2290 億參數，在編程、代理工具調用、搜索和辦公場景等任務中達到行業領先性能。",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instruct 是阿里雲最新大型語言模型系列的一部分。此 70 億參數模型在程式碼與數學方面有顯著提升，支援超過 29 種語言，並加強了指令遵循、結構化資料理解與結構化輸出（特別是 JSON）能力。",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1 是一款以強化學習驅動的推理模型，能減少重複並提升可讀性。透過在強化學習前使用冷啟動資料，進一步增強推理能力，在數學、程式與推理任務上與 OpenAI-o1 表現相當，並透過精心訓練提升整體表現。",

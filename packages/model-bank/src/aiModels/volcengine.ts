@@ -1218,6 +1218,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     organization: 'ByteDance',
     parameters: {
       ...seedance20Params,
+      resolution: { default: '720p', enum: ['480p', '720p'] },
       watermark: { default: false },
       webSearch: { default: false },
     },
@@ -1265,7 +1266,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     parameters: {
       aspectRatio: {
         default: '16:9',
-        enum: ['21:9', '16:9', '4:3', '1.1', '3:4', '9:16'],
+        enum: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
       },
       cameraFixed: { default: false },
       duration: { default: 5, max: 12, min: 2 },
@@ -1300,7 +1301,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     parameters: {
       aspectRatio: {
         default: '16:9',
-        enum: ['21:9', '16:9', '4:3', '1.1', '3:4', '9:16'],
+        enum: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
       },
       cameraFixed: { default: false },
       duration: { default: 5, max: 12, min: 2 },

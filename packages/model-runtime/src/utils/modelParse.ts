@@ -638,13 +638,16 @@ const processModelCard = (
   const mergePricing = (remote?: Pricing, known?: Pricing): Pricing | undefined => {
     if (!remote) return known;
     if (!known) return remote;
+    const sameCurrency = (remote.currency ?? 'USD') === (known.currency ?? 'USD');
 
     const remoteUnitNames = new Set(remote.units.map((unit) => unit.name));
     return {
       approximatePricePerImage: remote.approximatePricePerImage ?? known.approximatePricePerImage,
       approximatePricePerVideo: remote.approximatePricePerVideo ?? known.approximatePricePerVideo,
-      currency: remote.currency ?? known.currency,
-      units: [...known.units.filter((unit) => !remoteUnitNames.has(unit.name)), ...remote.units],
+      currency: remote.currency ?? (sameCurrency ? known.currency : undefined),
+      units: sameCurrency
+        ? [...known.units.filter((unit) => !remoteUnitNames.has(unit.name)), ...remote.units]
+        : remote.units,
     };
   };
 

@@ -2492,6 +2492,7 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesActivities)];
+    if (embedding) conditions.push(isNotNull(userMemoriesActivities.narrativeVector));
     if (type) {
       conditions.push(eq(userMemoriesActivities.type, type));
     }
@@ -2543,6 +2544,7 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesContexts)];
+    if (embedding) conditions.push(isNotNull(userMemoriesContexts.descriptionVector));
     if (type) {
       conditions.push(eq(userMemoriesContexts.type, type));
     }
@@ -2594,6 +2596,7 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesExperiences)];
+    if (embedding) conditions.push(isNotNull(userMemoriesExperiences.situationVector));
     if (type) {
       conditions.push(eq(userMemoriesExperiences.type, type));
     }
@@ -2641,6 +2644,7 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesPreferences)];
+    if (embedding) conditions.push(isNotNull(userMemoriesPreferences.conclusionDirectivesVector));
     if (type) {
       conditions.push(eq(userMemoriesPreferences.type, type));
     }
