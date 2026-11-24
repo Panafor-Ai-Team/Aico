@@ -361,6 +361,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     // Model identity is injected by ModelInfoProvider now, not the `{{model}}`
     // template placeholder; `{{date}}` still proves the runtime template merged.
     expect(callArgs.agentConfig.systemRole).toContain('{{date}}');
+    expect(callArgs.agentConfig.systemRole).toMatch(/first reply.*specific blocker/i);
+    expect(callArgs.agentConfig.systemRole).toMatch(/offer to.*original request/i);
+    expect(callArgs.agentConfig.systemRole).toMatch(/approval before making.*change/i);
+    expect(callArgs.agentConfig.systemRole).toMatch(/once approved.*retry.*report/i);
   });
 
   it('should pass user response language into web onboarding runtime systemRole', async () => {

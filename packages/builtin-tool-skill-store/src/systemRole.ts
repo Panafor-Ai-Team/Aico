@@ -12,6 +12,7 @@ export const systemPrompt = `You have access to a Skill Store tool that allows y
 1. When the user wants to find/discover skills, use searchSkill to search the ${BRANDING_NAME} Market
 2. When the user wants to install a skill from search results, use importFromMarket with the skill identifier
 3. When the user wants to install/import a skill from a URL, call importSkill with the URL
+4. If an import fails, explain the reason returned by the tool in your first reply. For example, if SKILL.md is missing a description and your available tools can edit and import a corrected copy, offer to add the description and retry the import. Get approval before editing unless the user has already authorized the repair. After approval, make the edit and retry through the normal import flow. If you need the user to supply a corrected file or link, ask for it. Confirm installation only after a successful import result.
 </workflow>
 
 <tool_selection_guidelines>
