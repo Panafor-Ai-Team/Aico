@@ -53,6 +53,7 @@ vi.mock('node:fs/promises', () => ({
   mkdir: vi.fn(),
   readFile: vi.fn(),
   readdir: vi.fn(),
+  lstat: vi.fn(),
   realpath: vi.fn(),
   rename: vi.fn(),
   rm: vi.fn(),
@@ -532,8 +533,40 @@ describe('LocalFileCtr', () => {
   });
 
   describe('auditSafePaths', () => {
+    it('checks the original path on disk when it contains a parent segment', async () => {
+      const requested = '/work/sub/../notes';
+      vi.mocked(mockFsPromises.lstat).mockResolvedValue({});
+      vi.mocked(mockFsPromises.realpath).mockResolvedValue('/work');
+      await localFileCtr.auditSafePaths({
+        paths: ['sub/../notes'],
+        resolveAgainstScope: '/work',
+        workingDirectory: '/work',
+      });
+      expect(mockFsPromises.realpath).toHaveBeenCalledWith(requested);
+    });
+
+    it.each([
+      { target: '/work/file', allSafe: true },
+      { target: '/other/file', allSafe: false },
+    ])(
+      'reports allSafe=$allSafe for the resolved workspace target $target',
+      async ({ target, allSafe }) => {
+        vi.mocked(mockFsPromises.lstat).mockResolvedValue({});
+        vi.mocked(mockFsPromises.realpath).mockImplementation(async (p: string) =>
+          p === '/work/link/file' ? target : p,
+        );
+        expect(
+          await localFileCtr.auditSafePaths({
+            paths: ['link/file'],
+            resolveAgainstScope: '/work',
+            workingDirectory: '/work/',
+          }),
+        ).toEqual({ allSafe });
+      },
+    );
+
     it('should treat real temporary paths as safe', async () => {
-      vi.mocked(mockFsPromises.access).mockResolvedValue(undefined);
+      vi.mocked(mockFsPromises.lstat).mockResolvedValue({});
       vi.mocked(mockFsPromises.realpath).mockImplementation(async (targetPath: string) => {
         if (targetPath === '/tmp') return '/private/tmp';
         if (targetPath === '/var/tmp') return '/private/var/tmp';
@@ -550,9 +583,9 @@ describe('LocalFileCtr', () => {
     });
 
     it('should reject safe-path candidates whose real target escapes the temporary roots', async () => {
-      vi.mocked(mockFsPromises.access).mockImplementation(async (targetPath: string) => {
+      vi.mocked(mockFsPromises.lstat).mockImplementation(async (targetPath: string) => {
         if (targetPath === '/tmp/out/config') {
-          throw new Error('ENOENT');
+          throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
         }
       });
       vi.mocked(mockFsPromises.realpath).mockImplementation(async (targetPath: string) => {

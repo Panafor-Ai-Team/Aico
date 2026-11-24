@@ -3,6 +3,7 @@ import { cleanObject } from '@lobechat/utils/object';
 import createDebug from 'debug';
 import type OpenAI from 'openai';
 
+import { openRouterImageConfig } from '../../providers/openrouter/imageConfig';
 import type {
   CreateImageMethodOptions,
   CreateImagePayload,
@@ -332,7 +333,12 @@ async function generateByChatModel(
     }
   }
 
+  const imageConfig =
+    provider === 'openrouter'
+      ? openRouterImageConfig(params.aspectRatio, params.resolution)
+      : undefined;
   const response = (await client.chat.completions.create({
+    ...(imageConfig && { image_config: imageConfig }),
     messages: [
       {
         content,

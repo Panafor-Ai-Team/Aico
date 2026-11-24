@@ -74,6 +74,20 @@ describe('LobeGithubAI - custom features', () => {
     };
 
     describe('o1 and o3 reasoning models', () => {
+      it('applies o1-mini restrictions while preserving its GitHub publisher prefix', () => {
+        const result = params.chatCompletion.handlePayload({
+          ...basePayload,
+          messages: [{ role: 'system', content: 'help' }],
+          model: 'openai/o1-mini',
+        });
+        expect(result).toMatchObject({
+          model: 'openai/o1-mini',
+          stream: false,
+          messages: [{ role: 'user', content: 'help' }],
+        });
+        expect(result.temperature).toBeUndefined();
+      });
+
       it('should handle o1 models with disabled stream and pruned payload', () => {
         const payload = {
           ...basePayload,

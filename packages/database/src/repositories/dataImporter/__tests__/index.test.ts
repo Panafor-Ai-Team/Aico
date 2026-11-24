@@ -30,6 +30,76 @@ afterEach(async () => {
 });
 
 describe('DataImporter', () => {
+  it('imports a provider with the same business id as another user and generates a fresh row id', async () => {
+    await clientDB.insert(Schema.users).values({ id: 'other' });
+    const [provider] = await clientDB
+      .insert(Schema.aiProviders)
+      .values({ id: 'openai', userId: 'other' })
+      .returning();
+    await importer.importPgData({
+      ...userSettingsData,
+      data: { aiProviders: [provider] },
+    } as ImportPgDataStructure);
+    const imported = await clientDB.query.aiProviders.findFirst({
+      where: eq(Schema.aiProviders.userId, userId),
+    });
+    expect(imported?.id).toBe('openai');
+    expect(imported?._id).not.toBe(provider._id);
+  });
+
+  it('uses the imported message ID for plugin rows when the source user still exists', async () => {
+    await clientDB.insert(Schema.users).values({ id: 'source' });
+    const message = { id: 'msg-source', role: 'assistant', userId: 'source' };
+    await clientDB.insert(Schema.messages).values(message);
+    const [plugin] = await clientDB
+      .insert(Schema.messagePlugins)
+      .values({ id: message.id, userId: 'source', apiName: 'search' })
+      .returning();
+    const data = {
+      ...userSettingsData,
+      data: { messages: [message], messagePlugins: [plugin] },
+    } as unknown as ImportPgDataStructure;
+    const result = await importer.importPgData(data);
+    expect(result.results.messagePlugins.added).toBe(1);
+    const copied = await clientDB.query.messagePlugins.findFirst({
+      where: eq(Schema.messagePlugins.userId, userId),
+    });
+    expect(copied?.apiName).toBe('search');
+    expect(copied?.id).not.toBe(message.id);
+  });
+
+  it('leaves another user’s parent references intact when client IDs coincide', async () => {
+    await clientDB.insert(Schema.users).values({ id: 'other' });
+    await clientDB
+      .insert(Schema.messages)
+      .values({ id: 'other-parent', clientId: 'parent', role: 'user', userId: 'other' });
+    await clientDB.insert(Schema.messages).values({
+      id: 'other-child',
+      clientId: 'child',
+      role: 'assistant',
+      userId: 'other',
+      parentId: 'other-parent',
+    });
+    await importer.importData({
+      version: 7,
+      messages: [
+        { id: 'parent', content: 'question', role: 'user', createdAt: 1, updatedAt: 1 },
+        {
+          id: 'child',
+          content: 'reply',
+          role: 'assistant',
+          parentId: 'parent',
+          createdAt: 2,
+          updatedAt: 2,
+        },
+      ],
+    });
+    expect(
+      (await clientDB.query.messages.findFirst({ where: eq(Schema.messages.id, 'other-child') }))
+        ?.parentId,
+    ).toBe('other-parent');
+  });
+
   describe('import userSettings', () => {
     const data = userSettingsData as ImportPgDataStructure;
     it('should import userSettings correctly', async () => {

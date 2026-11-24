@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -124,6 +124,31 @@ describe('TopicSummaryModel', () => {
     });
 
     expect(result).toEqual([]);
+  });
+
+  it('retains the exact database watermark for a microsecond message', async () => {
+    const stamp = '2026-07-31T10:00:00.001234Z';
+    await db.insert(topics).values({ id: 'microseconds', userId });
+    await db.insert(messages).values({
+      content: 'hello',
+      id: 'first',
+      topicId: 'microseconds',
+      role: 'user',
+      userId,
+      updatedAt: sql`${stamp}::timestamptz`,
+    });
+    expect(
+      await model.updateSummaryIfCurrent({
+        description: 'd',
+        summary: 's',
+        lastMessageId: 'first',
+        lastMessageUpdatedAt: stamp,
+        topicId: 'microseconds',
+      }),
+    ).toBe(true);
+    expect(
+      await model.listCandidates({ idleBefore: now, limit: 10, topicCreatedAfter: new Date(0) }),
+    ).toEqual([]);
   });
 
   it('excludes system-generated topics from candidates', async () => {

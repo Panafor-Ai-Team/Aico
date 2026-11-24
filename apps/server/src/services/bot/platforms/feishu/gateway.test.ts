@@ -44,9 +44,7 @@ describe('FeishuWSConnection', () => {
     vi.unstubAllGlobals();
   });
 
-  function createConnection(
-    overrides?: Partial<Parameters<(typeof FeishuWSConnection)['prototype']['start']>>,
-  ) {
+  function createConnection() {
     return new FeishuWSConnection({
       appId: 'cli_test',
       appSecret: 'test_secret',
@@ -100,6 +98,7 @@ describe('FeishuWSConnection', () => {
 
       const fetchCall = vi.mocked(fetch).mock.calls[0];
       const body = JSON.parse(fetchCall[1]!.body as string);
+      expect(body.header.token).toMatch(/^[a-f0-9]{64}$/);
       expect(body.schema).toBe('2.0');
       expect(body.header.event_type).toBe('im.message.receive_v1');
       expect(body.event).toEqual(eventData);

@@ -3,7 +3,14 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
-import { documents, files, globalFiles, knowledgeBaseFiles, users } from '../../schemas';
+import {
+  documents,
+  files,
+  globalFiles,
+  knowledgeBaseFiles,
+  users,
+  workspaces,
+} from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { KnowledgeBaseModel } from '../knowledgeBase';
 
@@ -55,6 +62,38 @@ afterEach(async () => {
 });
 
 describe('KnowledgeBaseModel with other users files', () => {
+  it('omits another member’s private file and its parsed document from a public library copy', async () => {
+    await seedVictimFile();
+    const workspaceId = 'shared-workspace';
+    await serverDB
+      .insert(workspaces)
+      .values({ id: workspaceId, primaryOwnerId: victimId, name: 'Library', slug: workspaceId });
+    const owner = new KnowledgeBaseModel(serverDB, victimId, workspaceId);
+    const kb = await owner.create({ name: 'shared', visibility: 'public' });
+    await serverDB
+      .update(files)
+      .set({ workspaceId, visibility: 'private' })
+      .where(eq(files.id, 'file_victim'));
+    await serverDB
+      .update(documents)
+      .set({ workspaceId, knowledgeBaseId: kb.id, visibility: 'public' })
+      .where(eq(documents.id, 'docs_victim_parse'));
+    await serverDB
+      .insert(knowledgeBaseFiles)
+      .values({ knowledgeBaseId: kb.id, fileId: 'file_victim', userId: victimId, workspaceId });
+    await new KnowledgeBaseModel(serverDB, attackerId, workspaceId).copyToWorkspace(
+      kb.id,
+      null,
+      attackerId,
+    );
+    expect(await serverDB.query.files.findMany({ where: eq(files.userId, attackerId) })).toEqual(
+      [],
+    );
+    expect(
+      await serverDB.query.documents.findMany({ where: eq(documents.userId, attackerId) }),
+    ).toEqual([]);
+  });
+
   it('does not link a file id the caller does not own', async () => {
     await seedVictimFile();
     const kb = await attackerModel.create({ name: 'mine' });

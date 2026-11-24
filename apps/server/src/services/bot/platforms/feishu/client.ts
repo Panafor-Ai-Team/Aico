@@ -458,7 +458,7 @@ export class FeishuClientFactory extends ClientFactory {
 
   async validateCredentials(
     credentials: Record<string, string>,
-    _settings?: Record<string, unknown>,
+    settings?: Record<string, unknown>,
     applicationId?: string,
     platform?: string,
   ): Promise<ValidationResult> {
@@ -467,6 +467,13 @@ export class FeishuClientFactory extends ClientFactory {
     if (!applicationId) errors.push({ field: 'applicationId', message: 'App ID is required' });
     if (!credentials.appSecret)
       errors.push({ field: 'appSecret', message: 'App Secret is required' });
+
+    if ((settings?.connectionMode ?? 'webhook') === 'webhook' && !credentials.verificationToken) {
+      errors.push({
+        field: 'verificationToken',
+        message: 'Verification Token is required for webhook mode',
+      });
+    }
 
     if (errors.length > 0) return { errors, valid: false };
 

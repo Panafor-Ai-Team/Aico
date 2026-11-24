@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "vite build --config viteHonoBuild.config.ts",
-    "dev": "vite-node --watch --config viteNodeServer.config.ts src/router-hono/dev.ts",
+    "build": "vite build --config viteHonoBuild.config.ts && node ../../scripts/buildCalculatorWorker.cjs",
+    "dev": "node ../../scripts/buildCalculatorWorker.cjs && vite-node --watch --config viteNodeServer.config.ts src/router-hono/dev.ts",
     "start": "node dist/standalone.js",
     "type-check": "tsc --noEmit"
   }

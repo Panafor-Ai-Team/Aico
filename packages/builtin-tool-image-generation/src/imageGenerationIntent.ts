@@ -7,10 +7,10 @@ const META_QUESTION =
   /(?:^|\s)(?:how\s+(?:do|to|can|should)|what\s+is|چطور|چگونه|نحوه|write\s+(?:me\s+)?(?:a\s+)?prompt|پرامپت\s*(?:بنویس|بساز)?)/i;
 
 const IMAGE_NOUN =
-  /(?:عکس|تصویر|نگاره|نقاشی|رسم|photo|picture|image|illustration|artwork|drawing)\b/i;
+  /(?<![\p{L}\p{M}\u200C])(?:عکس|تصویر|نگاره|نقاشی|رسم|photo|picture|image|illustration|artwork|drawing)(?![\p{L}\p{M}\u200C])/iu;
 
 const GENERATE_VERB =
-  /(?:بساز|بکش|بده|درست\s*کن|تولید|generate|create|draw|make|paint|render|imagine)\b/i;
+  /(?<![\p{L}\p{M}\u200C])(?:بساز|بکش|بده|درست\s*کن|تولید\s*کن|generate|create|draw|make|paint|render|imagine)(?![\p{L}\p{M}\u200C])/iu;
 
 const ENGLISH_IMAGE_COMMAND =
   /^(?:generate|create|draw|make|paint|render)\s+(?:an?\s+)?(?:image|picture|photo)\b/i;
@@ -151,12 +151,23 @@ export const isImageGenerationUserIntent = (
     return true;
   }
 
+  if (isImageEditContinuationIntent(trimmed)) {
+    return !!(
+      options?.hasAttachedImages ||
+      options?.hasPreviousGenerated ||
+      options?.previousTurnGeneratedImage
+    );
+  }
+
   // "عکس …" / "یه عکس …" as the opening request is enough in Persian chat.
   const persianLead = stripPersianIndefinite(trimmed);
-  if (persianLead.startsWith('عکس') || persianLead.startsWith('تصویر')) return true;
+  if (
+    /^(?:عکس|تصویر)(?:\s|$)/u.test(persianLead) &&
+    !/(?:جمله|عبارت).*(?:بنویس|بگو)/u.test(persianLead)
+  )
+    return true;
 
   if (ENGLISH_IMAGE_COMMAND.test(trimmed)) return true;
-  if (isImageEditContinuationIntent(trimmed)) return true;
   if (options?.hasPreviousGenerated && isAnotherImageAskIntent(trimmed)) return true;
   if (options?.previousTurnGeneratedImage && isAnaphoricImageEditIntent(trimmed)) return true;
 
@@ -550,6 +561,8 @@ export const resolveDirectImageGenerationToolCall = (params: {
     (previousTurnGeneratedImage && isAnaphoricImageEditIntent(pending.text));
   const imageUrls =
     pending.imageUrls.length > 0 ? pending.imageUrls : isEdit ? previousGeneratedUrls : [];
+
+  if (isEdit && imageUrls.length === 0) return undefined;
 
   return buildDirectGenerateImageToolCall({
     executor: params.executorMap?.[ImageGenerationIdentifier],

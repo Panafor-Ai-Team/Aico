@@ -1,4 +1,4 @@
-import { CREDITS_PER_DOLLAR } from '@lobechat/const/currency';
+import { CREDITS_PER_DOLLAR, USD_TO_CNY } from '@lobechat/const/currency';
 import debug from 'debug';
 import type { FixedPricingUnit, LookupPricingUnit, Pricing } from 'model-bank';
 
@@ -58,21 +58,23 @@ export const computeImageCost = (
     return undefined;
   }
 
-  let pricePerImageInUSD: number;
+  let pricePerImage: number;
   let lookupKey: string | undefined;
 
   switch (imageGenUnit.strategy) {
     case 'fixed': {
       const fixedUnit = imageGenUnit as FixedPricingUnit;
       if (fixedUnit.unit === 'image') {
-        pricePerImageInUSD = fixedUnit.rate;
-        log(`Fixed pricing: $${pricePerImageInUSD} per image`);
+        pricePerImage = fixedUnit.rate;
+        log(`Fixed pricing: ${pricePerImage} ${pricing.currency ?? 'USD'} per image`);
         break;
       }
       if (fixedUnit.unit === 'megapixel') {
         const megapixels = megapixelsFromParams(params);
-        pricePerImageInUSD = fixedUnit.rate * megapixels;
-        log(`Megapixel pricing: $${fixedUnit.rate}/MP × ${megapixels} MP = $${pricePerImageInUSD}`);
+        pricePerImage = fixedUnit.rate * megapixels;
+        log(
+          `Megapixel pricing: ${fixedUnit.rate} ${pricing.currency ?? 'USD'}/MP × ${megapixels} MP = ${pricePerImage}`,
+        );
         break;
       }
       log(`Unsupported unit type for fixed pricing: ${fixedUnit.unit}`);
@@ -107,8 +109,10 @@ export const computeImageCost = (
         return undefined;
       }
 
-      pricePerImageInUSD = lookupPrice;
-      log(`Lookup pricing for key "${lookupKey}": $${pricePerImageInUSD} per image`);
+      pricePerImage = lookupPrice;
+      log(
+        `Lookup pricing for key "${lookupKey}": ${pricePerImage} ${pricing.currency ?? 'USD'} per image`,
+      );
 
       break;
     }
@@ -125,6 +129,8 @@ export const computeImageCost = (
   }
 
   // Calculate total cost in USD first, then convert to credits
+  const pricePerImageInUSD =
+    pricing.currency === 'CNY' ? pricePerImage / USD_TO_CNY : pricePerImage;
   const totalCost = pricePerImageInUSD * imageNum;
   const totalCredits = Math.ceil(totalCost * CREDITS_PER_DOLLAR);
 

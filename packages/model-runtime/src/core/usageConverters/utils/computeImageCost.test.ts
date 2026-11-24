@@ -1,3 +1,4 @@
+import { CREDITS_PER_DOLLAR, USD_TO_CNY } from '@lobechat/const/currency';
 import type { Pricing } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
@@ -359,4 +360,18 @@ describe('computeImageCost', () => {
       expect(result?.totalCredits).toBe(0);
     });
   });
+});
+
+it('converts the per-image breakdown and total credits from CNY', () => {
+  const result = computeImageCost(
+    {
+      currency: 'CNY',
+      units: [{ name: 'imageGeneration', rate: USD_TO_CNY, unit: 'image', strategy: 'fixed' }],
+    },
+    {},
+    2,
+  );
+  expect(result?.breakdown?.pricePerImage).toBe(1);
+  expect(result?.totalCost).toBe(2);
+  expect(result?.totalCredits).toBe(2 * CREDITS_PER_DOLLAR);
 });

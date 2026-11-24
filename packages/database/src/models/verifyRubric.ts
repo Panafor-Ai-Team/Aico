@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
 
 import type { NewVerifyRubric, VerifyCriterionItem, VerifyRubricItem } from '../schemas/verify';
 import { verifyCriteria, verifyRubricCriteria, verifyRubrics } from '../schemas/verify';
@@ -75,7 +75,16 @@ export class VerifyRubricModel {
     const rows = await this.db
       .select({ criterion: verifyCriteria })
       .from(verifyRubricCriteria)
-      .innerJoin(verifyCriteria, eq(verifyRubricCriteria.criterionId, verifyCriteria.id))
+      .innerJoin(
+        verifyCriteria,
+        and(
+          eq(verifyRubricCriteria.criterionId, verifyCriteria.id),
+          buildWorkspaceWhere(
+            { userId: this.userId, workspaceId: this.workspaceId },
+            verifyCriteria,
+          ),
+        ),
+      )
       .where(and(eq(verifyRubricCriteria.rubricId, rubricId), this.criteriaOwnership()))
       .orderBy(asc(verifyRubricCriteria.sortOrder));
 
@@ -87,23 +96,41 @@ export class VerifyRubricModel {
    * existing junction rows then inserts the provided set with their sort order.
    */
   setCriteria = async (rubricId: string, criteria: RubricCriterionInput[]) => {
-    await this.db
-      .delete(verifyRubricCriteria)
-      .where(and(eq(verifyRubricCriteria.rubricId, rubricId), this.criteriaOwnership()));
+    const scope = { userId: this.userId, workspaceId: this.workspaceId };
+    await this.db.transaction(async (tx) => {
+      const [rubric] = await tx
+        .select({ id: verifyRubrics.id })
+        .from(verifyRubrics)
+        .where(and(eq(verifyRubrics.id, rubricId), this.rubricOwnership()))
+        .for('update');
+      if (!rubric) {
+        if (!criteria.length) return;
+        throw new Error('Rubric not found');
+      }
 
-    if (criteria.length === 0) return;
+      if (criteria.length) {
+        const ids = [...new Set(criteria.map((c) => c.criterionId))];
+        const visible = await tx
+          .select({ id: verifyCriteria.id })
+          .from(verifyCriteria)
+          .where(and(inArray(verifyCriteria.id, ids), buildWorkspaceWhere(scope, verifyCriteria)));
+        if (visible.length !== ids.length) throw new Error('Criterion not found');
+      }
 
-    await this.db.insert(verifyRubricCriteria).values(
-      criteria.map((c, index) =>
-        buildWorkspacePayload(
-          { userId: this.userId, workspaceId: this.workspaceId },
-          {
-            criterionId: c.criterionId,
-            rubricId,
-            sortOrder: c.sortOrder ?? index,
-          },
-        ),
-      ),
-    );
+      await tx
+        .delete(verifyRubricCriteria)
+        .where(and(eq(verifyRubricCriteria.rubricId, rubricId), this.criteriaOwnership()));
+      if (criteria.length) {
+        await tx.insert(verifyRubricCriteria).values(
+          criteria.map((c, index) =>
+            buildWorkspacePayload(scope, {
+              criterionId: c.criterionId,
+              rubricId,
+              sortOrder: c.sortOrder ?? index,
+            }),
+          ),
+        );
+      }
+    });
   };
 }

@@ -13,6 +13,7 @@ export default defineConfig({
   ],
   test: {
     alias: {
+      '@/config': resolve(__dirname, '../app-config/src'),
       '@': resolve(__dirname, '../../src'),
     },
     coverage: {

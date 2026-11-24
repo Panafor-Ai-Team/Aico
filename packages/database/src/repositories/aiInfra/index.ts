@@ -33,6 +33,53 @@ import { AiProviderModel } from '../../models/aiProvider';
 import { OpenRouterModelCatalogModel } from '../../models/openrouterModelCatalog';
 import type { LobeChatDatabase } from '../../type';
 
+const bootstraps = new WeakMap<LobeChatDatabase, { promise: Promise<void>; retryAt: number }>();
+
+/** Coalesce concurrent bootstrap requests and briefly back off after an empty response or error. */
+const bootstrapOpenRouterCatalog = (db: LobeChatDatabase, catalog: OpenRouterModelCatalogModel) => {
+  const previous = bootstraps.get(db);
+  if (previous && Date.now() < previous.retryAt) return previous.promise;
+
+  const sync = async () => {
+    const { fetchOpenRouterModels } = await import('@lobechat/model-runtime');
+    const live = await fetchOpenRouterModels();
+    if (!live.length) return;
+    await catalog.replaceCatalog({
+      models: live.map((model) => ({
+        abilities: {
+          ...(model.files ? { files: true } : {}),
+          ...(model.functionCall ? { functionCall: true } : {}),
+          ...(model.imageOutput ? { imageOutput: true } : {}),
+          ...(model.reasoning ? { reasoning: true } : {}),
+          ...(model.search ? { search: true } : {}),
+          ...(model.video ? { video: true } : {}),
+          ...(model.vision ? { vision: true } : {}),
+        },
+        contextWindowTokens: model.contextWindowTokens,
+        description: model.description,
+        displayName: model.displayName,
+        id: model.id,
+        parameters: model.parameters,
+        pricing: model.pricing,
+        releasedAt: model.releasedAt,
+        settings: model.settings,
+        type: model.type ?? 'chat',
+      })),
+      triggeredBy: 'bootstrap',
+    });
+  };
+  const entry = { promise: Promise.resolve(), retryAt: Infinity };
+  entry.promise = sync()
+    .catch((error) => {
+      console.warn('[ai-infra] OpenRouter catalog bootstrap sync failed', error);
+    })
+    .finally(() => {
+      entry.retryAt = Date.now() + 60_000;
+    });
+  bootstraps.set(db, entry);
+  return entry.promise;
+};
+
 /** @deprecated No-op — catalog prices are no longer marked up on the serve path. */
 export const __resetUsageMultiplierCache = () => undefined;
 
@@ -174,7 +221,7 @@ export class AiInfraRepos {
     const builtinModelList = await pMap(
       enabledProviders,
       async (provider) => {
-        const aiModels = await this.fetchBuiltinModels(provider.id);
+        const aiModels = await this.fetchBuiltinModels(provider.id, !!provider.enabled);
         const mergedModels = (aiModels || []).map<EnabledAiModel & { enabled?: boolean | null }>(
           (item) => {
             const user = allModels.find((m) => m.id === item.id && m.providerId === provider.id);
@@ -522,6 +569,7 @@ export class AiInfraRepos {
 
   private fetchBuiltinModels = async (
     providerId: string,
+    allowBootstrap = true,
   ): Promise<AiProviderModelListItem[] | undefined> => {
     // Managed Aico traffic is resold upstream capacity. Prices shown for it are
     // the provider's published coefficient as-is (the platform multiplier applies
@@ -567,46 +615,18 @@ export class AiInfraRepos {
         // Gated on the live gateway, not the slot: with CheapVibeCode active and
         // the slot still named `openrouter`, bootstrapping from OpenRouter's
         // public `/models` would write the wrong gateway's catalogue.
-        if (syncedCatalogProviderId !== 'openrouter') {
+        if (!allowBootstrap || syncedCatalogProviderId !== 'openrouter') {
           return this.withUsageMultiplier(
             await this.staticModelList(providerId),
             syncedCatalogProviderId,
           );
         }
-        try {
-          const { fetchOpenRouterModels } = await import('@lobechat/model-runtime');
-          const live = await fetchOpenRouterModels();
-          await catalog.replaceCatalog({
-            models: live.map((model) => ({
-              abilities: {
-                ...(model.files ? { files: true } : {}),
-                ...(model.functionCall ? { functionCall: true } : {}),
-                ...(model.imageOutput ? { imageOutput: true } : {}),
-                ...(model.reasoning ? { reasoning: true } : {}),
-                ...(model.search ? { search: true } : {}),
-                ...(model.video ? { video: true } : {}),
-                ...(model.vision ? { vision: true } : {}),
-              },
-              contextWindowTokens: model.contextWindowTokens,
-              description: model.description,
-              displayName: model.displayName,
-              id: model.id,
-              parameters: model.parameters,
-              pricing: model.pricing,
-              releasedAt: model.releasedAt,
-              settings: model.settings,
-              type: model.type ?? 'chat',
-            })),
-            triggeredBy: 'bootstrap',
-          });
-          if ((await catalog.count()) > 0) {
-            return this.withUsageMultiplier(
-              await catalog.listAsProviderModels(),
-              syncedCatalogProviderId,
-            );
-          }
-        } catch (error) {
-          console.warn('[ai-infra] OpenRouter catalog bootstrap sync failed', error);
+        await bootstrapOpenRouterCatalog(this.db, catalog);
+        if ((await catalog.count()) > 0) {
+          return this.withUsageMultiplier(
+            await catalog.listAsProviderModels(),
+            syncedCatalogProviderId,
+          );
         }
       }
 

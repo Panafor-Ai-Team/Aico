@@ -2,10 +2,11 @@ import type { ExperienceListParams, ExperienceListResult } from '@lobechat/types
 import type { SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
 
-import type { NewUserMemoryExperience, UserMemoryExperience } from '../../schemas';
+import type { NewUserMemoryExperience } from '../../schemas';
 import { userMemories, userMemoriesExperiences } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { normalizeBm25MatchQuery, SAFE_BM25_QUERY_OPTIONS } from '../../utils/bm25';
+import { modelForVector } from './vectorModel';
 
 export class UserMemoryExperienceModel {
   private userId: string;
@@ -23,7 +24,11 @@ export class UserMemoryExperienceModel {
   create = async (params: Omit<NewUserMemoryExperience, 'userId'>) => {
     const [result] = await this.db
       .insert(userMemoriesExperiences)
-      .values({ ...params, userId: this.userId })
+      .values({
+        ...params,
+        embeddingModel: modelForVector(params.situationVector, params.embeddingModel),
+        userId: this.userId,
+      })
       .returning();
 
     return result;
@@ -153,10 +158,14 @@ export class UserMemoryExperienceModel {
     });
   };
 
-  update = async (id: string, value: Partial<UserMemoryExperience>) => {
+  update = async (id: string, value: Partial<NewUserMemoryExperience>) => {
     return this.db
       .update(userMemoriesExperiences)
-      .set({ ...value, updatedAt: new Date() })
+      .set({
+        ...value,
+        embeddingModel: modelForVector(value.situationVector, value.embeddingModel),
+        updatedAt: new Date(),
+      })
       .where(and(eq(userMemoriesExperiences.id, id), this.memoryWhere(userMemoriesExperiences)));
   };
 }

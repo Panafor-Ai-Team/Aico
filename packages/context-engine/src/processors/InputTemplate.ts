@@ -1,5 +1,4 @@
 import debug from 'debug';
-import { template } from 'es-toolkit/compat';
 
 import { BaseProcessor } from '../base/BaseProcessor';
 import type { PipelineContext, ProcessorOptions } from '../types';
@@ -40,43 +39,20 @@ export class InputTemplateProcessor extends BaseProcessor {
       return this.markAsExecuted(clonedContext);
     }
 
+    const template = this.config.inputTemplate;
     let processedCount = 0;
 
-    try {
-      // Compile the template
-      const compiler = template(this.config.inputTemplate, {
-        interpolate: /\{\{\s*(text)\s*\}\}/g,
+    // Only the documented text placeholder is interpreted. Preserve messages
+    // using unsupported template syntax and structured multimodal content.
+    if (!template.includes('<%')) {
+      clonedContext.messages = clonedContext.messages.map((message) => {
+        if (message.role !== 'user' || typeof message.content !== 'string') return message;
+        const text = message.content;
+        const content = template.replaceAll(/\{\{\s*text\s*\}\}/g, () => text);
+        if (content === text) return message;
+        processedCount++;
+        return { ...message, content };
       });
-
-      log(`Applying input template: ${this.config.inputTemplate}`);
-
-      // Process each message
-      for (let i = 0; i < clonedContext.messages.length; i++) {
-        const message = clonedContext.messages[i];
-
-        // Only apply template to user messages
-        if (message.role === 'user') {
-          try {
-            const originalContent = message.content;
-            const processedContent = compiler({ text: originalContent });
-
-            if (processedContent !== originalContent) {
-              clonedContext.messages[i] = {
-                ...message,
-                content: processedContent,
-              };
-              processedCount++;
-              log(`Applied template to message ${message.id}`);
-            }
-          } catch (error) {
-            log.extend('error')(`Error applying template to message ${message.id}: ${error}`);
-            // Keep original message on error
-          }
-        }
-      }
-    } catch (error) {
-      log.extend('error')(`Template compilation failed: ${error}`);
-      // Skip processing if template compilation fails
     }
 
     // Update metadata

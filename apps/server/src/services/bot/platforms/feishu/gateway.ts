@@ -1,3 +1,4 @@
+import { gatewayVerificationToken } from '@lobechat/chat-adapter-feishu';
 import debug from 'debug';
 
 const log = debug('bot-platform:feishu:gateway');
@@ -86,10 +87,8 @@ export class FeishuWSConnection {
     // Construct a webhook-compatible payload matching what handleWebhook() expects
     const header: Record<string, string> = {
       event_type: eventType,
+      token: this.options.verificationToken || gatewayVerificationToken(this.options.appSecret),
     };
-    if (this.options.verificationToken) {
-      header.token = this.options.verificationToken;
-    }
 
     const webhookPayload = {
       event: data,
@@ -102,6 +101,7 @@ export class FeishuWSConnection {
         body: JSON.stringify(webhookPayload),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
+        redirect: 'error',
         signal: AbortSignal.timeout(30_000),
       });
     } catch (err) {

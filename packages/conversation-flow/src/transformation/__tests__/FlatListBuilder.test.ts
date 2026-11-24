@@ -882,7 +882,7 @@ describe('FlatListBuilder', () => {
   // signal callbacks attached on virtual AssistantGroup
   // ────────────────────────────────────────────────────
   describe('signal callbacks ()', () => {
-    it('attaches signalCallbacks to the virtual group and processes callback messages', () => {
+    it.each([false, true])('attaches signalCallbacks to the group (branched=%s)', (branched) => {
       const signalMeta = (sequence: number) =>
         ({
           signal: {
@@ -960,6 +960,18 @@ describe('FlatListBuilder', () => {
           updatedAt: 0,
         },
       ];
+
+      if (branched) {
+        messages[0].metadata = { activeBranchIndex: 0 };
+        messages.push({
+          content: 'alternate',
+          createdAt: 1,
+          id: 'alt',
+          parentId: 'u-1',
+          role: 'assistant',
+          updatedAt: 1,
+        });
+      }
 
       const builder = createBuilder(messages);
       const result = builder.flatten(messages);

@@ -1,3 +1,4 @@
+import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import { imageUrlToBase64, videoUrlToBase64 } from '@lobechat/utils';
 import type OpenAI from 'openai';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -13,6 +14,8 @@ import {
   convertOpenAIResponseInputs,
   type ExtendedChatCompletionContentPart,
 } from './openai';
+
+vi.mock('@lobechat/ssrf-safe-fetch', () => ({ ssrfSafeFetch: vi.fn() }));
 
 // 模拟依赖
 vi.mock('@lobechat/utils', () => ({
@@ -2088,12 +2091,7 @@ describe('convertImageUrlToFile', () => {
   });
 
   describe('HTTP URL handling', () => {
-    const mockFetch = vi.fn();
-
-    beforeEach(() => {
-      // Mock global fetch using vi.stubGlobal for better isolation
-      vi.stubGlobal('fetch', mockFetch);
-    });
+    const mockFetch = vi.mocked(ssrfSafeFetch);
 
     afterEach(() => {
       vi.unstubAllGlobals();
@@ -2105,15 +2103,14 @@ describe('convertImageUrlToFile', () => {
       const mockHeaders = new Headers();
       mockHeaders.set('content-type', 'image/jpeg');
 
-      mockFetch.mockResolvedValue({
-        ok: true,
-        arrayBuffer: () => Promise.resolve(mockArrayBuffer),
-        headers: mockHeaders,
-      } satisfies Partial<Response>);
+      mockFetch.mockResolvedValue(new Response(mockArrayBuffer, { headers: mockHeaders }));
 
       const result = await convertImageUrlToFile('https://example.com/image.jpg');
 
-      expect(mockFetch).toHaveBeenCalledWith('https://example.com/image.jpg');
+      expect(mockFetch).toHaveBeenCalledWith('https://example.com/image.jpg', undefined, {
+        allowIPAddressList: [],
+        allowPrivateIPAddress: false,
+      });
       expect(result).toBeDefined();
       expect(result).toHaveProperty('name', 'image.jpeg');
       expect(result).toHaveProperty('type', 'image/jpeg');
@@ -2136,11 +2133,7 @@ describe('convertImageUrlToFile', () => {
           mockHeaders.set('content-type', testCase.contentType);
         }
 
-        mockFetch.mockResolvedValue({
-          ok: true,
-          arrayBuffer: () => Promise.resolve(mockArrayBuffer),
-          headers: mockHeaders,
-        } satisfies Partial<Response>);
+        mockFetch.mockResolvedValue(new Response(mockArrayBuffer, { headers: mockHeaders }));
 
         const result = await convertImageUrlToFile('https://example.com/image.jpg');
 
@@ -2152,16 +2145,16 @@ describe('convertImageUrlToFile', () => {
     });
 
     it('should throw error when HTTP request fails', async () => {
-      mockFetch.mockResolvedValue({
-        ok: false,
-        statusText: 'Not Found',
-      } satisfies Partial<Response>);
+      mockFetch.mockResolvedValue(new Response(null, { status: 404 }));
 
       await expect(convertImageUrlToFile('https://example.com/nonexistent.jpg')).rejects.toThrow(
-        'Failed to fetch image from https://example.com/nonexistent.jpg: Not Found',
+        'Failed to fetch image (HTTP 404)',
       );
 
-      expect(mockFetch).toHaveBeenCalledWith('https://example.com/nonexistent.jpg');
+      expect(mockFetch).toHaveBeenCalledWith('https://example.com/nonexistent.jpg', undefined, {
+        allowIPAddressList: [],
+        allowPrivateIPAddress: false,
+      });
     });
 
     it('should throw error when network request fails', async () => {
@@ -2171,7 +2164,10 @@ describe('convertImageUrlToFile', () => {
         'Network error',
       );
 
-      expect(mockFetch).toHaveBeenCalledWith('https://example.com/image.jpg');
+      expect(mockFetch).toHaveBeenCalledWith('https://example.com/image.jpg', undefined, {
+        allowIPAddressList: [],
+        allowPrivateIPAddress: false,
+      });
     });
   });
 

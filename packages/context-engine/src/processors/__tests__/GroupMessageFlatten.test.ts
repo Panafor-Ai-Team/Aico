@@ -444,6 +444,7 @@ describe('GroupMessageFlattenProcessor', () => {
           id: 'msg-group-1',
           role: 'assistantGroup',
           content: '',
+          agentId: 'agent-1',
           parentId: 'parent-1',
           threadId: 'thread-1',
           groupId: 'group-1',
@@ -482,6 +483,7 @@ describe('GroupMessageFlattenProcessor', () => {
       expect(assistantMsg.topicId).toBe('topic-1');
 
       const toolMsg = result.messages[1];
+      expect(toolMsg.agentId).toBe('agent-1');
       expect(toolMsg.parentId).toBe('parent-1');
       expect(toolMsg.threadId).toBe('thread-1');
       expect(toolMsg.groupId).toBe('group-1');

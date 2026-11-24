@@ -1,6 +1,6 @@
 import { BaseExecutor, type BuiltinToolResult, type IBuiltinToolExecutor } from '@lobechat/types';
 import { defBase } from '@thi.ng/base-n/base';
-import { all, create } from 'mathjs';
+import { all, create, format } from 'mathjs';
 import nerdamer from 'nerdamer-prime/all';
 
 import {
@@ -17,9 +17,6 @@ import {
   type SolveParams,
   type SortParams,
 } from '../types';
-
-// Create a mathjs instance with all functions
-const math = create(all);
 
 /**
  * Calculator Tool Executor
@@ -38,8 +35,8 @@ class CalculatorExecutor
    */
   private evaluateMathExpression(expression: string, variables: Record<string, number> = {}): any {
     try {
-      // Parse the expression with mathjs
-      const node = math.parse(expression);
+      // Unit definitions and other evaluator state belong to this request.
+      const node = create(all).parse(expression);
 
       // Compile and evaluate with variables
       const compiled = node.compile();
@@ -74,7 +71,7 @@ class CalculatorExecutor
     }
 
     // Handle complex numbers, matrices, etc.
-    return math.format(result, { precision: precision || 10 });
+    return format(result, { precision: precision || 10 });
   }
 
   /**

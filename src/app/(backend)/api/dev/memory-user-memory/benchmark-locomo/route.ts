@@ -52,8 +52,8 @@ export const POST = async (req: Request) => {
     const topK = parsed.topK ?? 5;
 
     const db = await getServerDB();
-    const model = new UserMemoryModel(db, userId);
     const config = parseMemoryExtractionConfig();
+    const model = new UserMemoryModel(db, userId, config.embedding.model);
 
     const runtime = await ModelRuntime.initializeWithProvider(
       DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM.provider,

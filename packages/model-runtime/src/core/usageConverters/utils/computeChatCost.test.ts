@@ -7,12 +7,30 @@ import deepseekChatModels from 'model-bank/deepseek';
 import googleChatModels from 'model-bank/google';
 import minimaxChatModels from 'model-bank/minimax';
 import openaiChatModels from 'model-bank/openai';
+import qwenModels from 'model-bank/qwen';
 import vertexAiModels from 'model-bank/vertexai';
 import { describe, expect, it } from 'vitest';
 
 import { computeChatCost } from './computeChatCost';
 
 describe('computeChatPricing', () => {
+  it.each([
+    [32_000, 10],
+    [32_001, 15],
+    [128_001, 30],
+  ])('chooses the Qwen output rate using %i prompt tokens', (tokens, rate) => {
+    const pricing = qwenModels.find((m) => m.id === 'qwen3-vl-plus')?.pricing;
+    const result = computeChatCost(
+      pricing,
+      { totalInputTokens: tokens, totalOutputTokens: 20 },
+      { usdToCnyRate: 1 },
+    );
+    expect(result?.issues).toEqual([]);
+    expect(result?.breakdown.find((item) => item.unit.name === 'textOutput')?.credits).toBe(
+      20 * rate,
+    );
+  });
+
   describe('OpenAI', () => {
     it('handles simple request without cache for gpt-4.1', () => {
       const pricing = openaiChatModels.find(

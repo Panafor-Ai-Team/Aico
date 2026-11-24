@@ -67,6 +67,7 @@ class MockWebSocket {
 function createMockApi() {
   return {
     getAccessToken: vi.fn().mockResolvedValue('mock_access_token'),
+    webhookHeaders: () => ({ 'X-Signature-Ed25519': 'signature' }),
     getGatewayUrl: vi.fn().mockResolvedValue({ url: 'wss://mock-gateway.qq.com/websocket/' }),
   } as any;
 }
@@ -182,6 +183,17 @@ describe('QQGatewayConnection', () => {
   });
 
   describe('heartbeat', () => {
+    it('cancels the old jitter timer when a new hello replaces it', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0.5);
+      const { conn, ws } = await connectAndGetWs();
+      ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 1000 } });
+      ws.simulateMessage({ op: QQ_WS_OP_CODES.HELLO, d: { heartbeat_interval: 4000 } });
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(ws.sentMessages.map((s) => JSON.parse(s).op)).not.toContain(QQ_WS_OP_CODES.HEARTBEAT);
+      ws.simulateMessage({ op: QQ_WS_OP_CODES.DISPATCH, t: 'READY', d: { session_id: 's' } });
+      conn.close();
+    });
+
     it('should send heartbeat after jittered interval', async () => {
       const { connectPromise, ws } = await connectAndGetWs();
 
@@ -278,7 +290,7 @@ describe('QQGatewayConnection', () => {
         'http://localhost:3000/api/agent/webhooks/qq/test_app',
         expect.objectContaining({
           body: expect.any(String),
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'X-Signature-Ed25519': 'signature' },
           method: 'POST',
         }),
       );

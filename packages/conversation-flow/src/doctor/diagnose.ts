@@ -291,7 +291,7 @@ export const diagnoseTopic = (
 
     const index = (parent.metadata as { activeBranchIndex?: number } | null | undefined)
       ?.activeBranchIndex;
-    if (typeof index !== 'number' || index < branches.length) continue;
+    if (index !== branches.length) continue;
 
     // Out of bounds for every branch, so the reader shows none of them — unlike a valid
     // index, where the branches it passes over are the ones the user discarded.

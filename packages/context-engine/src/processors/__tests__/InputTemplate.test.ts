@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { InputTemplateProcessor } from '../InputTemplate';
 
@@ -114,45 +114,41 @@ describe('InputTemplateProcessor', () => {
     expect(result.metadata.inputTemplateProcessed).toBe(1);
   });
 
-  it('should handle template compilation errors gracefully', async () => {
-    const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  it.each(['Header <% %> {{text}}', '<%= 2 + 2 %>'])(
+    'preserves the message for unsupported template %s',
+    async (inputTemplate) => {
+      const processor = new InputTemplateProcessor({ inputTemplate });
 
-    const processor = new InputTemplateProcessor({
-      inputTemplate: '<%- invalid javascript code %>',
-    });
-
-    const context = {
-      initialState: {
-        messages: [],
-        model: 'gpt-4',
-        provider: 'openai',
-        systemRole: '',
-        tools: [],
-      },
-      messages: [
-        {
-          id: '1',
-          role: 'user',
-          content: 'User message',
-          createdAt: Date.now(),
-          updatedAt: Date.now(),
+      const context = {
+        initialState: {
+          messages: [],
+          model: 'gpt-4',
+          provider: 'openai',
+          systemRole: '',
+          tools: [],
         },
-      ],
-      metadata: {
-        model: 'gpt-4',
-        maxTokens: 4096,
-      },
-      isAborted: false,
-    };
+        messages: [
+          {
+            id: '1',
+            role: 'user',
+            content: 'User message',
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+          },
+        ],
+        metadata: {
+          model: 'gpt-4',
+          maxTokens: 4096,
+        },
+        isAborted: false,
+      };
 
-    const result = await processor.process(context);
+      const result = await processor.process(context);
 
-    // Should skip processing due to compilation error
-    expect(result.messages[0].content).toBe('User message'); // Original content preserved
-    expect(result.metadata.inputTemplateProcessed).toBe(0);
-
-    consoleSpy.mockRestore();
-  });
+      expect(result.messages[0].content).toBe('User message');
+      expect(result.metadata.inputTemplateProcessed).toBe(0);
+    },
+  );
 
   it('should handle template application errors gracefully', async () => {
     const processor = new InputTemplateProcessor({

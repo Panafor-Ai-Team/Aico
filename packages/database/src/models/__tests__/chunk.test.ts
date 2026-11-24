@@ -219,11 +219,20 @@ describe('ChunkModel', () => {
       ]);
 
       await serverDB.insert(embeddings).values([
-        { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk1.id, embeddings: designThinkingQuery, model: 'test-model', userId },
+        { chunkId: chunk2.id, embeddings: codeEmbedding, model: 'test-model', userId },
       ]);
 
+      expect(
+        await chunkModel.semanticSearch({
+          model: 'other-model',
+          embedding: designThinkingQuery2,
+          fileIds: [fileId],
+          query: 'design',
+        }),
+      ).toEqual([]);
       const result = await chunkModel.semanticSearch({
+        model: 'test-model',
         embedding: designThinkingQuery2,
         fileIds: [fileId],
         query: 'design thinking',
@@ -245,11 +254,12 @@ describe('ChunkModel', () => {
         .returning();
 
       await serverDB.insert(embeddings).values([
-        { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk1.id, embeddings: designThinkingQuery, model: 'test-model', userId },
+        { chunkId: chunk2.id, embeddings: codeEmbedding, model: 'test-model', userId },
       ]);
 
       const result = await chunkModel.semanticSearch({
+        model: 'test-model',
         embedding: designThinkingQuery2,
         fileIds: undefined,
         query: 'design thinking',
@@ -262,6 +272,7 @@ describe('ChunkModel', () => {
     // Test empty result scenario
     it('should return empty array when no matches found', async () => {
       const result = await chunkModel.semanticSearch({
+        model: 'test-model',
         embedding: designThinkingQuery,
         fileIds: ['non-existent-file'],
         query: 'no matches',
@@ -481,11 +492,20 @@ describe('ChunkModel', () => {
       ]);
 
       await serverDB.insert(embeddings).values([
-        { chunkId: chunk1.id, embeddings: designThinkingQuery, userId },
-        { chunkId: chunk2.id, embeddings: codeEmbedding, userId },
+        { chunkId: chunk1.id, embeddings: designThinkingQuery, model: 'test-model', userId },
+        { chunkId: chunk2.id, embeddings: codeEmbedding, model: 'test-model', userId },
       ]);
 
+      expect(
+        await chunkModel.semanticSearchForChat({
+          model: 'other-model',
+          embedding: designThinkingQuery2,
+          fileIds: [fileId],
+          query: 'design',
+        }),
+      ).toEqual([]);
       const result = await chunkModel.semanticSearchForChat({
+        model: 'test-model',
         embedding: designThinkingQuery2,
         fileIds: [fileId],
         query: 'design thinking',
@@ -579,6 +599,7 @@ content in Table html is below:
     // Test empty file ID list scenario
     it('should return empty array when fileIds is empty', async () => {
       const result = await chunkModel.semanticSearchForChat({
+        model: 'test-model',
         embedding: designThinkingQuery,
         fileIds: [],
         query: 'test',
@@ -612,11 +633,13 @@ content in Table html is below:
         chunkResult.map((chunk) => ({
           chunkId: chunk.id,
           embeddings: designThinkingQuery,
+          model: 'test-model',
           userId,
         })),
       );
 
       const result = await chunkModel.semanticSearchForChat({
+        model: 'test-model',
         embedding: designThinkingQuery2,
         fileIds: [fileId],
         query: 'test',

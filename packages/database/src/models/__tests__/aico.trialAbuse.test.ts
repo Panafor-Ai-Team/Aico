@@ -3,7 +3,7 @@
  * Maps: AICO-P1-003, AICO-P1-010, AICO-P1-013, AICO-P1-019, AICO-P1-020, AICO-P1-021
  */
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import { userTrials } from '../../schemas/aicoOrganization';
@@ -42,6 +42,15 @@ afterEach(async () => {
 });
 
 describe('Aico trial abuse & concurrency (Phase 2)', () => {
+  it('reports the user constraint if an activation commits after the initial read', async () => {
+    await billing.activateTrial({ phone: CANONICAL, userId: u1 });
+    vi.spyOn(billing, 'getUserTrial').mockResolvedValueOnce(undefined);
+    await expect(billing.activateTrial({ phone: '+989122222220', userId: u1 })).rejects.toThrow(
+      'TRIAL_ALREADY_USED',
+    );
+    vi.restoreAllMocks();
+  });
+
   it('AICO-P1-013: two users activating trial with same phone — exactly one row', async () => {
     const results = await Promise.allSettled([
       billing.activateTrial({ phone: CANONICAL, userId: u1 }),
@@ -73,7 +82,7 @@ describe('Aico trial abuse & concurrency (Phase 2)', () => {
     });
 
     // Second insert with SAME fingerprint, different user — succeeds if no UNIQUE
-    let secondOk = false;
+    let secondOk: boolean;
     try {
       await serverDB.insert(userTrials).values({
         expiresAt,
@@ -130,8 +139,7 @@ describe('Aico trial abuse & concurrency (Phase 2)', () => {
     // Simulate chatGuard TOCTOU: both readers see count=0 < max=1, both "succeed", both increment.
     const trial = await billing.getUserTrial(u1);
     const config = await billing.getTrialConfig();
-    const canProceed = (count: number) =>
-      config.maxRequests == null || count < config.maxRequests;
+    const canProceed = (count: number) => config.maxRequests == null || count < config.maxRequests;
 
     expect(canProceed(trial!.requestCount)).toBe(true);
     expect(canProceed(trial!.requestCount)).toBe(true); // second concurrent reader also passes

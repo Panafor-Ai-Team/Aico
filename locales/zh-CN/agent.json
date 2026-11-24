@@ -263,7 +263,7 @@
   "channel.userIdMissingTitle": "建议补充你的平台用户 ID",
   "channel.validationError": "请填写应用 ID 和 Token",
   "channel.verificationToken": "Verification Token",
-  "channel.verificationTokenHint": "可选。用于验证事件推送来源。",
+  "channel.verificationTokenHint": "Webhook 连接必填，WebSocket 连接可选。",
   "channel.verificationTokenPlaceholder": "在此粘贴你的 Verification Token",
   "channel.watchKeywordInstructionLabel": "指令",
   "channel.watchKeywordInstructionPlaceholder": "如 浏览近期消息，若发现可处理的 bug 报告则回复",

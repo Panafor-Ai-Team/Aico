@@ -5,6 +5,24 @@ import { describe, expect, it } from 'vitest';
 import { resolveMediaGenerationOffer } from './resolveMediaGenerationOffer';
 
 describe('resolveMediaGenerationOffer', () => {
+  it.each([
+    ['لطفا یک تصویر از گربه بساز', 'image'],
+    ['draw a picture of a cat', 'image'],
+    ['یه کلیپ از دریا بساز', 'video'],
+    ['Make a video of the sea', 'video'],
+    ['یه فیلم ترسناک خوب می‌خوام', undefined],
+    ['عکس‌العمل درست چیه؟', undefined],
+    ['remove the docker image', undefined],
+  ] as const)('offers the requested media type for %s', (content, type) => {
+    expect(
+      resolveMediaGenerationOffer({
+        messages: [{ content, role: 'user' }],
+        modelCanUseTools: true,
+        toolMode: 'chat',
+      }),
+    ).toEqual({ image: type === 'image', video: type === 'video' });
+  });
+
   it('offers nothing when the model cannot call tools', () => {
     expect(
       resolveMediaGenerationOffer({

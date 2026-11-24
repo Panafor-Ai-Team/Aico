@@ -304,9 +304,35 @@ const computeTieredCredits = (
 
 const resolveLookupKey = (
   unit: LookupPricingUnit,
+  usage: ModelTokensUsage,
   options: ComputeChatCostOptions | undefined,
 ): { key?: string; missingParams?: string[] } => {
   if (!unit.lookup?.pricingParams?.length) return { key: undefined };
+
+  const paramNames = unit.lookup.pricingParams;
+  if (paramNames.includes('textInputRange')) {
+    const input = usage.totalInputTokens ?? usage.inputTextTokens;
+    const output = usage.totalOutputTokens ?? usage.outputTextTokens;
+    const key = Object.keys(unit.lookup.prices).find((candidate) => {
+      const parts = candidate.split('_');
+      return paramNames.every((name, index) => {
+        const part = parts[index];
+        if (name === 'thinkingMode') {
+          const thinking = options?.lookupParams?.[name] ?? (usage.outputReasoningTokens ?? 0) > 0;
+          return part === `[${thinking}]`;
+        }
+        const tokens =
+          name === 'textInputRange' ? input : name === 'textOutputRange' ? output : undefined;
+        if (tokens === undefined || !part) return false;
+        const range = /^\[([\d.]+),\s*([\d.]+|infinity)\]$/.exec(part);
+        if (!range) return false;
+        const lower = Number(range[1]) * 1_000_000;
+        const upper = range[2] === 'infinity' ? Infinity : Number(range[2]) * 1_000_000;
+        return (lower === 0 || tokens > lower) && tokens <= upper;
+      });
+    });
+    return { key };
+  }
 
   const missingParams: string[] = [];
   const params = unit.lookup.pricingParams.map((param) => {
@@ -327,10 +353,11 @@ const resolveLookupKey = (
 
 const computeLookupCredits = (
   unit: LookupPricingUnit,
+  usage: ModelTokensUsage,
   quantity: number,
   options: ComputeChatCostOptions | undefined,
 ): { credits: number; issues?: PricingComputationIssue; key?: string } => {
-  const { key, missingParams } = resolveLookupKey(unit, options);
+  const { key, missingParams } = resolveLookupKey(unit, usage, options);
 
   if (missingParams && missingParams.length > 0) {
     return {
@@ -470,7 +497,7 @@ export const computeChatCost = (
         credits: rawCredits,
         key,
         issues: lookupIssue,
-      } = computeLookupCredits(lookupUnit, quantity, options);
+      } = computeLookupCredits(lookupUnit, usage, quantity, options);
 
       if (lookupIssue) issues.push(lookupIssue);
 

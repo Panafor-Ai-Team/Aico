@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -20,8 +21,9 @@ export class FileSnapshotStore implements ISnapshotStore {
     await fs.mkdir(this.dir, { recursive: true });
 
     const ts = new Date(snapshot.startedAt).toISOString().replaceAll(':', '-');
-    const shortId = snapshot.traceId.slice(0, 12);
-    const filename = `${ts}_${shortId}.json`;
+    const encodedId = encodeURIComponent(snapshot.traceId.slice(0, 12));
+    const digest = createHash('sha256').update(snapshot.traceId).digest('hex').slice(0, 16);
+    const filename = `${ts}_${encodedId}_${digest}.json`;
     const filePath = path.join(this.dir, filename);
 
     await fs.writeFile(filePath, JSON.stringify(snapshot, null, 2), 'utf8');
@@ -41,17 +43,21 @@ export class FileSnapshotStore implements ISnapshotStore {
 
     // Search completed snapshots first
     const files = await this.listFiles();
-    const match = files.find((f) => f.includes(traceId.slice(0, 12)));
-    if (match) {
-      const content = await fs.readFile(path.join(this.dir, match), 'utf8');
-      return JSON.parse(content) as ExecutionSnapshot;
+    let prefixMatch: ExecutionSnapshot | undefined;
+    for (const file of files) {
+      // Older snapshots only stored the first twelve characters in the name.
+      if (!file.includes(encodeURIComponent(traceId).slice(0, 12))) continue;
+      const content = await fs.readFile(path.join(this.dir, file), 'utf8');
+      const snapshot = JSON.parse(content) as ExecutionSnapshot;
+      if (snapshot.traceId === traceId || snapshot.operationId === traceId) return snapshot;
+      if (snapshot.traceId.startsWith(traceId)) prefixMatch ??= snapshot;
     }
 
     // Fallback to partials
     const partial = await this.getPartial(traceId);
     if (partial) return partialToSnapshot(partial);
 
-    return null;
+    return prefixMatch ?? null;
   }
 
   async list(options?: { limit?: number }): Promise<SnapshotSummary[]> {

@@ -5,6 +5,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PageAgentIdentifier } from '../../types';
 import { PageAgentExecutor } from './index';
 
+vi.mock('@/store/document', () => ({
+  getDocumentStoreState: () => ({ applyServerSnapshot: vi.fn() }),
+}));
+
 describe('PageAgentExecutor', () => {
   let executor: PageAgentExecutor;
   let mockRuntime: EditorRuntime;
@@ -169,6 +173,19 @@ describe('PageAgentExecutor', () => {
   });
 
   describe('modifyNodes', () => {
+    it('summarizes a single operation sent by a model', async () => {
+      vi.mocked(mockRuntime.modifyNodes).mockResolvedValue({
+        results: [],
+        successCount: 1,
+        totalCount: 1,
+      });
+      const result = await executor.modifyNodes({
+        // @ts-expect-error Models may omit the array wrapper.
+        operations: { action: 'insert', afterId: 'a', litexml: '<p>Hello</p>' },
+      });
+      expect(result).toMatchObject({ success: true, content: expect.stringContaining('1 insert') });
+    });
+
     it('should format successful operations result', async () => {
       vi.mocked(mockRuntime.modifyNodes).mockResolvedValue({
         results: [

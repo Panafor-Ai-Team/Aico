@@ -444,7 +444,7 @@ const githubChatModels: AIChatModelCard[] = [
     displayName: 'Meta Llama 4 Scout 17B',
     family: 'llama',
     generation: 'llama-4',
-    id: 'llama-4-Scout-17B-16E-Instruct',
+    id: 'meta/Llama-4-Scout-17B-16E-Instruct',
     knowledgeCutoff: '2024-08',
     maxOutput: 4096,
     type: 'chat',

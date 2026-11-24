@@ -275,6 +275,7 @@ describe('callLlm executor', () => {
 
     const result = await callLlm(host)(instruction, state);
 
+    expect(transport.trace.close).toHaveBeenCalledExactlyOnceWith(undefined);
     expect(transport.runAttempt).not.toHaveBeenCalled();
     expect(result.nextContext).toMatchObject({
       payload: {

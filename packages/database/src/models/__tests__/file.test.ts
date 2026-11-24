@@ -120,6 +120,28 @@ describe('FileModel', () => {
     });
   });
 
+  it.each(['one', 'many'])(
+    'returns the unused storage key even when another row references the hash (%s)',
+    async (mode) => {
+      const params = {
+        name: 'file.txt',
+        url: 'first-key',
+        size: 12,
+        fileHash: 'same',
+        fileType: 'text/plain',
+      };
+      await fileModel.create(params, true);
+      const other = new FileModel(serverDB, 'user2');
+      const copy = await other.create({ ...params, url: 'second-key' });
+      const removed =
+        mode === 'one' ? [await other.delete(copy.id)] : await other.deleteMany([copy.id]);
+      expect(removed.map((row) => row?.url)).toEqual(['second-key']);
+      expect(await other.filterUnreferencedStorageKeys(['first-key', 'second-key'])).toEqual([
+        'second-key',
+      ]);
+    },
+  );
+
   describe('checkHash', () => {
     it('should return isExist: false for non-existent hash', async () => {
       const result = await fileModel.checkHash('non-existent-hash');

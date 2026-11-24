@@ -84,6 +84,9 @@ const dynamicInterventionAudits = {
   [IMAGE_GENERATION_CONFIRM_AUDIT]: imageGenerationModelConfirmAudit,
   [VIDEO_GENERATION_CONFIRM_AUDIT]: videoGenerationSettingsConfirmAudit,
   pathScopeAudit: createPathScopeAudit({
+    areWorkspacePathsSafe: isDesktop
+      ? async (params) => (await localFileService.auditSafePaths(params)).allSafe
+      : undefined,
     areAllPathsSafe: async ({ paths, resolveAgainstScope }) => {
       if (!isDesktop) return false;
 

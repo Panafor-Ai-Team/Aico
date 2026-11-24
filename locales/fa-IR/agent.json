@@ -263,7 +263,7 @@
   "channel.userIdMissingTitle": "شناسه کاربر پلتفرم خود را اضافه کنید",
   "channel.validationError": "لطفاً شناسه برنامه و توکن را وارد کنید",
   "channel.verificationToken": "توکن تأیید",
-  "channel.verificationTokenHint": "اختیاری. برای تأیید منبع رویداد وبهوک استفاده می‌شود.",
+  "channel.verificationTokenHint": "برای اتصال وب‌هوک الزامی و برای اتصال وب‌سوکت اختیاری است.",
   "channel.verificationTokenPlaceholder": "توکن تأیید خود را اینجا وارد کنید",
   "channel.watchKeywordInstructionLabel": "دستورالعمل",
   "channel.watchKeywordInstructionPlaceholder": "مثال: بررسی رشته اخیر و پاسخ دادن در صورت وجود گزارش اشکال قابل اقدام",

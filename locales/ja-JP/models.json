@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "Phi-3-smallモデルに、RAGやfew-shotプロンプト向けの大きなコンテキストウィンドウを追加したバージョンです。",
   "Phi-3-small-8k-instruct.description": "Phi-3-miniよりも高品質で、推論重視のデータに特化した70億パラメータのモデルです。",
   "Phi-3.5-mini-instruct.description": "Phi-3-miniモデルのアップデート版です。",
-  "Phi-3.5-vision-instrust.description": "Phi-3-visionモデルのアップデート版です。",
+  "Phi-3.5-vision-instruct.description": "Phi-3-visionモデルのアップデート版です。",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5はMiniMaxによって開発された最新の大規模言語モデルで、数十万の複雑な実世界環境での大規模強化学習を通じてトレーニングされています。229Bのパラメータを持つMoEアーキテクチャを特徴とし、プログラミング、エージェントツールの呼び出し、検索、オフィスシナリオなどのタスクで業界最高の性能を達成します。",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instructは、Alibaba Cloudの最新LLMシリーズの一部です。7Bモデルは、コーディングと数学で顕著な向上を示し、29以上の言語をサポート。命令追従、構造化データの理解、構造化出力（特にJSON）を改善しています。",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1は、強化学習による推論モデルで、繰り返しを減らし可読性を向上させます。RL前にコールドスタートデータを使用して推論をさらに強化し、数学、コード、推論タスクでOpenAI-o1に匹敵する性能を発揮。慎重な訓練により全体的な結果を向上させています。",

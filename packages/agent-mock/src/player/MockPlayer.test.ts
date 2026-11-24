@@ -23,6 +23,25 @@ describe('MockPlayer', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it.each(['seek', 'event', 'step', 'tool'])(
+    'continues running in order after %s',
+    async (action) => {
+      const onEvent = vi.fn();
+      const c = fixture();
+      const player = new MockPlayer({ case: c, onEvent, operationId: 'op' });
+      player.play();
+      if (action === 'seek') player.seekToEventIndex(2);
+      if (action === 'event') player.stepNextEvent();
+      if (action === 'step') player.stepNextStep();
+      if (action === 'tool') player.stepNextTool();
+      await vi.runAllTimersAsync();
+      expect(player.getState().status).toBe('complete');
+      expect(onEvent.mock.calls.map(([event]) => event.type)).toEqual(
+        c.source.events?.map((event) => event.type),
+      );
+    },
+  );
+
   it('emits no events when idle', () => {
     const onEvent = vi.fn();
     const p = new MockPlayer({ case: fixture(), onEvent, operationId: 'op' });

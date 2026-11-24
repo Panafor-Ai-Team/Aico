@@ -14,6 +14,7 @@ import {
   users,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
+import { UserMemoryActivityModel } from '../activity';
 import { UserMemoryModel } from '../model';
 import type { LayerBaseMemorySignals } from '../query';
 import { buildBm25MatchCondition, scoreHybridCandidates } from '../query';
@@ -71,6 +72,26 @@ const createActivityPair = async (opts: {
 
   return { activity, memory };
 };
+
+it('ranks only memories embedded with the query model while preserving lexical access', async () => {
+  const { activity } = await createActivityPair({ narrative: 'specific word' });
+  const vector = Array.from({ length: 1024 }, () => 0.25);
+  const tagged = new UserMemoryModel(serverDB, userId, 'first');
+  await tagged.updateActivityVectors(activity.id, { narrativeVector: vector });
+  expect(await tagged.searchActivities({ embedding: vector })).toHaveLength(1);
+  const other = new UserMemoryModel(serverDB, userId, 'second');
+  await other.updateActivityVectors(activity.id, { feedbackVector: vector });
+  const activityModel = new UserMemoryActivityModel(serverDB, userId);
+  await activityModel.update(activity.id, { embeddingModel: 'second', feedbackVector: vector });
+  expect(await tagged.searchActivities({ embedding: vector })).toHaveLength(1);
+  expect(await other.searchActivities({ embedding: vector })).toEqual([]);
+  await activityModel.update(activity.id, { narrativeVector: vector });
+  expect(await tagged.searchActivities({ embedding: vector })).toEqual([]);
+  expect(
+    (await other.searchMemory({ layers: [LayersEnum.Activity], types: ['task'] }, [vector]))
+      .activities,
+  ).toHaveLength(1);
+});
 
 const createContextPair = async (opts: {
   description?: string;
@@ -189,6 +210,25 @@ const createIdentityPair = async (opts: {
 
   return { identity, memory };
 };
+
+it('keeps the identity vector model when only its other fields change', async () => {
+  const { identity } = await createIdentityPair({});
+  const vector = Array.from({ length: 1024 }, () => 0.25);
+  await new UserMemoryModel(serverDB, userId, 'first').updateIdentityVectors(identity.id, {
+    descriptionVector: vector,
+  });
+  await memoryModel.updateIdentityEntry({
+    identity: { embeddingModel: 'second', role: 'Engineer' },
+    identityId: identity.id,
+  });
+  expect(
+    (
+      await serverDB.query.userMemoriesIdentities.findFirst({
+        where: eq(userMemoriesIdentities.id, identity.id),
+      })
+    )?.embeddingModel,
+  ).toBe('first');
+});
 
 describe('user memory query layer', () => {
   describe('queryTaxonomyOptions', () => {

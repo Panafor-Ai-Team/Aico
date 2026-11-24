@@ -1,5 +1,5 @@
 import type { KnowledgeBaseItem } from '@lobechat/types';
-import { and, count, desc, eq, inArray, isNull, ne, or, sum } from 'drizzle-orm';
+import { and, count, desc, eq, exists, inArray, isNull, ne, or, sum } from 'drizzle-orm';
 
 import type { NewDocument, NewFile, NewKnowledgeBase } from '../schemas';
 import { documents, files, knowledgeBaseFiles, knowledgeBases } from '../schemas';
@@ -556,20 +556,29 @@ export class KnowledgeBaseModel {
         } as NewKnowledgeBase)
         .returning();
 
+      const scope = { userId: this.userId, workspaceId: this.workspaceId };
       const fileLinks = await trx
         .select({ fileId: knowledgeBaseFiles.fileId })
         .from(knowledgeBaseFiles)
-        .where(eq(knowledgeBaseFiles.knowledgeBaseId, id));
+        .innerJoin(files, eq(files.id, knowledgeBaseFiles.fileId))
+        .where(and(eq(knowledgeBaseFiles.knowledgeBaseId, id), buildWorkspaceWhere(scope, files)));
       const fileIds = fileLinks.map((item) => item.fileId);
 
-      const documentWhere =
-        fileIds.length > 0
-          ? or(eq(documents.knowledgeBaseId, id), inArray(documents.fileId, fileIds))
-          : eq(documents.knowledgeBaseId, id);
+      const visibleBackingFile = trx
+        .select({ id: files.id })
+        .from(files)
+        .where(and(eq(files.id, documents.fileId), buildWorkspaceWhere(scope, files)));
+      const documentWhere = or(
+        and(
+          eq(documents.knowledgeBaseId, id),
+          or(isNull(documents.fileId), exists(visibleBackingFile)),
+        ),
+        inArray(documents.fileId, fileIds),
+      );
       const sourceDocuments = await trx
         .select()
         .from(documents)
-        .where(and(documentWhere, sameScopeAs(knowledgeBase, documents)));
+        .where(and(documentWhere, buildWorkspaceWhere(scope, documents)));
       const sourceDocumentIds = new Set(sourceDocuments.map((item) => item.id));
       const documentIdMap = new Map<string, string>();
       let pendingDocuments = [...sourceDocuments];
@@ -626,7 +635,7 @@ export class KnowledgeBaseModel {
         const sourceFiles = await trx
           .select()
           .from(files)
-          .where(and(inArray(files.id, fileIds), sameScopeAs(knowledgeBase, files)));
+          .where(and(inArray(files.id, fileIds), buildWorkspaceWhere(scope, files)));
 
         for (const file of sourceFiles) {
           const metadata =
@@ -735,7 +744,7 @@ export class KnowledgeBaseModel {
   ) => {
     const exclusiveFileIds = await this.findExclusiveFileIds(id);
 
-    let deletedFiles: Array<{ id: string; url: string | null }> = [];
+    let deletedFiles: Array<{ globalFileUrl?: string; id: string; url: string | null }> = [];
     if (exclusiveFileIds.length > 0) {
       const fileModel = new FileModel(this.db, this.userId, this.workspaceId);
       // Teammate-owned files can be linked into this KB; a non-owner member's
@@ -743,7 +752,11 @@ export class KnowledgeBaseModel {
       const result = await fileModel.deleteMany(exclusiveFileIds, removeGlobalFile, {
         restrictToCreator: options?.restrictToCreator,
       });
-      deletedFiles = (result || []).map((f) => ({ id: f.id, url: f.url }));
+      deletedFiles = (result || []).map((f) => ({
+        ...(f.globalFileUrl && f.globalFileUrl !== f.url && { globalFileUrl: f.globalFileUrl }),
+        id: f.id,
+        url: f.url,
+      }));
     }
 
     await this.db.delete(knowledgeBases).where(and(eq(knowledgeBases.id, id), this.ownership()));
@@ -800,7 +813,7 @@ export class KnowledgeBaseModel {
       ];
     }
 
-    let deletedFiles: Array<{ id: string; url: string | null }> = [];
+    let deletedFiles: Array<{ globalFileUrl?: string; id: string; url: string | null }> = [];
     if (fileIds.length > 0) {
       const fileModel = new FileModel(this.db, this.userId, this.workspaceId);
       // Teammate-owned files can be linked into the caller's KBs; a narrowed
@@ -808,7 +821,11 @@ export class KnowledgeBaseModel {
       const result = await fileModel.deleteMany(fileIds, removeGlobalFile, {
         restrictToCreator: options?.restrictToCreator,
       });
-      deletedFiles = (result || []).map((f) => ({ id: f.id, url: f.url }));
+      deletedFiles = (result || []).map((f) => ({
+        ...(f.globalFileUrl && f.globalFileUrl !== f.url && { globalFileUrl: f.globalFileUrl }),
+        id: f.id,
+        url: f.url,
+      }));
     }
 
     await this.db.delete(knowledgeBases).where(kbWhere);

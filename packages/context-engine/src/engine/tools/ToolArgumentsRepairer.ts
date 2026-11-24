@@ -72,7 +72,8 @@ export class ToolArgumentsRepairer {
    * @returns Parsed and repaired arguments object
    */
   parse(apiName: string, argumentsStr: string): Record<string, unknown> {
-    const parsed = safeParseJSON<Record<string, unknown>>(argumentsStr) || {};
+    const parsed = safeParseJSON<Record<string, unknown>>(argumentsStr);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
 
     // Get API schema for repair
     const apiSchema = this.manifest?.api?.find((a) => a.name === apiName)?.parameters;

@@ -89,6 +89,22 @@ describe('SrtSandboxRuntime policy switching', () => {
     expect(mockInitialize.mock.calls[1][0]).toEqual({ roots: ['/project-b'] });
   });
 
+  it('reserves the policy before wrapping a command and releases it after a wrap failure', async () => {
+    const started = Promise.withResolvers<void>();
+    const wrapped = Promise.withResolvers<never>();
+    mockWrap.mockImplementationOnce(() => {
+      started.resolve();
+      return wrapped.promise;
+    });
+    const first = launch('/project-a');
+    await started.promise;
+    await expect(launch('/project-b')).rejects.toMatchObject({ code: 'SANDBOX_POLICY_CONFLICT' });
+    expect(mockReset).not.toHaveBeenCalled();
+    wrapped.reject(new Error('wrap failed'));
+    await expect(first).rejects.toThrow('wrap failed');
+    (await launch('/project-b')).release?.();
+  });
+
   it('refuses to swap the policy out from under a running command', async () => {
     // The fence a live command is running inside must not be replaced.
     await launch('/project-a'); // deliberately not released

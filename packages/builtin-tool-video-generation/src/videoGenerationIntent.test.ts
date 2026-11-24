@@ -61,6 +61,9 @@ describe('extractRequestedVideoDuration', () => {
     'یک ویدیو از غروب خورشید بساز',
     'Make a second video of the dog',
     'Make a video of the 1990s skyline',
+    'Make a video of 2 minions',
+    'Make a video with 2 secondary characters',
+    'Make a video with 3 sections',
     'Make a video of 5 sheep',
   ])('finds no length in %s', (text) => {
     expect(extractRequestedVideoDuration(text)).toBeUndefined();
@@ -125,6 +128,18 @@ describe('isVideoGenerationUserIntent', () => {
     expect(isVideoGenerationUserIntent('create a 5 second video of fireworks')).toBe(true);
     expect(isVideoGenerationUserIntent('A video of a cat playing piano')).toBe(true);
     expect(isVideoGenerationUserIntent('animate this photo')).toBe(true);
+  });
+
+  it.each([
+    'یه فیلم ترسناک خوب می‌خوام',
+    'یه فیلم ۹۰ دقیقه‌ای می‌خوام',
+    'تاریخچه ساخت فیلم در ایران',
+    'یه فیلمنامه کوتاه می‌خوام',
+  ])('keeps ordinary film discussions in chat: %s', (text) => {
+    expect(isVideoGenerationUserIntent(text)).toBe(false);
+    expect(
+      resolveDirectVideoGenerationToolCall({ messages: [{ role: 'user', content: text }] }),
+    ).toBeUndefined();
   });
 
   it('rejects photo requests', () => {

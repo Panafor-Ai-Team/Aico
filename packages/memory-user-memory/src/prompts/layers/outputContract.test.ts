@@ -41,6 +41,10 @@ describe('memory layer prompt output contracts', () => {
    * @example
    * Identity actions are direct root properties.
    */
+  it('renders activity instructions on separate lines', () => {
+    expect(activityPrompt.split('\n')).toContain('## Your Task');
+  });
+
   it('matches the identity actions schema', () => {
     /**
      * @example

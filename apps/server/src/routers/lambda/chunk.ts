@@ -150,6 +150,7 @@ export const chunkRouter = router({
 
       return ctx.chunkModel.semanticSearch({
         embedding: embeddings![0],
+        model,
         fileIds: input.fileIds,
         query: input.query,
       });

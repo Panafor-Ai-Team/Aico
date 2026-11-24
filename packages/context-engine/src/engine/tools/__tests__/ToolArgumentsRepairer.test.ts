@@ -4,6 +4,10 @@ import { ToolArgumentsRepairer } from '../ToolArgumentsRepairer';
 import type { LobeToolManifest } from '../types';
 
 describe('ToolArgumentsRepairer', () => {
+  it.each(['"text"', 'true', '42', '[]'])('normalizes non-object arguments %s', (json) => {
+    expect(new ToolArgumentsRepairer().parse('tool', json)).toEqual({});
+  });
+
   describe('repair - basic functionality', () => {
     it('should return original parsed data when no schema provided', () => {
       const repairer = new ToolArgumentsRepairer();

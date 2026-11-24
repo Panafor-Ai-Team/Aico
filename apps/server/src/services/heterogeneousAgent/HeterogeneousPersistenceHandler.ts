@@ -543,8 +543,8 @@ export class HeterogeneousPersistenceHandler {
     };
   }
 
-  private buildMainToolStateFromSnapshot(
-    snapshot: AssistantDbSnapshot,
+  private buildToolStateFromSnapshot(
+    snapshot: Pick<AssistantDbSnapshot, 'tools'>,
     toolMsgIdByCallId: Map<string, string>,
   ): MainAgentTurnToolState {
     const toolState = this.createEmptyMainToolState();
@@ -634,7 +634,7 @@ export class HeterogeneousPersistenceHandler {
       state.main.accReasoning = snapshot.reasoning;
     }
 
-    const dbToolState = this.buildMainToolStateFromSnapshot(snapshot, state.toolMsgIdByCallId);
+    const dbToolState = this.buildToolStateFromSnapshot(snapshot, state.toolMsgIdByCallId);
     for (const [toolCallId, toolMessageId] of dbToolState.toolMsgIdByCallId) {
       state.toolMsgIdByCallId.set(toolCallId, toolMessageId);
     }
@@ -766,6 +766,7 @@ export class HeterogeneousPersistenceHandler {
       parentId?: string | null;
       role: string;
       tool_call_id?: string;
+      tools?: ChatToolPayload[] | null;
     }>,
   ): SubagentRunSnapshot | undefined {
     const assistants = messages.filter((m) => m.role === 'assistant');
@@ -788,6 +789,10 @@ export class HeterogeneousPersistenceHandler {
     return {
       currentAssistantId: currentAssistant.id,
       currentSubagentMessageId,
+      currentToolState: this.buildToolStateFromSnapshot(
+        { tools: currentAssistant.tools ?? [] },
+        new Map(toolRows.map((row) => [row.tool_call_id!, row.id])),
+      ),
       lastChainParentId,
       lifetimeToolCallIds: toolRows.map((m) => m.tool_call_id!),
       parentToolCallId,

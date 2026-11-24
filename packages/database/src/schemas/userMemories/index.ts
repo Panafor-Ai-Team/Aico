@@ -69,6 +69,8 @@ export const userMemoriesContexts = pgTable(
 
     title: text('title'),
     description: text('description'),
+    // Model that produced the layer's retrieval vector. Legacy rows have unknown provenance.
+    embeddingModel: text('embedding_model'),
     descriptionVector: vector('description_vector', { dimensions: 1024 }),
 
     type: varchar255('type'),
@@ -107,6 +109,8 @@ export const userMemoriesPreferences = pgTable(
     tags: text('tags').array(),
 
     conclusionDirectives: text('conclusion_directives'),
+    // Model that produced the layer's retrieval vector. Legacy rows have unknown provenance.
+    embeddingModel: text('embedding_model'),
     conclusionDirectivesVector: vector('conclusion_directives_vector', { dimensions: 1024 }),
 
     type: varchar255('type'),
@@ -174,6 +178,8 @@ export const userMemoriesActivities = pgTable(
 
     notes: text('notes'),
     narrative: text('narrative'),
+    // Model that produced the layer's retrieval vector. Legacy rows have unknown provenance.
+    embeddingModel: text('embedding_model'),
     narrativeVector: vector('narrative_vector', { dimensions: 1024 }),
     feedback: text('feedback'),
     feedbackVector: vector('feedback_vector', { dimensions: 1024 }),
@@ -215,6 +221,8 @@ export const userMemoriesIdentities = pgTable(
 
     type: varchar255('type'),
     description: text('description'),
+    // Model that produced the layer's retrieval vector. Legacy rows have unknown provenance.
+    embeddingModel: text('embedding_model'),
     descriptionVector: vector('description_vector', { dimensions: 1024 }),
     episodicDate: timestamptz('episodic_date'),
     relationship: varchar255('relationship'),
@@ -252,6 +260,8 @@ export const userMemoriesExperiences = pgTable(
 
     type: varchar255('type'),
     situation: text('situation'),
+    // Model that produced the layer's retrieval vector. Legacy rows have unknown provenance.
+    embeddingModel: text('embedding_model'),
     situationVector: vector('situation_vector', { dimensions: 1024 }),
     reasoning: text('reasoning'),
     possibleOutcome: text('possible_outcome'),
@@ -292,32 +302,38 @@ export type UserMemoryItemWithoutVectors = Omit<
 >;
 export type NewUserMemory = typeof userMemories.$inferInsert;
 
-export type UserMemoryPreference = typeof userMemoriesPreferences.$inferSelect;
+export type UserMemoryPreference = Omit<
+  typeof userMemoriesPreferences.$inferSelect,
+  'embeddingModel'
+>;
 export type UserMemoryPreferencesWithoutVectors = Omit<
   UserMemoryPreference,
   'conclusionDirectivesVector'
 >;
 export type NewUserMemoryPreference = typeof userMemoriesPreferences.$inferInsert;
 
-export type UserMemoryContext = typeof userMemoriesContexts.$inferSelect;
+export type UserMemoryContext = Omit<typeof userMemoriesContexts.$inferSelect, 'embeddingModel'>;
 export type UserMemoryContextsWithoutVectors = Omit<
   UserMemoryContext,
   'titleVector' | 'descriptionVector'
 >;
 export type NewUserMemoryContext = typeof userMemoriesContexts.$inferInsert;
 
-export type UserMemoryIdentity = typeof userMemoriesIdentities.$inferSelect;
+export type UserMemoryIdentity = Omit<typeof userMemoriesIdentities.$inferSelect, 'embeddingModel'>;
 export type UserMemoryIdentitiesWithoutVectors = Omit<UserMemoryIdentity, 'descriptionVector'>;
 export type NewUserMemoryIdentity = typeof userMemoriesIdentities.$inferInsert;
 
-export type UserMemoryExperience = typeof userMemoriesExperiences.$inferSelect;
+export type UserMemoryExperience = Omit<
+  typeof userMemoriesExperiences.$inferSelect,
+  'embeddingModel'
+>;
 export type UserMemoryExperiencesWithoutVectors = Omit<
   UserMemoryExperience,
   'situationVector' | 'actionVector' | 'keyLearningVector'
 >;
 export type NewUserMemoryExperience = typeof userMemoriesExperiences.$inferInsert;
 
-export type UserMemoryActivity = typeof userMemoriesActivities.$inferSelect;
+export type UserMemoryActivity = Omit<typeof userMemoriesActivities.$inferSelect, 'embeddingModel'>;
 export type UserMemoryActivitiesWithoutVectors = Omit<
   UserMemoryActivity,
   'narrativeVector' | 'feedbackVector'

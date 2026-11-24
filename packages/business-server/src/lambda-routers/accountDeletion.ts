@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { AicoBillingModel } from '@/database/models/aicoBilling';
 import { UserModel } from '@/database/models/user';
 import { users } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 
@@ -28,14 +29,17 @@ export const accountDeletionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'EMAIL_MISMATCH' });
       }
 
-      const billing = new AicoBillingModel(ctx.serverDB);
-      await billing.addAbuseBlocklist({
-        email: user.email,
-        phone: user.phone,
-        reason: 'account_deletion',
-      });
+      await ctx.serverDB.transaction(async (tx) => {
+        const db = tx as LobeChatDatabase;
+        const billing = new AicoBillingModel(db);
+        await billing.addAbuseBlocklist({
+          email: user.email,
+          phone: user.phone,
+          reason: 'account_deletion',
+        });
 
-      await UserModel.deleteUser(ctx.serverDB, ctx.userId);
+        await UserModel.deleteUser(db, ctx.userId);
+      });
 
       return { ok: true as const };
     }),

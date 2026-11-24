@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "Aynı Phi-3-small modeli, ancak RAG veya birkaç örnekli istemler için daha büyük bir bağlam penceresiyle.",
   "Phi-3-small-8k-instruct.description": "7B parametreli bir model olup, Phi-3-mini'den daha yüksek kaliteye sahiptir ve akıl yürütme yoğun veriler üzerine odaklanır.",
   "Phi-3.5-mini-instruct.description": "Phi-3-mini modelinin güncellenmiş versiyonudur.",
-  "Phi-3.5-vision-instrust.description": "Phi-3-vision modelinin güncellenmiş versiyonudur.",
+  "Phi-3.5-vision-instruct.description": "Phi-3-vision modelinin güncellenmiş versiyonudur.",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5, MiniMax tarafından geliştirilen en son büyük dil modelidir ve yüz binlerce karmaşık, gerçek dünya ortamında büyük ölçekli pekiştirme öğrenimi ile eğitilmiştir. 229 milyar parametreye sahip bir MoE mimarisi ile programlama, ajan araç çağırma, arama ve ofis senaryoları gibi görevlerde sektör lideri performans sağlar.",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instruct, Alibaba Cloud’un en yeni büyük dil modeli serisinin bir parçasıdır. 7B modeli, kodlama ve matematikte önemli kazanımlar sağlar, 29'dan fazla dili destekler ve yönerge takibi, yapılandırılmış veri anlama ve yapılandırılmış çıktı (özellikle JSON) üretiminde gelişmiştir.",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1, tekrarları azaltan ve okunabilirliği artıran pekiştirmeli öğrenme odaklı bir akıl yürütme modelidir. RL öncesinde soğuk başlangıç verileri kullanılarak akıl yürütme daha da geliştirilmiştir. Matematik, kodlama ve akıl yürütme görevlerinde OpenAI-o1 ile eşleşir ve dikkatli eğitimle genel sonuçlar iyileştirilmiştir.",

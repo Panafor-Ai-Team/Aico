@@ -21,6 +21,9 @@ export async function getModelPricing(
   provider?: string,
   pricingContext?: ModelPricingContext,
 ): Promise<Pricing | undefined> {
+  // ChatGPT subscriptions have no per-token price, including for IDs shared with OpenAI.
+  if (provider === 'chatgpt') return undefined;
+
   // Managed Aico traffic resells upstream capacity: the caller passes the
   // platform multiplier so every cost derived from this pricing is the billed
   // amount. Raw rates stay server-side.

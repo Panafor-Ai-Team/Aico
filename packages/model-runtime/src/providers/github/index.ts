@@ -25,15 +25,20 @@ export interface GithubModelCard {
   version: string;
 }
 
-
 export const params = {
   baseURL: 'https://models.github.ai/inference',
   chatCompletion: {
     handlePayload: (payload) => {
       const { model } = payload;
 
-      if (model.startsWith('o1') || model.startsWith('o3')) {
-        return { ...pruneReasoningPayload(payload), stream: false } as any;
+      const modelName = model.replace(/^openai\//, '');
+      if (/^o[13](?:-|$)/.test(modelName)) {
+        return {
+          ...pruneReasoningPayload({ ...payload, model: modelName }),
+          model,
+          stream: false,
+          stream_options: undefined,
+        } as any;
       }
 
       if (model === 'xai/grok-3-mini') {

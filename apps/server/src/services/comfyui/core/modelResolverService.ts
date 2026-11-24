@@ -87,11 +87,11 @@ export class ModelResolverService {
 
     // Special handling for custom SD models - force fixed filename
     if (cleanId === 'stable-diffusion-custom' || cleanId === 'stable-diffusion-custom-refiner') {
-      const fixedFileName = CUSTOM_SD_CONFIG.MODEL_FILENAME;
+      const candidates = [CUSTOM_SD_CONFIG.MODEL_FILENAME, CUSTOM_SD_CONFIG.LEGACY_MODEL_FILENAME];
 
       // Verify the custom model file exists on server
       const serverModels = await this.getAvailableModelFiles();
-      const fileName = serverModels.includes(fixedFileName) ? fixedFileName : undefined;
+      const fileName = candidates.find((name) => serverModels.includes(name));
 
       if (fileName) {
         log('Resolved custom SD model to fixed filename:', fileName);

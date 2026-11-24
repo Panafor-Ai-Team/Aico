@@ -392,6 +392,7 @@ migrate_legacy_redis_bind_to_volume() {
   dest="$(redis_volume_name)"
   # Prefer leftover host bind; then older Compose volume redis_data from base compose.
   migrate_legacy_bind_dir_to_volume "$dest" "$PANACHAT_DATA_DIR/redis" "$REDIS_CONTAINER" "Redis"
+  migrate_legacy_compose_volume_to_volume "$dest" "lobehub_redis_data" "$REDIS_CONTAINER" "Redis"
   migrate_legacy_compose_volume_to_volume "$dest" "redis_data" "$REDIS_CONTAINER" "Redis"
 }
 
@@ -400,6 +401,7 @@ migrate_legacy_rustfs_bind_to_volume() {
   dest="$(rustfs_volume_name)"
   migrate_legacy_bind_dir_to_volume "$dest" "$PANACHAT_DATA_DIR/rustfs" "$RUSTFS_CONTAINER" "RustFS"
   # Base compose historically named this rustfs-data (hyphen).
+  migrate_legacy_compose_volume_to_volume "$dest" "lobehub_rustfs-data" "$RUSTFS_CONTAINER" "RustFS"
   migrate_legacy_compose_volume_to_volume "$dest" "rustfs-data" "$RUSTFS_CONTAINER" "RustFS"
 }
 

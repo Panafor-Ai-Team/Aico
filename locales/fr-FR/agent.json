@@ -263,7 +263,7 @@
   "channel.userIdMissingTitle": "Ajoutez votre ID utilisateur de la plateforme",
   "channel.validationError": "Veuillez remplir l'ID de l'application et le jeton",
   "channel.verificationToken": "Jeton de vérification",
-  "channel.verificationTokenHint": "Optionnel. Utilisé pour vérifier la source des événements webhook.",
+  "channel.verificationTokenHint": "Obligatoire pour les connexions webhook. Facultatif pour les connexions WebSocket.",
   "channel.verificationTokenPlaceholder": "Collez votre jeton de vérification ici",
   "channel.watchKeywordInstructionLabel": "Instruction",
   "channel.watchKeywordInstructionPlaceholder": "par exemple, analyser le fil récent et répondre s'il y a un rapport de bug exploitable",

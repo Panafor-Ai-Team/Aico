@@ -275,3 +275,33 @@ describe('Google Gemini 3.1 Flash Image models', () => {
     );
   });
 });
+
+describe('provider catalog consistency', () => {
+  const card = (provider: string, id: string) =>
+    LOBE_DEFAULT_MODEL_LIST.find((m) => m.providerId === provider && m.id === id);
+  it.each([
+    ['gemini-pro-latest', 'gemini-3.1-pro-preview'],
+    ['gemini-3.1-flash-image-preview:image', 'gemini-3.1-flash-image-preview'],
+  ])('shares the provider token rates for %s and %s', (alias, target) => {
+    expect(card('google', alias)?.pricing?.units).toEqual(card('google', target)!.pricing!.units);
+  });
+  it('publishes standard and fast Seedance rates for the default text-to-video size', () => {
+    expect(card('volcengine', 'doubao-seedance-2-0-260128')?.pricing?.units[0]).toMatchObject({
+      lookup: { prices: { '480p': 46, '720p': 46, '1080p': 51 } },
+    });
+    expect(card('volcengine', 'doubao-seedance-2-0-fast-260128')?.pricing?.units[0]).toMatchObject({
+      rate: 37,
+    });
+  });
+  it('publishes API model identifiers for Scout and Phi vision', () => {
+    expect(card('github', 'meta/Llama-4-Scout-17B-16E-Instruct')).toBeDefined();
+    expect(card('higress', 'Phi-3.5-vision-instruct')).toBeDefined();
+  });
+  it('uses colon-delimited square aspect ratios for Seedance Pro', () => {
+    const cards = LOBE_DEFAULT_MODEL_LIST.filter(
+      (m) => m.providerId === 'volcengine' && m.id.includes('seedance-1-0-pro'),
+    );
+    expect(cards.length).toBeGreaterThanOrEqual(2);
+    for (const model of cards) expect(model.parameters?.aspectRatio?.enum).toContain('1:1');
+  });
+});

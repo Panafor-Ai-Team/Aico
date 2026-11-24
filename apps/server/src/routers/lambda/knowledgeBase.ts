@@ -272,10 +272,7 @@ export const knowledgeBaseRouter = router({
 
       if (result.deletedFiles.length > 0) {
         const fileService = new FileService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
-        const urls = result.deletedFiles.map((f) => f.url).filter(Boolean) as string[];
-        if (urls.length > 0) {
-          await fileService.deleteFiles(urls);
-        }
+        await fileService.deleteStorageForRemovedFiles(result.deletedFiles);
       }
     }),
 

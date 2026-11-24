@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createQQAdapter, QQAdapter } from './adapter';
+import { QQApiClient } from './api';
 import type { QQAttachment, QQRawMessage, QQWebhookPayload } from './types';
 import { QQ_EVENT_TYPES, QQ_OP_CODES } from './types';
 
@@ -35,7 +36,10 @@ function makeWebhookPayload(eventType: string, data: Record<string, any>): QQWeb
 function makeRequest(body: unknown): Request {
   return new Request('http://localhost/webhook', {
     body: JSON.stringify(body),
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      ...new QQApiClient('test_app', 'test_secret').webhookHeaders(JSON.stringify(body)),
+    },
     method: 'POST',
   });
 }
@@ -177,6 +181,13 @@ describe('QQAdapter', () => {
       };
       const res = await adapter.handleWebhook(makeRequest(body));
       expect(res.status).toBe(200);
+      expect(mockChat.processMessage).not.toHaveBeenCalled();
+    });
+
+    it('rejects a dispatch without a signature', async () => {
+      const req = makeRequest(makeWebhookPayload(QQ_EVENT_TYPES.GROUP_AT_MESSAGE_CREATE, {}));
+      req.headers.delete('x-signature-ed25519');
+      expect((await adapter.handleWebhook(req)).status).toBe(401);
       expect(mockChat.processMessage).not.toHaveBeenCalled();
     });
 

@@ -493,6 +493,7 @@ describe('userMemoryRouter manual edits', () => {
 
     expect(mockActivityUpdate).toHaveBeenCalledWith('act-1', {
       narrative: 'new narrative',
+      embeddingModel: 'embed-model',
       narrativeVector: vectorOf('new narrative'),
     });
   });
@@ -502,6 +503,7 @@ describe('userMemoryRouter manual edits', () => {
 
     expect(mockContextUpdate).toHaveBeenCalledWith('ctx-1', {
       description: 'new context',
+      embeddingModel: 'embed-model',
       descriptionVector: vectorOf('new context'),
     });
   });
@@ -518,6 +520,7 @@ describe('userMemoryRouter manual edits', () => {
       keyLearning: 'learned',
       keyLearningVector: vectorOf('learned'),
       situation: 'sit',
+      embeddingModel: 'embed-model',
       situationVector: vectorOf('sit'),
     });
   });
@@ -529,6 +532,7 @@ describe('userMemoryRouter manual edits', () => {
       expect.objectContaining({
         identity: expect.objectContaining({
           description: 'new identity',
+          embeddingModel: 'embed-model',
           descriptionVector: vectorOf('new identity'),
         }),
         identityId: 'id-1',
@@ -544,6 +548,7 @@ describe('userMemoryRouter manual edits', () => {
 
     expect(mockPreferenceUpdate).toHaveBeenCalledWith('pref-1', {
       conclusionDirectives: 'new directive',
+      embeddingModel: 'embed-model',
       conclusionDirectivesVector: vectorOf('new directive'),
     });
   });

@@ -1,12 +1,14 @@
 import pg from 'pg';
 
+import { walletBreaches, type WalletRow, walletTotalsQuery } from './walletReconciliation';
+
 const { Pool } = pg;
 
 /**
  * Read-only reconciliation probe for the Aico credit system.
  *
  * The wallet ledger is an upstream-ledger design: `balance_micro_usd` is money
- * paid and never decreases, `raw_capacity_micro_usd` is the raw upstream spend
+ * paid, net of reversals and funds moved out, `raw_capacity_micro_usd` is the raw upstream spend
  * that money bought, and OpenRouter enforces the cap by holding that capacity
  * as the key's lifetime limit. So "is the accounting right?" cannot be answered
  * from Postgres alone — it needs OpenRouter's own usage counters.
@@ -27,19 +29,6 @@ const connectionString = process.env.DATABASE_URL;
 if (!connectionString) throw new Error('DATABASE_URL is required');
 
 const usd = (micro: number | null | undefined) => `$${(Number(micro ?? 0) / MICRO).toFixed(6)}`;
-
-interface WalletRow {
-  balance_micro_usd: string;
-  credited_micro_usd: string | null;
-  frozen_micro_usd: string;
-  is_active: boolean;
-  last_synced_at: Date | null;
-  openrouter_key_id: string | null;
-  raw_added_micro_usd: string | null;
-  raw_capacity_micro_usd: string;
-  usage_log_cost_micro_usd: string | null;
-  user_id: string;
-}
 
 interface KeyInfo {
   disabled?: boolean;
@@ -78,47 +67,11 @@ const run = async () => {
 
     // ---- Wallet-level roll-up: INV-1 inputs, INV-2, INV-3, INV-7 ----
     const wallets = await client.query<WalletRow>(
-      `
-        SELECT w.user_id,
-               w.balance_micro_usd,
-               w.raw_capacity_micro_usd,
-               w.frozen_micro_usd,
-               w.is_active,
-               w.openrouter_key_id,
-               w.last_synced_at,
-               t.credited_micro_usd,
-               t.raw_added_micro_usd,
-               u.usage_log_cost_micro_usd
-        FROM user_wallets w
-        LEFT JOIN (
-          SELECT user_id,
-                 SUM(amount_micro_usd) AS credited_micro_usd,
-                 SUM(COALESCE((metadata->>'rawCapacityAddedMicroUsd')::bigint, 0))
-                   AS raw_added_micro_usd
-          FROM wallet_transactions
-          WHERE user_id IS NOT NULL AND org_id IS NULL
-          GROUP BY user_id
-        ) t ON t.user_id = w.user_id
-        LEFT JOIN (
-          SELECT user_id, SUM(cost_micro_usd) AS usage_log_cost_micro_usd
-          FROM usage_logs
-          WHERE user_id IS NOT NULL
-          GROUP BY user_id
-        ) u ON u.user_id = w.user_id
-        ${focusUserId ? 'WHERE w.user_id = $1' : ''}
-        ORDER BY w.balance_micro_usd DESC
-      `,
+      walletTotalsQuery(!!focusUserId),
       focusUserId ? [focusUserId] : [],
     );
 
-    const inv2 = wallets.rows.filter(
-      (r) => Number(r.raw_capacity_micro_usd) !== Number(r.raw_added_micro_usd ?? 0),
-    );
-    const inv3 = wallets.rows.filter(
-      (r) =>
-        Number(r.balance_micro_usd) + Number(r.frozen_micro_usd) !==
-        Number(r.credited_micro_usd ?? 0),
-    );
+    const { inv2, inv3 } = walletBreaches(wallets.rows);
     // A wallet that was credited but whose capacity never followed pushes a key
     // limit of 0 — it can be spent to exactly nothing, or be unlimited, depending
     // on how OpenRouter reads `limit: 0`. Either way it is not what was paid for.
@@ -142,11 +95,11 @@ const run = async () => {
 
     if (inv2.length)
       findings.push(
-        `INV-2 breached on ${inv2.length} wallet(s): raw_capacity != sum of credited capacity`,
+        `INV-2 breached on ${inv2.length} wallet(s): active + frozen capacity != net credited capacity`,
       );
     if (inv3.length)
       findings.push(
-        `INV-3 breached on ${inv3.length} wallet(s): balance + frozen != sum of credits`,
+        `INV-3 breached on ${inv3.length} wallet(s): active + frozen balance != net external credits`,
       );
     if (zeroCapacityFunded.length)
       findings.push(
@@ -156,8 +109,6 @@ const run = async () => {
       findings.push(
         `${mockKeys.length} wallet(s) hold a mock_ OpenRouter key — that deployment never metered anything`,
       );
-    if (frozen.length)
-      findings.push(`${frozen.length} wallet(s) hold frozen funds with no unfreeze path in code`);
 
     // ---- INV-6: ledger contiguity ----
     const ledger = await client.query<{

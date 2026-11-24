@@ -1,8 +1,9 @@
 import { and, desc, eq } from 'drizzle-orm';
 
-import type { NewUserMemoryPreference, UserMemoryPreference } from '../../schemas';
+import type { NewUserMemoryPreference } from '../../schemas';
 import { userMemories, userMemoriesPreferences } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { modelForVector } from './vectorModel';
 
 export class UserMemoryPreferenceModel {
   private userId: string;
@@ -20,7 +21,11 @@ export class UserMemoryPreferenceModel {
   create = async (params: Omit<NewUserMemoryPreference, 'userId'>) => {
     const [result] = await this.db
       .insert(userMemoriesPreferences)
-      .values({ ...params, userId: this.userId })
+      .values({
+        ...params,
+        embeddingModel: modelForVector(params.conclusionDirectivesVector, params.embeddingModel),
+        userId: this.userId,
+      })
       .returning();
 
     return result;
@@ -63,10 +68,14 @@ export class UserMemoryPreferenceModel {
     });
   };
 
-  update = async (id: string, value: Partial<UserMemoryPreference>) => {
+  update = async (id: string, value: Partial<NewUserMemoryPreference>) => {
     return this.db
       .update(userMemoriesPreferences)
-      .set({ ...value, updatedAt: new Date() })
+      .set({
+        ...value,
+        embeddingModel: modelForVector(value.conclusionDirectivesVector, value.embeddingModel),
+        updatedAt: new Date(),
+      })
       .where(and(eq(userMemoriesPreferences.id, id), this.memoryWhere(userMemoriesPreferences)));
   };
 }

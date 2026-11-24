@@ -135,7 +135,8 @@ export const knowledgeBaseRuntime: ServerRuntimeRegistration = {
         removeFilesFromKnowledgeBase: (knowledgeBaseId, ids) =>
           knowledgeBaseModel.removeFilesFromKnowledgeBase(knowledgeBaseId, ids),
         removeKnowledgeBase: async (id) => {
-          await knowledgeBaseModel.deleteWithFiles(id);
+          const { deletedFiles } = await knowledgeBaseModel.deleteWithFiles(id);
+          await fileService.deleteStorageForRemovedFiles(deletedFiles);
         },
       },
       {

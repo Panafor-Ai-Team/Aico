@@ -102,7 +102,8 @@ const USER_MEMORY_EXTRACTION_TIMEOUT_PER_TOPIC_MS = 5 * 60 * 1000;
 const embedEditedFields = async <K extends string>(
   ctx: { serverDB: LobeChatDatabase; userId: string },
   fields: Partial<Record<K, string | undefined>>,
-): Promise<Partial<Record<K, number[]>>> => {
+  retrievalField: NoInfer<K>,
+): Promise<Partial<Record<K, number[]>> & { embeddingModel?: string }> => {
   const entries = (Object.entries(fields) as [K, string | undefined][]).filter(
     ([, value]) => typeof value === 'string' && value.trim().length > 0,
   );
@@ -126,7 +127,7 @@ const embedEditedFields = async <K extends string>(
       if (vector) vectors[key] = vector;
     }
 
-    return vectors;
+    return vectors[retrievalField] ? { ...vectors, embeddingModel } : vectors;
   } catch (error) {
     console.error('[userMemory] failed to re-embed edited memory, keeping old vectors', error);
     return {};
@@ -466,7 +467,11 @@ export const userMemoryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const vectors = await embedEditedFields(ctx, { narrativeVector: input.data.narrative });
+      const vectors = await embedEditedFields(
+        ctx,
+        { narrativeVector: input.data.narrative },
+        'narrativeVector',
+      );
 
       return ctx.activityModel.update(input.id, { ...input.data, ...vectors });
     }),
@@ -483,7 +488,11 @@ export const userMemoryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const vectors = await embedEditedFields(ctx, { descriptionVector: input.data.description });
+      const vectors = await embedEditedFields(
+        ctx,
+        { descriptionVector: input.data.description },
+        'descriptionVector',
+      );
 
       return ctx.contextModel.update(input.id, { ...input.data, ...vectors });
     }),
@@ -500,11 +509,15 @@ export const userMemoryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const vectors = await embedEditedFields(ctx, {
-        actionVector: input.data.action,
-        keyLearningVector: input.data.keyLearning,
-        situationVector: input.data.situation,
-      });
+      const vectors = await embedEditedFields(
+        ctx,
+        {
+          actionVector: input.data.action,
+          keyLearningVector: input.data.keyLearning,
+          situationVector: input.data.situation,
+        },
+        'situationVector',
+      );
 
       return ctx.experienceModel.update(input.id, { ...input.data, ...vectors });
     }),
@@ -517,7 +530,11 @@ export const userMemoryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const vectors = await embedEditedFields(ctx, { descriptionVector: input.data.description });
+      const vectors = await embedEditedFields(
+        ctx,
+        { descriptionVector: input.data.description },
+        'descriptionVector',
+      );
 
       return ctx.userMemoryModel.updateIdentityEntry({
         identity: {
@@ -544,9 +561,13 @@ export const userMemoryRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      const vectors = await embedEditedFields(ctx, {
-        conclusionDirectivesVector: input.data.conclusionDirectives,
-      });
+      const vectors = await embedEditedFields(
+        ctx,
+        {
+          conclusionDirectivesVector: input.data.conclusionDirectives,
+        },
+        'conclusionDirectivesVector',
+      );
 
       return ctx.preferenceModel.update(input.id, { ...input.data, ...vectors });
     }),

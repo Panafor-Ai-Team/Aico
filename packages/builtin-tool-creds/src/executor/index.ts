@@ -10,6 +10,7 @@ import { ComposioServerStatus } from '@/store/tool/slices/composioStore/types';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/slices/auth/selectors';
 
+import { injectionResult } from '../injectionResult';
 import { CredsIdentifier } from '../manifest';
 import type {
   ConnectComposioServiceParams,
@@ -333,44 +334,7 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
         userId,
       });
 
-      const credentials = (result as any).credentials || {};
-      const notFound = (result as any).notFound || [];
-      const unsupportedInSandbox = (result as any).unsupportedInSandbox || [];
-
-      log('[CredsExecutor] injectCredsToSandbox - result:', {
-        envKeys: Object.keys(credentials.env || {}),
-        filesCount: credentials.files?.length || 0,
-        notFound,
-        unsupportedInSandbox,
-      });
-
-      // Build response content
-      const injectedKeys = params.keys.filter((k) => !notFound.includes(k));
-      let content = '';
-
-      if (injectedKeys.length > 0) {
-        content = `Credentials injected successfully: ${injectedKeys.join(', ')}.`;
-      }
-
-      if (notFound.length > 0) {
-        content += ` Not found: ${notFound.join(', ')}. Please configure them in Settings > Credentials.`;
-      }
-
-      if (unsupportedInSandbox.length > 0) {
-        content += ` Not supported in sandbox: ${unsupportedInSandbox.join(', ')}.`;
-      }
-
-      return {
-        content: content.trim(),
-        state: {
-          credentials,
-          injected: injectedKeys,
-          notFound,
-          success: notFound.length === 0,
-          unsupportedInSandbox,
-        },
-        success: true,
-      };
+      return injectionResult(params.keys, result);
     } catch (error) {
       log('[CredsExecutor] injectCredsToSandbox - error:', error);
       return {

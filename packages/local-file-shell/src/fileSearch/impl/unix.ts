@@ -100,16 +100,13 @@ export abstract class UnixFileSearch extends BaseFileSearch {
     logger.debug('Performing fd search', { keywords: options.keywords, searchDir });
 
     try {
-      const args: string[] = [];
-
-      if (options.keywords) {
-        args.push(options.keywords);
-      } else {
-        args.push('.');
-      }
-
-      args.push(searchDir, '--type', 'f', '--hidden', '--ignore-case', '--max-depth', '10');
-      args.push(
+      const args = [
+        '--type',
+        'f',
+        '--hidden',
+        '--ignore-case',
+        '--max-depth',
+        '10',
         '--max-results',
         String(limit),
         '--exclude',
@@ -118,7 +115,10 @@ export abstract class UnixFileSearch extends BaseFileSearch {
         '.git',
         '--exclude',
         '*cache*',
-      );
+        '--',
+        options.keywords || '.',
+        searchDir,
+      ];
 
       const { stdout, exitCode } = await execa('fd', args, {
         reject: false,
@@ -283,8 +283,6 @@ export abstract class UnixFileSearch extends BaseFileSearch {
     try {
       const args: string[] = [
         '--glob',
-        params.pattern,
-        searchPath,
         '--absolute-path',
         '--hidden',
         '--no-ignore',
@@ -297,6 +295,7 @@ export abstract class UnixFileSearch extends BaseFileSearch {
       if (limit) {
         args.push('--max-results', String(limit));
       }
+      args.push('--', params.pattern, searchPath);
 
       const { stdout, exitCode } = await execa('fd', args, {
         reject: false,
@@ -398,6 +397,7 @@ export abstract class UnixFileSearch extends BaseFileSearch {
         cwd: searchPath,
         dot: true,
         ignore: ['**/node_modules/**', '**/.git/**'],
+        followSymbolicLinks: false,
         onlyFiles: false,
         stats: true,
       };

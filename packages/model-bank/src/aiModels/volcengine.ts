@@ -1204,7 +1204,18 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     },
     pricing: {
       currency: 'CNY',
-      units: [{ name: 'videoGeneration', rate: 37, strategy: 'fixed', unit: 'millionTokens' }],
+      // This runtime accepts text and reference images. Volcengine prices video inputs separately.
+      units: [
+        {
+          lookup: {
+            prices: { '480p': 46, '720p': 46, '1080p': 51 },
+            pricingParams: ['resolution'],
+          },
+          name: 'videoGeneration',
+          strategy: 'lookup',
+          unit: 'millionTokens',
+        },
+      ],
     },
     releasedAt: '2026-01-28',
     type: 'video',
@@ -1218,12 +1229,13 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     organization: 'ByteDance',
     parameters: {
       ...seedance20Params,
+      resolution: { default: '720p', enum: ['480p', '720p'] },
       watermark: { default: false },
       webSearch: { default: false },
     },
     pricing: {
       currency: 'CNY',
-      units: [{ name: 'videoGeneration', rate: 46, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'videoGeneration', rate: 37, strategy: 'fixed', unit: 'millionTokens' }],
     },
     releasedAt: '2026-01-28',
     type: 'video',
@@ -1265,7 +1277,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     parameters: {
       aspectRatio: {
         default: '16:9',
-        enum: ['21:9', '16:9', '4:3', '1.1', '3:4', '9:16'],
+        enum: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
       },
       cameraFixed: { default: false },
       duration: { default: 5, max: 12, min: 2 },
@@ -1300,7 +1312,7 @@ const volcengineVideoModels: AIVideoModelCard[] = [
     parameters: {
       aspectRatio: {
         default: '16:9',
-        enum: ['21:9', '16:9', '4:3', '1.1', '3:4', '9:16'],
+        enum: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
       },
       cameraFixed: { default: false },
       duration: { default: 5, max: 12, min: 2 },

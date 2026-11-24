@@ -106,16 +106,10 @@ const getEmbeddingRuntime = async (
     userId,
   );
 
-  const agentRuntime = await initEmbeddingRuntimeFromDB(
-    serverDB,
-    userId,
-    provider,
-    workspaceId,
-    {
-      billingContext,
-      modelId: embeddingModel,
-    },
-  );
+  const agentRuntime = await initEmbeddingRuntimeFromDB(serverDB, userId, provider, workspaceId, {
+    billingContext,
+    modelId: embeddingModel,
+  });
 
   return { agentRuntime, embeddingModel };
 };
@@ -284,6 +278,7 @@ class MemoryServerRuntimeService implements MemoryRuntimeService {
     return this.memoryModel.searchMemory(
       { ...normalizedParams, queries: normalizedQueries, topK: effortConstrainedLimits },
       queryEmbeddings,
+      embeddingModel,
     ) as Promise<SearchMemoryResult>;
   };
 
@@ -901,7 +896,12 @@ export const memoryRuntime: ServerRuntimeRegistration = {
       // fallback to medium
     }
 
-    const memoryModel = new UserMemoryModel(context.serverDB, context.userId);
+    const memoryModel = new UserMemoryModel(
+      context.serverDB,
+      context.userId,
+      (getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM)
+        .model,
+    );
 
     const service = new MemoryServerRuntimeService({
       agentId: context.agentId,

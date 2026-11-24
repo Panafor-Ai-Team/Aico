@@ -9,7 +9,7 @@ vi.mock('@/server/services/file');
 
 describe('KnowledgeBaseService.deleteKnowledgeBase', () => {
   let db: LobeChatDatabase;
-  let deleteFilesSpy: ReturnType<typeof vi.fn>;
+  let deleteStorageSpy: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     db = {
@@ -20,8 +20,10 @@ describe('KnowledgeBaseService.deleteKnowledgeBase', () => {
       },
     } as unknown as LobeChatDatabase;
 
-    deleteFilesSpy = vi.fn().mockResolvedValue(undefined);
-    vi.mocked(FileService).mockImplementation(() => ({ deleteFiles: deleteFilesSpy }) as any);
+    deleteStorageSpy = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(FileService).mockImplementation(
+      () => ({ deleteStorageForRemovedFiles: deleteStorageSpy }) as any,
+    );
   });
 
   afterEach(() => {
@@ -56,40 +58,19 @@ describe('KnowledgeBaseService.deleteKnowledgeBase', () => {
     });
 
     expect(deleteWithFilesSpy).toHaveBeenCalledWith('kb-1');
+    expect(deleteStorageSpy).not.toHaveBeenCalled();
   });
 
-  it('should delete external files when deleted knowledge-base files have URLs', async () => {
+  it('passes both removed storage keys to reference-checked cleanup', async () => {
     const service = createService();
+    const deletedFiles = [{ globalFileUrl: 'global/a.pdf', id: 'file-1', url: 'personal/a.pdf' }];
 
     Reflect.set(service, 'knowledgeBaseModel', {
-      deleteWithFiles: vi.fn().mockResolvedValue({
-        deletedFiles: [
-          { id: 'file-1', url: 'https://example.com/a.pdf' },
-          { id: 'file-2', url: null },
-          { id: 'file-3', url: 'https://example.com/b.pdf' },
-        ],
-      }),
+      deleteWithFiles: vi.fn().mockResolvedValue({ deletedFiles }),
     });
 
     await service.deleteKnowledgeBase('kb-1');
 
-    expect(deleteFilesSpy).toHaveBeenCalledWith([
-      'https://example.com/a.pdf',
-      'https://example.com/b.pdf',
-    ]);
-  });
-
-  it('should skip external file deletion when deleted files have no URLs', async () => {
-    const service = createService();
-
-    Reflect.set(service, 'knowledgeBaseModel', {
-      deleteWithFiles: vi.fn().mockResolvedValue({
-        deletedFiles: [{ id: 'file-1', url: null }],
-      }),
-    });
-
-    await service.deleteKnowledgeBase('kb-1');
-
-    expect(deleteFilesSpy).not.toHaveBeenCalled();
+    expect(deleteStorageSpy).toHaveBeenCalledWith(deletedFiles);
   });
 });

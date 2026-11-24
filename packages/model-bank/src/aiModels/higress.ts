@@ -2266,7 +2266,7 @@ const higressChatModels: AIChatModelCard[] = [
     displayName: 'Phi-3.5-vision 128K',
     family: 'phi',
     generation: 'phi-3.5',
-    id: 'Phi-3.5-vision-instrust',
+    id: 'Phi-3.5-vision-instruct',
     knowledgeCutoff: '2024-03',
     maxOutput: 4096,
     type: 'chat',

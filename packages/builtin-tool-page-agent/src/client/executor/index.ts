@@ -359,7 +359,7 @@ class PageAgentExecutor extends BaseExecutor<typeof PageAgentApiName> {
       const result = await this.runtime.modifyNodes(params);
 
       // Build summary message
-      const actionSummary = params.operations.reduce(
+      const actionSummary = operations.reduce(
         (acc, op) => {
           acc[op.action] = (acc[op.action] || 0) + 1;
           return acc;

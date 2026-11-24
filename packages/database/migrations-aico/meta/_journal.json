@@ -203,6 +203,20 @@
       "when": 1793469018920,
       "tag": "0160_aico_billing_foreign_keys",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795503558484,
+      "tag": "20261124065918_scope_external_workspace_works",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795503873314,
+      "tag": "20261124070433_memory_embedding_models",
+      "breakpoints": true
     }
   ],
   "version": "6"

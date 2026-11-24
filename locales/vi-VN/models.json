@@ -127,7 +127,7 @@
   "Phi-3-small-128k-instruct.description": "Cùng một mô hình Phi-3-small với cửa sổ ngữ cảnh lớn hơn để sử dụng trong RAG hoặc các lời nhắc few-shot.",
   "Phi-3-small-8k-instruct.description": "Mô hình 7B tham số với chất lượng cao hơn Phi-3-mini, tập trung vào dữ liệu chất lượng cao và yêu cầu suy luận.",
   "Phi-3.5-mini-instruct.description": "Phiên bản cập nhật của mô hình Phi-3-mini.",
-  "Phi-3.5-vision-instrust.description": "Phiên bản cập nhật của mô hình Phi-3-vision.",
+  "Phi-3.5-vision-instruct.description": "Phiên bản cập nhật của mô hình Phi-3-vision.",
   "Pro/MiniMaxAI/MiniMax-M2.5.description": "MiniMax-M2.5 là mô hình ngôn ngữ lớn mới nhất được phát triển bởi MiniMax, được huấn luyện thông qua học tăng cường quy mô lớn trên hàng trăm nghìn môi trường thực tế phức tạp. Với kiến trúc MoE và 229 tỷ tham số, nó đạt hiệu suất hàng đầu trong các nhiệm vụ như lập trình, gọi công cụ đại lý, tìm kiếm và các kịch bản văn phòng.",
   "Pro/Qwen/Qwen2.5-7B-Instruct.description": "Qwen2.5-7B-Instruct là một phần của dòng LLM mới nhất từ Alibaba Cloud. Mô hình 7B mang lại cải tiến đáng kể trong lập trình và toán học, hỗ trợ hơn 29 ngôn ngữ, và cải thiện khả năng tuân theo hướng dẫn, hiểu dữ liệu có cấu trúc và xuất dữ liệu có cấu trúc (đặc biệt là JSON).",
   "Pro/deepseek-ai/DeepSeek-R1.description": "DeepSeek-R1 là mô hình suy luận dựa trên học tăng cường (RL) giúp giảm lặp lại và cải thiện khả năng đọc. Nó sử dụng dữ liệu khởi động lạnh trước RL để tăng cường khả năng suy luận, đạt hiệu suất tương đương OpenAI-o1 trong các tác vụ toán học, lập trình và suy luận, và cải thiện kết quả tổng thể thông qua huấn luyện cẩn thận.",

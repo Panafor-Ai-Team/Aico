@@ -17,7 +17,7 @@ import { Message, parseMarkdown } from 'chat';
 import mime from 'mime';
 
 import { QQApiClient } from './api';
-import { signWebhookResponse } from './crypto';
+import { signWebhookResponse, verifyWebhook } from './crypto';
 import { QQFormatConverter } from './format-converter';
 import { QQGatewayConnection } from './gateway';
 import type {
@@ -94,7 +94,12 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
     // Handle webhook verification (op: 13)
     if (payload.op === QQ_OP_CODES.VERIFY) {
       const verifyData = payload.d as { event_ts: string; plain_token: string };
-      if (verifyData.plain_token && verifyData.event_ts) {
+      if (
+        typeof verifyData?.plain_token === 'string' &&
+        /^[\w-]{1,256}$/.test(verifyData.plain_token) &&
+        typeof verifyData.event_ts === 'string' &&
+        /^\d{1,12}$/.test(verifyData.event_ts)
+      ) {
         const signature = signWebhookResponse(
           verifyData.event_ts,
           verifyData.plain_token,
@@ -111,6 +116,10 @@ export class QQAdapter implements Adapter<QQThreadId, QQRawMessage> {
     // Handle dispatch events (op: 0)
     if (payload.op !== QQ_OP_CODES.DISPATCH) {
       return Response.json({ ok: true });
+    }
+
+    if (!verifyWebhook(bodyText, request.headers, this.clientSecret)) {
+      return new Response('Invalid signature', { status: 401 });
     }
 
     const eventType = payload.t;

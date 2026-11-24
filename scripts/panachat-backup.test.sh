@@ -32,11 +32,19 @@ cat >"$tmp/bin/docker" <<'EOF'
 archive() { printf 'fake-archive\n'; }
 case "$1" in
   inspect)
-    if [[ "${!#}" == *-rustfs && "$FAKE_DOCKER_MODE" =~ ^(exec|empty)$ ]]; then echo running; else echo exited; fi
+    if [[ "${!#}" == *-postgres && "$FAKE_DOCKER_MODE" =~ ^(pg-good|pg-fail)$ ]]; then echo running; exit; fi
+    if [[ "${!#}" == *-rustfs && "$FAKE_DOCKER_MODE" =~ ^(exec|empty|find-error|zero-output)$ ]]; then echo running; else echo exited; fi
     ;;
-  volume) exit 0 ;;
+  volume) echo "${RUSTFS_VOLUME_NAME:-panachat_rustfs_data}"; exit 0 ;;
   exec)
-    [[ "$FAKE_DOCKER_MODE" == empty ]] && exit 2
+    case "$FAKE_DOCKER_MODE" in
+      empty) exec sh -c "$5" sh "$PANACHAT_DATA_DIR" ;;
+      find-error) exec sh -c "$5" sh "$PANACHAT_DATA_DIR/unreadable-volume" ;;
+      zero-output) exit 0 ;;
+    esac
+    if [[ "$*" == *'count(*)'* ]]; then echo 7; exit; fi
+    if [[ "$*" == *'df -T'* ]]; then echo ext4; exit; fi
+    if [[ "$*" == *'pg_dump'* && "$FAKE_DOCKER_MODE" == pg-fail ]]; then echo partial; exit 1; fi
     archive
     ;;
   run)
@@ -94,7 +102,14 @@ assert_archived no-bridge
 run_backup empty || fail "empty volume should not fail the backup"
 grep -q 'RustFS empty/missing — skipped' "$tmp/empty/out.log" || fail "empty volume should log a skip"
 
+for mode in find-error zero-output; do
+  if run_backup "$mode"; then fail "$mode: backup reported success"; fi
+  assert_failed_loudly "$mode"
+done
+
 # 4. A docker failure must fail the run, not pretend the volume is empty.
+mkdir -p "$tmp/broken/data/rustfs"
+echo stale > "$tmp/broken/data/rustfs/old-upload"
 if run_backup broken; then
   fail "backup must exit non-zero when the RustFS archive fails"
 fi
@@ -120,5 +135,23 @@ PANACHAT_INFRA_ENV_FILE="$ret/none.env" PANACHAT_BACKUP_DIR="$ret" "$BACKUP" --p
 kept="$(find "$ret" -name '*.rustfs.tar.gz' | wc -l)"
 [[ "$kept" -eq 5 ]] || fail "expected 5 pre-deploy RustFS archives kept, got $kept"
 [[ ! -e "$ret/panachat-20250102-120000-pre-deploy.sql.gz" ]] || fail "6th-newest pre-deploy dump should be pruned"
+
+mkdir -p "$tmp/pg-good/data"
+echo -e 'users=10\nadmins=3' >"$tmp/pg-good/data/.moz-db-fingerprint"
+run_backup pg-good || fail "SQL backup failed"
+grep -Fxq 'users=10' "$tmp/pg-good/data/.moz-db-fingerprint" || fail "backup replaced the deployment fingerprint"
+if run_backup pg-fail; then fail "partial dump reported success"; fi
+if compgen -G "$tmp/pg-fail/backups/*.sql.gz" >/dev/null; then fail "partial SQL published"; fi
+
+# Pull retention keeps old monthly backups locally while pruning other 90-day files.
+offsite="$tmp/offsite"
+mkdir -p "$offsite"
+echo -e '#!/bin/sh\nexit 0' > "$tmp/bin/rsync"
+chmod +x "$tmp/bin/rsync"
+touch "$offsite/panachat-20240101-010000-daily.sql.gz" "$offsite/panachat-20240102-010000-daily.sql.gz"
+touch -d '120 days ago' "$offsite"/*
+touch "$offsite/panachat-20250210-010000-daily.sql.gz"
+PATH="$tmp/bin:$PATH" PANACHAT_OFFSITE_DEST="$offsite" bash "$SCRIPT_DIR/panachat-offsite-pull.sh" >/dev/null
+[[ -e "$offsite/panachat-20240101-010000-daily.sql.gz" && ! -e "$offsite/panachat-20240102-010000-daily.sql.gz" ]] || fail "monthly retention"
 
 echo "OK: panachat-backup"

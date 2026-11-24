@@ -1,3 +1,4 @@
+import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
 import { imageUrlToBase64, videoUrlToBase64 } from '@lobechat/utils';
 import { Buffer } from 'buffer.js';
 import type OpenAI from 'openai';
@@ -680,9 +681,12 @@ export const convertImageUrlToFile = async (imageUrl: string) => {
     buffer = Buffer.from(base64Data, 'base64');
   } else {
     // a http url
-    const response = await fetch(imageUrl);
+    const response = await ssrfSafeFetch(imageUrl, undefined, {
+      allowIPAddressList: [],
+      allowPrivateIPAddress: false,
+    });
     if (!response.ok) {
-      throw new Error(`Failed to fetch image from ${imageUrl}: ${response.statusText}`);
+      throw new Error(`Failed to fetch image (HTTP ${response.status})`);
     }
     buffer = Buffer.from(await response.arrayBuffer());
     mimeType = response.headers.get('content-type') || 'image/png';

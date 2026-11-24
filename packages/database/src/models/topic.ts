@@ -1462,7 +1462,7 @@ export class TopicModel {
     runningOperation: NonNullable<ChatTopicMetadata['runningOperation']>,
   ): Promise<boolean> => {
     const [operation] = await tx
-      .select({ createdAt: agentOperations.createdAt, status: agentOperations.status })
+      .select({ updatedAt: agentOperations.updatedAt, status: agentOperations.status })
       .from(agentOperations)
       .where(eq(agentOperations.id, runningOperation.operationId))
       .limit(1);
@@ -1482,8 +1482,8 @@ export class TopicModel {
 
     // Claims `running`/`idle`, but a killed process never writes a terminal
     // status — age it out so the topic is not held forever.
-    const startedAt = operation.createdAt ? new Date(operation.createdAt).getTime() : Number.NaN;
-    return !Number.isFinite(startedAt) || Date.now() - startedAt < ABANDONED_OPERATION_TTL_MS;
+    const updatedAt = operation.updatedAt?.getTime() ?? Number.NaN;
+    return !Number.isFinite(updatedAt) || Date.now() - updatedAt < ABANDONED_OPERATION_TTL_MS;
   };
 
   /**

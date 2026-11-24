@@ -1,3 +1,4 @@
+import { USD_TO_CNY } from '@lobechat/const/currency';
 import type { Pricing } from 'model-bank';
 import { describe, expect, it } from 'vitest';
 
@@ -78,4 +79,13 @@ describe('resolveVideoSinglePrice', () => {
     const result = resolveVideoSinglePrice(pricing);
     expect(result).toEqual({});
   });
+});
+
+it('converts a CNY per-second rate to a USD clip estimate', () => {
+  expect(
+    resolveVideoSinglePrice({
+      currency: 'CNY',
+      units: [{ name: 'videoGeneration', rate: USD_TO_CNY, unit: 'second', strategy: 'fixed' }],
+    }).approximatePrice,
+  ).toBeCloseTo(5);
 });

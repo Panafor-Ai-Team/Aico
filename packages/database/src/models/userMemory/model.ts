@@ -51,6 +51,7 @@ import { selectNonVectorColumns } from '../../utils/columns';
 import { TopicModel } from '../topic';
 import type { UserMemoryHybridSearchAggregatedResult } from './query';
 import { UserMemoryQueryModel } from './query';
+import { modelForVector } from './vectorModel';
 
 const normalizeRelationshipValue = (input: unknown): RelationshipEnum | null => {
   if (input === null) return null;
@@ -276,6 +277,7 @@ export interface IdentityEntryPayload {
   capturedAt?: Date;
   description?: string | null;
   descriptionVector?: number[] | null;
+  embeddingModel?: string;
   episodicDate?: string | Date | null;
   metadata?: Record<string, unknown> | null;
   relationship?: RelationshipEnum | string | null;
@@ -547,10 +549,14 @@ export class UserMemoryModel {
   private topicModel: TopicModel;
   private queryModel: UserMemoryQueryModel;
 
-  constructor(db: LobeChatDatabase, userId: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    private readonly embeddingModel?: string,
+  ) {
     this.userId = userId;
     this.db = db;
-    this.queryModel = new UserMemoryQueryModel(db, userId);
+    this.queryModel = new UserMemoryQueryModel(db, userId, embeddingModel);
     this.topicModel = new TopicModel(db, userId);
   }
 
@@ -632,6 +638,7 @@ export class UserMemoryModel {
         capturedAt: params.context.capturedAt,
         currentStatus: params.context.currentStatus ?? null,
         description: params.context.description ?? null,
+        embeddingModel: modelForVector(params.context.descriptionVector, this.embeddingModel),
         descriptionVector: params.context.descriptionVector ?? null,
         metadata: params.context.metadata ?? null,
         scoreImpact: params.context.scoreImpact ?? null,
@@ -672,6 +679,7 @@ export class UserMemoryModel {
         reasoning: params.experience.reasoning ?? null,
         scoreConfidence: params.experience.scoreConfidence ?? null,
         situation: params.experience.situation ?? null,
+        embeddingModel: modelForVector(params.experience.situationVector, this.embeddingModel),
         situationVector: params.experience.situationVector ?? null,
         tags: params.experience.tags ?? [],
         type: params.experience.type ?? params.memoryType ?? null,
@@ -711,6 +719,7 @@ export class UserMemoryModel {
         feedbackVector: params.activity.feedbackVector ?? null,
         metadata: params.activity.metadata ?? null,
         narrative: params.activity.narrative ?? null,
+        embeddingModel: modelForVector(params.activity.narrativeVector, this.embeddingModel),
         narrativeVector: params.activity.narrativeVector ?? null,
         notes: params.activity.notes ?? null,
         startsAt: coerceDate(params.activity.startsAt),
@@ -743,6 +752,10 @@ export class UserMemoryModel {
       const preferenceValues = {
         capturedAt: params.preference.capturedAt,
         conclusionDirectives: params.preference.conclusionDirectives ?? null,
+        embeddingModel: modelForVector(
+          params.preference.conclusionDirectivesVector,
+          this.embeddingModel,
+        ),
         conclusionDirectivesVector: params.preference.conclusionDirectivesVector ?? null,
         metadata: params.preference.metadata ?? null,
         scorePriority: params.preference.scorePriority ?? null,
@@ -924,8 +937,13 @@ export class UserMemoryModel {
   searchMemory = async (
     params: SearchMemoryParams,
     queryEmbeddings: number[][] = [],
+    model = this.embeddingModel,
   ): Promise<UserMemoryHybridSearchAggregatedResult> => {
-    return this.queryModel.searchMemory(params, queryEmbeddings);
+    const query =
+      model === this.embeddingModel
+        ? this.queryModel
+        : new UserMemoryQueryModel(this.db, this.userId, model);
+    return query.searchMemory(params, queryEmbeddings);
   };
 
   queryTaxonomyOptions = async (
@@ -2064,6 +2082,7 @@ export class UserMemoryModel {
     const vectorUpdates: Partial<typeof userMemoriesContexts.$inferInsert> = {};
     if (vectors.descriptionVector !== undefined) {
       vectorUpdates.descriptionVector = vectors.descriptionVector;
+      vectorUpdates.embeddingModel = modelForVector(vectors.descriptionVector, this.embeddingModel);
     }
     if (Object.keys(vectorUpdates).length === 0) {
       return;
@@ -2085,6 +2104,10 @@ export class UserMemoryModel {
     const vectorUpdates: Partial<typeof userMemoriesPreferences.$inferInsert> = {};
     if (vectors.conclusionDirectivesVector !== undefined) {
       vectorUpdates.conclusionDirectivesVector = vectors.conclusionDirectivesVector;
+      vectorUpdates.embeddingModel = modelForVector(
+        vectors.conclusionDirectivesVector,
+        this.embeddingModel,
+      );
     }
 
     if (Object.keys(vectorUpdates).length === 0) {
@@ -2107,6 +2130,7 @@ export class UserMemoryModel {
     const vectorUpdates: Partial<typeof userMemoriesIdentities.$inferInsert> = {};
     if (vectors.descriptionVector !== undefined) {
       vectorUpdates.descriptionVector = vectors.descriptionVector;
+      vectorUpdates.embeddingModel = modelForVector(vectors.descriptionVector, this.embeddingModel);
     }
 
     if (Object.keys(vectorUpdates).length === 0) {
@@ -2135,6 +2159,7 @@ export class UserMemoryModel {
     }
     if (vectors.situationVector !== undefined) {
       vectorUpdates.situationVector = vectors.situationVector;
+      vectorUpdates.embeddingModel = modelForVector(vectors.situationVector, this.embeddingModel);
     }
 
     if (Object.keys(vectorUpdates).length === 0) {
@@ -2160,6 +2185,7 @@ export class UserMemoryModel {
     }
     if (vectors.narrativeVector !== undefined) {
       vectorUpdates.narrativeVector = vectors.narrativeVector;
+      vectorUpdates.embeddingModel = modelForVector(vectors.narrativeVector, this.embeddingModel);
     }
 
     if (Object.keys(vectorUpdates).length === 0) {
@@ -2207,6 +2233,10 @@ export class UserMemoryModel {
       const identityValues: typeof userMemoriesIdentities.$inferInsert = {
         capturedAt: identity.capturedAt,
         description: identity.description ?? null,
+        embeddingModel: modelForVector(
+          identity.descriptionVector,
+          identity.embeddingModel ?? this.embeddingModel,
+        ),
         descriptionVector: identity.descriptionVector ?? null,
         episodicDate:
           identity.episodicDate === undefined ? null : coerceDate(identity.episodicDate),
@@ -2280,6 +2310,10 @@ export class UserMemoryModel {
           identityUpdate = {
             capturedAt: identity.capturedAt,
             description: identity.description ?? null,
+            embeddingModel: modelForVector(
+              identity.descriptionVector ?? null,
+              identity.embeddingModel ?? this.embeddingModel,
+            ),
             descriptionVector: identity.descriptionVector ?? null,
             episodicDate:
               identity.episodicDate === undefined ? null : coerceDate(identity.episodicDate),
@@ -2301,6 +2335,10 @@ export class UserMemoryModel {
           };
         } else {
           identityUpdate = merge(identityUpdate, params.identity);
+          identityUpdate.embeddingModel = modelForVector(
+            params.identity.descriptionVector,
+            params.identity.embeddingModel ?? this.embeddingModel,
+          );
 
           if (params.identity.type !== undefined) {
             identityUpdate.type =
@@ -2492,6 +2530,11 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesActivities)];
+    if (embedding)
+      conditions.push(
+        isNotNull(userMemoriesActivities.narrativeVector),
+        sql`${userMemoriesActivities.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
+      );
     if (type) {
       conditions.push(eq(userMemoriesActivities.type, type));
     }
@@ -2543,6 +2586,11 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesContexts)];
+    if (embedding)
+      conditions.push(
+        isNotNull(userMemoriesContexts.descriptionVector),
+        sql`${userMemoriesContexts.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
+      );
     if (type) {
       conditions.push(eq(userMemoriesContexts.type, type));
     }
@@ -2594,6 +2642,11 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesExperiences)];
+    if (embedding)
+      conditions.push(
+        isNotNull(userMemoriesExperiences.situationVector),
+        sql`${userMemoriesExperiences.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
+      );
     if (type) {
       conditions.push(eq(userMemoriesExperiences.type, type));
     }
@@ -2641,6 +2694,11 @@ export class UserMemoryModel {
       .$dynamic();
 
     const conditions = [this.memoryWhere(userMemoriesPreferences)];
+    if (embedding)
+      conditions.push(
+        isNotNull(userMemoriesPreferences.conclusionDirectivesVector),
+        sql`${userMemoriesPreferences.embeddingModel} is not distinct from ${this.embeddingModel ?? null}::text`,
+      );
     if (type) {
       conditions.push(eq(userMemoriesPreferences.type, type));
     }

@@ -501,6 +501,7 @@ describe('HeterogeneousPersistenceHandler — subagent run survives a cold repli
     // Still exactly ONE in-thread assistant — no fork, no empty shell.
     const assistants = assistantsOf();
     expect(assistants).toHaveLength(1);
+    expect(assistants[0].tools?.map((tool) => tool.id)).toEqual(['t1', 't2']);
     // Both tool rows hang off that same assistant (t1 not duplicated).
     const toolRows = [...h.messages.values()].filter(
       (m) => m.role === 'tool' && (m.tool_call_id === 't1' || m.tool_call_id === 't2'),

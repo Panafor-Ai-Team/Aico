@@ -104,16 +104,13 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
     logger.debug('Performing fd search', { keywords: options.keywords, searchDir });
 
     try {
-      const args: string[] = [];
-
-      if (options.keywords) {
-        args.push(options.keywords);
-      } else {
-        args.push('.');
-      }
-
-      args.push(searchDir, '--type', 'f', '--hidden', '--ignore-case', '--max-depth', '10');
-      args.push(
+      const args = [
+        '--type',
+        'f',
+        '--hidden',
+        '--ignore-case',
+        '--max-depth',
+        '10',
         '--max-results',
         String(limit),
         '--exclude',
@@ -122,7 +119,10 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
         '.git',
         '--exclude',
         '*cache*',
-      );
+        '--',
+        options.keywords || '.',
+        searchDir,
+      ];
 
       const { stdout, exitCode } = await execa('fd', args, {
         reject: false,
@@ -161,7 +161,7 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
       const filter = options.keywords ? `*${options.keywords}*` : '*';
 
       const psCommand = `
-        Get-ChildItem -Path '${searchDir}' -Filter '${filter}' -Recurse -File -Depth 10 -ErrorAction SilentlyContinue |
+        Get-ChildItem -LiteralPath $env:LOBE_SEARCH_DIR -Filter $env:LOBE_SEARCH_FILTER -Recurse -File -Depth 10 -ErrorAction SilentlyContinue |
         Where-Object {
           $_.FullName -notlike '*\\node_modules\\*' -and
           $_.FullName -notlike '*\\.git\\*' -and
@@ -175,6 +175,7 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
         'powershell',
         ['-NoProfile', '-Command', psCommand],
         {
+          env: { LOBE_SEARCH_DIR: searchDir, LOBE_SEARCH_FILTER: filter },
           reject: false,
           timeout: 30_000,
         },
@@ -273,8 +274,6 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
     try {
       const args: string[] = [
         '--glob',
-        params.pattern,
-        searchPath,
         '--absolute-path',
         '--hidden',
         '--no-ignore',
@@ -287,6 +286,7 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
       if (limit) {
         args.push('--max-results', String(limit));
       }
+      args.push('--', params.pattern, searchPath);
 
       const { stdout, exitCode } = await execa('fd', args, {
         reject: false,
@@ -336,6 +336,7 @@ export class WindowsSearchServiceImpl extends BaseFileSearch {
         // Windows hidden files use attributes, not dot prefix
         dot: false,
         ignore: ['**/node_modules/**', '**/.git/**'],
+        followSymbolicLinks: false,
         onlyFiles: false,
         stats: true,
       };

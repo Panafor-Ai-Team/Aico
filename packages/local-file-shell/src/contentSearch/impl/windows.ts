@@ -242,14 +242,14 @@ export class WindowsContentSearchImpl extends BaseContentSearch {
       }
 
       args.push('/R');
-      args.push(`"${pattern}"`);
+      args.push(`/C:${pattern}`);
 
-      const filePattern = params.glob || params.type ? `*.${params.type || '*'}` : '*.*';
-      args.push(filePattern);
+      const filePattern = params.glob || (params.type ? `*.${params.type}` : '*.*');
+      args.push(`.\\${filePattern}`);
 
       logger.debug(`${logPrefix} Executing: findstr ${args.join(' ')}`);
 
-      const { stdout, exitCode } = await execa('cmd', ['/c', `findstr ${args.join(' ')}`], {
+      const { stdout, exitCode } = await execa('findstr.exe', args, {
         cwd: searchPath,
         reject: false,
         stdin: 'ignore',

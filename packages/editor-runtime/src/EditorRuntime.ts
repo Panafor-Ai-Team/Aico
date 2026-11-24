@@ -1,6 +1,12 @@
 import type { PageContentContext } from '@lobechat/prompts';
 import type { IEditor } from '@lobehub/editor';
 import { LITEXML_APPLY_COMMAND, LITEXML_MODIFY_COMMAND } from '@lobehub/editor/litexml-commands';
+import {
+  DOMParser,
+  type Element as XmlElement,
+  type Node as XmlNode,
+  XMLSerializer,
+} from '@xmldom/xmldom';
 import debug from 'debug';
 
 import type {
@@ -25,13 +31,6 @@ interface InspectableEditor {
   getLexicalEditor?: () => unknown | null;
   plugins?: unknown[];
   pluginsInstances?: unknown[];
-}
-
-interface LiteXMLNodeMatch {
-  attributes: string;
-  content: string;
-  id: string;
-  tagName: string;
 }
 
 export type EditorMutationApiName = 'editTitle' | 'initPage' | 'modifyNodes' | 'replaceText';
@@ -560,103 +559,6 @@ export class EditorRuntime {
   // ==================== Text Operations ====================
 
   /**
-   * Extract all element nodes with their IDs and content from LiteXML
-   * Returns an array of { id, tagName, attributes, content } objects
-   */
-  private extractNodesFromLiteXML(litexml: string): LiteXMLNodeMatch[] {
-    const nodes: LiteXMLNodeMatch[] = [];
-
-    // Match elements with id attributes and their content
-    // Pattern: <tagName id="nodeId" ...>content</tagName>
-    const elementRegex = /<(\w+)(\s[^>]*id="([^"]+)"[^>]*)>([\s\S]*?)<\/\1>/g;
-    let match;
-
-    while ((match = elementRegex.exec(litexml)) !== null) {
-      nodes.push({
-        attributes: match[2].trim(),
-        content: match[4],
-        id: match[3],
-        tagName: match[1],
-      });
-    }
-
-    return nodes;
-  }
-
-  /**
-   * Replace text within a content string, preserving XML tags
-   */
-  private replaceTextInContent(
-    content: string,
-    searchPattern: RegExp | string,
-    newText: string,
-    replaceAll: boolean,
-  ): { count: number; newContent: string } {
-    let count = 0;
-
-    // Split content to preserve nested XML tags while replacing only text portions
-    // We need to be careful not to replace text inside tag names or attributes
-    const tagRegex = /<[^>]+>/g;
-    let tagMatch;
-
-    // Collect all tag positions
-    const tagPositions: Array<{ end: number; start: number }> = [];
-    while ((tagMatch = tagRegex.exec(content)) !== null) {
-      tagPositions.push({ end: tagMatch.index + tagMatch[0].length, start: tagMatch.index });
-    }
-
-    // Process text segments between tags
-    let currentPos = 0;
-    let newContent = '';
-
-    for (const pos of tagPositions) {
-      // Text before this tag
-      if (currentPos < pos.start) {
-        const textPart = content.slice(currentPos, pos.start);
-        const { count: segmentCount, replaced } = this.replaceInText(
-          textPart,
-          searchPattern,
-          newText,
-          replaceAll && count === 0 ? true : replaceAll,
-          replaceAll ? undefined : count === 0,
-        );
-        newContent += replaced;
-        count += segmentCount;
-      }
-      // Add the tag as-is
-      newContent += content.slice(pos.start, pos.end);
-      currentPos = pos.end;
-    }
-
-    // Text after the last tag
-    if (currentPos < content.length) {
-      const textPart = content.slice(currentPos);
-      const { count: segmentCount, replaced } = this.replaceInText(
-        textPart,
-        searchPattern,
-        newText,
-        replaceAll,
-        !replaceAll && count > 0 ? false : undefined,
-      );
-      newContent += replaced;
-      count += segmentCount;
-    }
-
-    // If no tags were found, replace in the entire content
-    if (tagPositions.length === 0) {
-      const { count: totalCount, replaced } = this.replaceInText(
-        content,
-        searchPattern,
-        newText,
-        replaceAll,
-      );
-      return { count: totalCount, newContent: replaced };
-    }
-
-    return { count, newContent };
-  }
-
-  /**
    * Replace text in a string segment
    */
   private replaceInText(
@@ -664,12 +566,7 @@ export class EditorRuntime {
     searchPattern: RegExp | string,
     newText: string,
     replaceAll: boolean,
-    shouldReplace: boolean = true,
   ): { count: number; replaced: string } {
-    if (!shouldReplace) {
-      return { count: 0, replaced: text };
-    }
-
     let count = 0;
     let replaced: string;
 
@@ -759,66 +656,53 @@ export class EditorRuntime {
       searchPattern = searchText;
     }
 
-    // Extract nodes from LiteXML
-    const nodes = this.extractNodesFromLiteXML(pageXML);
-    const allNodeIds = nodes.map((n) => n.id);
-
-    log('Found nodes:', nodes.length);
-
-    // Filter nodes if nodeIds is specified and non-empty
-    // Treat empty array as "search all nodes"
-    const hasNodeFilter = nodeIds && nodeIds.length > 0;
-    const targetNodes = hasNodeFilter ? nodes.filter((node) => nodeIds.includes(node.id)) : nodes;
-
-    if (hasNodeFilter && targetNodes.length === 0) {
-      log('[replaceText] Node IDs requested:', nodeIds, 'Available IDs:', allNodeIds);
-      throw new Error(`None of the specified nodes were found: ${nodeIds.join(', ')}`);
+    const xml = new DOMParser().parseFromString(pageXML, 'application/xml');
+    const allowedIds = nodeIds?.length ? new Set(nodeIds) : undefined;
+    const nodes: XmlElement[] = [];
+    const collectNodes = (element: XmlElement) => {
+      const id = element.getAttribute('id');
+      if (id && (!allowedIds || allowedIds.has(id))) {
+        nodes.push(element);
+        return;
+      }
+      for (const child of Array.from(element.childNodes)) {
+        if (child.nodeType === child.ELEMENT_NODE) collectNodes(child as XmlElement);
+      }
+    };
+    if (xml.documentElement) collectNodes(xml.documentElement);
+    if (allowedIds && !nodes.length) {
+      throw new Error(`None of the specified nodes were found: ${nodeIds!.join(', ')}`);
     }
 
-    // Track replacements
     let totalReplacementCount = 0;
     const modifiedNodeIds: string[] = [];
     const litexmlUpdates: string[] = [];
-
-    // Process each target node
-    for (const node of targetNodes) {
-      // Check if the node content contains the search text
-      const hasMatch =
-        typeof searchPattern === 'string'
-          ? node.content.includes(searchPattern)
-          : searchPattern.test(node.content);
-
-      if (!hasMatch) {
-        continue;
-      }
-
-      // Reset regex lastIndex if using regex
-      if (searchPattern instanceof RegExp) {
-        searchPattern.lastIndex = 0;
-      }
-
-      // Replace text in the node content
-      const { count, newContent } = this.replaceTextInContent(
-        node.content,
-        searchPattern,
-        newText,
-        replaceAll,
-      );
-
-      if (count > 0) {
-        totalReplacementCount += count;
-        modifiedNodeIds.push(node.id);
-
-        // Build the updated LiteXML for this node
-        const updatedLitexml = `<${node.tagName} ${node.attributes}>${newContent}</${node.tagName}>`;
-        litexmlUpdates.push(updatedLitexml);
-
-        log('Updated node:', node.id, 'count:', count);
-
-        // If not replacing all, stop after first replacement
-        if (!replaceAll) {
-          break;
+    const serializer = new XMLSerializer();
+    const replaceTextNodes = (node: XmlNode) => {
+      if (!replaceAll && totalReplacementCount > 0) return;
+      if (node.nodeType === node.TEXT_NODE) {
+        const { count, replaced } = this.replaceInText(
+          node.nodeValue ?? '',
+          searchPattern,
+          newText,
+          replaceAll,
+        );
+        if (count) {
+          node.textContent = replaced;
+          totalReplacementCount += count;
         }
+        return;
+      }
+      for (const child of Array.from(node.childNodes ?? [])) replaceTextNodes(child);
+    };
+
+    for (const node of nodes) {
+      const before = totalReplacementCount;
+      replaceTextNodes(node);
+      if (totalReplacementCount > before) {
+        modifiedNodeIds.push(node.getAttribute('id')!);
+        litexmlUpdates.push(serializer.serializeToString(node));
+        if (!replaceAll) break;
       }
     }
 

@@ -228,6 +228,17 @@ describe('WorkModel · listByWorkspace', () => {
     expect(work).toMatchObject({ userId, visibility: 'private' });
     expect((await ownerWorks.listByWorkspace({})).items).toHaveLength(1);
     expect((await memberWorks.listByWorkspace({})).items).toHaveLength(0);
+    const memberWork = await memberWorks.registerExternal({
+      changeType: 'updated',
+      identifier: 'lobehub/lobehub#42',
+      resourceId: 'lobehub/lobehub#42',
+      resourceType: 'github_issue',
+      toolIdentifier: 'github',
+      toolName: 'update_issue',
+      toolCallId: 'member-call',
+    });
+    expect(memberWork).toMatchObject({ userId: userId2 });
+    expect(memberWork?.id).not.toEqual(work?.id);
   });
 
   it('flags an orphaned task work whose task was deleted without the tool', async () => {

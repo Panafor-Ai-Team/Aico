@@ -31,10 +31,10 @@ const HAS_VIDEO_OR_CLIP_NOUN = /\b(?:video|clip)s?\b|ویدیو|ویدئو|فی�
 const EXPLICIT_NOT_VIDEO =
   /\b(?:not\s+(?:a\s+)?video(?:\s+tool)?|code\s+not\s+video|with\s+code\s*(?:,\s*)?not\s+video)\b|بدون\s+(?:ویدیو|ویدئو)|(?:کد\s+)?نه\s+(?:ویدیو|ویدئو)/i;
 
-const PERSIAN_VIDEO_NOUN = /ویدیو|ویدئو|فیلم|کلیپ|انیمیشن/;
+const PERSIAN_VIDEO_NOUN = /(?<![\p{L}\u200C])(?:ویدیو|ویدئو|فیلم|کلیپ|انیمیشن)(?![\p{L}\u200C])/u;
 
 const PERSIAN_GENERATE_VERB =
-  /بساز|(?:می|ب)[\s\u200C]?سازی|ساخت|درست\s*کن|تولید|ایجاد|متحرک\s*کن|(?:می|ب)[\s\u200C]?خوا[مه]/;
+  /(?<![\p{L}\u200C])(?:بساز(?:ی|ید)?|می[\s\u200C]?سازی|(?:درست|تولید|ایجاد|متحرک)\s*کن(?:ی|ید)?)(?![\p{L}\u200C])/u;
 
 const ENGLISH_VIDEO_COMMAND =
   /\b(?:generate|create|make|render|produce|animate)\s+(?:me\s+)?(?:an?\s+|the\s+|this\s+|one\s+)?(?:short\s+|quick\s+|\d+[\s-]*(?:s|sec|second)s?\s+)?(?:video|clip|animation)\b/i;
@@ -89,7 +89,7 @@ const NUMBER_WORD_PATTERN = Object.keys(NUMBER_WORDS)
   .join('|');
 
 const DURATION_PATTERN = new RegExp(
-  String.raw`(?<![\p{L}\d.])(\d+(?:\.\d+)?|${NUMBER_WORD_PATTERN})[\s\u200C-]*(ثانیه|دقیقه|seconds?|secs?|minutes?|mins?|s(?![\p{L}]))`,
+  String.raw`(?<![\p{L}\d.])(\d+(?:\.\d+)?|${NUMBER_WORD_PATTERN})[\s\u200C-]*(ثانیه|دقیقه|seconds?|secs?|minutes?|mins?|s)(?![\p{L}])`,
   'iu',
 );
 
@@ -178,6 +178,14 @@ export const isVideoGenerationUserIntent = (text: string | null | undefined): bo
 
   if (PERSIAN_VIDEO_NOUN.test(trimmed)) {
     if (PERSIAN_GENERATE_VERB.test(trimmed)) return true;
+    // A scene description can be an implicit request for a clip. A request
+    // for a film without a generation verb often asks for a recommendation.
+    if (
+      /(?:ویدیو|ویدئو|کلیپ|انیمیشن)\s+از\s+\S/u.test(trimmed) &&
+      /می[\s\u200C]?خوام/u.test(trimmed)
+    )
+      return true;
+    if (/(?<![\p{L}\u200C])فیلم(?![\p{L}\u200C])/u.test(trimmed)) return false;
     // «یه ویدیو ۲ ثانیه‌ای با کیفیت ۴۸۰ از …» names the output without a verb.
     if (extractRequestedVideoDuration(trimmed) || extractRequestedVideoResolution(trimmed)) {
       return true;

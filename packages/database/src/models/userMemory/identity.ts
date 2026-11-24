@@ -3,10 +3,11 @@ import { RelationshipEnum } from '@lobechat/types';
 import type { SQL } from 'drizzle-orm';
 import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
-import type { NewUserMemoryIdentity, UserMemoryIdentity } from '../../schemas';
+import type { NewUserMemoryIdentity } from '../../schemas';
 import { userMemories, userMemoriesIdentities } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { normalizeBm25MatchQuery, SAFE_BM25_QUERY_OPTIONS } from '../../utils/bm25';
+import { modelForVector } from './vectorModel';
 
 export class UserMemoryIdentityModel {
   private userId: string;
@@ -24,7 +25,11 @@ export class UserMemoryIdentityModel {
   create = async (params: Omit<NewUserMemoryIdentity, 'userId'>) => {
     const [result] = await this.db
       .insert(userMemoriesIdentities)
-      .values({ ...params, userId: this.userId })
+      .values({
+        ...params,
+        embeddingModel: modelForVector(params.descriptionVector, params.embeddingModel),
+        userId: this.userId,
+      })
       .returning();
 
     return result;
@@ -156,10 +161,14 @@ export class UserMemoryIdentityModel {
     });
   };
 
-  update = async (id: string, value: Partial<UserMemoryIdentity>) => {
+  update = async (id: string, value: Partial<NewUserMemoryIdentity>) => {
     return this.db
       .update(userMemoriesIdentities)
-      .set({ ...value, updatedAt: new Date() })
+      .set({
+        ...value,
+        embeddingModel: modelForVector(value.descriptionVector, value.embeddingModel),
+        updatedAt: new Date(),
+      })
       .where(and(eq(userMemoriesIdentities.id, id), this.memoryWhere(userMemoriesIdentities)));
   };
 

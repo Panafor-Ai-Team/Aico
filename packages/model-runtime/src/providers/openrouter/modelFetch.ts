@@ -276,7 +276,7 @@ const fetchOpenRouterModelPage = async (outputModalities?: 'image' | 'video') =>
   const url = outputModalities
     ? `${OPENROUTER_MODELS_URL}?output_modalities=${outputModalities}`
     : OPENROUTER_MODELS_URL;
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!response.ok) {
     throw new Error(`OpenRouter models API request failed with status ${response.status}`);
   }
@@ -286,7 +286,9 @@ const fetchOpenRouterModelPage = async (outputModalities?: 'image' | 'video') =>
 };
 
 const fetchOpenRouterVideoModelPage = async () => {
-  const response = await fetch(OPENROUTER_VIDEO_MODELS_URL);
+  const response = await fetch(OPENROUTER_VIDEO_MODELS_URL, {
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok) {
     throw new Error(`OpenRouter video models API request failed with status ${response.status}`);
   }
@@ -302,7 +304,7 @@ const imageEndpointsUrl = (item: OpenRouterImageModelListItem) => {
 };
 
 const fetchJson = async <T>(url: string): Promise<T | undefined> => {
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(10_000) });
   if (!response.ok) return undefined;
   return (await response.json()) as T;
 };

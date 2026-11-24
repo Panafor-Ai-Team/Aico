@@ -82,6 +82,12 @@ describe('LarkAdapter', () => {
     vi.restoreAllMocks();
   });
 
+  it('rejects a public event when no verification token was configured', async () => {
+    const noToken = new LarkAdapter({ appId: 'cli_test', appSecret: 'secret_test' });
+    const payload = makeWebhookPayload(makeLarkMessage());
+    expect((await noToken.handleWebhook(makeRequest(payload))).status).toBe(401);
+  });
+
   // ---------- constructor & initialize ----------
 
   describe('constructor', () => {

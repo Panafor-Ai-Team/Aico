@@ -167,6 +167,7 @@ export class KnowledgeBaseSearchService {
 
       return this.chunkModel.semanticSearchForChat({
         embedding: embeddings![0],
+        model,
         fileIds: finalFileIds,
         query: input.query,
         topK,
