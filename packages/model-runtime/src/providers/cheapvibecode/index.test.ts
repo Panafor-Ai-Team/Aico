@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-import { LobeCheapVibeCodeAI, params } from './index';
+import { DEFAULT_CVC_AUTO_ROUTE, LobeCheapVibeCodeAI, params } from './index';
 
 describe('LobeCheapVibeCodeAI', () => {
   // The usage ledger's hold assumes the upstream never produces more than the
@@ -23,6 +23,48 @@ describe('LobeCheapVibeCodeAI', () => {
       expect.objectContaining({ max_tokens: 64, model: 'glm-5.3-flash' }),
       expect.anything(),
     );
+  });
+
+  it.each([
+    { model: 'openrouter/auto', route: undefined, upstream: DEFAULT_CVC_AUTO_ROUTE.default },
+    { model: 'panachat/auto', route: '{"default":"mimo-v2.5"}', upstream: 'mimo-v2.5' },
+  ])('routes $model to $upstream for structured output', async ({ model, route, upstream }) => {
+    vi.stubEnv('AICO_CVC_AUTO_ROUTE', route);
+    try {
+      const instance = new LobeCheapVibeCodeAI({ apiKey: 'test_api_key' });
+      const create = vi.spyOn(instance['client'].chat.completions, 'create').mockResolvedValue({
+        choices: [
+          {
+            finish_reason: 'stop',
+            index: 0,
+            logprobs: null,
+            message: { content: '{"hasMemory":true}', refusal: null, role: 'assistant' },
+          },
+        ],
+        created: 0,
+        id: 'structured-output',
+        model: upstream,
+        object: 'chat.completion',
+      });
+
+      await expect(
+        instance.generateObject({
+          messages: [{ content: 'I prefer short answers.', role: 'user' }],
+          model,
+          schema: {
+            name: 'memory_check',
+            schema: { properties: { hasMemory: { type: 'boolean' } }, type: 'object' },
+          },
+        }),
+      ).resolves.toEqual({ hasMemory: true });
+
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ model: upstream, response_format: expect.any(Object) }),
+        expect.anything(),
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   describe('chatCompletion.handlePayload', () => {
