@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { AgentRuntimeErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
@@ -229,6 +230,23 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
 
     expect(mockUpdate).toHaveBeenCalledWith('task-1', {
       error: expect.objectContaining({ name: AsyncTaskErrorType.ServerError }),
+      status: AsyncTaskStatus.Error,
+    });
+  });
+
+  it('reports an upstream rate limit when a structured runtime error reaches the runner', async () => {
+    mockGetTopicsForUser.mockRejectedValueOnce({
+      error: { status: 429 },
+      errorType: AgentRuntimeErrorType.ProviderBizError,
+    });
+
+    await MemoryExtractionLocalRunner.runUserTopics(params);
+
+    expect(mockUpdate).toHaveBeenCalledWith('task-1', {
+      error: {
+        body: { detail: 'The memory analysis provider rate limit was reached. Try again later.' },
+        name: AsyncTaskErrorType.ServerError,
+      },
       status: AsyncTaskStatus.Error,
     });
   });

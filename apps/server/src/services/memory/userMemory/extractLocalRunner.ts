@@ -9,6 +9,7 @@ import { AsyncTaskError, AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asy
 import { LayersEnum, MemorySourceType } from '@/types/userMemory';
 
 import { MemoryExtractionExecutor } from './extract';
+import { getMemoryExtractionErrorMessage } from './extractionError';
 
 const log = debug('lobe-server:memory:extract:local');
 
@@ -159,7 +160,7 @@ export class MemoryExtractionLocalRunner {
       await model.update(params.asyncTaskId, {
         error: new AsyncTaskError(
           AsyncTaskErrorType.ServerError,
-          error instanceof Error ? error.message : 'Memory extraction failed',
+          getMemoryExtractionErrorMessage(error),
         ),
         status: AsyncTaskStatus.Error,
       });

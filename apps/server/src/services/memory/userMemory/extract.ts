@@ -100,6 +100,8 @@ import { LayersEnum, MemorySourceType, TypesEnum } from '@/types/userMemory';
 import { trimBasedOnBatchProbe } from '@/utils/chunkers';
 import { encodeAsync } from '@/utils/tokenizer';
 
+import { getMemoryExtractionErrorMessage } from './extractionError';
+
 const SOURCE_ALIAS_MAP: Record<string, MemorySourceType> = {
   benchmark_locomo: MemorySourceType.BenchmarkLocomo,
   chatTopic: MemorySourceType.ChatTopic,
@@ -444,10 +446,7 @@ const buildAsyncTaskErrorFrom = (
     };
   }
 
-  return new AsyncTaskError(
-    AsyncTaskErrorType.ServerError,
-    error instanceof Error ? error.message : 'Extraction failed',
-  );
+  return new AsyncTaskError(AsyncTaskErrorType.ServerError, getMemoryExtractionErrorMessage(error));
 };
 
 const normalizeActivityAssociationList = (value: unknown) => {
@@ -1919,7 +1918,7 @@ export class MemoryExtractionExecutor {
           }
           span.setStatus({
             code: SpanStatusCode.ERROR,
-            message: error instanceof Error ? error.message : 'Extraction failed',
+            message: getMemoryExtractionErrorMessage(error),
           });
           span.recordException(error as Error);
           console.error(
@@ -2260,7 +2259,7 @@ export class MemoryExtractionExecutor {
   }
 
   private normalizeLayerError(layer: LayersEnum, stage: 'extract' | 'persist', error: unknown) {
-    const message = error instanceof Error ? error.message : String(error);
+    const message = getMemoryExtractionErrorMessage(error);
     return new Error(`[${stage}] ${LAYER_LABEL_MAP[layer]}: ${message}`);
   }
 
@@ -2818,7 +2817,7 @@ export class MemoryExtractionExecutor {
           }
           span.setStatus({
             code: SpanStatusCode.ERROR,
-            message: error instanceof Error ? error.message : 'Extraction failed',
+            message: getMemoryExtractionErrorMessage(error),
           });
           span.recordException(error as Error);
           console.error(
