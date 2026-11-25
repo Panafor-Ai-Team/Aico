@@ -73,6 +73,12 @@ export const params = {
   debug: {
     chatCompletion: () => process.env.DEBUG_CHEAPVIBECODE_CHAT_COMPLETION === '1',
   },
+  generateObject: {
+    handlePayload: (payload, requestPayload) => ({
+      ...requestPayload,
+      model: resolveAutoModel(payload),
+    }),
+  },
   handlePollVideoStatus: async (requestId, options) =>
     pollCheapVibeCodeVideoStatus(requestId, { apiKey: options.apiKey }),
   models: fetchCheapVibeCodeModels,
