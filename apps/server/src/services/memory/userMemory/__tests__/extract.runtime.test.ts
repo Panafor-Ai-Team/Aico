@@ -1,3 +1,4 @@
+import { DEFAULT_MINI_MODEL, MANAGED_PROVIDER_ID } from '@lobechat/business-const';
 import { type AiProviderRuntimeState } from '@lobechat/types';
 import { type EnabledAiModel } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
@@ -116,6 +117,37 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
       model: 'embed-2',
       provider: 'openai',
     });
+  });
+
+  it('normalizes a legacy default in server layer configuration only for managed generation', () => {
+    const savedModel =
+      MANAGED_PROVIDER_ID === 'cheapvibecode' ? 'openai/gpt-4o-mini' : 'glm-5.3-flash';
+    const settings = {
+      layers: {
+        activity: savedModel,
+        context: 'custom-context',
+        experience: 'custom-experience',
+        identity: 'custom-identity',
+        preference: 'custom-preference',
+      },
+      model: savedModel,
+    };
+    const managed = createExecutor({
+      agentLayerExtractor: { ...settings, provider: 'openrouter' },
+    });
+    const byok = createExecutor({
+      agentLayerExtractor: { ...settings, provider: 'openai' },
+    });
+
+    expect((managed as any).resolveUserMemoryServiceConfig().modelConfig.layerModels).toMatchObject(
+      {
+        activity: DEFAULT_MINI_MODEL,
+        context: 'custom-context',
+      },
+    );
+    expect((byok as any).resolveUserMemoryServiceConfig().modelConfig.layerModels.activity).toBe(
+      savedModel,
+    );
   });
 
   it('shares ServiceModel memory analysis config between gatekeeper and layer extractor', () => {
