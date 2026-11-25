@@ -84,6 +84,7 @@ import {
   isMemoryFundsError,
   resolveMemoryBillingContext,
 } from '@/server/services/aico/memoryBilling';
+import { toServerCallModelId } from '@/server/services/aico/serverModelRuntime';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import {
   AsyncTaskError,
@@ -492,13 +493,19 @@ const normalizeActivityMemoryCandidate = (item: unknown) => {
 const resolveLayerModels = (
   layers: Partial<Record<GlobalMemoryLayer, string>> | undefined,
   fallback: Record<GlobalMemoryLayer, string>,
-): Record<LayersEnum, string> => ({
-  activity: layers?.activity ?? fallback.activity,
-  context: layers?.context ?? fallback.context,
-  experience: layers?.experience ?? fallback.experience,
-  identity: layers?.identity ?? fallback.identity,
-  preference: layers?.preference ?? fallback.preference,
-});
+  provider?: string,
+): Record<LayersEnum, string> => {
+  const resolveModel = (layer: GlobalMemoryLayer) =>
+    toServerCallModelId(provider?.toLowerCase() || 'openai', layers?.[layer] ?? fallback[layer]);
+
+  return {
+    activity: resolveModel('activity'),
+    context: resolveModel('context'),
+    experience: resolveModel('experience'),
+    identity: resolveModel('identity'),
+    preference: resolveModel('preference'),
+  };
+};
 
 const maskSecret = (value?: string) => {
   if (!value) return 'undefined';
@@ -753,6 +760,7 @@ export class MemoryExtractionExecutor {
   ): MemoryAgentConfig {
     const override = systemAgent?.[key];
     const provider = override?.provider || fallback.provider;
+    const model = override?.model || fallback.model;
     const shouldInheritCredentials =
       !override?.provider ||
       normalizeProvider(override.provider) === normalizeProvider(fallback.provider || 'openai');
@@ -768,7 +776,10 @@ export class MemoryExtractionExecutor {
       baseURL: shouldInheritCredentials ? fallback.baseURL : undefined,
       contextLimit,
       language: fallback.language,
-      model: override?.model || fallback.model,
+      model:
+        key === 'memoryAnalysisAgentConfig'
+          ? toServerCallModelId(provider?.toLowerCase() || 'openai', model)
+          : model,
       provider,
     };
   }
@@ -799,7 +810,11 @@ export class MemoryExtractionExecutor {
           identity: layerExtractor.model,
           preference: layerExtractor.model,
         }
-      : resolveLayerModels(undefined, this.privateConfig.agentLayerExtractor.layers);
+      : resolveLayerModels(
+          undefined,
+          this.privateConfig.agentLayerExtractor.layers,
+          layerExtractor.provider,
+        );
 
     return {
       agents: {

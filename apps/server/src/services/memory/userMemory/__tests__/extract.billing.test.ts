@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { DEFAULT_MINI_MODEL, MANAGED_PROVIDER_ID } from '@lobechat/business-const';
+import { DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import { AgentRuntimeErrorType } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -93,6 +95,32 @@ describe('MemoryExtractionExecutor billing', () => {
       expect.objectContaining({ kind: 'generation', modelId: 'layer-1' }),
     ]);
     expect(runtimes.gatekeeper).toEqual({ modelId: 'gate-1' });
+  });
+
+  it('uses the live managed model for saved chat defaults and the exact OpenRouter embedding id', async () => {
+    const savedModel =
+      MANAGED_PROVIDER_ID === 'cheapvibecode' ? 'openai/gpt-4o-mini' : 'glm-5.3-flash';
+    const executor = createExecutor('openrouter');
+    const config = (executor as any).resolveUserMemoryServiceConfig({
+      memoryAnalysisAgentConfig: { model: savedModel, provider: 'openrouter' },
+      userMemoryEmbedding: DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM,
+    });
+
+    await (executor as any).getRuntime('user-1', config);
+
+    expect(mocks.initBilledMemoryRuntime.mock.calls.map(([call]) => call)).toEqual([
+      expect.objectContaining({
+        kind: 'embedding',
+        modelId: DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM.model,
+        provider: 'openrouter',
+      }),
+      expect.objectContaining({ kind: 'generation', modelId: DEFAULT_MINI_MODEL }),
+      expect.objectContaining({ kind: 'generation', modelId: DEFAULT_MINI_MODEL }),
+    ]);
+    expect(config.modelConfig.gateModel).toBe(DEFAULT_MINI_MODEL);
+    expect(Object.values(config.modelConfig.layerModels)).toEqual(
+      Array.from({ length: 5 }, () => DEFAULT_MINI_MODEL),
+    );
   });
 
   it('keeps BYOK providers off the managed billing path', async () => {
