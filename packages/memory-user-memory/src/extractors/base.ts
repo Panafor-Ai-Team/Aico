@@ -3,7 +3,6 @@ import type {
   ChatCompletionTool,
   GenerateObjectPayload,
   GenerateObjectSchema,
-  ModelRuntime,
 } from '@lobechat/model-runtime';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
@@ -15,6 +14,7 @@ import { RequestTrigger } from '@lobechat/types';
 import type { z } from 'zod';
 
 import type {
+  BaseExtractorDependencies,
   ExtractorOptions,
   ExtractorTemplateProps,
   MemoryExtractionAgent,
@@ -35,11 +35,7 @@ const serializeForSpan = (value: unknown, limit = 4000) => {
   }
 };
 
-export interface BaseMemoryExtractorConfig {
-  agent: MemoryExtractionAgent;
-  model: string;
-  modelRuntime: ModelRuntime;
-}
+export type BaseMemoryExtractorConfig = BaseExtractorDependencies;
 
 export abstract class BaseMemoryExtractor<
   TOutput,
@@ -48,7 +44,7 @@ export abstract class BaseMemoryExtractor<
 > {
   protected readonly model: string;
   protected readonly agent: MemoryExtractionAgent;
-  protected readonly runtime: ModelRuntime;
+  protected readonly runtime: BaseMemoryExtractorConfig['modelRuntime'];
 
   protected promptTemplate: string | undefined;
 

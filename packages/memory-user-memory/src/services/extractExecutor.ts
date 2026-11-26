@@ -50,8 +50,8 @@ const LAYER_LABEL_MAP: Record<LayersEnum, string> = {
 
 export interface MemoryExtractionRuntimeOptions {
   embeddings?: ModelRuntime;
-  gatekeeper: ModelRuntime;
-  layerExtractor: ModelRuntime;
+  gatekeeper: BaseExtractorDependencies['modelRuntime'];
+  layerExtractor: BaseExtractorDependencies['modelRuntime'];
 }
 
 export interface MemoryExtractionServiceOptions {
@@ -85,18 +85,13 @@ export class MemoryExtractionService<RO> {
   private readonly preferenceExtractor: PreferenceExtractor;
   private readonly activityExtractor: ActivityExtractor;
 
-  private readonly gatekeeperRuntime: ModelRuntime;
-  private readonly layerRuntime: ModelRuntime;
-
   constructor(options: MemoryExtractionServiceOptions) {
     this.config = options.config;
-    this.gatekeeperRuntime = options.runtimes.gatekeeper;
-    this.layerRuntime = options.runtimes.layerExtractor;
 
     const gatekeeperConfig: BaseExtractorDependencies = {
       agent: 'gatekeeper',
       model: this.config.gateModel,
-      modelRuntime: this.gatekeeperRuntime,
+      modelRuntime: options.runtimes.gatekeeper,
     };
 
     this.gatekeeper = new UserMemoryGateKeeper(gatekeeperConfig);
@@ -113,7 +108,7 @@ export class MemoryExtractionService<RO> {
       return {
         agent,
         model,
-        modelRuntime: this.layerRuntime,
+        modelRuntime: options.runtimes.layerExtractor,
       } satisfies BaseExtractorDependencies;
     };
 
