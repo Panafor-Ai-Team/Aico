@@ -22,6 +22,8 @@ export interface GenerateObjectSchema {
 }
 
 export interface GenerateObjectPayload {
+  /** Use a schema-backed function call instead of requesting a JSON response body. */
+  forceToolCalling?: boolean;
   messages: GenerateObjectMessage[];
   model: string;
   reasoning_effort?: ChatStreamPayload['reasoning_effort'];

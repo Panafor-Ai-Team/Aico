@@ -98,4 +98,23 @@ describe('UserMemoryGateKeeper', () => {
       expect.objectContaining({ metadata: { trigger: 'memory' } }),
     );
   });
+
+  it('recovers from a plain-text response using a forced schema tool call', async () => {
+    const decision = Object.fromEntries(
+      ['activity', 'context', 'experience', 'identity', 'preference'].map((layer) => [
+        layer,
+        { reasoning: 'none', shouldExtract: false },
+      ]),
+    );
+    const generateObject = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(decision);
+    const extractor = new UserMemoryGateKeeper({
+      ...extractorConfig,
+      modelRuntime: { generateObject },
+    });
+
+    await expect(extractor.check(templateOptions, true)).resolves.toEqual(decision);
+    expect(generateObject).toHaveBeenCalledTimes(2);
+    expect(generateObject.mock.calls[0][0]).not.toHaveProperty('forceToolCalling');
+    expect(generateObject.mock.calls[1][0]).toMatchObject({ forceToolCalling: true });
+  });
 });
