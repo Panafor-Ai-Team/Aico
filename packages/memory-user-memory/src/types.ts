@@ -79,7 +79,7 @@ export type GatekeeperOptions = Pick<ExtractorOptions, 'retrievedContexts' | 'to
 export interface BaseExtractorDependencies {
   agent: MemoryExtractionAgent;
   model: string;
-  modelRuntime: ModelRuntime;
+  modelRuntime: Pick<ModelRuntime, 'generateObject'>;
 }
 
 export interface MemoryExtractionLLMConfig {

@@ -1,22 +1,26 @@
+import { MANAGED_PROVIDER_ID } from '@lobechat/business-const';
 import {
   DEFAULT_USER_MEMORY_EMBEDDING_DIMENSIONS,
   DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM,
 } from '@lobechat/const';
 import { messages, topics } from '@lobechat/database/schemas';
+import type {
+  BaseExtractorDependencies,
+  BenchmarkLocomoPart,
+  MemoryExtractionAgent,
+  MemoryExtractionJob,
+  MemoryExtractionResult,
+  PersistedMemoryResult,
+  WithActivity,
+} from '@lobechat/memory-user-memory';
 import {
   ActivityMemoryItemSchema,
   BenchmarkLocomoContextProvider,
-  type BenchmarkLocomoPart,
   LobeChatTopicContextProvider,
   LobeChatTopicResultRecorder,
-  type MemoryExtractionAgent,
-  type MemoryExtractionJob,
-  type MemoryExtractionResult,
   MemoryExtractionService,
-  type PersistedMemoryResult,
   RetrievalUserMemoryContextProvider,
   RetrievalUserMemoryIdentitiesProvider,
-  type WithActivity,
 } from '@lobechat/memory-user-memory';
 import {
   type Embeddings,
@@ -77,6 +81,7 @@ import { type MemoryAgentConfig } from '@/server/globalConfig/parseMemoryExtract
 import { parseMemoryExtractionConfig } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { S3 } from '@/server/modules/S3';
+import { isSharedInferenceKey } from '@/server/services/aico/ledger/config';
 import {
   findMemoryFundsError,
   initBilledMemoryRuntime,
@@ -102,6 +107,7 @@ import { trimBasedOnBatchProbe } from '@/utils/chunkers';
 import { encodeAsync } from '@/utils/tokenizer';
 
 import { getMemoryExtractionErrorMessage } from './extractionError';
+import { runMemoryGeneration } from './generationRateLimit';
 
 const SOURCE_ALIAS_MAP: Record<string, MemorySourceType> = {
   benchmark_locomo: MemorySourceType.BenchmarkLocomo,
@@ -626,8 +632,8 @@ const isTopicExtracted = (metadata?: ChatTopicMetadata | null): boolean => {
 
 type RuntimeBundle = {
   embeddings: ModelRuntime;
-  gatekeeper: ModelRuntime;
-  layerExtractor: ModelRuntime;
+  gatekeeper: BaseExtractorDependencies['modelRuntime'];
+  layerExtractor: BaseExtractorDependencies['modelRuntime'];
 };
 
 interface MemoryExtractionModelConfig {
@@ -2631,6 +2637,26 @@ export class MemoryExtractionExecutor {
         workspaceId,
       });
     };
+    const buildGenerationRuntime = async (
+      agent: MemoryAgentConfig,
+      options: RuntimeResolveOptions,
+      modelId: string,
+    ): Promise<BaseExtractorDependencies['modelRuntime']> => {
+      const runtime = await buildRuntime(agent, options, 'generation', modelId);
+      if (MANAGED_PROVIDER_ID !== 'cheapvibecode' || !isManagedMemoryProvider(agent.provider)) {
+        return runtime;
+      }
+
+      const scope = isSharedInferenceKey() ? 'shared' : JSON.stringify([userId, billingContext]);
+      return {
+        generateObject: (payload, generationOptions) =>
+          runMemoryGeneration(
+            scope,
+            () => runtime.generateObject(payload, generationOptions),
+            generationOptions?.signal,
+          ),
+      };
+    };
 
     const runtimes: RuntimeBundle = {
       embeddings: await buildRuntime(
@@ -2639,16 +2665,14 @@ export class MemoryExtractionExecutor {
         'embedding',
         modelConfig.embeddingsModel,
       ),
-      gatekeeper: await buildRuntime(
+      gatekeeper: await buildGenerationRuntime(
         agents.gatekeeper,
         gatekeeperOptions,
-        'generation',
         modelConfig.gateModel,
       ),
-      layerExtractor: await buildRuntime(
+      layerExtractor: await buildGenerationRuntime(
         agents.layerExtractor,
         layerExtractorOptions,
-        'generation',
         agents.layerExtractor.model ||
           Object.values(modelConfig.layerModels).find(Boolean) ||
           modelConfig.gateModel,
