@@ -3763,7 +3763,13 @@ describe('LobeOpenAICompatibleFactory', () => {
         instanceWithToolCalling = new RuntimeClass({ apiKey: 'test-key' });
       });
 
-      it('should use tool calling when configured', async () => {
+      it.each(['runtime', 'request'])('uses tool calling when enabled on the %s', async (mode) => {
+        const Runtime = createOpenAICompatibleRuntime({
+          baseURL: 'https://api.test.com',
+          provider: 'test-provider',
+        });
+        const runtime =
+          mode === 'runtime' ? instanceWithToolCalling : new Runtime({ apiKey: 'test-key' });
         const mockResponse = {
           choices: [
             {
@@ -3782,11 +3788,12 @@ describe('LobeOpenAICompatibleFactory', () => {
           ],
         };
 
-        vi.spyOn(instanceWithToolCalling['client'].chat.completions, 'create').mockResolvedValue(
-          mockResponse as any,
-        );
+        const create = vi
+          .spyOn(runtime['client'].chat.completions, 'create')
+          .mockResolvedValue(mockResponse);
 
         const payload = {
+          forceToolCalling: mode === 'request',
           messages: [{ content: 'Extract person info', role: 'user' as const }],
           model: 'test-model',
           schema: {
@@ -3799,9 +3806,9 @@ describe('LobeOpenAICompatibleFactory', () => {
           },
         };
 
-        const result = await instanceWithToolCalling.generateObject(payload);
+        const result = await runtime.generateObject(payload);
 
-        expect(instanceWithToolCalling['client'].chat.completions.create).toHaveBeenCalledWith(
+        expect(create).toHaveBeenCalledWith(
           {
             messages: payload.messages,
             model: payload.model,

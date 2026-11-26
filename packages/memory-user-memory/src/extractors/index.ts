@@ -1,4 +1,5 @@
 export { ActivityExtractor } from './activity';
+export { InvalidMemoryOutputError } from './base';
 export { ContextExtractor } from './context';
 export { ExperienceExtractor } from './experience';
 export { UserMemoryGateKeeper } from './gatekeeper';

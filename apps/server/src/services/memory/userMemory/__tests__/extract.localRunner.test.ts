@@ -85,7 +85,7 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
     mockFindById.mockResolvedValue({ status: AsyncTaskStatus.Processing });
   });
 
-  it('extracts every topic of every page in two passes and reports progress per topic', async () => {
+  it('extracts all layers in one pass per topic and reports progress across pages', async () => {
     mockGetTopicsForUser.mockResolvedValueOnce(page(50, 'a')).mockResolvedValueOnce(page(2, 'b'));
 
     await MemoryExtractionLocalRunner.runUserTopics(params);
@@ -96,13 +96,13 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
       expect.objectContaining({ cursor: page(50, 'a').cursor, userId: 'user-1' }),
       50,
     );
-    expect(mockExtractTopic).toHaveBeenCalledTimes(104);
+    expect(mockExtractTopic).toHaveBeenCalledTimes(52);
     expect(mockExtractTopic).toHaveBeenCalledWith(
       expect.objectContaining({
         asyncTaskId: 'task-1',
-        layers: [LayersEnum.Identity],
+        continueOnInvalidOutput: true,
+        layers: expect.arrayContaining(Object.values(LayersEnum)),
         reportProgress: false,
-        skipExtractedCheck: true,
         source: MemorySourceType.ChatTopic,
         topicId: 'b-1',
         userId: 'user-1',
@@ -113,29 +113,21 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
     expect(mockUpdate).not.toHaveBeenCalled();
   });
 
-  it('runs the identity pass only for topics the first pass extracted', async () => {
-    mockGetTopicsForUser.mockResolvedValueOnce(page(2, 'a'));
-    mockExtractTopic.mockImplementation(async (job) => ({
-      // a-0 was analysed by an earlier run, so the first pass skips it.
-      extracted: job.topicId !== 'a-0',
-    }));
+  it('finishes the other topics and reports incomplete work when output is invalid', async () => {
+    mockConfig.concurrency = 1;
+    mockGetTopicsForUser.mockResolvedValueOnce(page(3, 'a'));
+    mockExtractTopic.mockResolvedValueOnce({ extracted: false, invalidOutput: true });
 
     await MemoryExtractionLocalRunner.runUserTopics(params);
 
-    const calls = mockExtractTopic.mock.calls.map(([job]) => [
-      job.topicId,
-      job.layers,
-      job.skipExtractedCheck,
-    ]);
-    expect(calls).toEqual(
-      expect.arrayContaining([
-        ['a-0', expect.not.arrayContaining([LayersEnum.Identity]), undefined],
-        ['a-1', expect.not.arrayContaining([LayersEnum.Identity]), undefined],
-        ['a-1', [LayersEnum.Identity], true],
-      ]),
-    );
-    expect(calls).toHaveLength(3);
+    expect(mockExtractTopic).toHaveBeenCalledTimes(3);
     expect(mockIncrementProgress).toHaveBeenCalledTimes(2);
+    expect(mockUpdate).toHaveBeenCalledWith('task-1', {
+      error: expect.objectContaining({
+        body: { detail: expect.stringContaining('1 of the conversations') },
+      }),
+      status: AsyncTaskStatus.Error,
+    });
   });
 
   it('extracts up to five topics at once by default', async () => {
@@ -144,7 +136,6 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
     let inFlight = 0;
     let maxInFlight = 0;
     mockExtractTopic.mockImplementation(async (job) => {
-      if (job.skipExtractedCheck) return { extracted: true };
       inFlight += 1;
       maxInFlight = Math.max(maxInFlight, inFlight);
       const gate = deferred();
@@ -211,14 +202,12 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
   it('stops after a failing topic and leaves the error extractTopic already recorded', async () => {
     mockConfig.concurrency = 1;
     mockGetTopicsForUser.mockResolvedValueOnce(page(3, 'a'));
-    mockExtractTopic
-      .mockResolvedValueOnce({ extracted: true })
-      .mockRejectedValueOnce(new Error('model 403'));
+    mockExtractTopic.mockRejectedValueOnce(new Error('model 403'));
     mockFindById.mockResolvedValue({ status: AsyncTaskStatus.Error });
 
     await expect(MemoryExtractionLocalRunner.runUserTopics(params)).resolves.toBeUndefined();
 
-    expect(mockExtractTopic).toHaveBeenCalledTimes(2);
+    expect(mockExtractTopic).toHaveBeenCalledOnce();
     expect(mockIncrementProgress).not.toHaveBeenCalled();
     expect(mockUpdate).not.toHaveBeenCalled();
   });
@@ -258,7 +247,7 @@ describe('MemoryExtractionLocalRunner.runUserTopics', () => {
 
     await MemoryExtractionLocalRunner.runUserTopics(params);
 
-    expect(mockExtractTopic).toHaveBeenCalledTimes(2);
+    expect(mockExtractTopic).toHaveBeenCalledOnce();
     expect(mockIncrementProgress).toHaveBeenCalledTimes(1);
   });
 });

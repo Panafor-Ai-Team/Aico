@@ -37,6 +37,13 @@ const serializeForSpan = (value: unknown, limit = 4000) => {
 
 export type BaseMemoryExtractorConfig = BaseExtractorDependencies;
 
+export class InvalidMemoryOutputError extends Error {
+  constructor(cause: Error) {
+    super('The memory analysis model returned an invalid response.', { cause });
+    this.name = 'InvalidMemoryOutputError';
+  }
+}
+
 export abstract class BaseMemoryExtractor<
   TOutput,
   TExtractorTemplateProps extends ExtractorTemplateProps = ExtractorTemplateProps,
@@ -105,12 +112,26 @@ export abstract class BaseMemoryExtractor<
 
   protected abstract buildUserPrompt(options: TExtractorTemplateProps): string;
 
-  async structuredCall(options?: TExtractorOptions): Promise<TOutput> {
+  renderBatchInstructions(options: TExtractorTemplateProps): string {
+    return renderPlaceholderTemplate(this.getPrompt(), this.getTemplateProps(options));
+  }
+
+  parseOutput(result: unknown): TOutput {
+    const schema = this.getResultSchema();
+    if (!schema) return result as TOutput;
+
+    const parsed = schema.safeParse(result);
+    if (!parsed.success) throw new InvalidMemoryOutputError(parsed.error);
+    return parsed.data;
+  }
+
+  async structuredCall(options?: TExtractorOptions, forceToolCalling?: boolean): Promise<TOutput> {
     return tracer.startActiveSpan(`structuredCall: ${this.getPromptName()}`, async (span) => {
       await this.ensurePromptTemplate();
 
       const messages = this.buildMessages(options as TExtractorOptions);
       const payload: GenerateObjectPayload = {
+        ...(forceToolCalling && { forceToolCalling }),
         messages,
         model: this.model,
         schema: this.getSchema(options as unknown as TExtractorTemplateProps),
@@ -178,8 +199,7 @@ export abstract class BaseMemoryExtractor<
                 // ignore
               }
 
-              const schema = this.getResultSchema();
-              const parsedResult = (schema ? schema.parse(result) : result) as TOutput;
+              const parsedResult = this.parseOutput(result);
 
               span.setStatus({ code: SpanStatusCode.OK });
 

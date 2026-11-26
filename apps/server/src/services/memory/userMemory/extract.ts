@@ -16,6 +16,7 @@ import type {
 import {
   ActivityMemoryItemSchema,
   BenchmarkLocomoContextProvider,
+  InvalidMemoryOutputError,
   LobeChatTopicContextProvider,
   LobeChatTopicResultRecorder,
   MemoryExtractionService,
@@ -456,6 +457,10 @@ const buildAsyncTaskErrorFrom = (
   return new AsyncTaskError(AsyncTaskErrorType.ServerError, getMemoryExtractionErrorMessage(error));
 };
 
+const hasValidationError = (item: AsyncTaskStructuredErrorItem): boolean =>
+  item.name === 'InvalidMemoryOutputError' ||
+  (item.cause !== undefined && hasValidationError(item.cause));
+
 const normalizeActivityAssociationList = (value: unknown) => {
   if (value === null || value === undefined || value === '') return value;
   const list = Array.isArray(value) ? value : typeof value === 'object' ? [value] : value;
@@ -670,6 +675,7 @@ interface ResolvedMemoryServiceConfig {
 
 export interface TopicExtractionJob {
   asyncTaskId?: string;
+  continueOnInvalidOutput?: boolean;
   forceAll: boolean;
   forceTopics: boolean;
   from?: Date;
@@ -1011,7 +1017,7 @@ export class MemoryExtractionExecutor {
 
         if (!parsedItem.success) {
           errors.push(
-            makeTaskErrorItem('persist', new Error(parsedItem.error.message), {
+            makeTaskErrorItem('persist', new InvalidMemoryOutputError(parsedItem.error), {
               layer: LAYER_LABEL_MAP[LayersEnum.Activity],
               memoryIndex: index,
               preview: normalizedItem,
@@ -1829,9 +1835,17 @@ export class MemoryExtractionExecutor {
           };
 
           const service = new MemoryExtractionService({
+            batchCompatibleLayers:
+              job.continueOnInvalidOutput &&
+              MANAGED_PROVIDER_ID === 'cheapvibecode' &&
+              isManagedMemoryProvider(memoryServiceConfig.agents.layerExtractor.provider),
             config: memoryServiceConfig.modelConfig,
             db,
             language,
+            retryInvalidGatekeeperOutput:
+              job.continueOnInvalidOutput &&
+              MANAGED_PROVIDER_ID === 'cheapvibecode' &&
+              isManagedMemoryProvider(memoryServiceConfig.agents.gatekeeper.provider),
             runtimes,
           });
 
@@ -1953,6 +1967,21 @@ export class MemoryExtractionExecutor {
 
           if (tracePayload) {
             tracePayload.error = serializeError(error);
+          }
+          if (
+            job.continueOnInvalidOutput &&
+            (error instanceof InvalidMemoryOutputError ||
+              (error instanceof MemoryExtractionAggregateError &&
+                error.items.length > 0 &&
+                error.items.every(hasValidationError)))
+          ) {
+            return {
+              extracted: false,
+              invalidOutput: true,
+              layers: {},
+              memoryIds: [],
+              traceId: span.spanContext().traceId,
+            };
           }
           if (job.asyncTaskId && job.userInitiated) {
             try {
@@ -2281,7 +2310,9 @@ export class MemoryExtractionExecutor {
 
   private normalizeLayerError(layer: LayersEnum, stage: 'extract' | 'persist', error: unknown) {
     const message = getMemoryExtractionErrorMessage(error);
-    return new Error(`[${stage}] ${LAYER_LABEL_MAP[layer]}: ${message}`);
+    return new Error(`[${stage}] ${LAYER_LABEL_MAP[layer]}: ${message}`, {
+      cause: error instanceof InvalidMemoryOutputError ? error : undefined,
+    });
   }
 
   private async persistExtraction(

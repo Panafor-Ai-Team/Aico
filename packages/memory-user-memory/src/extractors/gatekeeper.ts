@@ -5,7 +5,7 @@ import { gatekeeperPrompt } from '../prompts';
 import type { GatekeeperResult } from '../schemas';
 import { GatekeeperResultSchema } from '../schemas';
 import type { GatekeeperOptions } from '../types';
-import { BaseMemoryExtractor } from './base';
+import { BaseMemoryExtractor, InvalidMemoryOutputError } from './base';
 
 export class UserMemoryGateKeeper extends BaseMemoryExtractor<GatekeeperResult, GatekeeperOptions> {
   getPrompt(): string {
@@ -60,7 +60,12 @@ export class UserMemoryGateKeeper extends BaseMemoryExtractor<GatekeeperResult, 
     return renderPlaceholderTemplate(this.promptTemplate!, this.getTemplateProps(options));
   }
 
-  async check(options: GatekeeperOptions = {}) {
-    return this.structuredCall(options);
+  async check(options: GatekeeperOptions = {}, retryInvalidOutput = false) {
+    try {
+      return await this.structuredCall(options);
+    } catch (error) {
+      if (!retryInvalidOutput || !(error instanceof InvalidMemoryOutputError)) throw error;
+      return this.structuredCall(options, true);
+    }
   }
 }

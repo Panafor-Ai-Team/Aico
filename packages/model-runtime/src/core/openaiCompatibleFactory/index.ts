@@ -1187,7 +1187,11 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
         // unavailable now` to json_schema requests, so DeepSeek-family models served
         // through generic OpenAI-compatible providers (aggregator gateways, custom
         // endpoints) must simulate structured output via forced tool calling.
-        if (generateObjectConfig?.useToolsCalling || detectModelProvider(model) === 'deepseek') {
+        if (
+          payload.forceToolCalling ||
+          generateObjectConfig?.useToolsCalling ||
+          detectModelProvider(model) === 'deepseek'
+        ) {
           log('using tool calling fallback for structured output');
           return await this.generateObjectViaToolCalling(payload, options, usagePayload);
         }

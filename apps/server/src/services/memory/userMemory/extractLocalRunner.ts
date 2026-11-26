@@ -15,21 +15,17 @@ const log = debug('lobe-server:memory:extract:local');
 
 const TOPIC_PAGE_SIZE = 50;
 
-/**
- * Topics extracted at once when `MEMORY_USER_MEMORY_CONCURRENCY` is unset. Each topic
- * makes about five model calls (gatekeeper, then four layers in parallel), so 5 topics
- * keep up to ~20 calls in flight. The Upstash path allows 20 topics per user.
- */
+// Topic preparation can overlap while the managed generation queue paces model calls.
 const DEFAULT_TOPIC_CONCURRENCY = 5;
 
-// Same two passes as the process-topic workflow: identity runs after the other layers.
-const CEPA_LAYERS: LayersEnum[] = [
+// Share retrieval and the gatekeeper decision. Persistence still writes identity last.
+const TOPIC_LAYERS: LayersEnum[] = [
   LayersEnum.Context,
   LayersEnum.Experience,
   LayersEnum.Preference,
   LayersEnum.Activity,
+  LayersEnum.Identity,
 ];
-const IDENTITY_LAYERS: LayersEnum[] = [LayersEnum.Identity];
 
 export interface LocalUserTopicsRunParams {
   asyncTaskId: string;
@@ -70,6 +66,7 @@ export class MemoryExtractionLocalRunner {
       const startedAt = Date.now();
       let cursor: ListTopicsForMemoryExtractorCursor | undefined;
       let processed = 0;
+      let invalidTopics = 0;
       // Set on cancellation or the first failure; topics not started yet are then skipped.
       let stopped = false;
 
@@ -83,9 +80,11 @@ export class MemoryExtractionLocalRunner {
         const topicStartedAt = Date.now();
         const job = {
           asyncTaskId,
+          continueOnInvalidOutput: true,
           forceAll: false,
           forceTopics: false,
           from,
+          layers: TOPIC_LAYERS,
           reportProgress: false,
           source: MemorySourceType.ChatTopic,
           to,
@@ -96,16 +95,10 @@ export class MemoryExtractionLocalRunner {
         };
 
         try {
-          // On failure extractTopic marks the task Error and throws, which ends the run.
-          const first = await executor.extractTopic({ ...job, layers: CEPA_LAYERS });
-          // The first pass marks the topic completed, so the identity pass has to skip
-          // that check. A topic the first pass skipped (already analysed) gets no identity pass.
-          if (first?.extracted) {
-            await executor.extractTopic({
-              ...job,
-              layers: IDENTITY_LAYERS,
-              skipExtractedCheck: true,
-            });
+          const result = await executor.extractTopic(job);
+          if (result.invalidOutput) {
+            invalidTopics += 1;
+            return;
           }
         } catch (error) {
           stopped = true;
@@ -134,12 +127,25 @@ export class MemoryExtractionLocalRunner {
         cursor = page.ids.length === TOPIC_PAGE_SIZE ? page.cursor : undefined;
       } while (cursor);
 
+      if (
+        invalidTopics > 0 &&
+        !(await taskModel.isUserMemoryExtractionCancellationRequested(asyncTaskId))
+      ) {
+        await this.markFailed(
+          params,
+          new Error(
+            `Invalid model output prevented analysis for ${invalidTopics} of the conversations. Retry to process the unfinished conversations.`,
+          ),
+        );
+      }
+
       const durationMs = Date.now() - startedAt;
       console.info('[memory-extraction] local run finished', {
         // Wall time per topic with `concurrency` topics in flight; per-topic latency is in the debug log.
         wallMsPerTopic: processed > 0 ? Math.round(durationMs / processed) : 0,
         concurrency,
         durationMs,
+        invalidTopics,
         processedTopics: processed,
         taskId: asyncTaskId,
       });

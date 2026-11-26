@@ -1,10 +1,16 @@
 import { renderPlaceholderTemplate } from '@lobechat/context-engine';
+import { z } from 'zod';
 
 import { activityPrompt } from '../prompts';
 import type { ActivityMemory } from '../schemas';
 import { ActivityMemorySchema } from '../schemas';
 import type { ExtractorTemplateProps } from '../types';
 import { BaseMemoryExtractor } from './base';
+
+const activityOutputShape = z.object({ memories: z.array(z.unknown()) });
+const activityOutputSchema = z.custom<ActivityMemory>(
+  (value) => activityOutputShape.safeParse(value).success,
+);
 
 export class ActivityExtractor extends BaseMemoryExtractor<ActivityMemory> {
   getPrompt(): string {
@@ -19,9 +25,9 @@ export class ActivityExtractor extends BaseMemoryExtractor<ActivityMemory> {
     return ActivityMemorySchema;
   }
 
-  // Activity schema uses JSON Schema directly; no zod validation is applied here.
+  // Individual items are normalized and validated during persistence.
   protected getResultSchema() {
-    return undefined;
+    return activityOutputSchema;
   }
 
   getTemplateProps(options: ExtractorTemplateProps) {
