@@ -151,6 +151,9 @@ const config = {
   // Windows/Linux locale packs. Keep the English variants on every platform.
   electronLanguages: ['en', 'en_GB', 'en_US', 'en-GB', 'en-US'],
 
+  // Electron and the Linux launcher use this name to associate a window with its dock icon.
+  extraMetadata: { desktopName: `${packageJSON.name}.desktop` },
+
   files: [
     'dist',
     'resources',
@@ -169,7 +172,7 @@ const config = {
   generateUpdatesFilesForAllChannels: true,
   linux: {
     category: 'Utility',
-    icon: 'build/icon.png',
+    icon: 'build/icons',
     maintainer: 'Panafor AI Team',
     target: ['AppImage', 'snap', 'deb', 'rpm', 'tar.gz'],
   },

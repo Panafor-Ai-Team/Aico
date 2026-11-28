@@ -11,10 +11,22 @@ describe('desktop branding', () => {
   it('uses the Panachat identity and icons in the installer', () => {
     expect(packageJson.productName).toMatch(/^Panachat(?:-Beta|-Nightly)?$/);
     expect(config.appId).toBe('com.panafor.panachat');
-    expect(config.linux.icon).toBe('build/icon.png');
     expect(config.mac.icon).toBe('build/Icon.icns');
     expect(config.win).toMatchObject({ executableName: 'Panachat', icon: 'build/icon.ico' });
     expect(config.protocols[0].schemes[0]).toMatch(/^panachat(?:-\w+)?$/);
+  });
+
+  it('matches the Linux window identity to the desktop entry for this release channel', () => {
+    expect(config.extraMetadata?.desktopName).toBe(`${packageJson.name}.desktop`);
+  });
+
+  it('supplies the Linux icon theme with the logo at launcher and dock sizes', async () => {
+    for (const size of [16, 24, 32, 48, 64, 128, 256, 512]) {
+      const file = new URL(`./${config.linux.icon}/${size}x${size}.png`, import.meta.url);
+      const png = await readFile(file);
+      expect(png.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    }
   });
 
   it('uses the product logo on the native splash and offline pages', async () => {
