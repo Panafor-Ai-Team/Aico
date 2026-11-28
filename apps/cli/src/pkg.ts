@@ -10,7 +10,14 @@ import { createRequire } from 'node:module';
  * the path outside the package once everything is bundled into a single file.
  */
 const require = createRequire(import.meta.url);
-const pkg = require('../package.json') as { name: string; version: string };
+const pkg = require('../package.json') as {
+  name: string;
+  productName?: string;
+  productSite?: string;
+  version: string;
+};
 
+export const cliProductName = pkg.productName || 'LobeHub';
+export const cliProductSite = pkg.productSite;
 export const cliPackageName = pkg.name;
 export const cliVersion = pkg.version;

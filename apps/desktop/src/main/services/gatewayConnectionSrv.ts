@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import os from 'node:os';
 
+import { OFFICIAL_DEVICE_GATEWAY_URL } from '@lobechat/const/url';
 import type {
   EnrollWorkspaceParams,
   EnrollWorkspaceResult,
@@ -905,12 +906,12 @@ export default class GatewayConnectionService extends ServiceModule {
   // ─── Gateway URL ───
 
   private getGatewayUrl(): string | undefined {
-    // Env override wins (build-time / dev: point at a local `wrangler dev` gateway),
-    // then the user-configured store value. There is no hosted default: Panachat
-    // does not run a device gateway, so without a URL the gateway stays off.
-    return (
-      getDesktopEnv().DEVICE_GATEWAY_URL || this.app.storeManager.get('gatewayUrl') || undefined
-    );
+    const override = getDesktopEnv().DEVICE_GATEWAY_URL;
+    if (override) return override;
+
+    // Earlier releases stored the upstream service as the default value.
+    const storedUrl = this.app.storeManager.get('gatewayUrl')?.trim().replace(/\/+$/, '');
+    return storedUrl && storedUrl !== OFFICIAL_DEVICE_GATEWAY_URL ? storedUrl : undefined;
   }
 
   // ─── Token Helpers ───

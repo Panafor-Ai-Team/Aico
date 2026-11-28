@@ -1,12 +1,16 @@
+import path from 'node:path';
+
 import type {
   DesktopNotificationResult,
   ShowDesktopNotificationParams,
 } from '@lobechat/electron-client-ipc';
 import { app, Notification } from 'electron';
 
+import { resourcesDir } from '@/const/dir';
 import { getIpcContext } from '@/utils/ipc';
 import { createLogger } from '@/utils/logger';
 import * as electronIs from '@/utils/platform';
+import branding from '~common/branding.json';
 
 import { ControllerModule, IpcMethod } from './index';
 
@@ -56,7 +60,8 @@ export default class NotificationCtr extends ControllerModule {
     }
 
     const notification = new Notification({
-      body: 'Panachat can now send you notifications.',
+      body: `${branding.name} can now send you notifications.`,
+      icon: path.join(resourcesDir, 'brand-icon.png'),
       title: 'Notification Permission',
     });
 
@@ -89,7 +94,7 @@ export default class NotificationCtr extends ControllerModule {
 
       // Set app user model ID on Windows
       if (electronIs.windows()) {
-        app.setAppUserModelId('com.panafor.panachat');
+        app.setAppUserModelId(branding.appId);
         logger.debug('Set Windows App User Model ID for notifications');
       }
 
@@ -134,6 +139,7 @@ export default class NotificationCtr extends ControllerModule {
         body: params.body,
         // Add more configuration to ensure notifications display properly
         hasReply: false,
+        icon: path.join(resourcesDir, 'brand-icon.png'),
         silent: params.silent || false,
         timeoutType: 'default',
         title: params.title,

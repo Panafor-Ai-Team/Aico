@@ -3,6 +3,7 @@ import path from 'node:path';
 import { app } from 'electron';
 
 import * as electronIs from '@/utils/platform';
+import branding from '~common/branding.json';
 
 // Must run BEFORE any module captures `app.getPath('userData')` (e.g. `@/const/dir`
 // reads it at top level). Once a path is read, `setName` / `setPath` no-op for it.
@@ -17,10 +18,10 @@ if (electronIs.dev()) {
   // enough: Electron's single-instance lock is keyed by the userData dir, so
   // distinct dirs let multiple dev instances run concurrently. Override with an
   // absolute path via LOBE_DESKTOP_USER_DATA_DIR for multi-instance testing.
-  app.setName('lobehub-desktop-dev');
+  app.setName(branding.name);
   const userDataOverride = process.env.LOBE_DESKTOP_USER_DATA_DIR;
   app.setPath(
     'userData',
-    userDataOverride || path.join(app.getPath('appData'), 'lobehub-desktop-dev'),
+    userDataOverride || path.join(app.getPath('appData'), `${branding.scheme}-desktop-dev`),
   );
 }

@@ -1,6 +1,5 @@
 import path from 'node:path';
 
-import { GITHUB, GITHUB_ISSUES, OFFICIAL_SITE } from '@lobechat/const/url';
 import type { TrayNavigationSnapshot } from '@lobechat/electron-client-ipc';
 import type { MenuItemConstructorOptions } from 'electron';
 import { app, clipboard, Menu, shell } from 'electron';
@@ -9,6 +8,7 @@ import { isDev } from '@/const/env';
 import { HETERO_AGENT_DIR } from '@/const/heteroAgent';
 import NotificationCtr from '@/controllers/NotificationCtr';
 import SystemController from '@/controllers/SystemCtr';
+import branding from '~common/branding.json';
 
 import { buildTrayMenuTemplate } from '../trayMenu';
 import type { ContextMenuData, IMenuPlatform, MenuOptions } from '../types';
@@ -258,19 +258,23 @@ export class MacOSMenu extends BaseMenuPlatform implements IMenuPlatform {
         submenu: [
           {
             click: async () => {
-              await shell.openExternal(OFFICIAL_SITE);
+              await shell.openExternal(branding.site);
             },
             label: t('help.visitWebsite'),
           },
           {
             click: async () => {
-              await shell.openExternal(GITHUB);
+              await shell.openExternal(
+                `https://github.com/${branding.repository.owner}/${branding.repository.repo}`,
+              );
             },
             label: t('help.githubRepo'),
           },
           {
             click: async () => {
-              await shell.openExternal(GITHUB_ISSUES);
+              await shell.openExternal(
+                `https://github.com/${branding.repository.owner}/${branding.repository.repo}/issues/new/choose`,
+              );
             },
             label: t('help.reportIssue'),
           },

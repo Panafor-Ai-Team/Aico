@@ -1,7 +1,8 @@
-import { OFFICIAL_URL } from '@lobechat/const/url';
 import { createEnv } from '@t3-oss/env-core';
 import { memoize } from 'es-toolkit';
 import { z } from 'zod';
+
+import branding from '~common/branding.json';
 
 const normalizeEnvString = (input: unknown) => {
   if (typeof input !== 'string') return undefined;
@@ -88,8 +89,7 @@ export const getDesktopEnv = memoize(() =>
       DESKTOP_EXTERNAL_NAVIGATION_HOSTS: z.string().optional().default(''),
 
       // device gateway url override (dev: point at a local `wrangler dev` instance,
-      // e.g. http://localhost:8787). Falls back to the stored value, then the
-      // production gateway.
+      // e.g. http://localhost:8787). Falls back to a configured store value.
       DEVICE_GATEWAY_URL: z.string().url().optional(),
 
       // Force use dev-app-update.yml even in packaged app (for testing updates)
@@ -103,7 +103,14 @@ export const getDesktopEnv = memoize(() =>
       NODE_ENV: z.enum(['development', 'production', 'test']).optional(),
 
       // cloud server url (can be overridden for selfhost/dev)
-      OFFICIAL_CLOUD_SERVER: z.string().optional().default(OFFICIAL_URL),
+      OFFICIAL_CLOUD_SERVER: z
+        .string()
+        .optional()
+        .default(
+          process.env.NODE_ENV === 'development'
+            ? process.env.APP_URL || 'http://localhost:3010'
+            : branding.site,
+        ),
 
       // updater
       // process.env.xxx will replace in build stage

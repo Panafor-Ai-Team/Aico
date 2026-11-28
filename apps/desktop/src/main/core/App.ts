@@ -7,7 +7,7 @@ import { ElectronIPCServer } from '@lobechat/electron-server-ipc';
 import { app, ipcMain, nativeTheme, protocol } from 'electron';
 
 import { name } from '@/../../package.json';
-import { binDir, buildDir } from '@/const/dir';
+import { binDir, resourcesDir } from '@/const/dir';
 import { isDev } from '@/const/env';
 import type { IControlModule } from '@/controllers';
 import AuthCtr from '@/controllers/AuthCtr';
@@ -97,7 +97,7 @@ export class App {
     logger.info(` lng: ${app.getLocale()}`);
     logger.info(` res: ${binDir}`);
     logger.info('----------------------------------------------');
-    logger.info('Starting LobeHub...');
+    logger.info('Starting Panachat...');
 
     // Append the CLI wrapper directory to PATH so spawned shells can resolve
     // `lobehub` / `lh` / `lobe`. Managed binary dirs (e.g. agent-browser) are
@@ -507,7 +507,7 @@ export class App {
 
     logger.debug('Setting up dev branding');
     if (electronIs.macOS()) {
-      app.dock!.setIcon(path.join(buildDir, 'icon-dev.png'));
+      app.dock!.setIcon(path.join(resourcesDir, 'brand-icon.png'));
     }
   };
 

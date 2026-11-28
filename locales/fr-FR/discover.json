@@ -71,6 +71,7 @@
   "assistants.status.deprecated.subtitle": "Cet Agent est actuellement indisponible. Raisons possibles :",
   "assistants.status.deprecated.title": "Agent indisponible",
   "assistants.status.support": "Pour toute question, veuillez copier le lien et l'envoyer à <email>{{supportEmail}}</email> pour obtenir de l'aide.",
+  "assistants.status.unpublished.message": "Cet Agent est en cours de révision.",
   "assistants.status.unpublished.subtitle": "Cet Agent est en cours de révision. Pour confirmer son statut, copiez le lien et envoyez-le à <email>{{supportEmail}}</email>.",
   "assistants.status.unpublished.title": "Agent en cours de révision",
   "assistants.suggestions": "Agents similaires",

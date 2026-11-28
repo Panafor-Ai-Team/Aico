@@ -2,6 +2,8 @@ import path from 'node:path';
 
 import fs from 'fs-extra';
 
+import branding from '../../apps/desktop/src/common/branding.json';
+
 type ReleaseType = 'stable' | 'beta' | 'nightly' | 'canary';
 
 // Get command line arguments for the script
@@ -28,37 +30,6 @@ const rootDir = path.resolve(__dirname, '../..');
 
 // Path to the desktop app package.json
 const desktopPackageJsonPath = path.join(rootDir, 'apps/desktop/package.json');
-const buildDir = path.join(rootDir, 'apps/desktop/build');
-
-// Update app icon
-function updateAppIcon(type: 'beta' | 'nightly') {
-  console.log(`📦 Updating app icon for ${type} version...`);
-  try {
-    const iconSuffix = type === 'beta' ? 'beta' : 'nightly';
-    const iconMappings = [
-      { ext: '.png', source: `icon-${iconSuffix}.png`, target: 'icon.png' },
-      { ext: '.icns', source: `Icon-${iconSuffix}.icns`, target: 'Icon.icns' },
-      { ext: '.ico', source: `icon-${iconSuffix}.ico`, target: 'icon.ico' },
-    ];
-
-    for (const mapping of iconMappings) {
-      const sourceFile = path.join(buildDir, mapping.source);
-      const targetFile = path.join(buildDir, mapping.target);
-
-      if (fs.existsSync(sourceFile)) {
-        if (sourceFile !== targetFile) {
-          fs.copyFileSync(sourceFile, targetFile);
-          console.log(`  ✅ Copied ${mapping.source} to ${mapping.target}`);
-        }
-      } else {
-        console.warn(`  ⚠️ Warning: Source icon not found: ${sourceFile}`);
-      }
-    }
-  } catch (error) {
-    console.error('  ❌ Error updating icons:', error);
-    // Don't terminate the program, continue processing package.json
-  }
-}
 
 function updatePackageJson() {
   console.log(`⚙️ Updating ${desktopPackageJsonPath} for ${releaseType} version ${version}...`);
@@ -73,35 +44,10 @@ function updatePackageJson() {
     // Always update the version number
     packageJson.version = version;
 
-    // Modify other fields based on releaseType
-    switch (releaseType) {
-      case 'stable': {
-        packageJson.productName = 'Panachat';
-        packageJson.name = 'panachat-desktop';
-        console.log('🌟 Setting as Stable version.');
-        break;
-      }
-      case 'beta': {
-        packageJson.productName = 'Panachat-Beta';
-        packageJson.name = 'panachat-desktop-beta';
-        console.log('🧪 Setting as Beta version.');
-        updateAppIcon('beta');
-        break;
-      }
-      case 'nightly': {
-        packageJson.productName = 'Panachat-Nightly';
-        packageJson.name = 'panachat-desktop-nightly';
-        console.log('🌙 Setting as Nightly version.');
-        updateAppIcon('nightly');
-        break;
-      }
-      case 'canary': {
-        packageJson.productName = 'Panachat';
-        packageJson.name = 'panachat-desktop-canary';
-        console.log('🐤 Setting as Canary version (same app name and icon as stable).');
-        break;
-      }
-    }
+    const packageSuffix = releaseType === 'stable' ? '' : `-${releaseType}`;
+    const productSuffix = { beta: '-Beta', canary: '', nightly: '-Nightly', stable: '' };
+    packageJson.name = `${branding.scheme}-desktop${packageSuffix}`;
+    packageJson.productName = `${branding.name}${productSuffix[releaseType]}`;
 
     // Write back to file
     fs.writeJsonSync(desktopPackageJsonPath, packageJson, { spaces: 2 });

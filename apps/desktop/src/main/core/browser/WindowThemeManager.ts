@@ -1,10 +1,7 @@
-import path from 'node:path';
-
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { type BrowserWindow, type BrowserWindowConstructorOptions, nativeTheme } from 'electron';
 
-import { buildDir } from '@/const/dir';
-import { isDev, isLinux, isMac, isWindows } from '@/const/env';
+import { isLinux, isMac, isWindows } from '@/const/env';
 import { createLogger } from '@/utils/logger';
 
 import {
@@ -21,7 +18,6 @@ const MACOS_VIBRANCY = 'sidebar';
 
 interface WindowsThemeConfig {
   backgroundColor: string;
-  icon?: string;
   titleBarOverlay: {
     color: string;
     height: number;
@@ -120,7 +116,6 @@ export class WindowThemeManager {
   private getWindowsConfig(isDarkMode: boolean): WindowsThemeConfig {
     return {
       backgroundColor: isDarkMode ? BACKGROUND_DARK : BACKGROUND_LIGHT,
-      icon: isDev ? path.join(buildDir, 'icon-dev.ico') : undefined,
       titleBarOverlay: this.getWindowsTitleBarOverlay(isDarkMode),
       titleBarStyle: 'hidden',
     };

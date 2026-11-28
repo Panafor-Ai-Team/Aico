@@ -15,7 +15,8 @@ vi.mock('../auth/apiKey', () => ({
 vi.mock('../auth/credentials', () => ({
   saveCredentials: vi.fn(),
 }));
-vi.mock('../settings', () => ({
+vi.mock(import('../settings'), async (importOriginal) => ({
+  ...(await importOriginal()),
   loadSettings: vi.fn().mockReturnValue(null),
   saveSettings: vi.fn(),
 }));

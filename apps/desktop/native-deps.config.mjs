@@ -10,11 +10,7 @@
  */
 import os from 'node:os';
 
-import {
-  copyModulesToSource,
-  getDependenciesForModules,
-  getModuleFilesConfig,
-} from './module-deps.config.mjs';
+import { getDependenciesForModules, getModuleFilesConfig } from './module-deps.config.mjs';
 
 /**
  * Get the current target platform
@@ -55,7 +51,7 @@ export function getAllNativeDependencies() {
 
 /**
  * Generate files config objects for electron-builder to explicitly copy native modules.
- * This uses object form to ensure scoped packages with pnpm symlinks are properly copied.
+ * Files are copied from their resolved package directories, including pnpm dependencies.
  * @returns {Array<{from: string, to: string, filter: string[]}>}
  */
 export function getNativeModulesFilesConfig() {
@@ -68,12 +64,12 @@ export function getNativeModulesFilesConfig() {
  */
 export function getAsarUnpackPatterns() {
   return [
-    'node_modules/@lydell/node-pty-*/prebuilds/**/*.node',
-    'node_modules/@lydell/node-pty-*/prebuilds/*/spawn-helper',
-    'node_modules/font-list/libs/darwin/fontlist',
-    'node_modules/get-windows/main',
-    'node_modules/node-mac-permissions/build/Release/permissions.node',
-    'node_modules/node-screenshots-*/*.node',
+    '**/node_modules/@lydell/node-pty-*/prebuilds/**/*.node',
+    '**/node_modules/@lydell/node-pty-*/prebuilds/*/spawn-helper',
+    '**/node_modules/font-list/libs/darwin/fontlist',
+    '**/node_modules/get-windows/main',
+    '**/node_modules/node-mac-permissions/build/Release/permissions.node',
+    '**/node_modules/node-screenshots-*/*.node',
   ];
 }
 
@@ -83,13 +79,4 @@ export function getAsarUnpackPatterns() {
  */
 export function getNativeExternalDependencies() {
   return getAllNativeDependencies();
-}
-
-/**
- * Copy native modules to source node_modules, resolving pnpm symlinks.
- * This is used in beforePack hook to ensure native modules are properly
- * included in the asar archive (electron-builder glob doesn't follow symlinks).
- */
-export async function copyNativeModulesToSource() {
-  await copyModulesToSource(nativeModules, 'native module', dependencyOptions);
 }

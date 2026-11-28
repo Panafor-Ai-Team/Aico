@@ -1,45 +1,31 @@
-import { app } from 'electron';
+import { getDesktopEnv } from '@/env';
+import { dev } from '@/utils/platform';
+import branding from '~common/branding.json';
 
 import type { McpSchema, ProtocolUrlParsed } from '../types/protocol';
 
-export type AppChannel = 'stable' | 'beta' | 'nightly';
+const releaseChannels = ['beta', 'canary', 'nightly'] as const;
+type AppChannel = 'stable' | (typeof releaseChannels)[number];
 
-/** Base URL scheme registered by the desktop app (channel builds append `-beta`, `-nightly`, `-dev`). */
-export const PROTOCOL_SCHEME_BASE = 'panachat';
+const getAppChannel = (): AppChannel =>
+  releaseChannels.find((channel) => channel === getDesktopEnv().UPDATE_CHANNEL) ?? 'stable';
 
 export const getProtocolScheme = (): string => {
-  // In Electron environment, version can be determined in multiple ways
-  const bundleId = app.name;
-  const appPath = app.getPath('exe');
-
-  // Determine by bundle identifier
-  if (bundleId?.toLowerCase().includes('nightly')) return `${PROTOCOL_SCHEME_BASE}-nightly`;
-  if (bundleId?.toLowerCase().includes('beta')) return `${PROTOCOL_SCHEME_BASE}-beta`;
-  if (bundleId?.includes('dev')) return `${PROTOCOL_SCHEME_BASE}-dev`;
-
-  // Determine by executable file path
-  if (appPath?.toLowerCase().includes('nightly')) return `${PROTOCOL_SCHEME_BASE}-nightly`;
-  if (appPath?.toLowerCase().includes('beta')) return `${PROTOCOL_SCHEME_BASE}-beta`;
-  if (appPath?.includes('dev')) return `${PROTOCOL_SCHEME_BASE}-dev`;
-
-  return PROTOCOL_SCHEME_BASE;
+  if (dev()) return `${branding.scheme}-dev`;
+  const channel = getAppChannel();
+  return channel === 'stable' ? branding.scheme : `${branding.scheme}-${channel}`;
 };
 
-export const getVersionInfo = (): { channel: AppChannel; protocolScheme: string } => {
-  const protocolScheme = getProtocolScheme();
+export const getVersionInfo = (): { channel: AppChannel; protocolScheme: string } => ({
+  channel: getAppChannel(),
+  protocolScheme: getProtocolScheme(),
+});
 
-  let appChannel: AppChannel = 'stable';
-  if (protocolScheme.includes('nightly')) {
-    appChannel = 'nightly';
-  } else if (protocolScheme.includes('beta')) {
-    appChannel = 'beta';
-  }
-
-  return {
-    channel: appChannel,
-    protocolScheme,
-  };
-};
+const supportedProtocols = new Set([
+  `${branding.scheme}:`,
+  `${branding.scheme}-dev:`,
+  ...releaseChannels.map((channel) => `${branding.scheme}-${channel}:`),
+]);
 
 /**
  * Validate MCP Schema object structure
@@ -101,10 +87,7 @@ export const parseProtocolUrl = (url: string): ProtocolUrlParsed | null => {
     const parsedUrl = new URL(url);
 
     // Support multiple protocol schemes
-    const validProtocols = ['', '-dev', '-nightly', '-beta'].map(
-      (suffix) => `${PROTOCOL_SCHEME_BASE}${suffix}:`,
-    );
-    if (!validProtocols.includes(parsedUrl.protocol)) {
+    if (!supportedProtocols.has(parsedUrl.protocol)) {
       return null;
     }
 
@@ -152,10 +135,10 @@ export function generateRFCProtocolUrl(params: {
   marketId?: string;
   /** MCP Schema object */
   schema: McpSchema;
-  /** Protocol scheme (default: PROTOCOL_SCHEME_BASE) */
+  /** Protocol scheme for the desktop release channel. */
   scheme?: string;
 }): string {
-  const { id, schema, marketId, scheme = PROTOCOL_SCHEME_BASE } = params;
+  const { id, schema, marketId, scheme = branding.scheme } = params;
 
   // Validate schema.identifier matches id
   if (schema.identifier !== id) {
@@ -200,7 +183,7 @@ export function generateRFCProtocolUrl(params: {
  *     identifier: 'edgeone-mcp',
  *     name: 'EdgeOne MCP',
  *     author: 'Higress Team',
- *     description: 'EdgeOne API integration for LobeChat',
+ *     description: 'EdgeOne API integration for Panachat',
  *     version: '1.0.0',
  *     config: {
  *       type: 'stdio',

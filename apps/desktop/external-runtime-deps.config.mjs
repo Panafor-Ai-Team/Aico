@@ -1,8 +1,4 @@
-import {
-  copyModulesToSource,
-  getDependenciesForModules,
-  getModuleFilesConfig,
-} from './module-deps.config.mjs';
+import { getDependenciesForModules, getModuleFilesConfig } from './module-deps.config.mjs';
 
 /**
  * Non-native modules intentionally externalized from the main-process bundle.
@@ -26,8 +22,4 @@ export function getAllExternalRuntimeDependencies() {
  */
 export function getExternalRuntimeModulesFilesConfig() {
   return getModuleFilesConfig(externalRuntimeModules);
-}
-
-export async function copyExternalRuntimeModulesToSource() {
-  await copyModulesToSource(externalRuntimeModules, 'runtime external module');
 }

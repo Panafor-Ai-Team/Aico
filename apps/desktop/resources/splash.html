@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Aico</title>
+    <title>Panachat</title>
     <style>
       .drag-bar {
         position: fixed;
@@ -37,50 +37,12 @@
       .container {
         text-align: center;
       }
-
-      .lobe-brand-loading {
-        width: 120px;
-        height: auto;
-      }
-
-      .lobe-brand-loading path {
-        fill: currentcolor;
-        fill-opacity: 0%;
-        stroke: currentcolor;
-        stroke-dasharray: 1000;
-        stroke-dashoffset: 1000;
-        stroke-width: 0.25em;
-
-        animation:
-          draw 2s cubic-bezier(0.4, 0, 0.2, 1) infinite,
-          fill 2s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-      }
-
-      @keyframes draw {
-        0% {
-          stroke-dashoffset: 1000;
-        }
-
-        100% {
-          stroke-dashoffset: 0;
-        }
-      }
-
-      @keyframes fill {
-        30% {
-          fill-opacity: 5%;
-        }
-
-        100% {
-          fill-opacity: 100%;
-        }
-      }
     </style>
   </head>
   <body>
     <div class="drag-bar"></div>
     <div class="container">
-      <img alt="Aico" class="lobe-brand-loading" height="48" src="./brand-icon.png" width="48" />
+      <img alt="Panachat" height="120" src="./brand-icon.png" width="120" />
     </div>
   </body>
 </html>

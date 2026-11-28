@@ -181,6 +181,7 @@ export default class Browser {
       darkTheme: this.themeManager.isDarkMode,
       frame: false,
       height: resolvedState.height,
+      ...(!isMac && { icon: path.join(resourcesDir, 'brand-icon.png') }),
       show: false,
       title,
       webPreferences: {

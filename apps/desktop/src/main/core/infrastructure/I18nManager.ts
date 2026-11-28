@@ -67,7 +67,9 @@ export class I18nManager {
     logger.info(`i18n initialized, language: ${i18n.language}`);
 
     // Preload base namespaces
-    await this.loadLocale(i18n.language);
+    await Promise.all(
+      [...new Set(['en', i18n.language])].map((language) => this.loadLocale(language)),
+    );
 
     this.initialized = true;
 

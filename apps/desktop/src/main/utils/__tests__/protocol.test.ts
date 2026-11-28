@@ -1,9 +1,36 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { McpSchema } from '../../types/protocol';
-import { generateRFCProtocolUrl, parseProtocolUrl } from '../protocol';
+import { generateRFCProtocolUrl, getProtocolScheme, parseProtocolUrl } from '../protocol';
+
+const env = vi.hoisted(() => ({ channel: undefined as string | undefined, dev: false }));
+vi.mock('@/env', () => ({ getDesktopEnv: () => ({ UPDATE_CHANNEL: env.channel }) }));
+vi.mock('@/utils/platform', () => ({ dev: () => env.dev }));
 
 describe('Protocol', () => {
+  it.each([
+    ['stable', 'panachat'],
+    ['beta', 'panachat-beta'],
+    ['canary', 'panachat-canary'],
+    ['nightly', 'panachat-nightly'],
+  ])('registers and parses the %s release scheme', (channel, scheme) => {
+    env.channel = channel;
+    expect(getProtocolScheme()).toBe(scheme);
+    expect(parseProtocolUrl(`${scheme}://plugin/install`)).toMatchObject({
+      action: 'install',
+      urlType: 'plugin',
+    });
+  });
+
+  it('keeps development deep links separate from installed app links', () => {
+    env.dev = true;
+    try {
+      expect(getProtocolScheme()).toBe('panachat-dev');
+    } finally {
+      env.dev = false;
+    }
+  });
+
   describe('generateRFCProtocolUrl', () => {
     it('should generate valid RFC protocol URL for stdio type', () => {
       const schema: McpSchema = {
@@ -101,7 +128,7 @@ describe('Protocol', () => {
       const url = generateRFCProtocolUrl({
         id: 'test-mcp',
         schema,
-        marketId: 'lobehub',
+        marketId: 'panachat',
       });
 
       const parsed = parseProtocolUrl(url);
@@ -111,7 +138,7 @@ describe('Protocol', () => {
       expect(parsed?.action).toBe('install');
       expect(parsed?.params.type).toBe('mcp');
       expect(parsed?.params.id).toBe('test-mcp');
-      expect(parsed?.params.marketId).toBe('lobehub');
+      expect(parsed?.params.marketId).toBe('panachat');
       expect(parsed?.originalUrl).toBe(url);
 
       // Verify that the schema can be parsed

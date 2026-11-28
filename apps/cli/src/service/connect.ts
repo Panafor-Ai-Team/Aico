@@ -6,6 +6,7 @@ import path from 'node:path';
 import { loadCredentials } from '../auth/credentials';
 import { CLI_API_KEY_ENV } from '../constants/auth';
 import { getRunningDaemonPid } from '../daemon/manager';
+import { cliProductName } from '../pkg';
 
 const SERVICE_NAME = 'lobehub-connect.service';
 const ENV_NAME_PATTERN = /^[A-Z_]\w*$/i;
@@ -70,7 +71,7 @@ function renderUnit(): string {
 
   return [
     '[Unit]',
-    'Description=LobeHub CLI connect service',
+    `Description=${cliProductName} CLI connect service`,
     'After=network-online.target',
     'Wants=network-online.target',
     'StartLimitIntervalSec=60',

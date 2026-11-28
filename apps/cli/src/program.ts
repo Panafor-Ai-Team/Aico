@@ -36,7 +36,7 @@ import { registerUpdateCommand } from './commands/update';
 import { registerUserCommand } from './commands/user';
 import { registerVerifyCommand } from './commands/verify';
 import { registerAcceptanceCommands } from './commands/verifyAcceptance';
-import { cliVersion } from './pkg';
+import { cliProductName, cliVersion } from './pkg';
 import { executeToolCall } from './tools';
 
 export function createProgram() {
@@ -44,7 +44,7 @@ export function createProgram() {
 
   program
     .name('lh')
-    .description('LobeHub CLI - manage and connect to LobeHub services')
+    .description(`${cliProductName} CLI - manage and connect to ${cliProductName} services`)
     .version(cliVersion);
 
   const internalToolWorker = program

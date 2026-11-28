@@ -3,6 +3,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../api/client';
 import { resolveWorkspaceId } from '../api/workspace';
+import { cliProductName } from '../pkg';
 import {
   type BoxTableRow,
   formatCost,
@@ -177,7 +178,11 @@ export function registerConfigCommand(program: Command) {
 
         const monthLabel = options.month || new Date().toISOString().slice(0, 7);
         const mode = options.daily ? 'Daily' : 'Monthly';
-        printBoxTable(columns, rows, `LobeHub Token Usage Report - ${mode} (${monthLabel})`);
+        printBoxTable(
+          columns,
+          rows,
+          `${cliProductName} Token Usage Report - ${mode} (${monthLabel})`,
+        );
 
         // Calendar heatmap - fetch past 12 months
         const now = new Date();

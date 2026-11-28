@@ -94,7 +94,6 @@ describe('WindowThemeManager', () => {
 
       expect(config).toEqual({
         backgroundColor: '#1a1a1a',
-        icon: undefined,
         titleBarOverlay: {
           color: '#00000000',
           height: 36,
@@ -111,7 +110,6 @@ describe('WindowThemeManager', () => {
 
       expect(config).toEqual({
         backgroundColor: '#ffffff',
-        icon: undefined,
         titleBarOverlay: {
           color: '#00000000',
           height: 36,
