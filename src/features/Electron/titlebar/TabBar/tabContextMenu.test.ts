@@ -5,11 +5,12 @@ import { toNativeTemplate } from '@/libs/contextMenu/toNativeTemplate';
 
 import { buildTabContextMenuItems } from './tabContextMenu';
 
-const build = (index: number, totalCount: number, pinned = false, pinnedCount = 0) =>
+const build = (index: number, totalCount: number, pinned = false, pinnedCount = 0, isRtl = false) =>
   buildTabContextMenuItems({
     id: 'tab-1',
     index,
     inSplitView: false,
+    isRtl,
     onClose: vi.fn(),
     onCloseLeft: vi.fn(),
     onCloseOthers: vi.fn(),
@@ -68,6 +69,7 @@ describe('split view entry', () => {
     const items = buildTabContextMenuItems({
       id: 'tab-1',
       inSplitView: false,
+      isRtl: false,
       index: 0,
       onClose: vi.fn(),
       onCloseLeft: vi.fn(),
@@ -99,6 +101,7 @@ describe('split view entry', () => {
     const items = buildTabContextMenuItems({
       id: 'tab-1',
       inSplitView: true,
+      isRtl: false,
       index: 0,
       onClose: vi.fn(),
       onCloseLeft: vi.fn(),
@@ -120,6 +123,12 @@ describe('split view entry', () => {
 });
 
 describe('bulk close entries reflect what pinning spares', () => {
+  it('allows closing the tabs visually to the left of the first flowing RTL tab', () => {
+    const items = build(1, 3, false, 1, true);
+    expect(isDisabled(items, 'closeLeftTabs')).toBe(false);
+    expect(isDisabled(items, 'closeRightTabs')).toBe(true);
+  });
+
   it('disables closing others when every other tab is pinned', () => {
     expect(isDisabled(build(2, 3, false, 2), 'closeOtherTabs')).toBe(true);
   });

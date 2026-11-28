@@ -16,7 +16,7 @@ import { ActionIcon, Flexbox } from '@lobehub/ui';
 import { type DropdownItem, DropdownMenu } from '@lobehub/ui/base-ui';
 import { cx } from 'antd-style';
 import { ChevronDown, Plus } from 'lucide-react';
-import { useMotionValue, useSpring } from 'motion/react';
+import { useMotionValue, useSpring, useTransform } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,6 +30,7 @@ import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors } from '@/store/user/selectors';
 import { electronStylish } from '@/styles/electron';
+import { getDocumentDirection } from '@/utils/client/applyDocumentDirection';
 
 import { useResolvedTabs } from './hooks/useResolvedTabs';
 import { useStripWidth } from './hooks/useStripWidth';
@@ -57,7 +58,8 @@ const TabBar = () => {
   const styles = useStyles;
   const location = useActiveLocation();
   useRegisterDesktopTabHotkeys();
-  const { t } = useTranslation('electron');
+  const { t, i18n } = useTranslation('electron');
+  const isRtl = getDocumentDirection(i18n.language) === 'rtl';
   const { allowed: canCreate, reason } = usePermission('create_content');
   const [stripWidth, stripRef] = useStripWidth();
   const { tabs, activeTabId } = useResolvedTabs();
@@ -109,11 +111,17 @@ const TabBar = () => {
   );
 
   const tabsById = useMemo(() => new Map(tabs.map((tab) => [tab.tab.id, tab])), [tabs]);
+  const sortableIds = useMemo(() => {
+    // The horizontal sorting strategy measures gaps between rectangles from left to right.
+    const ids = placements.map(({ id }) => id);
+    return isRtl ? ids.reverse() : ids;
+  }, [placements, isRtl]);
 
   const targetTotal = useMotionValue(0);
   const springTotal = useSpring(targetTotal, TAB_SPRING);
   const targetDividerX = useMotionValue(dividerX);
   const springDividerX = useSpring(targetDividerX, TAB_SPRING);
+  const dividerInlineStart = useTransform(springDividerX, (value) => `${value}px`);
 
   // Read during render, so it still holds the width the strip had on the previous commit
   // — which is exactly where a tab appended this commit should enter from.
@@ -234,7 +242,7 @@ const TabBar = () => {
         sensors={sensors}
         onDragEnd={handleDragEnd}
       >
-        <SortableContext items={tabIds} strategy={horizontalListSortingStrategy}>
+        <SortableContext items={sortableIds} strategy={horizontalListSortingStrategy}>
           {/* One keyed list for pinned and flowing tabs alike. Rendering them as two
               sibling arrays scoped their keys separately, so pinning unmounted the tab
               from one and mounted a fresh one in the other — losing its springs, which
@@ -249,6 +257,7 @@ const TabBar = () => {
                   enterX={previousTotal.current}
                   index={tabIds.indexOf(placement.id)}
                   isActive={placement.id === activeTabId}
+                  isRtl={isRtl}
                   item={tab}
                   key={placement.id}
                   pinnedCount={pinnedTabs.length}
@@ -274,7 +283,10 @@ const TabBar = () => {
             })}
             <m.span
               className={styles.pinnedDivider}
-              style={{ opacity: pinnedTabs.length > 0 ? 1 : 0, x: springDividerX }}
+              style={{
+                insetInlineStart: dividerInlineStart,
+                opacity: pinnedTabs.length > 0 ? 1 : 0,
+              }}
             />
           </m.div>
         </SortableContext>

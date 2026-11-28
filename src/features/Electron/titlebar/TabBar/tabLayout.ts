@@ -146,6 +146,7 @@ export interface TabPlacement {
   id: string;
   pinned: boolean;
   width: number;
+  /** Distance from the strip's inline start. */
   x: number;
 }
 
@@ -171,7 +172,7 @@ export interface TabPlacementResult {
  *
  * Offsets are derived from the target widths, not the animated ones. Same-parameter
  * springs superpose, so a tab springing its own x traces the identical path as summing
- * the neighbours' springing widths would — no per-frame layout pass needed.
+ * the neighbours' springing widths would, without measuring them on each frame.
  */
 export const resolvePlacements = ({
   flowIds,

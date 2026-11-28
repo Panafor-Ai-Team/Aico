@@ -46,7 +46,7 @@ const DataModeStep = memo<DataModeStepProps>(({ onBack, onNext }) => {
       backgroundColor={cssVar.colorSuccess}
       shape={'circle'}
       size={20}
-      style={{ position: 'absolute', right: 12, top: 12 }}
+      style={{ insetBlockStart: 12, insetInlineEnd: 12, position: 'absolute' }}
     />
   );
 
@@ -105,7 +105,7 @@ const DataModeStep = memo<DataModeStepProps>(({ onBack, onNext }) => {
           onClick={() => setMode('privacy')}
         >
           {selectedMode === 'privacy' && checkIcon}
-          <Text strong fontSize={18}>
+          <Text strong fontSize={18} style={{ paddingInlineEnd: 24 }}>
             {t('screen4.privacy.title')}
           </Text>
           <Text fontSize={14} type={'secondary'}>

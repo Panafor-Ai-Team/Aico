@@ -45,6 +45,7 @@ interface TabItemProps {
   enterX: number;
   index: number;
   isActive: boolean;
+  isRtl: boolean;
   isSplitVisible: boolean;
   item: ResolvedTab;
   onActivate: (id: string, url: string) => void;
@@ -67,6 +68,7 @@ const TabItem = memo<TabItemProps>(
   ({
     item,
     isActive,
+    isRtl,
     isSplitVisible,
     index,
     pinnedCount,
@@ -110,6 +112,7 @@ const TabItem = memo<TabItemProps>(
     const springWidth = useSpring(targetWidth, TAB_SPRING);
     const targetX = useMotionValue(enterX);
     const springX = useSpring(targetX, TAB_SPRING);
+    const inlineStart = useTransform(springX, (value) => `${value}px`);
     // The avatar's inset is sprung here rather than switched in the stylesheet. `tier` is
     // resolved from the target width, so a rule keyed on it lands a whole spring before the
     // box reaches the width that rule suits: centring from CSS threw the avatar into the
@@ -172,6 +175,7 @@ const TabItem = memo<TabItemProps>(
           id,
           index,
           inSplitView: isSplitVisible,
+          isRtl,
           onClose,
           onCloseLeft,
           onCloseOthers,
@@ -194,6 +198,7 @@ const TabItem = memo<TabItemProps>(
         pinnedCount,
         splitViewEnabled,
         isSplitVisible,
+        isRtl,
         onClose,
         onCloseOthers,
         onCloseLeft,
@@ -236,13 +241,12 @@ const TabItem = memo<TabItemProps>(
           isDragging && styles.tabDragging,
         )}
         style={{
+          // dnd-kit ignores transforms when measuring drop targets. Keep the resting
+          // position in the logical inset so it measures the same slots the user sees.
+          insetInlineStart: inlineStart,
           paddingInlineStart: inset,
-          // dnd-kit's displacement rides the standalone `translate` property while the
-          // offset spring owns `transform`. Both are pure x translations, so they
-          // compose, and neither has to be folded into the other's value.
-          translate: transform ? `${transform.x}px` : undefined,
           width: springWidth,
-          x: springX,
+          x: transform?.x ?? 0,
           zIndex: isDragging ? 2 : pinned ? 1 : undefined,
         }}
         onAuxClick={handleAuxClick}

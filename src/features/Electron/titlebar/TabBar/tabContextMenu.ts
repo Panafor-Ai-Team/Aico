@@ -14,6 +14,7 @@ interface TabContextMenuParams {
   id: string;
   index: number;
   inSplitView: boolean;
+  isRtl: boolean;
   onClose: (id: string) => void;
   onCloseLeft: (id: string) => void;
   onCloseOthers: (id: string) => void;
@@ -28,13 +29,13 @@ interface TabContextMenuParams {
   totalCount: number;
 }
 
-// The bulk closes spare pinned tabs, so each entry is offered only when it would still
-// reach something. Pinned tabs occupy indices 0..pinnedCount-1, which is what lets the
-// reachable counts fall out of the target's index alone.
+// Pinned tabs lead the stored list and survive a bulk close. The store acts on list
+// order, while the menu names the physical side of the tab on screen.
 export const buildTabContextMenuItems = ({
   id,
   index,
   inSplitView,
+  isRtl,
   onClose,
   onCloseLeft,
   onCloseOthers,
@@ -48,8 +49,8 @@ export const buildTabContextMenuItems = ({
   t,
   totalCount,
 }: TabContextMenuParams): GenericItemType[] => {
-  const closableLeft = Math.max(0, index - pinnedCount);
-  const closableRight = Math.max(0, totalCount - Math.max(index + 1, pinnedCount));
+  const closableBefore = Math.max(0, index - pinnedCount);
+  const closableAfter = Math.max(0, totalCount - Math.max(index + 1, pinnedCount));
   const closableOthers = totalCount - pinnedCount - (pinned ? 0 : 1);
 
   return [
@@ -80,16 +81,16 @@ export const buildTabContextMenuItems = ({
     },
     { type: 'divider' },
     {
-      disabled: closableLeft === 0,
+      disabled: (isRtl ? closableAfter : closableBefore) === 0,
       key: 'closeLeftTabs',
       label: t('tab.closeLeftTabs'),
-      onClick: () => onCloseLeft(id),
+      onClick: () => (isRtl ? onCloseRight : onCloseLeft)(id),
     },
     {
-      disabled: closableRight === 0,
+      disabled: (isRtl ? closableBefore : closableAfter) === 0,
       key: 'closeRightTabs',
       label: t('tab.closeRightTabs'),
-      onClick: () => onCloseRight(id),
+      onClick: () => (isRtl ? onCloseLeft : onCloseRight)(id),
     },
   ];
 };
