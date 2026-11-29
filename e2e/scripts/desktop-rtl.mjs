@@ -16,7 +16,7 @@ const expectRightWindowControls = async (page) => {
     .filter({ has: page.locator('svg.lucide-minus') })
     .locator('..');
   const minimize = group.locator('.lucide-minus');
-  const maximize = group.locator('.lucide-maximize-2');
+  const maximize = group.locator('.lucide-maximize-2, .lucide-minimize-2');
   const close = group.locator('.lucide-x');
   await expect(maximize).toBeVisible();
   const [first, middle, last] = await Promise.all(
