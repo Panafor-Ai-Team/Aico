@@ -99,7 +99,7 @@ const gateway = createServer(async (req, res) => {
         providerId: 'aico',
         runtimeProviderId: 'openrouter',
       },
-      'organization.getMine': [],
+      'organization.getMine': [{ id: 'personal', name: 'Demo organization', status: 'active' }],
       'recent.getAll': [
         { ...knownTopic, icon: '', routePath: chatPath, status: null, type: 'topic' },
       ],
@@ -319,6 +319,17 @@ try {
     );
   };
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
+  const workspace = page
+    .locator('label')
+    .filter({ hasText: 'Data workspace' })
+    .getByRole('combobox');
+  await workspace.getByText('Personal', { exact: true }).waitFor({ timeout: 8000 });
+  await workspace.click();
+  await page.getByRole('option', { name: 'Demo organization', exact: true }).click();
+  await workspace.getByText('Demo organization', { exact: true }).waitFor();
+  await workspace.click();
+  await page.getByRole('option', { name: 'Personal', exact: true }).click();
+  await workspace.getByText('Personal', { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Create bot' }).click();
   await page.getByLabel('Name', { exact: true }).fill('Local smoke analyst');
   await page.getByLabel('Instructions', { exact: true }).fill('Summarize the selected table.');

@@ -368,6 +368,8 @@ Open PanaBot from the Home mode menu, the conversation mode menu or the sidebar.
 
 A mission can work with an explicitly selected text file, a CSV or text selected in the bot’s browser. The selected model receives the prompt and the excerpts used for the mission. Model calls use the existing PanaChat service and the wallet for the selected workspace. The desktop app keeps mission history, reports, reusable skills, contacts and workflows on the device. Schedules run while the desktop process is running. After a full quit or an interrupted request, the history shows which work needs review.
 
+![Completed CSV mission in the Personal workspace with a saved local report](./docs/panabot-mission.png)
+
 The integrations page names each available operation. Seven native integrations can verify a supplied credential and list account data. WhatsApp opens its official pairing page in an isolated view. GitHub issues and Slack, Discord and Telegram messages require a destination and text from the user. The imported catalog supports MCP tool discovery for HTTP entries and displays metadata for entries that require a local process.
 
 ### PanaBot desktop release checks

@@ -94,6 +94,10 @@ function Workspace({ defaultModel, scope }: { defaultModel: string; scope: Panab
   );
 }
 
+function scopeOptionValue(organizationId: string | null) {
+  return organizationId === null ? 'personal' : `organization/${organizationId}`;
+}
+
 function DeviceSession() {
   const { t } = useTranslation('panabot');
   const [boot, setBoot] = useState<PanabotBootstrap>();
@@ -208,13 +212,15 @@ function DeviceSession() {
               {t('scope.label')}
               <Select
                 placeholder={t('scope.none')}
-                value={allowed ? (organizationId ?? '') : undefined}
+                value={allowed ? scopeOptionValue(organizationId) : undefined}
                 options={boot.scopes.map((s) => ({
                   label: s.organizationId === null ? t('scope.personal') : s.label,
-                  value: s.organizationId ?? '',
+                  value: scopeOptionValue(s.organizationId),
                 }))}
                 onChange={(v) => {
-                  const candidate = boot.scopes.find((s) => (s.organizationId ?? '') === v);
+                  const candidate = boot.scopes.find(
+                    (s) => scopeOptionValue(s.organizationId) === v,
+                  );
                   if (candidate) setOrganizationId(candidate.organizationId);
                 }}
               />
