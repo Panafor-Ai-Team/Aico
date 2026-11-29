@@ -13,10 +13,11 @@
   "scripts": {
     "build:cli": "cd ../cli && cross-env MINIFY=1 bun run build",
     "build:main": "cross-env NODE_OPTIONS=--max-old-space-size=8192 npm run build:main:raw",
-    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts",
+    "build:main:raw": "vite build --config vite.main.config.ts && vite build --config vite.preload.config.ts && vite build --config vite.renderer.config.ts && node scripts/build-panabot-openbot.mjs",
+    "build:panabot-openbot": "node scripts/build-panabot-openbot.mjs",
     "build:run-unpack": "electron .",
     "db:generate:local": "drizzle-kit generate --config drizzle.local.config.ts",
-    "dev": "node scripts/dev.mjs",
+    "dev": "node scripts/build-panabot-openbot.mjs && node scripts/dev.mjs",
     "dev:static": "cross-env DESKTOP_RENDERER_STATIC=1 npm run dev",
     "fix:electron": "node scripts/fix-electron-runtime.mjs",
     "format": "prettier --write ",

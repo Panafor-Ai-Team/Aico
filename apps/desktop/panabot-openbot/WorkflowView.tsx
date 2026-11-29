@@ -1,0 +1,791 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  Bot,
+  Button,
+  DropdownMenu,
+  IconButton,
+  Input,
+  LayoutGrid,
+  Pencil,
+  Play,
+  Plus,
+  Textarea,
+  UsersRound,
+  X,
+} from '@openbot/ui';
+import { ClampedText, Field } from '@openbot/ui/features/workflows/workflow-node-parts';
+import { WorkflowSwitcher } from '@openbot/ui/features/workflows/WorkflowSwitcher';
+import { WorkflowTabs } from '@openbot/ui/features/workflows/WorkflowTabs';
+import { useText } from '@openbot/ui/text';
+import type { JSX } from '@solidjs/web';
+import { createMemo, createSignal, For, Show } from 'solid-js';
+
+import {
+  SettingRow,
+  SettingRows,
+} from '../packages/ui/src/features/workflows/workflow-setting-rows';
+import { WorkflowsEmpty } from '../packages/ui/src/features/workflows/WorkflowsEmpty';
+import type {
+  PanabotCommand,
+  PanabotRun,
+  PanabotSnapshot,
+  PanabotWorkflow,
+} from '../src/common/panabot/contracts';
+import type { WorkspaceClient } from './client';
+import type { EmbeddedWorkspace } from './contract';
+import { labelsFor } from './labels';
+
+interface Props {
+  openRun?: (run: PanabotRun) => void;
+  request: WorkspaceClient['request'];
+  state: EmbeddedWorkspace;
+}
+type Step = PanabotWorkflow['steps'][number];
+type DraftStep = Step & { key: string };
+type Draft = Pick<PanabotWorkflow, 'name'> & { original?: PanabotWorkflow; steps: DraftStep[] };
+type WorkflowCommand = Extract<PanabotCommand, { type: 'saveWorkflow' | 'startWorkflow' }>;
+type InputCommand =
+  | Omit<Extract<WorkflowCommand, { type: 'saveWorkflow' }>, 'commandId'>
+  | Omit<Extract<WorkflowCommand, { type: 'startWorkflow' }>, 'commandId'>;
+
+const en = {
+  add: 'Add step',
+  agent: 'Agent',
+  condition: 'Run if the previous result contains',
+  contact: 'Contact to include in each model request',
+  conflict: 'This workflow was changed in another window.',
+  down: 'Move step down',
+  edit: 'Edit workflow',
+  first:
+    'The first step has no previous result. Clear its condition or move it below another step.',
+  history: 'Recent executions',
+  instruction: 'Step instructions',
+  needAgent: 'Create an agent to assign a workflow step.',
+  none: 'None',
+  prompt: 'Starting prompt',
+  queued: 'Workflow queued.',
+  reload: 'Reload saved version',
+  remove: 'Remove step',
+  run: 'Run workflow',
+  step: 'Step',
+  unavailable: 'Choose an active agent for each step.',
+  up: 'Move step up',
+  blocked: 'Blocked',
+  cancelled: 'Stopped',
+  failed: 'Failed',
+  needs_review: 'Needs review',
+  paused: 'Paused',
+  pending: 'Queued',
+  running: 'Running',
+  skipped: 'Skipped by condition',
+  succeeded: 'Completed',
+  waiting_user: 'Waiting for you',
+};
+const fa: typeof en = {
+  add: 'افزودن گام',
+  agent: 'ایجنت',
+  condition: 'اجرا در صورت وجود این عبارت در نتیجهٔ قبلی',
+  contact: 'مخاطبی که در هر درخواست مدل فرستاده می‌شود',
+  conflict: 'این گردش‌کار در پنجرهٔ دیگری تغییر کرده است.',
+  down: 'انتقال گام به پایین',
+  edit: 'ویرایش گردش‌کار',
+  first: 'گام اول نتیجهٔ قبلی ندارد. شرط آن را پاک کنید یا این گام را پایین‌تر ببرید.',
+  history: 'اجراهای اخیر',
+  instruction: 'دستور این گام',
+  needAgent: 'برای تعیین مسئول گام، یک ایجنت بسازید.',
+  none: 'هیچ‌کدام',
+  prompt: 'درخواست آغازین',
+  queued: 'گردش‌کار در صف اجرا قرار گرفت.',
+  reload: 'بارگیری نسخهٔ ذخیره‌شده',
+  remove: 'حذف گام',
+  run: 'اجرای گردش‌کار',
+  step: 'گام',
+  unavailable: 'برای هر گام یک ایجنت فعال انتخاب کنید.',
+  up: 'انتقال گام به بالا',
+  blocked: 'متوقف به‌دلیل مانع',
+  cancelled: 'متوقف‌شده',
+  failed: 'ناموفق',
+  needs_review: 'نیازمند بررسی',
+  paused: 'مکث‌شده',
+  pending: 'در صف',
+  running: 'در حال اجرا',
+  skipped: 'ردشده به‌دلیل شرط',
+  succeeded: 'تکمیل‌شده',
+  waiting_user: 'منتظر پاسخ شما',
+};
+const fr: typeof en = {
+  add: 'Ajouter une étape',
+  agent: 'Agent',
+  condition: 'Exécuter si le résultat précédent contient',
+  contact: 'Contact à inclure dans chaque requête au modèle',
+  conflict: 'Ce flux a été modifié dans une autre fenêtre.',
+  down: 'Descendre cette étape',
+  edit: 'Modifier le flux',
+  first:
+    'La première étape n’a pas de résultat précédent. Effacez sa condition ou déplacez-la sous une autre étape.',
+  history: 'Exécutions récentes',
+  instruction: 'Instructions de l’étape',
+  needAgent: 'Créez un agent à affecter à une étape.',
+  none: 'Aucun',
+  prompt: 'Demande initiale',
+  queued: 'Flux mis en file d’attente.',
+  reload: 'Recharger la version enregistrée',
+  remove: 'Supprimer l’étape',
+  run: 'Exécuter le flux',
+  step: 'Étape',
+  unavailable: 'Choisissez un agent actif pour chaque étape.',
+  up: 'Monter cette étape',
+  blocked: 'Bloqué',
+  cancelled: 'Arrêté',
+  failed: 'Échec',
+  needs_review: 'À vérifier',
+  paused: 'En pause',
+  pending: 'En attente',
+  running: 'En cours',
+  skipped: 'Ignorée selon la condition',
+  succeeded: 'Terminée',
+  waiting_user: 'Votre réponse est attendue',
+};
+
+const area: JSX.CSSProperties = {
+  'display': 'block',
+  'height': '100%',
+  'min-height': '0',
+  'overflow': 'hidden',
+  'padding': '0',
+};
+const body: JSX.CSSProperties = {
+  'position': 'absolute',
+  'inset': '60px 0 0',
+  'overflow-y': 'auto',
+  'padding': '12px clamp(12px, 4%, 48px) 32px',
+};
+const column: JSX.CSSProperties = {
+  'display': 'grid',
+  'gap': '12px',
+  'width': '100%',
+  'max-width': '640px',
+  'margin': '0 auto',
+  'padding': '0',
+  'list-style': 'none',
+};
+
+function move<T>(values: readonly T[], index: number, target: number): T[] {
+  const next = [...values];
+  if (index >= 0 && target >= 0 && index < next.length && target < next.length) {
+    const [item] = next.splice(index, 1);
+    next.splice(target, 0, item!);
+  }
+  return next;
+}
+
+function StepCard(props: { index: number; name: string; children: JSX.Element }) {
+  return (
+    <li class="wfn-node" data-kind="agent" style={{ width: '100%' }}>
+      <Show when={props.index > 0}>
+        <span aria-hidden="true" style={{ margin: '0 auto' }}>
+          <ArrowDown size={16} />
+        </span>
+      </Show>
+      <span class="wfn-label">
+        <Bot aria-hidden="true" />
+        {props.name}
+      </span>
+      <div class="wfn-card">{props.children}</div>
+    </li>
+  );
+}
+
+export function WorkflowView(props: Props) {
+  const { t, format } = useText();
+  const copy = () =>
+    props.state.locale.startsWith('fa') ? fa : props.state.locale.startsWith('fr') ? fr : en;
+  const common = () => labelsFor(props.state.locale);
+  const workflows = () => props.state.snapshot.workflows;
+  const agents = () => props.state.snapshot.bots.filter((bot) => !bot.archived);
+  const activeIds = createMemo(() => new Set(agents().map((bot) => bot.id)));
+  const agentName = (id: string) =>
+    props.state.snapshot.bots.find((bot) => bot.id === id)?.name ?? t('workflow.agent.removed');
+  const [tabOrder, setTabOrder] = createSignal<string[]>();
+  const [chosen, setChosen] = createSignal<string>();
+  const [draft, setDraft] = createSignal<Draft>();
+  const [prompt, setPrompt] = createSignal('');
+  const [contact, setContact] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
+  const [error, setError] = createSignal<'conflict' | 'unavailable' | 'error'>();
+  const [queued, setQueued] = createSignal(false);
+  const retries = new Map<string, string>();
+  const tabs = createMemo(() => {
+    const byId = new Map(workflows().map((flow) => [flow.id, flow]));
+    return (tabOrder() ?? Array.from(byId.keys())).flatMap((id) => {
+      const item = byId.get(id);
+      return item ? [item] : [];
+    });
+  });
+  const selected = () => tabs().find((flow) => flow.id === chosen()) ?? tabs()[0];
+  const orderedIds = () => tabs().map((flow) => flow.id);
+  const library = () =>
+    workflows().map((flow) => ({
+      id: flow.id,
+      title: flow.name,
+      steps: flow.steps.length,
+      paused: false,
+    }));
+  const recent = createMemo(() => {
+    const grouped = new Map<string, PanabotRun[]>();
+    for (const run of props.state.snapshot.runs) {
+      const details = run.workflow;
+      if (!details || details.id !== selected()?.id) continue;
+      const list = grouped.get(details.executionId) ?? [];
+      list.push(run);
+      grouped.set(details.executionId, list);
+    }
+    return [...grouped]
+      .map(([id, runs]) => ({
+        id,
+        at: Math.min(...runs.map((run) => run.createdAt)),
+        steps: runs.sort((a, b) => a.workflow!.step - b.workflow!.step),
+      }))
+      .sort((a, b) => b.at - a.at);
+  });
+  const tabInfo = createMemo(() => {
+    const latest = new Map<string, number>();
+    const active = new Set<string>();
+    for (const run of props.state.snapshot.runs) {
+      if (!run.workflow) continue;
+      const id = run.workflow.id;
+      latest.set(id, Math.max(latest.get(id) ?? 0, run.updatedAt));
+      if (run.status === 'running') active.add(id);
+    }
+    return tabs().map((flow) => ({
+      id: flow.id,
+      title: flow.name,
+      running: active.has(flow.id),
+      updatedAt: latest.has(flow.id) ? new Date(latest.get(flow.id)!).toISOString() : '',
+    }));
+  });
+  const choose = (id: string) => {
+    if (selected()?.id !== id) {
+      setPrompt('');
+      setContact('');
+      setQueued(false);
+      setError(undefined);
+    }
+    if (!orderedIds().includes(id)) setTabOrder([...orderedIds(), id]);
+    setChosen(id);
+  };
+  const setTabs = (ids: string[]) => {
+    const current = selected()?.id;
+    if (current && !ids.includes(current)) {
+      setPrompt('');
+      setContact('');
+      setQueued(false);
+      setError(undefined);
+      setChosen(ids.at(-1));
+    }
+    setTabOrder(ids);
+  };
+  const blankStep = (): DraftStep => ({
+    key: crypto.randomUUID(),
+    botId: agents()[0]?.id ?? '',
+    instruction: '',
+  });
+  const edit = (flow?: PanabotWorkflow) => {
+    if (busy()) return;
+    setError(undefined);
+    setQueued(false);
+    setDraft({
+      name: flow?.name ?? '',
+      original: flow,
+      steps: flow?.steps.map((step) => ({ ...step, key: crypto.randomUUID() })) ?? [blankStep()],
+    });
+  };
+  const changeSteps = (editSteps: (steps: DraftStep[]) => DraftStep[]) => {
+    setDraft((current) => current && { ...current, steps: editSteps(current.steps) });
+  };
+  const updateStep = (key: string, patch: Partial<Step>) =>
+    changeSteps((steps) => steps.map((step) => (step.key === key ? { ...step, ...patch } : step)));
+  const stepTitle = (index: number) => copy().step + ' ' + format.number(index + 1);
+  const validDraft = () => {
+    const value = draft();
+    return (
+      !!value &&
+      !!value.name.trim() &&
+      !value.steps[0]?.ifPreviousIncludes?.trim() &&
+      value.steps.every((step) => activeIds().has(step.botId) && !!step.instruction.trim())
+    );
+  };
+  const transact = async (command: InputCommand): Promise<PanabotSnapshot | undefined> => {
+    if (busy()) return;
+    const fingerprint = JSON.stringify(command);
+    const commandId = retries.get(fingerprint) ?? crypto.randomUUID();
+    retries.set(fingerprint, commandId);
+    setBusy(true);
+    setError(undefined);
+    setQueued(false);
+    try {
+      const snapshot = await props.request<PanabotSnapshot>({
+        type: 'command',
+        command: { ...command, commandId },
+      });
+      retries.delete(fingerprint);
+      return snapshot;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : '';
+      setError(
+        message.includes('PANABOT_REVISION_CONFLICT')
+          ? 'conflict'
+          : message.includes('PANABOT_BOT_ARCHIVED')
+            ? 'unavailable'
+            : 'error',
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    const value = draft();
+    if (!value || !validDraft()) return;
+    const name = value.name.trim();
+    const steps = value.steps.map(({ botId, instruction, ifPreviousIncludes }) => ({
+      botId,
+      instruction: instruction.trim(),
+      ...(ifPreviousIncludes?.trim() && { ifPreviousIncludes: ifPreviousIncludes.trim() }),
+    }));
+    const seen = new Set(workflows().map((flow) => flow.id));
+    const original = value.original;
+    const state = await transact({
+      type: 'saveWorkflow',
+      name,
+      steps,
+      ...(original && { id: original.id, expectedRevision: original.revision }),
+    });
+    if (!state) return;
+    setDraft(undefined);
+    const matches = state.workflows.filter(
+      (flow) =>
+        !seen.has(flow.id) &&
+        flow.name === name &&
+        flow.steps.length === steps.length &&
+        flow.steps.every(
+          (step, i) =>
+            step.botId === steps[i]!.botId &&
+            step.instruction === steps[i]!.instruction &&
+            step.ifPreviousIncludes === steps[i]!.ifPreviousIncludes,
+        ),
+    );
+    if (original) choose(original.id);
+    else if (matches.length === 1) choose(matches[0]!.id);
+  };
+  const run = async () => {
+    const flow = selected();
+    const text = prompt().trim();
+    if (!flow || !text || !flow.steps.every((step) => activeIds().has(step.botId))) return;
+    const contactId = props.state.snapshot.contacts.find((item) => item.id === contact())?.id;
+    if (
+      (await transact({
+        type: 'startWorkflow',
+        id: flow.id,
+        expectedRevision: flow.revision,
+        prompt: text,
+        ...(contactId && { contactId }),
+      })) &&
+      selected()?.id === flow.id
+    ) {
+      if (prompt().trim() === text) setPrompt('');
+      setQueued(true);
+    }
+  };
+  const rename = async (id: string, name: string) => {
+    const flow = workflows().find((item) => item.id === id);
+    if (flow && name.trim() && name.trim() !== flow.name)
+      await transact({
+        type: 'saveWorkflow',
+        id,
+        name: name.trim(),
+        expectedRevision: flow.revision,
+        steps: flow.steps,
+      });
+  };
+  const feedback = () => (
+    <>
+      <Show when={error()}>
+        {(reason) => (
+          <p role="alert">
+            {reason() === 'error' ? common().error : copy()[reason() as 'conflict' | 'unavailable']}
+          </p>
+        )}
+      </Show>
+      <Show when={queued()}>
+        <p role="status">{copy().queued}</p>
+      </Show>
+    </>
+  );
+
+  return (
+    <section aria-label={t('app.rail.workflows')} class="wfn-stage" style={area}>
+      <Show
+        when={draft()}
+        fallback={
+          <>
+            <Show
+              when={selected()}
+              fallback={
+                <WorkflowsEmpty next={library()[0]} onCreate={() => edit()} onOpen={choose} />
+              }
+            >
+              {(flow) => (
+                <>
+                  <header class="wfn-hud-top">
+                    <div class="wfn-hud" style={{ 'flex-shrink': 0 }}>
+                      <DropdownMenu.Root placement="bottom-start">
+                        <DropdownMenu.Trigger
+                          aria-label={t('workflow.canvas.switcher.all')}
+                          class="wfn-hud-button"
+                        >
+                          <LayoutGrid aria-hidden="true" />
+                        </DropdownMenu.Trigger>
+                        <DropdownMenu.Portal>
+                          <WorkflowSwitcher
+                            readOnly
+                            versionsDisabled
+                            copyable={false}
+                            current={flow().id}
+                            folders={undefined}
+                            paused={undefined}
+                            portable={false}
+                            versions={[]}
+                            viewing={undefined}
+                            workflows={library()}
+                            onFolder={() => undefined}
+                            onAction={(action) => {
+                              if (action.startsWith('open:')) choose(action.slice(5));
+                            }}
+                          />
+                        </DropdownMenu.Portal>
+                      </DropdownMenu.Root>
+                    </div>
+                    <WorkflowTabs
+                      current={flow().id}
+                      readOnly={busy()}
+                      tabs={tabInfo()}
+                      control={{
+                        get ids() {
+                          return orderedIds();
+                        },
+                        onClose: (id) => setTabs(orderedIds().filter((value) => value !== id)),
+                        onCloseOthers: (id) => setTabs([id]),
+                        onCloseRight: (id) =>
+                          setTabs(orderedIds().slice(0, orderedIds().indexOf(id) + 1)),
+                        onMove: (id, target) =>
+                          setTabs(move(orderedIds(), orderedIds().indexOf(id), target)),
+                      }}
+                      onNew={() => edit()}
+                      onOpen={choose}
+                      onRename={(id, name) => void rename(id, name)}
+                    />
+                  </header>
+                  <div style={body}>
+                    <div style={column}>
+                      <ol aria-label={flow().name} style={column}>
+                        <For each={flow().steps} keyed={false}>
+                          {(step, index) => (
+                            <StepCard
+                              index={index}
+                              name={stepTitle(index) + ' · ' + agentName(step().botId)}
+                            >
+                              <Show when={step().ifPreviousIncludes}>
+                                {(term) => (
+                                  <p>
+                                    {copy().condition} <q dir="auto">{term()}</q>
+                                  </p>
+                                )}
+                              </Show>
+                              <Field>
+                                <ClampedText value={step().instruction} />
+                              </Field>
+                            </StepCard>
+                          )}
+                        </For>
+                      </ol>
+                      <div class="panabot-actions">
+                        <Button
+                          disabled={busy()}
+                          type="button"
+                          variant="outline"
+                          onClick={() => edit(flow())}
+                        >
+                          <Pencil aria-hidden="true" />
+                          {copy().edit}
+                        </Button>
+                      </div>
+                      <form
+                        class="panabot-edit-form wfn-card"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void run();
+                        }}
+                      >
+                        <label>
+                          {copy().prompt}
+                          <Textarea
+                            required
+                            dir="auto"
+                            maxlength={32000}
+                            rows={3}
+                            value={prompt()}
+                            onValueChange={setPrompt}
+                          />
+                        </label>
+                        <Show when={props.state.snapshot.contacts.length > 0}>
+                          <SettingRows
+                            head={
+                              <SettingRow
+                                disabled={busy()}
+                                name={copy().contact}
+                                value={contact()}
+                                choices={[
+                                  { value: '', label: copy().none, icon: () => <X /> },
+                                  ...props.state.snapshot.contacts.map((item) => ({
+                                    value: item.id,
+                                    label: item.name,
+                                    icon: () => <UsersRound />,
+                                  })),
+                                ]}
+                                onChange={setContact}
+                              />
+                            }
+                          />
+                        </Show>
+                        <Show when={!flow().steps.every((step) => activeIds().has(step.botId))}>
+                          <p role="status">{copy().unavailable}</p>
+                        </Show>
+                        <Button
+                          type="submit"
+                          disabled={
+                            busy() ||
+                            !prompt().trim() ||
+                            !flow().steps.every((step) => activeIds().has(step.botId))
+                          }
+                        >
+                          <Play aria-hidden="true" />
+                          {copy().run}
+                        </Button>
+                        {feedback()}
+                      </form>
+                      <Show when={recent().length}>
+                        <h3>{copy().history}</h3>
+                        <For each={recent()} keyed={(group) => group.id}>
+                          {(group) => (
+                            <details class="wfn-card">
+                              <summary>
+                                <time datetime={new Date(group().at).toISOString()}>
+                                  {new Date(group().at).toLocaleString(props.state.locale)}
+                                </time>
+                              </summary>
+                              <ol style={column}>
+                                <For each={group().steps} keyed={(item) => item.id}>
+                                  {(record) => {
+                                    const status = () => {
+                                      const item = record();
+                                      return item.reason === 'PANABOT_WORKFLOW_CONDITION'
+                                        ? copy().skipped
+                                        : copy()[
+                                            item.status === 'queued' ? 'pending' : item.status
+                                          ];
+                                    };
+                                    return (
+                                      <li>
+                                        <strong>
+                                          {stepTitle(record().workflow!.step - 1)} ·{' '}
+                                          {agentName(record().botId)} · {status()}
+                                        </strong>
+                                        <Show when={record().result}>
+                                          <ClampedText value={record().result} />
+                                        </Show>
+                                        <Show when={props.openRun}>
+                                          {(open) => (
+                                            <Button
+                                              size="xs"
+                                              type="button"
+                                              variant="ghost"
+                                              onClick={() => open()(record())}
+                                            >
+                                              {t('conversation.tasks.panel.openInChat')}
+                                            </Button>
+                                          )}
+                                        </Show>
+                                      </li>
+                                    );
+                                  }}
+                                </For>
+                              </ol>
+                            </details>
+                          )}
+                        </For>
+                      </Show>
+                    </div>
+                  </div>
+                </>
+              )}
+            </Show>
+          </>
+        }
+      >
+        {(value) => (
+          <div style={{ ...body, inset: '0' }}>
+            <form
+              class="panabot-edit-form"
+              style={column}
+              onSubmit={(event) => {
+                event.preventDefault();
+                void save();
+              }}
+            >
+              <h2>{value().original ? copy().edit : t('workflow.canvas.switcher.new')}</h2>
+              <label>
+                {t('workflow.canvas.switcher.name')}
+                <Input
+                  required
+                  dir="auto"
+                  maxlength={180}
+                  readonly={busy()}
+                  value={value().name}
+                  onValueChange={(name) => setDraft((current) => current && { ...current, name })}
+                />
+              </label>
+              <Show when={!agents().length}>
+                <p role="status">{copy().needAgent}</p>
+              </Show>
+              <ol style={column}>
+                <For each={value().steps} keyed={(step) => step.key}>
+                  {(step, index) => (
+                    <StepCard index={index()} name={stepTitle(index())}>
+                      <SettingRows
+                        head={
+                          <SettingRow
+                            disabled={busy() || !agents().length}
+                            name={copy().agent}
+                            placeholder={t('workflow.agent.choose')}
+                            search={t('workflow.agent.search')}
+                            value={step().botId}
+                            choices={agents().map((agent) => ({
+                              value: agent.id,
+                              label: agent.name,
+                              icon: () => <Bot />,
+                            }))}
+                            onChange={(botId) => updateStep(step().key, { botId })}
+                          />
+                        }
+                      />
+                      <label>
+                        {copy().instruction}
+                        <Textarea
+                          required
+                          dir="auto"
+                          maxlength={32000}
+                          readonly={busy()}
+                          rows={3}
+                          value={step().instruction}
+                          onValueChange={(instruction) => updateStep(step().key, { instruction })}
+                        />
+                      </label>
+                      <Show when={index() > 0 || !!step().ifPreviousIncludes?.trim()}>
+                        <label>
+                          {copy().condition}
+                          <Input
+                            dir="auto"
+                            maxlength={160}
+                            readonly={busy()}
+                            value={step().ifPreviousIncludes ?? ''}
+                            onValueChange={(ifPreviousIncludes) =>
+                              updateStep(step().key, { ifPreviousIncludes })
+                            }
+                          />
+                        </label>
+                        <Show when={index() === 0}>
+                          <p role="alert">{copy().first}</p>
+                        </Show>
+                      </Show>
+                      <div class="panabot-actions">
+                        <IconButton
+                          disabled={busy() || index() === 0}
+                          label={copy().up}
+                          type="button"
+                          variant="ghost"
+                          onClick={() => changeSteps((steps) => move(steps, index(), index() - 1))}
+                        >
+                          <ArrowUp />
+                        </IconButton>
+                        <IconButton
+                          disabled={busy() || index() === value().steps.length - 1}
+                          label={copy().down}
+                          type="button"
+                          variant="ghost"
+                          onClick={() => changeSteps((steps) => move(steps, index(), index() + 1))}
+                        >
+                          <ArrowDown />
+                        </IconButton>
+                        <IconButton
+                          disabled={busy() || value().steps.length === 1}
+                          label={copy().remove}
+                          type="button"
+                          variant="ghost"
+                          onClick={() =>
+                            changeSteps((steps) =>
+                              steps.filter((other) => other.key !== step().key),
+                            )
+                          }
+                        >
+                          <X />
+                        </IconButton>
+                      </div>
+                    </StepCard>
+                  )}
+                </For>
+              </ol>
+              {feedback()}
+              <Show when={error() === 'conflict' && value().original}>
+                {(saved) => (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => edit(workflows().find((flow) => flow.id === saved().id))}
+                  >
+                    {copy().reload}
+                  </Button>
+                )}
+              </Show>
+              <div class="panabot-actions">
+                <Button
+                  disabled={busy() || value().steps.length >= 12 || !agents().length}
+                  type="button"
+                  variant="outline"
+                  onClick={() => changeSteps((steps) => [...steps, blankStep()])}
+                >
+                  <Plus aria-hidden="true" />
+                  {copy().add}
+                </Button>
+                <Button
+                  disabled={busy()}
+                  type="button"
+                  variant="ghost"
+                  onClick={() => {
+                    setDraft(undefined);
+                    setError(undefined);
+                  }}
+                >
+                  {common().cancel}
+                </Button>
+                <Button disabled={busy() || !validDraft()} type="submit">
+                  {common().save}
+                </Button>
+              </div>
+            </form>
+          </div>
+        )}
+      </Show>
+    </section>
+  );
+}

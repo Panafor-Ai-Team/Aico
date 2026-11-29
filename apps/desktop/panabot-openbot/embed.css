@@ -1,0 +1,96 @@
+/* OpenBot's renderer CSS owns the controls, rail, sidebar and conversation.
+   These rules fit those surfaces into the desktop tab and style PanaChat adapters. */
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+:root[lang^='fa'] {
+  --openbot-font-sans: Vazirmatn, Inter Variable, system-ui, sans-serif;
+}
+
+.panabot-embed {
+  --server-rail-width: 52px;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: var(--server-rail-width) var(--left-panel-width) minmax(0, 1fr);
+}
+
+.panabot-embed :is(.window-drag, .window-rail) {
+  -webkit-app-region: no-drag;
+}
+
+.panabot-workspace-content,
+.panabot-workspace-content > .conversation-panel {
+  min-height: 0;
+  min-width: 0;
+  height: 100%;
+}
+
+.panabot-workspace-content {
+  overflow: auto;
+}
+
+.panabot-empty-chat {
+  pointer-events: none;
+  position: absolute;
+  inset: 0 0 88px;
+  display: grid;
+  place-items: center;
+}
+.panabot-empty-chat > .agent-chat-empty {
+  min-inline-size: 0;
+  inline-size: 100%;
+  padding-inline: 12px;
+}
+
+.panabot-no-agent,
+.panabot-start {
+  display: grid;
+  place-items: center;
+}
+
+.panabot-edit-form,
+.panabot-edit-form label,
+.panabot-shortcuts {
+  display: grid;
+  gap: 8px;
+}
+
+.panabot-dialog {
+  padding: 20px;
+}
+.panabot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.panabot-answer {
+  display: grid;
+  gap: 8px;
+}
+.panabot-preview {
+  position: absolute;
+  inset: 8px 8px auto;
+  padding: 12px;
+  border: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-surface);
+}
+.panabot-preview pre {
+  max-height: 280px;
+  overflow: auto;
+  white-space: pre-wrap;
+}
+
+.panabot-schedule {
+  min-height: 100%;
+}
+.panabot-page-action {
+  display: flex;
+  justify-content: flex-end;
+  padding-inline: 12px;
+}

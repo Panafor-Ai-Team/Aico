@@ -1,0 +1,123 @@
+// @vitest-environment happy-dom
+import { MessageChannel as NodeChannel } from 'node:worker_threads';
+
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+import { workspacePort } from './port';
+
+let scope: ReturnType<typeof workspacePort>;
+let guest: Window;
+let transferred: MessagePort | undefined;
+const run = vi.fn(async (_action: unknown): Promise<unknown> => ({ sequence: 4 }));
+const ready = (origin: string, source: Window = guest, instance = 'document-one') =>
+  window.dispatchEvent(
+    new MessageEvent('message', { origin, source, data: { type: 'panabot:ready', instance } }),
+  );
+function request(data: unknown): Promise<unknown> {
+  return new Promise((resolve) => {
+    transferred!.onmessage = (e) => resolve(e.data);
+    transferred!.postMessage(data);
+  });
+}
+beforeEach(() => {
+  vi.stubGlobal('MessageChannel', NodeChannel);
+  const iframe = document.createElement('iframe');
+  document.body.append(iframe);
+  guest = iframe.contentWindow!;
+  vi.spyOn(guest, 'postMessage').mockImplementation((...args) => {
+    const [message, origin, ports] = args as unknown[] as [unknown, string, Transferable[]];
+    expect(origin).toBe('app://panabot');
+    if ((message as { type: string }).type === 'panabot:ping') {
+      expect(ports).toBeUndefined();
+      return;
+    }
+    expect(message).toEqual({ type: 'panabot:connect' });
+    transferred = ports[0] as MessagePort;
+  });
+  scope = workspacePort({ frame: () => guest, run, connected: () => {} });
+});
+afterEach(() => {
+  scope.close();
+  transferred?.close();
+  transferred = undefined;
+  document.body.replaceChildren();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  run.mockClear();
+});
+
+it('binds only the precise embedded frame window and origin', async () => {
+  ready('app://renderer');
+  ready('https://panabot');
+  ready('null');
+  ready('app://panabot', window);
+  expect(transferred).toBeUndefined();
+  ready('app://panabot');
+  await expect(request({ id: 1, type: 'request', action: { type: 'attach' } })).resolves.toEqual({
+    id: 1,
+    type: 'response',
+    result: { sequence: 4 },
+  });
+  expect(run).toHaveBeenCalledWith({ type: 'attach' });
+});
+
+it('rejects extra scope, unknown actions, invalid command values and repeated request IDs before dispatch', async () => {
+  ready('app://panabot');
+  for (const [index, action] of [
+    { type: 'openPanel', panel: 'system' },
+    { type: 'dictate', audio: [0, 1], scope: { ownerKey: 'elsewhere' } },
+    { type: 'requestIPC', method: 'shell' },
+    { type: 'attach', scope: { ownerKey: 'other' } },
+    { type: 'command', command: { type: 'startRun', commandId: 'bad', scope: {} } },
+    { type: 'saveFileCopy', kind: 'report', id: 'private/file' },
+  ].entries()) {
+    const id = index + 1;
+    await expect(request({ id, type: 'request', action })).resolves.toEqual({
+      id,
+      type: 'response',
+      error: 'PANABOT_REQUEST',
+    });
+  }
+  expect(run).not.toHaveBeenCalled();
+  const accepted = { id: 10, type: 'request', action: { type: 'openPanel', panel: 'device' } };
+  await request(accepted);
+  await expect(request(accepted)).resolves.toMatchObject({ error: 'PANABOT_REQUEST' });
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('returns a stable failure without exposing host paths', async () => {
+  ready('app://panabot');
+  run.mockRejectedValueOnce(new Error('File /home/consumer/foo: PANABOT_NOT_FOUND'));
+  await expect(request({ id: 1, type: 'request', action: { type: 'attach' } })).resolves.toEqual({
+    id: 1,
+    type: 'response',
+    error: 'PANABOT_NOT_FOUND',
+  });
+});
+
+it('reactivates the preserved document, deduplicates startup readiness, and publishes a fresh snapshot', async () => {
+  const origin = 'app://panabot';
+  expect(guest.postMessage).toHaveBeenCalledWith({ type: 'panabot:ping' }, origin);
+  ready(origin);
+  const firstPort = transferred;
+  ready(origin);
+  expect(transferred).toBe(firstPort);
+  scope.close();
+  const connected = vi.fn();
+  scope = workspacePort({ frame: () => guest, run, connected });
+  expect(guest.postMessage).toHaveBeenLastCalledWith({ type: 'panabot:ping' }, origin);
+  ready(origin);
+  const resumed = transferred;
+  expect(resumed).not.toBe(firstPort);
+  ready(origin);
+  expect(transferred).toBe(resumed);
+  expect(connected).toHaveBeenCalledOnce();
+  await expect(
+    request({ id: 1, type: 'request', action: { type: 'openPanel', panel: 'device' } }),
+  ).resolves.toMatchObject({ id: 1, type: 'response', result: { sequence: 4 } });
+  ready(origin, guest, 'document-two');
+  expect(transferred).not.toBe(resumed);
+  expect(connected).toHaveBeenCalledTimes(2);
+  firstPort?.close();
+  resumed?.close();
+});

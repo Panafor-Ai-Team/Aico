@@ -12,7 +12,7 @@ export const styles = createStaticStyles(({ css }) => ({
 
     width: 100%;
     height: 100%;
-    padding: clamp(16px, 3vw, 40px);
+    padding: 12px;
 
     color: ${cssVar.colorText};
 
@@ -20,8 +20,57 @@ export const styles = createStaticStyles(({ css }) => ({
   `,
   body: css`
     width: 100%;
-    max-width: 1440px;
+    height: 100%;
     margin-inline: auto;
+  `,
+  workspaceHeading: css`
+    position: absolute;
+
+    overflow: hidden;
+
+    width: 1px;
+    height: 1px;
+
+    white-space: nowrap;
+
+    clip-path: inset(50%);
+  `,
+  workspaceSelector: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+
+    font-size: ${cssVar.fontSizeSM};
+  `,
+  embeddedLayout: css`
+    flex: 1;
+    min-block-size: 0;
+  `,
+  frameSlot: css`
+    flex: 1;
+    min-block-size: 0;
+  `,
+  embeddedFrame: css`
+    display: block;
+
+    width: 100%;
+    height: 100%;
+    min-height: 360px;
+    border: 0;
+
+    background: ${cssVar.colorBgContainer};
+  `,
+  auxiliaryPanel: css`
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    align-items: stretch;
+
+    > button:first-child {
+      align-self: flex-start;
+    }
   `,
   workspaceLayout: css`
     display: grid;

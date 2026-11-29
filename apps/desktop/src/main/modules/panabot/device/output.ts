@@ -3,6 +3,8 @@ import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import nativePath from 'node:path';
 
+import { textExtensions } from '../files';
+
 async function existing(path: string) {
   try {
     return await lstat(path);
@@ -14,11 +16,12 @@ async function existing(path: string) {
 
 export async function saveNativeOutput(
   selectedPath: string,
-  extension: '.png' | '.txt',
+  extension: string,
   bytes: Buffer,
   check: () => void,
 ) {
   if (
+    !(extension === '.png' || textExtensions.some((type) => extension === '.' + type)) ||
     nativePath.extname(selectedPath).toLowerCase() !== extension ||
     /^(?:\\\\|\/\/)/u.test(selectedPath)
   )

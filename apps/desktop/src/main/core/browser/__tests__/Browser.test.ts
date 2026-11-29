@@ -413,6 +413,56 @@ describe('Browser', () => {
       expect(mockBrowserWindow.webContents.session.webRequest.onHeadersReceived).toHaveBeenCalled();
     });
 
+    it('keeps the embedded workspace off the network and away from renderer credentials', () => {
+      const before =
+        mockBrowserWindow.webContents.session.webRequest.onBeforeSendHeaders.mock.calls.at(-1)![0];
+      const reply = vi.fn();
+      const details = {
+        frame: { url: 'app://panabot/' },
+        requestHeaders: { Origin: 'app://panabot' },
+      };
+      before({ ...details, url: 'https://example.test/webapi/chat' }, reply);
+      expect(reply).toHaveBeenLastCalledWith({ cancel: true });
+      before({ ...details, url: 'app://renderer/trpc/private' }, reply);
+      expect(reply).toHaveBeenLastCalledWith({ cancel: true });
+      before({ ...details, url: 'app://panabot/assets/workspace.js' }, reply);
+      expect(reply).toHaveBeenLastCalledWith({ requestHeaders: details.requestHeaders });
+    });
+
+    it('permits host embedding but blocks top-level and outgoing child navigation', () => {
+      const navigate = mockBrowserWindow.webContents.on.mock.calls.find(
+        ([event]) => event === 'will-frame-navigate',
+      )![1];
+      const preventDefault = vi.fn();
+      navigate({
+        frame: { url: 'about:blank' },
+        initiator: { url: 'app://renderer/' },
+        isMainFrame: false,
+        preventDefault,
+        url: 'app://panabot/',
+      });
+      expect(preventDefault).not.toHaveBeenCalled();
+      navigate({
+        frame: { url: 'app://renderer/' },
+        isMainFrame: true,
+        preventDefault,
+        url: 'app://panabot/',
+      });
+      navigate({
+        frame: { url: 'app://panabot/' },
+        isMainFrame: false,
+        preventDefault,
+        url: 'app://renderer/trpc/private',
+      });
+      navigate({
+        initiator: { url: 'app://panabot/' },
+        isMainFrame: false,
+        preventDefault,
+        url: 'https://example.test/',
+      });
+      expect(preventDefault).toHaveBeenCalledTimes(3);
+    });
+
     it('should open devTools when devTools option is true', () => {
       const optionsWithDevTools: BrowserWindowOpts = {
         ...defaultOptions,

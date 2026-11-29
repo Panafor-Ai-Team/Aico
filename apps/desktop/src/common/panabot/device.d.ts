@@ -19,6 +19,7 @@ export interface PanabotDeviceBridge {
   dictationStatus: (request: {
     scope: PanabotScope;
   }) => Promise<{ engine: boolean; model: boolean }>;
+  exportAttachment: (request: { id: string; scope: PanabotScope }) => Promise<string | null>;
   exportReport: (request: { id: string; scope: PanabotScope }) => Promise<string | null>;
   folder: (request: { scope: PanabotScope }) => Promise<PanabotFolder | null>;
   saveScreenshot: (request: { scope: PanabotScope }) => Promise<string | null>;

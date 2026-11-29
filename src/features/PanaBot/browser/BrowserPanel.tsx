@@ -11,6 +11,7 @@ import { useGuestViewport } from './useGuestViewport';
 
 interface Props {
   busy: boolean;
+  initialAddress?: string;
   scope: PanabotScope;
   send: SendCommand;
   snapshot: PanabotSnapshot;
@@ -19,6 +20,7 @@ interface Props {
 export function BotBrowser({
   botId,
   busy,
+  initialAddress,
   onAttach,
   scope,
   send,
@@ -44,7 +46,7 @@ export function BotBrowser({
     state,
     submit,
     toggleControl,
-  } = useBotBrowser(scope, botId, send);
+  } = useBotBrowser(scope, botId, send, initialAddress);
   const slot = useGuestViewport(handle);
 
   return (
@@ -154,7 +156,7 @@ export function BotBrowser({
   );
 }
 
-export default function BrowserPanel({ busy, scope, send, snapshot }: Props) {
+export default function BrowserPanel({ busy, initialAddress, scope, send, snapshot }: Props) {
   const { t } = useTranslation('panabot');
   const [selected, setSelected] = useState('');
   const active = snapshot.bots.filter((bot) => !bot.archived);
@@ -173,7 +175,14 @@ export default function BrowserPanel({ busy, scope, send, snapshot }: Props) {
                 onChange={(value) => setSelected(String(value))}
               />
             </label>
-            <BotBrowser botId={bot.id} busy={busy} key={bot.id} scope={scope} send={send} />
+            <BotBrowser
+              botId={bot.id}
+              busy={busy}
+              initialAddress={initialAddress}
+              key={bot.id}
+              scope={scope}
+              send={send}
+            />
           </>
         ) : (
           <Text type="secondary">{t('browser.noBot')}</Text>

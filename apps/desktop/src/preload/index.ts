@@ -3,6 +3,8 @@ import { setupElectronApi } from './electronApi';
 import { setupRouteInterceptors } from './routeInterceptor';
 
 const setupPreload = () => {
+  if (!process.isMainFrame || (location.protocol === 'app:' && location.hostname === 'panabot'))
+    return;
   setupBootProfiler();
   setupElectronApi();
 

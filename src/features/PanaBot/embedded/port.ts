@@ -1,0 +1,152 @@
+import { z } from 'zod';
+
+import {
+  OPENBOT_ORIGIN,
+  type WorkspaceAction,
+  type WorkspaceMessage,
+} from '../../../../apps/desktop/panabot-openbot/contract';
+import type { PanabotCommand } from '../bridge';
+
+const id = z.string().uuid();
+const allowedCommands: ReadonlySet<unknown> = new Set([
+  'saveBot',
+  'archiveBot',
+  'saveThread',
+  'startRun',
+  'cancelRun',
+  'answerRun',
+  'retryRun',
+  'saveGroup',
+  'saveSkill',
+  'saveContact',
+  'saveWorkflow',
+  'startWorkflow',
+  'saveRoutine',
+] satisfies PanabotCommand['type'][]);
+// Main validates the entire command with its strict SQLite command schema before execution.
+// The isolated UI only gets these named commands and cannot supply a workspace identity.
+const panabotCommandSchema = z.custom<PanabotCommand>((value) => {
+  if (
+    !value ||
+    typeof value !== 'object' ||
+    'scope' in value ||
+    !('type' in value) ||
+    !('commandId' in value)
+  )
+    return false;
+  return allowedCommands.has(value.type) && id.safeParse(value.commandId).success;
+});
+const kind = z.enum(['attachment', 'report']);
+const panel = z.enum([
+  'browser',
+  'device',
+  'groups',
+  'integrations',
+  'routines',
+  'skills',
+  'tools',
+]);
+const action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('command'), command: panabotCommandSchema }).strict(),
+  z.object({ type: z.literal('attach') }).strict(),
+  z.object({ type: z.literal('dictate') }).strict(),
+  z.object({ type: z.literal('openArtifact'), id }).strict(),
+  z.object({ type: z.literal('previewFile'), id, kind }).strict(),
+  z.object({ type: z.literal('saveFileCopy'), id, kind }).strict(),
+  z
+    .object({
+      type: z.literal('history'),
+      botId: id,
+      threadId: id.nullable(),
+      before: id.optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('openPanel'), panel }).strict(),
+  z.object({ type: z.literal('openWallet') }).strict(),
+  z.object({ type: z.literal('openExternal'), url: z.string().max(4096) }).strict(),
+]);
+const request = z
+  .object({
+    id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    type: z.literal('request'),
+    action,
+  })
+  .strict();
+
+type Options = {
+  frame: () => Window | null;
+  run: (action: WorkspaceAction) => Promise<unknown>;
+  connected: () => void;
+};
+
+export function workspacePort(options: Options) {
+  let port: MessagePort | null = null;
+  let documentInstance: string | undefined;
+  let closed = false;
+  const send = (message: WorkspaceMessage) => port?.postMessage(message);
+  const ready = (event: MessageEvent) => {
+    const frame = options.frame();
+    if (
+      closed ||
+      !frame ||
+      event.source !== frame ||
+      event.origin !== OPENBOT_ORIGIN ||
+      event.data?.type !== 'panabot:ready'
+    )
+      return;
+    const instance = typeof event.data.instance === 'string' ? event.data.instance : undefined;
+    // Startup readiness and the host's activation ping may arrive together. Keep
+    // the connected document's port; a reloaded document has a new instance.
+    if (port && instance === documentInstance) return;
+    documentInstance = instance;
+    port?.close();
+    const channel = new MessageChannel();
+    const active = channel.port1;
+    port = active;
+    let last = 0;
+    let pending = 0;
+    active.onmessage = async ({ data }) => {
+      if (port !== active || !Number.isSafeInteger(data?.id) || data.id <= 0) return;
+      const parsed = request.safeParse(data);
+      if (!parsed.success || data.id <= last || pending >= 16) {
+        send({ id: data.id, type: 'response', error: 'PANABOT_REQUEST' });
+        return;
+      }
+      last = data.id;
+      const id = parsed.data.id;
+      pending++;
+      try {
+        const result = await options.run(parsed.data.action);
+        if (port === active) send({ id, type: 'response', result });
+      } catch (error) {
+        if (port === active)
+          send({
+            id,
+            type: 'response',
+            error:
+              error instanceof Error
+                ? (error.message.match(/\bPANABOT_[A-Z_]+\b/u)?.[0] ?? 'PANABOT_OPERATION')
+                : 'PANABOT_OPERATION',
+          });
+      } finally {
+        pending--;
+      }
+    };
+    active.start();
+    frame.postMessage({ type: 'panabot:connect' }, OPENBOT_ORIGIN, [channel.port2]);
+    options.connected();
+  };
+  window.addEventListener('message', ready);
+  // Desktop tabs retain their iframe DOM while React Activity cleans up effects.
+  // Ask the retained document to reconnect whenever its host becomes active again.
+  options.frame()?.postMessage({ type: 'panabot:ping' }, OPENBOT_ORIGIN);
+  return {
+    send,
+    close: () => {
+      closed = true;
+      window.removeEventListener('message', ready);
+      port?.close();
+      port = null;
+    },
+  };
+}

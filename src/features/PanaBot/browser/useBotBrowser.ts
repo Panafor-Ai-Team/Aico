@@ -4,8 +4,13 @@ import type { PanabotAttachment, PanabotScope } from '../bridge';
 import type { SendCommand } from '../useLocalWorkspace';
 import { getBrowserBridge, type PanabotBrowserExcerpt, type PanabotBrowserState } from './native';
 
-export function useBotBrowser(scope: PanabotScope, botId: string, send: SendCommand) {
-  const [address, setAddress] = useState('');
+export function useBotBrowser(
+  scope: PanabotScope,
+  botId: string,
+  send: SendCommand,
+  initialAddress = '',
+) {
+  const [address, setAddress] = useState(initialAddress);
   const [state, setState] = useState<PanabotBrowserState | null>(null);
   const [error, setError] = useState<
     'browser.error' | 'browser.noSelection' | 'browser.invalidAddress'

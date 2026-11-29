@@ -1,0 +1,285 @@
+import { Flexbox, Text } from '@lobehub/ui';
+import { Button } from '@lobehub/ui/base-ui';
+import { useThemeMode } from 'antd-style';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { useElectronStore } from '@/store/electron';
+import { ensureElectronIpc } from '@/utils/electron/ipc';
+
+import {
+  type EmbeddedWorkspace,
+  OPENBOT_ORIGIN,
+  type WorkspaceAction,
+  type WorkspacePanel,
+} from '../../../../apps/desktop/panabot-openbot/contract';
+import { getPanabotBridge, type PanabotScope } from '../bridge';
+import BrowserPanel from '../browser/BrowserPanel';
+import DevicePanel from '../device/DevicePanel';
+import Dictation from '../Dictation';
+import IntegrationsPanel from '../integrations/IntegrationsPanel';
+import Library from '../Library';
+import { styles } from '../styles';
+import { useLiveRun } from '../useLiveRun';
+import { useLocalWorkspace } from '../useLocalWorkspace';
+import { WorkspaceToolsPanel } from '../workspaceTools/WorkspaceToolsPanel';
+import { workspacePort } from './port';
+import { useHostDictation } from './useHostDictation';
+
+interface Props {
+  defaultModel: string;
+  scope: PanabotScope;
+  workspace: string;
+}
+
+function Frame({
+  state,
+  progress,
+  perform,
+}: {
+  state: EmbeddedWorkspace;
+  progress: { id: string; text: string } | null;
+  perform: (action: WorkspaceAction) => Promise<unknown>;
+}) {
+  const { t } = useTranslation('panabot');
+  const [generation, setGeneration] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const port = useRef<ReturnType<typeof workspacePort> | null>(null);
+  const latest = useRef({ state, progress, perform });
+  useLayoutEffect(() => {
+    latest.current = { state, progress, perform };
+  });
+  useLayoutEffect(() => {
+    const timer = window.setTimeout(() => setFailed(true), 12_000);
+    const connection = workspacePort({
+      frame: () => frame.current?.contentWindow ?? null,
+      run: (action) => latest.current.perform(action),
+      connected: () => {
+        window.clearTimeout(timer);
+        setFailed(false);
+        connection.send({ type: 'state', state: latest.current.state });
+        connection.send({ type: 'progress', progress: latest.current.progress });
+      },
+    });
+    port.current = connection;
+    return () => {
+      window.clearTimeout(timer);
+      connection.close();
+      port.current = null;
+    };
+  }, [generation]);
+  useEffect(() => {
+    port.current?.send({ type: 'state', state });
+  }, [state]);
+  useEffect(() => {
+    port.current?.send({ type: 'progress', progress });
+  }, [progress]);
+  return (
+    <>
+      {failed && (
+        <div className={styles.row} role="alert">
+          <Text type="danger">{t('error.load')}</Text>
+          <Button
+            size="small"
+            onClick={() => {
+              setFailed(false);
+              setGeneration((value) => value + 1);
+            }}
+          >
+            {t('retry')}
+          </Button>
+        </div>
+      )}
+      <iframe
+        className={styles.embeddedFrame}
+        key={generation}
+        ref={frame}
+        // eslint-disable-next-line @eslint-react/dom/no-unsafe-iframe-sandbox -- A separate app://panabot origin authenticates the guest. The parent is app://renderer.
+        sandbox="allow-scripts allow-same-origin allow-forms"
+        src={OPENBOT_ORIGIN + '/'}
+        title="PanaBot"
+      />
+    </>
+  );
+}
+
+export default function Workspace({ defaultModel, scope, workspace }: Props) {
+  const { t, i18n } = useTranslation('panabot');
+  const { isDarkMode } = useThemeMode();
+  const [panel, setPanel] = useState<WorkspacePanel | null>(null);
+  const [models, setModels] = useState<EmbeddedWorkspace['models']>([]);
+  const [modelsFailed, setModelsFailed] = useState(false);
+  const [address, setAddress] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
+  const dictation = useHostDictation(!!snapshot);
+  const progress = useLiveRun(
+    scope,
+    !!snapshot?.runs.some((run) => run.status === 'running' || run.status === 'queued'),
+  );
+  useEffect(() => {
+    let live = true;
+    void getPanabotBridge()
+      .models({ scope })
+      .then(
+        (items) => {
+          if (live) {
+            setModels(items);
+            setModelsFailed(false);
+          }
+        },
+        () => {
+          if (live) setModelsFailed(true);
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [attempt, scope]);
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const state = useMemo<EmbeddedWorkspace | undefined>(
+    () =>
+      snapshot && {
+        canOpenWallet: scope.organizationId === null,
+        dark: isDarkMode,
+        defaultModel,
+        locale,
+        models,
+        snapshot,
+        workspace,
+      },
+    [defaultModel, isDarkMode, locale, models, scope.organizationId, snapshot, workspace],
+  );
+
+  const perform = async (action: WorkspaceAction) => {
+    const bridge = getPanabotBridge();
+    switch (action.type) {
+      case 'command': {
+        // Preserve the child's journal key when a saved request is retried.
+        const next = await bridge.send({ command: action.command, scope });
+        void refresh();
+        return next;
+      }
+      case 'attach': {
+        const attachment = await bridge.attachFile({ scope });
+        if (attachment) await refresh();
+        return attachment;
+      }
+      case 'dictate': {
+        if (panel) throw new Error('PANABOT_VOICE_BUSY');
+        return dictation.start();
+      }
+      case 'history': {
+        return bridge.history({
+          before: action.before,
+          botId: action.botId,
+          scope,
+          threadId: action.threadId,
+        });
+      }
+      case 'previewFile': {
+        return bridge.previewFile({ id: action.id, kind: action.kind, scope });
+      }
+      case 'saveFileCopy': {
+        const device = ensureElectronIpc().panabotDevice;
+        const input = { id: action.id, scope };
+        return !!(action.kind === 'report'
+          ? await device.exportReport(input)
+          : await device.exportAttachment(input));
+      }
+      case 'openArtifact': {
+        await bridge.openArtifact({ id: action.id, scope });
+        return null;
+      }
+      case 'openPanel': {
+        setAddress('');
+        setPanel(action.panel);
+        return null;
+      }
+      case 'openWallet': {
+        if (scope.organizationId !== null) throw new Error('PANABOT_SCOPE_DENIED');
+        useElectronStore.getState().addTab('/me/settings/credits', { title: t('billing.wallet') });
+        return null;
+      }
+      case 'openExternal': {
+        const url = new URL(action.url);
+        if (url.protocol !== 'https:' || url.username || url.password)
+          throw new Error('PANABOT_BROWSER_URL');
+        // Present the URL to the person. The native browser's normal Open operation
+        // applies its full address policy and owns any request to the selected site.
+        setAddress(url.href);
+        setPanel('browser');
+        return null;
+      }
+    }
+  };
+  return (
+    <Flexbox className={styles.embeddedLayout} gap={8}>
+      {(error || modelsFailed) && (
+        <div className={styles.row} role="alert">
+          <Text type="danger">{t(error ?? 'error.load')}</Text>
+          <Button
+            size="small"
+            onClick={() => {
+              void refresh();
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {t('refresh')}
+          </Button>
+        </div>
+      )}
+      {!snapshot && !error && <Text role="status">{t('loading')}</Text>}
+      {snapshot && state && (
+        <>
+          <div className={styles.frameSlot} hidden={!!panel || dictation.open}>
+            <Frame perform={perform} progress={progress} state={state} />
+          </div>
+          {dictation.open && (
+            <section aria-label={t('dictation.start')} className={styles.auxiliaryPanel}>
+              <Button size="small" onClick={() => dictation.finish(null)}>
+                {t('library.close')}
+              </Button>
+              <Dictation disabled={busy} locale={locale} scope={scope} onText={dictation.finish} />
+            </section>
+          )}
+          {panel && (
+            <section className={styles.auxiliaryPanel}>
+              <Button size="small" onClick={() => setPanel(null)}>
+                {t('library.close')}
+              </Button>
+              {panel === 'browser' && (
+                <BrowserPanel
+                  busy={busy}
+                  initialAddress={address}
+                  key={address}
+                  scope={scope}
+                  send={send}
+                  snapshot={snapshot}
+                />
+              )}
+              {panel === 'device' && (
+                <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+              )}
+              {panel === 'integrations' && <IntegrationsPanel scope={scope} />}
+              {panel === 'tools' && (
+                <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
+              )}
+              {(panel === 'groups' || panel === 'skills' || panel === 'routines') && (
+                <Library
+                  busy={busy}
+                  key={panel}
+                  kind={panel}
+                  scope={scope}
+                  send={send}
+                  snapshot={snapshot}
+                />
+              )}
+            </section>
+          )}
+        </>
+      )}
+    </Flexbox>
+  );
+}

@@ -1,149 +1,16 @@
 'use client';
 
 import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button, Select, Tabs } from '@lobehub/ui/base-ui';
-import {
-  BookOpenIcon,
-  BotIcon,
-  CableIcon,
-  CalendarClockIcon,
-  GlobeIcon,
-  ListTodoIcon,
-  MonitorIcon,
-  PanelsTopLeftIcon,
-  UsersIcon,
-} from 'lucide-react';
+import { Button, Select } from '@lobehub/ui/base-ui';
+import { BotIcon } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 
-import BotWorkspace from './BotWorkspace';
-import { getPanabotBridge, type PanabotBootstrap, type PanabotScope } from './bridge';
-import BrowserPanel from './browser/BrowserPanel';
-import DevicePanel from './device/DevicePanel';
-import IntegrationsPanel from './integrations/IntegrationsPanel';
-import Library, { type LibraryKind } from './Library';
-import { MissionQueue } from './MissionQueue';
+import { getPanabotBridge, type PanabotBootstrap } from './bridge';
+import Workspace from './embedded/Workspace';
 import { styles } from './styles';
-import { useBotSession } from './useBotSession';
-import { useLocalWorkspace } from './useLocalWorkspace';
-import { WorkspaceToolsPanel } from './workspaceTools/WorkspaceToolsPanel';
-
-type Section = 'bots' | 'browser' | 'device' | 'integrations' | 'tasks' | 'tools' | LibraryKind;
-const sections: Section[] = [
-  'bots',
-  'tasks',
-  'groups',
-  'skills',
-  'routines',
-  'browser',
-  'device',
-  'integrations',
-  'tools',
-];
-const sectionIcons = {
-  bots: BotIcon,
-  browser: GlobeIcon,
-  device: MonitorIcon,
-  groups: UsersIcon,
-  integrations: CableIcon,
-  routines: CalendarClockIcon,
-  skills: BookOpenIcon,
-  tasks: ListTodoIcon,
-  tools: PanelsTopLeftIcon,
-} satisfies Record<Section, typeof BotIcon>;
-
-function Workspace({ defaultModel, scope }: { defaultModel: string; scope: PanabotScope }) {
-  const { t } = useTranslation('panabot');
-  const [section, setSection] = useState<Section>('bots');
-  const botSession = useBotSession();
-  const { attachFile, busy, error, openArtifact, refresh, send, snapshot } =
-    useLocalWorkspace(scope);
-
-  return (
-    <Flexbox gap={16}>
-      {error && (
-        <div className={styles.row} role="alert">
-          <Text type="danger">{t(error)}</Text>
-          <Button size="small" onClick={() => void refresh()}>
-            {t('refresh')}
-          </Button>
-        </div>
-      )}
-      {!snapshot && !error && <Text role="status">{t('loading')}</Text>}
-      {snapshot && (
-        <div className={styles.workspaceLayout}>
-          <nav aria-label={t('title')} className={styles.workspaceRail}>
-            <Tabs
-              activeKey={section}
-              classNames={{ list: styles.navigationItems, tab: styles.navigationItem }}
-              orientation="vertical"
-              size="small"
-              items={sections.map((key) => ({
-                icon: <Icon icon={sectionIcons[key]} size={16} />,
-                key,
-                label: t(`tabs.${key}`),
-              }))}
-              onChange={(key) => {
-                const next = sections.find((s) => s === key);
-                if (next) setSection(next);
-              }}
-            />
-          </nav>
-          <div className={styles.workspaceContent}>
-            {section === 'bots' && (
-              <BotWorkspace
-                attachFile={attachFile}
-                botSession={botSession}
-                busy={busy}
-                defaultModel={defaultModel}
-                openArtifact={openArtifact}
-                scope={scope}
-                send={send}
-                snapshot={snapshot}
-              />
-            )}
-            {section === 'browser' && (
-              <BrowserPanel busy={busy} scope={scope} send={send} snapshot={snapshot} />
-            )}
-            {section === 'device' && (
-              <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
-            )}
-            {section === 'integrations' && <IntegrationsPanel scope={scope} />}
-            {section === 'tools' && (
-              <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
-            )}
-            {section === 'tasks' && (
-              <MissionQueue
-                snapshot={snapshot}
-                open={(run) => {
-                  const bot = snapshot.bots.find(({ id }) => id === run.botId);
-                  if (!bot) return;
-                  botSession.setArchived(bot.archived);
-                  botSession.setSelectedId(bot.id);
-                  botSession.selectThread(bot.id, run.threadId ?? null);
-                  botSession.setTargetRun(run.id);
-                  setSection('bots');
-                }}
-              />
-            )}
-            {(section === 'groups' || section === 'skills' || section === 'routines') && (
-              <Library
-                busy={busy}
-                key={section}
-                kind={section}
-                scope={scope}
-                send={send}
-                snapshot={snapshot}
-              />
-            )}
-          </div>
-        </div>
-      )}
-    </Flexbox>
-  );
-}
 
 function scopeOptionValue(organizationId: string | null) {
   return organizationId === null ? 'personal' : `organization/${organizationId}`;
@@ -213,8 +80,8 @@ function DeviceSession() {
   );
 
   return (
-    <Flexbox className={styles.body} gap={24}>
-      <header className={styles.row}>
+    <Flexbox className={styles.body} gap={8}>
+      <header className={boot?.consent && ownerKey && scope ? styles.workspaceHeading : styles.row}>
         <Icon icon={BotIcon} size={28} />
         <h1 className={styles.heading}>{t('title')}</h1>
       </header>
@@ -259,7 +126,7 @@ function DeviceSession() {
             </div>
           )}
           <div className={styles.row}>
-            <label className={styles.field}>
+            <label className={styles.workspaceSelector}>
               {t('scope.label')}
               <Select
                 placeholder={t('scope.none')}
@@ -281,7 +148,17 @@ function DeviceSession() {
             </Button>
           </div>
           {scope ? (
-            <Workspace defaultModel={boot.defaultModel} key={JSON.stringify(scope)} scope={scope} />
+            <Workspace
+              defaultModel={boot.defaultModel}
+              key={JSON.stringify(scope)}
+              scope={scope}
+              workspace={
+                organizationId === null
+                  ? t('scope.personal')
+                  : (boot.scopes.find((item) => item.organizationId === organizationId)?.label ??
+                    '')
+              }
+            />
           ) : (
             <Text role="status">{t('scope.none')}</Text>
           )}

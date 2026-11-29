@@ -24,6 +24,7 @@ runs:
     - name: Setup environment
       uses: ./.github/actions/setup-env
       with:
+        bun-version: '1.4.2'
         node-version: ${{ inputs.node-version }}
 
     - name: Overlay Cloud repository for desktop build

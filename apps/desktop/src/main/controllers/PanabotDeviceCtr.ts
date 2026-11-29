@@ -158,23 +158,36 @@ export default class PanabotDeviceCtr extends ControllerModule implements Panabo
 
   @IpcMethod()
   exportReport(input: Request<'exportReport'>) {
+    return this.saveCopy(input, 'report');
+  }
+
+  @IpcMethod()
+  exportAttachment(input: Request<'exportAttachment'>) {
+    return this.saveCopy(input, 'attachment');
+  }
+
+  private saveCopy(input: Request<'exportReport'>, kind: 'attachment' | 'report') {
     return this.guard.withWorkspace(input?.scope, async ({ files, repo }, check) => {
       const [{ readId }, { saveNativeOutput }] = await Promise.all([
         import('@/modules/panabot/validation'),
         import('@/modules/panabot/device/output'),
       ]);
-      const report = repo.getArtifact(readId(input.id));
-      if (!report) throw new Error('PANABOT_NOT_FOUND');
+      const id = readId(input.id);
+      const item = kind === 'report' ? repo.getArtifact(id) : repo.getAttachment(id);
+      if (!item) throw new Error('PANABOT_NOT_FOUND');
+      const extension = path.extname(item.name).toLowerCase();
       check();
       const destination = await dialog.showSaveDialog(this.window, {
-        defaultPath: report.name,
-        filters: [{ extensions: ['txt'], name: 'TXT' }],
+        defaultPath: path.basename(item.name),
+        filters: [{ extensions: [extension.slice(1)], name: extension.slice(1).toUpperCase() }],
       });
       check();
       if (destination.canceled || !destination.filePath) return null;
-      const bytes = await files.reportBytes(report.id);
+      const bytes =
+        kind === 'report' ? await files.reportBytes(id) : await files.attachmentBytes(id);
+      if (bytes.byteLength !== item.size) throw new Error('PANABOT_FILE_CHANGED');
       check();
-      return saveNativeOutput(destination.filePath, '.txt', bytes, check);
+      return saveNativeOutput(destination.filePath, extension, bytes, check);
     });
   }
 

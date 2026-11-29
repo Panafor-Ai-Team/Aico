@@ -6,6 +6,8 @@ import path from 'node:path';
 // Use the ASAR implementation installed with the packager that wrote the
 // archive. The --dir / asar=false developer build has the same inventory.
 const require = createRequire(import.meta.url);
+const openBotSource = require('../panabot-openbot/source.json');
+
 function inventory(resources) {
   const archive = path.join(resources, 'app.asar');
   if (existsSync(archive)) {
@@ -79,6 +81,24 @@ export function verifyPanabotPackage(context) {
     renderer.some((name) => read(name).includes('/me/panabot')),
     'missing desktop PanaBot route',
   );
+  const embedded = 'dist/panabot-openbot/';
+  assert(list.has(embedded + 'index.html'), 'missing embedded OpenBot renderer');
+  assert.equal(
+    read(embedded + 'OpenBot-revision.txt').trim(),
+    openBotSource.revision,
+    'unexpected embedded OpenBot revision',
+  );
+  const html = read(embedded + 'index.html');
+  const scripts = [...html.matchAll(/src="\.\/(assets\/[^"]+\.js)"/g)].map((match) => match[1]);
+  assert(
+    scripts.length && scripts.every((script) => list.has(embedded + script)),
+    'missing embedded OpenBot entry module',
+  );
+  assert(read(embedded + 'OpenBot-LICENSE.txt').includes('PolyForm'), 'missing renderer license');
+  assert(
+    read(embedded + 'OpenBot-NOTICE.txt').includes('Synthetify Labs'),
+    'missing renderer notice',
+  );
   const outsideAsar = readdirSync(resources, { recursive: true }).map((name) =>
     name.replaceAll('\\', '/'),
   );
@@ -97,6 +117,6 @@ export function verifyPanabotPackage(context) {
     'unexpected source, configuration or vendor checkout in desktop package',
   );
   console.info(
-    'Verified PanaBot controllers, native voice bridge, preload, desktop route, license notice and packaged inventory.',
+    'Verified PanaBot controllers, native voice bridge, preload, desktop route, OpenBot renderer and notices.',
   );
 }

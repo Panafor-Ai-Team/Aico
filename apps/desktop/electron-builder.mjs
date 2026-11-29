@@ -157,6 +157,7 @@ const config = {
     'dist',
     'resources',
     'dist/renderer/**/*',
+    'dist/panabot-openbot/**/*',
     '!resources/bin',
     '!resources/cli-package.json',
     '!resources/locales',

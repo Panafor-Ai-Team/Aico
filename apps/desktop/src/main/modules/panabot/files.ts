@@ -178,6 +178,10 @@ export class PanabotFiles {
     return (await readTextFile(this.path(id, 'report'))).data;
   }
 
+  async attachmentBytes(id: string) {
+    return (await readTextFile(this.path(id, 'attachment'))).data;
+  }
+
   async report(runId: string, result: string): Promise<PanabotArtifact> {
     const data = Buffer.from(result, 'utf8');
     const id = randomUUID();

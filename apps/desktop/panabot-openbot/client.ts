@@ -1,0 +1,90 @@
+import { createSignal } from 'solid-js';
+
+import type { PanabotCommand, PanabotSnapshot } from '../src/common/panabot/contracts';
+import {
+  type EmbeddedWorkspace,
+  PANACHAT_ORIGIN,
+  type WorkspaceAction,
+  type WorkspaceMessage,
+  type WorkspaceRequest,
+} from './contract';
+
+type WithoutCommandId<T> = T extends unknown ? Omit<T, 'commandId'> : never;
+export type CommandInput = WithoutCommandId<PanabotCommand>;
+
+export function connectWorkspace() {
+  const [state, setState] = createSignal<EmbeddedWorkspace>();
+  const [progress, setProgress] = createSignal<{ id: string; text: string } | null>(null);
+  let port: MessagePort | undefined;
+  let sequence = 0;
+  const instance = crypto.randomUUID();
+  const pending = new Map<
+    number,
+    (message: Extract<WorkspaceMessage, { type: 'response' }>) => void
+  >();
+  const ready = () =>
+    window.parent.postMessage({ instance, type: 'panabot:ready' }, PANACHAT_ORIGIN);
+
+  function bind(event: MessageEvent) {
+    if (event.source !== window.parent || event.origin !== PANACHAT_ORIGIN) return;
+    if (event.data?.type === 'panabot:ping' || event.data?.type === 'panabot:probe') {
+      ready();
+      return;
+    }
+    if (event.data?.type !== 'panabot:connect' || event.ports.length !== 1) return;
+    const next = event.ports[0];
+    if (!next) return;
+    port?.close();
+    for (const [id, settle] of pending)
+      settle({ error: 'PANABOT_UNAVAILABLE', id, type: 'response' });
+    port = next;
+    next.onmessage = ({ data }: MessageEvent<WorkspaceMessage>) => {
+      if (port !== next) return;
+      if (data.type === 'state') setState(data.state);
+      if (data.type === 'progress') setProgress(data.progress);
+      if (data.type === 'response') pending.get(data.id)?.(data);
+    };
+  }
+
+  window.addEventListener('message', bind);
+  ready();
+
+  function request<Result = unknown>(action: WorkspaceAction): Promise<Result> {
+    if (!port) return Promise.reject(new Error('PANABOT_UNAVAILABLE'));
+    const id = ++sequence;
+    const message: WorkspaceRequest = { action, id, type: 'request' };
+    return new Promise((resolve, reject) => {
+      const timer =
+        action.type === 'dictate'
+          ? undefined
+          : window.setTimeout(() => {
+              pending.delete(id);
+              reject(new Error('PANABOT_UNAVAILABLE'));
+            }, 120_000);
+      pending.set(id, (response) => {
+        window.clearTimeout(timer);
+        pending.delete(id);
+        if ('error' in response) reject(new Error(response.error));
+        else resolve(response.result as Result);
+      });
+      port?.postMessage(message);
+    });
+  }
+
+  async function command(command: CommandInput) {
+    const snapshot = await request<PanabotSnapshot>({
+      command: { ...command, commandId: crypto.randomUUID() },
+      type: 'command',
+    });
+    setState((current) =>
+      current && snapshot.sequence >= current.snapshot.sequence
+        ? { ...current, snapshot }
+        : current,
+    );
+    return snapshot;
+  }
+
+  return { command, progress, request, state };
+}
+
+export type WorkspaceClient = ReturnType<typeof connectWorkspace>;

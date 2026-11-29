@@ -35,6 +35,7 @@ const scope = { organizationId: null, ownerKey: 'alice' };
 const other = { organizationId: 'org', ownerKey: 'alice' };
 const add = vi.fn();
 const artifact = vi.fn();
+const attachment = vi.fn();
 let temp: string;
 let ctr: PanabotDeviceCtr;
 let interrupt: (scope: PanabotScope) => void;
@@ -50,7 +51,7 @@ beforeEach(async () => {
       work(
         {
           files: new PanabotFiles(nativePath.join(temp, chosen.organizationId ?? 'personal')),
-          repo: { addAttachment: add, getArtifact: artifact },
+          repo: { addAttachment: add, getArtifact: artifact, getAttachment: attachment },
           scope: chosen,
         } as unknown as Workspace,
         () => {},
@@ -129,5 +130,31 @@ describe('scope-owned native device operations', () => {
     expect(await readFile(nativePath.join(temp, 'copy.txt'), 'utf8')).toBe(
       'Finished local report.',
     );
+  });
+  it('copies only scoped selected attachment bytes, preserves the original format and returns a display name', async () => {
+    const files = new PanabotFiles(nativePath.join(temp, 'personal'));
+    const source = nativePath.join(temp, 'records.csv');
+    await writeFile(source, 'name,count\nA,2');
+    const stored = await files.importSelected(source);
+    attachment.mockReturnValueOnce(null).mockReturnValue(stored);
+    await expect(ctr.exportAttachment({ id: stored.id, scope: other })).rejects.toThrow(
+      'PANABOT_NOT_FOUND',
+    );
+    expect(native.save).not.toHaveBeenCalled();
+    native.save.mockResolvedValueOnce({ canceled: true });
+    expect(await ctr.exportAttachment({ id: stored.id, scope })).toBeNull();
+    native.save.mockResolvedValueOnce({
+      canceled: false,
+      filePath: nativePath.join(temp, 'program.sh'),
+    });
+    await expect(ctr.exportAttachment({ id: stored.id, scope })).rejects.toThrow(
+      'PANABOT_OUTPUT_TYPE',
+    );
+    native.save.mockResolvedValueOnce({
+      canceled: false,
+      filePath: nativePath.join(temp, 'saved.csv'),
+    });
+    expect(await ctr.exportAttachment({ id: stored.id, scope })).toBe('saved.csv');
+    expect(await readFile(nativePath.join(temp, 'saved.csv'), 'utf8')).toBe('name,count\nA,2');
   });
 });

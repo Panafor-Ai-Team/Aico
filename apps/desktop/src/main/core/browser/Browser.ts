@@ -16,6 +16,7 @@ import { getSystemLanguage, resolveUILocale } from '@/utils/system-language';
 import { SYSTEM_LANGUAGE_ARG_PREFIX } from '~common/systemLanguage';
 
 import type { App } from '../App';
+import { isPanabotRendererUrl } from '../infrastructure/PanabotRendererFiles';
 import { WindowStateManager } from './WindowStateManager';
 import { WindowThemeManager } from './WindowThemeManager';
 
@@ -279,6 +280,14 @@ export default class Browser {
 
   private setupTopLevelNavigationListener(browserWindow: BrowserWindow): void {
     logger.debug(`[${this.identifier}] Setting up top-level navigation listener.`);
+
+    browserWindow.webContents.on('will-frame-navigate', (event) => {
+      const destination = isPanabotRendererUrl(event.url);
+      const fromWorkspace =
+        isPanabotRendererUrl(event.frame?.url) || isPanabotRendererUrl(event.initiator?.url);
+      if ((event.isMainFrame && destination) || (fromWorkspace && !destination))
+        event.preventDefault();
+    });
 
     browserWindow.webContents.on('will-navigate', (event, url) => {
       if (!shouldOpenTopLevelNavigationExternally(url)) return;
@@ -649,6 +658,14 @@ export default class Browser {
     const originMap = new Map<number, string>();
 
     session.webRequest.onBeforeSendHeaders((details, callback) => {
+      if (isPanabotRendererUrl(details.frame?.url)) {
+        callback(
+          isPanabotRendererUrl(details.url)
+            ? { requestHeaders: details.requestHeaders }
+            : { cancel: true },
+        );
+        return;
+      }
       const requestHeaders = { ...details.requestHeaders };
 
       if (requestHeaders['Origin']) {

@@ -1,0 +1,40 @@
+diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
+--- a/packages/ui/src/features/conversation/ConversationHeader.tsx
++++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
+@@ -16,7 +16,8 @@
+ export interface ConversationHeaderProps {
+   agent: AgentProfile | null | undefined;
+   title?: JSX.Element | undefined;
+-  modelPicker: ComponentProps<typeof ProviderModelPicker>;
++  modelPicker?: ComponentProps<typeof ProviderModelPicker>;
++  modelControl?: JSX.Element;
+   pendingModel?: ConversationHeaderPendingModel | undefined;
+   onSettingsIntent: () => void;
+   onOpenSettings: () => void;
+@@ -169,7 +170,7 @@
+           }}
+         </Show>
+         <Show when={props.agent}>
+-          <ProviderModelPicker {...props.modelPicker} />
++          {props.modelControl ?? (props.modelPicker && <ProviderModelPicker {...props.modelPicker} />)}
+         </Show>
+         <Show when={props.remoteControl}>
+           {(control) => (
+diff --git a/packages/ui/src/text.tsx b/packages/ui/src/text.tsx
+--- a/packages/ui/src/text.tsx
++++ b/packages/ui/src/text.tsx
+@@ -64,4 +64,5 @@
+ export interface TextProviderProps {
+   locale: TranslatedLocale;
+   formatLocale?: string | undefined;
++  overrideText?: (key: string, params: unknown) => string | undefined;
+ }
+@@ -73,6 +74,8 @@
+ export function TextProvider(props: ParentProps<TextProviderProps>): JSX.Element {
+   const formatLocale = () => props.formatLocale ?? props.locale;
+   const value = createTextValue(() => props.locale, formatLocale);
++  const translate = value.t;
++  value.t = (key, ...params) => props.overrideText?.(key, params[0]) ?? translate(key, ...params);
+   createEffect(
+     () => [props.locale, formatLocale()] as const,
+     ([locale, format]) => {
