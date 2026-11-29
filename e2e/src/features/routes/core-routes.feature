@@ -38,3 +38,8 @@ Feature: Core Routes Accessibility
       | proxy        |
       | storage      |
       | tts          |
+
+  @ROUTES-003
+  Scenario: Mermaid theme preview fits in the appearance settings
+    When I navigate to "/settings/appearance"
+    Then the Mermaid theme preview should fit inside its settings panel
