@@ -3,13 +3,14 @@ import { Button, TextArea } from '@lobehub/ui/base-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { PanabotRun } from './bridge';
+import { useElectronStore } from '@/store/electron';
+
+import type { PanabotRun, PanabotScope } from './bridge';
 import { styles } from './styles';
 import type { SendCommand } from './useLocalWorkspace';
 
 const problems = {
   PANABOT_ACCOUNT_CHANGED: 'reason.identity',
-  PANABOT_BILLING: 'reason.billing',
   PANABOT_CONSENT_REQUIRED: 'reason.consent',
   PANABOT_DEVICE_LOCKED: 'reason.device',
   PANABOT_FILE_CHANGED: 'reason.file',
@@ -28,20 +29,38 @@ const problems = {
   PANABOT_TOOL_LIMIT: 'reason.tool',
   PANABOT_UNAVAILABLE: 'reason.network',
   PANABOT_VAULT_UNREADABLE: 'reason.vault',
+  PANABOT_WORKFLOW_CONDITION: 'tools.skipped',
   interrupted: 'reason.interrupted',
 } as const;
+
+const billingReasons = new Set([
+  'PANABOT_BILLING',
+  'PANABOT_BILLING_INACTIVE',
+  'PANABOT_BILLING_KEY',
+]);
 
 export function RunDetails({
   busy,
   run,
+  scope,
   send,
 }: {
   busy: boolean;
   run: PanabotRun;
+  scope: PanabotScope;
   send: SendCommand;
 }) {
   const { t, i18n } = useTranslation('panabot');
   const [answer, setAnswer] = useState('');
+  const billing = Boolean(run.reason && billingReasons.has(run.reason));
+  const billingMessage =
+    run.reason === 'PANABOT_BILLING_KEY'
+      ? 'reason.billingKey'
+      : scope.organizationId
+        ? 'reason.billingOrganization'
+        : run.reason === 'PANABOT_BILLING_INACTIVE'
+          ? 'reason.billingInactive'
+          : 'reason.billing';
   return (
     <Flexbox gap={8}>
       {Boolean(run.requests?.length) && (
@@ -60,10 +79,30 @@ export function RunDetails({
           </ol>
         </details>
       )}
-      {run.reason && (
-        <Text type="secondary">
-          {t(problems[run.reason as keyof typeof problems] ?? 'reason.interrupted')}
-        </Text>
+      {billing ? (
+        <div className={styles.row}>
+          <Text role="status" type="danger">
+            {t(billingMessage)}
+          </Text>
+          {!scope.organizationId && (
+            <Button
+              size="small"
+              onClick={() =>
+                useElectronStore
+                  .getState()
+                  .addTab('/me/settings/credits', { title: t('billing.wallet') })
+              }
+            >
+              {t('billing.openWallet')}
+            </Button>
+          )}
+        </div>
+      ) : (
+        run.reason && (
+          <Text type="secondary">
+            {t(problems[run.reason as keyof typeof problems] ?? 'reason.interrupted')}
+          </Text>
+        )
       )}
       {run.questions?.map((item, index) => (
         <div className={styles.panel} key={index}>

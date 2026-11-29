@@ -2,7 +2,17 @@
 
 import { Flexbox, Icon, Text } from '@lobehub/ui';
 import { Button, Select, Tabs } from '@lobehub/ui/base-ui';
-import { BotIcon } from 'lucide-react';
+import {
+  BookOpenIcon,
+  BotIcon,
+  CableIcon,
+  CalendarClockIcon,
+  GlobeIcon,
+  ListTodoIcon,
+  MonitorIcon,
+  PanelsTopLeftIcon,
+  UsersIcon,
+} from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,13 +24,16 @@ import BrowserPanel from './browser/BrowserPanel';
 import DevicePanel from './device/DevicePanel';
 import IntegrationsPanel from './integrations/IntegrationsPanel';
 import Library, { type LibraryKind } from './Library';
+import { MissionQueue } from './MissionQueue';
 import { styles } from './styles';
+import { useBotSession } from './useBotSession';
 import { useLocalWorkspace } from './useLocalWorkspace';
 import { WorkspaceToolsPanel } from './workspaceTools/WorkspaceToolsPanel';
 
-type Section = 'bots' | 'browser' | 'device' | 'integrations' | 'tools' | LibraryKind;
+type Section = 'bots' | 'browser' | 'device' | 'integrations' | 'tasks' | 'tools' | LibraryKind;
 const sections: Section[] = [
   'bots',
+  'tasks',
   'groups',
   'skills',
   'routines',
@@ -29,10 +42,22 @@ const sections: Section[] = [
   'integrations',
   'tools',
 ];
+const sectionIcons = {
+  bots: BotIcon,
+  browser: GlobeIcon,
+  device: MonitorIcon,
+  groups: UsersIcon,
+  integrations: CableIcon,
+  routines: CalendarClockIcon,
+  skills: BookOpenIcon,
+  tasks: ListTodoIcon,
+  tools: PanelsTopLeftIcon,
+} satisfies Record<Section, typeof BotIcon>;
 
 function Workspace({ defaultModel, scope }: { defaultModel: string; scope: PanabotScope }) {
   const { t } = useTranslation('panabot');
   const [section, setSection] = useState<Section>('bots');
+  const botSession = useBotSession();
   const { attachFile, busy, error, openArtifact, refresh, send, snapshot } =
     useLocalWorkspace(scope);
 
@@ -48,47 +73,73 @@ function Workspace({ defaultModel, scope }: { defaultModel: string; scope: Panab
       )}
       {!snapshot && !error && <Text role="status">{t('loading')}</Text>}
       {snapshot && (
-        <>
-          <Tabs
-            activeKey={section}
-            items={sections.map((key) => ({ key, label: t(`tabs.${key}`) }))}
-            onChange={(key) => {
-              const next = sections.find((s) => s === key);
-              if (next) setSection(next);
-            }}
-          />
-          {section === 'bots' && (
-            <BotWorkspace
-              attachFile={attachFile}
-              busy={busy}
-              defaultModel={defaultModel}
-              openArtifact={openArtifact}
-              scope={scope}
-              send={send}
-              snapshot={snapshot}
+        <div className={styles.workspaceLayout}>
+          <nav aria-label={t('title')} className={styles.workspaceRail}>
+            <Tabs
+              activeKey={section}
+              classNames={{ list: styles.navigationItems, tab: styles.navigationItem }}
+              orientation="vertical"
+              size="small"
+              items={sections.map((key) => ({
+                icon: <Icon icon={sectionIcons[key]} size={16} />,
+                key,
+                label: t(`tabs.${key}`),
+              }))}
+              onChange={(key) => {
+                const next = sections.find((s) => s === key);
+                if (next) setSection(next);
+              }}
             />
-          )}
-          {section === 'browser' && (
-            <BrowserPanel busy={busy} scope={scope} send={send} snapshot={snapshot} />
-          )}
-          {section === 'device' && (
-            <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
-          )}
-          {section === 'integrations' && <IntegrationsPanel scope={scope} />}
-          {section === 'tools' && (
-            <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
-          )}
-          {(section === 'groups' || section === 'skills' || section === 'routines') && (
-            <Library
-              busy={busy}
-              key={section}
-              kind={section}
-              scope={scope}
-              send={send}
-              snapshot={snapshot}
-            />
-          )}
-        </>
+          </nav>
+          <div className={styles.workspaceContent}>
+            {section === 'bots' && (
+              <BotWorkspace
+                attachFile={attachFile}
+                botSession={botSession}
+                busy={busy}
+                defaultModel={defaultModel}
+                openArtifact={openArtifact}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+            {section === 'browser' && (
+              <BrowserPanel busy={busy} scope={scope} send={send} snapshot={snapshot} />
+            )}
+            {section === 'device' && (
+              <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+            )}
+            {section === 'integrations' && <IntegrationsPanel scope={scope} />}
+            {section === 'tools' && (
+              <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
+            )}
+            {section === 'tasks' && (
+              <MissionQueue
+                snapshot={snapshot}
+                open={(run) => {
+                  const bot = snapshot.bots.find(({ id }) => id === run.botId);
+                  if (!bot) return;
+                  botSession.setArchived(bot.archived);
+                  botSession.setSelectedId(bot.id);
+                  botSession.selectThread(bot.id, run.threadId ?? null);
+                  botSession.setTargetRun(run.id);
+                  setSection('bots');
+                }}
+              />
+            )}
+            {(section === 'groups' || section === 'skills' || section === 'routines') && (
+              <Library
+                busy={busy}
+                key={section}
+                kind={section}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+          </div>
+        </div>
       )}
     </Flexbox>
   );

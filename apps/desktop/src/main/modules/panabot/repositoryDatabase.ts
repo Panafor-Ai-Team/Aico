@@ -67,6 +67,13 @@ const migrations: readonly LocalDatabaseMigration[] = [
     ],
     version: 3,
   },
+  {
+    name: 'panabot_thread_history',
+    statements: [
+      "CREATE INDEX runs_by_thread ON runs(json_extract(data, '$.botId'), json_extract(data, '$.threadId'), created_at)",
+    ],
+    version: 4,
+  },
 ];
 
 export function scopeDirectory(storageRoot: string, scope: PanabotScope): string {

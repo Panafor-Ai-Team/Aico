@@ -22,6 +22,14 @@ export interface PanabotBot {
   revision: number;
 }
 
+export interface PanabotThread {
+  botId: string;
+  createdAt: number;
+  id: string;
+  name: string;
+  revision: number;
+}
+
 export interface PanabotGroup {
   botIds: string[];
   id: string;
@@ -53,7 +61,7 @@ export interface PanabotWorkflow {
   id: string;
   name: string;
   revision: number;
-  steps: { botId: string; instruction: string }[];
+  steps: { botId: string; ifPreviousIncludes?: string; instruction: string }[];
 }
 
 export interface PanabotRoutine {
@@ -114,8 +122,15 @@ export interface PanabotRun {
   requests?: PanabotModelReceipt[];
   result: string;
   status: PanabotRunStatus;
+  threadId?: string;
   updatedAt: number;
-  workflow?: { executionId: string; id: string; name: string; step: number };
+  workflow?: {
+    executionId: string;
+    id: string;
+    ifPreviousIncludes?: string;
+    name: string;
+    step: number;
+  };
 }
 
 export interface PanabotEvent {
@@ -137,6 +152,7 @@ export interface PanabotSnapshot {
   runs: PanabotRun[];
   sequence: number;
   skills: PanabotSkill[];
+  threads: PanabotThread[];
   workflows: PanabotWorkflow[];
 }
 
@@ -148,7 +164,15 @@ interface PanabotEdit {
 export type PanabotCommand = { commandId: string } & (
   | (PanabotEdit & { instructions: string; model: string; name: string; type: 'saveBot' })
   | { archived: boolean; expectedRevision: number; id: string; type: 'archiveBot' }
-  | { attachmentIds?: string[]; botId: string; groupId?: string; prompt: string; type: 'startRun' }
+  | (PanabotEdit & { botId: string; name: string; type: 'saveThread' })
+  | {
+      attachmentIds?: string[];
+      botId: string;
+      groupId?: string;
+      prompt: string;
+      threadId?: string;
+      type: 'startRun';
+    }
   | { id: string; type: 'cancelRun' }
   | { answer: string; id: string; type: 'answerRun' }
   | { expectedStatus: 'blocked' | 'needs_review' | 'paused'; id: string; type: 'retryRun' }
@@ -182,9 +206,16 @@ export interface PanabotBridge {
     before?: string;
     botId: string;
     scope: PanabotScope;
+    threadId?: string | null;
   }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
   models: (params: { scope: PanabotScope }) => Promise<{ id: string; label: string }[]>;
   openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
+  previewFile: (params: {
+    id: string;
+    kind: 'attachment' | 'report';
+    scope: PanabotScope;
+  }) => Promise<{ text: string; truncated: boolean }>;
+  progress: (params: { scope: PanabotScope }) => Promise<{ id: string; text: string } | null>;
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;

@@ -192,6 +192,13 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
+  async progress(input: Parameters<PanabotBridge['progress']>[0]) {
+    return this.withWorkspace(input?.scope, async ({ scope }) =>
+      (await this.load()).liveProgress(scope),
+    );
+  }
+
+  @IpcMethod()
   async events(input: Parameters<PanabotBridge['events']>[0]) {
     return this.withWorkspace(input?.scope, async ({ repo }, check) => {
       const { readSequence } = await import('@/modules/panabot/validation');
@@ -208,6 +215,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       return repo.history(
         readId(input.botId),
         input.before === undefined ? undefined : readId(input.before),
+        input.threadId == null ? input.threadId : readId(input.threadId),
       );
     });
   }
@@ -253,6 +261,25 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         await files.discard(file.id, 'attachment');
         throw error;
       }
+    });
+  }
+
+  @IpcMethod()
+  async previewFile(input: Parameters<PanabotBridge['previewFile']>[0]) {
+    return this.withWorkspace(input?.scope, async ({ repo, files }, check) => {
+      const { readId } = await import('@/modules/panabot/validation');
+      const id = readId(input.id);
+      check();
+      let content: string;
+      if (input.kind === 'attachment' && repo.getAttachment(id)) {
+        content = await files.content(id);
+      } else if (input.kind === 'report' && repo.getArtifact(id)) {
+        content = (await files.reportBytes(id)).toString('utf8');
+      } else {
+        throw new Error('PANABOT_NOT_FOUND');
+      }
+      check();
+      return { text: content.slice(0, 16_000), truncated: content.length > 16_000 };
     });
   }
 

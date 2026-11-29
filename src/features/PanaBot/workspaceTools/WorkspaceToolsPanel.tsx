@@ -23,12 +23,15 @@ const stages: ContactStage[] = ['lead', 'customer', 'former'];
 function Contacts({ contacts, send }: { contacts: PanabotContact[]; send: SendCommand }) {
   const { t } = useTranslation('panabot');
   const [query, setQuery] = useState('');
+  const [stage, setStage] = useState('all');
   const [editing, setEditing] = useState<PanabotContact | 'new'>();
-  const filtered = contacts.filter((item) =>
-    [item.name, item.company, item.email]
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(query.toLocaleLowerCase()),
+  const filtered = contacts.filter(
+    (item) =>
+      (stage === 'all' || item.stage === stage) &&
+      [item.name, item.company, item.email, item.phone]
+        .join(' ')
+        .toLocaleLowerCase()
+        .includes(query.toLocaleLowerCase()),
   );
   return (
     <Flexbox gap={10}>
@@ -40,13 +43,46 @@ function Contacts({ contacts, send }: { contacts: PanabotContact[]; send: SendCo
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
+        <label className={styles.field}>
+          {t('tools.stageFilter')}
+          <Select
+            value={stage}
+            options={[
+              { label: t('tools.allStages'), value: 'all' },
+              ...stages.map((value) => ({ label: t(`tools.${value}`), value })),
+            ]}
+            onChange={(value) => setStage(String(value ?? 'all'))}
+          />
+        </label>
         <Button onClick={() => setEditing('new')}>{t('tools.addContact')}</Button>
       </div>
-      {filtered.map((item) => (
-        <Button className={styles.bot} key={item.id} onClick={() => setEditing(item)}>
-          {item.name} · {t(('tools.' + item.stage) as 'tools.lead')}
-        </Button>
-      ))}
+      <div className={styles.contactTable}>
+        <table aria-label={t('tools.contacts')}>
+          <thead>
+            <tr>
+              <th scope="col">{t('name')}</th>
+              <th scope="col">{t('tools.company')}</th>
+              <th scope="col">{t('tools.email')}</th>
+              <th scope="col">{t('tools.stage')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filtered.map((item) => (
+              <tr key={item.id}>
+                <td>
+                  <Button type="text" onClick={() => setEditing(item)}>
+                    {item.name}
+                  </Button>
+                </td>
+                <td>{item.company}</td>
+                <td dir="auto">{item.email}</td>
+                <td>{t(`tools.${item.stage}`)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!filtered.length && <Text type="secondary">{t('tools.contactsEmpty')}</Text>}
+      </div>
       {editing && (
         <ContactForm
           close={() => setEditing(undefined)}
@@ -157,7 +193,12 @@ function WorkflowForm({
 }: { close: () => void; definition?: PanabotWorkflow } & Pick<Props, 'send' | 'snapshot'>) {
   const { t } = useTranslation('panabot');
   const bots = snapshot.bots.filter((bot) => !bot.archived);
-  const newStep = () => ({ botId: bots[0]?.id ?? '', instruction: '', key: crypto.randomUUID() });
+  const newStep = () => ({
+    botId: bots[0]?.id ?? '',
+    ifPreviousIncludes: '',
+    instruction: '',
+    key: crypto.randomUUID(),
+  });
   const [name, setName] = useState(definition?.name ?? '');
   const [steps, setSteps] = useState(
     () => definition?.steps.map((step) => ({ ...step, key: crypto.randomUUID() })) ?? [newStep()],
@@ -175,7 +216,12 @@ function WorkflowForm({
         try {
           const state = await send({
             name,
-            steps: steps.map(({ botId, instruction }) => ({ botId, instruction })),
+            steps: steps.map(({ botId, ifPreviousIncludes, instruction }, index) => ({
+              botId,
+              instruction,
+              ...(index > 0 &&
+                ifPreviousIncludes?.trim() && { ifPreviousIncludes: ifPreviousIncludes.trim() }),
+            })),
             type: 'saveWorkflow',
             ...(definition && { id: definition.id, expectedRevision: definition.revision }),
           });
@@ -205,6 +251,23 @@ function WorkflowForm({
                 }
               />
             </label>
+            {index > 0 && (
+              <label className={styles.field}>
+                {t('tools.condition')}
+                <Input
+                  maxLength={160}
+                  value={step.ifPreviousIncludes ?? ''}
+                  onChange={(event) => {
+                    const ifPreviousIncludes = event.target.value;
+                    setSteps((current) =>
+                      current.map((item) =>
+                        item.key === step.key ? { ...item, ifPreviousIncludes } : item,
+                      ),
+                    );
+                  }}
+                />
+              </label>
+            )}
             <label className={styles.field}>
               {t('tools.instruction')}
               <TextArea
@@ -248,107 +311,134 @@ export function WorkspaceToolsPanel({ snapshot, send }: Props) {
   const [prompt, setPrompt] = useState('');
   const [contactId, setContact] = useState('');
   const [busy, setBusy] = useState(false);
+  const [view, setView] = useState<'contacts' | 'workflows'>('workflows');
   const workflow = snapshot.workflows.find((w) => w.id === selectedId) ?? snapshot.workflows[0];
   const recent = snapshot.runs.filter((r) => r.workflow?.id === workflow?.id && r.workflow);
   return (
-    <div className={styles.columns}>
-      <Contacts contacts={snapshot.contacts} send={send} />
-      <Flexbox gap={12}>
-        <h2 className={styles.subtitle}>{t('tools.workflows')}</h2>
-        <Button
-          disabled={!snapshot.bots.some((bot) => !bot.archived)}
-          onClick={() => setEdit('new')}
-        >
-          {t('tools.newWorkflow')}
+    <Flexbox gap={16}>
+      <div className={styles.row}>
+        <Button aria-pressed={view === 'workflows'} onClick={() => setView('workflows')}>
+          {t('tools.workflows')}
         </Button>
-        {!snapshot.bots.some((bot) => !bot.archived) && (
-          <Text type="secondary">{t('tools.needBot')}</Text>
-        )}
-        {edit ? (
-          <WorkflowForm
-            close={() => setEdit(undefined)}
-            definition={edit === 'new' ? undefined : edit}
-            key={edit === 'new' ? 'new' : edit.id}
-            send={send}
-            snapshot={snapshot}
-          />
-        ) : (
-          workflow && (
-            <>
-              <label className={styles.field}>
-                {t('tools.workflows')}
-                <Select
-                  options={snapshot.workflows.map((w) => ({ label: w.name, value: w.id }))}
-                  value={workflow.id}
-                  onChange={(value) => setSelectedId(String(value))}
-                />
-              </label>
-              <ol>
-                {workflow.steps.map((step, index) => (
-                  <li key={index}>
-                    {snapshot.bots.find((b) => b.id === step.botId)?.name} · {step.instruction}
-                  </li>
+        <Button aria-pressed={view === 'contacts'} onClick={() => setView('contacts')}>
+          {t('tools.contacts')}
+        </Button>
+      </div>
+      {view === 'contacts' ? (
+        <Contacts contacts={snapshot.contacts} send={send} />
+      ) : (
+        <Flexbox gap={12}>
+          <h2 className={styles.subtitle}>{t('tools.workflows')}</h2>
+          <Button
+            disabled={!snapshot.bots.some((bot) => !bot.archived)}
+            onClick={() => setEdit('new')}
+          >
+            {t('tools.newWorkflow')}
+          </Button>
+          {!snapshot.bots.some((bot) => !bot.archived) && (
+            <Text type="secondary">{t('tools.needBot')}</Text>
+          )}
+          {edit ? (
+            <WorkflowForm
+              close={() => setEdit(undefined)}
+              definition={edit === 'new' ? undefined : edit}
+              key={edit === 'new' ? 'new' : edit.id}
+              send={send}
+              snapshot={snapshot}
+            />
+          ) : (
+            workflow && (
+              <>
+                <label className={styles.field}>
+                  {t('tools.workflows')}
+                  <Select
+                    options={snapshot.workflows.map((w) => ({ label: w.name, value: w.id }))}
+                    value={workflow.id}
+                    onChange={(value) => setSelectedId(String(value))}
+                  />
+                </label>
+                <ol aria-label={t('tools.canvas')} className={styles.workflowCanvas}>
+                  {workflow.steps.map((step, index) => (
+                    <li className={styles.workflowNode} key={index}>
+                      <strong>
+                        {t('tools.step', { index: index + 1 })} ·{' '}
+                        {snapshot.bots.find((b) => b.id === step.botId)?.name}
+                      </strong>
+                      {step.ifPreviousIncludes && (
+                        <Text type="secondary">
+                          {t('tools.conditionSummary', { term: step.ifPreviousIncludes })}
+                        </Text>
+                      )}
+                      <p className={styles.prompt} dir="auto">
+                        {step.instruction}
+                      </p>
+                    </li>
+                  ))}
+                </ol>
+                <Button onClick={() => setEdit(workflow)}>{t('edit')}</Button>
+                <label className={styles.field}>
+                  {t('tools.includeContact')}
+                  <Select
+                    value={contactId}
+                    options={[
+                      { label: t('tools.none'), value: '' },
+                      ...snapshot.contacts.map((c) => ({ label: c.name, value: c.id })),
+                    ]}
+                    onChange={(id) => setContact(String(id ?? ''))}
+                  />
+                </label>
+                <label className={styles.field}>
+                  {t('run.prompt')}
+                  <TextArea value={prompt} onChange={(e) => setPrompt(e.target.value)} />
+                </label>
+                <Button
+                  disabled={!prompt.trim() || busy}
+                  type="primary"
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const state = await send({
+                        ...(contactId && { contactId }),
+                        expectedRevision: workflow.revision,
+                        id: workflow.id,
+                        prompt,
+                        type: 'startWorkflow',
+                      });
+                      if (state) setPrompt('');
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  {t('tools.start')}
+                </Button>
+                {recent.slice(0, 24).map((run) => (
+                  <div className={styles.panel} key={run.id}>
+                    <strong>
+                      {t('tools.step', { index: run.workflow!.step })} ·{' '}
+                      {t(
+                        run.reason === 'PANABOT_WORKFLOW_CONDITION'
+                          ? 'tools.skipped'
+                          : `status.${run.status}`,
+                      )}
+                    </strong>
+                    {run.result && (
+                      <p className={styles.prompt} dir="auto">
+                        {run.result}
+                      </p>
+                    )}
+                    {!['succeeded', 'failed', 'cancelled'].includes(run.status) && (
+                      <Button onClick={() => void send({ id: run.id, type: 'cancelRun' })}>
+                        {t('run.stop')}
+                      </Button>
+                    )}
+                  </div>
                 ))}
-              </ol>
-              <Button onClick={() => setEdit(workflow)}>{t('edit')}</Button>
-              <label className={styles.field}>
-                {t('tools.includeContact')}
-                <Select
-                  value={contactId}
-                  options={[
-                    { label: t('tools.none'), value: '' },
-                    ...snapshot.contacts.map((c) => ({ label: c.name, value: c.id })),
-                  ]}
-                  onChange={(id) => setContact(String(id ?? ''))}
-                />
-              </label>
-              <label className={styles.field}>
-                {t('run.prompt')}
-                <TextArea value={prompt} onChange={(e) => setPrompt(e.target.value)} />
-              </label>
-              <Button
-                disabled={!prompt.trim() || busy}
-                type="primary"
-                onClick={async () => {
-                  setBusy(true);
-                  try {
-                    const state = await send({
-                      ...(contactId && { contactId }),
-                      expectedRevision: workflow.revision,
-                      id: workflow.id,
-                      prompt,
-                      type: 'startWorkflow',
-                    });
-                    if (state) setPrompt('');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                {t('tools.start')}
-              </Button>
-              {recent.slice(0, 24).map((run) => (
-                <div className={styles.panel} key={run.id}>
-                  <strong>
-                    {t('tools.step', { index: run.workflow!.step })} ·{' '}
-                    {t(('status.' + run.status) as 'status.queued')}
-                  </strong>
-                  {run.result && (
-                    <p className={styles.prompt} dir="auto">
-                      {run.result}
-                    </p>
-                  )}
-                  {!['succeeded', 'failed', 'cancelled'].includes(run.status) && (
-                    <Button onClick={() => void send({ id: run.id, type: 'cancelRun' })}>
-                      {t('run.stop')}
-                    </Button>
-                  )}
-                </div>
-              ))}
-            </>
-          )
-        )}
-      </Flexbox>
-    </div>
+              </>
+            )
+          )}
+        </Flexbox>
+      )}
+    </Flexbox>
   );
 }

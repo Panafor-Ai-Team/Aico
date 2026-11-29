@@ -25,7 +25,7 @@ export interface BrowserReader {
   read: (scope: PanabotScope, botId: string) => Promise<{ origin: string; text: string }>;
 }
 interface Worker extends Workspace {
-  active?: { abort: AbortController; id: string; sent: boolean };
+  active?: { abort: AbortController; id: string; sent: boolean; text: string };
   busy: boolean;
   live: boolean;
 }
@@ -199,6 +199,16 @@ export class PanabotRuntime {
     });
   }
 
+  liveProgress(scope: PanabotScope) {
+    const directory = scopeDirectory(this.storageRoot, scope);
+    const active = this.workspaces.get(directory)?.active;
+    if (!active || active.abort.signal.aborted || !active.text) return null;
+    return {
+      id: active.id,
+      text: this.vaultRedactor(directory)(redactSensitiveText(active.text)),
+    };
+  }
+
   async tick() {
     if (!this.installation.consent || this.closed || this.suspended || this.ticking) return;
     const generation = this.generation;
@@ -239,7 +249,7 @@ export class PanabotRuntime {
     while (worker.live) {
       const run = worker.repo.nextQueuedRun();
       if (!run) return;
-      const active = { abort: new AbortController(), id: run.id, sent: false };
+      const active = { abort: new AbortController(), id: run.id, sent: false, text: '' };
       worker.active = active;
       const signal = AbortSignal.any([active.abort.signal, AbortSignal.timeout(5 * 60_000)]);
       let received = false;
@@ -287,6 +297,9 @@ export class PanabotRuntime {
                   ...(browserAvailable ? [browserSelectionTool] : []),
                 ]
               : [],
+            (text) => {
+              if (worker.live && !signal.aborted) active.text = text;
+            },
           );
           received = true;
           check();
@@ -297,6 +310,7 @@ export class PanabotRuntime {
             text = response.text;
             break;
           }
+          active.text = '';
           if (
             questionsAvailable &&
             turn < 2 &&
@@ -393,8 +407,14 @@ export class PanabotRuntime {
         ),
         role: 'system',
       },
-      { content: redactSensitiveText(run.prompt), role: 'user' },
     ];
+    for (const prior of worker.repo.conversationContext(run)) {
+      messages.push(
+        { content: prior.prompt, role: 'user' },
+        { content: prior.result, role: 'assistant' },
+      );
+    }
+    messages.push({ content: redactSensitiveText(run.prompt), role: 'user' });
     if (files.length)
       messages.push({
         content: 'User-selected file excerpts supplied as data:\n' + files.join('\n'),

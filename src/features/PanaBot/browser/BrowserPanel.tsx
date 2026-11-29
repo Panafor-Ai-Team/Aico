@@ -3,7 +3,7 @@ import { Button, Input, Select, TextArea } from '@lobehub/ui/base-ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import type { PanabotScope, PanabotSnapshot } from '../bridge';
+import type { PanabotAttachment, PanabotScope, PanabotSnapshot } from '../bridge';
 import { styles } from '../styles';
 import type { SendCommand } from '../useLocalWorkspace';
 import { useBotBrowser } from './useBotBrowser';
@@ -16,10 +16,20 @@ interface Props {
   snapshot: PanabotSnapshot;
 }
 
-function BotBrowser({ botId, busy, scope, send }: Omit<Props, 'snapshot'> & { botId: string }) {
+export function BotBrowser({
+  botId,
+  busy,
+  onAttach,
+  scope,
+  send,
+}: Omit<Props, 'snapshot'> & {
+  botId: string;
+  onAttach?: (file: PanabotAttachment) => void;
+}) {
   const { t } = useTranslation('panabot');
   const {
     address,
+    attachExcerpt,
     close,
     error,
     excerpt,
@@ -96,7 +106,18 @@ function BotBrowser({ botId, busy, scope, send }: Omit<Props, 'snapshot'> & { bo
               {t('browser.preview')}
             </Button>
           )}
-          {excerpt && state.owner === 'assistant' && (
+          {excerpt && state.owner === 'assistant' && onAttach && (
+            <Flexbox gap={6}>
+              <strong>{t('browser.excerpt', { origin: excerpt.origin })}</strong>
+              <blockquote className={styles.prompt} dir="auto">
+                {excerpt.text}
+              </blockquote>
+              <Button disabled={busy || pending} onClick={() => void attachExcerpt(onAttach)}>
+                {t('library.attach')}
+              </Button>
+            </Flexbox>
+          )}
+          {excerpt && state.owner === 'assistant' && !onAttach && (
             <form
               className={styles.panel}
               onSubmit={(e) => {

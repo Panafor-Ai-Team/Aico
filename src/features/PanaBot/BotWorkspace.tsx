@@ -1,7 +1,16 @@
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button, confirmModal, Input, Select, TextArea } from '@lobehub/ui/base-ui';
-import { ArchiveIcon, BotIcon, FileIcon, PaperclipIcon, PlusIcon, SendIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import {
+  ArchiveIcon,
+  BotIcon,
+  FileIcon,
+  GlobeIcon,
+  PaperclipIcon,
+  PlusIcon,
+  SendIcon,
+  XIcon,
+} from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import {
@@ -13,14 +22,20 @@ import {
   type PanabotScope,
   type PanabotSnapshot,
 } from './bridge';
+import { BotBrowser } from './browser/BrowserPanel';
+import { FileLibrary } from './device/FileLibrary';
 import Dictation from './Dictation';
 import { RunDetails } from './RunDetails';
 import { styles } from './styles';
+import { ThreadList } from './ThreadList';
+import type { PanaBotSession } from './useBotSession';
+import { useLiveRun } from './useLiveRun';
 import { useLocalSpeech } from './useLocalSpeech';
 import type { SendCommand } from './useLocalWorkspace';
 
 interface BotWorkspaceProps {
   attachFile: () => Promise<PanabotAttachment | null | undefined>;
+  botSession: PanaBotSession;
   busy: boolean;
   defaultModel: string;
   openArtifact: (id: string) => Promise<void>;
@@ -142,21 +157,25 @@ const stoppable = new Set<PanabotRunStatus>([
 function BotRuns({
   attachFile,
   bot,
+  botSession,
   busy,
   openArtifact,
   scope,
   send,
   snapshot,
-}: Omit<BotWorkspaceProps, 'defaultModel'> & { bot: PanabotBot }) {
+  threadId,
+}: Omit<BotWorkspaceProps, 'defaultModel'> & { bot: PanabotBot; threadId: string | null }) {
   const { t, i18n } = useTranslation('panabot');
-  const [prompt, setPrompt] = useState('');
-  const [files, setFiles] = useState<PanabotAttachment[]>([]);
-  const [groupId, setGroupId] = useState('');
+  const draftKey = threadId ?? bot.id;
+  const draft = botSession.draft(draftKey);
+  const { files, groupId, prompt } = draft;
   const speech = useLocalSpeech(i18n.language);
   const [archive, setArchive] = useState<PanabotRun[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [reading, setReading] = useState(false);
   const [historyError, setHistoryError] = useState(false);
+  const history = useRef<HTMLDivElement>(null);
+  const followLatest = useRef(true);
   const readOlder = async () => {
     if (reading) return;
     setReading(true);
@@ -165,6 +184,7 @@ function BotRuns({
         before: archive.at(-1)?.id,
         botId: bot.id,
         scope,
+        threadId,
       });
       setArchive((earlier) => [...earlier, ...page.runs]);
       setHasMore(page.more);
@@ -177,18 +197,164 @@ function BotRuns({
   };
   const groups = snapshot.groups.filter((g) => g.botIds.includes(bot.id));
   const selectedGroup = groups.find((g) => g.id === groupId);
-  const availableFiles = snapshot.attachments.filter(
-    (f) => !files.some((item) => item.id === f.id),
-  );
   const byId = new Map(archive.map((run) => [run.id, run]));
-  for (const run of snapshot.runs) if (run.botId === bot.id) byId.set(run.id, run);
-  const runs = [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  for (const run of snapshot.runs) {
+    if (run.botId === bot.id && (run.threadId ?? null) === threadId) byId.set(run.id, run);
+  }
+  const runs = [...byId.values()].sort((a, b) => a.createdAt - b.createdAt);
+  const recent = runs.at(-1);
+  const { setTargetRun, targetRun } = botSession;
+  const live = useLiveRun(
+    scope,
+    runs.some(({ status }) => status === 'running' || status === 'queued'),
+  );
+  useLayoutEffect(() => {
+    const list = history.current;
+    if (!list) return;
+    if (targetRun) {
+      const target = document.getElementById('panabot-run-' + targetRun);
+      if (target && list.contains(target)) {
+        const offset = target.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        list.scrollTop += offset;
+        followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+      }
+      setTargetRun(undefined);
+      return;
+    }
+    if (followLatest.current) list.scrollTop = list.scrollHeight;
+  }, [live?.text, recent?.id, recent?.result, recent?.status, setTargetRun, targetRun]);
 
   return (
-    <Flexbox gap={16}>
+    <Flexbox className={styles.conversationPane} gap={12}>
+      <h2 className={styles.subtitle}>{t('run.history')}</h2>
+      <div
+        aria-label={t('run.history')}
+        className={styles.historyList}
+        ref={history}
+        role="region"
+        tabIndex={0}
+        onScroll={(event) => {
+          const list = event.currentTarget;
+          followLatest.current = list.scrollHeight - list.scrollTop - list.clientHeight < 32;
+        }}
+      >
+        {snapshot.hasOlderRuns && hasMore && (
+          <Button disabled={reading} onClick={() => void readOlder()}>
+            {t('history.earlier')}
+          </Button>
+        )}
+        {historyError && (
+          <Text role="alert" type="danger">
+            {t('error.load')}
+          </Text>
+        )}
+        {runs.length === 0 && <Text type="secondary">{t('run.empty')}</Text>}
+        {runs.map((run) => (
+          <article className={styles.conversationTurn} id={'panabot-run-' + run.id} key={run.id}>
+            <Flexbox gap={8}>
+              <div className={styles.row}>
+                {run.result && speech.available && (
+                  <Button
+                    size="small"
+                    onClick={() =>
+                      speech.active === run.id ? speech.stop() : speech.read(run.id, run.result)
+                    }
+                  >
+                    {t(speech.active === run.id ? 'speech.stop' : 'speech.play')}
+                  </Button>
+                )}
+                <strong>{t(`status.${run.status}`)}</strong>
+                <Text type="secondary">
+                  {new Date(run.createdAt).toLocaleString(i18n.language)}
+                </Text>
+                {run.parentId && <Text type="secondary">{t('run.delegated')}</Text>}
+              </div>
+              <p className={styles.userMessage} dir="auto">
+                {run.prompt}
+              </p>
+              {run.result && (
+                <p className={styles.botMessage} dir="auto">
+                  {run.result}
+                </p>
+              )}
+              {run.status === 'running' && live?.id === run.id && (
+                <p data-panabot-live-response className={styles.botMessage} dir="auto">
+                  {live.text}
+                </p>
+              )}
+              <RunDetails busy={busy} run={run} scope={scope} send={send} />
+              <div className={styles.row}>
+                {snapshot.artifacts
+                  .filter((a) => a.runId === run.id)
+                  .map((file) => (
+                    <Button
+                      disabled={busy}
+                      icon={FileIcon}
+                      key={file.id}
+                      onClick={() => void openArtifact(file.id)}
+                    >
+                      {file.name}
+                    </Button>
+                  ))}
+                {stoppable.has(run.status) && (
+                  <Button
+                    disabled={busy}
+                    size="small"
+                    onClick={() => void send({ id: run.id, type: 'cancelRun' })}
+                  >
+                    {t('run.stop')}
+                  </Button>
+                )}
+                {(!run.parentId ||
+                  snapshot.runs.some(
+                    (parent) => parent.id === run.parentId && parent.status === 'queued',
+                  )) &&
+                  (run.status === 'blocked' || run.status === 'paused') && (
+                    <Button
+                      disabled={busy}
+                      size="small"
+                      onClick={() => {
+                        if (run.status === 'blocked' || run.status === 'paused')
+                          void send({ expectedStatus: run.status, id: run.id, type: 'retryRun' });
+                      }}
+                    >
+                      {t('retry')}
+                    </Button>
+                  )}
+                {!run.parentId &&
+                  !run.groupId &&
+                  !run.workflow &&
+                  run.status === 'needs_review' && (
+                    <Button
+                      disabled={busy}
+                      size="small"
+                      onClick={() =>
+                        confirmModal({
+                          cancelText: t('cancel'),
+                          content: t('run.reviewDescription'),
+                          okText: t('run.freshAttempt'),
+                          onOk: async () => {
+                            await send({
+                              expectedStatus: 'needs_review',
+                              id: run.id,
+                              type: 'retryRun',
+                            });
+                          },
+                          title: t('run.review'),
+                        })
+                      }
+                    >
+                      {t('run.review')}
+                    </Button>
+                  )}
+              </div>
+            </Flexbox>
+          </article>
+        ))}
+      </div>
       {!bot.archived && (
         <form
-          className={styles.panel}
+          className={styles.composer}
           onSubmit={async (e) => {
             e.preventDefault();
             if (!prompt.trim() || busy) return;
@@ -197,23 +363,30 @@ function BotRuns({
               botId: bot.id,
               groupId: selectedGroup?.id,
               prompt: prompt.trim(),
+              ...(threadId && { threadId }),
               type: 'startRun',
             });
             if (ok) {
-              setPrompt('');
-              setFiles([]);
+              botSession.updateDraft(draftKey, (current) => ({
+                ...current,
+                files: current.files === files ? [] : current.files,
+                prompt: current.prompt === prompt ? '' : current.prompt,
+              }));
             }
           }}
         >
-          <Flexbox gap={12}>
+          <Flexbox gap={8}>
             <label className={styles.field}>
               {t('run.prompt')}
               <TextArea
                 required
                 maxLength={32000}
-                rows={3}
+                rows={2}
                 value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
+                onChange={(e) => {
+                  const prompt = e.target.value;
+                  botSession.updateDraft(draftKey, (current) => ({ ...current, prompt }));
+                }}
               />
             </label>
             {groups.length > 0 && (
@@ -225,22 +398,12 @@ function BotRuns({
                     { label: t('run.solo'), value: '' },
                     ...groups.map((g) => ({ label: g.name, value: g.id })),
                   ]}
-                  onChange={(value) => setGroupId(String(value ?? ''))}
-                />
-              </label>
-            )}
-            {availableFiles.length > 0 && files.length < 8 && (
-              <label className={styles.field}>
-                {t('file.previous')}
-                <Select
-                  disabled={busy}
-                  options={availableFiles.map((f) => ({ label: f.name, value: f.id }))}
-                  placeholder={t('file.choose')}
-                  value={null}
-                  onChange={(id) => {
-                    const file = availableFiles.find((item) => item.id === id);
-                    if (file) setFiles((items) => [...items, file]);
-                  }}
+                  onChange={(value) =>
+                    botSession.updateDraft(draftKey, (current) => ({
+                      ...current,
+                      groupId: String(value ?? ''),
+                    }))
+                  }
                 />
               </label>
             )}
@@ -252,7 +415,12 @@ function BotRuns({
                     disabled={busy}
                     key={f.id}
                     size="small"
-                    onClick={() => setFiles((items) => items.filter((item) => item.id !== f.id))}
+                    onClick={() =>
+                      botSession.updateDraft(draftKey, (current) => ({
+                        ...current,
+                        files: current.files.filter((item) => item.id !== f.id),
+                      }))
+                    }
                   >
                     {f.name} ×
                   </Button>
@@ -273,7 +441,10 @@ function BotRuns({
                 locale={i18n.language}
                 scope={scope}
                 onText={(text) =>
-                  setPrompt((old) => [old, text].filter(Boolean).join(' ').slice(0, 32000))
+                  botSession.updateDraft(draftKey, (current) => ({
+                    ...current,
+                    prompt: [current.prompt, text].filter(Boolean).join(' ').slice(0, 32000),
+                  }))
                 }
               />
               <Button
@@ -282,8 +453,10 @@ function BotRuns({
                 onClick={async () => {
                   const added = await attachFile();
                   if (added)
-                    setFiles((items) =>
-                      items.some((f) => f.id === added.id) ? items : [...items, added],
+                    botSession.updateDraft(draftKey, (current) =>
+                      current.files.length < 8 && !current.files.some((f) => f.id === added.id)
+                        ? { ...current, files: [...current.files, added] }
+                        : current,
                     );
                 }}
               >
@@ -293,160 +466,79 @@ function BotRuns({
           </Flexbox>
         </form>
       )}
-      <h2 className={styles.subtitle}>{t('run.history')}</h2>
-      {!speech.available && runs.some((r) => r.result) && (
-        <Text type="secondary">{t('speech.unavailable')}</Text>
-      )}
-      {runs.length === 0 && <Text type="secondary">{t('run.empty')}</Text>}
-      {runs.map((run) => (
-        <article className={styles.panel} key={run.id}>
-          <Flexbox gap={8}>
-            <div className={styles.row}>
-              {run.result && speech.available && (
-                <Button
-                  size="small"
-                  onClick={() =>
-                    speech.active === run.id ? speech.stop() : speech.read(run.id, run.result)
-                  }
-                >
-                  {t(speech.active === run.id ? 'speech.stop' : 'speech.play')}
-                </Button>
-              )}
-              <strong>{t(`status.${run.status}`)}</strong>
-              <Text type="secondary">{new Date(run.createdAt).toLocaleString(i18n.language)}</Text>
-              {run.parentId && <Text type="secondary">{t('run.delegated')}</Text>}
-            </div>
-            <p className={styles.prompt} dir="auto">
-              {run.prompt}
-            </p>
-            {run.result && (
-              <p className={styles.prompt} dir="auto">
-                {run.result}
-              </p>
-            )}
-            <RunDetails busy={busy} run={run} send={send} />
-            <div className={styles.row}>
-              {snapshot.artifacts
-                .filter((a) => a.runId === run.id)
-                .map((file) => (
-                  <Button
-                    disabled={busy}
-                    icon={FileIcon}
-                    key={file.id}
-                    onClick={() => void openArtifact(file.id)}
-                  >
-                    {file.name}
-                  </Button>
-                ))}
-              {stoppable.has(run.status) && (
-                <Button
-                  disabled={busy}
-                  size="small"
-                  onClick={() => void send({ id: run.id, type: 'cancelRun' })}
-                >
-                  {t('run.stop')}
-                </Button>
-              )}
-              {(!run.parentId ||
-                snapshot.runs.some(
-                  (parent) => parent.id === run.parentId && parent.status === 'queued',
-                )) &&
-                (run.status === 'blocked' || run.status === 'paused') && (
-                  <Button
-                    disabled={busy}
-                    size="small"
-                    onClick={() => {
-                      if (run.status === 'blocked' || run.status === 'paused')
-                        void send({ expectedStatus: run.status, id: run.id, type: 'retryRun' });
-                    }}
-                  >
-                    {t('retry')}
-                  </Button>
-                )}
-              {!run.parentId && !run.groupId && !run.workflow && run.status === 'needs_review' && (
-                <Button
-                  disabled={busy}
-                  size="small"
-                  onClick={() =>
-                    confirmModal({
-                      cancelText: t('cancel'),
-                      content: t('run.reviewDescription'),
-                      okText: t('run.freshAttempt'),
-                      onOk: async () => {
-                        await send({
-                          expectedStatus: 'needs_review',
-                          id: run.id,
-                          type: 'retryRun',
-                        });
-                      },
-                      title: t('run.review'),
-                    })
-                  }
-                >
-                  {t('run.review')}
-                </Button>
-              )}
-            </div>
-          </Flexbox>
-        </article>
-      ))}
-      {historyError && (
-        <Text role="alert" type="danger">
-          {t('error.load')}
-        </Text>
-      )}
-      {snapshot.hasOlderRuns && hasMore && (
-        <Button disabled={reading} onClick={() => void readOlder()}>
-          {t('history.earlier')}
-        </Button>
-      )}
     </Flexbox>
   );
 }
 
 export default function BotWorkspace(props: BotWorkspaceProps) {
-  const { busy, defaultModel, send, snapshot } = props;
+  const { botSession, busy, defaultModel, send, snapshot } = props;
   const { t } = useTranslation('panabot');
-  const [archived, setArchived] = useState(false);
-  const [selectedId, setSelectedId] = useState<string>();
+  const { archived, selectedId, setArchived, setSelectedId } = botSession;
   const [editor, setEditor] = useState<PanabotBot | 'new'>();
+  const [inspector, setInspector] = useState<'browser' | 'files'>();
   const bots = snapshot.bots.filter((b) => b.archived === archived);
   const selected = bots.find((b) => b.id === selectedId) ?? bots[0];
+  const threads = selected ? snapshot.threads.filter((thread) => thread.botId === selected.id) : [];
+  const thread = selected
+    ? threads.find((item) => item.id === botSession.threadFor(selected.id))
+    : undefined;
+  const addDraftAttachment = (file: PanabotAttachment) => {
+    if (!selected) return;
+    const key = thread?.id ?? selected.id;
+    botSession.updateDraft(key, (current) =>
+      current.files.length < 8 && !current.files.some(({ id }) => id === file.id)
+        ? { ...current, files: [...current.files, file] }
+        : current,
+    );
+  };
 
   return (
     <div className={styles.columns}>
-      <Flexbox gap={8}>
-        <Button disabled={busy} icon={PlusIcon} onClick={() => setEditor('new')}>
-          {t('bot.new')}
-        </Button>
-        {bots.map((bot) => (
+      <aside aria-label={t('tabs.bots')} className={styles.botRail}>
+        <Flexbox gap={8}>
+          <Button disabled={busy} icon={PlusIcon} onClick={() => setEditor('new')}>
+            {t('bot.new')}
+          </Button>
+          {bots.map((bot) => (
+            <Button
+              aria-pressed={bot.id === selected?.id}
+              className={styles.bot}
+              icon={BotIcon}
+              key={bot.id}
+              type={bot.id === selected?.id ? 'fill' : 'text'}
+              onClick={() => {
+                setSelectedId(bot.id);
+                setEditor(undefined);
+              }}
+            >
+              {bot.name}
+            </Button>
+          ))}
           <Button
-            aria-pressed={bot.id === selected?.id}
-            className={styles.bot}
-            icon={BotIcon}
-            key={bot.id}
-            type={bot.id === selected?.id ? 'fill' : 'text'}
+            aria-pressed={archived}
+            icon={ArchiveIcon}
+            size="small"
+            type="text"
             onClick={() => {
-              setSelectedId(bot.id);
+              setArchived(!archived);
               setEditor(undefined);
             }}
           >
-            {bot.name}
+            {t(archived ? 'bot.showActive' : 'bot.showArchived')}
           </Button>
-        ))}
-        <Button
-          aria-pressed={archived}
-          icon={ArchiveIcon}
-          size="small"
-          type="text"
-          onClick={() => {
-            setArchived(!archived);
-            setEditor(undefined);
-          }}
-        >
-          {t(archived ? 'bot.showActive' : 'bot.showArchived')}
-        </Button>
-      </Flexbox>
+          {selected && (
+            <ThreadList
+              activeId={thread?.id ?? null}
+              bot={selected}
+              busy={busy}
+              key={selected.id}
+              select={(id) => botSession.selectThread(selected.id, id)}
+              send={send}
+              threads={threads}
+            />
+          )}
+        </Flexbox>
+      </aside>
       {editor ? (
         <BotForm
           bot={editor === 'new' ? undefined : editor}
@@ -465,31 +557,106 @@ export default function BotWorkspace(props: BotWorkspaceProps) {
           }}
         />
       ) : selected ? (
-        <Flexbox gap={16}>
-          <div className={styles.row}>
-            <h2 className={styles.subtitle}>{selected.name}</h2>
-            {!archived && (
-              <Button disabled={busy} size="small" type="text" onClick={() => setEditor(selected)}>
-                {t('edit')}
+        <Flexbox className={styles.conversation} gap={16}>
+          <header className={styles.conversationHeader}>
+            <div className={styles.row}>
+              <h2 className={styles.subtitle}>{selected.name}</h2>
+              {thread && <Text type="secondary">{thread.name}</Text>}
+              <Button
+                aria-pressed={inspector === 'files'}
+                icon={PaperclipIcon}
+                size="small"
+                type="text"
+                onClick={() => setInspector(inspector === 'files' ? undefined : 'files')}
+              >
+                {t('library.title')}
               </Button>
+              {!archived && (
+                <Button
+                  aria-pressed={inspector === 'browser'}
+                  icon={GlobeIcon}
+                  size="small"
+                  type="text"
+                  onClick={() => setInspector(inspector === 'browser' ? undefined : 'browser')}
+                >
+                  {t('browser.title')}
+                </Button>
+              )}
+              {!archived && (
+                <Button
+                  disabled={busy}
+                  size="small"
+                  type="text"
+                  onClick={() => setEditor(selected)}
+                >
+                  {t('edit')}
+                </Button>
+              )}
+              <Button
+                disabled={busy}
+                size="small"
+                type="text"
+                onClick={() =>
+                  void send({
+                    archived: !selected.archived,
+                    expectedRevision: selected.revision,
+                    id: selected.id,
+                    type: 'archiveBot',
+                  })
+                }
+              >
+                {t(archived ? 'bot.restore' : 'bot.archive')}
+              </Button>
+            </div>
+          </header>
+          <div className={inspector ? styles.inspectorColumns : undefined}>
+            <BotRuns
+              {...props}
+              bot={selected}
+              key={thread?.id ?? selected.id}
+              threadId={thread?.id ?? null}
+            />
+            {inspector && (
+              <aside
+                aria-label={t(inspector === 'files' ? 'library.title' : 'browser.title')}
+                className={styles.inspector}
+              >
+                <Flexbox gap={12}>
+                  <header className={styles.inspectorHeader}>
+                    <h3 className={styles.subtitle}>
+                      {t(inspector === 'files' ? 'library.title' : 'browser.title')}
+                    </h3>
+                    <Button
+                      aria-label={t('library.close')}
+                      icon={XIcon}
+                      size="small"
+                      type="text"
+                      onClick={() => setInspector(undefined)}
+                    />
+                  </header>
+                  {inspector === 'files' && (
+                    <FileLibrary
+                      attachFile={props.attachFile}
+                      openArtifact={props.openArtifact}
+                      scope={props.scope}
+                      snapshot={snapshot}
+                      onAttach={archived ? undefined : addDraftAttachment}
+                    />
+                  )}
+                  {inspector === 'browser' && !archived && (
+                    <BotBrowser
+                      botId={selected.id}
+                      busy={busy}
+                      key={selected.id}
+                      scope={props.scope}
+                      send={send}
+                      onAttach={addDraftAttachment}
+                    />
+                  )}
+                </Flexbox>
+              </aside>
             )}
-            <Button
-              disabled={busy}
-              size="small"
-              type="text"
-              onClick={() =>
-                void send({
-                  archived: !selected.archived,
-                  expectedRevision: selected.revision,
-                  id: selected.id,
-                  type: 'archiveBot',
-                })
-              }
-            >
-              {t(archived ? 'bot.restore' : 'bot.archive')}
-            </Button>
           </div>
-          <BotRuns {...props} bot={selected} key={selected.id} />
         </Flexbox>
       ) : (
         <Text type="secondary">{t(archived ? 'bot.noArchived' : 'bot.empty')}</Text>

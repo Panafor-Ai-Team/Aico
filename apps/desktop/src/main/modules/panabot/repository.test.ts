@@ -180,7 +180,7 @@ describe('PanabotRepository with a real private SQLite database', () => {
     const old = new DatabaseSync(path.join(directory, 'panabot', folder, 'panabot.sqlite3'));
     try {
       old.exec(
-        'DROP INDEX runs_by_bot; DROP INDEX runs_by_update; DROP INDEX runs_successors; ALTER TABLE runs DROP COLUMN predecessor_id; DELETE FROM __local_database_migrations WHERE version >= 2',
+        'DROP INDEX runs_by_thread; DROP INDEX runs_by_bot; DROP INDEX runs_by_update; DROP INDEX runs_successors; ALTER TABLE runs DROP COLUMN predecessor_id; DELETE FROM __local_database_migrations WHERE version >= 2',
       );
     } finally {
       old.close();
@@ -210,6 +210,29 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(c.more).toBe(false);
     expect(new Set([...a.runs, ...b.runs, ...c.runs].map((run) => run.id)).size).toBe(70);
     expect(() => repo.history(other.id, a.runs[0].id)).toThrow('PANABOT_INVALID_CURSOR');
+  });
+
+  it('rejects a conversation identifier or cursor that belongs to another bot or conversation', () => {
+    const repo = open();
+    const firstBot = newBot(repo);
+    const secondBot = newBot(repo, 'Other');
+    const saveThread = (name: string) =>
+      repo
+        .execute({ botId: firstBot.id, commandId: randomUUID(), name, type: 'saveThread' })
+        .threads.find((thread) => thread.name === name)!;
+    const firstThread = saveThread('First');
+    const secondThread = saveThread('Second');
+    const startRun = (botId: string, threadId: string) =>
+      repo.execute({ botId, commandId: randomUUID(), prompt: 'Hello', threadId, type: 'startRun' });
+    expect(() => startRun(secondBot.id, firstThread.id)).toThrow('PANABOT_NOT_FOUND');
+    const run = startRun(firstBot.id, firstThread.id).runs[0];
+    expect(repo.history(firstBot.id, undefined, firstThread.id).runs).toEqual([run]);
+    expect(repo.history(firstBot.id, undefined, null).runs).toEqual([]);
+    expect(() => repo.history(firstBot.id, run.id, secondThread.id)).toThrow(
+      'PANABOT_INVALID_CURSOR',
+    );
+    repo.close();
+    expect(open().snapshot().threads).toEqual([firstThread, secondThread]);
   });
 
   it('leaves data in place when an unknown migration version is opened', () => {

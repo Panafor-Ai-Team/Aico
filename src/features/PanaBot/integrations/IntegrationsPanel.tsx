@@ -37,6 +37,7 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
   const [state, setState] = useState<IntegrationsState>();
   const [name, setName] = useState('');
   const [search, setSearch] = useState('');
+  const [availability, setAvailability] = useState('all');
   const [count, setCount] = useState(20);
   const [provider, setProvider] = useState<ConnectorId>('github');
   const [alias, setAlias] = useState('');
@@ -88,13 +89,15 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
     () =>
       (state?.apps ?? []).filter((entry) => {
         const term = search.trim().toLowerCase();
+        if (availability === 'discovery' && !entry.discoverable) return false;
+        if (availability === 'listing' && entry.discoverable) return false;
         return (
           entry.name.toLowerCase().includes(term) ||
           entry.category.includes(term) ||
           entry.id.includes(term)
         );
       }),
-    [state, search],
+    [state, search, availability],
   );
 
   const connection = state?.connections.find((item) => item.provider === provider);
@@ -363,87 +366,106 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
                   }}
                 />
               </label>
+              <label className={styles.field}>
+                {t('integrations.availability')}
+                <Select
+                  value={availability}
+                  options={[
+                    { label: t('integrations.allApps'), value: 'all' },
+                    { label: t('integrations.discoverableApps'), value: 'discovery' },
+                    { label: t('integrations.catalogOnly'), value: 'listing' },
+                  ]}
+                  onChange={(value) => {
+                    setAvailability(String(value ?? 'all'));
+                    setCount(20);
+                    setCatalog(undefined);
+                    setResults(undefined);
+                  }}
+                />
+              </label>
               {!found.length && <Text>{t('integrations.empty')}</Text>}
-              {found.slice(0, count).map((entry) => (
-                <div className={styles.section} key={entry.id}>
-                  <div className={styles.row}>
-                    <strong>{entry.name}</strong>
-                    <Text type="secondary">
-                      {t(entry.transport === 'http' ? 'integrations.http' : 'integrations.stdio')}
-                    </Text>
-                    {entry.discoverable ? (
-                      <Button
-                        aria-expanded={catalog?.id === entry.id}
-                        disabled={busy}
-                        size="small"
-                        onClick={() => {
-                          setCatalog(catalog?.id === entry.id ? undefined : entry);
-                          setFields(Array.from({ length: entry.fields.length }, () => ''));
-                          setResults(undefined);
-                        }}
-                      >
-                        {t('integrations.configureDiscovery')}
-                      </Button>
-                    ) : (
-                      <Text type="secondary">{t('integrations.catalogOnly')}</Text>
-                    )}
-                  </div>
-                  {catalog?.id === entry.id && (
-                    <div className={styles.section}>
-                      <Text>{t('integrations.destination', { host: entry.destination })}</Text>
-                      {entry.fields.length > 0 && (
-                        <Text type="secondary">{t('integrations.resourceCredential')}</Text>
-                      )}
-                      {entry.fields.map((field, index) => (
-                        <label className={styles.field} key={field}>
-                          {t('integrations.catalogField', { field })}
-                          <Select
-                            disabled={busy || !state.secureStorage || !state.credentials.length}
-                            options={state.credentials.map((value) => ({ label: value, value }))}
-                            value={fields[index] || undefined}
-                            onChange={(value) =>
-                              setFields((previous) =>
-                                previous.map((currentValue, fieldIndex) =>
-                                  fieldIndex === index ? String(value ?? '') : currentValue,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                      ))}
-                      <Button
-                        disabled={
-                          busy ||
-                          fields.some((value) => !value || !state.credentials.includes(value))
-                        }
-                        onClick={() =>
-                          void query(entry.name, () =>
-                            bridge().catalogTools({
-                              credentials: fields,
-                              id: entry.id,
-                              scope: current,
-                            }),
-                          )
-                        }
-                      >
-                        {t('integrations.discover')}
-                      </Button>
-                      {entry.id === 'svelte' && (
+              <div className={styles.catalogGrid}>
+                {found.slice(0, count).map((entry) => (
+                  <article aria-label={entry.name} className={styles.catalogCard} key={entry.id}>
+                    <div className={styles.row}>
+                      <h3 className={styles.subtitle}>{entry.name}</h3>
+                      <Text type="secondary">
+                        {t(entry.transport === 'http' ? 'integrations.http' : 'integrations.stdio')}
+                      </Text>
+                      {entry.discoverable ? (
                         <Button
+                          aria-expanded={catalog?.id === entry.id}
                           disabled={busy}
+                          size="small"
+                          onClick={() => {
+                            setCatalog(catalog?.id === entry.id ? undefined : entry);
+                            setFields(Array.from({ length: entry.fields.length }, () => ''));
+                            setResults(undefined);
+                          }}
+                        >
+                          {t('integrations.configureDiscovery')}
+                        </Button>
+                      ) : (
+                        <Text type="secondary">{t('integrations.catalogOnly')}</Text>
+                      )}
+                    </div>
+                    {catalog?.id === entry.id && (
+                      <div className={styles.section}>
+                        <Text>{t('integrations.destination', { host: entry.destination })}</Text>
+                        {entry.fields.length > 0 && (
+                          <Text type="secondary">{t('integrations.resourceCredential')}</Text>
+                        )}
+                        {entry.fields.map((field, index) => (
+                          <label className={styles.field} key={field}>
+                            {t('integrations.catalogField', { field })}
+                            <Select
+                              disabled={busy || !state.secureStorage || !state.credentials.length}
+                              options={state.credentials.map((value) => ({ label: value, value }))}
+                              value={fields[index] || undefined}
+                              onChange={(value) =>
+                                setFields((previous) =>
+                                  previous.map((currentValue, fieldIndex) =>
+                                    fieldIndex === index ? String(value ?? '') : currentValue,
+                                  ),
+                                )
+                              }
+                            />
+                          </label>
+                        ))}
+                        <Button
+                          disabled={
+                            busy ||
+                            fields.some((value) => !value || !state.credentials.includes(value))
+                          }
                           onClick={() =>
                             void query(entry.name, () =>
-                              bridge().catalogRead({ id: 'svelte', scope: current }),
+                              bridge().catalogTools({
+                                credentials: fields,
+                                id: entry.id,
+                                scope: current,
+                              }),
                             )
                           }
                         >
-                          {t('integrations.svelteDocs')}
+                          {t('integrations.discover')}
                         </Button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                        {entry.id === 'svelte' && (
+                          <Button
+                            disabled={busy}
+                            onClick={() =>
+                              void query(entry.name, () =>
+                                bridge().catalogRead({ id: 'svelte', scope: current }),
+                              )
+                            }
+                          >
+                            {t('integrations.svelteDocs')}
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </article>
+                ))}
+              </div>
               {count < found.length && (
                 <Button onClick={() => setCount((value) => value + 20)}>
                   {t('integrations.more')}

@@ -2,6 +2,16 @@ import integrations from './panabot-integrations';
 import tools from './panabot-tools';
 
 export default {
+  'conversation.create': 'Create conversation',
+  'conversation.missions': 'Unfiled missions',
+  'conversation.name': 'Conversation name',
+  'conversation.new': 'New conversation',
+  'conversation.title': 'Conversations',
+  'queue.active': 'In progress',
+  'queue.attention': 'Needs attention',
+  'queue.empty': 'No missions here.',
+  'queue.finished': 'Finished',
+  'tabs.tasks': 'Missions',
   ...integrations,
   ...tools,
   'bot.archive': 'Archive',

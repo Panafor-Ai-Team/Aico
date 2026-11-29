@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
-import type { PanabotScope } from '../bridge';
+import type { PanabotAttachment, PanabotScope } from '../bridge';
 import type { SendCommand } from '../useLocalWorkspace';
 import { getBrowserBridge, type PanabotBrowserExcerpt, type PanabotBrowserState } from './native';
 
@@ -130,6 +130,15 @@ export function useBotBrowser(scope: PanabotScope, botId: string, send: SendComm
         if (!handle || state?.owner !== 'assistant') return;
         const selected = await getBrowserBridge().selection(handle);
         if (current()) setExcerpt(selected);
+      }),
+    attachExcerpt: (onAttach: (file: PanabotAttachment) => void) =>
+      act(async (current) => {
+        if (!handle || !excerpt || state?.owner !== 'assistant') return;
+        const file = await getBrowserBridge().attachSelection({ ...handle, token: excerpt.token });
+        if (current()) {
+          onAttach(file);
+          setExcerpt(undefined);
+        }
       }),
     submit: () =>
       act(async (current) => {

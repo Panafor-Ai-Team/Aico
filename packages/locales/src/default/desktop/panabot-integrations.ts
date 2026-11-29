@@ -1,4 +1,7 @@
 export default {
+  'integrations.allApps': 'All apps',
+  'integrations.availability': 'Tool availability',
+  'integrations.discoverableApps': 'Supports tool discovery',
   'integrations.accounts': 'Connected accounts',
   'integrations.actionCancelled': 'The action was cancelled before sending.',
   'integrations.actionConflict':

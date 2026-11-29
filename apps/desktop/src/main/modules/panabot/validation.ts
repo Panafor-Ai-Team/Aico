@@ -39,9 +39,11 @@ const command = z.discriminatedUnion('type', [
       groupId: id.optional(),
       attachmentIds: z.array(id).max(8).optional(),
       prompt,
+      threadId: id.optional(),
       type: z.literal('startRun'),
     })
     .strict(),
+  z.object({ ...create, botId: id, type: z.literal('saveThread') }).strict(),
   z.object({ commandId: id, id, type: z.literal('cancelRun') }).strict(),
   z.object({ answer: prompt, commandId: id, id, type: z.literal('answerRun') }).strict(),
   z
@@ -71,7 +73,15 @@ const command = z.discriminatedUnion('type', [
     .object({
       ...create,
       steps: z
-        .array(z.object({ botId: id, instruction: prompt }).strict())
+        .array(
+          z
+            .object({
+              botId: id,
+              ifPreviousIncludes: z.string().trim().min(1).max(160).optional(),
+              instruction: prompt,
+            })
+            .strict(),
+        )
         .min(1)
         .max(12),
       type: z.literal('saveWorkflow'),

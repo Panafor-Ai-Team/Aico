@@ -20,6 +20,7 @@ const empty: PanabotSnapshot = {
   runs: [],
   sequence: 0,
   skills: [],
+  threads: [],
   workflows: [],
 };
 const scope: PanabotScope = { organizationId: null, ownerKey: 'owner' };

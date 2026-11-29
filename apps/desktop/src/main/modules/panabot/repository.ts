@@ -16,6 +16,7 @@ import type {
   PanabotScope,
   PanabotSkill,
   PanabotSnapshot,
+  PanabotThread,
   PanabotWorkflow,
 } from '~common/panabot/contracts';
 
@@ -30,10 +31,11 @@ interface Entities {
   group: PanabotGroup;
   routine: PanabotRoutine;
   skill: PanabotSkill;
+  thread: PanabotThread;
   workflow: PanabotWorkflow;
 }
 
-type Editable = 'bot' | 'contact' | 'group' | 'routine' | 'skill' | 'workflow';
+type Editable = 'bot' | 'contact' | 'group' | 'routine' | 'skill' | 'thread' | 'workflow';
 type RunPatch = Partial<Pick<PanabotRun, 'reason' | 'result' | 'questions'>>;
 
 const terminal: ReadonlySet<PanabotRunStatus> = new Set(['succeeded', 'failed', 'cancelled']);
@@ -213,17 +215,23 @@ export class PanabotRepository {
       runs: recent.slice(0, 64).map(decode<PanabotRun>),
       sequence: Number(sequence?.value ?? 0),
       skills: this.all('skill'),
+      threads: this.all('thread'),
       workflows: this.all('workflow'),
     };
   }
 
-  history(botId: string, before?: string) {
-    const where = "json_extract(data, '$.botId') = ?";
+  history(botId: string, before?: string, threadId?: string | null) {
+    if (threadId && this.entity('thread', threadId)?.botId !== botId)
+      throw new Error('PANABOT_NOT_FOUND');
+    const where =
+      "json_extract(data, '$.botId') = ?" +
+      (threadId === undefined ? '' : " AND json_extract(data, '$.threadId') IS ?");
+    const filters = threadId === undefined ? [botId] : [botId, threadId];
     const order = ' ORDER BY created_at DESC, rowid DESC LIMIT 25';
     const cursor = before
       ? this.database
           .prepare('SELECT rowid, created_at FROM runs WHERE id = ? AND ' + where)
-          .get(before, botId)
+          .get(before, ...filters)
       : undefined;
     if (before && !cursor) throw new Error('PANABOT_INVALID_CURSOR');
     const rows = cursor
@@ -231,9 +239,27 @@ export class PanabotRepository {
           .prepare(
             'SELECT data FROM runs WHERE ' + where + ' AND (created_at, rowid) < (?, ?)' + order,
           )
-          .all(botId, cursor.created_at, cursor.rowid)
-      : this.database.prepare('SELECT data FROM runs WHERE ' + where + order).all(botId);
+          .all(...filters, cursor.created_at, cursor.rowid)
+      : this.database.prepare('SELECT data FROM runs WHERE ' + where + order).all(...filters);
     return { more: rows.length > 24, runs: rows.slice(0, 24).map(decode<PanabotRun>) };
+  }
+
+  conversationContext(run: PanabotRun): Pick<PanabotRun, 'prompt' | 'result'>[] {
+    if (!run.threadId || run.parentId) return [];
+    const rows = this.database
+      .prepare(
+        `SELECT data FROM runs
+       WHERE status = 'succeeded' AND parent_id IS NULL
+         AND json_extract(data, '$.botId') = ?
+         AND json_extract(data, '$.threadId') = ?
+         AND rowid < (SELECT rowid FROM runs WHERE id = ?)
+       ORDER BY created_at DESC, rowid DESC LIMIT 6`,
+      )
+      .all(run.botId, run.threadId, run.id);
+    return rows.reverse().map((row) => {
+      const { prompt, result } = decode<PanabotRun>(row);
+      return { prompt: prompt.slice(0, 2000), result: result.slice(0, 2000) };
+    });
   }
 
   execute(command: PanabotCommand): PanabotSnapshot {
@@ -263,6 +289,7 @@ export class PanabotRepository {
         return;
       }
       case 'saveWorkflow': {
+        if (command.steps[0]?.ifPreviousIncludes) throw new Error('PANABOT_INVALID_INPUT');
         for (const step of command.steps) this.bot(step.botId);
         const { id, revision } = this.edit('workflow', command);
         this.put('workflow', { id, name: command.name, revision, steps: command.steps });
@@ -295,7 +322,15 @@ export class PanabotRepository {
             null,
             null,
             0,
-            { executionId, id: workflow.id, name: workflow.name, step: index + 1 },
+            {
+              workflow: {
+                executionId,
+                id: workflow.id,
+                name: workflow.name,
+                step: index + 1,
+                ...(step.ifPreviousIncludes && { ifPreviousIncludes: step.ifPreviousIncludes }),
+              },
+            },
           );
           if (previousId)
             this.database
@@ -367,6 +402,19 @@ export class PanabotRepository {
         });
         return;
       }
+      case 'saveThread': {
+        this.bot(command.botId);
+        const { current, id, revision } = this.edit('thread', command);
+        if (current && current.botId !== command.botId) throw new Error('PANABOT_NOT_FOUND');
+        this.put('thread', {
+          botId: command.botId,
+          createdAt: current?.createdAt ?? Date.now(),
+          id,
+          name: command.name,
+          revision,
+        });
+        return;
+      }
       case 'startRun': {
         const attachmentIds = [...new Set(command.attachmentIds ?? [])];
         for (const id of attachmentIds)
@@ -375,7 +423,17 @@ export class PanabotRepository {
         const group = command.groupId ? this.entity('group', command.groupId) : null;
         if (command.groupId && !group?.botIds.includes(bot.id))
           throw new Error('PANABOT_NOT_FOUND');
-        const root = this.enqueue(bot, command.prompt, attachmentIds, group?.id ?? null, null, 0);
+        if (command.threadId && this.entity('thread', command.threadId)?.botId !== bot.id)
+          throw new Error('PANABOT_NOT_FOUND');
+        const root = this.enqueue(
+          bot,
+          command.prompt,
+          attachmentIds,
+          group?.id ?? null,
+          null,
+          0,
+          command.threadId ? { threadId: command.threadId } : undefined,
+        );
         if (group) {
           let ordinal = 0;
           for (const memberId of group.botIds) {
@@ -447,7 +505,7 @@ export class PanabotRepository {
     groupId: string | null,
     parentId: string | null,
     ordinal: number,
-    workflow?: PanabotRun['workflow'],
+    context?: Pick<PanabotRun, 'threadId' | 'workflow'>,
   ): PanabotRun {
     const skills = this.all('skill').filter((skill) => skill.botIds.includes(bot.id));
     const instructions = [
@@ -458,7 +516,7 @@ export class PanabotRepository {
       .join('\n\n');
     const now = Date.now();
     const run: PanabotRun = {
-      ...(workflow && { workflow }),
+      ...context,
       attachmentIds,
       botId: bot.id,
       createdAt: now,
@@ -509,50 +567,66 @@ export class PanabotRepository {
   /** The returned run is already claimed. A second worker cannot start the same turn. */
   nextQueuedRun(): PanabotRun | null {
     return this.transaction(() => {
-      const row = this.database
-        .prepare(
-          `SELECT r.data FROM runs r WHERE r.status = 'queued'
-        AND (r.predecessor_id IS NULL OR EXISTS (SELECT 1 FROM runs p WHERE p.id = r.predecessor_id AND p.status = 'succeeded'))
+      while (true) {
+        const row = this.database
+          .prepare(
+            `SELECT r.data FROM runs r WHERE r.status = 'queued'
+        AND (r.predecessor_id IS NULL OR EXISTS (SELECT 1 FROM runs p WHERE p.id = r.predecessor_id
+          AND (p.status = 'succeeded' OR (
+            p.status = 'cancelled' AND json_extract(p.data, '$.reason') = 'PANABOT_WORKFLOW_CONDITION'
+          ))))
         AND NOT EXISTS (SELECT 1 FROM runs c WHERE c.parent_id = r.id AND c.status NOT IN ('succeeded', 'failed', 'cancelled'))
         AND (r.parent_id IS NULL OR (
           EXISTS (SELECT 1 FROM runs parent WHERE parent.id = r.parent_id AND parent.status = 'queued')
           AND NOT EXISTS (SELECT 1 FROM runs sibling WHERE sibling.parent_id = r.parent_id
             AND sibling.ordinal < r.ordinal AND sibling.status NOT IN ('succeeded', 'failed', 'cancelled'))
         )) ORDER BY r.created_at, r.rowid LIMIT 1`,
-        )
-        .get();
-      if (!row) return null;
-      const run = decode<PanabotRun>(row);
-      this.updateStatus(run, 'running', {});
-      const claimed = this.getRun(run.id)!;
-      if (claimed.workflow && claimed.workflow.step > 1) {
-        const earlier = this.database
-          .prepare(
-            'SELECT p.data FROM runs r JOIN runs p ON p.id = r.predecessor_id WHERE r.id = ?',
           )
-          .get(run.id);
-        if (earlier)
+          .get();
+        if (!row) return null;
+        const run = decode<PanabotRun>(row);
+        let previous: string | undefined;
+        if (run.workflow && run.workflow.step > 1) {
+          const earlier = this.database
+            .prepare(
+              `WITH RECURSIVE upstream(id, predecessor_id, depth) AS (
+             SELECT id, predecessor_id, 0 FROM runs WHERE id = ?
+             UNION ALL
+             SELECT p.id, p.predecessor_id, depth + 1
+             FROM upstream JOIN runs p ON p.id = upstream.predecessor_id WHERE depth < 12
+           )
+           SELECT r.data FROM upstream JOIN runs r ON r.id = upstream.id
+           WHERE r.status = 'succeeded' AND depth > 0 ORDER BY depth LIMIT 1`,
+            )
+            .get(run.id);
+          previous = earlier && decode<PanabotRun>(earlier).result;
+          const term = run.workflow.ifPreviousIncludes;
+          if (term && !previous?.toLowerCase().includes(term.toLowerCase())) {
+            this.updateStatus(run, 'cancelled', { reason: 'PANABOT_WORKFLOW_CONDITION' });
+            continue;
+          }
+        }
+        this.updateStatus(run, 'running', {});
+        const claimed = this.getRun(run.id)!;
+        if (previous !== undefined)
           return {
             ...claimed,
-            prompt:
-              claimed.prompt +
-              '\n\nPrevious workflow step result:\n' +
-              decode<PanabotRun>(earlier).result,
+            prompt: claimed.prompt + '\n\nPrevious workflow step result:\n' + previous,
           };
+        const children = this.children(run.id);
+        if (!children.length) return claimed;
+        // Keep the user-authored prompt on disk. The dispatch copy receives the exact committed child results.
+        const reports = children.map(({ botId, reason, result, status }) => ({
+          botId,
+          reason,
+          result,
+          status,
+        }));
+        return {
+          ...claimed,
+          prompt: `${claimed.prompt}\n\nSynthesize the following teammate results for this task:\n${JSON.stringify(reports)}`,
+        };
       }
-      const children = this.children(run.id);
-      if (!children.length) return claimed;
-      // Keep the user-authored prompt on disk. The dispatch copy receives the exact committed child results.
-      const reports = children.map(({ botId, reason, result, status }) => ({
-        botId,
-        reason,
-        result,
-        status,
-      }));
-      return {
-        ...claimed,
-        prompt: `${claimed.prompt}\n\nSynthesize the following teammate results for this task:\n${JSON.stringify(reports)}`,
-      };
     });
   }
 
@@ -567,7 +641,11 @@ export class PanabotRepository {
       .prepare('UPDATE runs SET status = ?, data = ? WHERE id = ? AND status = ?')
       .run(status, JSON.stringify(updated), run.id, run.status);
     this.emit(`run.${status}`, run.id);
-    if (run.workflow && (status === 'failed' || status === 'cancelled')) {
+    if (
+      run.workflow &&
+      (status === 'failed' ||
+        (status === 'cancelled' && patch.reason !== 'PANABOT_WORKFLOW_CONDITION'))
+    ) {
       for (const row of this.database
         .prepare('SELECT data FROM runs WHERE predecessor_id = ?')
         .all(run.id)) {

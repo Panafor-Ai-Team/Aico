@@ -31,6 +31,7 @@ const organizations = z.array(z.object({ id: z.string(), name: z.string(), statu
 const billing = z.object({
   sources: z.array(
     z.object({
+      hasManagedKey: z.boolean().optional(),
       isActive: z.boolean().optional(),
       organizationId: z.string().optional(),
       remainingMicroUsd: z.string(),
@@ -39,6 +40,20 @@ const billing = z.object({
   ),
   trialActive: z.boolean().optional(),
 });
+
+function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+  const source = wallet.sources.find((item) =>
+    scope.organizationId
+      ? item.source === 'organization' && item.organizationId === scope.organizationId
+      : item.source === 'personal',
+  );
+  if (!source || source.isActive === false) return 'PANABOT_BILLING_INACTIVE';
+  const remaining = Number(source.remainingMicroUsd);
+  const hasBudget = Number.isFinite(remaining) && remaining > 0;
+  if (!hasBudget && (scope.organizationId || !wallet.trialActive)) return 'PANABOT_BILLING';
+  if (source.hasManagedKey === false) return 'PANABOT_BILLING_KEY';
+  return undefined;
+}
 
 function blocked(code: string): never {
   throw new PanabotRunError('blocked', code);
@@ -251,28 +266,22 @@ export class PanabotManagedModel {
     tools: (
       ReturnType<typeof fileTools>[number] | typeof askUserTool | typeof browserSelectionTool
     )[] = [],
+    onText?: (text: string) => void,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
-    const wallet = billing.safeParse(
-      await this.query(
-        scope.ownerKey,
-        'aicoBilling.getMyBillingSources',
-        { syncLive: false },
-        signal,
-      ),
-    );
-    if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');
-    const source = wallet.data.sources.find((s) =>
-      scope.organizationId
-        ? s.source === 'organization' && s.organizationId === scope.organizationId
-        : s.source === 'personal',
-    );
-    if (
-      !source ||
-      source.isActive === false ||
-      !(Number(source.remainingMicroUsd) > 0 || (!scope.organizationId && wallet.data.trialActive))
-    )
-      return blocked('PANABOT_BILLING');
+    const readWallet = async (syncLive: boolean) => {
+      const wallet = billing.safeParse(
+        await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
+      );
+      if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');
+      return wallet.data;
+    };
+    // Confirm a blocked held balance with a live read before refusing the selected payer.
+    const heldReason = walletBlockReason(await readWallet(false), scope);
+    if (heldReason) {
+      const liveReason = walletBlockReason(await readWallet(true), scope);
+      if (liveReason) return blocked(liveReason);
+    }
     if (
       model !== DEFAULT_MODEL &&
       !(await this.models(scope, signal)).some((item) => item.id === model)
@@ -310,7 +319,7 @@ export class PanabotManagedModel {
         !response.headers.get('content-type')?.includes('text/event-stream')
       )
         return uncertain();
-      return await readModelTurn(response.body, signal);
+      return await readModelTurn(response.body, signal, onText);
     } catch (error) {
       if (error instanceof PanabotRunError) throw error;
       return uncertain();
@@ -321,6 +330,7 @@ export class PanabotManagedModel {
 export async function readModelTurn(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
+  onText?: (text: string) => void,
 ): Promise<ModelTurn> {
   const reader = body.getReader();
   let output = '';
@@ -370,7 +380,9 @@ export async function readModelTurn(
       if (done) break;
       length += value.byteLength;
       if (length > 2_000_000) return uncertain();
+      const previousLength = output.length;
       lines(value);
+      if (output.length !== previousLength) onText?.(output.slice(0, 16_000));
     }
     signal.throwIfAborted();
     const reason = stop.toLowerCase();
