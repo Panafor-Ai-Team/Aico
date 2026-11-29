@@ -9,11 +9,9 @@ name: Deploy Panachat Canary
 #     DEPLOY_HOST, which deploy-preview.yml keeps using (kamyar)
 #   GHCR_READ_TOKEN — PAT with read:packages (server pulls private ghcr.io/.../panachat)
 # Optional secrets:
-#   DEPLOY_PATH (repo root on server; default ~/panachat)
+#   DEPLOY_PATH (host configuration root; default ~/panachat)
 #
-# The host never contacts GitHub during a deploy: scripts/panachat-ship-release.sh
-# sends the new commits over SSH as a git bundle and, when the host cannot reach
-# ghcr.io, streams the images too (prod could not resolve github.com, 2026-11-09).
+# CI ships the operational bundle over SSH and streams images when the host cannot reach GHCR.
 #
 # Package visibility: workflow attempts to set the GHCR package to private
 # after push (public GitHub repo does not mean a public image).
@@ -252,10 +250,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          # Full history: the bundle for the host starts at whatever commit its
-          # checkout is on.
-          fetch-depth: 0
+
+      - name: Verify server deployment isolation
+        run: npm run check:deploy-isolation
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -264,7 +261,7 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Ship commits and images to the host
+      - name: Ship deployment bundle and images
         env:
           DEPLOY_HOST: ${{ secrets.CANARY_DEPLOY_HOST || secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
@@ -272,6 +269,7 @@ jobs:
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
           IMAGE: ${{ needs.build.outputs.image }}:${{ needs.build.outputs.sha_short }}
           CONTROL_PLANE_IMAGE: ${{ needs.build-control-plane.result == 'success' && format('{0}:{1}', needs.build-control-plane.outputs.image, needs.build-control-plane.outputs.sha_short) || '' }}
+          PANACHAT_ENV: canary
           IMAGE_TRANSFER: ${{ inputs.image_transfer || 'auto' }}
         run: |
           install -m 700 -d ~/.ssh
@@ -293,12 +291,11 @@ jobs:
           # the session must outlive that so a stalled registry fails the script
           # cleanly instead of being cut off mid-deploy by the 10m default.
           command_timeout: 75m
-          envs: IMAGE,CONTROL_PLANE_IMAGE,DEPLOY_PATH,GHCR_USER,GHCR_TOKEN
+          envs: IMAGE,CONTROL_PLANE_IMAGE,DEPLOY_PATH,DEPLOY_REVISION,GHCR_USER,GHCR_TOKEN
           script: |
             set -euo pipefail
             DEPLOY_PATH="${DEPLOY_PATH:-$HOME/panachat}"
             cd "$DEPLOY_PATH"
-            # The previous step already fast-forwarded this checkout over SSH.
             # Login is only needed when the host pulls images itself; if ghcr.io
             # is unreachable they were shipped and the deploy pulls nothing.
             # Keep each command on one line: with script_stop, drone-ssh appends an
@@ -308,10 +305,11 @@ jobs:
               echo "$GHCR_TOKEN" | timeout 60 docker login ghcr.io -u "${GHCR_USER}" --password-stdin || echo "WARN: ghcr.io login failed; deploying with the images already on the host"
             fi
             export PANACHAT_CONTROL_PLANE_IMAGE="$CONTROL_PLANE_IMAGE"
-            PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh deploy "$IMAGE"
+            python3 ".panachat-deploy/canary/releases/$DEPLOY_REVISION/scripts/panachat-deploy-bundle.py" run canary deploy "$DEPLOY_REVISION" "$IMAGE"
         env:
           IMAGE: ${{ needs.build.outputs.image }}:${{ needs.build.outputs.sha_short }}
           CONTROL_PLANE_IMAGE: ${{ needs.build-control-plane.result == 'success' && format('{0}:{1}', needs.build-control-plane.outputs.image, needs.build-control-plane.outputs.sha_short) || '' }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_REVISION: ${{ github.sha }}
           GHCR_USER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}

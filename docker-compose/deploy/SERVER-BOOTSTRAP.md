@@ -2,17 +2,17 @@
 
 > Iran (ParsPack Tehran) host: see [SERVER-BOOTSTRAP-IRAN.md](./SERVER-BOOTSTRAP-IRAN.md) for host prep, then continue here from §2.
 
-Numbered operator runbook for Ubuntu 24.04. Assumes GitHub **repository** secrets are already set (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_PATH`, `GHCR_READ_TOKEN`) and the repo is cloned.
+Numbered operator runbook for Ubuntu 24.04. Assumes GitHub **repository** secrets are already set (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_PATH`, `GHCR_READ_TOKEN`) and the deploy user can create the host configuration directory.
 
-| Setting    | Value                                        |
-| ---------- | -------------------------------------------- |
-| Host       | `5.135.244.12`                               |
-| SSH user   | `panachat`                                   |
-| Repo path  | `/home/panachat/panachat`                    |
-| Production | `https://chat.panafor.com`                   |
-| Preview    | `https://preview.panafor.com` (own database) |
-| Admin      | `https://adchat.panafor.com` (control plane) |
-| Image      | `ghcr.io/panafor-ai-team/panachat`           |
+| Setting     | Value                                        |
+| ----------- | -------------------------------------------- |
+| Host        | `5.135.244.12`                               |
+| SSH user    | `panachat`                                   |
+| Config root | `/home/panachat/panachat`                    |
+| Production  | `https://chat.panafor.com`                   |
+| Preview     | `https://preview.panafor.com` (own database) |
+| Admin       | `https://adchat.panafor.com` (control plane) |
+| Image       | `ghcr.io/panafor-ai-team/panachat`           |
 
 **Hard bans:** never `docker compose down -v`; never `docker volume rm panachat_*` or `panachat_preview_*`; never point preview env at prod volumes.
 
@@ -23,7 +23,7 @@ Do not commit `.env` / `.env.preview` / `docker-compose/deploy/.env*`.
 ## 0. Already done (skip if true)
 
 - [x] Repo secrets in GitHub Actions
-- [x] `git clone https://github.com/Panafor-Ai-Team/Aico.git /home/panachat/panachat`
+- [x] Host configuration directory at `/home/panachat/panachat`
 - [x] SSH key in `~/.ssh/authorized_keys` so Actions can log in without a password (`github-actions-panachat`)
 
 ---
@@ -62,12 +62,13 @@ nginx -v
 
 ---
 
-## 2. Repo on canary
+## 2. Install the operational bundle
+
+Follow the [deployment bundle guide](DEPLOY-BUNDLE.md) to deliver the commit-tagged images and allowlisted operational files. From the stable host root set `REVISION` to the full canary commit printed by the installer.
 
 ```bash
 cd /home/panachat/panachat
-git checkout canary
-git pull
+release=".panachat-deploy/canary/releases/$REVISION"
 ```
 
 ---
@@ -76,8 +77,8 @@ git pull
 
 ```bash
 cd /home/panachat/panachat
-cp .env.example.panachat .env
-cp docker-compose/deploy/.env.example.panachat docker-compose/deploy/.env
+[[ -f .env ]] || install -m 600 "$release/.env.example.panachat" .env
+[[ -f docker-compose/deploy/.env ]] || install -m 600 "$release/docker-compose/deploy/.env.example.panachat" docker-compose/deploy/.env
 chmod 600 .env docker-compose/deploy/.env
 ```
 
@@ -108,8 +109,8 @@ Infra file (`docker-compose/deploy/.env`) should keep:
 
 ```bash
 cd /home/panachat/panachat
-cp .env.example.preview .env.preview
-cp docker-compose/deploy/.env.example.preview docker-compose/deploy/.env.preview
+[[ -f .env.preview ]] || install -m 600 "$release/.env.example.preview" .env.preview
+[[ -f docker-compose/deploy/.env.preview ]] || install -m 600 "$release/docker-compose/deploy/.env.example.preview" docker-compose/deploy/.env.preview
 chmod 600 .env.preview docker-compose/deploy/.env.preview
 ```
 
@@ -154,9 +155,9 @@ The deploy script copies an upstream file **as `panachat` (no sudo)** then runs 
 
 ```bash
 cd /home/panachat/panachat
-sudo cp docker-compose/deploy/nginx/panachat-upstream.blue.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-upstream.blue.conf \
   /etc/nginx/conf.d/panachat-upstream.conf
-sudo cp docker-compose/deploy/nginx/panachat-preview-upstream.blue.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-preview-upstream.blue.conf \
   /etc/nginx/conf.d/panachat-preview-upstream.conf
 sudo chown panachat:panachat \
   /etc/nginx/conf.d/panachat-upstream.conf \
@@ -180,13 +181,13 @@ sudo chmod 755 /usr/local/bin/nginx
 Copy the example sites and set hostnames:
 
 ```bash
-sudo cp docker-compose/deploy/nginx/panachat-site.example.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-site.example.conf \
   /etc/nginx/sites-available/panachat
-sudo cp docker-compose/deploy/nginx/panachat-preview-site.example.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-preview-site.example.conf \
   /etc/nginx/sites-available/panachat-preview
-sudo cp docker-compose/deploy/nginx/panachat-admin-site.example.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-admin-site.example.conf \
   /etc/nginx/sites-available/panachat-admin
-sudo cp docker-compose/deploy/nginx/panachat-s3-site.example.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-s3-site.example.conf \
   /etc/nginx/sites-available/panachat-s3
 sudo sed -i 's/chat.example.com/chat.panafor.com/g' /etc/nginx/sites-available/panachat
 sudo sed -i 's/preview.chat.example.com/preview.panafor.com/g' \
@@ -268,15 +269,14 @@ sudo chown -R panachat:panachat /var/lib/panachat /var/lib/panachat-preview
 
 ```bash
 cd /home/panachat/panachat
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh bootstrap \
-  ghcr.io/panafor-ai-team/panachat:canary
+python3 .panachat-deploy/canary/manage run canary bootstrap "$REVISION" "$IMAGE"
 ```
 
 Then:
 
 ```bash
-./scripts/panachat-backup.sh --install-cron
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh status
+# Configure the scheduled backup in DEPLOY-BUNDLE.md.
+python3 .panachat-deploy/canary/manage run canary status
 ```
 
 Open `https://chat.panafor.com`. Sign up the first chat user separately from admin.
@@ -296,12 +296,11 @@ git checkout -b preview # only if origin/preview does not exist
 git push -u origin preview
 ```
 
-On the VPS, after a preview image exists (`:preview`):
+On the VPS, install the preview bundle using the bundle guide. Set `REVISION` and `IMAGE` to the corresponding preview revision and immutable image tag.
 
 ```bash
 cd /home/panachat/panachat
-PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh bootstrap \
-  ghcr.io/panafor-ai-team/panachat:preview
+python3 .panachat-deploy/preview/manage run preview bootstrap "$REVISION" "$IMAGE"
 ```
 
 Smoke-test `https://preview.panafor.com`. Promote with a PR `preview` → `canary`.
@@ -317,8 +316,8 @@ Smoke-test `https://preview.panafor.com`. Promote with a PR `preview` → `canar
 Day-2:
 
 ```bash
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh status
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh rollback
+python3 .panachat-deploy/canary/manage run canary status
+python3 .panachat-deploy/canary/manage run canary rollback
 ```
 
 Architecture notes: [canary-cicd.md](../../.cursor/skills/self-host-deploy/canary-cicd.md), [preview-cicd.md](../../.cursor/skills/self-host-deploy/preview-cicd.md).

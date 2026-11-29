@@ -1,27 +1,9 @@
 #!/usr/bin/env bash
-# Runs on the CI runner before the SSH deploy. Brings the deploy host up to the
-# commit being deployed without the host contacting GitHub:
-#
-#   1. Deploy scripts: the host's checkout is fast-forwarded from a git bundle
-#      sent over SSH (the host used to `git fetch` from github.com).
-#   2. Images: when the host cannot reach ghcr.io, the runner pulls the images
-#      and streams them over SSH (`docker save | docker load`). When it can, the
-#      host pulls them itself, which only transfers the layers that changed.
-#
-# Why (prod, 2026-11-08/09): the host could not reach ghcr.io (connect timeout),
-# then could not resolve github.com at all, so two deploys failed at
-# `git fetch` before touching anything.
-#
-# Usage: scripts/panachat-ship-release.sh
-#
-# Env:
-#   DEPLOY_SSH_TARGET   user@host (required)
-#   DEPLOY_SSH_KEY_FILE private key for the host (optional; ssh defaults otherwise)
-#   DEPLOY_PATH         repo root on the host (default: ~/panachat on the host)
-#   IMAGE               chat image ref (required)
-#   CONTROL_PLANE_IMAGE control-plane image ref (optional)
-#   IMAGE_TRANSFER      auto (default) | ssh | registry
-#   SHIP_TIMEOUT_SEC    limit for streaming one image (default 2700)
+# CI sends a versioned allowlist of deployment files over SSH and optionally
+# streams images when the host cannot reach the container registry.
+# Set DEPLOY_SSH_TARGET, IMAGE and PANACHAT_ENV (canary or preview).
+# Optional: DEPLOY_PATH (host config root, default ~/panachat), DEPLOY_SSH_KEY_FILE,
+# CONTROL_PLANE_IMAGE, IMAGE_TRANSFER (auto/registry/ssh), SHIP_TIMEOUT_SEC.
 
 set -euo pipefail
 
@@ -31,7 +13,6 @@ IMAGE_TRANSFER="${IMAGE_TRANSFER:-auto}"
 SHIP_TIMEOUT="${SHIP_TIMEOUT_SEC:-2700}"
 
 log() { printf '==> [ship] %s\n' "$*"; }
-warn() { printf 'WARN: [ship] %s\n' "$*" >&2; }
 err() { printf 'Error: [ship] %s\n' "$*" >&2; }
 
 case "$IMAGE_TRANSFER" in
@@ -47,7 +28,7 @@ if [[ -n "${DEPLOY_SSH_KEY_FILE:-}" ]]; then
   SSH_OPTS+=(-i "$DEPLOY_SSH_KEY_FILE" -o IdentitiesOnly=yes)
 fi
 
-# Every remote command starts in the deploy checkout. The path travels quoted;
+# Every remote command starts in the host configuration root. The path travels quoted;
 # an empty DEPLOY_PATH resolves to ~/panachat on the host, as the deploy step does.
 REMOTE_CD="DEPLOY_PATH=$(printf '%q' "${DEPLOY_PATH:-}"); cd \"\${DEPLOY_PATH:-\$HOME/panachat}\""
 
@@ -57,43 +38,32 @@ remote() {
 
 # --- 1. Deploy scripts -----------------------------------------------------
 
-ship_checkout() {
-  local head base
-  head="$(git rev-parse HEAD)"
-  base="$(remote 'git rev-parse HEAD')" || {
-    err "cannot read the host checkout's HEAD"
-    return 1
-  }
-
-  if [[ "$base" == "$head" ]]; then
-    log "Host checkout already at ${head:0:10}"
-    return 0
-  fi
-  if ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-    # Same outcome the old `git merge --ff-only` failure had: deploy with the
-    # scripts already on the host.
-    warn "host checkout ${base:0:10} is not in this repository's history (local commits?); deploying with the scripts already on the host"
-    return 0
-  fi
-  if git merge-base --is-ancestor "$head" "$base"; then
-    log "Host checkout ${base:0:10} already contains ${head:0:10}"
-    return 0
-  fi
-
-  log "Sending commits ${base:0:10}..${head:0:10} to the host checkout"
-  # The bundle needs only $base on the host, which it has (it is its HEAD).
-  git bundle create - "${base}..HEAD" |
-    remote 'bundle=.git/panachat-deploy.bundle
-      cat >"$bundle"
-      git fetch --quiet "$bundle" HEAD; rc=$?
-      if [ "$rc" -eq 0 ]; then
-        git merge --ff-only FETCH_HEAD ||
-          echo "WARN: could not fast-forward (local changes?); deploying with existing scripts" >&2
-      fi
-      rm -f "$bundle"
-      exit "$rc"'
-  log "Host checkout now at $(remote 'git rev-parse --short HEAD')"
-}
+ship_deploy_bundle() (
+  set -euo pipefail
+  local sha archive checksum channel installer
+  channel="${PANACHAT_ENV:?PANACHAT_ENV is required}"
+  case "$channel" in
+    canary | preview) ;;
+    *) err "unsupported deployment channel"; return 1 ;;
+  esac
+  sha="$(git rev-parse --verify HEAD)"
+  archive="$(mktemp)"
+  trap 'rm -f -- "$archive"' EXIT
+  installer="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/panachat-deploy-bundle.py"
+  python3 "$installer" pack "$sha" "$archive"
+  checksum="$(sha256sum "$archive" | cut -d' ' -f1)"
+  log "Shipping $channel release $sha (sha256 $checksum)"
+  # Check the authenticated runner's digest before even loading the installer.
+  # The installer subsequently validates every member before publishing a release.
+  remote "set -eu
+    umask 077
+    mkdir -p .panachat-deploy/$channel
+    incoming=\$(mktemp .panachat-deploy/$channel/.incoming.XXXXXXXX)
+    trap 'rm -f -- \"\$incoming\"' EXIT
+    cat >\"\$incoming\"
+    printf '%s  %s\\n' '$checksum' \"\$incoming\" | sha256sum --check --status
+    tar -xOzf \"\$incoming\" scripts/panachat-deploy-bundle.py | python3 - install '$channel' '$sha' '$checksum' \"\$incoming\"" <"$archive"
+)
 
 # --- 2. Images ---------------------------------------------------------------
 
@@ -154,7 +124,7 @@ ship_images() {
 }
 
 main() {
-  ship_checkout
+  ship_deploy_bundle
   ship_images
 }
 

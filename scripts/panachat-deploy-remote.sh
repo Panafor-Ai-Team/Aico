@@ -17,7 +17,8 @@
 #
 # Env:
 #   PANACHAT_ENV                  canary (default) | preview
-#   PANACHAT_ROOT                 repo root (default: parent of scripts/)
+#   PANACHAT_ROOT                 installed release (default: parent of scripts/)
+#   PANACHAT_HOST_ROOT            stable .env and skill ZIP directory (default: PANACHAT_ROOT)
 #   PANACHAT_STATE_DIR            override state dir
 #   PANACHAT_NGINX_UPSTREAM_FILE  override nginx upstream path
 #   PANACHAT_PUBLIC_URL           for post-flip verify
@@ -43,6 +44,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ROOT="${PANACHAT_ROOT:-$ROOT}"
 # shellcheck source=moz-pgdata-guards.sh
 source "$ROOT/scripts/moz-pgdata-guards.sh"
+HOST_ROOT="${PANACHAT_HOST_ROOT:-$ROOT}"
+HOST_DEPLOY_DIR="$HOST_ROOT/docker-compose/deploy"
 DEPLOY_DIR="$ROOT/docker-compose/deploy"
 COMPOSE_FILE="$DEPLOY_DIR/docker-compose.panachat.yml"
 HEALTH_TIMEOUT="${PANACHAT_HEALTH_TIMEOUT_SEC:-180}"
@@ -63,8 +66,8 @@ case "$PANACHAT_ENV" in
     PANACHAT_ENV=canary
     export PANACHAT_STACK="${PANACHAT_STACK:-panachat}"
     export PANACHAT_VOLUME_PREFIX="${PANACHAT_VOLUME_PREFIX:-panachat}"
-    APP_ENV_FILE="${PANACHAT_APP_ENV_FILE:-$ROOT/.env}"
-    INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$DEPLOY_DIR/.env}"
+    APP_ENV_FILE="${PANACHAT_APP_ENV_FILE:-$HOST_ROOT/.env}"
+    INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$HOST_DEPLOY_DIR/.env}"
     STATE_DIR="${PANACHAT_STATE_DIR:-/var/lib/panachat}"
     NGINX_UPSTREAM="${PANACHAT_NGINX_UPSTREAM_FILE:-/etc/nginx/conf.d/panachat-upstream.conf}"
     NGINX_TEMPLATE_PREFIX="panachat-upstream"
@@ -76,8 +79,8 @@ case "$PANACHAT_ENV" in
   preview)
     export PANACHAT_STACK="${PANACHAT_STACK:-panachat-preview}"
     export PANACHAT_VOLUME_PREFIX="${PANACHAT_VOLUME_PREFIX:-panachat_preview}"
-    APP_ENV_FILE="${PANACHAT_APP_ENV_FILE:-$ROOT/.env.preview}"
-    INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$DEPLOY_DIR/.env.preview}"
+    APP_ENV_FILE="${PANACHAT_APP_ENV_FILE:-$HOST_ROOT/.env.preview}"
+    INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$HOST_DEPLOY_DIR/.env.preview}"
     STATE_DIR="${PANACHAT_STATE_DIR:-/var/lib/panachat-preview}"
     NGINX_UPSTREAM="${PANACHAT_NGINX_UPSTREAM_FILE:-/etc/nginx/conf.d/panachat-preview-upstream.conf}"
     NGINX_TEMPLATE_PREFIX="panachat-preview-upstream"
@@ -129,6 +132,12 @@ load_infra_defaults() {
   if [[ -n "$cp_image" ]]; then
     export PANACHAT_CONTROL_PLANE_IMAGE="$cp_image"
   fi
+  # Compose resolves bind mounts against its immutable release directory.
+  # Skill ZIPs are installed by the operator under the stable host config root.
+  case "${PANACHAT_SKILL_ZIP_DIR:-./skill-zips}" in
+    /*) ;;
+    *) export PANACHAT_SKILL_ZIP_DIR="$HOST_DEPLOY_DIR/${PANACHAT_SKILL_ZIP_DIR:-skill-zips}" ;;
+  esac
   PORT_BLUE="${PANACHAT_PORT_BLUE:-$PORT_BLUE}"
   PORT_GREEN="${PANACHAT_PORT_GREEN:-$PORT_GREEN}"
   CONTROL_PLANE_PORT="${PANACHAT_CONTROL_PLANE_PORT:-$CONTROL_PLANE_PORT}"
@@ -148,7 +157,9 @@ load_state() {
 
 write_state() {
   ensure_state_dir
-  cat >"$STATE_FILE" <<EOF
+  local pending
+  pending="$(mktemp "$STATE_DIR/.deploy.env.XXXXXXXX")"
+  cat >"$pending" <<EOF
 CURRENT_SLOT=$1
 DEPLOYED_SHA=$2
 PREVIOUS_SLOT=${3:-}
@@ -156,6 +167,7 @@ PREVIOUS_SHA=${4:-}
 PANACHAT_ENV=$PANACHAT_ENV
 UPDATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 EOF
+  mv -f -- "$pending" "$STATE_FILE"
 }
 
 slot_service() {
@@ -415,12 +427,33 @@ sync_app_url_to_slot() {
   rm -f "${envf}.bak"
 }
 
+# Share only image references and the flip milestone with the release manager.
+# The transition directory is private, lives on the host and is never packaged.
+record_deploy_inputs() {
+  local slot="$1" running service
+  [[ -n "${PANACHAT_TRANSITION_DIR:-}" ]] || return 0
+  for service in chat control; do
+    if [[ "$service" == chat ]]; then
+      running="$(slot_service "$slot")"
+    else
+      running="${PANACHAT_STACK}-control-plane"
+    fi
+    docker inspect -f '{{.Config.Image}}' "$running" 2>/dev/null \
+      >"$PANACHAT_TRANSITION_DIR/old-$service" || true
+  done
+  printf '%s' "${PANACHAT_CONTROL_PLANE_IMAGE:-}" >"$PANACHAT_TRANSITION_DIR/control"
+}
+
+record_traffic_change() {
+  [[ -z "${PANACHAT_TRANSITION_DIR:-}" ]] || touch "$PANACHAT_TRANSITION_DIR/switched"
+}
+
 run_backup() {
   if [[ "${PANACHAT_SKIP_BACKUP:-0}" == "1" ]]; then
     log "Skipping backup (PANACHAT_SKIP_BACKUP=1)"
     return 0
   fi
-  log "Pre-deploy backup (dir=${PANACHAT_BACKUP_DIR:-$DEFAULT_BACKUP_DIR})"
+  log "Backup (dir=${PANACHAT_BACKUP_DIR:-$DEFAULT_BACKUP_DIR})"
   export POSTGRES_CONTAINER="${POSTGRES_CONTAINER:-${PANACHAT_STACK}-postgres}"
   export POSTGRES_VOLUME_NAME="${POSTGRES_VOLUME_NAME:-${PANACHAT_VOLUME_PREFIX}_postgres_data}"
   export RUSTFS_VOLUME_NAME="${RUSTFS_VOLUME_NAME:-${PANACHAT_VOLUME_PREFIX}_rustfs_data}"
@@ -429,7 +462,7 @@ run_backup() {
   export PANACHAT_DATA_DIR="${PANACHAT_DATA_DIR:-$STATE_DIR/data}"
   # Backup script must load stack values from THIS env (preview ≠ prod .env).
   export PANACHAT_INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"
-  "$ROOT/scripts/panachat-backup.sh" --reason pre-deploy
+  "$ROOT/scripts/panachat-backup.sh" --reason "${1:-pre-deploy}"
 }
 
 wait_healthy() {
@@ -704,6 +737,7 @@ cmd_bootstrap() {
   require_env_files
   load_infra_defaults
   ensure_state_dir
+  record_deploy_inputs blue
   set_image_env "$image"
   log "Starting data plane + ${PANACHAT_STACK}-blue"
   compose up -d postgresql redis rustfs rustfs-init searxng
@@ -711,8 +745,9 @@ cmd_bootstrap() {
   set_network_alias "$(slot_service blue)"
   wait_healthy blue
   verify_slot_spa "$PORT_BLUE"
-  flip_nginx blue || true
+  flip_nginx blue
   write_state blue "$(image_sha_tag "$image")" "" ""
+  record_traffic_change
   save_db_fingerprint
   deploy_control_plane
   log "Bootstrap complete — active slot=blue stack=$PANACHAT_STACK"
@@ -739,6 +774,7 @@ cmd_deploy() {
   inactive_compose="$(slot_compose_service "$inactive")"
   local prev_sha="${DEPLOYED_SHA:-}"
 
+  record_deploy_inputs "$active"
   log "Active=$active → deploying $image onto $inactive (stack=$PANACHAT_STACK)"
 
   assert_db_fingerprint_matches
@@ -749,8 +785,9 @@ cmd_deploy() {
   pull_with_retry "$image"
   pull_control_plane_image
 
-  set_image_env "$image"
+  export PANACHAT_IMAGE="$image"
   sync_app_url_to_slot "$inactive"
+  trap "sync_app_url_to_slot $active" EXIT
 
   log "Starting inactive slot $inactive_svc"
   compose_with_profile "$inactive_profile" up -d --no-deps --force-recreate --pull never "$inactive_compose"
@@ -778,12 +815,18 @@ cmd_deploy() {
 
   set_network_alias "$inactive_svc"
   if ! flip_nginx "$inactive"; then
-    err "Nginx flip failed — leaving traffic on $active; clearing new alias"
+    err "Nginx flip failed — restoring $active and clearing the new alias"
+    flip_nginx "$active" || err "Could not restore the previous nginx upstream file"
     clear_network_alias "$inactive_svc" || true
     set_network_alias "$active_svc" || true
     compose_with_profile "$inactive_profile" stop "$inactive_compose" || true
     exit 1
   fi
+
+  trap - EXIT
+  write_state "$inactive" "$(image_sha_tag "$image")" "$active" "$prev_sha"
+  record_traffic_change
+  set_image_env "$image"
 
   log "Stopping old slot $active_svc"
   local active_profile active_compose
@@ -792,14 +835,13 @@ cmd_deploy() {
   compose_with_profile "$active_profile" stop "$active_compose" || true
   clear_network_alias "$active_svc" || true
 
-  write_state "$inactive" "$(image_sha_tag "$image")" "$active" "$prev_sha"
   save_db_fingerprint
   prune_repo_images "$image" "$IMAGE_KEEP"
   deploy_control_plane
   prune_dangling_images
 
   if [[ -n "${PANACHAT_PUBLIC_URL:-}" ]]; then
-    local verify="$ROOT/.claude/skills/self-host-deploy/scripts/verify-deployment.sh"
+    local verify="$ROOT/.agents/skills/self-host-deploy/scripts/verify-deployment.sh"
     if [[ -x "$verify" ]]; then
       log "Verifying public URL ${PANACHAT_PUBLIC_URL}"
       bash "$verify" "$PANACHAT_PUBLIC_URL" "$inactive_svc" || true
@@ -837,6 +879,7 @@ main() {
     rollback) cmd_rollback ;;
     bootstrap) cmd_bootstrap "${1:-}" ;;
     status) cmd_status ;;
+    backup) require_env_files; load_infra_defaults; run_backup daily ;;
     -h|--help|help) usage 0 ;;
     *) usage 1 ;;
   esac

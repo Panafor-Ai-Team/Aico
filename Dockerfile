@@ -111,7 +111,8 @@ RUN pnpm exec tsx scripts/dockerPrebuild.mts
 RUN rm -rf src/app/desktop "src/app/(backend)/trpc/desktop"
 
 # run build standalone for docker version
-RUN npm run build:docker
+RUN npm run build:docker \
+    && node scripts/docker/assert-server-artifacts.mjs .next/standalone .next/static public/_spa public/_spa-auth public/_spa-workbench
 
 # Next 16 + pnpm standalone omits @swc/helpers; the server then crashes with
 # MODULE_NOT_FOUND .../next@.../node_modules/@swc/helpers/esm/_interop_require_default.js

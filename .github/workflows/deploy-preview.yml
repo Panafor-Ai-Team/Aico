@@ -7,7 +7,7 @@ name: Deploy Panachat Preview
 #   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
 #   GHCR_READ_TOKEN — PAT with read:packages
 # Optional:
-#   DEPLOY_PATH (repo root on server; default ~/panachat)
+#   DEPLOY_PATH (host configuration root; default ~/panachat)
 #
 # Preview must use .env.preview + docker-compose/deploy/.env.preview on the server
 # and panachat_preview_* volumes — never prod panachat_* volumes.
@@ -200,6 +200,38 @@ jobs:
     if: ${{ always() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.skip_deploy != true) }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Verify server deployment isolation
+        run: npm run check:deploy-isolation
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Ship deployment bundle and images
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          IMAGE: ${{ needs.build.outputs.image }}:${{ needs.build.outputs.sha_short }}
+          CONTROL_PLANE_IMAGE: ${{ needs.build-control-plane.result == 'success' && format('{0}:{1}', needs.build-control-plane.outputs.image, needs.build-control-plane.outputs.sha_short) || '' }}
+          PANACHAT_ENV: preview
+          IMAGE_TRANSFER: auto
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # Same trust as the ssh-action step below, which pins no host key.
+          ssh-keyscan -T 30 "$DEPLOY_HOST" >>~/.ssh/known_hosts
+          DEPLOY_SSH_KEY_FILE=~/.ssh/deploy_key DEPLOY_SSH_TARGET="$DEPLOY_USER@$DEPLOY_HOST" \
+            ./scripts/panachat-ship-release.sh
+
       - name: Deploy preview over SSH
         uses: appleboy/ssh-action@v1.2.0
         with:
@@ -211,22 +243,20 @@ jobs:
           # the session must outlive that so a stalled registry fails the script
           # cleanly instead of being cut off mid-deploy by the 10m default.
           command_timeout: 75m
-          envs: IMAGE,CONTROL_PLANE_IMAGE,DEPLOY_PATH,GHCR_USER,GHCR_TOKEN
+          envs: IMAGE,CONTROL_PLANE_IMAGE,DEPLOY_PATH,DEPLOY_REVISION,GHCR_USER,GHCR_TOKEN
           script: |
             set -euo pipefail
             DEPLOY_PATH="${DEPLOY_PATH:-$HOME/panachat}"
             cd "$DEPLOY_PATH"
-            # Shared checkout with prod — always track canary for compose/scripts.
-            git fetch origin canary
-            git merge --ff-only FETCH_HEAD || echo "WARN: could not fast-forward (local changes?); deploying with existing scripts"
             if [ -n "${GHCR_TOKEN:-}" ]; then
-              echo "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USER}" --password-stdin
+              echo "$GHCR_TOKEN" | timeout 60 docker login ghcr.io -u "${GHCR_USER}" --password-stdin || echo "WARN: ghcr.io login failed; deploying with the images already on the host"
             fi
             export PANACHAT_CONTROL_PLANE_IMAGE="$CONTROL_PLANE_IMAGE"
-            PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh deploy "$IMAGE"
+            python3 ".panachat-deploy/preview/releases/$DEPLOY_REVISION/scripts/panachat-deploy-bundle.py" run preview deploy "$DEPLOY_REVISION" "$IMAGE"
         env:
           IMAGE: ${{ needs.build.outputs.image }}:${{ needs.build.outputs.sha_short }}
           CONTROL_PLANE_IMAGE: ${{ needs.build-control-plane.result == 'success' && format('{0}:{1}', needs.build-control-plane.outputs.image, needs.build-control-plane.outputs.sha_short) || '' }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+          DEPLOY_REVISION: ${{ github.sha }}
           GHCR_USER: ${{ github.repository_owner }}
           GHCR_TOKEN: ${{ secrets.GHCR_READ_TOKEN }}

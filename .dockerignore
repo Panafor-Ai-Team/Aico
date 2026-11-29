@@ -5,6 +5,9 @@ node_modules
 npm-debug.log
 .next
 .git
+**/.git
+.claude/worktrees
+.worktrees
 .github
 *.md
 .env
@@ -12,3 +15,28 @@ npm-debug.log
 !.env.example
 !.env.example.*
 .env.example
+
+# Electron runs on the user's device. The one manifest is needed by pnpm's
+# existing @lobehub/desktop-ipc-typings workspace dependency.
+apps/desktop/**
+!apps/desktop/src/main/package.json
+**/[Oo]pen[Bb]ot
+**/[Oo]pen-[Bb]ot
+**/[Oo]pen_[Bb]ot
+**/*.asar
+src/features/PanaBot
+src/routes/(desktop)/panabot
+src/features/Electron/navigation/DesktopModeEntry.desktop.tsx
+src/features/Electron/navigation/DesktopModeEntry.test.tsx
+src/spa/router/desktopRouter.config.desktop.tsx
+src/spa/router/desktopRouter.sync.test.tsx
+src/utils/i18n/loadI18nNamespaceModule.desktop.ts
+src/utils/i18n/loadI18nNamespaceModule.desktop.test.ts
+src/types/i18next.d.ts
+packages/locales/src/default/desktop/panabot
+packages/locales/src/default/desktop/panabot.*
+locales/*/desktop/panabot
+locales/*/desktop/panabot.*
+dist
+dist-desktop
+.panachat-deploy

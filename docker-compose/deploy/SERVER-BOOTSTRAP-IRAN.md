@@ -144,10 +144,12 @@ If Docker Hub starts throttling or gets blocked, add `"registry-mirrors": ["http
 
 ---
 
-## 6. Repo
+## 6. Install the deployment files
+
+Create the configuration root and follow the [deployment bundle guide](DEPLOY-BUNDLE.md) using the full canary revision and its commit-tagged server images.
 
 ```bash
-git clone -b canary https://github.com/Panafor-Ai-Team/Aico.git /home/panachat/panachat
+mkdir -p /home/panachat/panachat/docker-compose/deploy
 ```
 
 Then follow SERVER-BOOTSTRAP.md §3 (env), §5 (DNS, replacing the IP with `94.184.43.17`) and §6 (nginx + certbot).
@@ -225,7 +227,7 @@ This host already works as the off-site backup for current production (kamyar, `
 | Restore drill | this host, cron `Sun 05:00 UTC` → `panachat-restore-drill` → `/var/lib/panachat-offsite/drill.log`   |
 | Logs          | `/var/lib/panachat-offsite/pull.log`, `drill.log`                                                    |
 
-The scripts live in the repo as `scripts/panachat-offsite-pull.sh` and `scripts/panachat-restore-drill.sh`, and are installed into `/usr/local/bin`. The pull fails loudly if the newest dump is older than 30 hours, which catches a broken prod cron.
+The scripts are included in each operational release as `scripts/panachat-offsite-pull.sh` and `scripts/panachat-restore-drill.sh`, and are installed into `/usr/local/bin`. The pull fails loudly if the newest dump is older than 30 hours, which catches a broken prod cron.
 
 **Pull key.** `~/.ssh/offsite_pull` on this host. On kamyar it is locked in `~panachat/.ssh/authorized_keys` to read-only rsync of the backup folder from this IP only:
 
@@ -266,5 +268,5 @@ Drill on 2026-09-21: restore OK, users=15, messages=506, topics=52, files=71, 23
 
 - **LLM egress:** `openrouter.ai` answers from this DC, but providers can geo-block **inference** from Iranian IPs. Before go-live, run one real completion with a test key. If it is refused, route LLM traffic through the foreign relay: a ParsPack Germany/Hetzner server with a WireGuard tunnel, or an HTTP proxy via `HTTPS_PROXY` on the app container.
 - **`OPENROUTER_MANAGEMENT_BASE_URL`:** code change needed so key allocation goes through the relay.
-- **Backups when this host is prod:** run `./scripts/panachat-backup.sh --install-cron`, then ship its backups off this platform (for example, reverse the pull above so kamyar or the foreign server pulls from here).
+- **Backups when this host is prod:** configure the [scheduled backup command](DEPLOY-BUNDLE.md#health-rollback-and-backups), then ship its backups off this platform (for example, reverse the pull above so kamyar or the foreign server pulls from here).
 - **Mail (Stalwart):** belongs on the foreign server if it provides outbound port 25 and rDNS (ticket question 3).
