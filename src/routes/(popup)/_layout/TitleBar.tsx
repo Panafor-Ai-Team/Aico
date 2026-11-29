@@ -7,7 +7,7 @@ import { memo } from 'react';
 
 import { useWatchThemeUpdate } from '@/features/Electron/system/useWatchThemeUpdate';
 import { WINDOWS_NATIVE_CONTROL_WIDTH } from '@/features/Electron/titlebar/layout';
-import WinControl from '@/features/Electron/titlebar/WinControl';
+import WinControl, { windowChromeStyles } from '@/features/Electron/titlebar/WinControl';
 import { electronStylish } from '@/styles/electron';
 import { getPlatform, isMacOS } from '@/utils/platform';
 
@@ -52,16 +52,20 @@ const PopupTitleBar = memo<PopupTitleBarProps>(({ title }) => {
     <Flexbox
       horizontal
       align={'center'}
-      className={cx(styles.container, electronStylish.draggable)}
       flex={'none'}
       gap={4}
       height={TITLE_BAR_HEIGHT}
       style={{ minHeight: TITLE_BAR_HEIGHT, paddingInline: 8 }}
       width={'100%'}
+      className={cx(
+        styles.container,
+        electronStylish.draggable,
+        (showWinControl || isWindows) && windowChromeStyles.frame,
+      )}
     >
       <div style={{ flex: `0 0 ${leftSpacer}px` }} />
       <Flexbox flex={1} style={{ minWidth: 0 }}>
-        {title && <div className={styles.title}>{title}</div>}
+        {title && <div className={cx(styles.title, windowChromeStyles.localized)}>{title}</div>}
       </Flexbox>
       <PinOnTopButton />
       {showWinControl ? <WinControl /> : <div style={{ flex: `0 0 ${rightSpacer}px` }} />}

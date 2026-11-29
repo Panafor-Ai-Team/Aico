@@ -11,6 +11,19 @@ import { electronStylish } from '@/styles/electron';
 
 export const WINDOW_CONTROL_WIDTH = 112;
 
+// System controls use physical coordinates. Restore the document's reading
+// direction for localized content inside a title bar with fixed sides.
+export const windowChromeStyles = createStaticStyles(({ css }) => ({
+  frame: css`
+    direction: ltr;
+  `,
+  localized: css`
+    &:dir(rtl) {
+      direction: rtl;
+    }
+  `,
+}));
+
 const styles = createStaticStyles(({ css, cssVar }) => ({
   closeButton: css`
     border-radius: 8px;
@@ -86,12 +99,13 @@ const WinControl = memo(() => {
     <Flexbox
       horizontal
       align={'center'}
-      className={cx(styles.container, electronStylish.nodrag)}
+      className={cx(styles.container, windowChromeStyles.frame, electronStylish.nodrag)}
       gap={4}
       justify={'flex-end'}
     >
       {controls.map((control) => (
         <ActionIcon
+          aria-label={control.label}
           className={control.key === 'close' ? styles.closeButton : styles.controlButton}
           icon={control.icon}
           key={control.key}

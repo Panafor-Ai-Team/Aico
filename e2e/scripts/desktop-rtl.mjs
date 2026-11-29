@@ -9,6 +9,26 @@ import { _electron, expect } from '@playwright/test';
 
 const executablePath = process.env.PANACHAT_TEST_BINARY;
 
+const expectRightWindowControls = async (page) => {
+  // Use the title bar's minimize icon to distinguish the window controls from tab close buttons.
+  const group = page
+    .getByRole('button')
+    .filter({ has: page.locator('svg.lucide-minus') })
+    .locator('..');
+  const minimize = group.locator('.lucide-minus');
+  const maximize = group.locator('.lucide-maximize-2');
+  const close = group.locator('.lucide-x');
+  await expect(maximize).toBeVisible();
+  const [first, middle, last] = await Promise.all(
+    [minimize, maximize, close].map((icon) => icon.boundingBox()),
+  );
+  assert.ok(first && middle && last);
+  const width = await page.evaluate(() => window.innerWidth);
+  const rightGap = width - last.x - last.width;
+  assert.ok(rightGap >= 0 && rightGap < 32, 'Close should sit next to the right edge');
+  assert.ok(first.x < middle.x && middle.x < last.x, 'Window controls should run left to right');
+};
+
 test(
   'packaged desktop layout',
   { skip: process.platform !== 'linux' || !executablePath },
@@ -106,6 +126,25 @@ test(
         await page.mouse.up();
         await expect(titles).toHaveText([first, third, second]);
       });
+    }
+
+    for (const [language, direction] of [
+      ['fa-IR', 'rtl'],
+      ['en-US', 'ltr'],
+    ]) {
+      for (const [surface, path] of [
+        ['main window', '/'],
+        ['onboarding', '/desktop-onboarding?screen=data-mode'],
+        ['chat popup', '/popup/agent/inbox'],
+      ]) {
+        await t.test(`window controls in the ${surface} in ${language}`, async () => {
+          const url = new URL(path, 'app://renderer');
+          url.searchParams.set('lng', language);
+          await page.goto(url.toString());
+          await expect(page.locator('html')).toHaveAttribute('dir', direction);
+          await expectRightWindowControls(page);
+        });
+      }
     }
 
     await t.test('the selected privacy mark clears the Persian title', async () => {

@@ -1,6 +1,7 @@
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { Flexbox } from '@lobehub/ui';
 import { Divider } from 'antd';
+import { createStaticStyles, cx } from 'antd-style';
 import { memo } from 'react';
 
 import { electronStylish } from '@/styles/electron';
@@ -13,9 +14,18 @@ import { UpdateNotification } from '../updater/UpdateNotification';
 import { getTitleBarLayoutConfig } from './layout';
 import NavigationBar from './NavigationBar';
 import TabBar from './TabBar';
-import WinControl from './WinControl';
+import WinControl, { windowChromeStyles } from './WinControl';
 
 const platform = getPlatform();
+
+const styles = createStaticStyles(({ css }) => ({
+  // The first flex item sits at the right edge in a right-to-left title bar.
+  windowActions: css`
+    &:dir(rtl) {
+      order: -1;
+    }
+  `,
+}));
 
 const TitleBar = memo(() => {
   useWatchThemeUpdate();
@@ -35,8 +45,19 @@ const TitleBar = memo(() => {
       <NavigationBar />
       <TabBar />
 
-      <Flexbox horizontal align={'center'} gap={4}>
-        <Flexbox horizontal className={electronStylish.nodrag} gap={8}>
+      <Flexbox
+        horizontal
+        align={'center'}
+        gap={4}
+        className={
+          showCustomWinControl ? cx(styles.windowActions, windowChromeStyles.frame) : undefined
+        }
+      >
+        <Flexbox
+          horizontal
+          className={cx(electronStylish.nodrag, windowChromeStyles.localized)}
+          gap={8}
+        >
           <UpdateNotification />
           <DeviceGateway />
           <Connection />

@@ -2,16 +2,16 @@
 
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { Flexbox } from '@lobehub/ui';
+import { cx } from 'antd-style';
 import { type FC } from 'react';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
 import { electronStylish } from '@/styles/electron';
-import { getPlatform, isMacOS } from '@/utils/platform';
+import { getPlatform } from '@/utils/platform';
 
 import { useWatchThemeUpdate } from '../system/useWatchThemeUpdate';
-import WinControl, { WINDOW_CONTROL_WIDTH } from './WinControl';
+import WinControl, { WINDOW_CONTROL_WIDTH, windowChromeStyles } from './WinControl';
 
-const isMac = isMacOS();
 const isLinux = getPlatform() === 'Linux';
 
 /**
@@ -22,21 +22,21 @@ const isLinux = getPlatform() === 'Linux';
 const SimpleTitleBar: FC = () => {
   useWatchThemeUpdate();
 
-  const showWinControl = isLinux && !isMac;
-
   return (
     <Flexbox
       horizontal
       align={'center'}
-      className={electronStylish.draggable}
+      className={cx(electronStylish.draggable, isLinux && windowChromeStyles.frame)}
       height={TITLE_BAR_HEIGHT}
-      justify={showWinControl ? 'space-between' : 'center'}
+      justify={isLinux ? 'space-between' : 'center'}
       style={{ minHeight: TITLE_BAR_HEIGHT, padding: '0 12px' }}
       width={'100%'}
     >
-      {showWinControl && <div style={{ width: WINDOW_CONTROL_WIDTH }} />}
-      <ProductLogo size={16} type={'text'} />
-      {showWinControl && <WinControl />}
+      {isLinux && <div style={{ width: WINDOW_CONTROL_WIDTH }} />}
+      <div className={windowChromeStyles.localized}>
+        <ProductLogo size={16} type={'text'} />
+      </div>
+      {isLinux && <WinControl />}
     </Flexbox>
   );
 };
