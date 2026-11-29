@@ -1,6 +1,10 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+
 import Store from 'electron-store';
 
-import { STORE_DEFAULTS, STORE_NAME } from '@/const/store';
+import { userDataDir } from '@/const/dir';
+import { LEGACY_STORE_NAME, STORE_DEFAULTS, STORE_NAME } from '@/const/store';
 import type { ElectronMainStore, StoreKey } from '@/types/store';
 import { makeSureDirExist } from '@/utils/file-system';
 import { createLogger } from '@/utils/logger';
@@ -24,12 +28,12 @@ export class StoreManager {
   constructor(app: App) {
     logger.debug('Initializing StoreManager');
     this.app = app;
-    this.store = new Store<ElectronMainStore>({
-      defaults: STORE_DEFAULTS,
-      name: STORE_NAME,
-    });
+    const hasStore = (name: string) => existsSync(path.join(userDataDir, `${name}.json`));
+    const name =
+      !hasStore(STORE_NAME) && hasStore(LEGACY_STORE_NAME) ? LEGACY_STORE_NAME : STORE_NAME;
+    this.store = new Store<ElectronMainStore>({ defaults: STORE_DEFAULTS, name });
     runStoreMigrations(this.store);
-    logger.info('StoreManager initialized with store name:', STORE_NAME);
+    logger.info('StoreManager initialized with store name:', name);
 
     const storagePath = this.store.get('storagePath');
     logger.info('app storage path:', storagePath);

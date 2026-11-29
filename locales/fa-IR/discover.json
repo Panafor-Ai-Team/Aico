@@ -71,6 +71,7 @@
   "assistants.status.deprecated.subtitle": "این دستیار در حال حاضر در دسترس نیست. دلایل ممکن:",
   "assistants.status.deprecated.title": "دستیار در دسترس نیست",
   "assistants.status.support": "در صورت وجود سؤال، لطفاً لینک را کپی کرده و به <email>{{supportEmail}}</email> ارسال کنید.",
+  "assistants.status.unpublished.message": "این دستیار در حال بررسی است.",
   "assistants.status.unpublished.subtitle": "این دستیار در حال بررسی است. برای تأیید وضعیت، لینک را کپی کرده و به <email>{{supportEmail}}</email> ایمیل بزنید.",
   "assistants.status.unpublished.title": "دستیار در حال بررسی",
   "assistants.suggestions": "دستیارها مشابه",

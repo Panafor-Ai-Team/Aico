@@ -6,15 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
 
-import {
-  copyExternalRuntimeModulesToSource,
-  getExternalRuntimeModulesFilesConfig,
-} from './external-runtime-deps.config.mjs';
-import {
-  copyNativeModulesToSource,
-  getAsarUnpackPatterns,
-  getNativeModulesFilesConfig,
-} from './native-deps.config.mjs';
+import { getExternalRuntimeModulesFilesConfig } from './external-runtime-deps.config.mjs';
+import { getAsarUnpackPatterns, getNativeModulesFilesConfig } from './native-deps.config.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
 
 dotenv.config();
@@ -23,7 +16,10 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const packageJSON = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 
-const channel = process.env.UPDATE_CHANNEL;
+const branding = JSON.parse(
+  await fs.readFile(path.join(__dirname, 'src/common/branding.json'), 'utf8'),
+);
+const channel = process.env.UPDATE_CHANNEL || 'stable';
 const arch = os.arch();
 const hasAppleCertificate = Boolean(process.env.CSC_LINK);
 
@@ -33,12 +29,6 @@ const updateServerUrl = process.env.UPDATE_SERVER_URL;
 console.info(`🚄 Build Version ${packageJSON.version}, Channel: ${channel}`);
 console.info(`🏗️ Building for architecture: ${arch}`);
 
-// Channel identity derived solely from UPDATE_CHANNEL env var.
-// Supported channels: stable, nightly, canary
-const isStable = !channel || channel === 'stable';
-const isNightly = channel === 'nightly';
-const isCanary = channel === 'canary';
-
 // Strip trailing channel path from URL for re-appending the correct channel
 // Handles both base URL (https://cdn.example.com) and legacy URL with channel (https://cdn.example.com/stable)
 const stripChannelSuffix = (url) => url.replace(/\/(stable|nightly|canary|beta)\/?$/, '');
@@ -47,7 +37,8 @@ const stripChannelSuffix = (url) => url.replace(/\/(stable|nightly|canary|beta)\
 // - 所有渠道 + UPDATE_SERVER_URL: 使用 generic (S3)
 // - 无 UPDATE_SERVER_URL: 回退到 GitHub (本地开发)
 const getPublishConfig = () => {
-  const channelPath = isStable ? 'stable' : isNightly ? 'nightly' : channel || 'stable';
+  // Beta and nightly are legacy labels. The updater exposes stable and canary.
+  const channelPath = channel === 'beta' ? 'canary' : channel === 'nightly' ? 'stable' : channel;
 
   if (updateServerUrl) {
     const baseUrl = stripChannelSuffix(updateServerUrl);
@@ -66,9 +57,8 @@ const getPublishConfig = () => {
   console.info(`📦 ${channelPath} channel: No UPDATE_SERVER_URL, using GitHub provider`);
   return [
     {
-      owner: 'Panafor-Ai-Team',
+      ...branding.repository,
       provider: 'github',
-      repo: 'Aico',
     },
   ];
 };
@@ -80,35 +70,14 @@ if (!hasAppleCertificate) {
   console.info('⚠️ Apple certificate link not found, macOS artifacts will be unsigned.');
 }
 
-// 根据版本类型确定协议 scheme
-const getProtocolScheme = () => {
-  if (isCanary) return 'panachat-canary';
-  if (isNightly) return 'panachat-nightly';
-  return 'panachat';
-};
-
-const protocolScheme = getProtocolScheme();
-
-// Determine icon file based on version type
-const getIconFileName = () => {
-  if (isStable || isCanary) return 'Icon';
-  // nightly uses pre-release icon
-  return 'Icon-nightly';
-};
+const protocolScheme = channel === 'stable' ? branding.scheme : `${branding.scheme}-${channel}`;
 
 /**
  * @type {import('electron-builder').Configuration}
  * @see https://www.electron.build/configuration
  */
 const config = {
-  /**
-   * BeforePack hook to resolve pnpm symlinks for native modules.
-   * This ensures native modules are properly included in the asar archive.
-   */
   beforePack: async () => {
-    await copyNativeModulesToSource();
-    await copyExternalRuntimeModulesToSource();
-
     // agent-browser is no longer bundled in the installer — BinaryManager
     // lazily downloads it on first use into the per-user cache dir. See
     // apps/desktop/src/main/modules/binaries/agentBrowserBinaries.ts.
@@ -117,58 +86,31 @@ const config = {
     console.info('📦 Building CLI for embedding...');
     execSync('npm run build:cli', { stdio: 'inherit', cwd: __dirname });
     const cliSrc = path.resolve(__dirname, '../cli/dist/index.js');
-    const cliDest = path.resolve(__dirname, 'resources/bin/lobe-cli.js');
+    const cliDest = path.resolve(__dirname, 'resources/bin/panachat-cli.js');
     await fs.mkdir(path.dirname(cliDest), { recursive: true });
     await fs.copyFile(cliSrc, cliDest);
 
     // Write a minimal package.json next to the CLI bundle so that
     // createRequire('../package.json') resolves correctly in the packaged app.
-    // The CLI script lives at Resources/bin/lobe-cli.js, so '../package.json'
+    // The CLI script lives at Resources/bin/panachat-cli.js, so '../package.json'
     // resolves to Resources/package.json.
-    const cliPkg = JSON.parse(
+    const { version } = JSON.parse(
       await fs.readFile(path.resolve(__dirname, '../cli/package.json'), 'utf8'),
     );
     await fs.writeFile(
       path.resolve(__dirname, 'resources/cli-package.json'),
-      JSON.stringify({ name: cliPkg.name, type: 'module', version: cliPkg.version }),
+      JSON.stringify({
+        name: `${branding.scheme}-desktop-cli`,
+        productName: branding.name,
+        productSite: branding.site,
+        type: 'module',
+        version,
+      }),
     );
-    console.info('✅ CLI bundle copied to resources/bin/lobe-cli.js');
-  },
-  /**
-   * AfterPack hook for copying Liquid Glass Assets.car on macOS 26+.
-   *
-   * @see https://github.com/electron-userland/electron-builder/issues/9254
-   * @see https://github.com/MultiboxLabs/flow-browser/pull/159
-   */
-  afterPack: async (context) => {
-    const isMac = ['darwin', 'mas'].includes(context.electronPlatformName);
-
-    if (!isMac) {
-      return;
-    }
-
-    const resourcesPath = path.join(
-      context.appOutDir,
-      `${context.packager.appInfo.productFilename}.app`,
-      'Contents',
-      'Resources',
-    );
-    const iconFileName = getIconFileName();
-    const assetsCarSource = path.join(__dirname, 'build', `${iconFileName}.Assets.car`);
-    const assetsCarDest = path.join(resourcesPath, 'Assets.car');
-
-    try {
-      await fs.access(assetsCarSource);
-      await fs.copyFile(assetsCarSource, assetsCarDest);
-      console.info(`✅ Copied Liquid Glass icon: ${iconFileName}.Assets.car`);
-    } catch {
-      // Non-critical: Assets.car not found or copy failed
-      // App will use fallback .icns icon on all macOS versions
-      console.info(`⏭️  Skipping Assets.car (not found or copy failed)`);
-    }
+    console.info('✅ CLI bundle copied to resources/bin/panachat-cli.js');
   },
   afterSign: verifyFontListSignature,
-  appId: 'com.panafor.panachat',
+  appId: branding.appId,
   appImage: {
     artifactName: '${productName}-${version}.${ext}',
   },
@@ -213,6 +155,8 @@ const config = {
     'dist',
     'resources',
     'dist/renderer/**/*',
+    '!resources/bin',
+    '!resources/cli-package.json',
     '!resources/locales',
     '!resources/dmg.png',
     // Exclude all node_modules first
@@ -234,10 +178,9 @@ const config = {
     compression: 'maximum',
     entitlementsInherit: 'build/entitlements.mac.plist',
     extendInfo: {
-      CFBundleIconName: 'AppIcon',
       CFBundleURLTypes: [
         {
-          CFBundleURLName: 'Panachat Protocol',
+          CFBundleURLName: `${branding.name} Protocol`,
           CFBundleURLSchemes: [protocolScheme],
         },
       ],
@@ -253,6 +196,7 @@ const config = {
         'Application requests access to record and analyze screen content for AI assistance.',
     },
     gatekeeperAssess: false,
+    icon: 'build/Icon.icns',
     hardenedRuntime: hasAppleCertificate,
     notarize: hasAppleCertificate,
     ...(hasAppleCertificate ? {} : { identity: null }),
@@ -275,7 +219,7 @@ const config = {
   },
   protocols: [
     {
-      name: 'Panachat Protocol',
+      name: `${branding.name} Protocol`,
       schemes: [protocolScheme],
     },
   ],
@@ -289,7 +233,7 @@ const config = {
   },
 
   extraResources: [
-    { from: 'resources/bin', to: 'bin' },
+    { filter: ['panachat-cli.js'], from: 'resources/bin', to: 'bin' },
     { from: 'resources/cli-package.json', to: 'package.json' },
     // Local Sandbox helper binaries. The sandbox spawns these by path, so they
     // must be real files — not entries inside app.asar, and not something the
@@ -317,7 +261,8 @@ const config = {
   ],
 
   win: {
-    executableName: 'Panachat',
+    executableName: branding.name,
+    icon: 'build/icon.ico',
   },
 };
 

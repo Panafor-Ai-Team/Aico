@@ -40,8 +40,8 @@ const processManager = new ShellProcessManager();
  */
 const safeSegment = (value: string): string => value.replaceAll(/[^\w-]/g, '') || 'default';
 
-/** Prefix for a simple `lh`/`lobe`/`lobehub` invocation (keyword + boundary, args via slice). */
-const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
+/** Prefix for a simple Panachat CLI invocation (keyword + boundary, args via slice). */
+const SIMPLE_LH_PREFIX = /^\s*(?:panachat|lh|lobe|lobehub)(?=\s|$)/;
 
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';

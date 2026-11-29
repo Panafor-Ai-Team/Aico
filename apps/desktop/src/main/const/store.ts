@@ -11,7 +11,8 @@ import type { ElectronMainStore } from '@/types/store';
 /**
  * Storage name
  */
-export const STORE_NAME = 'lobehub-settings';
+export const STORE_NAME = 'panachat-settings';
+export const LEGACY_STORE_NAME = 'lobehub-settings';
 
 export const defaultProxySettings: NetworkProxySettings = {
   enableProxy: false,

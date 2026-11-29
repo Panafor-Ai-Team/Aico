@@ -116,7 +116,7 @@ describe('TrayManager', () => {
           iconPath: 'trayTemplate.png',
           identifier: 'main',
           isTemplateImage: true,
-          tooltip: 'test-app',
+          tooltip: 'Panachat',
         }),
         mockApp,
       );

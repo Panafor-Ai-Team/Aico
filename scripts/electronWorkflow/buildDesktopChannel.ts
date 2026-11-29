@@ -8,9 +8,6 @@ type ReleaseChannel = 'stable' | 'beta' | 'nightly' | 'canary';
 const rootDir = path.resolve(__dirname, '../..');
 const desktopDir = path.join(rootDir, 'apps/desktop');
 const desktopPackageJsonPath = path.join(desktopDir, 'package.json');
-const buildDir = path.join(desktopDir, 'build');
-
-const iconTargets = ['icon.png', 'Icon.icns', 'icon.ico'];
 
 const isFlag = (value: string) => value.startsWith('-');
 
@@ -102,13 +99,6 @@ const main = async () => {
   }
 
   const packageJsonBackup = await backupFile(desktopPackageJsonPath);
-  const iconBackups = await Promise.all(
-    iconTargets.map(async (fileName) => ({
-      content: await backupFile(path.join(buildDir, fileName)),
-      fileName,
-    })),
-  );
-
   console.log(`🚦 CI-style build channel: ${channel}`);
   console.log(`🏷️  Desktop version: ${version}`);
   console.log(`🧩 Keep local changes: ${keepChanges ? 'yes' : 'no'}`);
@@ -118,16 +108,11 @@ const main = async () => {
     runCommand('npm run desktop:package:app', { UPDATE_CHANNEL: channel });
   } catch (error) {
     console.error('❌ Build failed:', error);
-    process.exit(1);
+    process.exitCode = 1;
   } finally {
     if (!keepChanges) {
       await restoreFile(desktopPackageJsonPath, packageJsonBackup);
-      await Promise.all(
-        iconBackups.map(({ fileName, content }) =>
-          restoreFile(path.join(buildDir, fileName), content),
-        ),
-      );
-      console.log('🧹 Restored local desktop package metadata and icons.');
+      console.log('🧹 Restored local desktop package metadata.');
     }
   }
 };

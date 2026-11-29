@@ -56,7 +56,7 @@ const menu = {
   'help.about': 'About',
   'help.githubRepo': 'GitHub Repository',
   'help.openConfigDir': 'Open Config Directory',
-  'help.openHeteroAgentDir': 'Open HeteroAgent Directory',
+  'help.openHeteroAgentDir': 'Open External Agent Directory',
   'help.openLogsDir': 'Open Logs Directory',
   'help.reportIssue': 'Send Feedback',
   'help.title': 'Help',

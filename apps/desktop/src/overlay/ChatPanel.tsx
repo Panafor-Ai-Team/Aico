@@ -1,6 +1,6 @@
 import { Select } from '@base-ui/react/select';
 import { BRANDING_LOGO_URL, BRANDING_NAME } from '@lobechat/business-const';
-import { isCustomBranding } from '@lobechat/const';
+import { isCustomBranding, scrubVendorNames } from '@lobechat/const';
 import type {
   OverlayCaptureUploadStatus,
   ScreenCaptureAgentOption,
@@ -16,6 +16,11 @@ import type {
 } from 'react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
+import {
+  formatBrandedModelId,
+  isBrandedOpenRouterModelId,
+  isBrandedOpenRouterProvider,
+} from '../../../../src/components/Branding/brandedModelId';
 import OverlayAvatar from './Avatar';
 import * as styles from './chatPanel.css.ts';
 import { cn } from './cn';
@@ -78,26 +83,14 @@ export const resolveOverlayModelSelectionPayload = ({
   return { modelId, provider: model?.provider };
 };
 
-// Mirrors `src/components/Branding/brandedModelId.ts` — duplicated here because this
-// overlay renderer resolves `@/*` against its own `apps/desktop` tsconfig, not the
-// main app's `src/`, so the shared helper isn't reachable from this bundle.
-const OPENROUTER_MODEL_ID_PATTERN = /^openrouter\b/i;
+export const isOverlayModelBrandedIcon = (modelId: string, provider?: string): boolean =>
+  isBrandedOpenRouterModelId(modelId) || isBrandedOpenRouterProvider(provider);
 
-/**
- * Whether a model's icon should be swapped for the product logo instead of
- * `ModelIcon`'s own OpenRouter fallback (which matches any `openrouter/*` id).
- */
-export const isOverlayModelBrandedIcon = (modelId?: string | null): boolean =>
-  Boolean(isCustomBranding && modelId && OPENROUTER_MODEL_ID_PATTERN.test(modelId));
+export const getOverlayModelLabel = (modelId: string, displayName?: string): string => {
+  const label = displayName || formatBrandedModelId(modelId);
+  if (!isCustomBranding) return label;
 
-/** Display label for a model id, branding OpenRouter-namespace ids to the product name. */
-export const getOverlayModelLabel = (modelId?: string | null): string | undefined => {
-  if (!modelId) return undefined;
-  if (!isOverlayModelBrandedIcon(modelId)) return modelId;
-
-  const slug = BRANDING_NAME.trim().toLowerCase();
-  const rest = modelId.replace(/^openrouter\/?/i, '');
-  return rest ? `${slug}/${rest}` : slug;
+  return scrubVendorNames(label);
 };
 
 const formatBytes = (rect: Rect): string =>
@@ -564,7 +557,7 @@ const ChatPanel = memo<ChatPanelProps>(
                   >
                     {currentModel ? (
                       <span className={styles.modelIconBox}>
-                        {isOverlayModelBrandedIcon(currentModel.id) ? (
+                        {isOverlayModelBrandedIcon(currentModel.id, currentModel.provider) ? (
                           <img alt={BRANDING_NAME} height={16} src={BRANDING_LOGO_URL} width={16} />
                         ) : (
                           <ModelIcon model={currentModel.id} size={16} />
@@ -574,9 +567,9 @@ const ChatPanel = memo<ChatPanelProps>(
                       <span className={styles.modelIconBoxFallback} />
                     )}
                     <Select.Value className={styles.chipLabel}>
-                      {currentModel?.displayName ??
-                        getOverlayModelLabel(currentModel?.id) ??
-                        OVERLAY_COPY.modelSelectPlaceholder}
+                      {currentModel
+                        ? getOverlayModelLabel(currentModel.id, currentModel.displayName)
+                        : OVERLAY_COPY.modelSelectPlaceholder}
                     </Select.Value>
                     <ChevronDownIcon className={styles.chevron} size={12} strokeWidth={2} />
                   </Select.Trigger>
@@ -593,7 +586,7 @@ const ChatPanel = memo<ChatPanelProps>(
                               <CheckIcon size={12} strokeWidth={2.4} />
                             </Select.ItemIndicator>
                             <Select.ItemText>
-                              {item.displayName ?? getOverlayModelLabel(item.id)}
+                              {getOverlayModelLabel(item.id, item.displayName)}
                             </Select.ItemText>
                           </Select.Item>
                         ))}

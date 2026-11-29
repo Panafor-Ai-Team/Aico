@@ -347,7 +347,7 @@ describe('GatewayConnectionCtr', () => {
     it('should use custom gateway URL from store when set', async () => {
       mockStoreGet.mockImplementation((key: string) => {
         if (key === 'gatewayEnabled') return true;
-        if (key === 'gatewayUrl') return 'http://localhost:8787';
+        if (key === 'gatewayUrl') return 'http://localhost:8788';
         return undefined;
       });
 
@@ -355,7 +355,7 @@ describe('GatewayConnectionCtr', () => {
       ctr.afterFirstFrame();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(MockGatewayClient.lastOptions.gatewayUrl).toBe('http://localhost:8787');
+      expect(MockGatewayClient.lastOptions.gatewayUrl).toBe('http://localhost:8788');
     });
 
     it('should not connect anywhere when no gateway URL is configured', async () => {
@@ -377,6 +377,22 @@ describe('GatewayConnectionCtr', () => {
       });
       expect(MockGatewayClient.lastInstance).toBeNull();
     });
+
+    it.each([undefined, '', 'https://device-gateway.lobehub.com/'])(
+      'requires a configured device gateway instead of using the upstream default (%s)',
+      async (storedUrl) => {
+        mockStoreGet.mockImplementation((key: string) => {
+          if (key === 'gatewayUrl') return storedUrl;
+          return undefined;
+        });
+
+        await expect(ctr.connect()).resolves.toEqual({
+          error: 'Device gateway is not configured',
+          success: false,
+        });
+        expect(MockGatewayClient.lastInstance).toBeNull();
+      },
+    );
 
     it('should return success:false when no access token', async () => {
       // Prevent auto-connect, then set up providers manually
@@ -524,6 +540,7 @@ describe('GatewayConnectionCtr', () => {
     it('should reuse persisted device ID', () => {
       mockStoreGet.mockImplementation((key: string) => {
         if (key === 'gatewayEnabled') return true;
+        if (key === 'gatewayUrl') return 'http://localhost:8787';
         if (key === 'gatewayDeviceId') return 'existing-id';
         return undefined;
       });
@@ -1635,6 +1652,7 @@ describe('GatewayConnectionCtr', () => {
     it('should return device information', async () => {
       mockStoreGet.mockImplementation((key: string) => {
         if (key === 'gatewayEnabled') return true;
+        if (key === 'gatewayUrl') return 'http://localhost:8787';
         if (key === 'gatewayDeviceId') return 'my-device';
         return undefined;
       });

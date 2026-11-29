@@ -8,8 +8,6 @@ export const preloadDir = path.join(mainDir, '../preload');
 
 export const resourcesDir = path.join(mainDir, '../../resources');
 
-export const buildDir = path.join(mainDir, '../../build');
-
 export const binDir = app.isPackaged
   ? path.join(process.resourcesPath, 'bin')
   : path.join(resourcesDir, 'bin');
@@ -20,10 +18,10 @@ export const rendererDir = path.join(appPath, 'dist', 'renderer');
 
 export const userDataDir = app.getPath('userData');
 
-export const appStorageDir = path.join(userDataDir, 'lobehub-storage');
+export const appStorageDir = path.join(userDataDir, 'panachat-storage');
 
 // Legacy local database directory used in older desktop versions
-export const legacyLocalDbDir = path.join(appStorageDir, 'lobehub-local-db');
+export const legacyLocalDbDir = path.join(userDataDir, 'lobehub-storage', 'lobehub-local-db');
 
 // ------  Application storage directory ---- //
 

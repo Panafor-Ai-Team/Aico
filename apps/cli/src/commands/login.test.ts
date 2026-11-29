@@ -9,13 +9,19 @@ import { loadSettings, saveSettings } from '../settings';
 import { log } from '../utils/logger';
 import { registerLoginCommand, resolveCommandExecutable } from './login';
 
+vi.mock(import('../pkg'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  cliProductName: 'Panachat',
+  cliProductSite: 'https://chat.panafor.com',
+}));
 vi.mock('../auth/apiKey', () => ({
   getUserIdFromApiKey: vi.fn(),
 }));
 vi.mock('../auth/credentials', () => ({
   saveCredentials: vi.fn(),
 }));
-vi.mock('../settings', () => ({
+vi.mock(import('../settings'), async (importOriginal) => ({
+  ...(await importOriginal()),
   loadSettings: vi.fn().mockReturnValue(null),
   saveSettings: vi.fn(),
 }));
@@ -78,8 +84,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://app.lobehub.com/verify',
-        verification_uri_complete: 'https://app.lobehub.com/verify?code=USER-CODE',
+        verification_uri: 'https://chat.panafor.com/verify',
+        verification_uri_complete: 'https://chat.panafor.com/verify?code=USER-CODE',
         ...overrides,
       }),
       ok: true,
@@ -137,7 +143,7 @@ describe('login command', () => {
         refreshToken: 'refresh-tok',
       }),
     );
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://chat.panafor.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -148,9 +154,9 @@ describe('login command', () => {
     const program = createProgram();
     await runLogin(program);
 
-    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://app.lobehub.com');
+    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://chat.panafor.com');
     expect(saveCredentials).not.toHaveBeenCalled();
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://chat.panafor.com' });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 

@@ -7,7 +7,7 @@ describe('brandedModelId', () => {
   });
 
   it('rewrites openrouter/ ids to branding slug when custom branding is on', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: true }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedModelId, isBrandedOpenRouterModelId, getBrandingModelSlug } =
       await import('./brandedModelId');
 
@@ -21,7 +21,7 @@ describe('brandedModelId', () => {
   it('brands every managed gateway, not only the active one', async () => {
     // Which gateway is live is a server-side decision and stored ids outlive a
     // switch, so a model saved before a cutover must still read as ours after.
-    vi.doMock('@/const/version', () => ({ isCustomBranding: true }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedModelId, getBrandingModelSlug, isBrandedOpenRouterModelId } =
       await import('./brandedModelId');
 
@@ -33,18 +33,19 @@ describe('brandedModelId', () => {
   });
 
   it('brands the cheapvibecode provider label too', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: true }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedProviderId, isBrandedOpenRouterProvider } =
       await import('./brandedModelId');
 
     expect(isBrandedOpenRouterProvider('cheapvibecode')).toBe(true);
     expect(formatBrandedProviderId('cheapvibecode')).toBe(BRANDING_NAME);
+    expect(formatBrandedProviderId('cvc')).toBe(BRANDING_NAME);
     // A provider whose id merely starts with a managed id is not managed.
     expect(isBrandedOpenRouterProvider('openrouter-proxy')).toBe(false);
   });
 
   it('brands aico and lobehub provider labels too', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: true }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedProviderId, isBrandedOpenRouterProvider } =
       await import('./brandedModelId');
 
@@ -55,7 +56,7 @@ describe('brandedModelId', () => {
   });
 
   it('leaves ids unchanged when not custom branding', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: false }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: false }));
     const { formatBrandedModelId, isBrandedOpenRouterModelId } = await import('./brandedModelId');
 
     expect(isBrandedOpenRouterModelId('openrouter/auto')).toBe(false);
@@ -63,7 +64,7 @@ describe('brandedModelId', () => {
   });
 
   it('rewrites openrouter provider label to branding name when custom branding is on', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: true }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedProviderId, isBrandedOpenRouterProvider } =
       await import('./brandedModelId');
 
@@ -74,7 +75,7 @@ describe('brandedModelId', () => {
   });
 
   it('leaves provider labels unchanged when not custom branding', async () => {
-    vi.doMock('@/const/version', () => ({ isCustomBranding: false }));
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: false }));
     const { formatBrandedProviderId, isBrandedOpenRouterProvider } =
       await import('./brandedModelId');
 

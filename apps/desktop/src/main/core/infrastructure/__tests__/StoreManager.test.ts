@@ -5,7 +5,7 @@ import { APPLIED_STORE_MIGRATIONS_KEY, getStoreMigrations, runStoreMigrations } 
 import { StoreManager } from '../StoreManager';
 
 // Use vi.hoisted to define mocks before hoisting
-const { mockStoreInstance, mockMakeSureDirExist, MockStore } = vi.hoisted(() => {
+const { mockStoreInstance, mockMakeSureDirExist, mockExistsSync, MockStore } = vi.hoisted(() => {
   const mockStoreInstance = {
     clear: vi.fn(),
     delete: vi.fn(),
@@ -22,10 +22,16 @@ const { mockStoreInstance, mockMakeSureDirExist, MockStore } = vi.hoisted(() => 
 
   return {
     MockStore,
+    mockExistsSync: vi.fn(),
     mockMakeSureDirExist: vi.fn(),
     mockStoreInstance,
   };
 });
+
+vi.mock(import('node:fs'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  existsSync: mockExistsSync,
+}));
 
 // Mock electron-store
 vi.mock('electron-store', () => ({
@@ -54,6 +60,7 @@ vi.mock('@/modules/updater/configs', () => ({
 
 // Mock store constants
 vi.mock('@/const/store', () => ({
+  LEGACY_STORE_NAME: 'legacy-config',
   STORE_DEFAULTS: {
     locale: 'auto',
     storagePath: '/default/storage/path',
@@ -67,6 +74,7 @@ describe('StoreManager', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockExistsSync.mockReturnValue(false);
 
     // Reset store mock behaviors
     mockStoreInstance.get.mockImplementation((key: string, defaultValue?: any) => {
@@ -91,6 +99,16 @@ describe('StoreManager', () => {
           },
           name: 'test-config',
         }),
+      );
+    });
+
+    it('keeps using the existing settings when a profile has the legacy file', () => {
+      mockExistsSync.mockImplementation((file: string) => file.endsWith('legacy-config.json'));
+
+      new StoreManager(mockAppCore);
+
+      expect(MockStore).toHaveBeenLastCalledWith(
+        expect.objectContaining({ name: 'legacy-config' }),
       );
     });
 

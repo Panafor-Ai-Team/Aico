@@ -8,7 +8,7 @@ import semver from 'semver';
 // Pull package metadata from the shared `src/pkg.ts` module (resolved at the
 // bundled entry's depth) rather than a local `require('../../package.json')`,
 // which would point outside the package once bundled into dist/index.js.
-import { cliPackageName, cliVersion } from '../pkg';
+import { cliPackageName, cliProductName, cliProductSite, cliVersion } from '../pkg';
 import { log } from '../utils/logger';
 
 export type PackageManager = 'npm' | 'pnpm' | 'yarn' | 'bun';
@@ -117,7 +117,7 @@ function runInstall(command: string, args: string[]): Promise<void> {
 export function registerUpdateCommand(program: Command) {
   program
     .command('update')
-    .description('Update the LobeHub CLI to the latest published version')
+    .description(`Update the ${cliProductName} CLI to the latest published version`)
     .option('--check', 'Only check for a newer version without installing')
     .option('--tag <tag>', 'npm dist-tag to update to', 'latest')
     .option(
@@ -125,6 +125,11 @@ export function registerUpdateCommand(program: Command) {
       `Force a package manager (${PACKAGE_MANAGERS.join(', ')}) instead of auto-detecting`,
     )
     .action(async (options: UpdateOptions) => {
+      if (cliProductSite) {
+        log.info(`The bundled CLI is updated with ${cliProductName} Desktop.`);
+        return;
+      }
+
       if (options.packageManager && !PACKAGE_MANAGERS.includes(options.packageManager)) {
         log.error(
           `Unsupported package manager "${options.packageManager}". Use one of: ${PACKAGE_MANAGERS.join(', ')}.`,

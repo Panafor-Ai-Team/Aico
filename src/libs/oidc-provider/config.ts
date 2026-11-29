@@ -1,4 +1,4 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { BRANDING_LOGO_URL, BRANDING_NAME } from '@lobechat/business-const';
 import { type ClientMetadata } from 'oidc-provider';
 import urlJoin from 'url-join';
 
@@ -17,8 +17,7 @@ export const defaultClients: ClientMetadata[] = [
     // Only supports authorization code flow
     grant_types: ['authorization_code', 'refresh_token'],
 
-    // Served by this app (public/app-icons) rather than LobeHub's CDN
-    logo_uri: urlJoin(appEnv.APP_URL!, '/app-icons/icon-512x512.png'),
+    logo_uri: new URL(BRANDING_LOGO_URL, appEnv.APP_URL).href,
 
     post_logout_redirect_uris: [
       // Dynamically construct web page callback URL

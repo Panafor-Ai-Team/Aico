@@ -2,6 +2,7 @@ import type { UpdateChannel } from '@lobechat/electron-client-ipc';
 
 import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
+import branding from '~common/branding.json';
 
 // Build-time default channel, can be overridden at runtime via store
 const rawChannel = getDesktopEnv().UPDATE_CHANNEL || 'stable';
@@ -20,7 +21,7 @@ export const UPDATE_SERVER_URL = getDesktopEnv().UPDATE_SERVER_URL;
 
 // GitHub repository used for updates when UPDATE_SERVER_URL is not set.
 // Keep in sync with getPublishConfig() in apps/desktop/electron-builder.mjs.
-export const GITHUB_UPDATE_REPO = { owner: 'Panafor-Ai-Team', repo: 'Aico' } as const;
+export const GITHUB_UPDATE_REPO = branding.repository;
 
 export const updaterConfig = {
   app: {

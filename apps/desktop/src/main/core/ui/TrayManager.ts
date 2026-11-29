@@ -4,9 +4,9 @@ import type {
   TrayNavigationSnapshot,
 } from '@lobechat/electron-client-ipc';
 
-import { name } from '@/../../package.json';
 import { isMac } from '@/const/env';
 import { createLogger } from '@/utils/logger';
+import branding from '~common/branding.json';
 
 import type { App } from '../App';
 import type { TrayOptions } from './Tray';
@@ -98,7 +98,7 @@ export class TrayManager {
       iconPath: isMac ? 'trayTemplate.png' : 'tray.png',
       identifier: 'main',
       isTemplateImage: isMac,
-      tooltip: name,
+      tooltip: branding.name,
     });
   }
 

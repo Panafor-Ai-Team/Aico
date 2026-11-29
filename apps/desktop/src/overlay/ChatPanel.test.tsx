@@ -90,9 +90,13 @@ describe('ChatPanel', () => {
     });
   });
 
-  it('brands openrouter model ids and icons to the product, leaving other models untouched', () => {
+  it('uses the product logo and label for managed model aliases and display names', () => {
     expect(getOverlayModelLabel('openrouter/auto')).toBe('panachat/auto');
+    expect(getOverlayModelLabel('cheapvibecode/auto')).toBe('panachat/auto');
+    expect(getOverlayModelLabel('openrouter/auto', 'OpenRouter Auto')).toBe('Panachat Auto');
+    expect(getOverlayModelLabel('glm-5.3', 'GLM 5.3 (CVC)')).toBe('GLM 5.3 (Panachat)');
     expect(isOverlayModelBrandedIcon('openrouter/auto')).toBe(true);
+    expect(isOverlayModelBrandedIcon('glm-5.3', 'cheapvibecode')).toBe(true);
 
     expect(getOverlayModelLabel('gpt-4.1')).toBe('gpt-4.1');
     expect(isOverlayModelBrandedIcon('gpt-4.1')).toBe(false);

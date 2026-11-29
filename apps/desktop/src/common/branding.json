@@ -1,0 +1,7 @@
+{
+  "appId": "com.panafor.panachat",
+  "name": "Panachat",
+  "repository": { "owner": "Panafor-Ai-Team", "repo": "Aico" },
+  "scheme": "panachat",
+  "site": "https://chat.panafor.com"
+}

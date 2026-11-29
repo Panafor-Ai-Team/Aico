@@ -28,19 +28,24 @@ import {
 } from './vite.shared';
 
 const RENDERER_OUT_DIR = path.resolve(__dirname, 'dist/renderer');
-const WEB_SPA_BUILD_DIRECTORIES = ['_spa', '_spa-auth'];
+const WEB_ONLY_PUBLIC_PATHS = [
+  '_dangerous_local_dev_proxy.html',
+  '_spa',
+  '_spa-auth',
+  '_spa-workbench',
+  'not-compatible.html',
+];
 
 /**
- * The repository public directory can contain ignored web build outputs after
- * local SPA builds. Vite copies the whole directory by default, so remove only
- * those generated web outputs from the generated desktop renderer directory.
+ * Vite copies the whole public directory. Keep web-only pages and generated
+ * web bundles out of the packaged Electron renderer.
  */
 function excludeWebSpaBuildArtifactsPlugin(): PluginOption {
   return {
     async closeBundle() {
       await Promise.all(
-        WEB_SPA_BUILD_DIRECTORIES.map((directory) =>
-          rm(path.join(RENDERER_OUT_DIR, directory), { force: true, recursive: true }),
+        WEB_ONLY_PUBLIC_PATHS.map((entry) =>
+          rm(path.join(RENDERER_OUT_DIR, entry), { force: true, recursive: true }),
         ),
       );
     },

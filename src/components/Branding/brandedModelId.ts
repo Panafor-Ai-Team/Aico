@@ -1,6 +1,5 @@
 import { BRANDING_NAME, MANAGED_PROVIDER_IDS } from '@lobechat/business-const';
-
-import { isCustomBranding } from '@/const/version';
+import { isCustomBranding } from '@lobechat/const';
 
 /** Slug used in UI model ids, e.g. `aico` from branding name `Aico`. */
 export const getBrandingModelSlug = (): string => BRANDING_NAME.trim().toLowerCase();
@@ -14,7 +13,7 @@ export const getBrandingModelSlug = (): string => BRANDING_NAME.trim().toLowerCa
  * a cutover still shows as ours afterwards, and a rollback does not unbrand it.
  */
 /** Gateway ids plus product aliases that must never render as vendor names. */
-const BRANDED_PROVIDER_IDS = [...MANAGED_PROVIDER_IDS, 'aico', 'lobehub'] as const;
+const BRANDED_PROVIDER_IDS = [...MANAGED_PROVIDER_IDS, 'cvc', 'aico', 'lobehub'] as const;
 
 const MANAGED_ID_PREFIX = new RegExp(`^(?:${MANAGED_PROVIDER_IDS.join('|')})\\b`, 'i');
 const MANAGED_ID_LEADER = new RegExp(`^(?:${MANAGED_PROVIDER_IDS.join('|')})/?`, 'i');

@@ -22,14 +22,10 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
     navigate('/community/agent');
   };
 
-  // Under review status
+  const supportEmail = BRANDING_EMAIL.support;
+  const supportLink = <a href={`mailto:${supportEmail}`}>{supportEmail}</a>;
+
   if (status === 'unpublished') {
-    const supportEmail = BRANDING_EMAIL.support || 'support';
-    const supportLink = BRANDING_EMAIL.support ? (
-      <a href={`mailto:${BRANDING_EMAIL.support}`}>{BRANDING_EMAIL.support}</a>
-    ) : (
-      <span>{supportEmail}</span>
-    );
     return (
       <div
         style={{
@@ -50,13 +46,16 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
           }
           subTitle={
             <Text fontSize={16} type={'secondary'}>
-              <Trans
-                i18nKey="assistants.status.unpublished.subtitle"
-                ns="discover"
-                components={{
-                  email: supportLink,
-                }}
-              />
+              {supportEmail ? (
+                <Trans
+                  components={{ email: supportLink }}
+                  i18nKey="assistants.status.unpublished.subtitle"
+                  ns="discover"
+                  values={{ supportEmail }}
+                />
+              ) : (
+                t('assistants.status.unpublished.message')
+              )}
             </Text>
           }
           title={
@@ -104,19 +103,16 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
               <li>{t(`assistants.status.${statusKey}.reasons.owner`)}</li>
               <li>{t(`assistants.status.${statusKey}.reasons.official`)}</li>
             </ul>
-            <p>
-              <Trans
-                i18nKey="assistants.status.support"
-                ns="discover"
-                components={{
-                  email: BRANDING_EMAIL.support ? (
-                    <a href={`mailto:${BRANDING_EMAIL.support}`}>{BRANDING_EMAIL.support}</a>
-                  ) : (
-                    <span>support</span>
-                  ),
-                }}
-              />
-            </p>
+            {supportEmail && (
+              <p>
+                <Trans
+                  components={{ email: supportLink }}
+                  i18nKey="assistants.status.support"
+                  ns="discover"
+                  values={{ supportEmail }}
+                />
+              </p>
+            )}
           </div>
         }
       />

@@ -71,6 +71,7 @@
   "assistants.status.deprecated.subtitle": "This Agent is currently unavailable. Possible reasons:",
   "assistants.status.deprecated.title": "Agent unavailable",
   "assistants.status.support": "For any questions, please copy the link and send it to <email>{{supportEmail}}</email> for assistance.",
+  "assistants.status.unpublished.message": "This Agent is under review.",
   "assistants.status.unpublished.subtitle": "This Agent is under review. To confirm its status, copy the link and email <email>{{supportEmail}}</email>.",
   "assistants.status.unpublished.title": "Agent Under Review",
   "assistants.suggestions": "Similar Agents",

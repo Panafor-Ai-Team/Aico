@@ -9,6 +9,8 @@ const { ipcMainHandleMock } = vi.hoisted(() => ({
   ipcMainHandleMock: vi.fn(),
 }));
 
+vi.mock('@/const/dir', () => ({ resourcesDir: '/mock/resources' }));
+
 // Mock logger
 vi.mock('@/utils/logger', () => ({
   createLogger: () => ({
@@ -179,6 +181,7 @@ describe('NotificationCtr', () => {
       expect(Notification).toHaveBeenCalledWith({
         body: 'Test body',
         hasReply: false,
+        icon: expect.stringMatching(/brand-icon\.png$/),
         silent: false,
         timeoutType: 'default',
         title: 'Test title',

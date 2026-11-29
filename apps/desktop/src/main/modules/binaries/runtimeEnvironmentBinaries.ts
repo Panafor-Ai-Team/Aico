@@ -95,14 +95,11 @@ export const uvBinary: BinarySpec = defineCommandBinary('uv', {
   priority: 7,
 });
 
-/**
- * LobeHub CLI
- * Tries lobehub, lobe, lh in order; validates via --help output containing "LobeHub"
- */
+/** Detect bundled and standalone CLI versions, including legacy command names. */
 export const lobehubBinary: BinarySpec = {
-  description: 'LobeHub CLI - manage and connect to LobeHub services',
+  description: 'Panachat command line tools',
   async detect(): Promise<BinaryStatus> {
-    const commands = ['lobehub', 'lobe', 'lh'];
+    const commands = ['panachat', 'lh', 'lobehub', 'lobe'];
     const whichCmd = platform() === 'win32' ? 'where' : 'which';
 
     for (const cmd of commands) {
@@ -110,9 +107,9 @@ export const lobehubBinary: BinarySpec = {
         const { stdout: pathOut } = await execPromise(`${whichCmd} ${cmd}`, { timeout: 3000 });
         const toolPath = pathOut.trim().split('\n')[0];
 
-        // Validate it's actually LobeHub CLI by checking help output
+        // Validate the command before using its version or executable path.
         const { stdout: helpOut } = await execPromise(`${cmd} --help`, { timeout: 3000 });
-        if (!helpOut.includes('LobeHub')) continue;
+        if (!/\b(?:Panachat|LobeHub) CLI\b/.test(helpOut)) continue;
 
         const { stdout: versionOut } = await execPromise(`${cmd} --version`, { timeout: 3000 });
         const version = versionOut.trim().split('\n')[0];

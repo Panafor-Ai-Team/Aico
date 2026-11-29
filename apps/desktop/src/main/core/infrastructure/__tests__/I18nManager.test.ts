@@ -181,6 +181,13 @@ describe('I18nManager', () => {
       expect(mockLoadResources).toHaveBeenCalledWith('en-US', 'menu');
       expect(mockLoadResources).toHaveBeenCalledWith('en-US', 'dialog');
       expect(mockLoadResources).toHaveBeenCalledWith('en-US', 'common');
+      expect(mockI18nextInstance.addResourceBundle).toHaveBeenCalledWith(
+        'en',
+        'menu',
+        { key: 'value' },
+        true,
+        true,
+      );
     });
 
     it('should refresh main UI after init', async () => {

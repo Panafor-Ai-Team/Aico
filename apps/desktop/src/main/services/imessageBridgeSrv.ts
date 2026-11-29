@@ -375,9 +375,9 @@ export default class ImessageBridgeService extends ServiceModule {
       try {
         detail = await response.text();
       } catch (error) {
-        logger.warn('Failed to read LobeHub webhook error response:', error);
+        logger.warn('Failed to read Panachat webhook error response:', error);
       }
-      throw new Error(detail || `LobeHub webhook failed with HTTP ${response.status}`);
+      throw new Error(detail || `Panachat webhook failed with HTTP ${response.status}`);
     }
   }
 }
