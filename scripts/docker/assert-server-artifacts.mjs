@@ -6,7 +6,7 @@ import path from 'node:path';
 // hashed filenames, and a source map may contain the complete desktop module.
 const desktopPath = (value) =>
   value.split(/[/\\]/).some((part) => /^(?:@openbot|open[-_]?bot)(?:[.-]|$)|^panabot|\.asar(?:\.unpacked)?$/i.test(part));
-const desktopCode = /["']panabot["']|\/me\/panabot\b|features\/PanaBot|desktop\/panabot|openbot\/src\/backend|~common\/panabot|panabot(?:Browser|Integrations)?Ctr|panabot[:/](?:run|device|scope|workspace)|PANABOT_ISOLATION_SENTINEL/i;
+const desktopCode = /["']panabot(?:[-_][\w-]+)?["']|\/me\/panabot\b|features\/PanaBot|desktop\/panabot|openbot\/src\/backend|~common\/panabot|panabot(?:Browser|Device|Integrations|Speech)?Ctr|panabot[:/](?:run|device|scope|workspace)|PANABOT_ISOLATION_SENTINEL/i;
 const executable = /\.(?:cjs|mjs|js|json|html|map|css)$/i;
 
 async function checkText(file) {

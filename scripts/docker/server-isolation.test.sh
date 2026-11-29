@@ -21,6 +21,9 @@ private=(
   'apps/desktop/src/main/modules/panabot/repository.ts'
   'apps/desktop/src/common/panabot/contracts.ts'
   'apps/desktop/src/main/controllers/PanabotBrowserCtr.ts'
+  'apps/desktop/src/main/controllers/PanabotDeviceCtr.ts'
+  'apps/desktop/src/main/modules/panabot/speech/voices.ts'
+  'src/features/PanaBot/workspaceTools/WorkspaceToolsPanel.tsx'
   'apps/desktop/resources/panabot/native.bin'
   'apps/desktop/dist/app.asar'
   'src/features/PanaBot/Screen.tsx'
@@ -33,6 +36,10 @@ private=(
   'src/types/i18next.d.ts'
   'src/utils/i18n/loadI18nNamespaceModule.desktop.ts'
   'packages/locales/src/default/desktop/panabot.ts'
+  'packages/locales/src/default/desktop/panabot-tools.ts'
+  'packages/locales/src/default/desktop/panabot-speech.ts'
+  'locales/fa-IR/desktop/panabot-integrations.json'
+  'locales/en-US/desktop/panabot-device.json'
   'locales/fa-IR/desktop/panabot.json'
   'locales/fr-FR/desktop/panabot/strings.json'
   '.env'
@@ -96,6 +103,16 @@ Path(sys.argv[1]).write_bytes(b" " * 65534 + b"/me/panabot")
 PY
 if node "$repo/scripts/docker/assert-server-artifacts.mjs" "$output" 2>/dev/null; then exit 1; fi
 rm "$output/9aef.js"
+for marker in '"panabot-speech"' '"panabot-tools"' 'PanabotDeviceCtr'; do
+  echo "$marker" >"$output/9aef.js"
+  if node "$repo/scripts/docker/assert-server-artifacts.mjs" "$output" 2>/dev/null; then exit 1; fi
+done
+rm "$output/9aef.js"
+for name in panabot-tools.js panabot-speech.json panabot-integrations.json panabot-device.ts; do
+  touch "$output/$name"
+  if node "$repo/scripts/docker/assert-server-artifacts.mjs" "$output" 2>/dev/null; then exit 1; fi
+  rm "$output/$name"
+done
 mkdir "$output/openbot"
 if node "$repo/scripts/docker/assert-server-artifacts.mjs" "$output" 2>/dev/null; then exit 1; fi
 rmdir "$output/openbot"

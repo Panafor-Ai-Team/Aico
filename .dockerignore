@@ -33,10 +33,8 @@ src/spa/router/desktopRouter.sync.test.tsx
 src/utils/i18n/loadI18nNamespaceModule.desktop.ts
 src/utils/i18n/loadI18nNamespaceModule.desktop.test.ts
 src/types/i18next.d.ts
-packages/locales/src/default/desktop/panabot
-packages/locales/src/default/desktop/panabot.*
-locales/*/desktop/panabot
-locales/*/desktop/panabot.*
+packages/locales/src/default/desktop/panabot*
+locales/*/desktop/panabot*
 dist
 dist-desktop
 .panachat-deploy
