@@ -1,0 +1,191 @@
+// Values cross the Electron bridge as structured-clone data. Keep this module free of runtime imports.
+export interface PanabotScope {
+  organizationId: string | null;
+  ownerKey: string;
+}
+
+export interface PanabotBootstrap {
+  consent: boolean;
+  defaultModel: string;
+  membershipUnavailable?: boolean;
+  ownerKey: string | null;
+  scopes: { label: string; organizationId: string | null }[];
+  version: 1;
+}
+
+export interface PanabotBot {
+  archived: boolean;
+  id: string;
+  instructions: string;
+  model: string;
+  name: string;
+  revision: number;
+}
+
+export interface PanabotGroup {
+  botIds: string[];
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export interface PanabotSkill {
+  botIds: string[];
+  content: string;
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export type ContactStage = 'lead' | 'customer' | 'former';
+export interface PanabotContact {
+  company: string;
+  email: string;
+  id: string;
+  name: string;
+  notes: string;
+  phone: string;
+  revision: number;
+  stage: ContactStage;
+}
+
+export interface PanabotWorkflow {
+  id: string;
+  name: string;
+  revision: number;
+  steps: { botId: string; instruction: string }[];
+}
+
+export interface PanabotRoutine {
+  botId: string;
+  enabled: boolean;
+  id: string;
+  name: string;
+  nextAt: number;
+  prompt: string;
+  revision: number;
+  time: string;
+  timezone: string;
+}
+
+export interface PanabotAttachment {
+  createdAt: number;
+  id: string;
+  name: string;
+  size: number;
+}
+
+export interface PanabotArtifact extends PanabotAttachment {
+  runId: string;
+}
+
+export type PanabotRunStatus =
+  | 'blocked'
+  | 'cancelled'
+  | 'failed'
+  | 'needs_review'
+  | 'paused'
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'waiting_user';
+
+export interface PanabotModelReceipt {
+  dispatchedAt: number;
+  id: string;
+  model: string;
+  organizationId: string | null;
+  status: 'sent' | 'completed' | 'declined' | 'uncertain';
+  totalTokens?: number;
+}
+
+export interface PanabotRun {
+  attachmentIds: string[];
+  botId: string;
+  createdAt: number;
+  groupId?: string | null;
+  id: string;
+  instructions: string;
+  model: string;
+  parentId?: string | null;
+  prompt: string;
+  questions?: { answer: string | null; prompt: string }[];
+  reason: string | null;
+  requests?: PanabotModelReceipt[];
+  result: string;
+  status: PanabotRunStatus;
+  updatedAt: number;
+  workflow?: { executionId: string; id: string; name: string; step: number };
+}
+
+export interface PanabotEvent {
+  createdAt: number;
+  entityId: string;
+  relatedEntityId?: string;
+  sequence: number;
+  type: string;
+}
+
+export interface PanabotSnapshot {
+  artifacts: PanabotArtifact[];
+  attachments: PanabotAttachment[];
+  bots: PanabotBot[];
+  contacts: PanabotContact[];
+  groups: PanabotGroup[];
+  hasOlderRuns?: boolean;
+  routines: PanabotRoutine[];
+  runs: PanabotRun[];
+  sequence: number;
+  skills: PanabotSkill[];
+  workflows: PanabotWorkflow[];
+}
+
+interface PanabotEdit {
+  expectedRevision?: number;
+  id?: string;
+}
+
+export type PanabotCommand = { commandId: string } & (
+  | (PanabotEdit & { instructions: string; model: string; name: string; type: 'saveBot' })
+  | { archived: boolean; expectedRevision: number; id: string; type: 'archiveBot' }
+  | { attachmentIds?: string[]; botId: string; groupId?: string; prompt: string; type: 'startRun' }
+  | { id: string; type: 'cancelRun' }
+  | { answer: string; id: string; type: 'answerRun' }
+  | { expectedStatus: 'blocked' | 'needs_review' | 'paused'; id: string; type: 'retryRun' }
+  | (PanabotEdit & { botIds: string[]; name: string; type: 'saveGroup' })
+  | (PanabotEdit & { botIds: string[]; content: string; name: string; type: 'saveSkill' })
+  | (PanabotEdit & Omit<PanabotContact, 'id' | 'revision'> & { type: 'saveContact' })
+  | (PanabotEdit & Pick<PanabotWorkflow, 'name' | 'steps'> & { type: 'saveWorkflow' })
+  | {
+      contactId?: string;
+      expectedRevision: number;
+      id: string;
+      prompt: string;
+      type: 'startWorkflow';
+    }
+  | (PanabotEdit & {
+      botId: string;
+      enabled: boolean;
+      name: string;
+      prompt: string;
+      time: string;
+      timezone: string;
+      type: 'saveRoutine';
+    })
+);
+
+export interface PanabotBridge {
+  attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
+  bootstrap: () => Promise<PanabotBootstrap>;
+  events: (params: { afterSequence: number; scope: PanabotScope }) => Promise<PanabotEvent[]>;
+  history: (params: {
+    before?: string;
+    botId: string;
+    scope: PanabotScope;
+  }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
+  models: (params: { scope: PanabotScope }) => Promise<{ id: string; label: string }[]>;
+  openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
+  send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  setConsent: (params: { enabled: boolean }) => Promise<boolean>;
+  snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
+}

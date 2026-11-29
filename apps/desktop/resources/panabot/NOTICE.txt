@@ -1,0 +1,8 @@
+PanaBot desktop app catalog metadata
+Source: https://github.com/nightly-labs/openbot/tree/8a5b117deb19c8424aa09a14c65c8ad071b84519/marketplace/plugin-catalog
+
+OpenBot
+Copyright 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością.
+
+Required Notice: Copyright 2026 Synthetify Labs spółka z ograniczoną odpowiedzialnością.
+Required Notice: For a commercial license, contact licenses@openbot.run.

@@ -19,6 +19,10 @@ import MenuController from './MenuCtr';
 import NetworkProxyCtr from './NetworkProxyCtr';
 import NotificationCtr from './NotificationCtr';
 import OpenInAppCtr from './OpenInAppCtr';
+import PanabotBrowserCtr from './PanabotBrowserCtr';
+import PanabotCtr from './PanabotCtr';
+import PanabotDeviceCtr from './PanabotDeviceCtr';
+import PanabotIntegrationsCtr from './PanabotIntegrationsCtr';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 import RemoteServerSyncCtr from './RemoteServerSyncCtr';
 import ScreenCaptureCtr from './ScreenCaptureCtr';
@@ -49,6 +53,10 @@ export const controllerIpcConstructors = [
   NetworkProxyCtr,
   NotificationCtr,
   OpenInAppCtr,
+  PanabotBrowserCtr,
+  PanabotCtr,
+  PanabotDeviceCtr,
+  PanabotIntegrationsCtr,
   RemoteServerConfigCtr,
   RemoteServerSyncCtr,
   ScreenCaptureCtr,

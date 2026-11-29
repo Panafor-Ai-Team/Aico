@@ -17,6 +17,7 @@ import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { useEffectiveAgentMode } from '@/features/ChatInput/hooks/useEffectiveAgentMode';
 import { useToggleAgentMode } from '@/features/ChatInput/hooks/useToggleAgentMode';
+import DesktopModeEntry from '@/features/Electron/navigation/DesktopModeEntry';
 import { usePermission } from '@/hooks/usePermission';
 
 const styles = createStaticStyles(({ css }) => ({
@@ -240,6 +241,7 @@ const ModeSelector = memo(() => {
           <div className={styles.optionDesc}>{t('chatMode.chatDesc')}</div>
         </Flexbox>
       </Flexbox>
+      <DesktopModeEntry onSelect={() => setOpen(false)} />
     </Flexbox>
   );
 

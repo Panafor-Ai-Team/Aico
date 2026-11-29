@@ -5,6 +5,7 @@ import { ChevronDownIcon, InfinityIcon, ListTodoIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import DesktopModeEntry from '@/features/Electron/navigation/DesktopModeEntry';
 import { usePermission } from '@/hooks/usePermission';
 
 import type { HomeMode } from '../types';
@@ -172,6 +173,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
           </Button>
         );
       })}
+      <DesktopModeEntry onSelect={() => setOpen(false)} />
     </Flexbox>
   );
 

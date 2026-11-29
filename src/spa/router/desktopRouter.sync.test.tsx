@@ -180,9 +180,19 @@ describe('desktop router shared definition', () => {
     },
   );
 
-  it('generates identical main-area path and nesting behavior for Web and Electron', () => {
-    expect(routeShape(createElectronMainAreaChildren())).toEqual(
-      routeShape(createWebMainAreaChildren()),
+  it('adds the personal PanaBot content route only to the Electron tab tree', () => {
+    const electron = createElectronMainAreaChildren();
+    const web = createWebMainAreaChildren();
+    const match = (children: RouteObject[], pathname: string): RouteObject | undefined =>
+      matchRoutes(
+        createMainAreaRoutes(() => children),
+        pathname,
+      )?.at(-1)?.route;
+    expect(match(electron, '/me/panabot')?.handle?.meta.titleKey).toBe('panabot:title');
+    expect(match(web, '/me/panabot')?.handle?.meta.titleKey).not.toBe('panabot:title');
+    expect(match(electron, '/acme/panabot')?.handle?.meta.titleKey).not.toBe('panabot:title');
+    expect(routeShape(electron.filter((route) => route.path !== '/me/panabot'))).toEqual(
+      routeShape(web),
     );
   });
 

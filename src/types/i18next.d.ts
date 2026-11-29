@@ -1,3 +1,4 @@
+import type panabot from '@/locales/default/desktop/panabot';
 import { type DefaultResources } from '@/types/locale';
 
 declare module 'i18next' {
@@ -8,6 +9,6 @@ declare module 'i18next' {
      * Keep type inference aligned with runtime by disabling keySeparator.
      */
     keySeparator: false;
-    resources: DefaultResources;
+    resources: DefaultResources & { panabot: typeof panabot };
   }
 }
