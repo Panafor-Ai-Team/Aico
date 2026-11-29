@@ -1,7 +1,7 @@
 import { Given, Then } from '@cucumber/cucumber';
 import { expect } from '@playwright/test';
 
-import { CustomWorld } from '../../support/world';
+import type { CustomWorld } from '../../support/world';
 
 // ============================================
 // Given Steps (Preconditions)
@@ -36,6 +36,31 @@ Then(
     const regex = new RegExp(`${text1}|${text2}`, 'i');
     expect(title, `Page title "${title}" should not contain "${text1}" or "${text2}"`).not.toMatch(
       regex,
+    );
+  },
+);
+
+Then(
+  'the Mermaid theme preview should fit inside its settings panel',
+  async function (this: CustomWorld) {
+    const preview = this.page.locator('[data-code-type="mermaid"]');
+    const panel = this.page.locator('.ant-collapse-panel').filter({ has: preview });
+
+    await expect(preview.locator('svg').filter({ hasText: 'Alice' })).toBeVisible();
+    const [previewBounds, panelBounds] = await Promise.all([
+      preview.boundingBox(),
+      panel.boundingBox(),
+    ]);
+
+    if (!previewBounds || !panelBounds) throw new Error('The Mermaid preview panel is not visible');
+
+    expect(previewBounds.x).toBeGreaterThanOrEqual(panelBounds.x);
+    expect(previewBounds.y).toBeGreaterThanOrEqual(panelBounds.y);
+    expect(previewBounds.x + previewBounds.width).toBeLessThanOrEqual(
+      panelBounds.x + panelBounds.width,
+    );
+    expect(previewBounds.y + previewBounds.height).toBeLessThanOrEqual(
+      panelBounds.y + panelBounds.height,
     );
   },
 );

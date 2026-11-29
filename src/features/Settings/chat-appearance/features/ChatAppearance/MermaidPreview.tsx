@@ -1,5 +1,5 @@
-import { type MermaidProps } from '@lobehub/ui';
-import { Center, Flexbox, Mermaid } from '@lobehub/ui';
+import type { MermaidProps } from '@lobehub/ui';
+import { Center, Mermaid } from '@lobehub/ui';
 
 const code = `sequenceDiagram
     Alice->>John: Hello John, how are you?
@@ -9,10 +9,14 @@ const code = `sequenceDiagram
 
 const MermaidPreview = ({ theme }: { theme?: MermaidProps['theme'] }) => {
   return (
-    <Center height={280}>
-      <Flexbox width={480}>
-        <Mermaid theme={theme}>{code}</Mermaid>
-      </Flexbox>
+    <Center>
+      <Mermaid
+        style={{ maxWidth: 480 }}
+        styles={{ content: { boxSizing: 'border-box', minWidth: 0 } }}
+        theme={theme}
+      >
+        {code}
+      </Mermaid>
     </Center>
   );
 };
