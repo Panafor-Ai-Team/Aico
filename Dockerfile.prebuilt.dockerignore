@@ -1,0 +1,16 @@
+# Prebuilt server image inputs. Keep the caller's checkout out of the context.
+**
+!.next/standalone/**
+!.next/static/**
+!public/_spa/**
+!public/_spa-auth/**
+!public/_spa-workbench/**
+!packages/database/migrations/**
+!packages/database/migrations-aico/**
+!docs/changelog/**
+!scripts/migrateServerDB/docker.cjs
+!scripts/migrateServerDB/errorHint.js
+!scripts/migrateServerDB/dualJournalRunner.cjs
+!scripts/serverLauncher/startServer.js
+!scripts/_shared/**
+!scripts/docker/assert-server-artifacts.mjs

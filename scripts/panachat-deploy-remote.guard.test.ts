@@ -18,7 +18,8 @@ describe('control-plane CI/CD wiring', () => {
       expect(yaml).toContain('build-control-plane:');
       expect(yaml).toContain('file: ./apps/aico-control-plane/Dockerfile');
       expect(yaml).toContain('PANACHAT_CONTROL_PLANE_IMAGE');
-      expect(yaml).toContain('needs: [build, build-control-plane]');
+      const gates = yaml.match(/^ {4}needs: \[([^\]]+)\]$/m)?.[1].split(', ');
+      expect(gates).toEqual(expect.arrayContaining(['build', 'build-control-plane']));
     }
   });
 
@@ -41,13 +42,24 @@ describe('control-plane CI/CD wiring', () => {
     const canary = read('.github/workflows/deploy-canary.yml');
     const deployStep = canary.slice(canary.indexOf('- name: Deploy over SSH'));
 
-    // Prod could not resolve github.com (2026-11-09): commits and, when ghcr.io is
+    // Prod could not resolve github.com (2026-11-09): operations files and, when GHCR is
     // unreachable, images reach the host over SSH from the runner first.
     expect(canary.indexOf('./scripts/panachat-ship-release.sh')).toBeGreaterThan(-1);
     expect(canary.indexOf('./scripts/panachat-ship-release.sh')).toBeLessThan(
       canary.indexOf('- name: Deploy over SSH'),
     );
-    expect(canary).toContain('fetch-depth: 0');
+    for (const channel of ['canary', 'preview']) {
+      const workflow = read(`.github/workflows/deploy-${channel}.yml`);
+      const ssh = workflow.slice(workflow.indexOf('uses: appleboy/ssh-action'));
+      expect(workflow).toContain('npm run check:deploy-isolation');
+      expect(workflow).toContain('Ship deployment bundle and images');
+      expect(workflow).toContain('DEPLOY_REVISION: ${{ github.sha }}');
+      expect(ssh).toContain(`run ${channel} deploy "$DEPLOY_REVISION" "$IMAGE"`);
+      expect(ssh).not.toMatch(/git (?:clone|bundle|fetch|pull|merge|archive)/);
+    }
+    const ship = read('scripts/panachat-ship-release.sh');
+    expect(ship).toContain('sha256sum --check --status');
+    expect(ship).not.toMatch(/git (?:clone|bundle|fetch|pull|merge|archive)/);
     expect(deployStep).not.toMatch(/git (fetch|pull)/);
     expect(deployStep).toContain('docker login ghcr.io');
     expect(deployStep).toMatch(/--password-stdin \|\| echo "WARN: ghcr\.io login failed/);
@@ -161,7 +173,7 @@ describe('control-plane CI/CD wiring', () => {
     expect(script).toContain('Control plane /health');
 
     for (const yaml of [canary, preview]) {
-      expect(yaml).toContain("always() && needs.build.result == 'success'");
+      expect(yaml).toContain("needs.build.result == 'success'");
       expect(yaml).toContain('cancel-in-progress: true');
       expect(yaml).toContain('cancel-in-progress: false');
     }
@@ -215,15 +227,17 @@ describe('control-plane CI/CD wiring', () => {
     expect(backup).not.toContain('"$DEPLOY_DIR/.env" 2>/dev/null | cut -d= -f2-');
   });
 
-  it('keeps the S3 bucket private so raw object URLs are not world-readable', () => {
+  it('creates the S3 bucket with private defaults and grants no anonymous read policy', () => {
     const compose = read('docker-compose/deploy/docker-compose.panachat.yml');
     const deployCompose = read('docker-compose/deploy/docker-compose.yml');
     const bucket = JSON.parse(read('docker-compose/deploy/bucket.config.json')) as {
       Statement: unknown[];
     };
 
-    expect(compose).toContain('mc anonymous set none "rustfs/lobe"');
-    expect(compose).not.toContain('mc anonymous set-json');
+    const initCommand = compose.match(/^ {4}command: -c '.*s3api create-bucket.*'$/m)?.[0];
+    expect(initCommand).toContain('s3api create-bucket --bucket lobe');
+    expect(initCommand).toContain('s3api head-bucket --bucket lobe');
+    expect(initCommand).not.toMatch(/--acl|--grant|put-bucket-policy/);
     expect(deployCompose).toContain('mc anonymous set none "rustfs/lobe"');
     expect(bucket.Statement).toEqual([]);
   });

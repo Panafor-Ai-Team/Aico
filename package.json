@@ -56,6 +56,7 @@
     "build:vercel": "cross-env-shell NODE_OPTIONS=--max-old-space-size=8192 \"bun run build:raw && bun run db:migrate\"",
     "build-migrate-db": "bun run db:migrate",
     "check": "bun run .agents/scripts/check/cli.ts",
+    "check:deploy-isolation": "bash scripts/panachat-ship-release.test.sh && bash scripts/panachat-deploy-remote.test.sh && bash scripts/docker/server-isolation.test.sh",
     "clean:node_modules": "bash -lc 'set -e; echo \"Removing all node_modules...\"; rm -rf node_modules; pnpm -r exec rm -rf node_modules; rm -rf apps/desktop/node_modules; echo \"All node_modules removed.\"'",
     "db:audit-ledger": "tsx ./scripts/aico/auditMigrationLedger.ts",
     "db:check-persistence": "tsx ./scripts/checkDbPersistence/index.ts run",

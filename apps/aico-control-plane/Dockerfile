@@ -71,7 +71,8 @@ RUN cp /tmp/pnpm-workspace.yaml pnpm-workspace.yaml
 RUN pnpm run build:spa:control-plane \
     && pnpm --filter @aico/control-plane build \
     && test -f apps/aico-control-plane/dist/standalone.js \
-    && test -f apps/aico-control-plane/web/spa/index.html
+    && test -f apps/aico-control-plane/web/spa/index.html \
+    && node scripts/docker/assert-server-artifacts.mjs apps/aico-control-plane/dist apps/aico-control-plane/web/spa apps/aico-control-plane/src/web
 
 FROM node:${NODEJS_VERSION}-bookworm-slim
 

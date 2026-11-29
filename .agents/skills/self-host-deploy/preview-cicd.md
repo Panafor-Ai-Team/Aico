@@ -39,25 +39,19 @@ feature/*  →  preview  →  (smoke test)  →  canary  →  production VPS
 
 ## One-time server bootstrap (preview)
 
-Assumes prod canary stack is already running on the same host and repo checkout (e.g. `~/panachat`).
+From the [operational bundle guide](../../../docker-compose/deploy/DEPLOY-BUNDLE.md), install the preview release and set `REVISION` and `IMAGE` to the matching preview commit and image. Use distinct credentials, ports and URLs for this stack.
 
 ```bash
-cd ~/panachat # same checkout as prod
-
-cp .env.example.preview .env.preview
-cp docker-compose/deploy/.env.example.preview docker-compose/deploy/.env.preview
-chmod 600 .env.preview docker-compose/deploy/.env.preview
-# Use DISTINCT secrets, APP_URL=https://preview.…, ports 3220/3221, RUSTFS_PORT=9010
-
-sudo cp docker-compose/deploy/nginx/panachat-preview-upstream.blue.conf \
+cd ~/panachat
+release=".panachat-deploy/preview/releases/$REVISION"
+[[ -f .env.preview ]] || install -m 600 "$release/.env.example.preview" .env.preview
+[[ -f docker-compose/deploy/.env.preview ]] || install -m 600 "$release/docker-compose/deploy/.env.example.preview" docker-compose/deploy/.env.preview
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-preview-upstream.blue.conf \
   /etc/nginx/conf.d/panachat-preview-upstream.conf
-# Enable docker-compose/deploy/nginx/panachat-preview-site.example.conf + TLS
-
-export PANACHAT_IMAGE=ghcr.io/ < owner > /panachat:preview
-PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh bootstrap "$PANACHAT_IMAGE"
+python3 .panachat-deploy/preview/manage run preview bootstrap "$REVISION" "$IMAGE"
 ```
 
-Create the long-lived GitHub branch once (from a good `canary`):
+On a development machine, create the long-lived GitHub branch once (from a good `canary`):
 
 ```bash
 git fetch origin
@@ -70,9 +64,9 @@ git push -u origin preview
 ## Day-2 ops
 
 ```bash
-PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh status
-PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh rollback
-PANACHAT_ENV=preview ./scripts/panachat-deploy-remote.sh deploy ghcr.io/<owner>/panachat:<sha>
+python3 .panachat-deploy/preview/manage run preview status
+python3 .panachat-deploy/preview/manage run preview rollback
+python3 .panachat-deploy/preview/manage run preview deploy "$REVISION" "$IMAGE"
 ```
 
 Promote to production after smoke tests:

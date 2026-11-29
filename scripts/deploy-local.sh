@@ -1214,6 +1214,10 @@ if [[ $BUILD -eq 1 ]]; then
     }
   done
 
+  node "$ROOT/scripts/docker/assert-server-artifacts.mjs" \
+    "$ROOT/.next/standalone" "$ROOT/.next/static" "$ROOT/public/_spa" "$ROOT/public/_spa-auth" \
+    "$ROOT/public/_spa-workbench" "$ROOT/apps/aico-control-plane/dist" "$ROOT/apps/aico-control-plane/web/spa"
+
   echo "==> Packaging Docker image $IMAGE"
   STAGE="$(mktemp -d)"
   trap cleanup_stage EXIT

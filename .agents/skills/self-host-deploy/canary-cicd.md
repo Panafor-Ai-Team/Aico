@@ -30,13 +30,15 @@ The steps below are the generic checklist (any host).
 - Docker + Compose v2
 - nginx (or Caddy with equivalent upstream flip)
 - UFW: allow 22 / 80 / 443 only
-- Git clone of this repo (or deploy checkout) at e.g. `~/panachat`
+- A deploy-user-owned config directory, e.g. `~/panachat`, and the verified [operational bundle](../../../docker-compose/deploy/DEPLOY-BUNDLE.md).
 
 ### 2. Env files
 
 ```bash
-cp .env.example.panachat .env
-cp docker-compose/deploy/.env.example.panachat docker-compose/deploy/.env
+cd ~/panachat
+release=".panachat-deploy/canary/releases/$REVISION"
+[[ -f .env ]] || install -m 600 "$release/.env.example.panachat" .env
+[[ -f docker-compose/deploy/.env ]] || install -m 600 "$release/docker-compose/deploy/.env.example.panachat" docker-compose/deploy/.env
 chmod 600 .env docker-compose/deploy/.env
 # Rotate AUTH_SECRET, KEY_VAULTS_SECRET, POSTGRES_PASSWORD, RUSTFS_SECRET_KEY, JWKS_KEY
 ```
@@ -57,7 +59,7 @@ After the first Actions push, confirm Package settings → **Private** (workflow
 ### 4. Nginx
 
 ```bash
-sudo cp docker-compose/deploy/nginx/panachat-upstream.blue.conf \
+sudo cp "$release"/docker-compose/deploy/nginx/panachat-upstream.blue.conf \
   /etc/nginx/conf.d/panachat-upstream.conf
 # Adapt and enable docker-compose/deploy/nginx/panachat-site.example.conf
 sudo nginx -t && sudo systemctl reload nginx
@@ -66,9 +68,8 @@ sudo nginx -t && sudo systemctl reload nginx
 ### 5. First start (blue slot)
 
 ```bash
-export PANACHAT_IMAGE=ghcr.io/ < owner > /panachat:canary # or a SHA tag
-./scripts/panachat-deploy-remote.sh bootstrap "$PANACHAT_IMAGE"
-./scripts/panachat-backup.sh --install-cron
+python3 .panachat-deploy/canary/manage run canary bootstrap "$REVISION" "$IMAGE"
+# Install the scheduled backup from DEPLOY-BUNDLE.md.
 ```
 
 Optional control plane is now **part of CI**. Do not bind-mount the git checkout over `/app`. The image is `apps/aico-control-plane/Dockerfile` (SPA + `standalone.js`). First start still works via bootstrap; later pushes recreate `panachat-control-plane` only.
@@ -85,14 +86,14 @@ Optional control plane is now **part of CI**. Do not bind-mount the git checkout
 | `DEPLOY_HOST`     | Server hostname/IP                                    |
 | `DEPLOY_USER`     | SSH user                                              |
 | `DEPLOY_SSH_KEY`  | Private key                                           |
-| `DEPLOY_PATH`     | Optional repo root on server (default `~/panachat`)   |
+| `DEPLOY_PATH`     | Configuration root on server (default `~/panachat`)   |
 | `GHCR_READ_TOKEN` | PAT with `read:packages` for the server `docker pull` |
 
-Every push to `canary` builds **both** images, `git fetch` + fast-forward on the VPS, then:
+The workflow builds the images, installs the digest-verified operational bundle for the commit, and deploys from the stable configuration root.
 
 ```bash
 export PANACHAT_CONTROL_PLANE_IMAGE=ghcr.io/<owner>/panachat-control-plane:<sha>
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh deploy ghcr.io/<owner>/panachat:<sha>
+python3 .panachat-deploy/canary/manage run canary deploy "$REVISION" "$IMAGE"
 ```
 
 That script blue/green-flips chat and then `docker compose --profile control-plane up -d --no-deps --force-recreate panachat-control-plane`. It never runs `docker compose down -v`.
@@ -106,10 +107,10 @@ For staging before prod, use the **`preview`** branch and [preview-cicd.md](prev
 ## Day-2 ops
 
 ```bash
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh status
-PANACHAT_ENV=canary ./scripts/panachat-deploy-remote.sh rollback # previous SHA, blue-green
-./scripts/panachat-backup.sh --reason manual
-bash .claude/skills/self-host-deploy/scripts/verify-deployment.sh https://chat.example.com
+python3 .panachat-deploy/canary/manage run canary status
+python3 .panachat-deploy/canary/manage run canary rollback # previous SHA, blue-green
+python3 .panachat-deploy/canary/manage run canary backup
+bash "$release"/.agents/skills/self-host-deploy/scripts/verify-deployment.sh https://chat.example.com
 ```
 
 App updates only touch `${PANACHAT_STACK}-blue` / `-green` (default `panachat-blue` / `panachat-green`). Data services stay up. Failed health checks leave traffic on the old slot.

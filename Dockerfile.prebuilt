@@ -1,7 +1,7 @@
 # Package a host-built Aico tree into a runnable production image.
 # Prerequisite: DOCKER=true bun run build:docker
 #
-#   docker build -f Dockerfile.prebuilt --ignorefile .dockerignore.prebuilt -t aico/lobehub:local .
+#   docker build -f Dockerfile.prebuilt -t aico/lobehub:local .
 
 FROM node:24-slim
 
@@ -26,6 +26,9 @@ COPY scripts/migrateServerDB/errorHint.js ./errorHint.js
 COPY scripts/migrateServerDB/dualJournalRunner.cjs ./dualJournalRunner.cjs
 COPY scripts/serverLauncher/startServer.js ./startServer.js
 COPY scripts/_shared ./scripts/_shared
+
+RUN --mount=type=bind,source=scripts/docker/assert-server-artifacts.mjs,target=/tmp/assert-server-artifacts.mjs \
+    node /tmp/assert-server-artifacts.mjs /app
 
 # docker.cjs needs drizzle-orm; Next standalone often omits it (bundled into app).
 # Prefer `moz -u` / deploy-local.sh which copies host node_modules with symlink deref.
