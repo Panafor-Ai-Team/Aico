@@ -47,7 +47,7 @@ private=(
   'nested/worktree/.git/objects/history'
   '.claude/worktrees/developer-branch/private-source.ts'
 )
-source=('apps/desktop/src/main/package.json' 'apps/server/src/index.ts' 'src/features/Electron/navigation/DesktopModeEntry.tsx')
+source=('apps/desktop/src/main/package.json' 'apps/desktop/tsconfig.json' 'apps/server/src/index.ts' 'src/features/Electron/navigation/DesktopModeEntry.tsx')
 artifacts=('.next/standalone/server.js' '.next/static/chunk.js' 'public/_spa/assets/index.js' 'scripts/docker/assert-server-artifacts.mjs')
 cd "$context"
 for entry in "${private[@]}" "${source[@]}" "${artifacts[@]}"; do

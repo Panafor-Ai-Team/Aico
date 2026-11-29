@@ -16,10 +16,11 @@ npm-debug.log
 !.env.example.*
 .env.example
 
-# Electron runs on the user's device. The one manifest is needed by pnpm's
-# existing @lobehub/desktop-ipc-typings workspace dependency.
+# pnpm reads the IPC typings package manifest, and Vite follows the
+# root TypeScript project reference when resolving the web entry point.
 apps/desktop/**
 !apps/desktop/src/main/package.json
+!apps/desktop/tsconfig.json
 **/[Oo]pen[Bb]ot
 **/[Oo]pen-[Bb]ot
 **/[Oo]pen_[Bb]ot
