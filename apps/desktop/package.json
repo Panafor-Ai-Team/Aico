@@ -37,6 +37,7 @@
     "package:mac:local": "npm run build:main && cross-env UPDATE_CHANNEL=nightly electron-builder --mac --config electron-builder.mjs --publish never --c.mac.notarize=false -c.mac.identity=null",
     "package:win": "npm run build:main && electron-builder --win --config electron-builder.mjs  --publish never",
     "react-devtools": "bunx react-devtools@7",
+    "smoke:panabot:packaged": "bash scripts/smoke-packaged-linux.sh",
     "start": "npm run build:main && electron .",
     "start:reuse": "electron .",
     "stylelint": "stylelint \"src/**/*.{js,jsx,ts,tsx}\" --fix",

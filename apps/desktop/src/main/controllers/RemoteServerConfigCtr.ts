@@ -43,6 +43,17 @@ const logger = createLogger('controllers:RemoteServerConfigCtr');
  * Used to manage custom remote LobeChat server configuration
  */
 export default class RemoteServerConfigCtr extends ControllerModule {
+  private readonly sessionListeners = new Set<() => void>();
+
+  /** Device services use this to drop account-scoped resources synchronously on identity changes. */
+  onSessionChange(listener: () => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => this.sessionListeners.delete(listener);
+  }
+
+  private notifySessionChange() {
+    for (const listener of this.sessionListeners) listener();
+  }
   static override readonly groupName = 'remoteServer';
   /**
    * Key used to store encrypted tokens in electron-store.
@@ -132,6 +143,11 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     // Save configuration with legacy local storage fallback
     const merged = this.normalizeConfig({ ...prev, ...config });
     storeManager.set('dataSyncConfig', merged);
+    if (
+      prev?.remoteServerUrl !== merged.remoteServerUrl ||
+      prev?.storageMode !== merged.storageMode
+    )
+      this.notifySessionChange();
 
     this.broadcastRemoteServerConfigUpdated();
 
@@ -226,6 +242,16 @@ export default class RemoteServerConfigCtr extends ControllerModule {
    */
   async saveTokens(accessToken: string, refreshToken: string, expiresIn?: number) {
     logger.info('Saving encrypted tokens');
+    const previousSubject = this.sessionListeners.size
+      ? this.getDesktopBootstrapIdentity().userId
+      : undefined;
+    const notifyIfChanged = () => {
+      if (
+        this.sessionListeners.size &&
+        previousSubject !== this.getDesktopBootstrapIdentity().userId
+      )
+        this.notifySessionChange();
+    };
 
     // Calculate expiration time if provided
     if (expiresIn) {
@@ -251,6 +277,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
         lastRefreshAt: this.lastRefreshAt,
         refreshToken: this.encryptedRefreshToken,
       });
+      notifyIfChanged();
       return;
     }
 
@@ -272,6 +299,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
       lastRefreshAt: this.lastRefreshAt,
       refreshToken: this.encryptedRefreshToken,
     });
+    notifyIfChanged();
   }
 
   /**
@@ -353,6 +381,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     // Also clear from persistent storage
     logger.debug(`Deleting tokens from store key: ${this.encryptedTokensKey}`);
     this.app.storeManager.delete(this.encryptedTokensKey);
+    this.notifySessionChange();
 
     // Disconnect gateway when tokens are cleared (logout / token refresh failure)
     const gatewaySrv = this.app.getService(GatewayConnectionService);

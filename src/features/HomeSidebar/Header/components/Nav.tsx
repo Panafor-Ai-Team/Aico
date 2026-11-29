@@ -4,6 +4,7 @@ import { Flexbox, Tag } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import DesktopModeEntry from '@/features/Electron/navigation/DesktopModeEntry';
 import { type NavItemProps } from '@/features/NavPanel/components/NavItem';
 import NavItem from '@/features/NavPanel/components/NavItem';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -64,6 +65,7 @@ const Nav = memo(() => {
             </WorkspaceLink>
           );
         })}
+      <DesktopModeEntry placement="sidebar" />
     </Flexbox>
   );
 });
