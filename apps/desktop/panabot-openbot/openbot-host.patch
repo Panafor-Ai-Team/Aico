@@ -74,7 +74,7 @@ diff --git a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx b/pac
          <Show when={props.agent.description.trim()}>
            {(description) => <p class="agent-chat-empty-description">{description()}</p>}
 diff --git a/packages/ui/src/features/agents/AgentAvatar.tsx b/packages/ui/src/features/agents/AgentAvatar.tsx
-index 8442a5e..70abd22 100644
+index 8442a5e..b5a7126 100644
 --- a/packages/ui/src/features/agents/AgentAvatar.tsx
 +++ b/packages/ui/src/features/agents/AgentAvatar.tsx
 @@ -1,3 +1,4 @@
@@ -82,7 +82,7 @@ index 8442a5e..70abd22 100644
  import { BloubBot, type ExpressionId, POSES } from "@norbert_bodziony/bloub";
  import { PlushBot, type PlushState, type PlushTransition } from "@norbert_bodziony/bloub/plush";
  import { type AvatarMood, avatarMoodPresentation, type ShapeSafeStateId } from "@openbot/brand/bloub-avatar-motion";
-@@ -125,20 +126,10 @@ export function AgentAvatar(props: AgentAvatarProps) {
+@@ -125,20 +126,9 @@ export function AgentAvatar(props: AgentAvatarProps) {
      <Show
        when={url() && !imageFailed()}
        fallback={
@@ -91,7 +91,7 @@ index 8442a5e..70abd22 100644
            seed={seed()}
 -          hue={hue()}
 -          color={color()}
-           motion={motion()}
+-          motion={motion()}
            mood={mood()}
 -          animationOffset={props.animationOffset}
 -          shape={props.shape}

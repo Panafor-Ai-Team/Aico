@@ -19,7 +19,7 @@ export function mountPortrait(element: HTMLElement) {
       root.render(
         createElement(Bot, {
           ...look,
-          interactive: false,
+          interactive: true,
           paused,
           size: '100%',
           state,

@@ -1,6 +1,5 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
-import type { AvatarMotion } from '@openbot/ui/bloub-avatar';
-import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 
 import { avatarLook, mountPortrait } from './avatars/render.js';
 
@@ -9,20 +8,34 @@ export const [portraitTheme, setPortraitTheme] = createSignal<'light' | 'dark'>(
 export function AgentPortrait(props: {
   class: string;
   mood: AvatarMood;
-  motion: AvatarMotion;
   seed: string;
   style?: Record<string, string>;
 }) {
   const look = createMemo(() => avatarLook(props.seed));
-  const [hovered, setHovered] = createSignal(false);
+  const [onScreen, setOnScreen] = createSignal(false);
+  const [motionEnabled, setMotionEnabled] = createSignal(false);
   const draw = (element: HTMLSpanElement) => {
     const portrait = mountPortrait(element);
+    onSettled(() => {
+      const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const syncMotion = () => setMotionEnabled(!document.hidden && !media.matches);
+      const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
+      observer.observe(element);
+      syncMotion();
+      media.addEventListener('change', syncMotion);
+      document.addEventListener('visibilitychange', syncMotion);
+      return () => {
+        observer.disconnect();
+        media.removeEventListener('change', syncMotion);
+        document.removeEventListener('visibilitychange', syncMotion);
+      };
+    });
     createEffect(
       () => {
         const busy = props.mood === 'working' || props.mood === 'connecting';
         return {
           look: look(),
-          paused: !(busy || hovered() || props.motion === 'always'),
+          paused: !motionEnabled() || !onScreen(),
           state: busy
             ? ('working' as const)
             : props.mood === 'asleep'
@@ -37,13 +50,7 @@ export function AgentPortrait(props: {
   };
 
   return (
-    <span
-      aria-hidden="true"
-      class={props.class}
-      style={props.style}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-    >
+    <span aria-hidden="true" class={props.class} style={props.style}>
       <span class="panabot-portrait" ref={draw} />
     </span>
   );

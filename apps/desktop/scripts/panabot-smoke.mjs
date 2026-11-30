@@ -400,6 +400,41 @@ async function renderedPortrait(container) {
   return canvas.getAttribute('data-bot-avatar');
 }
 
+async function verifyPortraitMotion(page, guest) {
+  await setFocus(page, false);
+  const canvas = guest.locator('aside#agent-sidebar canvas[data-bot-avatar]').first();
+  await expect(canvas).toBeInViewport();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect
+    .poll(() =>
+      guest.locator('html').evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
+    )
+    .toBe(false);
+  await composer(guest).hover();
+  await delay(1200);
+  const frames = async () => {
+    const images = [];
+    for (let i = 0; i < 8; i++) {
+      images.push(await canvas.evaluate((node) => node.toDataURL()));
+      await delay(150);
+    }
+    return new Set(images).size;
+  };
+  assert((await frames()) > 3, 'idle agent avatars must animate without a pointer hovering them');
+  await canvas.hover();
+  const receivesPointer = await canvas.evaluate((node) => {
+    const rect = node.getBoundingClientRect();
+    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === node;
+  });
+  assert(receivesPointer, 'the avatar canvas must receive pointer interaction');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await delay(1200);
+  assert.equal(await frames(), 1, 'reduced-motion preference must freeze the avatar');
+  log(
+    'idle portraits animated across eight frames, received pointer input and respected reduced motion',
+  );
+}
+
 async function verifyAgentPortraits(page, guest, originalType) {
   await setFocus(page, false);
   const list = guest.locator('aside#agent-sidebar');
@@ -432,6 +467,22 @@ async function verifyAgentPortraits(page, guest, originalType) {
   await changeLocale(page, guest, 'fa-IR');
   assert.equal(await renderedPortrait(header), beforeRename);
   await saveScreenshot(page, 'agent-portraits.png');
+  if (evidenceDir && process.env.PANABOT_MOTION_EVIDENCE === '1') {
+    const directory = path.join(evidenceDir, 'motion');
+    await mkdir(directory, { recursive: true });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await composer(guest).hover();
+    try {
+      for (let i = 0; i < 30; i++) {
+        await list.screenshot({
+          path: path.join(directory, `frame-${String(i).padStart(2, '0')}.png`),
+        });
+        await delay(200);
+      }
+    } finally {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+    }
+  }
   await changeLocale(page, guest, 'en-US');
   log(
     'four agent portraits painted in their rows and chats; renaming and switching language preserved the selected portrait',
@@ -849,13 +900,13 @@ try {
     { mode: 0o600 },
   );
   const page = await start();
-  await desktop.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows().find((win) =>
-      win.webContents.getURL().startsWith('app://renderer/'),
-    );
+  const mainWindow = await desktop.browserWindow(page);
+  await mainWindow.evaluate((window) => {
     window.show();
     window.focus();
+    return window.isVisible();
   });
+  await mainWindow.dispose();
   await page.bringToFront();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const boot = await invoke(page, 'bootstrap');
@@ -911,6 +962,7 @@ try {
   await withAgentList(guest, async (list) => {
     assert.equal(await renderedPortrait(list), portraitType);
   });
+  await verifyPortraitMotion(page, guest);
   const modelPicker = guest
     .locator('header.conversation-header')
     .getByRole('combobox', { name: 'Model', exact: true });
