@@ -418,6 +418,36 @@ async function verifyPortraitMotion(page, guest) {
     return new Set(sample).size;
   };
 
+  // Simulate an existing installation that still has the uneven animation cached.
+  await guest.locator('html').evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const open = indexedDB.open('panabot-portrait-clips-v4');
+        open.onerror = () => reject(open.error);
+        open.onupgradeneeded = () => {
+          open.result
+            .createObjectStore('clips', { keyPath: 'key' })
+            .createIndex('updatedAt', 'updatedAt');
+        };
+        open.onsuccess = () => {
+          const db = open.result;
+          const transaction = db.transaction('clips', 'readwrite');
+          transaction.objectStore('clips').put({
+            image: new Blob(['legacy portrait'], { type: 'image/webp' }),
+            key: 'legacy-stutter-fixture',
+            updatedAt: 0,
+          });
+          transaction.oncomplete = () => {
+            db.close();
+            resolve();
+          };
+          transaction.onerror = () => {
+            db.close();
+            reject(transaction.error);
+          };
+        };
+      }),
+  );
   await composer(guest).hover();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   for (const canvas of avatars)
@@ -426,32 +456,53 @@ async function verifyPortraitMotion(page, guest) {
   const url = await sheets[0].getAttribute('src');
   assert(url?.startsWith('blob:'));
   for (const image of sheets.slice(1)) await expect(image).toHaveAttribute('src', url);
+  // Check the actual cached clip rather than relying on screenshots to catch short holds.
   await expect
-    .poll(() =>
-      guest.locator('html').evaluate(async () => {
-        const cache = (await indexedDB.databases()).find(
-          (database) => database.name === 'panabot-portrait-clips-v4',
-        );
-        if (!cache) return 0;
-        return new Promise((resolve) => {
-          const open = indexedDB.open(cache.name);
-          open.onerror = () => resolve(0);
-          open.onsuccess = () => {
-            const db = open.result;
-            const count = db.transaction('clips').objectStore('clips').count();
-            count.onerror = () => {
-              db.close();
-              resolve(0);
+    .poll(
+      () =>
+        guest.locator('html').evaluate(async () => {
+          const name = 'panabot-portrait-clips-v4';
+          if (!(await indexedDB.databases()).some((database) => database.name === name))
+            return null;
+          const image = await new Promise((resolve) => {
+            const open = indexedDB.open(name);
+            open.onerror = () => resolve(null);
+            open.onsuccess = () => {
+              const db = open.result;
+              const records = db.transaction('clips').objectStore('clips').getAll();
+              records.onerror = () => {
+                db.close();
+                resolve(null);
+              };
+              records.onsuccess = () => {
+                db.close();
+                const removedOldClips = records.result.every(
+                  ({ key }) => key !== 'legacy-stutter-fixture',
+                );
+                resolve(removedOldClips ? (records.result[0]?.image ?? null) : null);
+              };
             };
-            count.onsuccess = () => {
-              db.close();
-              resolve(count.result);
-            };
-          };
-        });
-      }),
+          });
+          if (!image) return null;
+          const view = new DataView(await image.arrayBuffer());
+          const durations = new Set();
+          for (let offset = 12; offset + 8 <= view.byteLength;) {
+            const size = view.getUint32(offset + 4, true);
+            if (view.getUint32(offset) === 0x414e4d46 && size >= 16) {
+              const timing = offset + 20;
+              durations.add(
+                view.getUint8(timing) |
+                  (view.getUint8(timing + 1) << 8) |
+                  (view.getUint8(timing + 2) << 16),
+              );
+            }
+            offset += 8 + size + (size & 1);
+          }
+          return [...durations].sort((a, b) => a - b);
+        }),
+      { message: 'The passive WebP must advance at an even 50 ms cadence' },
     )
-    .toBeGreaterThan(0);
+    .toEqual([50]);
   for (const canvas of avatars) {
     const viewport = canvas.locator('xpath=..');
     const samples = new Set();

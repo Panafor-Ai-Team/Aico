@@ -23,10 +23,10 @@ type Theme = 'dark' | 'light';
 
 const BODY_SIZE = 48;
 const FRAME_SIZE = BODY_SIZE * BOT_AVATAR_OVERSCAN;
-const FPS = 20;
-const FRAME_MS = 56;
+const FRAME_MS = 50;
+const LOOP_BLEND_FRAMES = 8;
 const MAX_CLIPS = 12;
-const FRAME_COUNTS = { default: 192, sleeping: 120, working: 120 } satisfies Record<
+const FRAME_COUNTS = { default: 216, sleeping: 136, working: 136 } satisfies Record<
   BotAvatarState,
   number
 >;
@@ -114,19 +114,6 @@ function makeSim(seed: number, state: BotAvatarState) {
   return simulation;
 }
 
-function poseChanged(before: BotAvatarPose, now: BotAvatarPose) {
-  return (
-    Math.abs(before.yaw - now.yaw) + Math.abs(before.pitch - now.pitch) > 0.14 ||
-    Math.abs(before.roll - now.roll) > 0.085 ||
-    Math.abs(before.y - now.y) > 3 ||
-    Math.abs(before.sx - now.sx) + Math.abs(before.sy - now.sy) > 0.12 ||
-    Math.abs(before.lookX - now.lookX) + Math.abs(before.lookY - now.lookY) > 2.7 ||
-    Math.abs(before.blinkL - now.blinkL) > 0.2 ||
-    Math.abs(before.blinkR - now.blinkR) > 0.2 ||
-    Math.abs(before.laugh - now.laugh) > 0.2
-  );
-}
-
 function generateClip(
   config: BotAvatarDrawConfig,
   seed: number,
@@ -137,13 +124,12 @@ function generateClip(
   const surface = document.createElement('canvas');
   surface.width = surface.height = FRAME_SIZE;
   const texture = surface.getContext('2d')!;
-  const encoded: { frame: number; image: Promise<ArrayBuffer[]> }[] = [];
+  const encoded: Promise<ArrayBuffer[]>[] = [];
   const sim = makeSim(seed, state);
   const rest = restPose(state);
   const { w, ...restNumbers } = rest;
   const poseKeys = Object.keys(restNumbers) as (keyof typeof restNumbers)[];
   let frame = 0;
-  let lastPose = rest;
 
   return new Promise<Blob | undefined>((resolve) => {
     builds.add(() => {
@@ -155,14 +141,10 @@ function generateClip(
       // Draw lighting once in small idle slices, then use the same pixels for every copy.
       do {
         if (frame) sim.update(FRAME_MS / 1000);
-        const blend = Math.min(1, Math.min(frame, frames - 1 - frame) / (FPS * 0.4));
+        const progress = Math.min(1, Math.min(frame, frames - frame) / LOOP_BLEND_FRAMES);
+        const blend = progress * progress * (3 - 2 * progress);
         const pose: BotAvatarPose = { ...restNumbers, w };
         for (const field of poseKeys) pose[field] += (sim.pose[field] - rest[field]) * blend;
-        const tick = frame++;
-        // Keep the timeline and the fast gestures. Reuse a frame while the change
-        // is too small to resolve at avatar size.
-        if (tick && tick - encoded.at(-1)!.frame < 6 && !poseChanged(lastPose, pose)) continue;
-        lastPose = pose;
         drawBotAvatarFrame(texture, BODY_SIZE, pose, config);
         const image = new Promise<Blob>((resolve, reject) => {
           surface.toBlob(
@@ -175,16 +157,12 @@ function generateClip(
           );
         }).then(encodeWebpFrame);
         void image.catch(() => undefined);
-        encoded.push({ frame: tick, image });
+        encoded.push(image);
+        frame++;
       } while (frame < frames && performance.now() - start < 10);
       if (frame < frames) return false;
-      void Promise.all(
-        encoded.map(async ({ frame, image }, index) => ({
-          duration: ((encoded[index + 1]?.frame ?? frames) - frame) * FRAME_MS,
-          parts: await image,
-        })),
-      )
-        .then((images) => animatedWebp(FRAME_SIZE, images))
+      void Promise.all(encoded)
+        .then((images) => animatedWebp(FRAME_SIZE, FRAME_MS, images))
         .then(resolve, () => resolve(undefined));
       return true;
     });
@@ -285,7 +263,7 @@ export function playPortrait(
       ? (pointer.y - bounds.y - bounds.height * (0.5 + BOT_AVATAR_RISE)) / bounds.height
       : 0;
     live!.setPointer(x, y, pointer ? 1 : 0);
-    live!.update(1 / FPS);
+    live!.update(FRAME_MS / 1000);
     drawBotAvatarFrame(context, BODY_SIZE, live!.pose, config);
   };
   const react = (duration: number, jump = false) => {
@@ -295,7 +273,7 @@ export function playPortrait(
     if (timer === undefined) {
       show('tracking');
       tick();
-      timer = window.setInterval(tick, 1000 / FPS);
+      timer = window.setInterval(tick, FRAME_MS);
     }
   };
   const aim = (event: Event) => {

@@ -352,3 +352,10 @@ body,
   opacity: 0;
   pointer-events: none;
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .panabot-portrait-viewport > canvas,
+  .panabot-portrait-viewport > img {
+    transition: opacity 100ms ease-out;
+  }
+}

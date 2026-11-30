@@ -1,4 +1,5 @@
 const DATABASE = 'panabot-portrait-clips-v4';
+const CACHE_VERSION = 2;
 const STORE = 'clips';
 const MAX_SAVED_CLIPS = 12;
 
@@ -13,13 +14,21 @@ let database: Promise<IDBDatabase | undefined> | undefined;
 function openDatabase() {
   database ??= new Promise((resolve) => {
     if (!window.indexedDB) return resolve(undefined);
-    const request = window.indexedDB.open(DATABASE, 1);
-    request.onupgradeneeded = () => {
-      request.result
-        .createObjectStore(STORE, { keyPath: 'key' })
-        .createIndex('updatedAt', 'updatedAt');
+    const request = window.indexedDB.open(DATABASE, CACHE_VERSION);
+    request.onupgradeneeded = (event) => {
+      if (event.oldVersion === 0) {
+        request.result
+          .createObjectStore(STORE, { keyPath: 'key' })
+          .createIndex('updatedAt', 'updatedAt');
+      } else {
+        // Old clips include variable frame holds. Regenerate them at the fixed cadence.
+        request.transaction!.objectStore(STORE).clear();
+      }
     };
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
     request.onerror = request.onblocked = () => resolve(undefined);
   });
   return database;

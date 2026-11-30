@@ -32,7 +32,7 @@ export async function encodeWebpFrame(blob: Blob) {
   return parts;
 }
 
-export function animatedWebp(size: number, frames: { duration: number; parts: ArrayBuffer[] }[]) {
+export function animatedWebp(size: number, frameMs: number, frames: ArrayBuffer[][]) {
   const extended = new Uint8Array(10);
   extended[0] = 0x12; // alpha + animation
   write24(extended, 4, size - 1);
@@ -46,11 +46,11 @@ export function animatedWebp(size: number, frames: { duration: number; parts: Ar
     loop,
   ];
   let sizeBytes = 4 + 8 + extended.length + 8 + loop.length;
-  for (const { duration, parts } of frames) {
+  for (const parts of frames) {
     const payload = new Uint8Array(16);
     write24(payload, 6, size - 1);
     write24(payload, 9, size - 1);
-    write24(payload, 12, duration);
+    write24(payload, 12, frameMs);
     payload[15] = 2; // replace the whole frame, including transparent pixels
     const length = payload.length + parts.reduce((sum, part) => sum + part.byteLength, 0);
     blocks.push(chunkHeader('ANMF', length), payload, ...parts);
