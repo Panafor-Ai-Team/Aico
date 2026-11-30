@@ -35,6 +35,7 @@ import type {
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
+import { sectionTerms } from './sectionLabels';
 
 interface Props {
   openRun?: (run: PanabotRun) => void;
@@ -148,29 +149,6 @@ const fr: typeof en = {
   waiting_user: 'Votre réponse est attendue',
 };
 
-const area: JSX.CSSProperties = {
-  'display': 'block',
-  'height': '100%',
-  'min-height': '0',
-  'overflow': 'hidden',
-  'padding': '0',
-};
-const body: JSX.CSSProperties = {
-  'position': 'absolute',
-  'inset': '60px 0 0',
-  'overflow-y': 'auto',
-  'padding': '12px clamp(12px, 4%, 48px) 32px',
-};
-const column: JSX.CSSProperties = {
-  'display': 'grid',
-  'gap': '12px',
-  'width': '100%',
-  'max-width': '640px',
-  'margin': '0 auto',
-  'padding': '0',
-  'list-style': 'none',
-};
-
 function move<T>(values: readonly T[], index: number, target: number): T[] {
   const next = [...values];
   if (index >= 0 && target >= 0 && index < next.length && target < next.length) {
@@ -182,9 +160,9 @@ function move<T>(values: readonly T[], index: number, target: number): T[] {
 
 function StepCard(props: { index: number; name: string; children: JSX.Element }) {
   return (
-    <li class="wfn-node" data-kind="agent" style={{ width: '100%' }}>
+    <li class="wfn-node" data-kind="agent">
       <Show when={props.index > 0}>
-        <span aria-hidden="true" style={{ margin: '0 auto' }}>
+        <span aria-hidden="true" class="panabot-step-arrow">
           <ArrowDown size={16} />
         </span>
       </Show>
@@ -424,7 +402,11 @@ export function WorkflowView(props: Props) {
   );
 
   return (
-    <section aria-label={t('app.rail.workflows')} class="wfn-stage" style={area}>
+    <section
+      aria-label={t('app.rail.workflows')}
+      class="panabot-section panabot-workflow wfn-stage"
+      data-panabot-section="workflows"
+    >
       <Show
         when={draft()}
         fallback={
@@ -438,7 +420,7 @@ export function WorkflowView(props: Props) {
               {(flow) => (
                 <>
                   <header class="wfn-hud-top">
-                    <div class="wfn-hud" style={{ 'flex-shrink': 0 }}>
+                    <div class="wfn-hud">
                       <DropdownMenu.Root placement="bottom-start">
                         <DropdownMenu.Trigger
                           aria-label={t('workflow.canvas.switcher.all')}
@@ -486,9 +468,23 @@ export function WorkflowView(props: Props) {
                       onRename={(id, name) => void rename(id, name)}
                     />
                   </header>
-                  <div style={body}>
-                    <div style={column}>
-                      <ol aria-label={flow().name} style={column}>
+                  <div class="panabot-workflow-scroll">
+                    <div class="panabot-workflow-column">
+                      <div class="panabot-workflow-topline">
+                        <h2 class="panabot-workflow-heading" dir="auto">
+                          {flow().name}
+                        </h2>
+                        <Button
+                          disabled={busy()}
+                          type="button"
+                          variant="outline"
+                          onClick={() => edit(flow())}
+                        >
+                          <Pencil aria-hidden="true" />
+                          {copy().edit}
+                        </Button>
+                      </div>
+                      <ol aria-label={flow().name} class="panabot-workflow-steps">
                         <For each={flow().steps} keyed={false}>
                           {(step, index) => (
                             <StepCard
@@ -497,7 +493,7 @@ export function WorkflowView(props: Props) {
                             >
                               <Show when={step().ifPreviousIncludes}>
                                 {(term) => (
-                                  <p>
+                                  <p class="panabot-workflow-condition">
                                     {copy().condition} <q dir="auto">{term()}</q>
                                   </p>
                                 )}
@@ -509,19 +505,9 @@ export function WorkflowView(props: Props) {
                           )}
                         </For>
                       </ol>
-                      <div class="panabot-actions">
-                        <Button
-                          disabled={busy()}
-                          type="button"
-                          variant="outline"
-                          onClick={() => edit(flow())}
-                        >
-                          <Pencil aria-hidden="true" />
-                          {copy().edit}
-                        </Button>
-                      </div>
+
                       <form
-                        class="panabot-edit-form wfn-card"
+                        class="panabot-edit-form panabot-workflow-run-form wfn-card"
                         onSubmit={(event) => {
                           event.preventDefault();
                           void run();
@@ -580,11 +566,16 @@ export function WorkflowView(props: Props) {
                           {(group) => (
                             <details class="wfn-card">
                               <summary>
+                                {sectionTerms(props.state.locale).execution} ·{' '}
+                                {t('workflow.canvas.switcher.steps', {
+                                  count: group().steps.length,
+                                })}{' '}
+                                ·{' '}
                                 <time datetime={new Date(group().at).toISOString()}>
                                   {new Date(group().at).toLocaleString(props.state.locale)}
                                 </time>
                               </summary>
-                              <ol style={column}>
+                              <ol class="panabot-run-steps">
                                 <For each={group().steps} keyed={(item) => item.id}>
                                   {(record) => {
                                     const status = () => {
@@ -634,16 +625,17 @@ export function WorkflowView(props: Props) {
         }
       >
         {(value) => (
-          <div style={{ ...body, inset: '0' }}>
+          <div class="panabot-workflow-scroll">
             <form
-              class="panabot-edit-form"
-              style={column}
+              class="panabot-edit-form panabot-workflow-column"
               onSubmit={(event) => {
                 event.preventDefault();
                 void save();
               }}
             >
-              <h2>{value().original ? copy().edit : t('workflow.canvas.switcher.new')}</h2>
+              <h2 class="panabot-workflow-heading">
+                {value().original ? copy().edit : t('workflow.canvas.switcher.new')}
+              </h2>
               <label>
                 {t('workflow.canvas.switcher.name')}
                 <Input
@@ -658,7 +650,7 @@ export function WorkflowView(props: Props) {
               <Show when={!agents().length}>
                 <p role="status">{copy().needAgent}</p>
               </Show>
-              <ol style={column}>
+              <ol class="panabot-workflow-steps">
                 <For each={value().steps} keyed={(step) => step.key}>
                   {(step, index) => (
                     <StepCard index={index()} name={stepTitle(index())}>

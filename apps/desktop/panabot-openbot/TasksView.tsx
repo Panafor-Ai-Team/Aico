@@ -1,3 +1,5 @@
+import './sections.css';
+
 import type { AgentTask } from '@openbot/contracts/ipc';
 import { Button } from '@openbot/ui';
 import { AgentTaskMark, agentTaskStatus } from '@openbot/ui/features/conversation/AgentTasks';
@@ -9,6 +11,8 @@ import { createMemo, createSignal, Show } from 'solid-js';
 import type { PanabotCommand, PanabotRun } from '../src/common/panabot/contracts';
 import type { EmbeddedWorkspace, WorkspaceAction } from './contract';
 import { agentProfile, runTask } from './presentation';
+import { createSectionFocus, SectionBack } from './SectionDetail';
+import { sectionTerms } from './sectionLabels';
 
 type Props = {
   state: EmbeddedWorkspace;
@@ -19,19 +23,19 @@ type Props = {
 const labels = {
   en: {
     blocked: 'Blocked',
-    noBot: 'Create a bot to start a task.',
+    noBot: 'Create an agent to start a task.',
     needs_review: 'Review delivery before retrying',
     paused: 'Paused',
   },
   fa: {
     blocked: 'متوقف به‌دلیل مانع',
-    noBot: 'برای شروع کار یک ربات بسازید.',
+    noBot: 'برای شروع کار یک ایجنت بسازید.',
     needs_review: 'پیش از تلاش دوباره وضعیت درخواست را بررسی کنید',
     paused: 'مکث‌شده',
   },
   fr: {
     blocked: 'Bloqué',
-    noBot: 'Créez un bot pour lancer une tâche.',
+    noBot: 'Créez un agent pour lancer une tâche.',
     needs_review: 'Vérifiez la réception avant de réessayer',
     paused: 'En pause',
   },
@@ -71,6 +75,8 @@ function taskOf(run: PanabotRun): AgentTask {
 
 export function TasksView(props: Props) {
   const { t } = useText();
+  const terms = () => sectionTerms(props.state.locale);
+  const focus = createSectionFocus();
   const [draft, setDraft] = createSignal('');
   const [agent, setAgent] = createSignal('');
   const [selected, setSelected] = createSignal<string | null>(null);
@@ -124,119 +130,170 @@ export function TasksView(props: Props) {
       setPending(false);
     }
   };
-  const close = () => setSelected(null);
+  const close = () => {
+    if (!selected()) return;
+    setSelected(null);
+    focus.restore();
+  };
+  const select = (id: string | null) => {
+    if (!id) return close();
+    focus.capture(
+      () => focus.find('.tasks-page-row[aria-pressed="true"]') ?? focus.find('.tasks-page-row'),
+    );
+    setSelected(id);
+    focus.detail();
+  };
   return (
-    <TasksPage
-      loaded
-      agentId={agentId()}
-      agents={bots()}
-      draft={draft()}
-      focusRequest={0}
-      hostName={props.state.workspace}
-      selectedId={selected()}
-      sideWidth={width()}
-      startError={error()}
-      tasks={tasks()}
-      took={null}
-      waitOf={(task) => (runs().get(task.id)?.status === 'waiting_user' ? 'answer' : undefined)}
-      panel={(id) => (
-        <Show when={runs().get(id)}>
-          {(current) => {
-            const run = () => current();
-            const task = () => taskOf(run());
-            const status = () => {
-              const value = run().status;
-              return value === 'paused' || value === 'blocked' || value === 'needs_review'
-                ? copy()[value]
-                : agentTaskStatus(task(), t, value === 'waiting_user' ? 'answer' : undefined);
-            };
-            const retry = () => {
-              const status = run().status;
-              if (status === 'paused' || status === 'blocked' || status === 'needs_review')
-                void action({
-                  commandId: crypto.randomUUID(),
-                  id: run().id,
-                  expectedStatus: status,
-                  type: 'retryRun',
-                });
-            };
-            return (
-              <TaskPanel
-                task={null}
-                title={task().title}
-                onArchive={close}
-                onClose={close}
-                onRestore={close}
-              >
-                <div
-                  class="tasks-panel-body"
-                  style={{ padding: 'var(--space-4, 16px)', overflow: 'auto' }}
+    <div
+      class="panabot-section"
+      data-detail={selected() ? '' : undefined}
+      data-panabot-section="tasks"
+      ref={focus.ref}
+    >
+      <Show when={selected()}>
+        <SectionBack close={close} label={terms().backTasks} />
+      </Show>
+      <TasksPage
+        loaded
+        agentId={agentId()}
+        agents={bots()}
+        draft={draft()}
+        focusRequest={0}
+        hostName=""
+        selectedId={selected()}
+        sideWidth={width()}
+        startError={error()}
+        tasks={tasks()}
+        took={null}
+        waitOf={(task) => (runs().get(task.id)?.status === 'waiting_user' ? 'answer' : undefined)}
+        panel={(id) => (
+          <Show when={runs().get(id)}>
+            {(current) => {
+              const run = () => current();
+              const task = () => taskOf(run());
+              const status = () => {
+                const value = run().status;
+                return value === 'paused' || value === 'blocked' || value === 'needs_review'
+                  ? copy()[value]
+                  : agentTaskStatus(task(), t, value === 'waiting_user' ? 'answer' : undefined);
+              };
+              const retry = () => {
+                const status = run().status;
+                if (status === 'paused' || status === 'blocked' || status === 'needs_review')
+                  void action({
+                    commandId: crypto.randomUUID(),
+                    id: run().id,
+                    expectedStatus: status,
+                    type: 'retryRun',
+                  });
+              };
+              return (
+                <TaskPanel
+                  task={null}
+                  title={task().title}
+                  onArchive={close}
+                  onClose={close}
+                  onRestore={close}
                 >
-                  <p>
-                    <AgentTaskMark decorative task={task()} /> {status()}
-                  </p>
-                  <p style={{ 'white-space': 'pre-wrap' }}>{run().prompt}</p>
-                  <Show when={run().result}>
-                    <p style={{ 'white-space': 'pre-wrap' }}>{run().result}</p>
-                  </Show>
-                  <Show
-                    when={run().status === 'waiting_user'}
-                    fallback={
-                      <Button type="button" variant="outline" onClick={() => props.openRun(run())}>
-                        {t('conversation.tasks.panel.openInChat')}
+                  <div class="tasks-panel-body">
+                    <p class="panabot-task-meta">
+                      <AgentTaskMark decorative task={task()} /> {status()}
+                      <Show
+                        when={props.state.snapshot.bots.find((bot) => bot.id === run().botId)?.name}
+                      >
+                        {(name) => (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <bdi>{name()}</bdi>
+                          </>
+                        )}
+                      </Show>
+                    </p>
+                    <Show when={props.state.reasonLabels[run().reason ?? '']}>
+                      {(reason) => (
+                        <p class="panabot-task-reason" role="status">
+                          {reason()}
+                        </p>
+                      )}
+                    </Show>
+                    <Show when={run().prompt.trim() !== task().title.trim()}>
+                      <section class="panabot-task-block">
+                        <h3>{terms().source}</h3>
+                        <p dir="auto">{run().prompt}</p>
+                      </section>
+                    </Show>
+                    <Show when={run().result}>
+                      <section class="panabot-task-block">
+                        <h3>{terms().result}</h3>
+                        <p dir="auto">{run().result}</p>
+                      </section>
+                    </Show>
+                    <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
+                    <div class="panabot-task-actions">
+                      <Show
+                        when={run().status === 'waiting_user'}
+                        fallback={
+                          <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => props.openRun(run())}
+                          >
+                            {t('conversation.tasks.panel.openInChat')}
+                          </Button>
+                        }
+                      >
+                        <TaskAnswerCard
+                          agentName={
+                            props.state.snapshot.bots.find((bot) => bot.id === run().botId)?.name ??
+                            task().title
+                          }
+                          onAnswer={() => props.openRun(run())}
+                        />
+                      </Show>
+                      <Show
+                        when={['running', 'queued', 'waiting_user', 'blocked', 'paused'].includes(
+                          run().status,
+                        )}
+                      >
+                        <Button
+                          disabled={pending()}
+                          type="button"
+                          variant="ghost"
+                          onClick={() =>
+                            void action({
+                              commandId: crypto.randomUUID(),
+                              id: run().id,
+                              type: 'cancelRun',
+                            })
+                          }
+                        >
+                          {terms().stop}
+                        </Button>
+                      </Show>
+                    </div>
+                    <Show when={['blocked', 'paused', 'needs_review'].includes(run().status)}>
+                      <Button disabled={pending()} type="button" variant="ghost" onClick={retry}>
+                        {t('common.retry')}
                       </Button>
-                    }
-                  >
-                    <TaskAnswerCard
-                      agentName={
-                        props.state.snapshot.bots.find((bot) => bot.id === run().botId)?.name ??
-                        task().title
-                      }
-                      onAnswer={() => props.openRun(run())}
-                    />
-                  </Show>
-                  <Show
-                    when={['running', 'queued', 'waiting_user', 'blocked', 'paused'].includes(
-                      run().status,
-                    )}
-                  >
-                    <Button
-                      disabled={pending()}
-                      type="button"
-                      variant="ghost"
-                      onClick={() =>
-                        void action({
-                          commandId: crypto.randomUUID(),
-                          id: run().id,
-                          type: 'cancelRun',
-                        })
-                      }
-                    >
-                      {t('common.cancel')}
-                    </Button>
-                  </Show>
-                  <Show when={['blocked', 'paused', 'needs_review'].includes(run().status)}>
-                    <Button disabled={pending()} type="button" variant="ghost" onClick={retry}>
-                      {t('common.retry')}
-                    </Button>
-                  </Show>
-                </div>
-              </TaskPanel>
-            );
-          }}
-        </Show>
-      )}
-      onAgentChange={setAgent}
-      onDismissStartError={() => setError(null)}
-      onDismissTook={close}
-      onDraftChange={setDraft}
-      onOpenTook={close}
-      onSelect={setSelected}
-      onSideResize={setWidth}
-      onSideResizeEnd={setWidth}
-      onStart={() => void start()}
-      onTookAgentChange={setAgent}
-      onUndo={close}
-    />
+                    </Show>
+                  </div>
+                </TaskPanel>
+              );
+            }}
+          </Show>
+        )}
+        onAgentChange={setAgent}
+        onDismissStartError={() => setError(null)}
+        onDismissTook={close}
+        onDraftChange={setDraft}
+        onOpenTook={close}
+        onSelect={select}
+        onSideResize={setWidth}
+        onSideResizeEnd={setWidth}
+        onStart={() => void start()}
+        onTookAgentChange={setAgent}
+        onUndo={close}
+      />
+    </div>
   );
 }

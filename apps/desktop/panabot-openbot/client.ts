@@ -44,6 +44,7 @@ export function connectWorkspace() {
       if (data.type === 'progress') setProgress(data.progress);
       if (data.type === 'response') pending.get(data.id)?.(data);
     };
+    next.postMessage({ type: 'connected' });
   }
 
   window.addEventListener('message', bind);

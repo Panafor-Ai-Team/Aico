@@ -7,11 +7,14 @@ export type WorkspacePanel =
   'browser' | 'device' | 'groups' | 'integrations' | 'routines' | 'skills' | 'tools';
 
 export interface EmbeddedWorkspace {
+  auxiliaryOpen: boolean;
   canOpenWallet: boolean;
   dark: boolean;
   defaultModel: string;
+  focused: boolean;
   locale: string;
   models: { id: string; label: string }[];
+  reasonLabels: Record<string, string>;
   snapshot: PanabotSnapshot;
   workspace: string;
 }

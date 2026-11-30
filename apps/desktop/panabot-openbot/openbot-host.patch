@@ -38,3 +38,38 @@ diff --git a/packages/ui/src/text.tsx b/packages/ui/src/text.tsx
    createEffect(
      () => [props.locale, formatLocale()] as const,
      ([locale, format]) => {
+diff --git a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
+--- a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
++++ b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
+@@ -11,5 +11,6 @@
+ export interface AgentChatEmptyStateProps {
+   agent: AgentProfile;
++  heading?: string | undefined;
+   samplePrompt?: string | undefined;
+   sampleSkillName?: string | undefined;
+ }
+@@ -30,12 +31,18 @@
+       <div class="agent-chat-empty-pitch">
+         <AgentAvatar agent={props.agent} mood="idle" motion="always" class="agent-chat-empty-avatar" />
+         <h2 class="agent-chat-empty-title">
+-          <span class="agent-chat-empty-ready">{t("chat.empty.agent.ready", { name: props.agent.name })}</span>
+-          <span>
+-            {watchParts()[0]}
+-            <span class="agent-chat-empty-hand">{t("chat.empty.agent.watchWord")}</span>
+-            {watchParts()[1]}
+-          </span>
++          <Show when={props.heading} fallback={
++            <>
++              <span class="agent-chat-empty-ready">{t("chat.empty.agent.ready", { name: props.agent.name })}</span>
++              <span>
++                {watchParts()[0]}
++                <span class="agent-chat-empty-hand">{t("chat.empty.agent.watchWord")}</span>
++                {watchParts()[1]}
++              </span>
++            </>
++          }>
++            <span>{props.heading}</span>
++          </Show>
+         </h2>
+         <Show when={props.agent.description.trim()}>
+           {(description) => <p class="agent-chat-empty-description">{description()}</p>}

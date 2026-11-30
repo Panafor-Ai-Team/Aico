@@ -5,7 +5,7 @@ import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { Flexbox } from '@lobehub/ui';
 import { cx } from 'antd-style';
 import { type CSSProperties, type FC } from 'react';
-import { Suspense } from 'react';
+import { Suspense, useMemo } from 'react';
 import { HotkeysProvider } from 'react-hotkeys-hook';
 
 import WorkspaceContextSlot from '@/business/client/WorkspaceContextSlot';
@@ -23,16 +23,21 @@ import {
   useLastWorkspaceSlugSync,
   useWindowUrlMirror,
 } from '@/features/Electron/shell';
+import { selectActiveTabUrl } from '@/features/Electron/shell/activeTabUrl';
 import ZoomHUD from '@/features/Electron/system/ZoomHUD';
 import { TabHost, useSeedTabsOnBoot } from '@/features/Electron/TabHost';
 import TabCacheBridges from '@/features/Electron/titlebar/TabBar/TabCacheBridges';
 import TitleBar from '@/features/Electron/titlebar/TitleBar';
 import HotkeyHelperPanel from '@/features/HotkeyHelperPanel';
 import NavPanelShell from '@/features/NavPanel/Shell';
+import { PanabotFocusContext } from '@/features/PanaBot/focus';
+import { PANABOT_PATH } from '@/features/PanaBot/path';
 import { DndContextWrapper } from '@/features/ResourceManager/DndContextWrapper';
+import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
 import dynamic from '@/libs/next/dynamic';
+import { useElectronStore } from '@/store/electron';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 
 import DesktopAutoOidcOnFirstOpen from './DesktopAutoOidcOnFirstOpen';
@@ -47,6 +52,13 @@ const tabHostContainer: CSSProperties = { position: 'relative' };
 const Layout: FC = () => {
   const { isPWA } = usePlatform();
   const { showCloudPromotion } = useServerConfigStore(featureFlagsSelectors);
+
+  const [preferred, setFocused] = useLocalStorageState('panabot.focus', false);
+  const onPanabotTab = useElectronStore(
+    (s) => selectActiveTabUrl(s)?.split(/[?#]/)[0] === PANABOT_PATH,
+  );
+  const focused = preferred === true && onPanabotTab;
+  const focus = useMemo(() => ({ focused, setFocused }), [focused, setFocused]);
 
   useSeedTabsOnBoot();
   useWindowUrlMirror();
@@ -72,7 +84,7 @@ const Layout: FC = () => {
         <ZoomHUD />
 
         <Suspense fallback={null}>
-          <TitleBar />
+          <TitleBar sidebarHidden={focused} />
         </Suspense>
         <DndContextWrapper>
           <Flexbox
@@ -81,10 +93,14 @@ const Layout: FC = () => {
             height={`calc(100% - ${TITLE_BAR_HEIGHT}px)`}
             width={'100%'}
           >
-            <NavPanelShell />
-            <DesktopLayoutContainer>
+            <div className={styles.navSlot} hidden={focused}>
+              <NavPanelShell />
+            </div>
+            <DesktopLayoutContainer sidebarHidden={focused}>
               <Flexbox height={'100%'} style={tabHostContainer} width={'100%'}>
-                <TabHost />
+                <PanabotFocusContext value={focus}>
+                  <TabHost />
+                </PanabotFocusContext>
               </Flexbox>
             </DesktopLayoutContainer>
           </Flexbox>

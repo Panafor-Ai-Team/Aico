@@ -61,16 +61,22 @@ if (!existsSync(installMarker) || !existsSync(vite)) {
 
 rmSync(entry, { force: true, recursive: true });
 cpSync(path.join(desktop, 'panabot-openbot'), entry, { recursive: true });
+// The calendar preview and SQLite scheduler must agree on the same local time across DST changes.
+const scheduleModule = path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts');
+const scheduleTarget = path.join(source, scheduleModule);
+mkdirSync(path.dirname(scheduleTarget), { recursive: true });
+cpSync(path.join(desktop, scheduleModule), scheduleTarget);
 cpSync(path.resolve(desktop, '../../public/fonts/vazirmatn'), path.join(entry, 'vazirmatn'), {
   recursive: true,
 });
-// The source cache is disposable. Restore only the two patched donor components before applying
+// The source cache is disposable. Restore only the patched donor components before applying
 // the current host adapters so consecutive builds cannot retain a stale patch.
 run('git', [
   'restore',
   '--source=HEAD',
   '--worktree',
   '--',
+  'packages/ui/src/features/conversation/AgentChatEmptyState.tsx',
   'packages/ui/src/features/conversation/ConversationHeader.tsx',
   'packages/ui/src/text.tsx',
 ]);

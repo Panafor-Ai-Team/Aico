@@ -17,7 +17,7 @@ import WinControl from './WinControl';
 
 const platform = getPlatform();
 
-const TitleBar = memo(() => {
+const TitleBar = memo(({ sidebarHidden = false }: { sidebarHidden?: boolean }) => {
   useWatchThemeUpdate();
 
   const { padding, showCustomWinControl } = getTitleBarLayoutConfig(platform);
@@ -32,7 +32,7 @@ const TitleBar = memo(() => {
       style={{ minHeight: TITLE_BAR_HEIGHT, padding }}
       width={'100%'}
     >
-      <NavigationBar />
+      <NavigationBar sidebarHidden={sidebarHidden} />
       <TabBar />
 
       <Flexbox horizontal align={'center'} gap={4}>

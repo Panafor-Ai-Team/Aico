@@ -20,6 +20,7 @@ import { useMotionValue, useSpring } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { isRtlLang } from 'rtl-detect';
 
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import { useActiveLocation } from '@/hooks/useActiveLocation';
@@ -57,7 +58,9 @@ const TabBar = () => {
   const styles = useStyles;
   const location = useActiveLocation();
   useRegisterDesktopTabHotkeys();
-  const { t } = useTranslation('electron');
+  const { t, i18n } = useTranslation('electron');
+  // The strip anchors tabs at inline-start. Motion translates in physical pixels.
+  const inlineSign = isRtlLang(i18n.language) ? -1 : 1;
   const { allowed: canCreate, reason } = usePermission('create_content');
   const [stripWidth, stripRef] = useStripWidth();
   const { tabs, activeTabId } = useResolvedTabs();
@@ -112,7 +115,7 @@ const TabBar = () => {
 
   const targetTotal = useMotionValue(0);
   const springTotal = useSpring(targetTotal, TAB_SPRING);
-  const targetDividerX = useMotionValue(dividerX);
+  const targetDividerX = useMotionValue(inlineSign * dividerX);
   const springDividerX = useSpring(targetDividerX, TAB_SPRING);
 
   // Read during render, so it still holds the width the strip had on the previous commit
@@ -121,9 +124,9 @@ const TabBar = () => {
 
   useEffect(() => {
     targetTotal.set(total);
-    targetDividerX.set(dividerX);
+    targetDividerX.set(inlineSign * dividerX);
     previousTotal.current = total;
-  }, [total, dividerX, targetTotal, targetDividerX]);
+  }, [total, dividerX, inlineSign, targetTotal, targetDividerX]);
 
   const newTabUrl = useMemo(() => {
     const scope = resolveTabScope(location.pathname + location.search);
@@ -246,7 +249,7 @@ const TabBar = () => {
 
               return (
                 <TabItem
-                  enterX={previousTotal.current}
+                  enterX={inlineSign * previousTotal.current}
                   index={tabIds.indexOf(placement.id)}
                   isActive={placement.id === activeTabId}
                   item={tab}
@@ -256,7 +259,7 @@ const TabBar = () => {
                   tier={resolveTabTier(placement.width)}
                   totalCount={tabs.length}
                   width={placement.width}
-                  x={placement.x}
+                  x={inlineSign * placement.x}
                   isSplitVisible={
                     splitView?.primaryTabId === placement.id ||
                     splitView?.secondaryTabId === placement.id

@@ -111,13 +111,18 @@ it('reactivates the preserved document, deduplicates startup readiness, and publ
   expect(resumed).not.toBe(firstPort);
   ready(origin);
   expect(transferred).toBe(resumed);
-  expect(connected).toHaveBeenCalledOnce();
+  expect(connected).not.toHaveBeenCalled();
+  resumed!.postMessage({ type: 'connected' });
+  resumed!.postMessage({ type: 'connected' });
   await expect(
     request({ id: 1, type: 'request', action: { type: 'openPanel', panel: 'device' } }),
   ).resolves.toMatchObject({ id: 1, type: 'response', result: { sequence: 4 } });
+  expect(connected).toHaveBeenCalledOnce();
   ready(origin, guest, 'document-two');
   expect(transferred).not.toBe(resumed);
-  expect(connected).toHaveBeenCalledTimes(2);
+  expect(connected).toHaveBeenCalledOnce();
+  transferred!.postMessage({ type: 'connected' });
+  await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(2));
   firstPort?.close();
   resumed?.close();
 });

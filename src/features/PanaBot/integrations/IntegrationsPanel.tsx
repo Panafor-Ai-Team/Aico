@@ -49,6 +49,7 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
   const [error, setError] = useState('');
   const [results, setResults] = useState<{ items: string[]; name: string }>();
   const live = useRef(false);
+  const vaultRef = useRef<HTMLDetailsElement>(null);
   const pending = useRef(false);
   const ownerKey = scope.ownerKey;
   const organizationId = scope.organizationId;
@@ -124,61 +125,7 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
         <>
           <section className={styles.panel}>
             <Flexbox gap={12}>
-              <h2 className={styles.subtitle}>{t('integrations.vault')}</h2>
-              <Text type="secondary">
-                {t(state.secureStorage ? 'integrations.vaultHint' : 'integrations.insecureStorage')}
-              </Text>
-              <form
-                className={styles.row}
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  if (!name.trim()) return;
-                  void perform(async () => {
-                    if (await bridge().importCredential({ name: name.trim(), scope: current })) {
-                      await refresh();
-                      if (live.current) setName('');
-                    }
-                  });
-                }}
-              >
-                <label className={styles.field}>
-                  {t('integrations.secretName')}
-                  <Input
-                    required
-                    disabled={!state.secureStorage || busy}
-                    maxLength={80}
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                  />
-                </label>
-                <Button disabled={!state.secureStorage || !name.trim() || busy} htmlType="submit">
-                  {t('integrations.import')}
-                </Button>
-              </form>
-              {state.credentials.map((credential) => (
-                <div className={styles.row} key={credential}>
-                  <span>{credential}</span>
-                  <Button
-                    aria-label={t('integrations.removeName', { name: credential })}
-                    disabled={busy}
-                    size="small"
-                    onClick={() =>
-                      void perform(async () => {
-                        await bridge().removeCredential({ name: credential, scope: current });
-                        setResults(undefined);
-                        await refresh();
-                      })
-                    }
-                  >
-                    {t('integrations.remove')}
-                  </Button>
-                </div>
-              ))}
-            </Flexbox>
-          </section>
-          <section className={styles.panel}>
-            <Flexbox gap={12}>
-              <h2 className={styles.subtitle}>{t('integrations.accounts')}</h2>
+              <h2 className={styles.subtitle}>{t('integrations.title')}</h2>
               <label className={styles.field}>
                 {t('integrations.application')}
                 <Select
@@ -198,7 +145,9 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
                   }}
                 />
               </label>
-              <Text type="secondary">{t(`integrations.provider.${provider}` as const)}</Text>
+              {!connection && (
+                <Text type="secondary">{t(`integrations.provider.${provider}` as const)}</Text>
+              )}
               {provider === 'whatsapp' && (
                 <>
                   <div className={styles.row}>
@@ -253,6 +202,21 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
               )}
               {provider !== 'whatsapp' && (
                 <>
+                  {!state.credentials.length && (
+                    <Button
+                      size="small"
+                      onClick={() => {
+                        const vault = vaultRef.current;
+                        if (vault) {
+                          vault.open = true;
+                          vault.querySelector('input')?.focus();
+                          vault.scrollIntoView({ block: 'nearest' });
+                        }
+                      }}
+                    >
+                      {t('integrations.vault')}
+                    </Button>
+                  )}
                   {connection && (
                     <Text>
                       {t('integrations.verified', {
@@ -334,6 +298,60 @@ function WorkspacePanel({ scope }: { scope: PanabotScope }) {
                 )}
             </Flexbox>
           </section>
+          <details className={styles.panel} ref={vaultRef}>
+            <summary>{t('integrations.vault')}</summary>
+            <Flexbox gap={12}>
+              <Text type="secondary">
+                {t(state.secureStorage ? 'integrations.vaultHint' : 'integrations.insecureStorage')}
+              </Text>
+              <form
+                className={styles.row}
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (!name.trim()) return;
+                  void perform(async () => {
+                    if (await bridge().importCredential({ name: name.trim(), scope: current })) {
+                      await refresh();
+                      if (live.current) setName('');
+                    }
+                  });
+                }}
+              >
+                <label className={styles.field}>
+                  {t('integrations.secretName')}
+                  <Input
+                    required
+                    disabled={!state.secureStorage || busy}
+                    maxLength={80}
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                  />
+                </label>
+                <Button disabled={!state.secureStorage || !name.trim() || busy} htmlType="submit">
+                  {t('integrations.import')}
+                </Button>
+              </form>
+              {state.credentials.map((credential) => (
+                <div className={styles.row} key={credential}>
+                  <span>{credential}</span>
+                  <Button
+                    aria-label={t('integrations.removeName', { name: credential })}
+                    disabled={busy}
+                    size="small"
+                    onClick={() =>
+                      void perform(async () => {
+                        await bridge().removeCredential({ name: credential, scope: current });
+                        setResults(undefined);
+                        await refresh();
+                      })
+                    }
+                  >
+                    {t('integrations.remove')}
+                  </Button>
+                </div>
+              ))}
+            </Flexbox>
+          </details>
           <ActionHistory receipts={state.receipts} />
           {results && (
             <section aria-live="polite" className={styles.panel}>

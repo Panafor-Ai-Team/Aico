@@ -105,8 +105,17 @@ export function workspacePort(options: Options) {
     port = active;
     let last = 0;
     let pending = 0;
+    let connected = false;
     active.onmessage = async ({ data }) => {
-      if (port !== active || !Number.isSafeInteger(data?.id) || data.id <= 0) return;
+      if (port !== active) return;
+      if (data?.type === 'connected') {
+        if (!connected) {
+          connected = true;
+          options.connected();
+        }
+        return;
+      }
+      if (!Number.isSafeInteger(data?.id) || data.id <= 0) return;
       const parsed = request.safeParse(data);
       if (!parsed.success || data.id <= last || pending >= 16) {
         send({ id: data.id, type: 'response', error: 'PANABOT_REQUEST' });
@@ -134,7 +143,6 @@ export function workspacePort(options: Options) {
     };
     active.start();
     frame.postMessage({ type: 'panabot:connect' }, OPENBOT_ORIGIN, [channel.port2]);
-    options.connected();
   };
   window.addEventListener('message', ready);
   // Desktop tabs retain their iframe DOM while React Activity cleans up effects.

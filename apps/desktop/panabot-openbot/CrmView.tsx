@@ -33,6 +33,8 @@ import {
 } from '../packages/ui/src/features/crm/CrmSheet';
 import type { ContactStage, PanabotContact } from '../src/common/panabot/contracts';
 import type { EmbeddedWorkspace, WorkspaceAction } from './contract';
+import { closeSectionOnEscape, createSectionFocus, SectionBack } from './SectionDetail';
+import { sectionTerms } from './sectionLabels';
 
 interface Props {
   request: (action: WorkspaceAction) => Promise<unknown>;
@@ -69,6 +71,8 @@ type Editing = { initial: typeof emptyContact; id?: string; revision?: number };
 
 export function CrmView(props: Props) {
   const { t } = useText();
+  const focus = createSectionFocus();
+  const terms = () => sectionTerms(props.state.locale);
   const local = () =>
     props.state.locale.startsWith('fa')
       ? extra.fa
@@ -83,6 +87,13 @@ export function CrmView(props: Props) {
   let dispatched: { signature: string; commandId: string } | undefined;
   const open = (contact?: PanabotContact) => {
     if (busy()) return;
+    focus.capture(() =>
+      focus.find(
+        contact
+          ? '[data-row="' + CSS.escape(contact.id) + '"] .crm-customer-name'
+          : '[data-contact-new]',
+      ),
+    );
     setError(null);
     dispatched = undefined;
     setEditing(
@@ -90,11 +101,13 @@ export function CrmView(props: Props) {
         ? { initial: { ...contact }, id: contact.id, revision: contact.revision }
         : { initial: { ...emptyContact } },
     );
+    focus.detail();
   };
   const close = () => {
     if (!busy()) {
       setEditing(null);
       setError(null);
+      focus.restore();
     }
   };
   const records = () => props.state.snapshot.contacts;
@@ -181,6 +194,7 @@ export function CrmView(props: Props) {
       });
       setEditing(null);
       dispatched = undefined;
+      focus.restore();
     } catch (cause) {
       setError(
         t(
@@ -194,10 +208,32 @@ export function CrmView(props: Props) {
     }
   };
   return (
-    <section aria-label={t('crm.page.title')} class="crm-page">
-      <PageHeader hostName={props.state.workspace} title={t('crm.page.title')} />
+    <section
+      aria-label={t('crm.page.title')}
+      class="panabot-section crm-page"
+      data-detail={editing() ? '' : undefined}
+      data-panabot-section="contacts"
+      ref={focus.ref}
+      onKeyDown={(event) => {
+        if (editing()) closeSectionOnEscape(event, close);
+      }}
+    >
+      <Show when={editing()}>
+        <SectionBack close={close} disabled={busy()} label={terms().backContacts} />
+      </Show>
+      <PageHeader title={t('crm.page.title')}>
+        <Button
+          data-contact-new=""
+          disabled={busy()}
+          size="sm"
+          type="button"
+          onClick={() => open()}
+        >
+          <Plus aria-hidden="true" />
+          {local().newContact}
+        </Button>
+      </PageHeader>
       <div class="crm-top">
-        <strong>{local().contacts}</strong>
         <div class="crm-top-tools">
           <FileSearch
             class="crm-search"
@@ -222,14 +258,10 @@ export function CrmView(props: Props) {
               })
             }
           />
-          <Button disabled={busy()} size="sm" type="button" onClick={() => open()}>
-            <Plus aria-hidden="true" />
-            {local().newContact}
-          </Button>
         </div>
       </div>
       <div class="crm-body">
-        <div class="crm-customers" style={{ 'min-width': 0, 'flex': '1' }}>
+        <div class="crm-customers">
           <Sheet
             columns={shown()}
             current={(row) => row.id === editing()?.id}
@@ -306,6 +338,7 @@ export function CrmView(props: Props) {
                 <header class="crm-side-head">
                   <h2>{editor.id ? editor.initial.name : local().newContact}</h2>
                   <IconButton
+                    data-detail-focus=""
                     disabled={busy()}
                     label={t('common.close')}
                     variant="ghost"
@@ -323,31 +356,59 @@ export function CrmView(props: Props) {
                 >
                   <label>
                     {t('crm.field.name')}
-                    <Input required maxlength={180} name="name" value={editor.initial.name} />
+                    <Input
+                      required
+                      dir="auto"
+                      maxlength={180}
+                      name="name"
+                      value={editor.initial.name}
+                    />
                   </label>
                   <label>
                     {local().company}
-                    <Input maxlength={250} name="company" value={editor.initial.company} />
+                    <Input
+                      dir="auto"
+                      maxlength={250}
+                      name="company"
+                      value={editor.initial.company}
+                    />
                   </label>
                   <label>
                     {t('crm.field.contactEmail')}
-                    <Input maxlength={254} name="email" type="email" value={editor.initial.email} />
+                    <Input
+                      dir="ltr"
+                      maxlength={254}
+                      name="email"
+                      type="email"
+                      value={editor.initial.email}
+                    />
                   </label>
                   <label>
                     {t('crm.field.phone')}
-                    <Input maxlength={64} name="phone" type="tel" value={editor.initial.phone} />
+                    <Input
+                      dir="ltr"
+                      maxlength={64}
+                      name="phone"
+                      type="tel"
+                      value={editor.initial.phone}
+                    />
                   </label>
                   <label>
                     {t('crm.field.status')}
                     <select class="ui-select-trigger" name="stage" value={editor.initial.stage}>
                       <For each={stages}>
-                        {(stage) => <option value={stage}>{t(stageKeys[stage])}</option>}
+                        {(stage) => (
+                          <option selected={stage === editor.initial.stage} value={stage}>
+                            {t(stageKeys[stage])}
+                          </option>
+                        )}
                       </For>
                     </select>
                   </label>
                   <label>
                     {t('crm.field.notes')}
                     <Textarea
+                      dir="auto"
                       maxlength={16_000}
                       name="notes"
                       rows={4}

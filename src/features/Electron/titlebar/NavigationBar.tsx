@@ -48,7 +48,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const NavigationBar = memo(() => {
+const NavigationBar = memo(({ sidebarHidden = false }: { sidebarHidden?: boolean }) => {
   useTrayMenuSync();
   const { t } = useTranslation('electron');
   const navigate = useWorkspaceAwareNavigate();
@@ -57,7 +57,8 @@ const NavigationBar = memo(() => {
   const [isWindowFullScreen, setIsWindowFullScreen] = useState(false);
   const activeRecentScope = useElectronStore((state) => state.activeRecentScope);
 
-  const leftPanelWidth = useNavPanelWidth();
+  const preferredWidth = useNavPanelWidth();
+  const leftPanelWidth = sidebarHidden ? 0 : preferredWidth;
 
   useWatchBroadcast('windowFullscreenChanged', ({ isFullScreen }) => {
     if (isMac) setIsWindowFullScreen(isFullScreen);
@@ -137,7 +138,7 @@ const NavigationBar = memo(() => {
     >
       {/* The persistent panel toggle is macOS-only; other platforms keep the
           in-page toggles, so the titlebar shows just the navigation controls. */}
-      {isMac && (
+      {isMac && !sidebarHidden && (
         <Flexbox horizontal align="center" className={electronStylish.nodrag}>
           <ToggleLeftPanelButton forceVisible id={NAV_TOGGLE_ID} size="small" />
         </Flexbox>

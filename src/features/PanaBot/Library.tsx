@@ -278,17 +278,25 @@ export default function Library(props: LibraryProps) {
               </Button>
             </div>
             {'botIds' in item && (
-              <Text type="secondary">
-                {snapshot.bots
-                  .filter((b) => item.botIds.includes(b.id))
-                  .map((b) => b.name)
-                  .join(' · ')}
-              </Text>
+              <details>
+                <summary>{t('group.membersCount', { count: item.botIds.length })}</summary>
+                <Text type="secondary">
+                  {snapshot.bots
+                    .filter((b) => item.botIds.includes(b.id))
+                    .map((b) => b.name)
+                    .join(' · ')}
+                </Text>
+              </details>
             )}
             {'content' in item && (
-              <p className={styles.prompt} dir="auto">
-                {item.content}
-              </p>
+              <details>
+                <summary className={styles.skillPreview}>
+                  {item.content.trim().split('\n', 1)[0] || t('skill.content')}
+                </summary>
+                <p className={styles.prompt} dir="auto">
+                  {item.content}
+                </p>
+              </details>
             )}
             {'time' in item && (
               <>

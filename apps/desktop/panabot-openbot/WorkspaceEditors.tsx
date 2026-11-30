@@ -1,9 +1,11 @@
-import { Button, Input, Textarea } from '@openbot/ui';
+import { Button, IconButton, Input, Textarea, X } from '@openbot/ui';
 import { Dialog } from '@openbot/ui/complex';
+import { useText } from '@openbot/ui/text';
 import type { JSX } from '@solidjs/web';
 import { For, type ParentProps, Show } from 'solid-js';
 
 export function WorkspaceDialog(props: ParentProps<{ close: () => void; title: string }>) {
+  const { t } = useText();
   return (
     <Dialog.Root
       open
@@ -14,7 +16,12 @@ export function WorkspaceDialog(props: ParentProps<{ close: () => void; title: s
       <Dialog.Portal>
         <Dialog.Overlay class="agent-template-backdrop">
           <Dialog.Content class="agent-template-dialog panabot-dialog">
-            <Dialog.Title>{props.title}</Dialog.Title>
+            <div class="panabot-dialog-heading">
+              <Dialog.Title>{props.title}</Dialog.Title>
+              <IconButton label={t('common.close')} variant="ghost" onClick={props.close}>
+                <X aria-hidden="true" />
+              </IconButton>
+            </div>
             {props.children}
           </Dialog.Content>
         </Dialog.Overlay>

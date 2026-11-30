@@ -10,12 +10,18 @@ import { getInnerCssVariables, getOuterCssVariables } from './cssVariables';
 import { LayoutContainerContext } from './LayoutContainerContext';
 import { styles } from './style';
 
-const DesktopLayoutContainer: FC<PropsWithChildren> = ({ children }) => {
+const DesktopLayoutContainer: FC<PropsWithChildren<{ sidebarHidden?: boolean }>> = ({
+  children,
+  sidebarHidden,
+}) => {
   const innerContainerRef = useRef<HTMLDivElement>(null);
   const isDarkMode = useIsDark();
   const [expand] = useGlobalStore((s) => [systemStatusSelectors.showLeftPanel(s)]);
 
-  const outerCssVariables = useMemo(() => getOuterCssVariables({ expand }), [expand]);
+  const outerCssVariables = useMemo(
+    () => getOuterCssVariables({ expand: expand && !sidebarHidden }),
+    [expand, sidebarHidden],
+  );
 
   const innerCssVariables = useMemo(
     () => getInnerCssVariables({ isDark: isDarkMode }),

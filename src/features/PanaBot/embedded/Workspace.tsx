@@ -19,6 +19,7 @@ import DevicePanel from '../device/DevicePanel';
 import Dictation from '../Dictation';
 import IntegrationsPanel from '../integrations/IntegrationsPanel';
 import Library from '../Library';
+import { runReasonKeys } from '../runReasons';
 import { styles } from '../styles';
 import { useLiveRun } from '../useLiveRun';
 import { useLocalWorkspace } from '../useLocalWorkspace';
@@ -28,6 +29,7 @@ import { useHostDictation } from './useHostDictation';
 
 interface Props {
   defaultModel: string;
+  focused: boolean;
   scope: PanabotScope;
   workspace: string;
 }
@@ -51,12 +53,17 @@ function Frame({
     latest.current = { state, progress, perform };
   });
   useLayoutEffect(() => {
+    // React Activity preserves the document but closes its port between tabs.
+    // Keep the existing view and draft visible until input can reach the host.
+    const iframe = frame.current;
+    if (iframe) iframe.inert = true;
     const timer = window.setTimeout(() => setFailed(true), 12_000);
     const connection = workspacePort({
       frame: () => frame.current?.contentWindow ?? null,
       run: (action) => latest.current.perform(action),
       connected: () => {
         window.clearTimeout(timer);
+        if (iframe) iframe.inert = false;
         setFailed(false);
         connection.send({ type: 'state', state: latest.current.state });
         connection.send({ type: 'progress', progress: latest.current.progress });
@@ -65,6 +72,7 @@ function Frame({
     port.current = connection;
     return () => {
       window.clearTimeout(timer);
+      if (iframe) iframe.inert = true;
       connection.close();
       port.current = null;
     };
@@ -104,7 +112,7 @@ function Frame({
   );
 }
 
-export default function Workspace({ defaultModel, scope, workspace }: Props) {
+export default function Workspace({ defaultModel, focused, scope, workspace }: Props) {
   const { t, i18n } = useTranslation('panabot');
   const { isDarkMode } = useThemeMode();
   const [panel, setPanel] = useState<WorkspacePanel | null>(null);
@@ -114,6 +122,16 @@ export default function Workspace({ defaultModel, scope, workspace }: Props) {
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
   const dictation = useHostDictation(!!snapshot);
+  const frameSlot = useRef<HTMLDivElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const wasInPanel = useRef(false);
+  const showingPanel = Boolean(panel || dictation.open);
+  useLayoutEffect(() => {
+    if (showingPanel) backButton.current?.focus();
+    else if (wasInPanel.current) frameSlot.current?.querySelector('iframe')?.focus();
+    wasInPanel.current = showingPanel;
+  }, [showingPanel]);
+
   const progress = useLiveRun(
     scope,
     !!snapshot?.runs.some((run) => run.status === 'running' || run.status === 'queued'),
@@ -138,18 +156,42 @@ export default function Workspace({ defaultModel, scope, workspace }: Props) {
     };
   }, [attempt, scope]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const reasonLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(runReasonKeys(scope.organizationId !== null)).map(([code, key]) => [
+          code,
+          t(key),
+        ]),
+      ),
+    [scope.organizationId, t],
+  );
   const state = useMemo<EmbeddedWorkspace | undefined>(
     () =>
       snapshot && {
+        auxiliaryOpen: showingPanel,
         canOpenWallet: scope.organizationId === null,
         dark: isDarkMode,
         defaultModel,
+        focused,
         locale,
         models,
+        reasonLabels,
         snapshot,
         workspace,
       },
-    [defaultModel, isDarkMode, locale, models, scope.organizationId, snapshot, workspace],
+    [
+      defaultModel,
+      focused,
+      isDarkMode,
+      locale,
+      models,
+      reasonLabels,
+      showingPanel,
+      scope.organizationId,
+      snapshot,
+      workspace,
+    ],
   );
 
   const perform = async (action: WorkspaceAction) => {
@@ -232,21 +274,26 @@ export default function Workspace({ defaultModel, scope, workspace }: Props) {
       )}
       {!snapshot && !error && <Text role="status">{t('loading')}</Text>}
       {snapshot && state && (
-        <>
-          <div className={styles.frameSlot} hidden={!!panel || dictation.open}>
+        <div className={styles.workspaceStack}>
+          <div
+            aria-hidden={showingPanel || undefined}
+            className={styles.frameSlot}
+            inert={showingPanel}
+            ref={frameSlot}
+          >
             <Frame perform={perform} progress={progress} state={state} />
           </div>
           {dictation.open && (
             <section aria-label={t('dictation.start')} className={styles.auxiliaryPanel}>
-              <Button size="small" onClick={() => dictation.finish(null)}>
+              <Button ref={backButton} size="small" onClick={() => dictation.finish(null)}>
                 {t('library.close')}
               </Button>
               <Dictation disabled={busy} locale={locale} scope={scope} onText={dictation.finish} />
             </section>
           )}
           {panel && (
-            <section className={styles.auxiliaryPanel}>
-              <Button size="small" onClick={() => setPanel(null)}>
+            <section aria-label={t(`tabs.${panel}`)} className={styles.auxiliaryPanel}>
+              <Button ref={backButton} size="small" onClick={() => setPanel(null)}>
                 {t('library.close')}
               </Button>
               {panel === 'browser' && (
@@ -278,7 +325,7 @@ export default function Workspace({ defaultModel, scope, workspace }: Props) {
               )}
             </section>
           )}
-        </>
+        </div>
       )}
     </Flexbox>
   );

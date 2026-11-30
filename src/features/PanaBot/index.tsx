@@ -1,15 +1,16 @@
 'use client';
 
 import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button, Select } from '@lobehub/ui/base-ui';
-import { BotIcon } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Button, DropdownMenu, Select } from '@lobehub/ui/base-ui';
+import { BotIcon, Maximize2, Minimize2, MonitorCog, ShieldOff } from 'lucide-react';
+import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 
 import { getPanabotBridge, type PanabotBootstrap } from './bridge';
 import Workspace from './embedded/Workspace';
+import { PanabotFocusContext } from './focus';
 import { styles } from './styles';
 
 function scopeOptionValue(organizationId: string | null) {
@@ -18,6 +19,7 @@ function scopeOptionValue(organizationId: string | null) {
 
 function DeviceSession() {
   const { t } = useTranslation('panabot');
+  const { focused, setFocused } = use(PanabotFocusContext);
   const [boot, setBoot] = useState<PanabotBootstrap>();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -80,10 +82,68 @@ function DeviceSession() {
   );
 
   return (
-    <Flexbox className={styles.body} gap={8}>
-      <header className={boot?.consent && ownerKey && scope ? styles.workspaceHeading : styles.row}>
-        <Icon icon={BotIcon} size={28} />
-        <h1 className={styles.heading}>{t('title')}</h1>
+    <Flexbox className={styles.body}>
+      <header className={styles.toolbar}>
+        <div className={styles.row}>
+          <Icon icon={BotIcon} size={18} />
+          <h1 className={boot?.consent && ownerKey ? styles.workspaceHeading : styles.toolbarTitle}>
+            {t('title')}
+          </h1>
+          {boot?.consent && ownerKey && (
+            <label className={styles.workspaceSelector}>
+              <span className={styles.workspaceHeading}>{t('scope.label')}</span>
+              <Select
+                aria-label={t('scope.label')}
+                placeholder={t('scope.none')}
+                size="small"
+                value={allowed ? scopeOptionValue(organizationId) : undefined}
+                options={boot.scopes.map((s) => ({
+                  label: s.organizationId === null ? t('scope.personal') : s.label,
+                  value: scopeOptionValue(s.organizationId),
+                }))}
+                onChange={(v) => {
+                  const candidate = boot.scopes.find(
+                    (s) => scopeOptionValue(s.organizationId) === v,
+                  );
+                  if (candidate) setOrganizationId(candidate.organizationId);
+                }}
+              />
+            </label>
+          )}
+        </div>
+        <div className={styles.row}>
+          <Button
+            aria-pressed={focused}
+            data-testid="panabot-focus-toggle"
+            icon={focused ? Minimize2 : Maximize2}
+            size="small"
+            type="text"
+            onClick={() => setFocused(!focused)}
+          >
+            {t(focused ? 'focus.exit' : 'focus.enter')}
+          </Button>
+          {boot?.consent && (
+            <DropdownMenu
+              items={[
+                {
+                  icon: ShieldOff,
+                  key: 'revoke',
+                  label: t('consent.revoke'),
+                  onClick: () => void consent(false),
+                },
+              ]}
+            >
+              <Button
+                aria-label={t('consent.settings')}
+                disabled={busy}
+                icon={MonitorCog}
+                size="small"
+                title={t('consent.settings')}
+                type="text"
+              />
+            </DropdownMenu>
+          )}
+        </div>
       </header>
       {error && (
         <div className={styles.row} role="alert">
@@ -97,18 +157,14 @@ function DeviceSession() {
       {boot && !ownerKey && (
         <div className={styles.row}>
           <Text role="status">{t('signIn')}</Text>
-          {boot.consent && (
-            <Button disabled={busy} onClick={() => void consent(false)}>
-              {t('consent.revoke')}
-            </Button>
-          )}
         </div>
       )}
       {boot && ownerKey && !boot.consent && (
-        <section className={styles.panel}>
+        <section className={styles.consentPanel}>
           <Flexbox align="flex-start" gap={12}>
             <h2 className={styles.subtitle}>{t('consent.title')}</h2>
             <p className={styles.prompt}>{t('consent.description')}</p>
+            <p className={styles.consentHint}>{t('consent.duration')}</p>
             <Button disabled={busy} type="primary" onClick={() => void consent(true)}>
               {t('consent.allow')}
             </Button>
@@ -125,31 +181,10 @@ function DeviceSession() {
               </Button>
             </div>
           )}
-          <div className={styles.row}>
-            <label className={styles.workspaceSelector}>
-              {t('scope.label')}
-              <Select
-                placeholder={t('scope.none')}
-                value={allowed ? scopeOptionValue(organizationId) : undefined}
-                options={boot.scopes.map((s) => ({
-                  label: s.organizationId === null ? t('scope.personal') : s.label,
-                  value: scopeOptionValue(s.organizationId),
-                }))}
-                onChange={(v) => {
-                  const candidate = boot.scopes.find(
-                    (s) => scopeOptionValue(s.organizationId) === v,
-                  );
-                  if (candidate) setOrganizationId(candidate.organizationId);
-                }}
-              />
-            </label>
-            <Button disabled={busy} size="small" type="text" onClick={() => void consent(false)}>
-              {t('consent.revoke')}
-            </Button>
-          </div>
           {scope ? (
             <Workspace
               defaultModel={boot.defaultModel}
+              focused={focused}
               key={JSON.stringify(scope)}
               scope={scope}
               workspace={

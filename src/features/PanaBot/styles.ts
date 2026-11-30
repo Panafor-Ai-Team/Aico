@@ -12,7 +12,7 @@ export const styles = createStaticStyles(({ css }) => ({
 
     width: 100%;
     height: 100%;
-    padding: 12px;
+    padding: 0;
 
     color: ${cssVar.colorText};
 
@@ -22,6 +22,35 @@ export const styles = createStaticStyles(({ css }) => ({
     width: 100%;
     height: 100%;
     margin-inline: auto;
+  `,
+  toolbar: css`
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    justify-content: space-between;
+
+    min-block-size: 38px;
+    padding-inline: 12px;
+    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  toolbarTitle: css`
+    margin: 0;
+    font-size: ${cssVar.fontSize};
+    font-weight: 600;
+  `,
+  consentPanel: css`
+    align-self: center;
+
+    width: min(100%, 520px);
+    margin-block: auto;
+    padding: 24px;
+
+    line-height: 1.75;
+  `,
+  consentHint: css`
+    margin: 0;
+    font-size: ${cssVar.fontSizeSM};
+    color: ${cssVar.colorTextSecondary};
   `,
   workspaceHeading: css`
     position: absolute;
@@ -47,16 +76,29 @@ export const styles = createStaticStyles(({ css }) => ({
     flex: 1;
     min-block-size: 0;
   `,
-  frameSlot: css`
+  workspaceStack: css`
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     flex: 1;
+    min-height: 0;
+
+    > * {
+      grid-area: 1 / 1;
+    }
+  `,
+  frameSlot: css`
     min-block-size: 0;
+
+    &[inert] {
+      visibility: hidden;
+    }
   `,
   embeddedFrame: css`
     display: block;
 
     width: 100%;
     height: 100%;
-    min-height: 360px;
+    min-height: 0;
     border: 0;
 
     background: ${cssVar.colorBgContainer};
@@ -67,6 +109,8 @@ export const styles = createStaticStyles(({ css }) => ({
     flex-direction: column;
     gap: 12px;
     align-items: stretch;
+
+    padding: 12px;
 
     > button:first-child {
       align-self: flex-start;
@@ -315,6 +359,12 @@ export const styles = createStaticStyles(({ css }) => ({
     min-width: 0;
 
     font-weight: 500;
+  `,
+  skillPreview: css`
+    overflow: hidden;
+    color: ${cssVar.colorTextSecondary};
+    text-overflow: ellipsis;
+    white-space: nowrap;
   `,
   prompt: css`
     margin: 0;

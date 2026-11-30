@@ -1,5 +1,5 @@
 import type { FilePreview, StoredFileRow } from '@openbot/contracts/ipc';
-import { Button } from '@openbot/ui';
+import { Button, Plus } from '@openbot/ui';
 import FilePreviewPanel from '@openbot/ui/features/conversation/FilePreviewPanel';
 import { FileList } from '@openbot/ui/features/files/FileList';
 import { PageHeader } from '@openbot/ui/features/window/PageHeader';
@@ -9,6 +9,8 @@ import { createMemo, createSignal, onCleanup, Show } from 'solid-js';
 import type { PanabotAttachment } from '../src/common/panabot/contracts';
 import type { EmbeddedWorkspace, WorkspaceAction } from './contract';
 import { agentProfile, attachment } from './presentation';
+import { closeSectionOnEscape, createSectionFocus, SectionBack } from './SectionDetail';
+import { sectionTerms } from './sectionLabels';
 
 type FileKind = 'attachment' | 'report';
 interface Props {
@@ -46,6 +48,8 @@ function identity(row: StoredFileRow) {
 
 export function FilesView(props: Props) {
   const { t, format } = useText();
+  const focus = createSectionFocus();
+  const terms = () => sectionTerms(props.state.locale);
   const [selection, setSelection] = createSignal<{
     row: StoredFileRow;
     preview: FilePreview;
@@ -76,6 +80,7 @@ export function FilesView(props: Props) {
     setSelection(null);
     setReading(false);
     setError(null);
+    focus.restore();
   };
   const choose = async () => {
     if (picking()) return;
@@ -84,7 +89,7 @@ export function FilesView(props: Props) {
     try {
       await props.request({ type: 'attach' });
     } catch {
-      if (live) setError(t('conversation.tasks.error.send'));
+      if (live) setError(terms().attachFailed);
     } finally {
       if (live) setPicking(false);
     }
@@ -98,6 +103,7 @@ export function FilesView(props: Props) {
   };
   const show = async (row: StoredFileRow) => {
     const token = ++load;
+    focus.capture(() => focus.find('[data-file-id="' + CSS.escape(row.id) + '"] .file-row-main'));
     setReading(true);
     setError(null);
     setSelection(null);
@@ -121,6 +127,7 @@ export function FilesView(props: Props) {
         bytes: new TextEncoder().encode(value.text),
       };
       setSelection({ preview, row, truncatedAt: value.truncated ? value.text.length : null });
+      focus.detail();
     } catch {
       if (live && token === load) setError(t('preview.unavailable'));
     } finally {
@@ -145,18 +152,20 @@ export function FilesView(props: Props) {
   return (
     <section
       aria-label={t('files.library.title')}
-      class="conversation-panel library-page"
-      style={{ 'width': '100%', 'min-width': 0, 'display': 'flex', 'flex-direction': 'row' }}
+      class="panabot-section library-page"
+      data-detail={selection() ? '' : undefined}
+      data-panabot-section="files"
+      ref={focus.ref}
+      style={{ '--panabot-inspector-width': width() + 'px' }}
+      onKeyDown={(event) => {
+        if (selection()) closeSectionOnEscape(event, close);
+      }}
     >
-      <div
-        style={{
-          'flex': '1',
-          'min-width': 0,
-          'overflow': 'auto',
-          'padding': 'var(--space-4, 16px)',
-        }}
-      >
-        <PageHeader hostName={props.state.workspace} title={t('files.library.title')}>
+      <Show when={selection()}>
+        <SectionBack close={close} label={terms().backFiles} />
+      </Show>
+      <div class="panabot-files-list">
+        <PageHeader title={t('files.library.title')}>
           <Button
             disabled={picking()}
             size="sm"
@@ -164,10 +173,11 @@ export function FilesView(props: Props) {
             variant="outline"
             onClick={() => void choose()}
           >
-            {t('composer.add.files')}
+            <Plus aria-hidden="true" />
+            {terms().addFile}
           </Button>
         </PageHeader>
-        <Show when={error()}>{(message) => <p role="alert">{message()}</p>}</Show>
+        <Show when={!selection() && error()}>{(message) => <p role="alert">{message()}</p>}</Show>
         <Show when={reading()}>
           <p role="status">{t('common.loading')}</p>
         </Show>
@@ -191,33 +201,42 @@ export function FilesView(props: Props) {
             if (action === 'download') return save(row);
           }}
         />
-        <Show when={selection()?.truncatedAt != null}>
-          <p role="status">
-            {t('preview.truncated', { limit: format.number(selection()?.truncatedAt ?? 0) })}
-          </p>
-        </Show>
       </div>
       <Show when={selection()}>
         {(current) => (
-          <FilePreviewPanel
-            agents={agents()}
-            allowExternalOpen={current().row.source === 'generated'}
-            fileKey={current().row.id}
-            maxWidth={() => Math.max(300, window.innerWidth - 260)}
-            preview={current().preview}
-            readWidth={width}
-            readWrapLines={wrap}
-            remoteContent={false}
-            onClose={close}
-            onDownload={() => void save(current().row)}
-            onOpenExternally={() => void openArtifact(current().row)}
-            onOpenLink={(url) => void openExternal(url)}
-            onOpenSharedFile={() => setError(t('preview.unavailable'))}
-            onResetWidth={() => setWidth(440)}
-            onResizeEnd={setWidth}
-            onWidthChange={setWidth}
-            onWrapLinesChange={setWrap}
-          />
+          <div class="panabot-file-detail">
+            <FilePreviewPanel
+              agents={agents()}
+              allowExternalOpen={current().row.source === 'generated'}
+              fileKey={current().row.id}
+              maxWidth={() => Math.max(300, focus.width() - 325)}
+              preview={current().preview}
+              readWidth={width}
+              readWrapLines={wrap}
+              remoteContent={false}
+              onClose={close}
+              onDownload={() => void save(current().row)}
+              onOpenExternally={() => void openArtifact(current().row)}
+              onOpenLink={(url) => void openExternal(url)}
+              onOpenSharedFile={() => setError(t('preview.unavailable'))}
+              onResetWidth={() => setWidth(440)}
+              onResizeEnd={setWidth}
+              onWidthChange={setWidth}
+              onWrapLinesChange={setWrap}
+            />
+            <Show when={current().truncatedAt != null}>
+              <p class="panabot-file-notice" role="status">
+                {t('preview.truncated', { limit: format.number(current().truncatedAt ?? 0) })}
+              </p>
+            </Show>
+            <Show when={error()}>
+              {(message) => (
+                <p class="panabot-file-notice" role="alert">
+                  {message()}
+                </p>
+              )}
+            </Show>
+          </div>
         )}
       </Show>
     </section>

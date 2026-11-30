@@ -1,5 +1,4 @@
-/* OpenBot's renderer CSS owns the controls, rail, sidebar and conversation.
-   These rules fit those surfaces into the desktop tab and style PanaChat adapters. */
+/* The tab uses the donor's rail, roster, conversation and controls. */
 html,
 body,
 #root {
@@ -10,7 +9,7 @@ body,
 }
 
 :root[lang^='fa'] {
-  --openbot-font-sans: Vazirmatn, Inter Variable, system-ui, sans-serif;
+  --openbot-font-sans: Vazirmatn, 'Inter Variable', system-ui, sans-serif;
 }
 
 .panabot-embed {
@@ -18,39 +17,186 @@ body,
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: var(--server-rail-width) var(--left-panel-width) minmax(0, 1fr);
 }
-
+.panabot-embed[data-navigation='drawer'] {
+  grid-template-columns: var(--server-rail-width) minmax(0, 1fr);
+}
 .panabot-embed :is(.window-drag, .window-rail) {
   -webkit-app-region: no-drag;
 }
-
-.panabot-workspace-content,
-.panabot-workspace-content > .conversation-panel {
+.panabot-embed > .window-rail {
+  grid-area: 1 / 1;
+  padding-block-start: 8px;
+  border-inline-end: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-sidebar);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.panabot-embed[data-navigation='drawer'] > .window-rail {
+  padding-block-start: 48px;
+}
+.panabot-embed .window-rail-server-slot:has(.panabot-navigation-toggle) {
+  position: absolute;
+  inset-block-start: 6px;
+  inset-inline: 0;
+}
+.panabot-embed .window-rail-server-slot:has(.panabot-navigation-toggle)::before {
+  display: none;
+}
+.panabot-embed > .sidebar {
+  grid-area: 1 / 2;
+}
+.panabot-embed .sidebar-topbar {
+  padding-inline: 12px 6px;
+  border-block-end: 0;
+}
+.panabot-embed .sidebar-server-name:disabled {
+  display: none;
+}
+.panabot-roster-title {
+  order: -1;
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font: inherit;
+  font-weight: var(--openbot-weight-semibold);
+}
+.panabot-navigation-scrim.ui-dialog-overlay {
+  position: fixed;
+  inset: 0;
+  background: color-mix(in srgb, var(--openbot-text-primary) 16%, transparent);
+}
+.panabot-navigation-drawer.ui-dialog-content {
+  position: fixed;
+  z-index: var(--openbot-layer-dialog);
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: flex;
+  flex-direction: column;
+  width: min(19rem, calc(100% - 48px));
+  max-height: 100%;
+  border: 0;
+  border-inline-end: 1px solid var(--openbot-border);
+  border-radius: 0;
+  background: var(--openbot-bg-sidebar);
+  color: var(--openbot-text-primary);
+}
+.panabot-navigation-drawer > .panabot-dialog-heading {
+  padding-inline: 16px 12px;
+  min-block-size: 48px;
+}
+.panabot-navigation-drawer > .sidebar {
+  flex: 1;
   min-height: 0;
-  min-width: 0;
-  height: 100%;
+  border: 0;
+}
+.panabot-navigation-drawer .sidebar-topbar {
+  display: none;
 }
 
 .panabot-workspace-content {
+  min-width: 0;
+  min-height: 0;
+  grid-column: -2 / -1;
+  grid-row: 1;
   overflow: auto;
 }
-
+.panabot-workspace-content > .conversation-panel {
+  min-inline-size: 0;
+  min-block-size: 0;
+  block-size: 100%;
+}
+.panabot-conversation {
+  --conversation-column-width: 52rem;
+}
+.panabot-conversation > .conversation-header {
+  min-block-size: 48px;
+  padding-inline: clamp(8px, 2%, 24px);
+}
+.panabot-conversation .provider-model-trigger {
+  min-width: 0;
+  max-inline-size: clamp(112px, 22vw, 208px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.panabot-conversation > .composer-wrap {
+  inline-size: min(100%, 52rem);
+  align-self: center;
+  padding-inline: clamp(12px, 4%, 32px);
+  padding-block-end: clamp(12px, 2vh, 24px);
+}
+.panabot-conversation[data-empty-chat] > .agent-thread-scroll,
+.panabot-conversation[data-archived] > .composer-wrap {
+  display: none;
+}
+.panabot-conversation[data-empty-chat] {
+  overflow-y: auto;
+}
 .panabot-empty-chat {
-  pointer-events: none;
-  position: absolute;
-  inset: 0 0 88px;
-  display: grid;
-  place-items: center;
+  flex: 0 0 auto;
+  margin-block-start: auto;
+  padding: 16px clamp(16px, 4%, 32px) clamp(16px, 3vh, 28px);
 }
 .panabot-empty-chat > .agent-chat-empty {
-  min-inline-size: 0;
-  inline-size: 100%;
-  padding-inline: 12px;
+  height: auto;
+  padding: 0;
+  grid-auto-rows: auto;
 }
-
+.panabot-empty-chat .agent-chat-empty-pitch {
+  gap: 12px;
+}
+.panabot-empty-chat .agent-chat-empty-avatar.agent-avatar {
+  width: 48px;
+  height: 48px;
+  margin: 0;
+}
+.panabot-empty-chat .agent-chat-empty-title,
+.panabot-welcome h1 {
+  max-inline-size: 24em;
+  margin: 0;
+  color: var(--openbot-text-primary);
+  font-size: clamp(1.375rem, 2.8vw, 1.75rem);
+  font-weight: 550;
+  line-height: 1.35;
+  text-align: center;
+  text-wrap: balance;
+}
+:root[lang^='fa'] .panabot-empty-chat .agent-chat-empty-title,
+:root[lang^='fa'] .panabot-welcome h1 {
+  letter-spacing: normal;
+  line-height: 1.6;
+}
+.panabot-conversation[data-empty-chat] > :is(.composer-wrap, .panabot-archived-action) {
+  flex-shrink: 0;
+  margin-block-end: auto;
+  padding-block-end: 24px;
+}
+.panabot-conversation[data-empty-chat] .composer-wrap {
+  inline-size: min(100%, 44rem);
+}
+.panabot-conversation .composer {
+  border-color: var(--openbot-border);
+  box-shadow: 0 3px 12px color-mix(in srgb, var(--openbot-text-primary) 5%, transparent);
+}
+.panabot-conversation .composer:focus-within {
+  border-color: var(--openbot-text-muted);
+}
 .panabot-no-agent,
 .panabot-start {
   display: grid;
   place-items: center;
+}
+.panabot-welcome,
+.panabot-history-error,
+.panabot-archived-action {
+  display: grid;
+  justify-items: center;
+  gap: 16px;
+  padding: 16px;
+  text-align: center;
+}
+.panabot-welcome-icon {
+  width: 36px;
+  height: 36px;
+  color: var(--openbot-text-muted);
 }
 
 .panabot-edit-form,
@@ -59,9 +205,32 @@ body,
   display: grid;
   gap: 8px;
 }
-
+.panabot-edit-form {
+  gap: 16px;
+}
 .panabot-dialog {
+  gap: 16px;
+  max-block-size: calc(100% - 24px);
   padding: 20px;
+  overflow-y: auto;
+}
+.panabot-dialog-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.panabot-dialog-heading h2 {
+  margin: 0;
+  font-size: var(--openbot-text-lg);
+  font-weight: var(--openbot-weight-semibold);
+}
+.panabot-shortcuts > .ui-button {
+  justify-content: start;
+}
+.panabot-search-empty {
+  margin: 0;
+  color: var(--openbot-text-secondary);
 }
 .panabot-actions {
   display: flex;
@@ -75,7 +244,9 @@ body,
 }
 .panabot-preview {
   position: absolute;
-  inset: 8px 8px auto;
+  z-index: 12;
+  inset-block: 8px auto;
+  inset-inline: 8px;
   padding: 12px;
   border: 1px solid var(--openbot-border);
   background: var(--openbot-bg-surface);
@@ -85,7 +256,6 @@ body,
   overflow: auto;
   white-space: pre-wrap;
 }
-
 .panabot-schedule {
   min-height: 100%;
 }
@@ -93,4 +263,19 @@ body,
   display: flex;
   justify-content: flex-end;
   padding-inline: 12px;
+}
+
+@media (max-height: 380px) {
+  .panabot-empty-chat {
+    padding-block: 8px;
+  }
+  .panabot-empty-chat .agent-chat-empty-avatar.agent-avatar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panabot-embed {
+    transition: none;
+  }
 }

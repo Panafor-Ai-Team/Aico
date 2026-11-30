@@ -11,6 +11,19 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { _electron as electron, expect } from '@playwright/test';
 
+import {
+  checkEmptyComposer,
+  checkFocus,
+  checkFocusLayout,
+  checkShellNavigation,
+  navigateSection,
+  setFocus,
+  verifyCompactWorkspace,
+  verifyReadingPosition,
+  visitAuxiliarySections,
+  withAgentList,
+} from './panabot-workspace-smoke.mjs';
+
 const executable = process.argv[2];
 assert(
   executable && path.isAbsolute(executable),
@@ -27,7 +40,8 @@ const profile = path.join(dir, 'profile');
 const storage = path.join(profile, 'storage');
 const settings = path.join(profile, 'panachat-settings.json');
 const attachment = path.join(dir, 'quarters.csv');
-const report = 'Synthetic signed-in mission completed.';
+const report = 'Review completed. Q2 reached 15, up from 10 in Q1.';
+const partialReply = 'Review completed.';
 const evidenceDir = process.env.PANABOT_EVIDENCE_DIR;
 // Optional directory containing a synthetic WAV plus the verified multilingual model.
 // Use an isolated package with whisper-cli installed for this additional voice check.
@@ -36,12 +50,19 @@ if (voiceFixture)
   assert(path.isAbsolute(voiceFixture), 'Pass an absolute synthetic voice fixture directory.');
 const subject = 'offline-desktop-test';
 const paidModel = 'managed/test';
-const botName = 'Local smoke analyst';
-const instructions = 'Summarize the selected table.';
+const botName = 'خلاصه‌نویس جلسه';
+const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
 const mainPrompt = 'Summarize the selected rows.';
 const firstThread = 'Quarterly review';
 const secondThread = 'Separate research';
 const firstThreadPrompt = 'The project codename is Alder.';
+const readingReport = [
+  report,
+  ...Array.from(
+    { length: 40 },
+    (_, index) => 'Local checkpoint ' + String(index + 1).padStart(2, '0') + '.',
+  ),
+].join('\n\n');
 const secondThreadPrompt = 'Work on a different project.';
 const followup = 'What is the project codename?';
 const agent = 'agt_desktop_smoke';
@@ -102,7 +123,7 @@ const gateway = createServer(async (req, res) => {
       calls.push(request);
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (request.messages.at(-1)?.content === followup) {
-        const first = 'Synthetic signed-in';
+        const first = partialReply;
         res.write('event: text\ndata: ' + JSON.stringify(first) + '\n\n');
         await new Promise((resolve) => {
           finishStream = resolve;
@@ -111,15 +132,17 @@ const gateway = createServer(async (req, res) => {
         if (res.destroyed) return;
         res.write('event: text\ndata: ' + JSON.stringify(report.slice(first.length)) + '\n\n');
       } else {
-        res.write('event: text\ndata: ' + JSON.stringify(report) + '\n\n');
+        const reply =
+          request.messages.at(-1)?.content === firstThreadPrompt ? readingReport : report;
+        res.write('event: text\ndata: ' + JSON.stringify(reply) + '\n\n');
       }
       res.end('event: stop\ndata: "stop"\n\n');
       return;
     }
     const outputs = {
       'aiModel.getAiProviderModelList': [
-        { displayName: 'Reference model fixture', id: 'managed/reference' },
-        { displayName: 'Local paid model fixture', id: paidModel },
+        { displayName: 'PanaChat Fast', id: 'managed/reference' },
+        { displayName: 'PanaChat Standard', id: paidModel },
       ],
       'aicoBilling.getManagedProviderStatus': {
         brandName: 'PanaChat',
@@ -213,7 +236,6 @@ async function start() {
             '--use-file-for-fake-audio-capture=' + path.join(voiceFixture, 'fixture-flite.wav'),
           ]
         : []),
-      '--no-sandbox',
       '--disable-dev-shm-usage',
       '--disable-gpu',
       '--password-store=basic',
@@ -223,6 +245,7 @@ async function start() {
       '--lang=en-US',
       '--user-data-dir=' + profile,
     ],
+    chromiumSandbox: true,
     cwd: dir,
     env: {
       DISPLAY: process.env.DISPLAY,
@@ -251,6 +274,10 @@ async function start() {
     }
   });
   assert.equal(await desktop.evaluate(({ app }) => app.getPath('userData')), profile);
+  assert(
+    !(await desktop.evaluate(({ app }) => app.commandLine.hasSwitch('no-sandbox'))),
+    'the packaged desktop smoke must run with the Chromium sandbox enabled',
+  );
   assert(
     await desktop.evaluate(({ app }) => app.isPackaged),
     'smoke must exercise a packaged Electron app',
@@ -317,10 +344,8 @@ async function workspace(page) {
   await expect(element).toBeVisible({ timeout: 15_000 });
   await expect(element).toHaveAttribute('src', 'app://panabot/');
   const guest = page.frameLocator(frameSelector);
-  const sidebar = guest.locator('aside#agent-sidebar.sidebar.panel-edge');
-  await expect(sidebar).toBeVisible({ timeout: 15_000 });
-  await expect(guest.locator('nav.window-rail')).toBeVisible();
-  const environment = await sidebar.evaluate(() => ({
+  await expect(guest.locator('nav.window-rail')).toBeVisible({ timeout: 15_000 });
+  const environment = await guest.locator('html').evaluate(() => ({
     href: location.href,
     native: typeof window.electronAPI,
     node: typeof window.require,
@@ -345,16 +370,16 @@ async function createBot(guest) {
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
   const model = form.getByRole('combobox');
-  await expect(model.getByRole('option', { name: 'Reference model fixture' })).toHaveCount(1);
-  await model.selectOption({ label: 'Local paid model fixture' });
+  await expect(model.getByRole('option', { name: 'PanaChat Fast' })).toHaveCount(1);
+  await model.selectOption({ label: 'PanaChat Standard' });
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
   );
-  await expect(
-    guest.locator('.sidebar .agent-row').getByText(botName, { exact: true }),
-  ).toBeVisible();
-  await expect(messages(guest)).toBeVisible();
+  await withAgentList(guest, (list) =>
+    expect(list.getByText(botName, { exact: true })).toBeVisible(),
+  );
+  await checkEmptyComposer(guest, 'What would you like to work on?', instructions);
   await expect(composer(guest)).toBeEditable();
 }
 
@@ -386,19 +411,10 @@ async function selectThread(guest, name) {
   await expect(tabs.getByRole('button', { name: 'Open main chat', exact: true })).toBeVisible();
 }
 
-async function navigateRail(guest, name) {
-  const rail = guest.locator('nav.window-rail');
-  const item = rail.getByRole('button', { name, exact: true });
-  if (await item.isVisible()) {
-    await item.click();
-  } else {
-    await rail.getByRole('button', { name: 'More', exact: true }).click();
-    await guest.getByRole('menuitem', { name, exact: true }).click();
-  }
-}
-
 async function submitPrompt(guest, prompt) {
+  await composer(guest).click();
   await composer(guest).fill(prompt);
+  await expect(composer(guest)).toHaveText(prompt);
   await guest.getByRole('button', { name: 'Send message', exact: true }).click();
   await expect(messages(guest).getByText(prompt, { exact: true })).toBeVisible({ timeout: 10_000 });
 }
@@ -421,7 +437,21 @@ async function terminalRun(page, scope, prompt, status = 'succeeded') {
 async function saveScreenshot(page, name) {
   if (!evidenceDir) return;
   await mkdir(evidenceDir, { recursive: true });
-  await page.screenshot({ animations: 'disabled', path: path.join(evidenceDir, name) });
+  await page.evaluate(
+    () => new Promise((ready) => requestAnimationFrame(() => requestAnimationFrame(ready))),
+  );
+  // Capture the entire native window at the user's zoom. CDP screenshots crop
+  // the right and bottom edges to CSS viewport dimensions when zoomed in.
+  const window = await desktop.browserWindow(page);
+  try {
+    const png = await window.evaluate(async (win) => {
+      const image = await win.webContents.capturePage();
+      return image.toPNG().toString('base64');
+    });
+    await writeFile(path.join(evidenceDir, name), Buffer.from(png, 'base64'));
+  } finally {
+    await window.dispose();
+  }
 }
 
 async function verifyTheme(page, guest) {
@@ -432,7 +462,7 @@ async function verifyTheme(page, guest) {
     await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', colorScheme);
     colors.push(
       await guest
-        .locator('.sidebar')
+        .locator('nav.window-rail')
         .evaluate((node) => getComputedStyle(node).getPropertyValue('--openbot-bg-sidebar').trim()),
     );
   }
@@ -443,10 +473,10 @@ async function verifyTheme(page, guest) {
 }
 
 async function verifyLocales(page, guest) {
-  for (const [locale, direction, agents, newThread] of [
-    ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفتگوی جدید'],
-    ['fr-FR', 'ltr', 'Agents', 'Nouveau fil'],
-    ['en-US', 'ltr', 'Agents', 'New thread'],
+  for (const [locale, direction, agents, newThread, empty] of [
+    ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟'],
+    ['fr-FR', 'ltr', 'Agents', 'Nouveau fil', 'Par quoi souhaitez-vous commencer ?'],
+    ['en-US', 'ltr', 'Agents', 'New thread', 'What would you like to work on?'],
   ]) {
     // The same desktop setting is used by Settings > Language and updates every open tab.
     await page.evaluate(
@@ -463,7 +493,50 @@ async function verifyLocales(page, guest) {
         .locator('header.conversation-header')
         .getByRole('button', { name: newThread, exact: true }),
     ).toBeVisible();
-    if (locale === 'fa-IR') await saveScreenshot(page, 'openbot-persian.png');
+    await checkEmptyComposer(guest, empty, instructions);
+    if (locale === 'fa-IR') {
+      await checkFocus(page, true);
+      const tabInsideStrip = () =>
+        page.locator('[data-active="true"] > [data-tab-title]:visible').evaluate((title) => {
+          const tab = title.parentElement.getBoundingClientRect();
+          const strip = title.parentElement.parentElement.getBoundingClientRect();
+          return (
+            tab.left >= Math.max(0, strip.left) - 2 &&
+            tab.right <= Math.min(innerWidth, strip.right) + 2
+          );
+        });
+      await expect.poll(tabInsideStrip).toBe(true);
+      await saveScreenshot(page, 'panabot-focus-fa.png');
+      const emptyState = await guest.locator('.panabot-conversation').evaluateHandle((panel) => {
+        let disappeared = false;
+        const observer = new MutationObserver(() => {
+          if (!panel.hasAttribute('data-empty-chat')) disappeared = true;
+        });
+        observer.observe(panel, { attributes: true, attributeFilter: ['data-empty-chat'] });
+        return {
+          stop: () => {
+            observer.disconnect();
+            return disappeared;
+          },
+        };
+      });
+      try {
+        await setFocus(page, false);
+        await expect.poll(tabInsideStrip).toBe(true);
+        await expect(guest.locator('#agent-sidebar')).toBeInViewport({ ratio: 0.95 });
+        await checkEmptyComposer(guest, empty, instructions);
+        await saveScreenshot(page, 'panabot-standard-fa.png');
+        await setFocus(page, true);
+        await checkEmptyComposer(guest, empty, instructions);
+        assert.equal(
+          await emptyState.evaluate((probe) => probe.stop()),
+          false,
+          'switching focus reloaded the same conversation and hid its composer heading',
+        );
+      } finally {
+        await emptyState.dispose();
+      }
+    }
   }
 }
 
@@ -504,7 +577,7 @@ async function verifyLocalVoice(page, guest, scope) {
     // The known, synthetic 6.5-second fixture is provided by Chromium's fake capture device.
     await delay(7200);
     await finish.click();
-    await expect(composer(guest)).toContainText(/prepare the meeting notes for monday/i, {
+    await expect(composer(guest)).toContainText(/prepare the meeting notes (?:for|from) monday/i, {
       timeout: 60_000,
     });
     await expect(composer(guest)).toContainText(text);
@@ -515,13 +588,18 @@ async function verifyLocalVoice(page, guest, scope) {
     );
   }
   assert.equal(calls.length, before, 'dictation automatically submitted the private draft');
+  log(
+    voiceFixture
+      ? 'native Whisper transcribed microphone input locally, preserved the unsent draft and removed temporary audio'
+      : 'the unconfigured local dictation panel returned to the same unsent draft',
+  );
   await composer(guest).fill('');
 }
 
 async function verifyWorkflow(page, guest, scope) {
   const before = calls.length;
   const excluded = 'THIS STEP MUST NEVER DISPATCH.';
-  await navigateRail(guest, 'Workflows');
+  await navigateSection(guest, 'workflows');
   const canvas = guest.locator('section.wfn-stage');
   await canvas.getByRole('button', { name: 'New workflow', exact: true }).click();
   await canvas.getByLabel('Workflow name', { exact: true }).fill('Conditional project workflow');
@@ -572,7 +650,7 @@ async function verifyCrmAndCalendar(page, guest, scope, botId) {
   const contactName = 'Example Contact';
   const contactCompany = 'Fixture Company';
   const routineName = 'Daily research';
-  await navigateRail(guest, 'CRM');
+  await navigateSection(guest, 'contacts');
   const crm = guest.locator('section.crm-page');
   await crm.getByRole('button', { name: 'New contact', exact: true }).click();
   const editor = crm.locator('.crm-customer form');
@@ -584,12 +662,12 @@ async function verifyCrmAndCalendar(page, guest, scope, botId) {
   await expect(contacts.getByRole('cell', { name: contactCompany, exact: true })).toBeVisible();
   await saveScreenshot(page, 'openbot-crm.png');
 
-  await navigateRail(guest, 'Schedule');
+  await navigateSection(guest, 'schedule');
   const calendar = guest.locator('section.routine-planner');
   await expect(calendar).toBeVisible();
-  await guest.getByRole('button', { name: 'New schedule', exact: true }).click();
+  await guest.getByRole('button', { name: 'Add daily schedule', exact: true }).click();
   const schedule = guest.getByRole('dialog');
-  await schedule.locator('input[name="name"]').fill(routineName);
+  await schedule.getByRole('textbox', { name: 'Schedule name', exact: true }).fill(routineName);
   await schedule.locator('select[name="agent"]').selectOption({ label: botName });
   await schedule.locator('textarea[name="instructions"]').fill('Summarize the day.');
   await schedule.locator('input[name="time"]').fill('16:15');
@@ -728,6 +806,7 @@ try {
     await page.getByRole('menuitem', { name: /PanaBot/ }).click();
     await page.waitForURL('app://renderer/me/panabot');
     await page.getByRole('heading', { name: 'PanaBot', exact: true }).waitFor();
+    await checkFocus(page, true);
     assert.equal(await botTabTitles.count(), 1);
     assert(
       await originalBotTab.evaluate(
@@ -737,10 +816,8 @@ try {
   };
   await expect(page.locator(frameSelector)).toHaveCount(0);
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
-  const workspacePicker = page
-    .locator('label')
-    .filter({ hasText: 'Data workspace' })
-    .getByRole('combobox');
+  await checkFocus(page, false);
+  const workspacePicker = page.getByRole('combobox', { name: 'Workspace', exact: true });
   await workspacePicker.getByText('Personal', { exact: true }).waitFor({ timeout: 8000 });
   await workspacePicker.click();
   await page.getByRole('option', { name: 'Demo organization', exact: true }).click();
@@ -749,6 +826,7 @@ try {
   await page.getByRole('option', { name: 'Personal', exact: true }).click();
   await workspacePicker.getByText('Personal', { exact: true }).waitFor();
   const guest = await workspace(page);
+  await checkFocusLayout(page, guest);
   await createBot(guest);
   const modelPicker = guest
     .locator('header.conversation-header')
@@ -759,11 +837,13 @@ try {
     await expect
       .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.model)
       .toBe(id);
-    await navigateRail(guest, 'Threads');
-    await navigateRail(guest, 'Agents');
+    await navigateSection(guest, 'tasks');
+    await navigateSection(guest, 'agents');
     await expect(modelPicker).toHaveValue(id);
   }
+  await setFocus(page, false);
   await verifyDisplay(guest);
+  await setFocus(page, true);
   await verifyTheme(page, guest);
   await verifyLocales(page, guest);
   await verifyLocalVoice(page, guest, scope);
@@ -790,17 +870,25 @@ try {
   await workspacePicker.click();
   await page.getByRole('option', { name: 'Demo organization', exact: true }).click();
   const otherGuest = await workspace(page);
-  await expect(
-    otherGuest.locator('.sidebar .agent-row').getByText(botName, { exact: true }),
-  ).toHaveCount(0);
+  await withAgentList(otherGuest, (list) =>
+    expect(list.getByText(botName, { exact: true })).toHaveCount(0),
+  );
   await workspacePicker.click();
   await page.getByRole('option', { name: 'Personal', exact: true }).click();
   await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
   const mainDraft = 'Keep this PanaBot draft';
   await composer(guest).fill(mainDraft);
-  await navigateRail(guest, 'Threads');
+  const beforeAuxiliary = calls.length;
+  await visitAuxiliarySections(page, guest, botName);
+  assert.equal(
+    calls.length,
+    beforeAuxiliary,
+    'opening local tools or saving groups and skills dispatched a paid request',
+  );
+  await expect(composer(guest)).toHaveText(mainDraft);
+  await navigateSection(guest, 'tasks');
   await expect(guest.locator('.tasks-page')).toBeVisible();
-  await navigateRail(guest, 'Agents');
+  await navigateSection(guest, 'agents');
   await expect(composer(guest)).toHaveText(mainDraft);
 
   await desktop.evaluate(({ dialog }, file) => {
@@ -855,7 +943,7 @@ try {
   assert(reportPath);
   assert.equal(await readFile(path.join(profile, reportPath), 'utf8'), report);
   await saveScreenshot(page, 'conversation.png');
-  await navigateRail(guest, 'Library');
+  await navigateSection(guest, 'files');
   const library = guest.locator('.library-page');
   const preview = library.locator('.file-preview-panel');
   await library.locator('.file-row-main').filter({ hasText: 'quarters.csv' }).click();
@@ -864,7 +952,7 @@ try {
   await library.locator('.file-row-main').filter({ hasText: artifact.name }).click();
   await expect(preview).toContainText(report);
   await saveScreenshot(page, 'openbot-files.png');
-  await navigateRail(guest, 'Agents');
+  await navigateSection(guest, 'agents');
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
   log(
     'one authenticated model call, metering, selected CSV, visible response and local report verified',
@@ -873,14 +961,17 @@ try {
   const homeTab = page.locator('[data-tab-title]:visible').filter({ hasText: /^Home$/ });
   await composer(guest).fill(mainDraft);
   await homeTab.click();
+  await checkShellNavigation(page, true);
   await expect(homeEditor).toHaveText('Preserved local draft');
   await reopenFromMenu(page.getByRole('button', { name: 'Agent', exact: true }));
   await expect(composer(guest)).toHaveText(mainDraft);
   await homeTab.click();
+  await checkShellNavigation(page, true);
   await expect(homeEditor).toHaveText('Preserved local draft');
   const recent = page.locator('a[href="' + chatPath + '"]:visible').first();
   await recent.click({ timeout: 12_000 });
   await page.waitForURL('app://renderer' + chatPath);
+  await checkShellNavigation(page, true, chatPath);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible({ timeout: 12_000 });
   const topicEditor = page.locator('[contenteditable="true"]:visible').first();
   await topicEditor.fill('Unsent conversation draft');
@@ -892,6 +983,7 @@ try {
   await expect(composer(guest)).toHaveText(mainDraft);
   await originalTopicTab.click();
   await page.waitForURL('app://renderer' + chatPath);
+  await checkShellNavigation(page, true, chatPath);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
   await expect(topicEditor).toHaveText('Unsent conversation draft');
   await botTabTitles.click();
@@ -904,9 +996,7 @@ try {
   await submitPrompt(guest, blockedPrompt);
   await terminalRun(page, scope, blockedPrompt, 'blocked');
   await expect(
-    guest
-      .getByRole('status')
-      .filter({ hasText: 'The selected workspace has no available model credit.' }),
+    guest.getByRole('status').filter({ hasText: 'Your wallet has insufficient credit.' }),
   ).toBeVisible();
   assert.equal(calls.length, 1);
   await guest.getByRole('button', { name: 'Open wallet', exact: true }).click();
@@ -924,7 +1014,8 @@ try {
   await submitPrompt(guest, firstThreadPrompt);
   const firstThreadRun = await terminalRun(page, scope, firstThreadPrompt);
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
-  await composer(guest).fill(followup);
+  await verifyReadingPosition(page, guest, followup);
+  log('focus toggles preserved the current paragraph and unsent reply in a long conversation');
   await newThread(guest, secondThread);
   await expect(composer(guest)).toHaveText('');
   await submitPrompt(guest, secondThreadPrompt);
@@ -938,10 +1029,10 @@ try {
   await selectThread(guest, firstThread);
   await expect(composer(guest)).toHaveText(followup);
   await submitPrompt(guest, followup);
-  await expect(messages(guest).getByText('Synthetic signed-in', { exact: true })).toBeVisible({
+  await expect(messages(guest).getByText(partialReply, { exact: true })).toBeVisible({
     timeout: 12_000,
   });
-  await navigateRail(guest, 'Threads');
+  await navigateSection(guest, 'tasks');
   await guest.locator('.tasks-page-row').filter({ hasText: followup }).click();
   const taskPanel = guest.locator('.tasks-panel');
   await expect(taskPanel).toBeVisible();
@@ -949,12 +1040,18 @@ try {
   await taskPanel.getByRole('button', { name: 'Open in chat', exact: true }).click();
   await expect(messages(guest).getByText(followup, { exact: true })).toBeVisible();
   const paidRequestsBeforeReturn = calls.length;
+  const streamDraft = 'Keep this unsent reply while the model is streaming.';
+  await composer(guest).fill(streamDraft);
+  await setFocus(page, false);
+  await expect(composer(guest)).toHaveText(streamDraft);
+  await setFocus(page, true);
+  await expect(composer(guest)).toHaveText(streamDraft);
   // A sidebar conversation link navigates the current tab. Select an existing
   // inactive tab in the tab bar to keep the streaming workspace alive.
   await page.locator(':not([data-active="true"]) > [data-tab-title]:visible').first().click();
   await expect(page).not.toHaveURL('app://renderer/me/panabot');
   await botTabTitles.click();
-  await expect(messages(guest).getByText('Synthetic signed-in', { exact: true })).toBeVisible({
+  await expect(messages(guest).getByText(partialReply, { exact: true })).toBeVisible({
     timeout: 12_000,
   });
   assert.equal(
@@ -962,12 +1059,13 @@ try {
     paidRequestsBeforeReturn,
     'resuming a streaming tab duplicated its model request',
   );
+  await expect(composer(guest)).toHaveText(streamDraft);
   assert.equal(typeof finishStream, 'function');
   finishStream();
   await terminalRun(page, scope, followup);
   const context = calls[4].messages;
   assert(context.some(({ content, role }) => role === 'user' && content === firstThreadPrompt));
-  assert(context.some(({ content, role }) => role === 'assistant' && content === report));
+  assert(context.some(({ content, role }) => role === 'assistant' && content === readingReport));
   assert(!context.some(({ content }) => content === secondThreadPrompt));
   await expect(messages(guest).getByText(report, { exact: true })).toHaveCount(2);
   await saveScreenshot(page, 'openbot-thread.png');
@@ -975,6 +1073,8 @@ try {
     'original thread editor, per-thread draft and model history, live streaming and billing recovery verified',
   );
 
+  // Save a non-default value. A fresh copy of the default cannot satisfy this check.
+  await setFocus(page, true);
   await close();
   const finalPage = await start();
   assert.equal((await invoke(finalPage, 'bootstrap')).consent, true);
@@ -982,8 +1082,16 @@ try {
   assert.equal(restored.bots[0].id, bot.id);
   assert(restored.artifacts.some((file) => file.id === artifact.id));
   assert(restored.runs.some((run) => run.id === firstRun.id && run.status === 'succeeded'));
-  await finalPage.locator('a[href="/me/panabot"]:visible').click();
+  await finalPage
+    .locator('[data-tab-title]:visible')
+    .filter({ hasText: /^PanaBot$/ })
+    .or(finalPage.locator('a[href="/me/panabot"]:visible'))
+    .first()
+    .click();
   const restoredGuest = await workspace(finalPage);
+  await checkFocus(finalPage, true);
+  await setFocus(finalPage, false);
+  await setFocus(finalPage, true);
   await selectThread(restoredGuest, firstThread);
   await expect(messages(restoredGuest).getByText(followup, { exact: true })).toBeVisible();
   await expect(messages(restoredGuest).getByText(secondThreadPrompt, { exact: true })).toHaveCount(
@@ -992,8 +1100,21 @@ try {
   assert.equal(calls.length, 5, 'restart redispatched an already paid request');
   await verifyCrmAndCalendar(finalPage, restoredGuest, scope, bot.id);
   await verifyWorkflow(finalPage, restoredGuest, scope);
+  await verifyCompactWorkspace({
+    desktop,
+    guest: restoredGuest,
+    page: finalPage,
+    artifactName: artifact.name,
+    botName,
+    saveScreenshot,
+  });
+  assert.equal(calls.length, 7, 'visiting compact views dispatched a paid request');
+  log(
+    'compact English and Persian views retained keyboard access, detail navigation and the composer',
+  );
 
-  await finalPage.getByRole('button', { name: 'Revoke device access', exact: true }).click();
+  await finalPage.getByRole('button', { name: 'Device access', exact: true }).click();
+  await finalPage.getByRole('menuitem', { name: 'Revoke device access', exact: true }).click();
   await expect(finalPage.locator(frameSelector)).toHaveCount(0);
   await expect(
     finalPage.getByRole('button', { name: 'Enable on this computer', exact: true }),

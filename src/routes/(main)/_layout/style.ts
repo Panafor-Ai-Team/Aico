@@ -1,6 +1,11 @@
 import { createStaticStyles } from 'antd-style';
 
 export const styles = createStaticStyles(({ css, cssVar }) => ({
+  navSlot: css`
+    &:not([hidden]) {
+      display: contents;
+    }
+  `,
   // Main container - non-PWA mode (no top border)
   mainContainer: css`
     position: relative;

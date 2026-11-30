@@ -20,7 +20,7 @@ export function agentProfile(bot: PanabotBot): AgentProfile {
     avatarHue: null,
     avatarSeed: bot.id,
     avatarUrl: null,
-    description: bot.instructions,
+    description: '',
     id: bot.id,
     model: bot.model,
     name: bot.name,
@@ -54,14 +54,14 @@ export function threadItem(thread: PanabotThread, runs: readonly PanabotRun[]): 
   };
 }
 
-export function runTask(run: PanabotRun): AgentTask {
+export function runTask(run: PanabotRun, reason?: string): AgentTask {
   const running = isRunning(run);
   return {
     activeTurnId: running ? run.id : null,
     agentId: run.botId,
     closedAt: null,
     createdAt: new Date(run.createdAt).toISOString(),
-    error: run.reason,
+    error: reason ?? null,
     hold: null,
     id: run.id,
     origin: 'user',

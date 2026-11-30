@@ -29,6 +29,7 @@ export function Conversation(props: {
   draftKey: string;
   edit: () => void;
   error: () => void;
+  restore: () => void;
   focusRun?: { messageId: string; nonce: number };
   newThread: () => void;
   selectThread: (id: string) => void;
@@ -41,6 +42,7 @@ export function Conversation(props: {
   const agent = createMemo(() => agentProfile(props.agent));
   const [history, setHistory] = createSignal<PanabotRun[]>([]);
   const [more, setMore] = createSignal(true);
+  const [historyFailed, setHistoryFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [closedTabs, setClosedTabs] = createSignal(new Set<string>());
   const [answering, setAnswering] = createSignal(false);
@@ -77,13 +79,21 @@ export function Conversation(props: {
     });
   });
   const newestQuestion = () => latest()?.questions?.find((question) => question.answer === null);
-  const billing = () => latest()?.reason?.startsWith('PANABOT_BILLING');
+  const billing = () => latest()?.reason?.startsWith('PANABOT_BILLING') === true;
+  const reasonLabel = (run: PanabotRun) =>
+    props.state.reasonLabels[run.reason ?? ''] ??
+    (run.reason?.startsWith('PANABOT_BILLING')
+      ? props.state.canOpenWallet
+        ? copy().billing
+        : copy().walletAdmin
+      : copy().interrupted);
   const files = () => props.draft.files.map(attachment);
 
   async function loadHistory(before?: string) {
     if (loading()) return;
     const request = ++generation;
     setLoading(true);
+    setHistoryFailed(false);
     try {
       const page = await props.client.request<{ runs: PanabotRun[]; more: boolean }>({
         before,
@@ -95,15 +105,21 @@ export function Conversation(props: {
       setHistory((current) => (before ? [...current, ...page.runs] : page.runs));
       setMore(page.more);
     } catch {
-      if (request === generation) props.error();
+      if (request === generation) {
+        setHistoryFailed(true);
+        props.error();
+      }
     } finally {
       if (request === generation) setLoading(false);
     }
   }
 
   createEffect(
-    () => [props.agent.id, props.threadId],
-    () => {
+    // Focus, theme and model updates deliver fresh agent objects for the same
+    // conversation. Only switching agents or threads should reset its history.
+    () => props.draftKey,
+    (key, previousKey) => {
+      if (key === previousKey) return;
       generation++;
       setLoading(false);
       setHistory([]);
@@ -190,7 +206,7 @@ export function Conversation(props: {
   };
   const activeTask = () => {
     const last = latest();
-    return last ? runTask(last) : null;
+    return last ? runTask(last, last.status === 'failed' ? reasonLabel(last) : undefined) : null;
   };
   const setTabClosed = (id: string) => {
     setClosedTabs((current) => new Set([...current, id]));
@@ -198,7 +214,11 @@ export function Conversation(props: {
   };
 
   return (
-    <section class="conversation-panel">
+    <section
+      class="conversation-panel panabot-conversation"
+      data-archived={props.agent.archived ? '' : undefined}
+      data-empty-chat={!visibleRuns().length && !loading() && !historyFailed() ? '' : undefined}
+    >
       <ConversationHeader
         agent={agent()}
         titleSelected={props.threadId === MAIN_THREAD_ID}
@@ -260,9 +280,20 @@ export function Conversation(props: {
           props.threadId === MAIN_THREAD_ID ? undefined : () => props.selectThread(MAIN_THREAD_ID)
         }
       />
-      <Show when={!visibleRuns().length && !loading()}>
+      <Show when={historyFailed() && !visibleRuns().length}>
+        <div class="panabot-history-error" role="status">
+          <p>{copy().historyError}</p>
+          <Button variant="outline" onClick={() => void loadHistory()}>
+            {copy().retry}
+          </Button>
+        </div>
+      </Show>
+      <Show when={!visibleRuns().length && !loading() && !historyFailed()}>
         <div class="panabot-empty-chat">
-          <AgentChatEmptyState agent={agent()} />
+          <AgentChatEmptyState
+            agent={agent()}
+            heading={props.agent.archived ? copy().archivedChat : copy().startChat}
+          />
         </div>
       </Show>
       <AgentThreadView
@@ -281,10 +312,14 @@ export function Conversation(props: {
           <Show when={latest()}>
             {(run) => (
               <>
-                <Show when={billing()}>
+                <Show
+                  when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
+                >
                   <div class="composer-notice" role="status">
-                    {copy().billing}
-                    <Show fallback={<p>{copy().walletAdmin}</p>} when={props.state.canOpenWallet}>
+                    <Show when={run().status !== 'failed'}>
+                      <span>{reasonLabel(run())}</span>
+                    </Show>
+                    <Show when={billing() && props.state.canOpenWallet}>
                       <Button
                         type="button"
                         variant="ghost"
@@ -397,6 +432,13 @@ export function Conversation(props: {
           if (run && isRunning(run)) command({ id: run.id, type: 'cancelRun' });
         }}
       />
+      <Show when={props.agent.archived}>
+        <div class="panabot-archived-action">
+          <Button variant="outline" onClick={props.restore}>
+            {copy().restore}
+          </Button>
+        </div>
+      </Show>
       <Show when={preview()}>
         {(item) => (
           <section aria-label={item().name} class="panabot-preview">

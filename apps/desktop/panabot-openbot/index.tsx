@@ -3,7 +3,8 @@ import './vazirmatn/font-face.css';
 import './embed.css';
 
 import { loadLocale, type TranslatedLocale } from '@openbot/i18n';
-import { Button, Input, toast, Toaster } from '@openbot/ui';
+import { Bot, Button, IconButton, Input, PanelLeft, toast, Toaster, X } from '@openbot/ui';
+import { Dialog } from '@openbot/ui/complex';
 import { MAIN_THREAD_ID } from '@openbot/ui/features/conversation/threads/thread-types';
 import { Sidebar } from '@openbot/ui/features/sidebar/Sidebar';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@openbot/ui/features/window/PageRail';
 import { TextProvider } from '@openbot/ui/text';
 import { render } from '@solidjs/web';
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type { PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
 import { connectWorkspace, type WorkspaceClient } from './client';
@@ -21,9 +22,10 @@ import type { EmbeddedWorkspace, WorkspacePanel } from './contract';
 import { Conversation, type Draft } from './Conversation';
 import { CrmView } from './CrmView';
 import { FilesView } from './FilesView';
-import { labelsFor, persianUpstreamText } from './labels';
+import { labelsFor, workspaceText } from './labels';
 import { agentProfile, threadItem } from './presentation';
 import { ScheduleView } from './ScheduleView';
+import { sectionUpstreamText } from './sectionLabels';
 import { TasksView } from './TasksView';
 import { WorkflowView } from './WorkflowView';
 import { Editor, WorkspaceDialog } from './WorkspaceEditors';
@@ -35,16 +37,28 @@ type WorkspaceView = Extract<
   'agents' | 'crm' | 'library' | 'schedule' | 'tasks' | 'workflows'
 >;
 
+type WorkspaceDialogName = 'settings' | 'search' | 'new-agent' | 'edit-agent' | 'new-thread';
+
 function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient }) {
   const copy = () => labelsFor(props.state.locale);
   const [page, setPage] = createSignal<WorkspaceView>('agents');
-  const [dialog, setDialog] = createSignal<
-    'settings' | 'search' | 'new-agent' | 'edit-agent' | 'new-thread'
-  >();
+  const [dialog, setDialog] = createSignal<WorkspaceDialogName>();
   const [search, setSearch] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [archived, setArchived] = createSignal(false);
+  const narrowWindow = window.matchMedia('(max-width: 760px)');
+  const [narrow, setNarrow] = createSignal(narrowWindow.matches);
+  const resize = (event: MediaQueryListEvent) => setNarrow(event.matches);
+  narrowWindow.addEventListener('change', resize);
+  onCleanup(() => narrowWindow.removeEventListener('change', resize));
+  const drawerMode = () => props.state.focused || narrow();
+  const [drawerOpen, setDrawerOpen] = createSignal(false);
+  let drawerTrigger: HTMLButtonElement | undefined;
+  createEffect(drawerMode, (needed) => {
+    if (!needed) setDrawerOpen(false);
+  });
   const [compact, setCompact] = createSignal(false);
+  const [pinnedAgents, setPinnedAgents] = createSignal<{ id: string; kind: 'agent' }[]>([]);
   const [pinned, setPinned] = createSignal(initialPins);
   const [agentId, setAgentId] = createSignal<string>();
   const [activeThreads, setActiveThreads] = createSignal<Record<string, string>>({});
@@ -63,9 +77,31 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   const failed = () => toast.error(copy().error);
   const request = (action: Parameters<WorkspaceClient['request']>[0]) =>
     void props.client.request(action).catch(failed);
-  const openPanel = (panel: WorkspacePanel) => request({ panel, type: 'openPanel' });
+  let panelTrigger: HTMLElement | undefined;
+  createEffect(
+    () => props.state.auxiliaryOpen,
+    (open) => {
+      if (!open && panelTrigger?.isConnected) {
+        panelTrigger.focus({ preventScroll: true });
+        panelTrigger = undefined;
+      }
+    },
+  );
+
+  function openPanel(panel: WorkspacePanel) {
+    panelTrigger =
+      document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    setDrawerOpen(false);
+    request({ panel, type: 'openPanel' });
+  }
+
+  function showDialog(next: WorkspaceDialogName) {
+    setDrawerOpen(false);
+    setDialog(next);
+  }
 
   function selectAgent(id: string) {
+    setDrawerOpen(false);
     setAgentId(id);
     setFocusRun(undefined);
     setPage('agents');
@@ -92,7 +128,13 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         id: bot.id,
         type: 'archiveBot',
       })
-      .then(() => setDialog(undefined))
+      .then(() => {
+        setDialog(undefined);
+        if (!archive) {
+          setArchived(false);
+          selectAgent(bot.id);
+        }
+      })
       .catch(failed);
   }
 
@@ -139,14 +181,93 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       ? [{ id: model, label: model }, ...choices]
       : choices;
   };
-  const newThread = () => setDialog('new-thread');
+  const newThread = () => showDialog('new-thread');
+  const roster = () => (
+    <Sidebar
+      activeAgentId={selected()?.id ?? ''}
+      activeDirectMemberId={null}
+      agentMoods={{}}
+      agentStates={{}}
+      agents={subscribers()}
+      collapsedSectionIds={[]}
+      compact={!drawerMode() && compact()}
+      createSupported={!archived()}
+      deleteSupported={false}
+      directThreads={[]}
+      foldersSupported={false}
+      layoutMutable={false}
+      marketplaceSupported={false}
+      people={[]}
+      peopleOrder={[]}
+      pinnedItems={pinnedAgents()}
+      serverName={props.state.workspace}
+      showPeople={false}
+      agentThreads={{
+        load: () => undefined,
+        onNew: (id) => {
+          selectAgent(id);
+          newThread();
+        },
+        onOpen: selectThread,
+        openId: (id) => activeThreads()[id],
+        threads,
+      }}
+      layout={{
+        agentAssignments: {},
+        agentOrder: [],
+        order: ['unassigned', 'people'],
+        revision: 0,
+        sections: [],
+      }}
+      topbarDetail={
+        !drawerMode() && !compact() ? (
+          <h2 class="panabot-roster-title">{copy().agents}</h2>
+        ) : undefined
+      }
+      onCollapse={drawerMode() ? undefined : () => setCompact(true)}
+      onCreateAgent={() => showDialog('new-agent')}
+      onDeleteAgent={async () => undefined}
+      onExpand={() => setCompact(false)}
+      onMutateLayout={async () => undefined}
+      onOpenMarketplace={() => openPanel('integrations')}
+      onReorderPeople={() => undefined}
+      onSelectAgent={selectAgent}
+      onSelectPerson={() => undefined}
+      onToggleSection={() => undefined}
+      onUnpin={(item) => setPinnedAgents((current) => current.filter(({ id }) => id !== item.id))}
+      onEditAgent={(id) => {
+        selectAgent(id);
+        showDialog('edit-agent');
+      }}
+      onOpenSearch={() => {
+        setSearch('');
+        showDialog('search');
+      }}
+      onPin={(item) => {
+        if (item.kind === 'agent')
+          setPinnedAgents((current) =>
+            current.some(({ id }) => id === item.id)
+              ? current
+              : [...current, { id: item.id, kind: 'agent' }],
+          );
+      }}
+      onReorderPinned={(items) =>
+        setPinnedAgents(
+          items.flatMap((item) =>
+            item.kind === 'agent' ? [{ id: item.id, kind: 'agent' as const }] : [],
+          ),
+        )
+      }
+    />
+  );
 
   return (
     <div
       class="app-frame app-frame-with-server-rail panabot-embed"
+      data-navigation={drawerMode() ? 'drawer' : 'sidebar'}
       data-window-page={page()}
       style={{
-        '--left-panel-width': compact() ? '54px' : 'clamp(182px, 27vw, 278px)',
+        '--left-panel-width': compact() ? '54px' : 'clamp(184px, 22vw, 260px)',
       }}
     >
       <PageRail
@@ -155,12 +276,30 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         hidden={false}
         pinned={pinned()}
         usageRows={[]}
+        server={
+          <Show when={drawerMode()}>
+            <Button
+              aria-controls="panabot-navigation"
+              aria-expanded={drawerOpen() ? 'true' : 'false'}
+              aria-haspopup="dialog"
+              aria-label={copy().navigation}
+              class="window-rail-button panabot-navigation-toggle"
+              ref={(element) => (drawerTrigger = element)}
+              title={copy().navigation}
+              type="button"
+              variant="ghost"
+              onClick={() => setDrawerOpen(true)}
+            >
+              <PanelLeft aria-hidden="true" />
+            </Button>
+          </Show>
+        }
         onAgents={() => setPage('agents')}
         onCrm={() => setPage('crm')}
         onLibrary={() => setPage('library')}
         onMarketplace={() => openPanel('integrations')}
         onSchedule={() => setPage('schedule')}
-        onSettings={() => setDialog('settings')}
+        onSettings={() => showDialog('settings')}
         onTasks={() => setPage('tasks')}
         onWorkflows={() => setPage('workflows')}
         onPinChange={(id, pin) =>
@@ -169,67 +308,38 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           )
         }
         onUsage={() =>
-          props.state.canOpenWallet ? request({ type: 'openWallet' }) : setDialog('settings')
+          props.state.canOpenWallet ? request({ type: 'openWallet' }) : showDialog('settings')
         }
       />
-      <Sidebar
-        marketplaceSupported
-        activeAgentId={selected()?.id ?? ''}
-        activeDirectMemberId={null}
-        agentMoods={{}}
-        agentStates={{}}
-        agents={subscribers()}
-        collapsedSectionIds={[]}
-        compact={compact()}
-        createSupported={!archived()}
-        deleteSupported={false}
-        directThreads={[]}
-        foldersSupported={false}
-        layoutMutable={false}
-        people={[]}
-        peopleOrder={[]}
-        pinnedItems={[]}
-        serverName={props.state.workspace}
-        showPeople={false}
-        agentThreads={{
-          load: () => undefined,
-          onNew: (id) => {
-            selectAgent(id);
-            newThread();
-          },
-          onOpen: selectThread,
-          openId: (id) => activeThreads()[id],
-          threads,
-        }}
-        layout={{
-          agentAssignments: {},
-          agentOrder: [],
-          order: ['unassigned', 'people'],
-          revision: 0,
-          sections: [],
-        }}
-        onCollapse={() => setCompact(true)}
-        onCreateAgent={() => setDialog('new-agent')}
-        onDeleteAgent={async () => undefined}
-        onExpand={() => setCompact(false)}
-        onMutateLayout={async () => undefined}
-        onOpenMarketplace={() => openPanel('integrations')}
-        onPin={() => undefined}
-        onReorderPeople={() => undefined}
-        onReorderPinned={() => undefined}
-        onSelectAgent={selectAgent}
-        onSelectPerson={() => undefined}
-        onToggleSection={() => undefined}
-        onUnpin={() => undefined}
-        onEditAgent={(id) => {
-          selectAgent(id);
-          setDialog('edit-agent');
-        }}
-        onOpenSearch={() => {
-          setSearch('');
-          setDialog('search');
-        }}
-      />
+      <Show fallback={roster()} when={drawerMode()}>
+        <Show when={drawerOpen()}>
+          <Dialog.Root open onOpenChange={(open) => setDrawerOpen(open)}>
+            <Dialog.Portal>
+              <Dialog.Overlay class="panabot-navigation-scrim" />
+              <Dialog.Content
+                class="panabot-navigation-drawer"
+                id="panabot-navigation"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  if (!dialog()) drawerTrigger?.focus();
+                }}
+              >
+                <div class="panabot-dialog-heading">
+                  <Dialog.Title>{copy().agents}</Dialog.Title>
+                  <IconButton
+                    label={copy().closeNavigation}
+                    variant="ghost"
+                    onClick={() => setDrawerOpen(false)}
+                  >
+                    <X aria-hidden="true" />
+                  </IconButton>
+                </div>
+                {roster()}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        </Show>
+      </Show>
       <main class="panabot-workspace-content">
         <Show when={page() === 'tasks'}>
           <TasksView openRun={openRun} request={props.client.request} state={props.state} />
@@ -256,14 +366,18 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             when={selected()}
             fallback={
               <section class="conversation-panel panabot-no-agent">
-                <Button
-                  onClick={() => {
-                    setArchived(false);
-                    setDialog('new-agent');
-                  }}
-                >
-                  {copy().newAgent}
-                </Button>
+                <div class="panabot-welcome">
+                  <Bot aria-hidden="true" class="panabot-welcome-icon" />
+                  <h1>{archived() ? copy().noArchived : copy().firstAgent}</h1>
+                  <Button
+                    onClick={() => {
+                      if (archived()) setArchived(false);
+                      else showDialog('new-agent');
+                    }}
+                  >
+                    {archived() ? copy().activeAgents : copy().newAgent}
+                  </Button>
+                </div>
               </section>
             }
           >
@@ -274,10 +388,11 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
                 client={props.client}
                 draft={drafts()[draftKey()] ?? emptyDraft}
                 draftKey={draftKey()}
-                edit={() => setDialog('edit-agent')}
+                edit={() => showDialog('edit-agent')}
                 error={failed}
                 focusRun={focusRun()}
                 newThread={newThread}
+                restore={() => setArchive(bot(), false)}
                 selectThread={(threadId) => selectThread(bot().id, threadId)}
                 state={props.state}
                 threadId={currentThread()}
@@ -296,15 +411,21 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       <Show when={dialog() === 'settings'}>
         <WorkspaceDialog close={() => setDialog(undefined)} title={copy().settings}>
           <div class="panabot-shortcuts">
-            <For each={['browser', 'device', 'groups', 'skills', 'integrations'] as const}>
+            <For
+              each={
+                [
+                  'browser',
+                  'device',
+                  'groups',
+                  'skills',
+                  'routines',
+                  'tools',
+                  'integrations',
+                ] as const
+              }
+            >
               {(panel) => (
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    setDialog(undefined);
-                    openPanel(panel);
-                  }}
-                >
+                <Button variant="ghost" onClick={() => openPanel(panel)}>
                   {copy()[panel]}
                 </Button>
               )}
@@ -339,6 +460,11 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
               each={agents().filter((bot) =>
                 bot.name.toLowerCase().includes(search().toLowerCase()),
               )}
+              fallback={
+                <p class="panabot-search-empty" role="status">
+                  {copy().noMatchingAgent}
+                </p>
+              }
             >
               {(bot) => (
                 <Button
@@ -366,7 +492,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           instructionsLabel={copy().instructions}
           modelLabel={copy().model}
           models={dialog() === 'new-thread' ? undefined : modelOptions()}
-          nameLabel={copy().name}
+          nameLabel={dialog() === 'new-thread' ? copy().threadName : copy().agentName}
           saveLabel={copy().save}
           footer={
             <Show when={dialog() === 'edit-agent' && selected()}>
@@ -428,7 +554,10 @@ function App() {
         <TextProvider
           formatLocale={state().locale}
           locale={locale()}
-          overrideText={state().locale.startsWith('fa') ? persianUpstreamText : undefined}
+          overrideText={(key, params) =>
+            sectionUpstreamText(state().locale, key, params) ??
+            workspaceText(state().locale, key, params)
+          }
         >
           <Workspace client={client} state={state()} />
         </TextProvider>

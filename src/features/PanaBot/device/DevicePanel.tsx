@@ -30,7 +30,6 @@ export default function DevicePanel({
     <section className={styles.panel}>
       <Flexbox gap={16}>
         <h2 className={styles.subtitle}>{t('device.folder')}</h2>
-        <Text type="secondary">{t('device.folderHelp')}</Text>
         <div className={styles.row}>
           <Button disabled={busy} onClick={() => void choose()}>
             {t('device.choose')}
@@ -39,6 +38,7 @@ export default function DevicePanel({
         </div>
         {folder && (
           <>
+            <Text type="secondary">{t('device.folderHelp')}</Text>
             {file ? (
               <div className={styles.row}>
                 <label className={styles.field}>
@@ -87,6 +87,11 @@ export default function DevicePanel({
         {failure && (
           <Text role="alert" type="danger">
             {t(failure)}
+            {failure === 'device.fileChanged' && (
+              <Button disabled={busy} type="text" onClick={() => void choose()}>
+                {t('device.chooseAgain')}
+              </Button>
+            )}
           </Text>
         )}
         {message && <Text role="status">{t(message.key, { name: message.name })}</Text>}
