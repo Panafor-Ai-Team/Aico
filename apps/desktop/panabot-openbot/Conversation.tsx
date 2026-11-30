@@ -1,3 +1,4 @@
+import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
 import { Button, Textarea } from '@openbot/ui';
 import type { AgentProfile } from '@openbot/ui/data';
 import { AgentChatEmptyState } from '@openbot/ui/features/conversation/AgentChatEmptyState';
@@ -23,6 +24,7 @@ export interface Draft {
 
 export function Conversation(props: {
   agent: PanabotBot;
+  avatarMood?: AvatarMood;
   agents: AgentProfile[];
   client: WorkspaceClient;
   draft: Draft;
@@ -222,6 +224,7 @@ export function Conversation(props: {
     >
       <ConversationHeader
         agent={agent()}
+        avatarMood={props.avatarMood}
         titleSelected={props.threadId === MAIN_THREAD_ID}
         modelControl={
           <select
@@ -293,6 +296,7 @@ export function Conversation(props: {
         <div class="panabot-empty-chat">
           <AgentChatEmptyState
             agent={agent()}
+            avatarMood={props.avatarMood}
             heading={props.agent.archived ? copy().archivedChat : copy().startChat}
           />
         </div>

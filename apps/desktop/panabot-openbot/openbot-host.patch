@@ -1,8 +1,17 @@
 diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
+index 0ead1ed..5b33466 100644
 --- a/packages/ui/src/features/conversation/ConversationHeader.tsx
 +++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
-@@ -16,7 +16,8 @@
+@@ -1,3 +1,4 @@
++import type { AvatarMood } from "@openbot/brand/bloub-avatar-motion";
+ import { Badge, Button, Clock3, Lock } from "@openbot/ui";
+ import { ProviderModelPicker } from "@openbot/ui/components/ProviderModelPicker";
+ import type { AgentProfile } from "@openbot/ui/data";
+@@ -12,9 +13,11 @@ import { createEffect, onSettled, Show } from "solid-js";
+ import { modelPickerFit } from "./model-picker-fit";
+
  export interface ConversationHeaderProps {
++  avatarMood?: AvatarMood | undefined;
    agent: AgentProfile | null | undefined;
    title?: JSX.Element | undefined;
 -  modelPicker: ComponentProps<typeof ProviderModelPicker>;
@@ -11,7 +20,16 @@ diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/pack
    pendingModel?: ConversationHeaderPendingModel | undefined;
    onSettingsIntent: () => void;
    onOpenSettings: () => void;
-@@ -169,7 +170,7 @@
+@@ -138,7 +141,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+               onFocus={() => props.onOpenChat || props.onSettingsIntent()}
+               onClick={() => (props.onOpenChat ?? props.onOpenSettings)()}
+             >
+-              <AgentAvatar agent={agent()} />
++              <AgentAvatar agent={agent()} mood={props.avatarMood} />
+               <h1 class="conversation-agent-heading" dir="auto">
+                 <span class="conversation-agent-name">{agent().name}</span>
+                 <Show when={agent().title.trim()}>{(title) => <AgentTitle title={title()} />}</Show>
+@@ -169,7 +172,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
            }}
          </Show>
          <Show when={props.agent}>
@@ -39,18 +57,30 @@ diff --git a/packages/ui/src/text.tsx b/packages/ui/src/text.tsx
      () => [props.locale, formatLocale()] as const,
      ([locale, format]) => {
 diff --git a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
+index f583893..e4388a1 100644
 --- a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
 +++ b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
-@@ -11,5 +11,6 @@
+@@ -1,3 +1,4 @@
++import type { AvatarMood } from "@openbot/brand/bloub-avatar-motion";
+ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+ import type { AgentMessage, AgentProfile } from "../../data";
+ import { documentFocused } from "../../document-focus";
+@@ -9,7 +10,9 @@ import type { AgentStep } from "./AgentSteps";
+ import { ChatMessageRow } from "./ChatMessageRow";
+
  export interface AgentChatEmptyStateProps {
++  avatarMood?: AvatarMood | undefined;
    agent: AgentProfile;
 +  heading?: string | undefined;
    samplePrompt?: string | undefined;
    sampleSkillName?: string | undefined;
  }
-@@ -30,12 +31,18 @@
+@@ -28,14 +31,20 @@ export function AgentChatEmptyState(props: AgentChatEmptyStateProps) {
+   return (
+     <div class="agent-chat-empty" data-still={still ? "" : undefined}>
        <div class="agent-chat-empty-pitch">
-         <AgentAvatar agent={props.agent} mood="idle" motion="always" class="agent-chat-empty-avatar" />
+-        <AgentAvatar agent={props.agent} mood="idle" motion="always" class="agent-chat-empty-avatar" />
++        <AgentAvatar agent={props.agent} mood={props.avatarMood ?? "idle"} motion="always" class="agent-chat-empty-avatar" />
          <h2 class="agent-chat-empty-title">
 -          <span class="agent-chat-empty-ready">{t("chat.empty.agent.ready", { name: props.agent.name })}</span>
 -          <span>

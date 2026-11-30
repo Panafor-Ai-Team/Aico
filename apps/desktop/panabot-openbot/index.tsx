@@ -3,6 +3,7 @@ import './vazirmatn/font-face.css';
 import './embed.css';
 import './avatars/accessories.css';
 
+import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
 import { loadLocale, type TranslatedLocale } from '@openbot/i18n';
 import { Bot, Button, IconButton, Input, PanelLeft, toast, Toaster, X } from '@openbot/ui';
 import { Dialog } from '@openbot/ui/complex';
@@ -25,7 +26,7 @@ import { Conversation, type Draft } from './Conversation';
 import { CrmView } from './CrmView';
 import { FilesView } from './FilesView';
 import { labelsFor, workspaceText } from './labels';
-import { agentProfile, threadItem } from './presentation';
+import { agentProfile, isRunning, threadItem } from './presentation';
 import { ScheduleView } from './ScheduleView';
 import { sectionUpstreamText } from './sectionLabels';
 import { TasksView } from './TasksView';
@@ -67,6 +68,15 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   const [drafts, setDrafts] = createSignal<Record<string, Draft>>({});
   const [focusRun, setFocusRun] = createSignal<{ messageId: string; nonce: number }>();
   const allAgents = createMemo(() => props.state.snapshot.bots);
+  const agentMoods = createMemo(() => {
+    const active = new Set(props.state.snapshot.runs.filter(isRunning).map(({ botId }) => botId));
+    return Object.fromEntries(
+      allAgents().map((agent) => [
+        agent.id,
+        agent.archived ? 'asleep' : active.has(agent.id) ? 'working' : 'idle',
+      ]),
+    ) as Record<string, AvatarMood>;
+  });
   const agents = createMemo(() => allAgents().filter((bot) => bot.archived === archived()));
   const selected = createMemo(() => agents().find(({ id }) => id === agentId()) ?? agents()[0]);
   const subscribers = createMemo(() => agents().map(agentProfile));
@@ -188,7 +198,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     <Sidebar
       activeAgentId={selected()?.id ?? ''}
       activeDirectMemberId={null}
-      agentMoods={{}}
+      agentMoods={agentMoods()}
       agentStates={{}}
       agents={subscribers()}
       collapsedSectionIds={[]}
@@ -387,6 +397,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
               <Conversation
                 agent={bot()}
                 agents={subscribers()}
+                avatarMood={agentMoods()[bot().id]}
                 client={props.client}
                 draft={drafts()[draftKey()] ?? emptyDraft}
                 draftKey={draftKey()}

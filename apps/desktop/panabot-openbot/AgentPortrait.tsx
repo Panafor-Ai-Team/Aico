@@ -14,38 +14,20 @@ export function AgentPortrait(props: {
   const look = createMemo(() => avatarLook(props.seed));
   const [onScreen, setOnScreen] = createSignal(false);
   const [motionEnabled, setMotionEnabled] = createSignal(false);
-  const [reacting, setReacting] = createSignal(false);
-  const motionReady = () => motionEnabled() && onScreen();
-  const live = () => motionReady() && reacting();
-
   const draw = (element: HTMLSpanElement) => {
     const portrait = mountPortrait(element);
     onSettled(() => {
       const media = window.matchMedia('(prefers-reduced-motion: reduce)');
       const syncMotion = () => setMotionEnabled(!document.hidden && !media.matches);
       const observer = new IntersectionObserver(([entry]) => setOnScreen(entry.isIntersecting));
-      const hero = element.closest('.agent-chat-empty-avatar');
-      let reactionTimer: number | undefined;
-      const reactToPointer = () => {
-        if (!motionReady() || reactionTimer !== undefined) return;
-        setReacting(true);
-        reactionTimer = window.setTimeout(() => {
-          reactionTimer = undefined;
-          setReacting(false);
-        }, 900);
-      };
-
       observer.observe(element);
       syncMotion();
       media.addEventListener('change', syncMotion);
       document.addEventListener('visibilitychange', syncMotion);
-      hero?.addEventListener('pointerenter', reactToPointer);
       return () => {
         observer.disconnect();
         media.removeEventListener('change', syncMotion);
         document.removeEventListener('visibilitychange', syncMotion);
-        hero?.removeEventListener('pointerenter', reactToPointer);
-        window.clearTimeout(reactionTimer);
       };
     });
     createEffect(
@@ -53,7 +35,7 @@ export function AgentPortrait(props: {
         const busy = props.mood === 'working' || props.mood === 'connecting';
         return {
           look: look(),
-          paused: !live(),
+          paused: !motionEnabled() || !onScreen(),
           state: busy
             ? ('working' as const)
             : props.mood === 'asleep'
@@ -69,12 +51,7 @@ export function AgentPortrait(props: {
 
   return (
     <span aria-hidden="true" class={props.class} style={props.style}>
-      <span
-        class="panabot-portrait"
-        data-motion-ready={motionReady() ? '' : undefined}
-        data-reacting={live() ? '' : undefined}
-        ref={draw}
-      />
+      <span class="panabot-portrait" ref={draw} />
     </span>
   );
 }

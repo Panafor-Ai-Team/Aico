@@ -405,73 +405,90 @@ async function verifyPortraitMotion(page, guest) {
   await setFocus(page, false);
   const sidebar = guest.locator('aside#agent-sidebar');
   const row = sidebar.getByRole('button', { name: new RegExp('^' + botName) }).first();
-  const selected = row.locator('.panabot-portrait');
-  const hero = guest.locator('.agent-chat-empty-avatar .panabot-portrait');
-  const header = guest.locator('header.conversation-header .panabot-portrait');
-
-  const pose = (portrait) =>
-    portrait.evaluate(
-      (node) => getComputedStyle(node).translate + ' ' + getComputedStyle(node).rotate,
-    );
-  const textures = async (portraits) =>
-    Promise.all(
-      portraits.map((portrait) =>
-        portrait.locator('canvas').evaluate((canvas) => canvas.toDataURL()),
-      ),
-    );
-  const samples = async (read, count = 5, interval = 110) => {
-    const frames = [];
-    for (let i = 0; i < count; i++) {
-      frames.push(await read());
-      await delay(interval);
+  const portrait = row.locator('canvas[data-bot-avatar]');
+  const hero = guest.locator('.agent-chat-empty-avatar canvas[data-bot-avatar]');
+  const header = guest.locator('header.conversation-header canvas[data-bot-avatar]');
+  const avatars = [portrait, hero, header];
+  const frames = async (canvas) => {
+    const sample = [];
+    for (let i = 0; i < 5; i++) {
+      sample.push(await canvas.evaluate((node) => node.toDataURL()));
+      await delay(100);
     }
-    return frames;
-  };
-  const enableMotion = async (reducedMotion) => {
-    await page.emulateMedia({ reducedMotion });
-    await expect
-      .poll(() =>
-        guest
-          .locator('html')
-          .evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
-      )
-      .toBe(reducedMotion === 'reduce');
+    return new Set(sample).size;
   };
 
-  await enableMotion('no-preference');
   await composer(guest).hover();
-  await expect(hero).toBeInViewport();
-  const idlePortraits = [selected, hero, header];
-  await delay(450);
-  const idle = await samples(() => textures(idlePortraits));
-  assert(
-    idle.every((frame) => frame.every((texture, i) => texture === idle[0][i])),
-    'idle avatars must keep their painted canvas cached',
-  );
-
-  for (const portrait of [selected, hero]) {
-    await expect.poll(() => portrait.evaluate((node) => node.getAnimations().length)).toBe(1);
-  }
-  await expect.poll(() => header.evaluate((node) => node.getAnimations().length)).toBe(0);
-
-  await row.hover();
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  for (const canvas of avatars)
+    await expect(canvas).toHaveAttribute('data-avatar-playback', 'clip', { timeout: 45_000 });
+  const sheets = avatars.map((canvas) => canvas.locator('xpath=following-sibling::img'));
+  const url = await sheets[0].getAttribute('src');
+  assert(url?.startsWith('blob:'));
+  for (const image of sheets.slice(1)) await expect(image).toHaveAttribute('src', url);
   await expect
-    .poll(async () => new Set(await samples(() => pose(selected), 4, 60)).size)
-    .toBeGreaterThan(1);
-  await composer(guest).hover();
-  await hero.hover();
-  const reaction = await samples(async () => (await textures([hero]))[0], 4, 80);
-  assert(new Set(reaction).size > 1, 'the large portrait did not react to the pointer');
-  await delay(1250);
-  const settled = await samples(async () => (await textures([hero]))[0]);
-  assert.equal(new Set(settled).size, 1, 'the large portrait kept repainting after its reaction');
-
-  await enableMotion('reduce');
-  for (const portrait of idlePortraits) {
-    await expect.poll(() => portrait.evaluate((node) => node.getAnimations().length)).toBe(0);
+    .poll(() =>
+      guest.locator('html').evaluate(async () => {
+        const cache = (await indexedDB.databases()).find(
+          (database) => database.name === 'panabot-portrait-clips-v4',
+        );
+        if (!cache) return 0;
+        return new Promise((resolve) => {
+          const open = indexedDB.open(cache.name);
+          open.onerror = () => resolve(0);
+          open.onsuccess = () => {
+            const db = open.result;
+            const count = db.transaction('clips').objectStore('clips').count();
+            count.onerror = () => {
+              db.close();
+              resolve(0);
+            };
+            count.onsuccess = () => {
+              db.close();
+              resolve(count.result);
+            };
+          };
+        });
+      }),
+    )
+    .toBeGreaterThan(0);
+  for (const canvas of avatars) {
+    const viewport = canvas.locator('xpath=..');
+    const samples = new Set();
+    for (let i = 0; i < 4; i++) {
+      samples.add((await viewport.screenshot()).toString('base64'));
+      await delay(100);
+    }
+    assert(samples.size > 1, 'a visible portrait did not animate from the shared clip');
   }
+
+  const bounds = await hero.boundingBox();
+  const y = bounds.y + bounds.height * 0.55;
+  await page.mouse.move(bounds.x + bounds.width * 0.3, y);
+  await expect(hero).toHaveAttribute('data-avatar-playback', 'tracking');
+  await delay(220);
+  const left = await hero.evaluate((node) => node.toDataURL());
+  await page.mouse.move(bounds.x + bounds.width * 0.7, y);
+  await delay(220);
+  const right = await hero.evaluate((node) => node.toDataURL());
+  assert.notEqual(left, right, 'the portrait did not redraw as the pointer moved');
+
+  await page.mouse.click(bounds.x + bounds.width * 0.5, y);
+  await expect(hero).toHaveAttribute('data-avatar-playback', 'tracking');
+  assert((await frames(hero)) > 2, 'the portrait did not animate after a click');
+  await composer(guest).hover();
+  await expect(hero).toHaveAttribute('data-avatar-playback', 'clip');
+  await composer(guest).press('Tab');
+  await row.focus();
+  await expect(portrait).toHaveAttribute('data-avatar-playback', 'tracking');
+  await expect(portrait).toHaveAttribute('data-avatar-playback', 'clip');
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const canvas of avatars)
+    await expect(canvas).toHaveAttribute('data-avatar-playback', 'still');
+  assert.equal(await frames(hero), 1, 'reduced-motion preference did not stop frame changes');
   log(
-    'avatar idle canvas stays still, CSS move and hover work, and reduced motion stops the effects',
+    'full avatar motion from shared clips, live mouse tracking, click reaction and reduced motion verified',
   );
 }
 
@@ -564,25 +581,6 @@ async function verifyAgentPortraits(page, guest, originalType) {
     await expect(header.locator('.conversation-agent-name')).toHaveText(name);
     assert.equal(await renderedPortrait(header), type);
   }
-  const inactiveRow = list.getByRole('button', { name: new RegExp('^' + botName) }).first();
-  const inactivePortrait = inactiveRow.locator('.panabot-portrait');
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await composer(guest).hover();
-  await composer(guest).press('Tab');
-  await expect.poll(() => inactivePortrait.evaluate((node) => node.getAnimations().length)).toBe(0);
-  await inactiveRow.focus();
-  await expect(inactiveRow).toBeFocused();
-  await expect
-    .poll(() =>
-      inactivePortrait.evaluate((node) =>
-        node
-          .getAnimations()
-          .some((animation) => animation.animationName === 'panabot-portrait-greet'),
-      ),
-    )
-    .toBe(true);
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-
   const beforeRename = await renderedPortrait(header);
   await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
   const form = guest.getByRole('dialog');
@@ -599,6 +597,9 @@ async function verifyAgentPortraits(page, guest, originalType) {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await composer(guest).hover();
     try {
+      await expect(list.locator('canvas[data-avatar-playback="clip"]')).toHaveCount(4, {
+        timeout: 60_000,
+      });
       for (let i = 0; i < 30; i++) {
         await list.screenshot({
           path: path.join(directory, `frame-${String(i).padStart(2, '0')}.png`),
@@ -610,6 +611,20 @@ async function verifyAgentPortraits(page, guest, originalType) {
     }
   }
   await changeLocale(page, guest, 'en-US');
+  await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
+  await guest
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Archive agent', exact: true })
+    .click();
+  await guest
+    .locator('nav.window-rail')
+    .getByRole('button', { name: 'Settings', exact: true })
+    .click();
+  await guest
+    .getByRole('dialog')
+    .getByRole('button', { name: 'Archived agents', exact: true })
+    .click();
+  await expect(header.locator('canvas[data-bot-avatar]')).toHaveAttribute('data-state', 'sleeping');
   log(
     'four agent portraits painted in their rows and chats; renaming and switching language preserved the selected portrait',
   );
@@ -1301,6 +1316,7 @@ try {
   const workingDot = () =>
     headerAvatar.evaluate((node) => getComputedStyle(node, '::after').content);
   await expect.poll(workingDot).toBe('""');
+  await expect(headerAvatar.locator('canvas')).toHaveAttribute('data-state', 'working');
   await navigateSection(guest, 'tasks');
   const taskRow = guest.locator('.tasks-page-row').filter({ hasText: followup });
   assert.equal(await renderedPortrait(taskRow), portraitType);
@@ -1335,6 +1351,7 @@ try {
   finishStream();
   await terminalRun(page, scope, followup);
   await expect.poll(workingDot).toBe('none');
+  await expect(headerAvatar.locator('canvas')).toHaveAttribute('data-state', 'default');
   const context = calls[4].messages;
   assert(context.some(({ content, role }) => role === 'user' && content === firstThreadPrompt));
   assert(context.some(({ content, role }) => role === 'assistant' && content === readingReport));

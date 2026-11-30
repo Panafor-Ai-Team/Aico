@@ -16,16 +16,7 @@ export function mountPortrait(element: HTMLElement) {
       paused: boolean,
       theme: 'dark' | 'light',
     ) {
-      root.render(
-        createElement(Bot, {
-          ...look,
-          interactive: !paused,
-          paused,
-          size: '100%',
-          state,
-          theme,
-        }),
-      );
+      root.render(createElement(Bot, { look, paused, state, theme }));
     },
     dispose: () => root.unmount(),
   };
