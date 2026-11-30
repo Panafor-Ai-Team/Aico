@@ -26,9 +26,10 @@ export function Bot({
   theme: 'dark' | 'light';
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  const blink = useRef<HTMLCanvasElement>(null);
   const image = useRef<HTMLImageElement>(null);
   useLayoutEffect(
-    () => playPortrait(canvas.current!, image.current!, look, state, theme, paused),
+    () => playPortrait(canvas.current!, blink.current!, image.current!, look, state, theme, paused),
     [look, paused, state, theme],
   );
 
@@ -65,6 +66,7 @@ export function Bot({
             data-state={state}
             ref={canvas}
           />
+          <canvas className="panabot-portrait-blink" ref={blink} />
           <img alt="" draggable={false} ref={image} />
         </span>
       </span>

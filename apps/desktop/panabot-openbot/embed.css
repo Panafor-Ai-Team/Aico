@@ -353,9 +353,45 @@ body,
   pointer-events: none;
 }
 
+.panabot-portrait-viewport > .panabot-portrait-blink {
+  display: none;
+  opacity: 0;
+  pointer-events: none;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .panabot-portrait-viewport > canvas,
   .panabot-portrait-viewport > img {
     transition: opacity 100ms ease-out;
+  }
+
+  .panabot-portrait-viewport:has(> canvas[data-avatar-playback='loading']) {
+    animation: panabot-portrait-warmup 2.6s ease-in-out infinite;
+  }
+
+  .panabot-portrait-viewport:has(> canvas[data-avatar-playback='loading']) > .panabot-portrait-blink[data-ready] {
+    display: block;
+    animation: panabot-portrait-warmup-blink 2.6s ease-out infinite;
+  }
+}
+
+@keyframes panabot-portrait-warmup {
+  0%, 100% {
+    transform: translateY(0) rotate(0);
+  }
+  35% {
+    transform: translateY(-2px) rotate(-5deg);
+  }
+  70% {
+    transform: translateY(-1px) rotate(4deg);
+  }
+}
+
+@keyframes panabot-portrait-warmup-blink {
+  0%, 38%, 49%, 100% {
+    opacity: 0;
+  }
+  43%, 45% {
+    opacity: 1;
   }
 }

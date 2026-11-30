@@ -1,5 +1,5 @@
 const DATABASE = 'panabot-portrait-clips-v4';
-const CACHE_VERSION = 2;
+const CACHE_VERSION = 4;
 const STORE = 'clips';
 const MAX_SAVED_CLIPS = 12;
 
@@ -20,8 +20,8 @@ function openDatabase() {
         request.result
           .createObjectStore(STORE, { keyPath: 'key' })
           .createIndex('updatedAt', 'updatedAt');
-      } else {
-        // Old clips include variable frame holds. Regenerate them at the fixed cadence.
+      } else if (event.oldVersion !== 2) {
+        // Version 2 already contains fixed-cadence WebP clips.
         request.transaction!.objectStore(STORE).clear();
       }
     };

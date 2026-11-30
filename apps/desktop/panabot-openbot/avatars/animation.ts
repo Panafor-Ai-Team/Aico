@@ -26,6 +26,7 @@ const FRAME_SIZE = BODY_SIZE * BOT_AVATAR_OVERSCAN;
 const FRAME_MS = 50;
 const LOOP_BLEND_FRAMES = 8;
 const MAX_CLIPS = 12;
+const MAX_PENDING_ENCODINGS = 4;
 const FRAME_COUNTS = { default: 216, sleeping: 136, working: 136 } satisfies Record<
   BotAvatarState,
   number
@@ -38,24 +39,25 @@ interface Clip {
 }
 
 const clips = new Map<string, Clip>();
-const builds = new Set<() => boolean>();
+const builds = new Set<(budget: number) => boolean>();
 let buildPending = false;
+let pendingEncodings = 0;
 
 function startBuilding() {
   if (buildPending || !builds.size) return;
   buildPending = true;
   window.setTimeout(() => {
     window.requestIdleCallback(
-      () => {
+      (deadline) => {
         buildPending = false;
         const next = builds.values().next().value;
         if (next) {
           builds.delete(next);
-          if (!next()) builds.add(next);
+          if (!next(Math.min(5, deadline.timeRemaining()))) builds.add(next);
         }
         startBuilding();
       },
-      { timeout: 150 },
+      { timeout: 35 },
     );
   }, 20);
 }
@@ -123,7 +125,8 @@ function generateClip(
   const frames = FRAME_COUNTS[state];
   const surface = document.createElement('canvas');
   surface.width = surface.height = FRAME_SIZE;
-  const texture = surface.getContext('2d')!;
+  // This canvas is read back for every encoded frame and is never composited.
+  const texture = surface.getContext('2d', { willReadFrequently: true })!;
   const encoded: Promise<ArrayBuffer[]>[] = [];
   const sim = makeSim(seed, state);
   const rest = restPose(state);
@@ -132,11 +135,12 @@ function generateClip(
   let frame = 0;
 
   return new Promise<Blob | undefined>((resolve) => {
-    builds.add(() => {
+    builds.add((budget) => {
       if (!wanted()) {
         resolve(undefined);
         return true;
       }
+      if (pendingEncodings >= MAX_PENDING_ENCODINGS) return false;
       const start = performance.now();
       // Draw lighting once in small idle slices, then use the same pixels for every copy.
       do {
@@ -146,6 +150,7 @@ function generateClip(
         const pose: BotAvatarPose = { ...restNumbers, w };
         for (const field of poseKeys) pose[field] += (sim.pose[field] - rest[field]) * blend;
         drawBotAvatarFrame(texture, BODY_SIZE, pose, config);
+        pendingEncodings++;
         const image = new Promise<Blob>((resolve, reject) => {
           surface.toBlob(
             (blob) => {
@@ -155,11 +160,17 @@ function generateClip(
             'image/webp',
             0.88,
           );
-        }).then(encodeWebpFrame);
+        })
+          .then(encodeWebpFrame)
+          .finally(() => pendingEncodings--);
         void image.catch(() => undefined);
         encoded.push(image);
         frame++;
-      } while (frame < frames && performance.now() - start < 10);
+      } while (
+        frame < frames &&
+        pendingEncodings < MAX_PENDING_ENCODINGS &&
+        performance.now() - start < budget
+      );
       if (frame < frames) return false;
       void Promise.all(encoded)
         .then((images) => animatedWebp(FRAME_SIZE, FRAME_MS, images))
@@ -202,6 +213,7 @@ function seedFor(key: string) {
 
 export function playPortrait(
   canvas: HTMLCanvasElement,
+  blink: HTMLCanvasElement,
   image: HTMLImageElement,
   look: Look,
   state: BotAvatarState,
@@ -227,12 +239,24 @@ export function playPortrait(
     canvas.style.opacity = mode === 'clip' ? '0' : '1';
     image.style.opacity = mode === 'clip' ? '1' : '0';
   };
-  const drawStill = () => drawBotAvatarFrame(context, BODY_SIZE, restPose(state), config);
+  const rest = restPose(state);
+  const drawStill = () => drawBotAvatarFrame(context, BODY_SIZE, rest, config);
   drawStill();
   show(staticOnly ? 'still' : 'loading');
   if (staticOnly) return () => undefined;
 
   const clip = getClip(key, config, seed, state);
+  const prepareBlink = window.requestIdleCallback(
+    () => {
+      if (disposed || clipReady || state === 'sleeping') return;
+      const blinkContext = blink.getContext('2d');
+      if (!blinkContext) return;
+      blink.width = blink.height = FRAME_SIZE;
+      drawBotAvatarFrame(blinkContext, BODY_SIZE, { ...rest, blinkL: 1, blinkR: 1 }, config);
+      blink.dataset.ready = '';
+    },
+    { timeout: 120 },
+  );
   void clip.ready
     .then(async (url) => {
       if (!url || disposed) return;
@@ -297,6 +321,8 @@ export function playPortrait(
 
   return () => {
     disposed = true;
+    window.cancelIdleCallback(prepareBlink);
+    delete blink.dataset.ready;
     surface.removeEventListener('pointerenter', aim);
     surface.removeEventListener('pointermove', aim);
     surface.removeEventListener('pointerleave', release);

@@ -450,6 +450,20 @@ async function verifyPortraitMotion(page, guest) {
   );
   await composer(guest).hover();
   await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await expect(hero).toHaveAttribute('data-avatar-playback', 'loading', { timeout: 1000 });
+  const loadingPortrait = hero.locator('xpath=..');
+  const position = async () => loadingPortrait.evaluate((node) => getComputedStyle(node).transform);
+  const firstPose = await position();
+  await expect
+    .poll(position, {
+      message: 'The portrait must move while its cold clip is still being built',
+      timeout: 700,
+    })
+    .not.toBe(firstPose);
+  await expect(hero).toHaveAttribute('data-avatar-playback', 'loading');
+  await expect(loadingPortrait.locator('.panabot-portrait-blink[data-ready]')).toHaveCount(1, {
+    timeout: 1000,
+  });
   for (const canvas of avatars)
     await expect(canvas).toHaveAttribute('data-avatar-playback', 'clip', { timeout: 45_000 });
   const sheets = avatars.map((canvas) => canvas.locator('xpath=following-sibling::img'));
@@ -1367,7 +1381,10 @@ try {
   const workingDot = () =>
     headerAvatar.evaluate((node) => getComputedStyle(node, '::after').content);
   await expect.poll(workingDot).toBe('""');
-  await expect(headerAvatar.locator('canvas')).toHaveAttribute('data-state', 'working');
+  await expect(headerAvatar.locator('canvas[data-bot-avatar]')).toHaveAttribute(
+    'data-state',
+    'working',
+  );
   await navigateSection(guest, 'tasks');
   const taskRow = guest.locator('.tasks-page-row').filter({ hasText: followup });
   assert.equal(await renderedPortrait(taskRow), portraitType);
@@ -1402,7 +1419,10 @@ try {
   finishStream();
   await terminalRun(page, scope, followup);
   await expect.poll(workingDot).toBe('none');
-  await expect(headerAvatar.locator('canvas')).toHaveAttribute('data-state', 'default');
+  await expect(headerAvatar.locator('canvas[data-bot-avatar]')).toHaveAttribute(
+    'data-state',
+    'default',
+  );
   const context = calls[4].messages;
   assert(context.some(({ content, role }) => role === 'user' && content === firstThreadPrompt));
   assert(context.some(({ content, role }) => role === 'assistant' && content === readingReport));
