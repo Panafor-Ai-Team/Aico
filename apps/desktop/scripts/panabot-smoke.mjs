@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { _electron as electron, expect } from '@playwright/test';
 
 import {
+  changeLocale,
   checkEmptyComposer,
   checkFocus,
   checkFocusLayout,
@@ -381,6 +382,60 @@ async function createBot(guest) {
   );
   await checkEmptyComposer(guest, 'What would you like to work on?', instructions);
   await expect(composer(guest)).toBeEditable();
+}
+
+async function renderedPortrait(container) {
+  const canvas = container.locator('canvas[data-bot-avatar]').first();
+  await expect(canvas).toBeInViewport();
+  await expect
+    .poll(
+      () =>
+        canvas.evaluate((node) => {
+          const pixels = node.getContext('2d').getImageData(0, 0, node.width, node.height).data;
+          return pixels.some((value, index) => index % 4 === 3 && value > 128);
+        }),
+      { message: 'The supplied avatar must paint visible pixels' },
+    )
+    .toBe(true);
+  return canvas.getAttribute('data-bot-avatar');
+}
+
+async function verifyAgentPortraits(page, guest, originalType) {
+  await setFocus(page, false);
+  const list = guest.locator('aside#agent-sidebar');
+  const header = guest.locator('header.conversation-header');
+  const names = ['پژوهشگر', 'مترجم', 'ویراستار'];
+  const types = new Map([[botName, originalType]]);
+  for (const name of names) {
+    await list.locator('.sidebar-new-button').click();
+    await guest.getByRole('menuitem', { name: 'New agent', exact: true }).click();
+    const form = guest.getByRole('dialog');
+    await form.locator('input[name="name"]').fill(name);
+    await form.locator('button[type="submit"]').click();
+    await expect(header.locator('.conversation-agent-name')).toHaveText(name);
+    types.set(name, await renderedPortrait(header));
+  }
+  for (const [name, type] of types) {
+    const row = list.getByRole('button', { name: new RegExp('^' + name) }).first();
+    assert.equal(await renderedPortrait(row), type);
+    await row.click();
+    await expect(header.locator('.conversation-agent-name')).toHaveText(name);
+    assert.equal(await renderedPortrait(header), type);
+  }
+  const beforeRename = await renderedPortrait(header);
+  await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
+  const form = guest.getByRole('dialog');
+  await form.locator('input[name="name"]').fill('ویراستار فارسی');
+  await form.locator('button[type="submit"]').click();
+  await expect(header.locator('.conversation-agent-name')).toHaveText('ویراستار فارسی');
+  assert.equal(await renderedPortrait(header), beforeRename);
+  await changeLocale(page, guest, 'fa-IR');
+  assert.equal(await renderedPortrait(header), beforeRename);
+  await saveScreenshot(page, 'agent-portraits.png');
+  await changeLocale(page, guest, 'en-US');
+  log(
+    'four agent portraits painted in their rows and chats; renaming and switching language preserved the selected portrait',
+  );
 }
 
 async function newThread(guest, name) {
@@ -851,6 +906,11 @@ try {
   const guest = await workspace(page);
   await checkFocusLayout(page, guest);
   await createBot(guest);
+  const portraitType = await renderedPortrait(guest.locator('header.conversation-header'));
+  assert.equal(await renderedPortrait(guest.locator('.agent-chat-empty-avatar')), portraitType);
+  await withAgentList(guest, async (list) => {
+    assert.equal(await renderedPortrait(list), portraitType);
+  });
   const modelPicker = guest
     .locator('header.conversation-header')
     .getByRole('combobox', { name: 'Model', exact: true });
@@ -1059,7 +1119,9 @@ try {
     timeout: 12_000,
   });
   await navigateSection(guest, 'tasks');
-  await guest.locator('.tasks-page-row').filter({ hasText: followup }).click();
+  const taskRow = guest.locator('.tasks-page-row').filter({ hasText: followup });
+  assert.equal(await renderedPortrait(taskRow), portraitType);
+  await taskRow.click();
   const taskPanel = guest.locator('.tasks-panel');
   await expect(taskPanel).toBeVisible();
   await saveScreenshot(page, 'openbot-tasks.png');
@@ -1118,6 +1180,13 @@ try {
   await checkFocus(finalPage, true);
   await setFocus(finalPage, false);
   await setFocus(finalPage, true);
+  assert.equal(
+    await renderedPortrait(restoredGuest.locator('header.conversation-header')),
+    portraitType,
+  );
+  log(
+    'the supplied agent avatar painted in the sidebar and conversation and survived a cold restart',
+  );
   await selectThread(restoredGuest, firstThread);
   await expect(messages(restoredGuest).getByText(followup, { exact: true })).toBeVisible();
   await expect(messages(restoredGuest).getByText(secondThreadPrompt, { exact: true })).toHaveCount(
@@ -1139,6 +1208,7 @@ try {
     'compact English and Persian views retained keyboard access, detail navigation and the composer',
   );
 
+  await verifyAgentPortraits(finalPage, restoredGuest, portraitType);
   await finalPage.getByRole('button', { name: 'Device access', exact: true }).click();
   await finalPage.getByRole('menuitem', { name: 'Revoke device access', exact: true }).click();
   await expect(finalPage.locator(frameSelector)).toHaveCount(0);

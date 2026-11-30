@@ -279,3 +279,15 @@ body,
     transition: none;
   }
 }
+
+/* The original artwork includes canvas overscan for its movement and accessories. */
+.panabot-portrait {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 82%;
+  height: 82%;
+  min-width: 0;
+  min-height: 0;
+  pointer-events: none;
+}

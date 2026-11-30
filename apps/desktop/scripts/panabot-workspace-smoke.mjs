@@ -260,7 +260,7 @@ export async function checkEmptyComposer(guest, heading, instructions) {
   );
 }
 
-async function changeLocale(page, guest, locale) {
+export async function changeLocale(page, guest, locale) {
   await page.evaluate((locale) => window.electronAPI.invoke('system.updateLocale', locale), locale);
   await expect(guest.locator('html')).toHaveAttribute('lang', locale);
   await expect(guest.locator('html')).toHaveAttribute('dir', locale === 'fa-IR' ? 'rtl' : 'ltr');

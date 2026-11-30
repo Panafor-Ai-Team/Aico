@@ -1,6 +1,7 @@
 import '../src/renderer/src/styles.css';
 import './vazirmatn/font-face.css';
 import './embed.css';
+import './avatars/accessories.css';
 
 import { loadLocale, type TranslatedLocale } from '@openbot/i18n';
 import { Bot, Button, IconButton, Input, PanelLeft, toast, Toaster, X } from '@openbot/ui';
@@ -17,6 +18,7 @@ import { render } from '@solidjs/web';
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type { PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
+import { setPortraitTheme } from './AgentPortrait';
 import { connectWorkspace, type WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspacePanel } from './contract';
 import { Conversation, type Draft } from './Conversation';
@@ -524,6 +526,7 @@ function App() {
   createEffect(
     () => ({ dark: client.state()?.dark, locale: client.state()?.locale ?? 'en-US' }),
     ({ dark, locale: name }) => {
+      setPortraitTheme(dark ? 'dark' : 'light');
       document.documentElement.dataset.theme = dark ? 'dark' : 'light';
       document.documentElement.dataset.openbotColorScheme = dark ? 'dark' : 'light';
       document.documentElement.dir = name.startsWith('fa') ? 'rtl' : 'ltr';

@@ -76,11 +76,25 @@ run('git', [
   '--source=HEAD',
   '--worktree',
   '--',
+  'packages/ui/src/features/agents/AgentAvatar.tsx',
   'packages/ui/src/features/conversation/AgentChatEmptyState.tsx',
   'packages/ui/src/features/conversation/ConversationHeader.tsx',
   'packages/ui/src/text.tsx',
 ]);
 run('git', ['apply', path.join(entry, 'openbot-host.patch')]);
+// Compile the supplied React artwork in its own JSX runtime before the Solid guest.
+run(
+  'bun',
+  [
+    'build',
+    'avatars/render.ts',
+    '--target=browser',
+    '--production',
+    '--outfile',
+    path.join(entry, 'avatars', 'render.js'),
+  ],
+  { cwd: path.join(desktop, 'panabot-openbot') },
+);
 run(process.execPath, [vite, 'build', '--config', path.join(entry, 'vite.config.mts')], {
   env: { ...process.env, PANABOT_EMBEDDED_OUTPUT: output },
 });
