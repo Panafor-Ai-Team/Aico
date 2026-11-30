@@ -315,9 +315,9 @@ export function Conversation(props: {
                 <Show
                   when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
                 >
-                  <div class="composer-notice" role="status">
+                  <div class="composer-notice panabot-run-notice" role="status">
                     <Show when={run().status !== 'failed'}>
-                      <span>{reasonLabel(run())}</span>
+                      <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
                     </Show>
                     <Show when={billing() && props.state.canOpenWallet}>
                       <Button
@@ -328,20 +328,20 @@ export function Conversation(props: {
                         {copy().openWallet}
                       </Button>
                     </Show>
+                    <Show when={run().status === 'blocked' || run().status === 'paused'}>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        onClick={() => {
+                          const status = run().status;
+                          if (status === 'blocked' || status === 'paused')
+                            command({ expectedStatus: status, id: run().id, type: 'retryRun' });
+                        }}
+                      >
+                        {copy().retry}
+                      </Button>
+                    </Show>
                   </div>
-                </Show>
-                <Show when={run().status === 'blocked' || run().status === 'paused'}>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={() => {
-                      const status = run().status;
-                      if (status === 'blocked' || status === 'paused')
-                        command({ expectedStatus: status, id: run().id, type: 'retryRun' });
-                    }}
-                  >
-                    {copy().retry}
-                  </Button>
                 </Show>
                 <Show when={run().status === 'waiting_user' && newestQuestion()}>
                   {(question) => (

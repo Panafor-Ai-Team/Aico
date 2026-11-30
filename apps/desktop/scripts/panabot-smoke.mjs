@@ -19,6 +19,7 @@ import {
   checkShellNavigation,
   navigateSection,
   setFocus,
+  setWindowSize,
   verifyCompactWorkspace,
   verifyReadingPosition,
   visitAuxiliarySections,
@@ -432,6 +433,73 @@ async function verifyPortraitMotion(page, guest) {
   assert.equal(await frames(), 1, 'reduced-motion preference must freeze the avatar');
   log(
     'idle portraits animated across eight frames, received pointer input and respected reduced motion',
+  );
+}
+
+async function verifyRecoveryNotice(page, guest) {
+  const notice = guest.locator('.composer-notice[role="status"]');
+  const wasFocused =
+    (await page.getByTestId('panabot-focus-toggle').getAttribute('aria-pressed')) === 'true';
+  await setFocus(page, false);
+  const original = await setWindowSize(desktop, { width: 1200, height: 800, zoom: 1 });
+  try {
+    for (const [locale, retry] of [
+      ['en-US', 'Try again'],
+      ['fa-IR', 'تلاش مجدد'],
+      ['fr-FR', 'Réessayer'],
+    ]) {
+      await changeLocale(page, guest, locale);
+      for (const colorScheme of ['light', 'dark']) {
+        await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
+        await expect(guest.locator('html')).toHaveAttribute(
+          'data-openbot-color-scheme',
+          colorScheme,
+        );
+        for (const compact of [false, true]) {
+          await setWindowSize(desktop, {
+            width: compact ? 1000 : 1200,
+            height: 800,
+            zoom: compact ? 1.5 : 1,
+          });
+          await expect(notice).toHaveCount(1);
+          await expect(notice.getByRole('button', { name: retry, exact: true })).toBeInViewport();
+          await expect
+            .poll(
+              () =>
+                notice.evaluate((node) => {
+                  const box = node.getBoundingClientRect();
+                  return (
+                    node.scrollWidth <= node.clientWidth + 2 &&
+                    [...node.querySelectorAll('button, span')].every((child) => {
+                      const rect = child.getBoundingClientRect();
+                      return (
+                        rect.left >= box.left - 1 &&
+                        rect.right <= box.right + 1 &&
+                        rect.top >= box.top - 1 &&
+                        rect.bottom <= box.bottom + 1
+                      );
+                    })
+                  );
+                }),
+              { message: 'Recovery text and actions must fit inside their notice' },
+            )
+            .toBe(true);
+          if (locale === 'fa-IR' && colorScheme === 'dark')
+            await saveScreenshot(
+              page,
+              compact ? 'billing-fa-compact.png' : 'billing-fa-desktop.png',
+            );
+        }
+      }
+    }
+  } finally {
+    await setWindowSize(desktop, original);
+    await setFocus(page, wasFocused);
+    await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+    await changeLocale(page, guest, 'en-US');
+  }
+  log(
+    'billing message and both actions remained inside their notice in Persian, English and French at desktop and compact widths in both themes',
   );
 }
 
@@ -1137,6 +1205,7 @@ try {
     guest.getByRole('status').filter({ hasText: 'Your wallet has insufficient credit.' }),
   ).toBeVisible();
   assert.equal(calls.length, 1);
+  await verifyRecoveryNotice(page, guest);
   await guest.getByRole('button', { name: 'Open wallet', exact: true }).click();
   await page.waitForURL('app://renderer/me/settings/credits');
   walletState = 'funded';

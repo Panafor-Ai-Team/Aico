@@ -266,7 +266,7 @@ export async function changeLocale(page, guest, locale) {
   await expect(guest.locator('html')).toHaveAttribute('dir', locale === 'fa-IR' ? 'rtl' : 'ltr');
 }
 
-async function setWindowSize(desktop, next) {
+export async function setWindowSize(desktop, next) {
   return desktop.evaluate(({ BrowserWindow }, next) => {
     const win = BrowserWindow.getAllWindows().find((win) =>
       win.webContents.getURL().startsWith('app://renderer/'),

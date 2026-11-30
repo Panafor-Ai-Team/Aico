@@ -176,6 +176,29 @@ body,
   border-color: var(--openbot-border);
   box-shadow: 0 3px 12px color-mix(in srgb, var(--openbot-text-primary) 5%, transparent);
 }
+
+.panabot-conversation .panabot-run-notice {
+  --notice-composer-overlap: 0px;
+
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 12px;
+}
+.panabot-run-notice-message {
+  flex: 1 1 18rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+.panabot-run-notice .ui-button {
+  flex: 0 1 auto;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  block-size: auto;
+  min-block-size: 32px;
+  padding-block: 6px;
+  white-space: normal;
+}
 .panabot-conversation .composer:focus-within {
   border-color: var(--openbot-text-muted);
 }
