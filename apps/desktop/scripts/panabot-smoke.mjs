@@ -403,36 +403,75 @@ async function renderedPortrait(container) {
 
 async function verifyPortraitMotion(page, guest) {
   await setFocus(page, false);
-  const canvas = guest.locator('aside#agent-sidebar canvas[data-bot-avatar]').first();
-  await expect(canvas).toBeInViewport();
-  await page.emulateMedia({ reducedMotion: 'no-preference' });
-  await expect
-    .poll(() =>
-      guest.locator('html').evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
-    )
-    .toBe(false);
-  await composer(guest).hover();
-  await delay(1200);
-  const frames = async () => {
-    const images = [];
-    for (let i = 0; i < 8; i++) {
-      images.push(await canvas.evaluate((node) => node.toDataURL()));
-      await delay(150);
+  const sidebar = guest.locator('aside#agent-sidebar');
+  const row = sidebar.getByRole('button', { name: new RegExp('^' + botName) }).first();
+  const selected = row.locator('.panabot-portrait');
+  const hero = guest.locator('.agent-chat-empty-avatar .panabot-portrait');
+  const header = guest.locator('header.conversation-header .panabot-portrait');
+
+  const pose = (portrait) =>
+    portrait.evaluate(
+      (node) => getComputedStyle(node).translate + ' ' + getComputedStyle(node).rotate,
+    );
+  const textures = async (portraits) =>
+    Promise.all(
+      portraits.map((portrait) =>
+        portrait.locator('canvas').evaluate((canvas) => canvas.toDataURL()),
+      ),
+    );
+  const samples = async (read, count = 5, interval = 110) => {
+    const frames = [];
+    for (let i = 0; i < count; i++) {
+      frames.push(await read());
+      await delay(interval);
     }
-    return new Set(images).size;
+    return frames;
   };
-  assert((await frames()) > 3, 'idle agent avatars must animate without a pointer hovering them');
-  await canvas.hover();
-  const receivesPointer = await canvas.evaluate((node) => {
-    const rect = node.getBoundingClientRect();
-    return document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2) === node;
-  });
-  assert(receivesPointer, 'the avatar canvas must receive pointer interaction');
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await delay(1200);
-  assert.equal(await frames(), 1, 'reduced-motion preference must freeze the avatar');
+  const enableMotion = async (reducedMotion) => {
+    await page.emulateMedia({ reducedMotion });
+    await expect
+      .poll(() =>
+        guest
+          .locator('html')
+          .evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches),
+      )
+      .toBe(reducedMotion === 'reduce');
+  };
+
+  await enableMotion('no-preference');
+  await composer(guest).hover();
+  await expect(hero).toBeInViewport();
+  const idlePortraits = [selected, hero, header];
+  await delay(450);
+  const idle = await samples(() => textures(idlePortraits));
+  assert(
+    idle.every((frame) => frame.every((texture, i) => texture === idle[0][i])),
+    'idle avatars must keep their painted canvas cached',
+  );
+
+  for (const portrait of [selected, hero]) {
+    await expect.poll(() => portrait.evaluate((node) => node.getAnimations().length)).toBe(1);
+  }
+  await expect.poll(() => header.evaluate((node) => node.getAnimations().length)).toBe(0);
+
+  await row.hover();
+  await expect
+    .poll(async () => new Set(await samples(() => pose(selected), 4, 60)).size)
+    .toBeGreaterThan(1);
+  await composer(guest).hover();
+  await hero.hover();
+  const reaction = await samples(async () => (await textures([hero]))[0], 4, 80);
+  assert(new Set(reaction).size > 1, 'the large portrait did not react to the pointer');
+  await delay(1250);
+  const settled = await samples(async () => (await textures([hero]))[0]);
+  assert.equal(new Set(settled).size, 1, 'the large portrait kept repainting after its reaction');
+
+  await enableMotion('reduce');
+  for (const portrait of idlePortraits) {
+    await expect.poll(() => portrait.evaluate((node) => node.getAnimations().length)).toBe(0);
+  }
   log(
-    'idle portraits animated across eight frames, received pointer input and respected reduced motion',
+    'avatar idle canvas stays still, CSS move and hover work, and reduced motion stops the effects',
   );
 }
 
@@ -525,6 +564,25 @@ async function verifyAgentPortraits(page, guest, originalType) {
     await expect(header.locator('.conversation-agent-name')).toHaveText(name);
     assert.equal(await renderedPortrait(header), type);
   }
+  const inactiveRow = list.getByRole('button', { name: new RegExp('^' + botName) }).first();
+  const inactivePortrait = inactiveRow.locator('.panabot-portrait');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await composer(guest).hover();
+  await composer(guest).press('Tab');
+  await expect.poll(() => inactivePortrait.evaluate((node) => node.getAnimations().length)).toBe(0);
+  await inactiveRow.focus();
+  await expect(inactiveRow).toBeFocused();
+  await expect
+    .poll(() =>
+      inactivePortrait.evaluate((node) =>
+        node
+          .getAnimations()
+          .some((animation) => animation.animationName === 'panabot-portrait-greet'),
+      ),
+    )
+    .toBe(true);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+
   const beforeRename = await renderedPortrait(header);
   await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
   const form = guest.getByRole('dialog');
@@ -1239,6 +1297,10 @@ try {
   await expect(messages(guest).getByText(partialReply, { exact: true })).toBeVisible({
     timeout: 12_000,
   });
+  const headerAvatar = guest.locator('.conversation-title .agent-avatar');
+  const workingDot = () =>
+    headerAvatar.evaluate((node) => getComputedStyle(node, '::after').content);
+  await expect.poll(workingDot).toBe('""');
   await navigateSection(guest, 'tasks');
   const taskRow = guest.locator('.tasks-page-row').filter({ hasText: followup });
   assert.equal(await renderedPortrait(taskRow), portraitType);
@@ -1272,6 +1334,7 @@ try {
   assert.equal(typeof finishStream, 'function');
   finishStream();
   await terminalRun(page, scope, followup);
+  await expect.poll(workingDot).toBe('none');
   const context = calls[4].messages;
   assert(context.some(({ content, role }) => role === 'user' && content === firstThreadPrompt));
   assert(context.some(({ content, role }) => role === 'assistant' && content === readingReport));

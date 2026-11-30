@@ -216,6 +216,7 @@ export function Conversation(props: {
   return (
     <section
       class="conversation-panel panabot-conversation"
+      data-agent-working={latest()?.status === 'running' ? '' : undefined}
       data-archived={props.agent.archived ? '' : undefined}
       data-empty-chat={!visibleRuns().length && !loading() && !historyFailed() ? '' : undefined}
     >

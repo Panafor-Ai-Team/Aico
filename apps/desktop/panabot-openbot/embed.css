@@ -312,5 +312,68 @@ body,
   height: 82%;
   min-width: 0;
   min-height: 0;
+  pointer-events: none;
+}
+
+.agent-chat-empty-avatar .panabot-portrait {
   pointer-events: auto;
+}
+
+.panabot-conversation[data-agent-working] .conversation-title .agent-avatar {
+  position: relative;
+}
+
+.panabot-conversation[data-agent-working] .conversation-title .agent-avatar::after {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--openbot-accent-text);
+  box-shadow: 0 0 0 1px var(--openbot-bg-sidebar);
+  pointer-events: none;
+  content: '';
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .agent-chat-empty-avatar .panabot-portrait[data-motion-ready]:not([data-reacting]) {
+    animation: panabot-portrait-idle 6s ease-in-out infinite;
+    --portrait-lift: -5px;
+  }
+
+  .agent-row-active .panabot-portrait[data-motion-ready] {
+    animation: panabot-portrait-idle 8s 1s ease-in-out infinite;
+    --portrait-lift: -2px;
+  }
+
+  .agent-row:is(:hover, :focus-visible) .panabot-portrait[data-motion-ready] {
+    animation: panabot-portrait-greet 420ms ease-in-out both;
+  }
+}
+
+@keyframes panabot-portrait-idle {
+  0%, 18%, 100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  7% {
+    translate: 0 var(--portrait-lift);
+    rotate: -5deg;
+  }
+}
+
+@keyframes panabot-portrait-greet {
+  0%, 100% {
+    translate: 0 0;
+    rotate: 0deg;
+  }
+  38% {
+    translate: 0 -3px;
+    rotate: -8deg;
+  }
+  72% {
+    translate: 0 -1px;
+    rotate: 4deg;
+  }
 }
