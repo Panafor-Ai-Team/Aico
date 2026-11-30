@@ -185,7 +185,6 @@ function DeviceSession() {
           )}
           {scope ? (
             <Workspace
-              defaultModel={boot.defaultModel}
               focused={focused}
               key={JSON.stringify(scope)}
               scope={scope}

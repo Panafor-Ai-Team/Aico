@@ -1,3 +1,5 @@
+import { isManagedAutoModelId } from '@lobechat/business-const';
+
 import type { PanabotCommand, PanabotRun, PanabotScope } from '~common/panabot/contracts';
 
 import { PanabotFiles, redactSensitiveText } from './files';
@@ -190,6 +192,8 @@ export class PanabotRuntime {
 
   async send(scope: PanabotScope, command: PanabotCommand) {
     return this.withWorkspace(scope, () => {
+      if (command.type === 'saveBot' && isManagedAutoModelId(command.model))
+        throw new PanabotRunError('blocked', 'PANABOT_MODEL_DENIED');
       const worker = this.workspaces.get(scopeDirectory(this.storageRoot, scope))!;
       const snapshot = worker.repo.execute(command);
       const active = worker.active;
@@ -300,6 +304,7 @@ export class PanabotRuntime {
             (text) => {
               if (worker.live && !signal.aborted) active.text = text;
             },
+            run.reasoningEffort,
           );
           received = true;
           check();

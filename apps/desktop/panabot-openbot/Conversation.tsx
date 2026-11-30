@@ -9,12 +9,13 @@ import {
   type ThreadItem,
 } from '@openbot/ui/features/conversation/threads/thread-types';
 import { ThreadHeader } from '@openbot/ui/features/conversation/threads/ThreadHeader';
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 
 import type { PanabotAttachment, PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
+import { ModelPicker } from './ModelPicker';
 import { agentProfile, attachment, isRunning, runMessages, runTask } from './presentation';
 
 export interface Draft {
@@ -90,6 +91,7 @@ export function Conversation(props: {
         : copy().walletAdmin
       : copy().interrupted);
   const files = () => props.draft.files.map(attachment);
+  const hasModel = () => props.state.models.some(({ id }) => id === props.agent.model);
 
   async function loadHistory(before?: string) {
     if (loading()) return;
@@ -150,7 +152,7 @@ export function Conversation(props: {
   async function send(text: string) {
     const key = props.draftKey;
     const sent = props.draft;
-    if (!text.trim() || props.agent.archived) return false;
+    if (!text.trim() || props.agent.archived || !hasModel()) return false;
     try {
       await props.client.command({
         attachmentIds: sent.files.map(({ id }) => id),
@@ -201,11 +203,6 @@ export function Conversation(props: {
       .then(({ text }) => setPreview({ name: file.name, text }))
       .catch(props.error);
   };
-  const modelOptions = () => {
-    const list = props.state.models;
-    const model = props.agent.model;
-    return list.some(({ id }) => id === model) ? list : [{ id: model, label: model }, ...list];
-  };
   const activeTask = () => {
     const last = latest();
     return last ? runTask(last, last.status === 'failed' ? reasonLabel(last) : undefined) : null;
@@ -227,30 +224,28 @@ export function Conversation(props: {
         avatarMood={props.avatarMood}
         titleSelected={props.threadId === MAIN_THREAD_ID}
         modelControl={
-          <select
-            aria-label={copy().model}
-            class="provider-model-trigger"
+          <ModelPicker
             disabled={props.agent.archived}
-            value={props.agent.model}
-            onChange={(event) =>
+            loading={props.state.modelsLoading}
+            locale={props.state.locale}
+            models={props.state.models}
+            selection={{ model: props.agent.model, reasoningEffort: props.agent.reasoningEffort }}
+            onChange={(selection) => {
+              if (
+                selection.model === props.agent.model &&
+                selection.reasoningEffort === props.agent.reasoningEffort
+              )
+                return;
               command({
                 expectedRevision: props.agent.revision,
                 id: props.agent.id,
                 instructions: props.agent.instructions,
-                model: event.currentTarget.value,
                 name: props.agent.name,
+                ...selection,
                 type: 'saveBot',
-              })
-            }
-          >
-            <For each={modelOptions()}>
-              {(model) => (
-                <option selected={model.id === props.agent.model} value={model.id}>
-                  {model.label}
-                </option>
-              )}
-            </For>
-          </select>
+              });
+            }}
+          />
         }
         threads={
           <ThreadHeader
@@ -314,79 +309,86 @@ export function Conversation(props: {
         task={activeTask()}
         waitsForAnswer={latest()?.status === 'waiting_user'}
         attention={
-          <Show when={latest()}>
-            {(run) => (
-              <>
-                <Show
-                  when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
-                >
-                  <div class="composer-notice panabot-run-notice" role="status">
-                    <Show when={run().status !== 'failed'}>
-                      <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
-                    </Show>
-                    <Show when={billing() && props.state.canOpenWallet}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => request({ type: 'openWallet' })}
-                      >
-                        {copy().openWallet}
-                      </Button>
-                    </Show>
-                    <Show when={run().status === 'blocked' || run().status === 'paused'}>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        onClick={() => {
-                          const status = run().status;
-                          if (status === 'blocked' || status === 'paused')
-                            command({ expectedStatus: status, id: run().id, type: 'retryRun' });
+          <>
+            <Show when={!props.agent.archived && props.state.models.length && !hasModel()}>
+              <div class="composer-notice panabot-run-notice" role="status">
+                <span class="panabot-run-notice-message">{copy().chooseModelToSend}</span>
+              </div>
+            </Show>
+            <Show when={latest()}>
+              {(run) => (
+                <>
+                  <Show
+                    when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
+                  >
+                    <div class="composer-notice panabot-run-notice" role="status">
+                      <Show when={run().status !== 'failed'}>
+                        <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
+                      </Show>
+                      <Show when={billing() && props.state.canOpenWallet}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => request({ type: 'openWallet' })}
+                        >
+                          {copy().openWallet}
+                        </Button>
+                      </Show>
+                      <Show when={run().status === 'blocked' || run().status === 'paused'}>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => {
+                            const status = run().status;
+                            if (status === 'blocked' || status === 'paused')
+                              command({ expectedStatus: status, id: run().id, type: 'retryRun' });
+                          }}
+                        >
+                          {copy().retry}
+                        </Button>
+                      </Show>
+                    </div>
+                  </Show>
+                  <Show when={run().status === 'waiting_user' && newestQuestion()}>
+                    {(question) => (
+                      <form
+                        class="panabot-answer"
+                        onSubmit={async (event) => {
+                          event.preventDefault();
+                          if (!answer().trim() || answering()) return;
+                          setAnswering(true);
+                          try {
+                            await props.client.command({
+                              answer: answer().trim(),
+                              id: run().id,
+                              type: 'answerRun',
+                            });
+                            setAnswer('');
+                          } catch {
+                            props.error();
+                          } finally {
+                            setAnswering(false);
+                          }
                         }}
                       >
-                        {copy().retry}
-                      </Button>
-                    </Show>
-                  </div>
-                </Show>
-                <Show when={run().status === 'waiting_user' && newestQuestion()}>
-                  {(question) => (
-                    <form
-                      class="panabot-answer"
-                      onSubmit={async (event) => {
-                        event.preventDefault();
-                        if (!answer().trim() || answering()) return;
-                        setAnswering(true);
-                        try {
-                          await props.client.command({
-                            answer: answer().trim(),
-                            id: run().id,
-                            type: 'answerRun',
-                          });
-                          setAnswer('');
-                        } catch {
-                          props.error();
-                        } finally {
-                          setAnswering(false);
-                        }
-                      }}
-                    >
-                      <label>
-                        {question().prompt}
-                        <Textarea
-                          aria-label={copy().question}
-                          value={answer()}
-                          onInput={(event) => setAnswer(event.currentTarget.value)}
-                        />
-                      </label>
-                      <Button disabled={answering()} type="submit">
-                        {copy().answer}
-                      </Button>
-                    </form>
-                  )}
-                </Show>
-              </>
-            )}
-          </Show>
+                        <label>
+                          {question().prompt}
+                          <Textarea
+                            aria-label={copy().question}
+                            value={answer()}
+                            onInput={(event) => setAnswer(event.currentTarget.value)}
+                          />
+                        </label>
+                        <Button disabled={answering()} type="submit">
+                          {copy().answer}
+                        </Button>
+                      </form>
+                    )}
+                  </Show>
+                </>
+              )}
+            </Show>
+          </>
         }
         olderMessages={
           more() && history().length

@@ -77,7 +77,10 @@ describe('desktop device, account and model boundary', () => {
           ],
         },
         'aiModel.getAiProviderModelList': [
-          { id: 'managed/test' },
+          { id: 'openrouter/auto', displayName: 'Old alias' },
+          { id: 'aico/auto' },
+          { id: 'managed/test', settings: { extendParams: ['reasoningEffort'] } },
+          { id: 'claude-fixture', description: 'One line', displayName: 'Claude Fixture' },
           { id: 'wrong:free' },
           { id: 'off', visible: false },
         ],
@@ -121,12 +124,13 @@ describe('desktop device, account and model boundary', () => {
     organizationId,
     ownerKey: (await runtime.model.identity())!.ownerKey,
   });
-  const bot = async (s: PanabotScope, model = 'managed/test') => {
+  const bot = async (s: PanabotScope, model = 'managed/test', reasoningEffort?: 'high') => {
     const state = await runtime.send(s, {
       commandId: uuid(),
       instructions: '',
       model,
       name: 'Report writer',
+      reasoningEffort,
       type: 'saveBot',
     });
     return state.bots[0].id;
@@ -151,7 +155,7 @@ describe('desktop device, account and model boundary', () => {
   it('uses the existing managed HTTP transport and leaves selected files, reports and runs on the device', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
-    const id = await bot(s);
+    const id = await bot(s, 'managed/test', 'high');
     const selected = nodePath.join(root, 'sales.csv');
     await writeFile(selected, 'item,total\ntea,8\ncoffee,13\n');
     const attachment = await runtime.withWorkspace(s, async ({ files, repo }) => {
@@ -181,6 +185,7 @@ describe('desktop device, account and model boundary', () => {
       body: {
         aicoBilling: { organizationId: 'acme', source: 'organization' },
         model: 'managed/test',
+        reasoning_effort: 'high',
         stream: true,
       },
       path: '/webapi/chat/aico',
@@ -193,10 +198,46 @@ describe('desktop device, account and model boundary', () => {
     await expect(snapshot(s)).rejects.toThrow('PANABOT_SCOPE_DENIED');
   });
 
-  it('blocks a depleted wallet, keeps the original payer, and lets an explicit retry use the product auto model', async () => {
+  it('excludes router aliases from the catalog and never dispatches a legacy Auto run', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const models = await runtime.model.models(s);
+    expect(models.map(({ id }) => id)).toEqual(['managed/test', 'claude-fixture']);
+    expect(models[1]).toMatchObject({ description: 'One line', provider: 'anthropic' });
+    expect(models[1]).not.toHaveProperty('reasoningEfforts');
+    expect((await runtime.model.models(await scope('acme'))).map(({ id }) => id)).toEqual([
+      'managed/test',
+    ]);
+    await expect(bot(s, 'openrouter/auto')).rejects.toThrow('PANABOT_MODEL_DENIED');
+
+    const legacy = await runtime.withWorkspace(s, ({ repo }) =>
+      repo.execute({
+        commandId: uuid(),
+        instructions: '',
+        model: 'openrouter/auto',
+        name: 'Existing agent',
+        type: 'saveBot',
+      }),
+    );
+    await runtime.send(s, {
+      botId: legacy.bots[0].id,
+      commandId: uuid(),
+      prompt: 'Hi',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(s)).runs[0]).toMatchObject({
+        reason: 'PANABOT_MODEL_DENIED',
+        status: 'blocked',
+      }),
+    );
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('blocks a depleted wallet, keeps the original payer, and lets an explicit retry use the selected model', async () => {
     runtime.setConsent(true);
     const s = await scope('acme'),
-      id = await bot(s, 'openrouter/auto');
+      id = await bot(s);
     wallet = 0;
     await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
     await vi.waitFor(async () =>
@@ -220,7 +261,7 @@ describe('desktop device, account and model boundary', () => {
   it('survives a lost stream without replaying a possibly billed request', async () => {
     runtime.setConsent(true);
     const s = await scope(),
-      id = await bot(s, 'openrouter/auto');
+      id = await bot(s);
     modelText = frame('text', 'unfinished');
     await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
     await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('needs_review'));
@@ -234,7 +275,7 @@ describe('desktop device, account and model boundary', () => {
     runtime.setConsent(true);
     hold = true;
     const s = await scope(),
-      id = await bot(s, 'openrouter/auto');
+      id = await bot(s);
     await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
     await vi.waitFor(() => expect(release).toBeTypeOf('function'));
     runtime.setConsent(false);
@@ -267,7 +308,7 @@ describe('desktop device, account and model boundary', () => {
   it('keeps a question pending through a process restart and uses one explicit answer on the same mission', async () => {
     runtime.setConsent(true);
     const s = await scope(),
-      botId = await bot(s, 'openrouter/auto');
+      botId = await bot(s);
     modelText =
       frame('tool_calls', [
         {
@@ -304,7 +345,7 @@ describe('desktop device, account and model boundary', () => {
   it('runs a selected-file search locally and sends only a bounded result to the same payer', async () => {
     runtime.setConsent(true);
     const s = await scope(),
-      botId = await bot(s, 'openrouter/auto');
+      botId = await bot(s);
     const file = nodePath.join(root, 'poem.txt');
     await writeFile(file, 'first\nneedle is here\nlast\n');
     const attachment = await runtime.withWorkspace(s, async ({ files, repo }) => {
@@ -389,7 +430,7 @@ describe('desktop device, account and model boundary', () => {
       () => reader,
     );
     runtime.setConsent(true);
-    allowedBot = await bot(s, 'openrouter/auto');
+    allowedBot = await bot(s);
     reply = ({ messages }) =>
       messages.at(-1)?.role === 'tool'
         ? frame('text', 'Done') + frame('stop', 'stop')

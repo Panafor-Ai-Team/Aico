@@ -1,7 +1,6 @@
 import { existsSync } from 'node:fs';
 import nodePath from 'node:path';
 
-import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { app, dialog, powerMonitor, safeStorage, shell } from 'electron';
 
 import type { BrowserReader, PanabotRuntime, Workspace } from '@/modules/panabot/runtime';
@@ -154,7 +153,6 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     const session = await runtime.model.identity();
     const base = {
       consent: runtime.installation.consent,
-      defaultModel: DEFAULT_MODEL,
       version: 1 as const,
     };
     if (!session) return { ...base, ownerKey: null, scopes: [] };

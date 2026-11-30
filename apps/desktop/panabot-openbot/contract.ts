@@ -1,4 +1,8 @@
-import type { PanabotCommand, PanabotSnapshot } from '../src/common/panabot/contracts';
+import type {
+  PanabotCommand,
+  PanabotModel,
+  PanabotSnapshot,
+} from '../src/common/panabot/contracts';
 
 export const OPENBOT_ORIGIN = 'app://panabot';
 export const PANACHAT_ORIGIN = 'app://renderer';
@@ -10,10 +14,10 @@ export interface EmbeddedWorkspace {
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
   dark: boolean;
-  defaultModel: string;
   focused: boolean;
   locale: string;
-  models: { id: string; label: string }[];
+  models: PanabotModel[];
+  modelsLoading: boolean;
   reasonLabels: Record<string, string>;
   snapshot: PanabotSnapshot;
   workspace: string;

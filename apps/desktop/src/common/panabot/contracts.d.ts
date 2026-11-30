@@ -6,7 +6,6 @@ export interface PanabotScope {
 
 export interface PanabotBootstrap {
   consent: boolean;
-  defaultModel: string;
   membershipUnavailable?: boolean;
   ownerKey: string | null;
   scopes: { label: string; organizationId: string | null }[];
@@ -19,7 +18,18 @@ export interface PanabotBot {
   instructions: string;
   model: string;
   name: string;
+  reasoningEffort?: PanabotReasoningEffort;
   revision: number;
+}
+
+export type PanabotReasoningEffort = 'low' | 'medium' | 'high';
+
+export interface PanabotModel {
+  description?: string;
+  id: string;
+  label: string;
+  provider: string;
+  reasoningEfforts?: readonly PanabotReasoningEffort[];
 }
 
 export interface PanabotThread {
@@ -119,6 +129,7 @@ export interface PanabotRun {
   prompt: string;
   questions?: { answer: string | null; prompt: string }[];
   reason: string | null;
+  reasoningEffort?: PanabotReasoningEffort;
   requests?: PanabotModelReceipt[];
   result: string;
   status: PanabotRunStatus;
@@ -162,7 +173,13 @@ interface PanabotEdit {
 }
 
 export type PanabotCommand = { commandId: string } & (
-  | (PanabotEdit & { instructions: string; model: string; name: string; type: 'saveBot' })
+  | (PanabotEdit & {
+      instructions: string;
+      model: string;
+      name: string;
+      reasoningEffort?: PanabotReasoningEffort;
+      type: 'saveBot';
+    })
   | { archived: boolean; expectedRevision: number; id: string; type: 'archiveBot' }
   | (PanabotEdit & { botId: string; name: string; type: 'saveThread' })
   | {
@@ -208,7 +225,7 @@ export interface PanabotBridge {
     scope: PanabotScope;
     threadId?: string | null;
   }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
-  models: (params: { scope: PanabotScope }) => Promise<{ id: string; label: string }[]>;
+  models: (params: { scope: PanabotScope }) => Promise<PanabotModel[]>;
   openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
   previewFile: (params: {
     id: string;

@@ -349,6 +349,7 @@ export class PanabotRepository {
           instructions: command.instructions,
           model: command.model,
           name: command.name,
+          reasoningEffort: command.reasoningEffort,
           revision: edit.revision,
         });
         return;
@@ -527,6 +528,7 @@ export class PanabotRepository {
       parentId,
       prompt,
       reason: null,
+      reasoningEffort: bot.reasoningEffort,
       result: '',
       status: 'queued',
       updatedAt: now,

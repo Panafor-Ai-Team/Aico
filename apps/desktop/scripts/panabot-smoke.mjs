@@ -143,8 +143,18 @@ const gateway = createServer(async (req, res) => {
     }
     const outputs = {
       'aiModel.getAiProviderModelList': [
+        { displayName: 'PanaChat Auto', id: 'openrouter/auto' },
         { displayName: 'PanaChat Fast', id: 'managed/reference' },
-        { displayName: 'PanaChat Standard', id: paidModel },
+        {
+          description: 'Reasoning for multi-step work',
+          displayName: 'PanaChat Standard',
+          id: paidModel,
+          settings: { extendParams: ['reasoningEffort'] },
+        },
+        { displayName: 'Claude Fixture', id: 'claude-fixture' },
+        { displayName: 'GPT Fixture', id: 'gpt-fixture' },
+        { displayName: 'Gemini Fixture', id: 'google/gemini-fixture' },
+        { displayName: 'Private Model', id: 'managed/hidden', visible: false },
       ],
       'aicoBilling.getManagedProviderStatus': {
         brandName: 'PanaChat',
@@ -154,6 +164,7 @@ const gateway = createServer(async (req, res) => {
         runtimeProviderId: 'openrouter',
       },
       'organization.getMine': [{ id: 'personal', name: 'Demo organization', status: 'active' }],
+      'organization.getMyAllowedModels': { modelIds: [paidModel] },
       'recent.getAll': [
         { ...knownTopic, icon: '', routePath: chatPath, status: null, type: 'topic' },
       ],
@@ -371,9 +382,18 @@ async function createBot(guest) {
   const form = guest.getByRole('dialog');
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
-  const model = form.getByRole('combobox');
-  await expect(model.getByRole('option', { name: 'PanaChat Fast' })).toHaveCount(1);
-  await model.selectOption({ label: 'PanaChat Standard' });
+  const model = form.getByRole('button', { name: /^Model, PanaChat Fast/ });
+  await expect(model).toBeVisible();
+  await model.click();
+  const menu = guest.locator('.panabot-model-menu');
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitemradio', { name: /Auto|Private Model/ })).toHaveCount(0);
+  await menu.getByRole('menuitem', { name: 'More models' }).click();
+  await expect(menu.getByRole('menuitemradio', { name: 'Gemini Fixture' })).toBeVisible();
+  await menu.getByRole('menuitem', { name: 'Back to models' }).click();
+  await menu.getByRole('menuitemradio', { name: /PanaChat Standard/ }).click();
+  await expect(menu).toBeHidden();
+  await expect(form.getByRole('button', { name: /Model, PanaChat Standard/ })).toBeVisible();
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
@@ -823,6 +843,46 @@ async function verifyLocales(page, guest) {
         .getByRole('button', { name: newThread, exact: true }),
     ).toBeVisible();
     await checkEmptyComposer(guest, empty, instructions);
+    const modelLabel = { 'en-US': 'Model', 'fa-IR': 'مدل', 'fr-FR': 'Modèle' }[locale];
+    const moreLabel = {
+      'en-US': 'More models',
+      'fa-IR': 'مدل‌های بیشتر',
+      'fr-FR': 'Plus de modèles',
+    }[locale];
+    const small =
+      locale === 'fa-IR'
+        ? await setWindowSize(desktop, { height: 800, width: 1000, zoom: 1.75 })
+        : undefined;
+    try {
+      if (small)
+        await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeLessThan(620);
+      const trigger = guest.locator('.panabot-model-trigger');
+      await expect(trigger).toHaveAccessibleName(new RegExp('^' + modelLabel));
+      await trigger.press('Space');
+      const modelMenu = guest.locator('.panabot-model-menu');
+      const more = modelMenu.getByRole('menuitem', { name: moreLabel, exact: true });
+      await expect(more).toBeVisible();
+      await more.press(direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
+      await expect(modelMenu.getByRole('group', { name: 'Google' })).toBeVisible();
+      await expect
+        .poll(() =>
+          modelMenu.evaluate((menu) => {
+            const bounds = menu.getBoundingClientRect();
+            return (
+              bounds.left >= 0 &&
+              bounds.right <= innerWidth + 1 &&
+              bounds.top >= 0 &&
+              bounds.bottom <= innerHeight + 1
+            );
+          }),
+        )
+        .toBe(true);
+      if (locale === 'fa-IR') await saveScreenshot(page, 'model-picker-compact-fa.png');
+      await page.keyboard.press('Escape');
+      await expect(trigger).toBeFocused();
+    } finally {
+      if (small) await setWindowSize(desktop, small);
+    }
     if (locale === 'fa-IR') {
       await checkFocus(page, true);
       const tabInsideStrip = () =>
@@ -1171,17 +1231,65 @@ try {
   await verifyPortraitMotion(page, guest);
   const modelPicker = guest
     .locator('header.conversation-header')
-    .getByRole('combobox', { name: 'Model', exact: true });
-  await expect(modelPicker).toHaveValue(paidModel);
-  for (const id of ['managed/reference', paidModel]) {
-    await modelPicker.selectOption(id);
-    await expect
-      .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.model)
-      .toBe(id);
+    .getByRole('button', { name: /^Model,/ });
+  const pickerMenu = guest.locator('.panabot-model-menu');
+  const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
+  await expect(modelPicker).toContainText('PanaChat Standard');
+  await modelPicker.press('ArrowDown');
+  await expect(pickerMenu).toBeVisible();
+  await expect(pickerMenu.getByText('Reasoning for multi-step work')).toBeVisible();
+  await expect(pickerMenu.getByRole('menuitemradio')).toHaveCount(4);
+  await expect(pickerMenu.getByRole('menuitemradio', { name: /PanaChat Standard/ })).toBeFocused();
+  await saveScreenshot(page, 'model-picker-featured.png');
+  await page.keyboard.press('Escape');
+  await expect(pickerMenu).toBeHidden();
+  await expect(modelPicker).toBeFocused();
+  await modelPicker.click();
+  const moreModels = pickerMenu.getByRole('menuitem', { name: 'More models' });
+  await moreModels.focus();
+  await moreModels.press('ArrowRight');
+  const googleModels = pickerMenu.getByRole('group', { name: 'Google' });
+  await expect(googleModels).toBeVisible();
+  await googleModels.getByRole('menuitemradio', { name: 'Gemini Fixture' }).press('Enter');
+  await expect.poll(savedModel).toBe('google/gemini-fixture');
+  await expect(pickerMenu).toBeHidden();
+  await modelPicker.click();
+  await expect(pickerMenu).toBeVisible();
+  await expect(pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ })).toHaveCount(0);
+  for (const [id, label] of [
+    ['managed/reference', 'PanaChat Fast'],
+    [paidModel, 'PanaChat Standard'],
+  ]) {
+    await pickerMenu.getByRole('menuitemradio', { name: new RegExp(label) }).click();
+    await expect.poll(savedModel).toBe(id);
     await navigateSection(guest, 'tasks');
     await navigateSection(guest, 'agents');
-    await expect(modelPicker).toHaveValue(id);
+    await expect(modelPicker).toContainText(label);
+    if (id !== paidModel) await modelPicker.click();
   }
+  await modelPicker.click();
+  await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
+  await pickerMenu.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+  await expect
+    .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.reasoningEffort)
+    .toBe('high');
+  await expect(modelPicker).toContainText('High');
+  await assert.rejects(
+    invoke(page, 'send', {
+      command: {
+        commandId: randomUUID(),
+        instructions: '',
+        model: 'openrouter/auto',
+        name: 'Removed model',
+        type: 'saveBot',
+      },
+      scope,
+    }),
+    /PANABOT_MODEL_DENIED/,
+  );
+  log(
+    'the model picker hid aliases, navigated with the keyboard and saved a catalog model and its effort',
+  );
   await setFocus(page, false);
   await verifyDisplay(guest);
   await setFocus(page, true);
@@ -1252,6 +1360,7 @@ try {
   assert.equal(initial.runs.length, 1);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, paidModel);
+  assert.equal(calls[0].reasoning_effort, 'high');
   assert.deepEqual(calls[0].aicoBilling, { source: 'personal' });
   assert.deepEqual(
     desktopWalletReads.filter(({ state }) => state === 'stale'),

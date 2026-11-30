@@ -28,7 +28,6 @@ import { workspacePort } from './port';
 import { useHostDictation } from './useHostDictation';
 
 interface Props {
-  defaultModel: string;
   focused: boolean;
   scope: PanabotScope;
   workspace: string;
@@ -112,12 +111,13 @@ function Frame({
   );
 }
 
-export default function Workspace({ defaultModel, focused, scope, workspace }: Props) {
+export default function Workspace({ focused, scope, workspace }: Props) {
   const { t, i18n } = useTranslation('panabot');
   const { isDarkMode } = useThemeMode();
   const [panel, setPanel] = useState<WorkspacePanel | null>(null);
   const [models, setModels] = useState<EmbeddedWorkspace['models']>([]);
   const [modelsFailed, setModelsFailed] = useState(false);
+  const [modelsLoading, setModelsLoading] = useState(true);
   const [address, setAddress] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
@@ -138,6 +138,7 @@ export default function Workspace({ defaultModel, focused, scope, workspace }: P
   );
   useEffect(() => {
     let live = true;
+    setModelsLoading(true);
     void getPanabotBridge()
       .models({ scope })
       .then(
@@ -145,10 +146,14 @@ export default function Workspace({ defaultModel, focused, scope, workspace }: P
           if (live) {
             setModels(items);
             setModelsFailed(false);
+            setModelsLoading(false);
           }
         },
         () => {
-          if (live) setModelsFailed(true);
+          if (live) {
+            setModelsFailed(true);
+            setModelsLoading(false);
+          }
         },
       );
     return () => {
@@ -172,20 +177,20 @@ export default function Workspace({ defaultModel, focused, scope, workspace }: P
         auxiliaryOpen: showingPanel,
         canOpenWallet: scope.organizationId === null,
         dark: isDarkMode,
-        defaultModel,
         focused,
         locale,
         models,
+        modelsLoading,
         reasonLabels,
         snapshot,
         workspace,
       },
     [
-      defaultModel,
       focused,
       isDarkMode,
       locale,
       models,
+      modelsLoading,
       reasonLabels,
       showingPanel,
       scope.organizationId,

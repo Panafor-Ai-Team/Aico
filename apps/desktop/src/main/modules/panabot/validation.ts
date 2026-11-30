@@ -20,6 +20,7 @@ const command = z.discriminatedUnion('type', [
       ...create,
       instructions: z.string().max(32_000),
       model: z.string().trim().min(1).max(250),
+      reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
       type: z.literal('saveBot'),
     })
     .strict(),

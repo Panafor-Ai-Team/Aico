@@ -2,7 +2,10 @@ import { Button, IconButton, Input, Textarea, X } from '@openbot/ui';
 import { Dialog } from '@openbot/ui/complex';
 import { useText } from '@openbot/ui/text';
 import type { JSX } from '@solidjs/web';
-import { For, type ParentProps, Show } from 'solid-js';
+import { createSignal, type ParentProps, Show } from 'solid-js';
+
+import type { PanabotModel } from '../src/common/panabot/contracts';
+import { ModelPicker, type ModelSelection } from './ModelPicker';
 
 export function WorkspaceDialog(props: ParentProps<{ close: () => void; title: string }>) {
   const { t } = useText();
@@ -34,8 +37,10 @@ export function Editor(props: {
   title: string;
   initialName?: string;
   initialInstructions?: string;
-  initialModel?: string;
-  models?: { id: string; label: string }[];
+  initialSelection?: ModelSelection;
+  locale: string;
+  models?: PanabotModel[];
+  modelsLoading: boolean;
   nameLabel: string;
   instructionsLabel: string;
   modelLabel: string;
@@ -43,24 +48,26 @@ export function Editor(props: {
   cancelLabel: string;
   busy: boolean;
   close: () => void;
-  onSave: (name: string, instructions: string, model: string) => void;
+  onSave: (name: string, instructions: string, selection: ModelSelection) => void;
   footer?: JSX.Element;
 }) {
+  const [selected, setSelected] = createSignal<ModelSelection>();
+  const [form, setForm] = createSignal<HTMLFormElement>();
+  const selection = () =>
+    selected() ?? props.initialSelection ?? { model: props.models?.[0]?.id ?? '' };
+  const canSave = () => !props.models || props.models.some(({ id }) => id === selection().model);
+
   return (
     <WorkspaceDialog close={props.close} title={props.title}>
       <form
         class="panabot-edit-form"
+        ref={setForm}
         onSubmit={(event) => {
           event.preventDefault();
-          if (props.busy) return;
+          if (props.busy || !canSave()) return;
           const data = new FormData(event.currentTarget);
           const name = String(data.get('name') ?? '').trim();
-          if (name)
-            props.onSave(
-              name,
-              String(data.get('instructions') ?? ''),
-              String(data.get('model') ?? ''),
-            );
+          if (name) props.onSave(name, String(data.get('instructions') ?? ''), selection());
         }}
       >
         <label>
@@ -79,18 +86,18 @@ export function Editor(props: {
                   value={props.initialInstructions ?? ''}
                 />
               </label>
-              <label>
-                {props.modelLabel}
-                <select required class="ui-select-trigger" name="model" value={props.initialModel}>
-                  <For each={models()}>
-                    {(model) => (
-                      <option selected={model.id === props.initialModel} value={model.id}>
-                        {model.label}
-                      </option>
-                    )}
-                  </For>
-                </select>
-              </label>
+              <div class="panabot-edit-model">
+                <span aria-hidden="true">{props.modelLabel}</span>
+                <ModelPicker
+                  disabled={props.busy}
+                  loading={props.modelsLoading}
+                  locale={props.locale}
+                  models={models()}
+                  portalMount={form()}
+                  selection={selection()}
+                  onChange={setSelected}
+                />
+              </div>
             </>
           )}
         </Show>
@@ -99,7 +106,7 @@ export function Editor(props: {
           <Button type="button" variant="ghost" onClick={props.close}>
             {props.cancelLabel}
           </Button>
-          <Button disabled={props.busy} type="submit">
+          <Button disabled={props.busy || !canSave()} type="submit">
             {props.saveLabel}
           </Button>
         </div>

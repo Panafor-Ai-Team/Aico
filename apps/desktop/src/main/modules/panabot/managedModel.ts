@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto';
 
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_PROVIDER, isManagedAutoModelId } from '@lobechat/business-const';
 import { parseToolCalls } from '@lobechat/model-runtime/helpers/parseToolCalls';
 import { getLines, getMessages } from '@lobechat/utils/client/fetchEventSource/parse';
-import { isAiModelVisible, isFreeAiModel } from 'model-bank/aiModel';
+import { isAiModelVisible, isFreeAiModel, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
 import { z } from 'zod';
 
-import type { PanabotScope } from '~common/panabot/contracts';
+import type { PanabotModel, PanabotReasoningEffort, PanabotScope } from '~common/panabot/contracts';
 
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
 
@@ -114,6 +114,22 @@ interface Session {
 }
 type Member = { label: string; organizationId: string };
 
+function modelProvider(id: string) {
+  const [prefix, model] = id.toLowerCase().split('/', 2);
+  if (model && !['aico', 'cheapvibecode', 'openrouter'].includes(prefix)) return prefix;
+  const name = model ?? prefix;
+  if (/^(?:gpt|chatgpt|codex|o[1-9])/.test(name)) return 'openai';
+  if (name.startsWith('claude')) return 'anthropic';
+  if (/^(?:gemini|gemma)/.test(name)) return 'google';
+  if (name.startsWith('grok')) return 'x-ai';
+  if (name.startsWith('deepseek')) return 'deepseek';
+  if (/^(?:qwen|qwq)/.test(name)) return 'qwen';
+  if (name.startsWith('kimi')) return 'moonshotai';
+  if (name.startsWith('glm')) return 'z-ai';
+  if (name.startsWith('minimax')) return 'minimax';
+  return '';
+}
+
 export class PanabotManagedModel {
   private members?: { expires: number; list: Member[]; ownerKey: string };
   constructor(
@@ -209,13 +225,15 @@ export class PanabotManagedModel {
       return blocked('PANABOT_SCOPE_DENIED');
   }
 
-  async models(scope: PanabotScope, signal?: AbortSignal) {
+  async models(scope: PanabotScope, signal?: AbortSignal): Promise<PanabotModel[]> {
     const catalog = z
       .array(
         z.object({
+          description: z.string().nullish(),
           displayName: z.string().nullish(),
           enabled: z.boolean().nullish(),
           id: z.string(),
+          settings: z.object({ extendParams: z.array(z.string()).nullish() }).nullish(),
           type: z.string().nullish(),
           visible: z.boolean().optional(),
         }),
@@ -247,14 +265,22 @@ export class PanabotManagedModel {
     return catalog.data
       .filter(
         (row) =>
-          row.id === DEFAULT_MODEL ||
-          ((!row.type || row.type === 'chat') &&
-            row.enabled !== false &&
-            isAiModelVisible(row) &&
-            !isFreeAiModel({ ...row, id: row.id! }) &&
-            (!allowed || allowed.has(row.id!))),
+          !isManagedAutoModelId(row.id) &&
+          (!row.type || row.type === 'chat') &&
+          row.enabled !== false &&
+          isAiModelVisible(row) &&
+          !isFreeAiModel(row) &&
+          (!allowed || allowed.has(row.id)),
       )
-      .map((row) => ({ id: row.id!, label: row.displayName || row.id! }));
+      .map((row) => ({
+        description: row.description?.trim().replaceAll(/\s+/g, ' '),
+        id: row.id,
+        label: row.displayName?.trim() || row.id,
+        provider: modelProvider(row.id),
+        ...(row.settings?.extendParams?.includes('reasoningEffort') && {
+          reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
+        }),
+      }));
   }
 
   async complete(
@@ -267,8 +293,10 @@ export class PanabotManagedModel {
       ReturnType<typeof fileTools>[number] | typeof askUserTool | typeof browserSelectionTool
     )[] = [],
     onText?: (text: string) => void,
+    reasoningEffort?: PanabotReasoningEffort,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
+    if (isManagedAutoModelId(model)) return blocked('PANABOT_MODEL_DENIED');
     const readWallet = async (syncLive: boolean) => {
       const wallet = billing.safeParse(
         await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
@@ -282,11 +310,8 @@ export class PanabotManagedModel {
       const liveReason = walletBlockReason(await readWallet(true), scope);
       if (liveReason) return blocked(liveReason);
     }
-    if (
-      model !== DEFAULT_MODEL &&
-      !(await this.models(scope, signal)).some((item) => item.id === model)
-    )
-      return blocked('PANABOT_MODEL_DENIED');
+    const selectedModel = (await this.models(scope, signal)).find((item) => item.id === model);
+    if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
     const { server, token } = await this.credential(scope.ownerKey);
     const payer = scope.organizationId
       ? { organizationId: scope.organizationId, source: 'organization' }
@@ -299,6 +324,10 @@ export class PanabotManagedModel {
           aicoBilling: payer,
           messages,
           model,
+          ...(reasoningEffort &&
+            selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
+              reasoning_effort: reasoningEffort,
+            }),
           stream: true,
           ...(tools.length && { tools }),
         }),

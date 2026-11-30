@@ -26,6 +26,7 @@ import { Conversation, type Draft } from './Conversation';
 import { CrmView } from './CrmView';
 import { FilesView } from './FilesView';
 import { labelsFor, workspaceText } from './labels';
+import type { ModelSelection } from './ModelPicker';
 import { agentProfile, isRunning, threadItem } from './presentation';
 import { ScheduleView } from './ScheduleView';
 import { sectionUpstreamText } from './sectionLabels';
@@ -150,7 +151,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       .catch(failed);
   }
 
-  async function save(name: string, instructions: string, model: string) {
+  async function save(name: string, instructions: string, selection: ModelSelection) {
     if (busy()) return;
     const action = dialog();
     const bot = selected();
@@ -168,8 +169,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         const snapshot = await props.client.command({
           ...(current && { expectedRevision: current.revision, id: current.id }),
           instructions,
-          model,
+          model: selection.model,
           name,
+          reasoningEffort: selection.reasoningEffort,
           type: 'saveBot',
         });
         const id = current?.id ?? snapshot.bots.find((item) => !old.has(item.id))?.id;
@@ -186,13 +188,6 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     }
   }
 
-  const modelOptions = () => {
-    const choices = props.state.models;
-    const model = dialog() === 'edit-agent' ? selected()?.model : props.state.defaultModel;
-    return model && !choices.some(({ id }) => id === model)
-      ? [{ id: model, label: model }, ...choices]
-      : choices;
-  };
   const newThread = () => showDialog('new-thread');
   const roster = () => (
     <Sidebar
@@ -500,11 +495,13 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           cancelLabel={copy().cancel}
           close={() => setDialog(undefined)}
           initialInstructions={dialog() === 'edit-agent' ? selected()?.instructions : undefined}
-          initialModel={dialog() === 'edit-agent' ? selected()?.model : props.state.defaultModel}
           initialName={dialog() === 'edit-agent' ? selected()?.name : undefined}
+          initialSelection={dialog() === 'edit-agent' ? selected() : undefined}
           instructionsLabel={copy().instructions}
+          locale={props.state.locale}
           modelLabel={copy().model}
-          models={dialog() === 'new-thread' ? undefined : modelOptions()}
+          models={dialog() === 'new-thread' ? undefined : props.state.models}
+          modelsLoading={props.state.modelsLoading}
           nameLabel={dialog() === 'new-thread' ? copy().threadName : copy().agentName}
           saveLabel={copy().save}
           footer={
