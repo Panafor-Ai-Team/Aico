@@ -1,0 +1,3 @@
+This application includes an adapted Arc UI Pro model picker.
+The Arc UI Pro component code and styles are governed by https://uiarc.dev/license
+and are excluded from the application's open-source license.

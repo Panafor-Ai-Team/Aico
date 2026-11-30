@@ -24,10 +24,18 @@ export interface PanabotBot {
 
 export type PanabotReasoningEffort = 'low' | 'medium' | 'high';
 
+export interface PanabotModelPricing {
+  currency: 'CNY' | 'USD';
+  input?: number;
+  output?: number;
+}
+
 export interface PanabotModel {
+  contextWindowTokens?: number;
   description?: string;
   id: string;
   label: string;
+  pricing?: PanabotModelPricing;
   provider: string;
   reasoningEfforts?: readonly PanabotReasoningEffort[];
 }

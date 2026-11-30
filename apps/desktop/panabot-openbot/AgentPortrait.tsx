@@ -1,7 +1,7 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
 import { createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 
-import { avatarLook, mountPortrait } from './avatars/render.js';
+import { avatarLook, mountPortrait } from './reactGuest.js';
 
 export const [portraitTheme, setPortraitTheme] = createSignal<'light' | 'dark'>('light');
 

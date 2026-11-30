@@ -111,141 +111,21 @@ body,
   min-block-size: 48px;
   padding-inline: clamp(8px, 2%, 24px);
 }
-.panabot-model-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+.panabot-arc-picker {
   min-inline-size: 0;
-  max-inline-size: 264px;
-  min-block-size: 30px;
-  padding-inline: 9px;
-  border: 1px solid var(--openbot-border);
-  border-radius: 10px;
-  background: var(--openbot-bg-surface);
-  color: var(--openbot-text-primary);
-  font-size: var(--openbot-text-sm);
-  cursor: pointer;
+  max-inline-size: 304px;
 }
-.panabot-model-trigger[data-expanded],
-.panabot-model-trigger:hover:not(:disabled) {
-  border-color: var(--openbot-text-secondary);
+.panabot-conversation .panabot-arc-picker {
+  max-inline-size: clamp(105px, 30vw, 304px);
 }
-.panabot-model-trigger:focus-visible {
-  outline: 2px solid var(--openbot-accent-text);
-  outline-offset: 2px;
-}
-.panabot-model-trigger:disabled {
-  cursor: default;
-  color: var(--openbot-text-secondary);
-}
-.panabot-conversation .panabot-model-trigger {
-  max-inline-size: clamp(105px, 30vw, 264px);
-}
-.panabot-model-trigger svg,
-.panabot-model-action > svg,
-.panabot-model-menu .panabot-model-check {
-  flex: none;
-  inline-size: 14px;
-  block-size: 14px;
-}
-.panabot-model-trigger-icon,
-.panabot-model-chevron {
-  color: var(--openbot-text-secondary);
-}
-.panabot-model-current,
-.panabot-model-option-text {
-  min-inline-size: 0;
-}
-.panabot-model-current,
-.panabot-model-option-text > bdi,
-.panabot-model-description {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.panabot-model-trigger-effort {
-  flex: none;
-  padding-inline-start: 6px;
-  border-inline-start: 1px solid var(--openbot-border);
-  color: var(--openbot-text-secondary);
-}
-.panabot-model-menu.ui-action-menu {
-  inline-size: min(20rem, calc(100vw - 24px));
-  min-inline-size: 0;
-  max-inline-size: none;
-  max-block-size: min(24rem, calc(100dvh - 24px), var(--kb-popper-content-available-height, 100dvh));
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 6px;
-  border: 1px solid var(--openbot-border);
-  border-radius: 12px;
-  background: var(--openbot-bg-surface);
-}
-.panabot-model-group-title {
-  padding: 7px 9px 4px;
-  color: var(--openbot-text-secondary);
-  font-size: var(--openbot-text-xs);
-  font-weight: var(--openbot-weight-semibold);
-  text-align: start;
-}
-.panabot-model-menu.ui-action-menu .panabot-model-option {
-  gap: 9px;
-  min-block-size: 36px;
-  block-size: auto;
-  padding-block: 5px;
-  font-size: var(--openbot-text-md);
-}
-.panabot-model-option-text {
-  display: grid;
-  flex: 1;
-  gap: 1px;
-}
-.panabot-model-description {
-  color: var(--openbot-text-secondary);
-  font-size: var(--openbot-text-xs);
-  line-height: 1.25;
-  text-align: start;
-}
-.panabot-model-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  inline-size: 25px;
-  block-size: 25px;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--openbot-accent-text) 10%, transparent);
-  color: var(--openbot-accent-text);
-}
-.panabot-model-mark > svg {
-  inline-size: 14px;
-  block-size: 14px;
-}
-.panabot-model-menu .panabot-model-check {
-  margin-inline-start: auto;
-  color: var(--openbot-accent-text);
-}
-.panabot-model-menu.ui-action-menu .panabot-model-action {
-  font-size: var(--openbot-text-sm);
-}
-.panabot-model-action-value {
-  margin-inline-start: auto;
-  color: var(--openbot-text-secondary);
-}
-.panabot-model-action > svg:last-child:not(:first-child) {
-  margin-inline-start: auto;
-}
-[dir='rtl'] .panabot-model-direction {
-  transform: scaleX(-1);
+.panabot-edit-model .panabot-arc-picker[data-summary] {
+  inline-size: 100%;
+  max-inline-size: 27.5rem;
 }
 .panabot-edit-model {
   display: grid;
   justify-items: start;
   gap: 8px;
-}
-@media (max-width: 620px) {
-  .panabot-model-trigger-effort {
-    display: none;
-  }
 }
 .panabot-conversation > .composer-wrap {
   inline-size: min(100%, 52rem);

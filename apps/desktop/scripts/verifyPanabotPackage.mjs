@@ -99,6 +99,11 @@ export function verifyPanabotPackage(context) {
     read(embedded + 'OpenBot-NOTICE.txt').includes('Synthetify Labs'),
     'missing renderer notice',
   );
+  assert(
+    list.has(embedded + 'Arc-Pro-NOTICE.txt') &&
+      read(embedded + 'Arc-Pro-NOTICE.txt').includes('https://uiarc.dev/license'),
+    'missing Arc UI Pro notice',
+  );
   const outsideAsar = readdirSync(resources, { recursive: true }).map((name) =>
     name.replaceAll('\\', '/'),
   );

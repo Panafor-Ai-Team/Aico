@@ -28,6 +28,23 @@ export class PanabotRunError extends Error {
 }
 
 const organizations = z.array(z.object({ id: z.string(), name: z.string(), status: z.string() }));
+const modelPricing = z
+  .object({
+    currency: z.enum(['CNY', 'USD']).default('USD'),
+    units: z.array(
+      z
+        .object({
+          name: z.enum(['textInput', 'textOutput']),
+          rate: z.number().nonnegative(),
+          strategy: z.literal('fixed'),
+          unit: z.literal('millionTokens'),
+        })
+        .nullable()
+        .catch(null),
+    ),
+  })
+  .nullish()
+  .catch(undefined);
 const billing = z.object({
   sources: z.array(
     z.object({
@@ -229,10 +246,12 @@ export class PanabotManagedModel {
     const catalog = z
       .array(
         z.object({
+          contextWindowTokens: z.number().nullish(),
           description: z.string().nullish(),
           displayName: z.string().nullish(),
           enabled: z.boolean().nullish(),
           id: z.string(),
+          pricing: modelPricing,
           settings: z.object({ extendParams: z.array(z.string()).nullish() }).nullish(),
           type: z.string().nullish(),
           visible: z.boolean().optional(),
@@ -272,15 +291,27 @@ export class PanabotManagedModel {
           !isFreeAiModel(row) &&
           (!allowed || allowed.has(row.id)),
       )
-      .map((row) => ({
-        description: row.description?.trim().replaceAll(/\s+/g, ' '),
-        id: row.id,
-        label: row.displayName?.trim() || row.id,
-        provider: modelProvider(row.id),
-        ...(row.settings?.extendParams?.includes('reasoningEffort') && {
-          reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
-        }),
-      }));
+      .map((row) => {
+        const input = row.pricing?.units.find((unit) => unit?.name === 'textInput')?.rate;
+        const output = row.pricing?.units.find((unit) => unit?.name === 'textOutput')?.rate;
+        return {
+          ...(row.contextWindowTokens &&
+            row.contextWindowTokens > 0 && {
+              contextWindowTokens: row.contextWindowTokens,
+            }),
+          description: row.description?.trim().replaceAll(/\s+/g, ' '),
+          id: row.id,
+          label: row.displayName?.trim() || row.id,
+          ...(row.pricing &&
+            (input !== undefined || output !== undefined) && {
+              pricing: { currency: row.pricing.currency, input, output },
+            }),
+          provider: modelProvider(row.id),
+          ...(row.settings?.extendParams?.includes('reasoningEffort') && {
+            reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
+          }),
+        };
+      });
   }
 
   async complete(

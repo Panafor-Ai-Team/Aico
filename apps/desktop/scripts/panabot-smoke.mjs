@@ -101,6 +101,7 @@ const knownMessage = {
 const calls = [];
 const desktopWalletReads = [];
 const guestRemoteRequests = [];
+const guestPageErrors = [];
 let walletState = 'funded';
 let finishStream;
 let accessToken;
@@ -146,9 +147,19 @@ const gateway = createServer(async (req, res) => {
         { displayName: 'PanaChat Auto', id: 'openrouter/auto' },
         { displayName: 'PanaChat Fast', id: 'managed/reference' },
         {
+          contextWindowTokens: 128_000,
           description: 'Reasoning for multi-step work',
           displayName: 'PanaChat Standard',
           id: paidModel,
+          pricing: {
+            currency: 'USD',
+            units: [
+              null,
+              { name: 'textInput_cacheRead', rate: 0.25, strategy: 'fixed', unit: 'millionTokens' },
+              { name: 'textInput', rate: 1.25, strategy: 'fixed', unit: 'millionTokens' },
+              { name: 'textOutput', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
+            ],
+          },
           settings: { extendParams: ['reasoningEffort'] },
         },
         { displayName: 'Claude Fixture', id: 'claude-fixture' },
@@ -307,6 +318,7 @@ async function start() {
       ) {
         page.on('pageerror', (error) => {
           if (error.stack?.includes('app://panabot/')) {
+            guestPageErrors.push(error.message);
             console.error('Embedded renderer exception', error.stack);
           }
         });
@@ -376,6 +388,8 @@ async function workspace(page) {
 const composer = (guest) =>
   guest.locator('.composer-editor-surface[contenteditable="true"]:visible');
 const messages = (guest) => guest.locator('section.conversation-scroll.agent-thread-scroll');
+const modelPickerSurface = (guest, page = 'main') =>
+  guest.locator(`[data-panabot-model-menu="${page}"]`);
 
 async function createBot(guest) {
   await guest.getByRole('main').getByRole('button', { name: 'New agent', exact: true }).click();
@@ -385,15 +399,24 @@ async function createBot(guest) {
   const model = form.getByRole('button', { name: /^Model, PanaChat Fast/ });
   await expect(model).toBeVisible();
   await model.click();
-  const menu = guest.locator('.panabot-model-menu');
+  const menu = modelPickerSurface(guest);
+  const additional = modelPickerSurface(guest, 'more');
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitemradio', { name: /Auto|Private Model/ })).toHaveCount(0);
-  await menu.getByRole('menuitem', { name: 'More models' }).click();
-  await expect(menu.getByRole('menuitemradio', { name: 'Gemini Fixture' })).toBeVisible();
-  await menu.getByRole('menuitem', { name: 'Back to models' }).click();
+  await menu.getByRole('menuitem', { name: 'More models' }).press('ArrowRight');
+  const additionalModel = additional.getByRole('menuitemradio', { name: 'Gemini Fixture' });
+  await expect(additionalModel).toBeVisible();
+  await additionalModel.press('ArrowLeft');
+  await expect(additional).toBeHidden();
   await menu.getByRole('menuitemradio', { name: /PanaChat Standard/ }).click();
   await expect(menu).toBeHidden();
   await expect(form.getByRole('button', { name: /Model, PanaChat Standard/ })).toBeVisible();
+  const review = form.getByRole('region', { name: 'Selected model', exact: true });
+  await expect(review.getByText('128K tokens', { exact: true })).toBeVisible();
+  await expect(review.getByText('$1.25', { exact: true })).toBeVisible();
+  await expect(review.getByText('$2.50', { exact: true })).toBeVisible();
+  await expect(review.getByText('Catalog rates per million tokens', { exact: true })).toBeVisible();
+  await expect(review.getByText('Switched from PanaChat Fast', { exact: true })).toBeVisible();
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
@@ -859,11 +882,26 @@ async function verifyLocales(page, guest) {
       const trigger = guest.locator('.panabot-model-trigger');
       await expect(trigger).toHaveAccessibleName(new RegExp('^' + modelLabel));
       await trigger.press('Space');
-      const modelMenu = guest.locator('.panabot-model-menu');
-      const more = modelMenu.getByRole('menuitem', { name: moreLabel, exact: true });
+      const mainMenu = modelPickerSurface(guest);
+      const modelMenu = small ? mainMenu : modelPickerSurface(guest, 'more');
+      const more = mainMenu.getByRole('menuitem', { name: moreLabel, exact: true });
       await expect(more).toBeVisible();
       await more.press(direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
-      await expect(modelMenu.getByRole('group', { name: 'Google' })).toBeVisible();
+      const googleGroup = modelMenu.getByRole('group', { name: 'Google' });
+      await expect(googleGroup).toBeVisible();
+      if (small) {
+        await expect(modelMenu.getByRole('menuitem', { name: 'بازگشت به مدل‌ها' })).toBeFocused();
+        await expect
+          .poll(() =>
+            googleGroup.getByRole('menuitemradio').evaluate((row) => {
+              const mark = row.querySelector('svg').getBoundingClientRect();
+              const name = document.createRange();
+              name.selectNodeContents(row.querySelector('bdi'));
+              return Math.round(mark.left - name.getBoundingClientRect().right);
+            }),
+          )
+          .toBe(10);
+      }
       await expect
         .poll(() =>
           modelMenu.evaluate((menu) => {
@@ -877,7 +915,8 @@ async function verifyLocales(page, guest) {
           }),
         )
         .toBe(true);
-      if (locale === 'fa-IR') await saveScreenshot(page, 'model-picker-compact-fa.png');
+      if (small) await saveScreenshot(page, 'model-picker-compact-fa.png');
+      else await googleGroup.getByRole('menuitemradio').press('ArrowLeft');
       await page.keyboard.press('Escape');
       await expect(trigger).toBeFocused();
     } finally {
@@ -1232,7 +1271,7 @@ try {
   const modelPicker = guest
     .locator('header.conversation-header')
     .getByRole('button', { name: /^Model,/ });
-  const pickerMenu = guest.locator('.panabot-model-menu');
+  const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
   await expect(modelPicker).toContainText('PanaChat Standard');
   await modelPicker.press('ArrowDown');
@@ -1248,7 +1287,7 @@ try {
   const moreModels = pickerMenu.getByRole('menuitem', { name: 'More models' });
   await moreModels.focus();
   await moreModels.press('ArrowRight');
-  const googleModels = pickerMenu.getByRole('group', { name: 'Google' });
+  const googleModels = modelPickerSurface(guest, 'more').getByRole('group', { name: 'Google' });
   await expect(googleModels).toBeVisible();
   await googleModels.getByRole('menuitemradio', { name: 'Gemini Fixture' }).press('Enter');
   await expect.poll(savedModel).toBe('google/gemini-fixture');
@@ -1268,8 +1307,8 @@ try {
     if (id !== paidModel) await modelPicker.click();
   }
   await modelPicker.click();
-  await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
-  await pickerMenu.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+  await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).press('ArrowRight');
+  await modelPickerSurface(guest, 'effort').getByRole('menuitemradio', { name: /^High/ }).click();
   await expect
     .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.reasoningEffort)
     .toBe('high');
@@ -1288,7 +1327,7 @@ try {
     /PANABOT_MODEL_DENIED/,
   );
   log(
-    'the model picker hid aliases, navigated with the keyboard and saved a catalog model and its effort',
+    'the supplied Arc model picker hid aliases, supported the keyboard and saved a catalog model and its effort',
   );
   await setFocus(page, false);
   await verifyDisplay(guest);
@@ -1604,6 +1643,7 @@ try {
     [],
     'the original OpenBot guest attempted its own network request',
   );
+  assert.deepEqual(guestPageErrors, [], 'the embedded PanaBot renderer threw an exception');
   log(
     'restart retained reports, thread history and consent; user revocation closed the embedded workspace',
   );

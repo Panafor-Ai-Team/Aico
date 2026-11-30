@@ -1,6 +1,8 @@
 import '../src/renderer/src/styles.css';
 import './vazirmatn/font-face.css';
 import './embed.css';
+import './arc-model-picker/theme.css';
+import './reactGuest.css';
 import './avatars/accessories.css';
 
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';

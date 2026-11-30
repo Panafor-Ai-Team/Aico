@@ -40,6 +40,7 @@ function makePackage(platform) {
   write('app/dist/panabot-openbot/OpenBot-revision.txt', openBotSource.revision);
   write('app/dist/panabot-openbot/OpenBot-LICENSE.txt', 'PolyForm');
   write('app/dist/panabot-openbot/OpenBot-NOTICE.txt', 'Synthetify Labs');
+  write('app/dist/panabot-openbot/Arc-Pro-NOTICE.txt', 'https://uiarc.dev/license');
   const check = () =>
     verifyPanabotPackage({
       appOutDir: output,

@@ -82,19 +82,10 @@ run('git', [
   'packages/ui/src/text.tsx',
 ]);
 run('git', ['apply', path.join(entry, 'openbot-host.patch')]);
-// Compile the supplied React artwork in its own JSX runtime before the Solid guest.
-run(
-  'bun',
-  [
-    'build',
-    'avatars/render.ts',
-    '--target=browser',
-    '--production',
-    '--outfile',
-    path.join(entry, 'avatars', 'render.js'),
-  ],
-  { cwd: path.join(desktop, 'panabot-openbot') },
-);
+// Compile the React components together before Solid processes the guest.
+run('bun', ['build', 'reactGuest.ts', '--target=browser', '--production', '--outdir', entry], {
+  cwd: path.join(desktop, 'panabot-openbot'),
+});
 run(process.execPath, [vite, 'build', '--config', path.join(entry, 'vite.config.mts')], {
   env: { ...process.env, PANABOT_EMBEDDED_OUTPUT: output },
 });
@@ -102,3 +93,7 @@ for (const name of ['LICENSE', 'NOTICE']) {
   cpSync(path.join(source, name), path.join(output, `OpenBot-${name}.txt`));
 }
 writeFileSync(path.join(output, 'OpenBot-revision.txt'), revision + '\n');
+cpSync(
+  path.join(entry, 'arc-model-picker', 'Arc-Pro-NOTICE.txt'),
+  path.join(output, 'Arc-Pro-NOTICE.txt'),
+);

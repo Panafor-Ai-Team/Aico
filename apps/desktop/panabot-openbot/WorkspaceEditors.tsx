@@ -89,6 +89,7 @@ export function Editor(props: {
               <div class="panabot-edit-model">
                 <span aria-hidden="true">{props.modelLabel}</span>
                 <ModelPicker
+                  showSummary
                   disabled={props.busy}
                   loading={props.modelsLoading}
                   locale={props.locale}
