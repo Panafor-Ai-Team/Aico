@@ -93,6 +93,7 @@
   "loading": "Opening local workspace…",
   "members": "Assigned agents",
   "name": "Name",
+  "navigation.backToPanaChat": "Back to PanaChat",
   "new.groups": "Create group",
   "new.routines": "Create schedule",
   "new.skills": "Create skill",

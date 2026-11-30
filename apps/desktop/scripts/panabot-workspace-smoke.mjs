@@ -57,7 +57,7 @@ export async function checkFocus(page, focused) {
     'aria-pressed',
     String(focused),
   );
-  await checkShellNavigation(page, !focused);
+  await checkShellNavigation(page, false);
   await expect(page.locator('[data-active="true"] > [data-tab-title]:visible')).toBeVisible();
 }
 
@@ -88,14 +88,14 @@ export async function withAgentList(guest, inspect) {
 
 export async function checkFocusLayout(page, guest) {
   await checkFocus(page, false);
-  const frame = page.locator(frameSelector);
-  const standardWidth = (await frame.boundingBox()).width;
+  const content = guest.locator('main.panabot-workspace-content');
+  const standardWidth = (await content.boundingBox()).width;
+  const document = await guest.locator('html').elementHandle();
   await setFocus(page, true);
   await expect
-    .poll(async () => (await frame.boundingBox()).width)
+    .poll(async () => (await content.boundingBox()).width)
     .toBeGreaterThan(standardWidth + 100);
-  const expandedWidth = (await frame.boundingBox()).width;
-  const document = await guest.locator('html').elementHandle();
+  const expandedWidth = (await content.boundingBox()).width;
   const disclosure = guest.locator(drawerButton);
   await expect(disclosure).toBeVisible();
   await expect(guest.locator(sidebar)).toBeHidden();
@@ -103,12 +103,12 @@ export async function checkFocusLayout(page, guest) {
   await withAgentList(guest, async (list) => expect(list).toBeInViewport());
   await setFocus(page, false);
   await expect
-    .poll(async () => (await frame.boundingBox()).width)
+    .poll(async () => (await content.boundingBox()).width)
     .toBeLessThan(expandedWidth - 100);
   await expect(guest.locator(sidebar)).toBeInViewport();
   await setFocus(page, true);
   await expect
-    .poll(async () => (await frame.boundingBox()).width)
+    .poll(async () => (await content.boundingBox()).width)
     .toBeGreaterThan(expandedWidth - 4);
   assert(
     await document.evaluate((node) => node.isConnected),

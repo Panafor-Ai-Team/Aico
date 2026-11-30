@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { selectActiveTabUrl } from '@/features/Electron/shell/activeTabUrl';
 import NavItem from '@/features/NavPanel/components/NavItem';
-import { PANABOT_PATH } from '@/features/PanaBot/path';
+import { isPanabotUrl, PANABOT_PATH } from '@/features/PanaBot/path';
 import { useElectronStore } from '@/store/electron';
 
 import type { DesktopModeEntryProps } from './DesktopModeEntry';
@@ -31,7 +31,7 @@ const styles = createStaticStyles(({ css }) => ({
 
 export default function DesktopModeEntry({ onSelect, placement = 'menu' }: DesktopModeEntryProps) {
   const { t, ready } = useTranslation('panabot');
-  const active = useElectronStore((s) => selectActiveTabUrl(s)?.split(/[?#]/)[0] === PANABOT_PATH);
+  const active = useElectronStore((s) => isPanabotUrl(selectActiveTabUrl(s)));
   const open = () => {
     onSelect?.();
     useElectronStore.getState().addTab(PANABOT_PATH, { title: t('title') });

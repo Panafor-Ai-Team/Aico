@@ -21,6 +21,7 @@ export default {
     'This permission covers this installation. You can revoke it at any time under Device access.',
   'consent.settings': 'Device access',
   'focus.exit': 'Exit focus',
+  'navigation.backToPanaChat': 'Back to PanaChat',
   'focus.enter': 'Focus mode',
   'bot.archive': 'Archive',
   'bot.edit': 'Edit agent',

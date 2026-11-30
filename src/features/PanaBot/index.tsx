@@ -1,16 +1,16 @@
 'use client';
 
-import { Flexbox, Icon, Text } from '@lobehub/ui';
+import { Flexbox, Text } from '@lobehub/ui';
 import { Button, DropdownMenu, Select } from '@lobehub/ui/base-ui';
-import { BotIcon, Maximize2, Minimize2, MonitorCog, ShieldOff } from 'lucide-react';
+import { ArrowLeft, Maximize2, Minimize2, MonitorCog, ShieldOff } from 'lucide-react';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 
 import { getPanabotBridge, type PanabotBootstrap } from './bridge';
+import { PanabotNavigationContext } from './desktopNavigation';
 import Workspace from './embedded/Workspace';
-import { PanabotFocusContext } from './focus';
 import { styles } from './styles';
 
 function scopeOptionValue(organizationId: string | null) {
@@ -19,7 +19,7 @@ function scopeOptionValue(organizationId: string | null) {
 
 function DeviceSession() {
   const { t } = useTranslation('panabot');
-  const { focused, setFocused } = use(PanabotFocusContext);
+  const { backToPanaChat, focused, setFocused } = use(PanabotNavigationContext);
   const [boot, setBoot] = useState<PanabotBootstrap>();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -85,7 +85,9 @@ function DeviceSession() {
     <Flexbox className={styles.body}>
       <header className={styles.toolbar}>
         <div className={styles.row}>
-          <Icon icon={BotIcon} size={18} />
+          <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
+            {t('navigation.backToPanaChat')}
+          </Button>
           <h1 className={boot?.consent && ownerKey ? styles.workspaceHeading : styles.toolbarTitle}>
             {t('title')}
           </h1>

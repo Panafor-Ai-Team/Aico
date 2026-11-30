@@ -473,10 +473,17 @@ async function verifyTheme(page, guest) {
 }
 
 async function verifyLocales(page, guest) {
-  for (const [locale, direction, agents, newThread, empty] of [
-    ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟'],
-    ['fr-FR', 'ltr', 'Agents', 'Nouveau fil', 'Par quoi souhaitez-vous commencer ?'],
-    ['en-US', 'ltr', 'Agents', 'New thread', 'What would you like to work on?'],
+  for (const [locale, direction, agents, newThread, empty, back] of [
+    ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟', 'بازگشت به پاناچت'],
+    [
+      'fr-FR',
+      'ltr',
+      'Agents',
+      'Nouveau fil',
+      'Par quoi souhaitez-vous commencer ?',
+      'Retour à PanaChat',
+    ],
+    ['en-US', 'ltr', 'Agents', 'New thread', 'What would you like to work on?', 'Back to PanaChat'],
   ]) {
     // The same desktop setting is used by Settings > Language and updates every open tab.
     await page.evaluate(
@@ -485,6 +492,16 @@ async function verifyLocales(page, guest) {
     );
     await expect(guest.locator('html')).toHaveAttribute('lang', locale, { timeout: 10_000 });
     await expect(guest.locator('html')).toHaveAttribute('dir', direction);
+    const backButton = page.getByRole('button', { name: back, exact: true });
+    await expect(backButton).toBeInViewport();
+    const pointsRight = () =>
+      backButton.locator('svg').evaluate((icon) => {
+        const mirrored = icon.getScreenCTM().a < 0;
+        return icon.classList.contains('lucide-arrow-left') ? mirrored : !mirrored;
+      });
+    await expect
+      .poll(pointsRight, { message: 'Back arrow points to the reading start' })
+      .toBe(direction === 'rtl');
     await expect(
       guest.locator('nav.window-rail').getByRole('button', { name: agents, exact: true }),
     ).toBeVisible();
@@ -798,6 +815,12 @@ try {
   assert.equal((await homeEditor.innerText()).trim(), 'Preserved local draft');
   await page.locator('a[href="/me/panabot"]:visible').click();
   await page.getByRole('heading', { name: 'PanaBot', exact: true }).waitFor();
+  const backToPanaChat = page.getByRole('button', { name: 'Back to PanaChat', exact: true });
+  await checkShellNavigation(page, false);
+  await backToPanaChat.click();
+  await checkShellNavigation(page, true);
+  await expect(homeEditor).toHaveText('Preserved local draft');
+  await page.locator('a[href="/me/panabot"]:visible').click();
   const botTabTitles = page.locator('[data-tab-title]:visible').filter({ hasText: /^PanaBot$/ });
   const originalBotTab = await botTabTitles.elementHandle();
   assert(originalBotTab);
@@ -958,14 +981,13 @@ try {
     'one authenticated model call, metering, selected CSV, visible response and local report verified',
   );
 
-  const homeTab = page.locator('[data-tab-title]:visible').filter({ hasText: /^Home$/ });
   await composer(guest).fill(mainDraft);
-  await homeTab.click();
+  await backToPanaChat.click();
   await checkShellNavigation(page, true);
   await expect(homeEditor).toHaveText('Preserved local draft');
   await reopenFromMenu(page.getByRole('button', { name: 'Agent', exact: true }));
   await expect(composer(guest)).toHaveText(mainDraft);
-  await homeTab.click();
+  await backToPanaChat.click();
   await checkShellNavigation(page, true);
   await expect(homeEditor).toHaveText('Preserved local draft');
   const recent = page.locator('a[href="' + chatPath + '"]:visible').first();
@@ -981,7 +1003,11 @@ try {
   assert(originalTopicTab);
   await reopenFromMenu(page.getByText('Agent', { exact: true }).filter({ visible: true }));
   await expect(composer(guest)).toHaveText(mainDraft);
-  await originalTopicTab.click();
+  await backToPanaChat.focus();
+  await backToPanaChat.press('Enter');
+  await expect
+    .poll(() => originalTopicTab.evaluate((node) => node.parentElement.dataset.active))
+    .toBe('true');
   await page.waitForURL('app://renderer' + chatPath);
   await checkShellNavigation(page, true, chatPath);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
