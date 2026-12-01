@@ -339,15 +339,11 @@ export async function verifyCompactWorkspace({
       await expect(rail).toBeInViewport();
       await expect(editor).toBeInViewport();
       await expect.poll(() => editor.evaluateAll(isReachable)).toBe(true);
+      await expect.poll(async () => (await rail.boundingBox()).width).toBeGreaterThan(150);
       const railBox = await rail.boundingBox();
       const editorBox = await editor.boundingBox();
       const pages = rail.locator(':scope > .window-rail-group');
       await expect(pages.locator('button[aria-current="page"] .window-rail-label')).toBeVisible();
-      const expanded = await pages.boundingBox();
-      assert(
-        expanded.width > 145 && expanded.y + expanded.height <= editorBox.y,
-        'The compact rail titles should expand above the composer',
-      );
       assert(
         persian
           ? railBox.x >= editorBox.x + editorBox.width - 2
@@ -358,9 +354,21 @@ export async function verifyCompactWorkspace({
         .locator('html')
         .evaluate((root) => root.scrollWidth - root.clientWidth);
       assert(overflow <= 2, 'the compact workspace scrolls sideways');
-      await withAgentList(guest, async (list) =>
-        expect(list.getByText(botName, { exact: true })).toBeVisible(),
-      );
+      await withAgentList(guest, async (list) => {
+        await expect(list.getByText(botName, { exact: true })).toBeVisible();
+        const drawer = guest.getByRole('dialog');
+        await expect
+          .poll(async () => {
+            const [navigation, panel] = await Promise.all([
+              rail.boundingBox(),
+              drawer.boundingBox(),
+            ]);
+            return persian
+              ? Math.abs(navigation.x - panel.x - panel.width)
+              : Math.abs(navigation.x + navigation.width - panel.x);
+          })
+          .toBeLessThanOrEqual(1);
+      });
       await saveScreenshot(page, persian ? 'panabot-compact-fa.png' : 'panabot-compact-en.png');
     }
   } finally {

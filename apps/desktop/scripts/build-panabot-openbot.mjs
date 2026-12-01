@@ -90,6 +90,10 @@ run('bun', ['build', 'reactGuest.ts', '--target=browser', '--production', '--out
 run(process.execPath, [vite, 'build', '--config', path.join(entry, 'vite.config.mts')], {
   env: { ...process.env, PANABOT_EMBEDDED_OUTPUT: output },
 });
+cpSync(
+  path.resolve(desktop, '../../public/images/aico/pi-token.webp'),
+  path.join(output, 'assets', 'pi-token.webp'),
+);
 for (const name of ['LICENSE', 'NOTICE']) {
   cpSync(path.join(source, name), path.join(output, `OpenBot-${name}.txt`));
 }

@@ -16,6 +16,15 @@ export interface WalletSelection {
 const key = (wallet: WorkspaceWallet) =>
   wallet.organizationId === null ? 'personal' : `organization/${wallet.organizationId}`;
 
+function WalletAmount({ amount }: { amount: string }) {
+  return (
+    <bdi className={styles.walletAmount} dir="ltr">
+      <span>{amount}</span>
+      <img alt="" draggable={false} height={12} src="./assets/pi-token.webp" width={12} />
+    </bdi>
+  );
+}
+
 export function WalletPicker({
   copy,
   direction,
@@ -27,7 +36,7 @@ export function WalletPicker({
 }: WalletSelection & { copy: PickerCopy; direction: 'ltr' | 'rtl' }) {
   const description = ({ balance }: WorkspaceWallet) =>
     balance
-      ? [balance.amount, balance.stale ? copy.walletLastKnown : undefined]
+      ? [balance.amount + ' π', balance.stale ? copy.walletLastKnown : undefined]
           .filter(Boolean)
           .join(' · ')
       : loading
@@ -45,9 +54,9 @@ export function WalletPicker({
         <span className={styles.walletLabel}>
           <bdi className={styles.triggerName}>{selected.label}</bdi>
           {selected.balance && (
-            <bdi className={styles.walletBalance} dir="ltr">
-              {selected.balance.amount}
-            </bdi>
+            <span className={styles.walletBalance}>
+              <WalletAmount amount={selected.balance.amount} />
+            </span>
           )}
         </span>
         <ChevronDown aria-hidden className={styles.chevron} />
@@ -77,7 +86,7 @@ export function WalletPicker({
                   <span className={styles.walletBalance}>
                     {option.balance ? (
                       <>
-                        <bdi dir="ltr">{option.balance.amount}</bdi>
+                        <WalletAmount amount={option.balance.amount} />
                         {option.balance.stale && <> · {copy.walletLastKnown}</>}
                       </>
                     ) : (

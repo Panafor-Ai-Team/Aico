@@ -1,4 +1,8 @@
 /* The tab uses the donor's rail, roster, conversation and controls. */
+:root {
+  --panabot-rail-collapsed-width: 52px;
+}
+
 html,
 body,
 #root {
@@ -13,9 +17,19 @@ body,
 }
 
 .panabot-embed {
-  --server-rail-width: 52px;
+  --server-rail-width: var(--panabot-rail-collapsed-width);
   grid-template-rows: minmax(0, 1fr);
   grid-template-columns: var(--server-rail-width) var(--left-panel-width) minmax(0, 1fr);
+  transition: grid-template-columns 160ms ease;
+}
+.panabot-embed:not([data-roster-open]):has(
+  > .window-rail[data-reveal-labels]:hover,
+  > .window-rail[data-reveal-labels] :focus-visible
+) {
+  --server-rail-width: 176px;
+}
+.panabot-embed[data-roster-open] {
+  transition: none;
 }
 .panabot-embed[data-navigation='drawer'] {
   grid-template-columns: var(--server-rail-width) minmax(0, 1fr);
@@ -32,17 +46,11 @@ body,
   scrollbar-width: none;
 }
 .panabot-embed > .window-rail[data-reveal-labels] {
-  z-index: 4;
   align-items: stretch;
-  justify-self: start;
-  inline-size: var(--server-rail-width);
+  inline-size: 100%;
+  min-inline-size: 0;
   padding-inline: 7px;
   overflow-x: hidden;
-  transition: inline-size 160ms ease;
-}
-.panabot-embed[data-navigation='sidebar'] > .window-rail[data-reveal-labels]:is(:hover, :has(:focus-visible)) {
-  inline-size: 176px;
-  box-shadow: var(--openbot-shadow-raised);
 }
 .panabot-embed .window-rail[data-reveal-labels] :is(.window-rail-group, .window-rail-end) {
   align-items: stretch;
@@ -65,35 +73,16 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.panabot-embed[data-navigation='sidebar'] .window-rail:is(:hover, :has(:focus-visible)) .window-rail-label,
-.panabot-embed[data-navigation='drawer'] .window-rail-group:is(:hover, :has(:focus-visible)) .window-rail-label {
+.panabot-embed:not([data-roster-open]) .window-rail:is(:hover, :has(:focus-visible)) .window-rail-label {
   visibility: visible;
   opacity: 1;
 }
 .panabot-embed[data-navigation='drawer'] > .window-rail {
   padding-block-start: 48px;
-  overflow: visible;
-}
-.panabot-embed[data-navigation='drawer'] .window-rail-group {
-  position: relative;
-  inline-size: calc(var(--server-rail-width) - 15px);
-  overflow: hidden auto;
-  scrollbar-width: none;
-  transition: inline-size 160ms ease;
-}
-.panabot-embed[data-navigation='drawer'] .window-rail > .window-rail-group {
-  max-block-size: calc(100% - 82px);
-}
-.panabot-embed[data-navigation='drawer'] .window-rail-group:is(:hover, :has(:focus-visible)) {
-  z-index: 1;
-  inline-size: 162px;
-  padding-inline-end: 7px;
-  border-radius: var(--openbot-radius-lg);
-  background: var(--openbot-bg-sidebar);
-  box-shadow: var(--openbot-shadow-raised);
 }
 .panabot-embed .window-rail-server-slot:has(.panabot-navigation-toggle) {
   position: absolute;
+  align-items: flex-start;
   inset-block-start: 6px;
   inset-inline: 7px;
 }
@@ -150,13 +139,13 @@ body,
   position: fixed;
   z-index: var(--openbot-layer-dialog);
   inset-block: 0;
-  inset-inline-start: 0;
+  inset-inline-start: var(--panabot-rail-collapsed-width);
   display: flex;
   flex-direction: column;
-  width: min(19rem, calc(100% - 48px));
+  width: min(19rem, calc(100% - var(--panabot-rail-collapsed-width)));
   max-height: 100%;
   border: 0;
-  border-inline-end: 1px solid var(--openbot-border);
+  border-inline: 1px solid var(--openbot-border);
   border-radius: 0;
   background: var(--openbot-bg-sidebar);
   color: var(--openbot-text-primary);
@@ -394,9 +383,7 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panabot-embed,
-  .panabot-embed > .window-rail[data-reveal-labels],
-  .panabot-embed[data-navigation='drawer'] .window-rail-group {
+  .panabot-embed {
     transition: none;
   }
 }

@@ -198,7 +198,7 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
       const balance = byOrganization.get(entry.organizationId);
       const amount = Number(balance?.remainingPi);
       return balance && Number.isFinite(amount)
-        ? { ...entry, balance: { amount: format.format(amount) + ' π', stale: balance.stale } }
+        ? { ...entry, balance: { amount: format.format(amount), stale: balance.stale } }
         : entry;
     });
   }, [balances, locale, wallets]);

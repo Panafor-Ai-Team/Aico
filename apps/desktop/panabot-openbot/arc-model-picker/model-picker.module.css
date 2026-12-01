@@ -83,10 +83,23 @@
     font-variant-numeric: tabular-nums;
     line-height: 1.25;
   }
-  .walletTrigger .walletBalance {
-    overflow: hidden;
+  .walletAmount {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     max-inline-size: 100%;
+    vertical-align: middle;
+  }
+  .walletAmount > span {
+    overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .walletAmount > img {
+    flex: none;
+    object-fit: contain;
+  }
+  .walletTrigger .walletBalance {
+    max-inline-size: 100%;
   }
   @media (max-width: 639px) {
     .split {

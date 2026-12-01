@@ -590,12 +590,14 @@ async function verifySplitPicker(
   await expect(menu.getByRole('menuitemradio', { name: personal })).toBeChecked();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeVisible();
   const format = new Intl.NumberFormat(rtl ? 'fa-IR' : 'en-US');
-  await expect(wallet).toContainText(format.format(12345) + ' π');
-  await expect(menu.getByRole('menuitemradio', { name: personal })).toContainText(
-    format.format(12345) + ' π',
+  await expectWalletAmount(wallet, format.format(12345));
+  await expectWalletAmount(
+    menu.getByRole('menuitemradio', { name: personal }),
+    format.format(12345),
   );
-  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toContainText(
-    format.format(6789) + ' π',
+  await expectWalletAmount(
+    menu.getByRole('menuitemradio', { name: 'Demo organization' }),
+    format.format(6789),
   );
   await expect(menu).toBeInViewport({ ratio: 0.98 });
   await saveScreenshot(
@@ -609,6 +611,16 @@ async function verifySplitPicker(
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(wallet).toBeFocused();
+}
+
+async function expectWalletAmount(wallet, amount) {
+  await expect(wallet).toContainText(amount);
+  await expect(wallet).toHaveAttribute('aria-description', new RegExp(amount + ' π'));
+  const token = wallet.locator('img[src="./assets/pi-token.webp"]');
+  await expect(token).toBeVisible();
+  await expect
+    .poll(() => token.evaluate((image) => image.complete && image.naturalWidth > 0))
+    .toBe(true);
 }
 
 async function verifyRailTitles(page, guest, rtl) {
@@ -635,11 +647,30 @@ async function verifyRailTitles(page, guest, rtl) {
     assert(rtl ? text.x + text.width <= icon.x : text.x >= icon.x + icon.width);
   }
   assert.equal((await items.first().locator('svg').boundingBox()).x, sidebarIcon.x);
-  assert.deepEqual(
-    await content.boundingBox(),
-    initial,
-    'The expanded rail moved the conversation',
-  );
+  const roster = guest.locator('#agent-sidebar');
+  const besideRoster = async () => {
+    const [navigation, agents, main] = await Promise.all(
+      [rail, roster, content].map((column) => column.boundingBox()),
+    );
+    return rtl
+      ? Math.abs(navigation.x - agents.x - agents.width) <= 1 &&
+          Math.abs(agents.x - main.x - main.width) <= 1
+      : Math.abs(navigation.x + navigation.width - agents.x) <= 1 &&
+          Math.abs(agents.x + agents.width - main.x) <= 1;
+  };
+  const profileIsReachable = () =>
+    roster
+      .locator('.agent-row[aria-pressed="true"]')
+      .first()
+      .evaluate((button) => {
+        const { x, y, width, height } = button
+          .querySelector('canvas[data-bot-avatar]')
+          .getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      });
+  await expect.poll(besideRoster).toBe(true);
+  await expect.poll(profileIsReachable).toBe(true);
+  assert((await content.boundingBox()).width < initial.width - 100);
   await saveScreenshot(page, rtl ? 'rail-title-fa.png' : 'rail-title-en.png');
   await composer(guest).hover();
   await expect.poll(width).toBeLessThan(55);
@@ -650,6 +681,15 @@ async function verifyRailTitles(page, guest, rtl) {
   await expect(title).toBeVisible();
   await composer(guest).click();
   await expect(title).toBeHidden();
+
+  await setSidebarCompact(guest, true);
+  await items.first().hover();
+  await expect.poll(width).toBeGreaterThan(150);
+  await expect.poll(besideRoster).toBe(true);
+  await expect.poll(profileIsReachable).toBe(true);
+  await composer(guest).hover();
+  await expect.poll(width).toBeLessThan(55);
+  await setSidebarCompact(guest, false);
 }
 
 async function verifyWalletPayment(page, guest, scope) {
@@ -679,9 +719,7 @@ async function verifyWalletPayment(page, guest, scope) {
   organizationPi = '6780';
   await wallet.click();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeChecked();
-  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toContainText(
-    '6,780 π',
-  );
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Demo organization' }), '6,780');
   await menu.getByRole('menuitemradio', { name: 'Personal' }).click();
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
   await expect(model).toContainText('PanaChat Standard');

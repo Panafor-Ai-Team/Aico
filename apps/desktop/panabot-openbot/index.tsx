@@ -273,6 +273,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     <div
       class="app-frame app-frame-with-server-rail panabot-embed"
       data-navigation={drawerMode() ? 'drawer' : 'sidebar'}
+      data-roster-open={drawerMode() && drawerOpen() ? '' : undefined}
       data-window-page={page()}
       style={{
         '--left-panel-width': compact() ? '54px' : 'clamp(184px, 22vw, 260px)',
