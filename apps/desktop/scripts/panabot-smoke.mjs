@@ -920,6 +920,51 @@ async function verifyRtlEdgeSubmenus(page, guest) {
   if (await form.isVisible()) await form.getByRole('button', { name: 'انصراف' }).click();
 }
 
+async function verifyWindowControls(page, locale, direction) {
+  await expect(page.locator('html')).toHaveAttribute('dir', direction);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const minimize = [...document.querySelectorAll('svg.lucide-minus')]
+            .map((icon) => icon.closest('[role="button"]'))
+            .find((button) => {
+              if (!button) return false;
+              const { top, bottom, width } = button.getBoundingClientRect();
+              return top >= 0 && bottom <= 40 && width > 0;
+            });
+          const cluster = minimize?.parentElement;
+          const maximize = cluster
+            ?.querySelector('svg.lucide-maximize-2, svg.lucide-minimize-2')
+            ?.closest('[role="button"]');
+          const close = cluster?.querySelector('svg.lucide-x')?.closest('[role="button"]');
+          if (!minimize || !maximize || !close) return null;
+          const [min, max, exit] = [minimize, maximize, close].map((control) =>
+            control.getBoundingClientRect(),
+          );
+          return {
+            rightEdge: innerWidth - exit.right <= 24 && exit.right <= innerWidth,
+            ordered: min.right <= max.left && max.right <= exit.left,
+            reachable: [minimize, maximize, close].every((button) => {
+              const { x, y, width, height } = button.getBoundingClientRect();
+              return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+            }),
+          };
+        }),
+      { message: `Window controls stay on the physical right in ${locale}` },
+    )
+    .toEqual({ ordered: true, reachable: true, rightEdge: true });
+  const labels = {
+    'en-US': ['Minimize window', 'Close window'],
+    'fa-IR': ['حداقل کردن پنجره', 'بستن پنجره'],
+  }[locale];
+  if (labels) {
+    for (const label of labels) {
+      await expect(page.getByRole('button', { name: label, exact: true })).toBeVisible();
+    }
+  }
+}
+
 async function verifyLocales(page, guest) {
   for (const [locale, direction, agents, newThread, empty, back] of [
     ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟', 'بازگشت به پاناچت'],
@@ -940,6 +985,7 @@ async function verifyLocales(page, guest) {
     );
     await expect(guest.locator('html')).toHaveAttribute('lang', locale, { timeout: 10_000 });
     await expect(guest.locator('html')).toHaveAttribute('dir', direction);
+    await verifyWindowControls(page, locale, direction);
     const backButton = page.getByRole('button', { name: back, exact: true });
     await expect(backButton).toBeInViewport();
     const pointsRight = () =>
@@ -978,6 +1024,7 @@ async function verifyLocales(page, guest) {
         await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
         await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', 'dark');
+        await verifyWindowControls(page, locale, direction);
         tabTitles.push(...(await inspectTitles()));
         await saveScreenshot(page, 'tab-titles-fa-dark.png');
         await verifyRtlEdgeSubmenus(page, guest);
@@ -990,8 +1037,10 @@ async function verifyLocales(page, guest) {
         ? await setWindowSize(desktop, { height: 800, width: 1000, zoom: 1.75 })
         : undefined;
     try {
-      if (small)
+      if (small) {
         await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeLessThan(620);
+        await verifyWindowControls(page, locale, direction);
+      }
       const trigger = guest.locator('.panabot-model-trigger');
       await expect(trigger).toHaveAccessibleName(new RegExp('^' + modelLabel));
       await trigger.press('Space');

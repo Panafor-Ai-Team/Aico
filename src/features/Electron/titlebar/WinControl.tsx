@@ -92,6 +92,7 @@ const WinControl = memo(() => {
     >
       {controls.map((control) => (
         <ActionIcon
+          aria-label={control.label}
           className={control.key === 'close' ? styles.closeButton : styles.controlButton}
           icon={control.icon}
           key={control.key}
