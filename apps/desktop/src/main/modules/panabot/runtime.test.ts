@@ -293,6 +293,37 @@ describe('desktop device, account and model boundary', () => {
     ]);
   });
 
+  it('journals the decrease from the billed wallet and the cost reported by the model stream', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    modelText =
+      frame('text', 'گزارش') +
+      frame('usage', { cost: 0.00002 }) +
+      frame('usage', { totalTokens: 14 }) +
+      frame('stop', 'stop');
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Check my team balance',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        requests: [
+          {
+            organizationId: 'acme',
+            status: 'completed',
+            totalTokens: 14,
+            walletCharge: { beforePi: 1500, estimatedRemainingPi: 1200 },
+          },
+        ],
+        status: 'succeeded',
+      }),
+    );
+  });
+
   it('charges the selected organization wallet without moving a personal conversation', async () => {
     runtime.setConsent(true);
     const personal = await scope();

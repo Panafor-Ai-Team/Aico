@@ -313,7 +313,13 @@ export class PanabotRuntime {
           received = true;
           check();
           if (dispatched)
-            worker.repo.settleRequest(run.id, dispatched, 'completed', response.totalTokens);
+            worker.repo.settleRequest(
+              run.id,
+              dispatched,
+              'completed',
+              response.totalTokens,
+              response.walletCharge,
+            );
           dispatched = undefined;
           if (!response.calls.length) {
             text = response.text;

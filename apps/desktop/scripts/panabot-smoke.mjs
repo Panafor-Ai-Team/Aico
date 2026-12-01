@@ -104,6 +104,8 @@ const guestRemoteRequests = [];
 const guestPageErrors = [];
 let walletState = 'funded';
 let organizationPi = '6789';
+const walletPaymentPrompt = 'Confirm the selected wallet is charged';
+let firstChatWalletReads;
 let finishStream;
 let accessToken;
 let address;
@@ -125,6 +127,7 @@ const gateway = createServer(async (req, res) => {
       for await (const chunk of req) chunks.push(chunk);
       const request = JSON.parse(Buffer.concat(chunks).toString());
       calls.push(request);
+      if (calls.length === 1) firstChatWalletReads = desktopWalletReads.slice();
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       if (request.messages.at(-1)?.content === followup) {
         const first = partialReply;
@@ -140,6 +143,8 @@ const gateway = createServer(async (req, res) => {
           request.messages.at(-1)?.content === firstThreadPrompt ? readingReport : report;
         res.write('event: text\ndata: ' + JSON.stringify(reply) + '\n\n');
       }
+      if (request.messages.at(-1)?.content === walletPaymentPrompt)
+        res.write('event: usage\ndata: {"cost":0.00001,"totalTokens":10}\n\n');
       res.end('event: stop\ndata: "stop"\n\n');
       return;
     }
@@ -621,6 +626,10 @@ async function expectWalletAmount(wallet, amount) {
   await expect
     .poll(() => token.evaluate((image) => image.complete && image.naturalWidth > 0))
     .toBe(true);
+  const name = wallet.locator('[data-wallet-name]');
+  await expect(name).toBeVisible();
+  const [label, icon] = await Promise.all([name.boundingBox(), token.boundingBox()]);
+  assert(Math.abs(label.y + label.height / 2 - icon.y - icon.height / 2) < 5);
 }
 
 async function verifyRailTitles(page, guest, rtl) {
@@ -693,7 +702,7 @@ async function verifyRailTitles(page, guest, rtl) {
 }
 
 async function verifyWalletPayment(page, guest, scope) {
-  const prompt = 'Confirm the selected wallet is charged';
+  const prompt = walletPaymentPrompt;
   const header = guest.locator('header.conversation-header');
   const wallet = header.getByRole('button', { name: /^Wallet,/ });
   await composer(guest).fill(prompt);
@@ -716,10 +725,15 @@ async function verifyWalletPayment(page, guest, scope) {
     organizationId: 'personal',
     source: 'organization',
   });
-  organizationPi = '6780';
+  // The gateway deliberately keeps returning the old balance until the
+  // desktop has already shown the deduction reported by the chat stream.
+  await expect(wallet).toContainText('6,721');
+  await expect(wallet).toHaveAttribute('aria-description', /Updating balance/);
+  organizationPi = '6720';
+  await expect(wallet).toHaveAttribute('aria-description', '6,720 π', { timeout: 12_000 });
   await wallet.click();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeChecked();
-  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Demo organization' }), '6,780');
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Demo organization' }), '6,720');
   await menu.getByRole('menuitemradio', { name: 'Personal' }).click();
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
   await expect(model).toContainText('PanaChat Standard');
@@ -1866,7 +1880,7 @@ try {
   assert.equal(calls[0].reasoning_effort, 'high');
   assert.deepEqual(calls[0].aicoBilling, { source: 'personal' });
   assert.deepEqual(
-    desktopWalletReads.filter(({ state }) => state === 'stale'),
+    firstChatWalletReads.filter(({ state }) => state === 'stale'),
     [
       { state: 'stale', syncLive: false },
       { state: 'stale', syncLive: true },

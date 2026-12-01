@@ -189,6 +189,11 @@ body,
 .panabot-conversation .conversation-header-actions:has(> .panabot-arc-picker[data-wallet]) {
   flex: 0 0 min(60%, clamp(196px, 52vw, 410px));
 }
+@media (max-width: 639px) {
+  .panabot-conversation .conversation-header-actions:has(> .panabot-arc-picker[data-wallet]) {
+    flex-basis: min(64%, clamp(196px, 56vw, 410px));
+  }
+}
 .panabot-conversation .panabot-arc-picker[data-wallet] {
   inline-size: 100%;
   max-inline-size: 100%;

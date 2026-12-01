@@ -48,5 +48,6 @@ export interface PickerCopy {
   wallet: string;
   walletBalanceLoading: string;
   walletBalanceUnavailable: string;
+  walletBalanceUpdating: string;
   walletLastKnown: string;
 }

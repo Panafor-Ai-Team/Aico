@@ -10,6 +10,11 @@ export interface PanabotWalletBalance {
   stale: boolean;
 }
 
+export interface PanabotWalletCharge {
+  beforePi: number;
+  estimatedRemainingPi?: number;
+}
+
 export interface PanabotBootstrap {
   consent: boolean;
   membershipUnavailable?: boolean;
@@ -129,6 +134,7 @@ export interface PanabotModelReceipt {
   organizationId: string | null;
   status: 'sent' | 'completed' | 'declined' | 'uncertain';
   totalTokens?: number;
+  walletCharge?: PanabotWalletCharge;
 }
 
 export interface PanabotRun {

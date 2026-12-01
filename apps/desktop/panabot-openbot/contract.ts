@@ -11,7 +11,7 @@ export type WorkspacePanel =
   'browser' | 'device' | 'groups' | 'integrations' | 'routines' | 'skills' | 'tools';
 
 export interface WorkspaceWallet {
-  balance?: { amount: string; stale: boolean };
+  balance?: { amount: string; stale: boolean; updating?: boolean };
   label: string;
   organizationId: string | null;
 }

@@ -65,6 +65,7 @@ const en = {
   wallet: 'Wallet',
   walletBalanceLoading: 'Loading balance…',
   walletBalanceUnavailable: 'Balance unavailable',
+  walletBalanceUpdating: 'Updating balance…',
   walletLastKnown: 'Last known balance',
 };
 const fa: typeof en = {
@@ -134,6 +135,7 @@ const fa: typeof en = {
   wallet: 'کیف پول',
   walletBalanceLoading: 'در حال دریافت موجودی…',
   walletBalanceUnavailable: 'موجودی در دسترس نیست',
+  walletBalanceUpdating: 'در حال به‌روزرسانی موجودی…',
   walletLastKnown: 'آخرین موجودی ثبت‌شده',
 };
 const fr: typeof en = {
@@ -204,6 +206,7 @@ const fr: typeof en = {
   wallet: 'Portefeuille',
   walletBalanceLoading: 'Chargement du solde…',
   walletBalanceUnavailable: 'Solde indisponible',
+  walletBalanceUpdating: 'Mise à jour du solde…',
   walletLastKnown: 'Dernier solde connu',
 };
 

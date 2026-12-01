@@ -16,6 +16,7 @@ import type {
   PanabotReasoningEffort,
   PanabotScope,
   PanabotWalletBalance,
+  PanabotWalletCharge,
 } from '~common/panabot/contracts';
 
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
@@ -74,18 +75,44 @@ const billing = z.object({
   trialActive: z.boolean().optional(),
 });
 
-function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope) {
-  const source = wallet.sources.find((item) =>
+function findWalletSource(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+  return wallet.sources.find((item) =>
     scope.organizationId
       ? item.source === 'organization' && item.organizationId === scope.organizationId
       : item.source === 'personal',
   );
+}
+
+function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+  const source = findWalletSource(wallet, scope);
   if (!source || source.isActive === false) return 'PANABOT_BILLING_INACTIVE';
   const remaining = Number(source.remainingMicroUsd);
   const hasBudget = Number.isFinite(remaining) && remaining > 0;
   if (!hasBudget && (scope.organizationId || !wallet.trialActive)) return 'PANABOT_BILLING';
   if (source.hasManagedKey === false) return 'PANABOT_BILLING_KEY';
   return undefined;
+}
+
+function walletCharge(
+  source: ReturnType<typeof findWalletSource>,
+  costUsd: number | undefined,
+): PanabotWalletCharge | undefined {
+  const beforePi = Number(source?.remainingPi);
+  if (!Number.isFinite(beforePi) || beforePi < 0) return undefined;
+  if (costUsd === 0) return { beforePi, estimatedRemainingPi: beforePi };
+  const remainingMicroUsd = Number(source?.remainingMicroUsd);
+  const costMicroUsd = Math.round((costUsd ?? 0) * 1_000_000);
+  if (
+    !Number.isSafeInteger(remainingMicroUsd) ||
+    remainingMicroUsd <= 0 ||
+    !Number.isSafeInteger(costMicroUsd) ||
+    costMicroUsd <= 0
+  )
+    return { beforePi };
+  const afterPi = Math.round(
+    beforePi * (Math.max(0, remainingMicroUsd - costMicroUsd) / remainingMicroUsd),
+  );
+  return { beforePi, estimatedRemainingPi: Math.min(beforePi, afterPi) };
 }
 
 function blocked(code: string): never {
@@ -146,8 +173,10 @@ export interface ModelMessage {
 }
 interface ModelTurn {
   calls: ToolCalls;
+  costUsd?: number;
   text: string;
   totalTokens?: number;
+  walletCharge?: PanabotWalletCharge;
 }
 interface Session {
   ownerKey: string;
@@ -388,9 +417,11 @@ export class PanabotManagedModel {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
     // Confirm a blocked held balance with a live read before refusing the selected payer.
-    const heldReason = walletBlockReason(await this.readWallet(scope, false, signal), scope);
+    let wallet = await this.readWallet(scope, false, signal);
+    const heldReason = walletBlockReason(wallet, scope);
     if (heldReason) {
-      const liveReason = walletBlockReason(await this.readWallet(scope, true, signal), scope);
+      wallet = await this.readWallet(scope, true, signal);
+      const liveReason = walletBlockReason(wallet, scope);
       if (liveReason) return blocked(liveReason);
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
@@ -431,7 +462,11 @@ export class PanabotManagedModel {
         !response.headers.get('content-type')?.includes('text/event-stream')
       )
         return uncertain();
-      return await readModelTurn(response.body, signal, onText);
+      const result = await readModelTurn(response.body, signal, onText);
+      return {
+        ...result,
+        walletCharge: walletCharge(findWalletSource(wallet, scope), result.costUsd),
+      };
     } catch (error) {
       if (error instanceof PanabotRunError) throw error;
       return uncertain();
@@ -449,7 +484,14 @@ export async function readModelTurn(
   let length = 0;
   let stop = '';
   let calls: ToolCalls = [];
+  let costUsd: number | undefined;
   let totalTokens: number | undefined;
+  const result = () => ({
+    calls,
+    text: output,
+    totalTokens,
+    ...(costUsd !== undefined && { costUsd }),
+  });
   const lines = getLines(
     getMessages(
       () => {},
@@ -458,8 +500,11 @@ export async function readModelTurn(
         if (event === 'error') return uncertain();
         if (!['text', 'content_part', 'stop', 'tool_calls', 'usage'].includes(event)) return;
         const value = JSON.parse(data);
-        if (event === 'usage' && Number.isSafeInteger(value?.totalTokens) && value.totalTokens >= 0)
-          totalTokens = value.totalTokens;
+        if (event === 'usage') {
+          if (Number.isSafeInteger(value?.totalTokens) && value.totalTokens >= 0)
+            totalTokens = value.totalTokens;
+          if (Number.isFinite(value?.cost) && value.cost >= 0) costUsd = value.cost;
+        }
         if (event === 'tool_calls') {
           if (
             !Array.isArray(value) ||
@@ -502,14 +547,14 @@ export async function readModelTurn(
       calls.length &&
       ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
     )
-      return { calls, text: output, totalTokens };
+      return result();
     if (
       calls.length ||
       !output.trim() ||
       !['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason)
     )
       return uncertain();
-    return { calls, text: output, totalTokens };
+    return result();
   } finally {
     signal.removeEventListener('abort', cancel);
     cancel();

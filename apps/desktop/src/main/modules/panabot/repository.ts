@@ -696,6 +696,7 @@ export class PanabotRepository {
     receiptId: string,
     status: 'completed' | 'declined',
     totalTokens?: number,
+    walletCharge?: PanabotModelReceipt['walletCharge'],
   ) {
     this.transaction(() => {
       const run = this.getRun(id);
@@ -703,6 +704,7 @@ export class PanabotRepository {
       if (!run || receipt?.status !== 'sent') return;
       receipt.status = status;
       if (totalTokens !== undefined) receipt.totalTokens = totalTokens;
+      if (walletCharge) receipt.walletCharge = walletCharge;
       this.database.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify(run), id);
       this.emit('model.' + status, id, receiptId);
     });

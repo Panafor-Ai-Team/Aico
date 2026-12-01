@@ -4,7 +4,6 @@ import { useThemeMode } from 'antd-style';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useClientDataSWR } from '@/libs/swr';
 import { useElectronStore } from '@/store/electron';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -28,6 +27,7 @@ import { useLocalWorkspace } from '../useLocalWorkspace';
 import { WorkspaceToolsPanel } from '../workspaceTools/WorkspaceToolsPanel';
 import { workspacePort } from './port';
 import { useHostDictation } from './useHostDictation';
+import { useWalletBalances } from './useWalletBalances';
 
 interface Props {
   scope: PanabotScope;
@@ -149,15 +149,11 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
   const {
-    data: balances,
+    balances,
     isLoading: walletBalancesLoading,
-    mutate: updateBalances,
-  } = useClientDataSWR(
-    snapshot ? ['panabot-wallet-balances', scope.ownerKey, scope.organizationId] : null,
-    () => getPanabotBridge().walletBalances({ scope, syncLive: false }),
-    { dedupingInterval: 5000, shouldRetryOnError: false },
-  );
-  const refreshingBalances = useRef<Promise<unknown> | undefined>(undefined);
+    pending,
+    refresh: refreshWallets,
+  } = useWalletBalances(scope, snapshot);
   const dictation = useHostDictation(!!snapshot);
   const frameSlot = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -196,12 +192,23 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
     const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
     return wallets.map((entry) => {
       const balance = byOrganization.get(entry.organizationId);
-      const amount = Number(balance?.remainingPi);
-      return balance && Number.isFinite(amount)
-        ? { ...entry, balance: { amount: format.format(amount), stale: balance.stale } }
+      const change = pending.get(entry.organizationId);
+      const amount = Math.min(
+        balance ? Number(balance.remainingPi) : Infinity,
+        change?.estimatedRemainingPi ?? Infinity,
+      );
+      return Number.isFinite(amount)
+        ? {
+            ...entry,
+            balance: {
+              amount: format.format(amount),
+              stale: balance?.stale ?? false,
+              updating: !!change,
+            },
+          }
         : entry;
     });
-  }, [balances, locale, wallets]);
+  }, [balances, locale, pending, wallets]);
   const visibleWallet =
     visibleWallets.find((entry) => entry.organizationId === wallet.organizationId) ?? wallet;
   const reasonLabels = useMemo(
@@ -299,17 +306,7 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
         return null;
       }
       case 'refreshWalletBalances': {
-        if (!refreshingBalances.current) {
-          refreshingBalances.current = updateBalances(
-            bridge.walletBalances({ scope, syncLive: true }),
-            { revalidate: false },
-          )
-            .catch(() => undefined)
-            .finally(() => {
-              refreshingBalances.current = undefined;
-            });
-        }
-        await refreshingBalances.current;
+        await refreshWallets();
         return null;
       }
       case 'selectWallet': {

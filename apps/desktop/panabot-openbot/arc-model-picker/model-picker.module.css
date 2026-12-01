@@ -29,7 +29,7 @@
   }
   .split {
     display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
     width: 100%;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -49,6 +49,8 @@
     border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   }
   .split .walletTrigger {
+    gap: 4px;
+    padding-inline: 8px;
     border-inline-start: 1px solid var(--border);
     border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
   }
@@ -76,6 +78,7 @@
   }
   .walletLabel > .triggerName {
     max-inline-size: 100%;
+    white-space: nowrap;
   }
   .walletBalance {
     color: var(--text-secondary);
@@ -86,8 +89,13 @@
   .walletAmount {
     display: inline-flex;
     align-items: center;
-    gap: 3px;
+    flex: 0 1 auto;
+    gap: 4px;
+    min-inline-size: 0;
     max-inline-size: 100%;
+    color: var(--text-secondary);
+    font-size: var(--text-xs);
+    font-variant-numeric: tabular-nums;
     vertical-align: middle;
   }
   .walletAmount > span {
@@ -98,8 +106,21 @@
     flex: none;
     object-fit: contain;
   }
-  .walletTrigger .walletBalance {
-    max-inline-size: 100%;
+  .walletTrigger .walletAmount {
+    flex-shrink: 0;
+    max-inline-size: 55%;
+  }
+  .walletTrigger .chevron {
+    inline-size: 13px;
+  }
+  .walletMenu .walletAmount {
+    flex-shrink: 0;
+    max-inline-size: 40%;
+  }
+  .walletCheckSlot {
+    display: inline-flex;
+    flex: 0 0 14px;
+    color: var(--text-secondary);
   }
   @media (max-width: 639px) {
     .split {
@@ -111,6 +132,13 @@
     }
     .split .triggerEffort {
       display: none;
+    }
+    .split .walletTrigger .chevron {
+      display: none;
+    }
+    .split .walletTrigger {
+      gap: 3px;
+      padding-inline: 6px;
     }
   }
 
@@ -395,7 +423,7 @@
     width: 17rem;
   }
   .walletMenu {
-    width: 15rem;
+    width: 16.5rem;
     max-height: var(--radix-dropdown-menu-content-available-height);
     padding: 6px;
     overflow-y: auto;
@@ -404,6 +432,7 @@
     background: var(--surface-muted);
   }
   .walletMenu .row {
+    gap: 8px;
     min-height: 48px;
     padding-block: 6px;
   }

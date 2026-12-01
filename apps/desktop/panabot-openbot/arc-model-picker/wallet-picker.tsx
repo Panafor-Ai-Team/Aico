@@ -20,7 +20,7 @@ function WalletAmount({ amount }: { amount: string }) {
   return (
     <bdi className={styles.walletAmount} dir="ltr">
       <span>{amount}</span>
-      <img alt="" draggable={false} height={12} src="./assets/pi-token.webp" width={12} />
+      <img alt="" draggable={false} height={14} src="./assets/pi-token.webp" width={14} />
     </bdi>
   );
 }
@@ -34,11 +34,15 @@ export function WalletPicker({
   select,
   selected,
 }: WalletSelection & { copy: PickerCopy; direction: 'ltr' | 'rtl' }) {
+  const status = (balance: WorkspaceWallet['balance']) =>
+    balance?.updating
+      ? copy.walletBalanceUpdating
+      : balance?.stale
+        ? copy.walletLastKnown
+        : undefined;
   const description = ({ balance }: WorkspaceWallet) =>
     balance
-      ? [balance.amount + ' π', balance.stale ? copy.walletLastKnown : undefined]
-          .filter(Boolean)
-          .join(' · ')
+      ? [balance.amount + ' π', status(balance)].filter(Boolean).join(' · ')
       : loading
         ? copy.walletBalanceLoading
         : copy.walletBalanceUnavailable;
@@ -50,15 +54,11 @@ export function WalletPicker({
         className={`${styles.trigger} ${styles.walletTrigger}`}
         title={[selected.label, description(selected)].join(' · ')}
       >
-        <Wallet aria-hidden className={styles.walletMark} />
-        <span className={styles.walletLabel}>
-          <bdi className={styles.triggerName}>{selected.label}</bdi>
-          {selected.balance && (
-            <span className={styles.walletBalance}>
-              <WalletAmount amount={selected.balance.amount} />
-            </span>
-          )}
-        </span>
+        {!selected.balance && <Wallet aria-hidden className={styles.walletMark} />}
+        <bdi data-wallet-name className={styles.triggerName}>
+          {selected.label}
+        </bdi>
+        {selected.balance && <WalletAmount amount={selected.balance.amount} />}
         <ChevronDown aria-hidden className={styles.chevron} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -82,21 +82,21 @@ export function WalletPicker({
               >
                 <Wallet aria-hidden className={styles.rowIcon} />
                 <span className={`${styles.rowLabel} ${styles.walletLabel}`}>
-                  <bdi className={styles.triggerName}>{option.label}</bdi>
-                  <span className={styles.walletBalance}>
-                    {option.balance ? (
-                      <>
-                        <WalletAmount amount={option.balance.amount} />
-                        {option.balance.stale && <> · {copy.walletLastKnown}</>}
-                      </>
-                    ) : (
-                      description(option)
-                    )}
-                  </span>
+                  <bdi data-wallet-name className={styles.triggerName} title={option.label}>
+                    {option.label}
+                  </bdi>
+                  {(!option.balance || status(option.balance)) && (
+                    <span className={styles.walletBalance}>
+                      {option.balance ? status(option.balance) : description(option)}
+                    </span>
+                  )}
                 </span>
-                <DropdownMenu.ItemIndicator asChild>
-                  <Check aria-hidden className={styles.rowIcon} />
-                </DropdownMenu.ItemIndicator>
+                {option.balance && <WalletAmount amount={option.balance.amount} />}
+                <span aria-hidden className={styles.walletCheckSlot}>
+                  <DropdownMenu.ItemIndicator asChild>
+                    <Check size={14} />
+                  </DropdownMenu.ItemIndicator>
+                </span>
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>

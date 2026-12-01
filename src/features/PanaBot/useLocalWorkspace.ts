@@ -23,6 +23,8 @@ export function useLocalWorkspace(scope: PanabotScope) {
   const pending = useRef(false);
   const retries = useSingleton(() => new Map<string, string>());
   const epoch = useRef(0);
+  const hasActiveRun =
+    snapshot?.runs.some(({ status }) => status === 'queued' || status === 'running') ?? false;
 
   const apply = useCallback((next: PanabotSnapshot, observed: number) => {
     if (
@@ -81,7 +83,7 @@ export function useLocalWorkspace(scope: PanabotScope) {
       } catch (error) {
         if (!closed) clearOnAccessLoss(error);
       } finally {
-        if (!closed) timer = setTimeout(() => void poll(), 2500);
+        if (!closed) timer = setTimeout(() => void poll(), hasActiveRun ? 350 : 2500);
       }
     };
     void poll();
@@ -93,7 +95,7 @@ export function useLocalWorkspace(scope: PanabotScope) {
       clearTimeout(timer);
       window.removeEventListener('focus', onFocus);
     };
-  }, [clearOnAccessLoss, refresh, scope]);
+  }, [clearOnAccessLoss, hasActiveRun, refresh, scope]);
 
   const operation = async <T>(task: () => Promise<T>) => {
     if (!live.current || pending.current) return;
