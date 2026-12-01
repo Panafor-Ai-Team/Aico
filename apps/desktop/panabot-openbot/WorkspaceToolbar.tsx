@@ -61,7 +61,7 @@ export function WorkspaceToolbar(props: {
         selection={selection()}
         wallet={{
           disabled: props.switchingWallet || props.client.commandPending(),
-          focusOnMount: props.state.focusWallet,
+          focusOnMount: props.state.focusWallet && props.client.active(),
           loading: props.state.walletBalancesLoading,
           options: props.state.wallets,
           refresh: () => {

@@ -6,6 +6,7 @@ import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'reac
 import { useTranslation } from 'react-i18next';
 
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import { useElectronStore } from '@/store/electron';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -50,6 +51,46 @@ interface ModelCatalog {
 
 const emptyModels: EmbeddedWorkspace['models'] = [];
 
+function WorkspaceHeader() {
+  const { t } = useTranslation('panabot');
+  const { backToPanaChat } = use(PanabotNavigationContext);
+  return (
+    <header className={styles.toolbar}>
+      <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
+        {t('navigation.backToPanaChat')}
+      </Button>
+      <h1 className={styles.toolbarTitle}>{t('title')}</h1>
+    </header>
+  );
+}
+
+function WorkspaceStatus({ workspace, onRetry }: { workspace: string; onRetry?: () => void }) {
+  const { t } = useTranslation('panabot');
+  return (
+    <div
+      className={styles.workspaceStatus}
+      data-panabot-workspace-status={onRetry ? 'error' : 'loading'}
+    >
+      <WorkspaceHeader />
+      {onRetry ? (
+        <div className={styles.workspaceStatusBody} role="alert">
+          <Text type="danger">{t('error.load')}</Text>
+          <Button size="small" onClick={onRetry}>
+            {t('retry')}
+          </Button>
+        </div>
+      ) : (
+        <div className={styles.workspaceStatusBody} role="status">
+          <div aria-hidden>
+            <NeuralNetworkLoading size={40} />
+          </div>
+          <Text type="secondary">{t('scope.opening', { workspace })}</Text>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Frame({
   state,
   progress,
@@ -59,9 +100,8 @@ function Frame({
   progress: { id: string; text: string } | null;
   perform: (action: WorkspaceAction) => Promise<unknown>;
 }) {
-  const { t } = useTranslation('panabot');
   const [generation, setGeneration] = useState(0);
-  const [failed, setFailed] = useState(false);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading');
   const frame = useRef<HTMLIFrameElement>(null);
   const port = useRef<ReturnType<typeof workspacePort> | null>(null);
   const latest = useRef({ state, progress, perform });
@@ -69,20 +109,22 @@ function Frame({
     latest.current = { state, progress, perform };
   });
   useLayoutEffect(() => {
-    // React Activity preserves the document but closes its port between tabs.
-    // Keep the existing view and draft visible until input can reach the host.
+    // Activity disconnects the port for inactive tabs without discarding painted content.
     const iframe = frame.current;
     if (iframe) iframe.inert = true;
-    const timer = window.setTimeout(() => setFailed(true), 12_000);
+    const timer = window.setTimeout(() => setPhase('failed'), 12_000);
     const connection = workspacePort({
       frame: () => frame.current?.contentWindow ?? null,
       run: (action) => latest.current.perform(action),
       connected: () => {
-        window.clearTimeout(timer);
-        if (iframe) iframe.inert = false;
-        setFailed(false);
         connection.send({ type: 'state', state: latest.current.state });
         connection.send({ type: 'progress', progress: latest.current.progress });
+      },
+      rendered: () => {
+        window.clearTimeout(timer);
+        if (iframe) iframe.inert = false;
+        setPhase('ready');
+        connection.send({ type: 'activate' });
       },
     });
     port.current = connection;
@@ -99,24 +141,16 @@ function Frame({
   useEffect(() => {
     port.current?.send({ type: 'progress', progress });
   }, [progress]);
+  const retry = () => {
+    setPhase('loading');
+    setGeneration((value) => value + 1);
+  };
   return (
     <>
-      {failed && (
-        <div className={styles.row} role="alert">
-          <Text type="danger">{t('error.load')}</Text>
-          <Button
-            size="small"
-            onClick={() => {
-              setFailed(false);
-              setGeneration((value) => value + 1);
-            }}
-          >
-            {t('retry')}
-          </Button>
-        </div>
-      )}
       <iframe
         className={styles.embeddedFrame}
+        data-panabot-loading={phase === 'ready' ? undefined : ''}
+        inert={phase !== 'ready'}
         key={generation}
         ref={frame}
         // eslint-disable-next-line @eslint-react/dom/no-unsafe-iframe-sandbox -- A separate app://panabot origin authenticates the guest. The parent is app://renderer.
@@ -124,6 +158,12 @@ function Frame({
         src={OPENBOT_ORIGIN + '/'}
         title="PanaBot"
       />
+      {phase !== 'ready' && (
+        <WorkspaceStatus
+          workspace={state.workspace}
+          onRetry={phase === 'failed' ? retry : undefined}
+        />
+      )}
     </>
   );
 }
@@ -361,85 +401,77 @@ export default function Workspace({
       }
     }
   };
+
+  const retryWorkspace = () => {
+    void refresh();
+    setCatalog(undefined);
+    setAttempt((value) => value + 1);
+  };
+  if (!snapshot || !state)
+    return <WorkspaceStatus workspace={workspace} onRetry={error ? retryWorkspace : undefined} />;
+
   return (
     <Flexbox className={styles.embeddedLayout} gap={8}>
-      {(!snapshot || showingPanel) && (
-        <header className={styles.toolbar}>
-          <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
-            {t('navigation.backToPanaChat')}
-          </Button>
-          <h1 className={styles.toolbarTitle}>{t('title')}</h1>
-        </header>
-      )}
+      {showingPanel && <WorkspaceHeader />}
       {(error || catalog?.failed) && (
         <div className={styles.row} role="alert">
           <Text type="danger">{t(error ?? 'error.load')}</Text>
-          <Button
-            size="small"
-            onClick={() => {
-              void refresh();
-              setCatalog(undefined);
-              setAttempt((n) => n + 1);
-            }}
-          >
+          <Button size="small" onClick={retryWorkspace}>
             {t('refresh')}
           </Button>
         </div>
       )}
-      {!snapshot && !error && <Text role="status">{t('loading')}</Text>}
-      {snapshot && state && (
-        <div className={styles.workspaceStack}>
-          <div
-            aria-hidden={showingPanel || undefined}
-            className={styles.frameSlot}
-            inert={showingPanel}
-            ref={frameSlot}
-          >
-            <Frame perform={perform} progress={progress} state={state} />
-          </div>
-          {dictation.open && (
-            <section aria-label={t('dictation.start')} className={styles.auxiliaryPanel}>
-              <Button ref={backButton} size="small" onClick={() => dictation.finish(null)}>
-                {t('library.close')}
-              </Button>
-              <Dictation disabled={busy} locale={locale} scope={scope} onText={dictation.finish} />
-            </section>
-          )}
-          {panel && (
-            <section aria-label={t(`tabs.${panel}`)} className={styles.auxiliaryPanel}>
-              <Button ref={backButton} size="small" onClick={() => setPanel(null)}>
-                {t('library.close')}
-              </Button>
-              {panel === 'browser' && (
-                <BrowserPanel
-                  busy={busy}
-                  initialAddress={address}
-                  key={address}
-                  scope={scope}
-                  send={send}
-                  snapshot={snapshot}
-                />
-              )}
-              {panel === 'device' && (
-                <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
-              )}
-              {panel === 'tools' && (
-                <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
-              )}
-              {(panel === 'groups' || panel === 'skills' || panel === 'routines') && (
-                <Library
-                  busy={busy}
-                  key={panel}
-                  kind={panel}
-                  scope={scope}
-                  send={send}
-                  snapshot={snapshot}
-                />
-              )}
-            </section>
-          )}
+      <div className={styles.workspaceStack}>
+        <div
+          aria-hidden={showingPanel || undefined}
+          className={styles.frameSlot}
+          inert={showingPanel}
+          ref={frameSlot}
+        >
+          <Frame perform={perform} progress={progress} state={state} />
         </div>
-      )}
+        {dictation.open && (
+          <section aria-label={t('dictation.start')} className={styles.auxiliaryPanel}>
+            <Button ref={backButton} size="small" onClick={() => dictation.finish(null)}>
+              {t('library.close')}
+            </Button>
+            <Dictation disabled={busy} locale={locale} scope={scope} onText={dictation.finish} />
+          </section>
+        )}
+        {panel && (
+          <section aria-label={t(`tabs.${panel}`)} className={styles.auxiliaryPanel}>
+            <Button ref={backButton} size="small" onClick={() => setPanel(null)}>
+              {t('library.close')}
+            </Button>
+            {panel === 'browser' && (
+              <BrowserPanel
+                busy={busy}
+                initialAddress={address}
+                key={address}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+            {panel === 'device' && (
+              <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+            )}
+            {panel === 'tools' && (
+              <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
+            )}
+            {(panel === 'groups' || panel === 'skills' || panel === 'routines') && (
+              <Library
+                busy={busy}
+                key={panel}
+                kind={panel}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+          </section>
+        )}
+      </div>
     </Flexbox>
   );
 }

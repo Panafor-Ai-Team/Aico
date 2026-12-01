@@ -481,6 +481,129 @@ async function activateWalletOption(option, keyboard = false) {
   }, keyboard);
 }
 
+async function holdWorkspaceState(page, organizationId) {
+  // Keep the destination frame's real transport and hold its first workspace state.
+  // This exposes the gap after connection and before the new scope and theme paint.
+  return page.evaluateHandle((organizationId) => {
+    const post = MessagePort.prototype.postMessage;
+    const pending = [];
+    MessagePort.prototype.postMessage = function (message, ...args) {
+      if (message?.type === 'state' && message.state?.wallet?.organizationId === organizationId) {
+        pending.push(() => post.call(this, message, ...args));
+        return;
+      }
+      post.call(this, message, ...args);
+    };
+    return {
+      pending: () => pending.length,
+      release(deliver) {
+        MessagePort.prototype.postMessage = post;
+        for (const send of pending.splice(0)) {
+          if (deliver) send();
+        }
+      },
+    };
+  }, organizationId);
+}
+
+async function verifyWalletSwitchLoading(page, guest) {
+  const frame = page.locator(frameSelector);
+  const loading = page.locator('[data-panabot-workspace-status="loading"]');
+  const failed = page.locator('[data-panabot-workspace-status="error"]');
+  for (const { organizationId, locale, dark, retry, choice, status, label } of [
+    {
+      choice: organizationName,
+      dark: false,
+      label: 'Wallet',
+      locale: 'en-US',
+      organizationId: 'personal',
+      retry: true,
+      status: 'Opening workspace “' + organizationName + '”…',
+    },
+    {
+      choice: 'شخصی',
+      dark: true,
+      label: 'کیف پول',
+      locale: 'fa-IR',
+      organizationId: null,
+      retry: false,
+      status: 'در حال باز کردن فضای کاری «شخصی»…',
+    },
+  ]) {
+    const theme = dark ? 'dark' : 'light';
+    await changeLocale(page, guest, locale);
+    await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' });
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    const wallet = workspaceToolbar(guest).getByRole('button', {
+      name: new RegExp('^' + label + ','),
+    });
+    const original = await frame.elementHandle();
+    const held = await holdWorkspaceState(page, organizationId);
+    try {
+      await wallet.press('ArrowDown');
+      await activateWalletOption(
+        guest.getByRole('menuitemradio', { name: choice, exact: true }),
+        true,
+      );
+      await expect.poll(() => held.evaluate((state) => state.pending())).toBeGreaterThan(0);
+      await expect(loading.getByRole('status')).toHaveText(status);
+      const backIcon = loading.getByRole('button', { name: /Back to PanaChat|بازگشت به پاناچت/ });
+      await expect
+        .poll(() =>
+          backIcon.locator('svg').evaluate((icon) => {
+            const mirrored = icon.getScreenCTM().a < 0;
+            return icon.classList.contains('lucide-arrow-left') ? mirrored : !mirrored;
+          }),
+        )
+        .toBe(locale === 'fa-IR');
+      await expect(frame).toHaveAttribute('inert', '');
+      await expect(frame).toHaveCSS('opacity', '0');
+      assert(!(await original.evaluate((element) => element.isConnected)));
+      const layer = await loading.evaluate((node, selector) => {
+        const color = getComputedStyle(node).backgroundColor;
+        const { x, y, width, height } = document.querySelector(selector).getBoundingClientRect();
+        return {
+          dark: color
+            .match(/\d+/g)
+            ?.slice(0, 3)
+            .every((value) => Number(value) < 128),
+          covered: node.contains(document.elementFromPoint(x + width / 2, y + height / 2)),
+          opaque: color.startsWith('rgb('),
+        };
+      }, frameSelector);
+      assert.deepEqual(layer, { covered: true, dark, opaque: true });
+      await saveScreenshot(page, dark ? 'wallet-switch-dark-fa.png' : 'wallet-switch-light-en.png');
+      if (retry) {
+        await expect(failed.getByRole('alert')).toContainText('Could not refresh this workspace.', {
+          timeout: 15_000,
+        });
+        await expect(loading).toBeHidden();
+        await expect(failed.getByRole('button', { name: 'Back to PanaChat' })).toBeVisible();
+        await expect(frame).toHaveCSS('opacity', '0');
+        await held.evaluate((state) => state.release(false));
+        await failed.getByRole('button', { name: 'Try again', exact: true }).click();
+      } else {
+        await held.evaluate((state) => state.release(true));
+      }
+      await expect(wallet).toHaveAccessibleName(label + ', ' + choice);
+      await expect(wallet).toBeFocused();
+      await expect(frame).not.toHaveAttribute('inert');
+      await expect(frame).toHaveCSS('opacity', '1');
+      await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', theme);
+      await expect(loading).toBeHidden();
+      await expect(failed).toBeHidden();
+    } finally {
+      await held.evaluate((state) => state.release(false));
+      await held.dispose();
+    }
+  }
+  await changeLocale(page, guest, 'en-US');
+  await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+  log(
+    'wallet changes kept a themed loader over the new frame, timed out safely, and restored focus',
+  );
+}
+
 async function createBot(guest) {
   await guest.getByRole('main').getByRole('button', { name: 'New agent', exact: true }).click();
   const form = guest.getByRole('dialog');
@@ -2096,8 +2219,7 @@ try {
     name: 'Back to PanaChat',
     exact: true,
   });
-  await selectWorkspaceWallet(guest, organizationName);
-  await selectWorkspaceWallet(guest, 'Personal');
+  await verifyWalletSwitchLoading(page, guest);
   await createBot(guest);
   await verifySidebarLayout(page, guest);
   await verifyRailTitles(page, guest, false);

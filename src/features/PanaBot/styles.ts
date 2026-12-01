@@ -67,10 +67,17 @@ export const styles = createStaticStyles(({ css }) => ({
     }
   `,
   frameSlot: css`
+    position: relative;
     min-block-size: 0;
 
     &[inert] {
       visibility: hidden;
+    }
+
+    > [data-panabot-workspace-status] {
+      position: absolute;
+      z-index: 1;
+      inset: 0;
     }
   `,
   embeddedFrame: css`
@@ -82,6 +89,42 @@ export const styles = createStaticStyles(({ css }) => ({
     border: 0;
 
     background: ${cssVar.colorBgContainer};
+
+    &[data-panabot-loading] {
+      opacity: 0;
+    }
+  `,
+  workspaceStatus: css`
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+
+    min-block-size: 0;
+
+    background: ${cssVar.colorBgContainer};
+
+    > header {
+      flex: none;
+      min-block-size: 48px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      svg * {
+        animation: none;
+      }
+    }
+  `,
+  workspaceStatusBody: css`
+    display: grid;
+    flex: 1;
+    gap: 8px;
+    place-content: center;
+    justify-items: center;
+
+    padding: 16px;
+
+    text-align: center;
+    overflow-wrap: anywhere;
   `,
   auxiliaryPanel: css`
     overflow: auto;

@@ -1,5 +1,6 @@
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Check, ChevronDown, Wallet } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
 
 import type { WorkspaceWallet } from '../contract';
 import styles from './model-picker.module.css';
@@ -38,6 +39,10 @@ export function WalletPicker({
   select,
   selected,
 }: WalletSelection & { copy: PickerCopy; direction: 'ltr' | 'rtl' }) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (focusOnMount) trigger.current?.focus({ preventScroll: true });
+  }, [focusOnMount]);
   const status = (balance: WorkspaceWallet['balance']) =>
     balance?.updating
       ? copy.walletBalanceUpdating
@@ -55,9 +60,9 @@ export function WalletPicker({
       <DropdownMenu.Trigger
         aria-description={description(selected)}
         aria-label={`${copy.wallet}, ${selected.label}`}
-        autoFocus={focusOnMount}
         className={`${styles.trigger} ${styles.walletTrigger}`}
         disabled={disabled}
+        ref={trigger}
         title={[selected.label, description(selected)].join(' · ')}
       >
         {!selected.balance && <Wallet aria-hidden className={styles.walletMark} />}

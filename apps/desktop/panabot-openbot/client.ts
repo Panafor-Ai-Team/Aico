@@ -16,6 +16,7 @@ export function connectWorkspace() {
   const [state, setState] = createSignal<EmbeddedWorkspace>();
   const [progress, setProgress] = createSignal<{ id: string; text: string } | null>(null);
   const [commands, setCommands] = createSignal(0);
+  const [active, setActive] = createSignal(false);
   let port: MessagePort | undefined;
   let sequence = 0;
   const instance = crypto.randomUUID();
@@ -39,9 +40,22 @@ export function connectWorkspace() {
     for (const [id, settle] of pending)
       settle({ error: 'PANABOT_UNAVAILABLE', id, type: 'response' });
     port = next;
+    let rendering = false;
     next.onmessage = ({ data }: MessageEvent<WorkspaceMessage>) => {
       if (port !== next) return;
-      if (data.type === 'state') setState(data.state);
+      if (data.type === 'activate') setActive(true);
+      if (data.type === 'state') {
+        setState(data.state);
+        if (!rendering) {
+          rendering = true;
+          // Give the workspace and its theme a paint before the host uncovers the frame.
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              if (port === next) next.postMessage({ type: 'rendered' });
+            });
+          });
+        }
+      }
       if (data.type === 'progress') setProgress(data.progress);
       if (data.type === 'response') pending.get(data.id)?.(data);
     };
@@ -91,7 +105,7 @@ export function connectWorkspace() {
     }
   }
 
-  return { command, commandPending: () => commands() > 0, progress, request, state };
+  return { active, command, commandPending: () => commands() > 0, progress, request, state };
 }
 
 export type WorkspaceClient = ReturnType<typeof connectWorkspace>;

@@ -117,6 +117,7 @@ type Options = {
   frame: () => Window | null;
   run: (action: WorkspaceAction) => Promise<unknown>;
   connected: () => void;
+  rendered: () => void;
 };
 
 export function workspacePort(options: Options) {
@@ -146,12 +147,20 @@ export function workspacePort(options: Options) {
     let last = 0;
     let pending = 0;
     let connected = false;
+    let rendered = false;
     active.onmessage = async ({ data }) => {
       if (port !== active) return;
       if (data?.type === 'connected') {
         if (!connected) {
           connected = true;
           options.connected();
+        }
+        return;
+      }
+      if (data?.type === 'rendered') {
+        if (connected && !rendered) {
+          rendered = true;
+          options.rendered();
         }
         return;
       }

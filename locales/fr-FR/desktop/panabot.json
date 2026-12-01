@@ -121,6 +121,7 @@
   "save": "Enregistrer",
   "scope.label": "Espace de travail",
   "scope.none": "Aucun espace accessible pour ce compte.",
+  "scope.opening": "Ouverture de l’espace « {{workspace}} »…",
   "scope.personal": "Personnel",
   "signIn": "Connectez-vous à PanaChat Desktop pour ouvrir votre espace local.",
   "skill.content": "Instructions de la compétence",

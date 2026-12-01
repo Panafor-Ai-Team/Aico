@@ -34,7 +34,7 @@ beforeEach(() => {
     expect(message).toEqual({ type: 'panabot:connect' });
     transferred = ports[0] as MessagePort;
   });
-  scope = workspacePort({ frame: () => guest, run, connected: () => {} });
+  scope = workspacePort({ frame: () => guest, run, connected: () => {}, rendered: () => {} });
 });
 afterEach(() => {
   scope.close();
@@ -140,7 +140,7 @@ it('reactivates the preserved document, deduplicates startup readiness, and publ
   expect(transferred).toBe(firstPort);
   scope.close();
   const connected = vi.fn();
-  scope = workspacePort({ frame: () => guest, run, connected });
+  scope = workspacePort({ frame: () => guest, run, connected, rendered: () => {} });
   expect(guest.postMessage).toHaveBeenLastCalledWith({ type: 'panabot:ping' }, origin);
   ready(origin);
   const resumed = transferred;
@@ -161,4 +161,33 @@ it('reactivates the preserved document, deduplicates startup readiness, and publ
   await vi.waitFor(() => expect(connected).toHaveBeenCalledTimes(2));
   firstPort?.close();
   resumed?.close();
+});
+
+it('reports rendering once per connected document and ignores readiness from a replaced port', async () => {
+  scope.close();
+  const origin = 'app://panabot';
+  const rendered = vi.fn();
+  scope = workspacePort({ connected: () => {}, frame: () => guest, rendered, run });
+  ready(origin);
+  const firstPort = transferred;
+  const barrier = (id: number) => request({ action: { type: 'attach' }, id, type: 'request' });
+  firstPort!.postMessage({ type: 'rendered' });
+  await barrier(1);
+  expect(rendered).not.toHaveBeenCalled();
+
+  firstPort!.postMessage({ type: 'connected' });
+  firstPort!.postMessage({ type: 'rendered' });
+  firstPort!.postMessage({ type: 'rendered' });
+  await barrier(2);
+  expect(rendered).toHaveBeenCalledOnce();
+
+  ready(origin, guest, 'document-two');
+  transferred!.postMessage({ type: 'connected' });
+  firstPort!.postMessage({ type: 'rendered' });
+  await barrier(1);
+  expect(rendered).toHaveBeenCalledOnce();
+  transferred!.postMessage({ type: 'rendered' });
+  await barrier(2);
+  expect(rendered).toHaveBeenCalledTimes(2);
+  firstPort?.close();
 });

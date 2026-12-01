@@ -137,6 +137,7 @@ export default {
   'save': 'Save',
   'scope.label': 'Workspace',
   'scope.none': 'No accessible workspace was found for this account.',
+  'scope.opening': 'Opening workspace “{{workspace}}”…',
   'scope.personal': 'Personal',
   'signIn': 'Sign in to PanaChat Desktop to open your local workspace.',
   'skill.content': 'Skill instructions',
