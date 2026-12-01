@@ -10,7 +10,7 @@ import { createMemo, createSignal, Show } from 'solid-js';
 
 import type { PanabotCommand, PanabotRun } from '../src/common/panabot/contracts';
 import type { EmbeddedWorkspace, WorkspaceAction } from './contract';
-import { agentProfile, runTask } from './presentation';
+import { agentProfile, runReasonLabel, runTask } from './presentation';
 import { createSectionFocus, SectionBack } from './SectionDetail';
 import { sectionTerms } from './sectionLabels';
 
@@ -209,7 +209,7 @@ export function TasksView(props: Props) {
                         )}
                       </Show>
                     </p>
-                    <Show when={props.state.reasonLabels[run().reason ?? '']}>
+                    <Show when={runReasonLabel(props.state, run())}>
                       {(reason) => (
                         <p class="panabot-task-reason" role="status">
                           {reason()}

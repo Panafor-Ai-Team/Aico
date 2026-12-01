@@ -12,6 +12,12 @@ import type {
   PanabotRun,
   PanabotThread,
 } from '../src/common/panabot/contracts';
+import type { EmbeddedWorkspace } from './contract';
+
+export function runReasonLabel(state: EmbeddedWorkspace, run: PanabotRun) {
+  const labels = run.walletOrganizationId ? state.organizationReasonLabels : state.reasonLabels;
+  return labels[run.reason ?? ''];
+}
 
 export const isRunning = (run: PanabotRun) => ['queued', 'running'].includes(run.status);
 

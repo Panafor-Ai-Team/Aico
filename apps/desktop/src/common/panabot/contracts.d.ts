@@ -143,6 +143,7 @@ export interface PanabotRun {
   status: PanabotRunStatus;
   threadId?: string;
   updatedAt: number;
+  walletOrganizationId?: string;
   workflow?: {
     executionId: string;
     id: string;
@@ -197,6 +198,7 @@ export type PanabotCommand = { commandId: string } & (
       prompt: string;
       threadId?: string;
       type: 'startRun';
+      walletOrganizationId?: string;
     }
   | { id: string; type: 'cancelRun' }
   | { answer: string; id: string; type: 'answerRun' }
@@ -233,7 +235,10 @@ export interface PanabotBridge {
     scope: PanabotScope;
     threadId?: string | null;
   }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
-  models: (params: { scope: PanabotScope }) => Promise<PanabotModel[]>;
+  models: (params: {
+    scope: PanabotScope;
+    walletOrganizationId?: string;
+  }) => Promise<PanabotModel[]>;
   openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
   previewFile: (params: {
     id: string;

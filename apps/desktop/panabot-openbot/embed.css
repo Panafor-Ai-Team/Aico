@@ -139,8 +139,12 @@ body,
   min-inline-size: 0;
   max-inline-size: 304px;
 }
-.panabot-conversation .panabot-arc-picker {
-  max-inline-size: clamp(105px, 30vw, 304px);
+.panabot-conversation .conversation-header-actions:has(> .panabot-arc-picker[data-wallet]) {
+  flex: 0 0 min(60%, clamp(196px, 52vw, 410px));
+}
+.panabot-conversation .panabot-arc-picker[data-wallet] {
+  inline-size: 100%;
+  max-inline-size: 100%;
 }
 .panabot-edit-model .panabot-arc-picker[data-summary] {
   inline-size: 100%;

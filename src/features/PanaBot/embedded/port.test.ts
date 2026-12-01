@@ -70,6 +70,8 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
     { type: 'attach', scope: { ownerKey: 'other' } },
     { type: 'command', command: { type: 'startRun', commandId: 'bad', scope: {} } },
     { type: 'saveFileCopy', kind: 'report', id: 'private/file' },
+    { type: 'selectWallet', organizationId: '' },
+    { type: 'selectWallet', organizationId: null, scope: { ownerKey: 'other' } },
   ].entries()) {
     const id = index + 1;
     await expect(request({ id, type: 'request', action })).resolves.toEqual({
@@ -83,6 +85,20 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
   await request(accepted);
   await expect(request(accepted)).resolves.toMatchObject({ error: 'PANABOT_REQUEST' });
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('forwards personal and organization wallet selections to the host', async () => {
+  ready('app://panabot');
+  for (const [index, organizationId] of ['team-wallet', null].entries()) {
+    const id = index + 1;
+    const action = { organizationId, type: 'selectWallet' };
+    await expect(request({ action, id, type: 'request' })).resolves.toEqual({
+      id,
+      result: { sequence: 4 },
+      type: 'response',
+    });
+    expect(run).toHaveBeenNthCalledWith(id, action);
+  }
 });
 
 it('returns a stable failure without exposing host paths', async () => {

@@ -175,6 +175,11 @@ function DeviceSession() {
             <Workspace
               key={JSON.stringify(scope)}
               scope={scope}
+              wallets={boot.scopes
+                .filter((item) => organizationId === null || item.organizationId === organizationId)
+                .map((item) =>
+                  item.organizationId === null ? { ...item, label: t('scope.personal') } : item,
+                )}
               workspace={
                 organizationId === null
                   ? t('scope.personal')

@@ -1,5 +1,5 @@
 /* Scoped tokens from Arc UI Pro, https://uiarc.dev/license */
-:is(.panabot-arc-picker, .panabot-model-menu) {
+:is(.panabot-arc-picker, .panabot-model-menu, .panabot-wallet-menu) {
   --neutral-0: oklch(100% 0 0);
   --neutral-1: oklch(99% 0 0);
   --neutral-2: oklch(97.8% 0 0);
@@ -36,7 +36,7 @@
   --duration-standard: 200ms;
   --duration-spring: 440ms;
 }
-:root[data-openbot-color-scheme='dark'] :is(.panabot-arc-picker, .panabot-model-menu) {
+:root[data-openbot-color-scheme='dark'] :is(.panabot-arc-picker, .panabot-model-menu, .panabot-wallet-menu) {
   --surface: oklch(21.5% 0 0);
   --surface-raised: oklch(24% 0 0);
   --surface-muted: oklch(26% 0 0);

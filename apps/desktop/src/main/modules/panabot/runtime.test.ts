@@ -277,6 +277,74 @@ describe('desktop device, account and model boundary', () => {
     });
   });
 
+  it('charges the selected organization wallet without moving a personal conversation', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    wallet = 0;
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Use my team wallet',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        reason: 'PANABOT_BILLING',
+        walletOrganizationId: 'acme',
+      }),
+    );
+    wallet = 100;
+    await runtime.send(personal, {
+      commandId: uuid(),
+      expectedStatus: 'blocked',
+      id: (await snapshot(personal)).runs[0].id,
+      type: 'retryRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        requests: [{ organizationId: 'acme', status: 'completed' }],
+        status: 'succeeded',
+      }),
+    );
+    expect(
+      calls.filter((call) => call.method === 'POST').map((call) => call.body.aicoBilling),
+    ).toEqual([{ organizationId: 'acme', source: 'organization' }]);
+    expect((await snapshot(await scope('acme'))).runs).toEqual([]);
+  });
+
+  it('rejects a different organization payer in an organization workspace and rejects a revoked payer before dispatch', async () => {
+    runtime.setConsent(true);
+    const team = await scope('acme');
+    const personal = await scope();
+    const id = await bot(personal);
+    await expect(
+      runtime.send(team, {
+        botId: await bot(team),
+        commandId: uuid(),
+        prompt: 'Use another wallet',
+        type: 'startRun',
+        walletOrganizationId: 'other',
+      }),
+    ).rejects.toThrow('PANABOT_SCOPE_DENIED');
+    organization = false;
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Use a revoked wallet',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        reason: 'PANABOT_SCOPE_DENIED',
+        status: 'blocked',
+      }),
+    );
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
   it('survives a lost stream without replaying a possibly billed request', async () => {
     runtime.setConsent(true);
     const s = await scope(),

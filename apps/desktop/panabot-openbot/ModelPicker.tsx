@@ -2,6 +2,7 @@ import { createEffect, createMemo, onCleanup } from 'solid-js';
 
 import type { PanabotModel } from '../src/common/panabot/contracts';
 import type { PickerProvider, PickerSelection } from './arc-model-picker/types';
+import type { WalletSelection } from './arc-model-picker/wallet-picker';
 import { labelsFor } from './labels';
 import { mountModelPicker } from './reactGuest.js';
 
@@ -39,6 +40,7 @@ export function ModelPicker(props: {
   portalMount?: HTMLElement;
   selection: PickerSelection;
   showSummary?: boolean;
+  wallet?: WalletSelection;
 }) {
   const copy = () => labelsFor(props.locale);
   const providerList = createMemo(() =>
@@ -80,12 +82,18 @@ export function ModelPicker(props: {
         providers: providerList(),
         selection: props.selection,
         showSummary: props.showSummary,
+        wallet: props.wallet,
       }),
       picker.draw,
     );
     onCleanup(picker.dispose);
   };
   return (
-    <div class="panabot-arc-picker" data-summary={props.showSummary ? '' : undefined} ref={mount} />
+    <div
+      class="panabot-arc-picker"
+      data-summary={props.showSummary ? '' : undefined}
+      data-wallet={props.wallet ? '' : undefined}
+      ref={mount}
+    />
   );
 }

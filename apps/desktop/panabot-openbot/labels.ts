@@ -62,6 +62,7 @@ const en = {
   settings: 'Workspace settings',
   skills: 'Skills',
   walletAdmin: 'Ask the workspace administrator to review its credit.',
+  wallet: 'Wallet',
 };
 const fa: typeof en = {
   activeAgents: 'دیدن ایجنت‌های فعال',
@@ -127,6 +128,7 @@ const fa: typeof en = {
   settings: 'تنظیمات فضای کاری',
   skills: 'مهارت‌ها',
   walletAdmin: 'از مدیر فضای کاری بخواهید اعتبار را بررسی کند.',
+  wallet: 'کیف پول',
 };
 const fr: typeof en = {
   activeAgents: 'Voir les agents actifs',
@@ -193,6 +195,7 @@ const fr: typeof en = {
   settings: 'Paramètres de l’espace',
   skills: 'Compétences',
   walletAdmin: 'Demandez à l’administrateur de vérifier le crédit.',
+  wallet: 'Portefeuille',
 };
 
 export const labelsFor = (locale: string) =>

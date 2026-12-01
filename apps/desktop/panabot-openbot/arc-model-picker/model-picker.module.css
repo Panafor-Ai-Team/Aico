@@ -21,6 +21,65 @@
     min-width: 0;
   }
 
+  .single {
+    display: contents;
+  }
+  .stage:has(> .split) {
+    max-width: 100%;
+  }
+  .split {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 3fr);
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+  }
+  .split .trigger {
+    justify-content: start;
+    gap: 6px;
+    min-width: 0;
+    min-height: 2.375rem;
+    padding-inline: 10px;
+    border: 0;
+    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+    background: transparent;
+  }
+  .split .trigger:dir(rtl) {
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  }
+  .split .walletTrigger {
+    border-inline-start: 1px solid var(--border);
+    border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
+  }
+  .split .walletTrigger:dir(rtl) {
+    border-radius: var(--radius-pill) 0 0 var(--radius-pill);
+  }
+  .split .trigger:is(:hover:not(:disabled), [data-state='open']) {
+    background: var(--surface-muted);
+  }
+  .split .chevron {
+    margin-inline-start: auto;
+  }
+  .walletMark {
+    flex: none;
+    width: 15px;
+    height: 15px;
+    color: var(--text-secondary);
+  }
+  @media (max-width: 639px) {
+    .split {
+      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+    }
+    .split .trigger {
+      gap: 4px;
+      padding-inline: 7px;
+    }
+    .split .triggerEffort {
+      display: none;
+    }
+  }
+
   /* ---------- Pill ---------- */
 
   .trigger {
@@ -300,6 +359,15 @@
   }
   .moreMenu {
     width: 17rem;
+  }
+  .walletMenu {
+    width: 14rem;
+    max-height: var(--radix-dropdown-menu-content-available-height);
+    padding: 6px;
+    overflow-y: auto;
+  }
+  .walletMenu .row[data-highlighted] {
+    background: var(--surface-muted);
   }
   /* A close that interrupts the open reverses from where it is. The no-op keyframe times the exit. */
   .menu[data-state="closed"] {

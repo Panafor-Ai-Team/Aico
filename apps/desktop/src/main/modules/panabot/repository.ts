@@ -426,15 +426,11 @@ export class PanabotRepository {
           throw new Error('PANABOT_NOT_FOUND');
         if (command.threadId && this.entity('thread', command.threadId)?.botId !== bot.id)
           throw new Error('PANABOT_NOT_FOUND');
-        const root = this.enqueue(
-          bot,
-          command.prompt,
-          attachmentIds,
-          group?.id ?? null,
-          null,
-          0,
-          command.threadId ? { threadId: command.threadId } : undefined,
-        );
+        const { threadId, walletOrganizationId } = command;
+        const root = this.enqueue(bot, command.prompt, attachmentIds, group?.id ?? null, null, 0, {
+          threadId,
+          walletOrganizationId,
+        });
         if (group) {
           let ordinal = 0;
           for (const memberId of group.botIds) {
@@ -446,6 +442,7 @@ export class PanabotRepository {
               group.id,
               root.id,
               ++ordinal,
+              { walletOrganizationId },
             );
           }
         }
@@ -506,7 +503,7 @@ export class PanabotRepository {
     groupId: string | null,
     parentId: string | null,
     ordinal: number,
-    context?: Pick<PanabotRun, 'threadId' | 'workflow'>,
+    context?: Pick<PanabotRun, 'threadId' | 'walletOrganizationId' | 'workflow'>,
   ): PanabotRun {
     const skills = this.all('skill').filter((skill) => skill.botIds.includes(bot.id));
     const instructions = [

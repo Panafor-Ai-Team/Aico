@@ -235,6 +235,16 @@ const gateway = createServer(async (req, res) => {
               remainingUsd: funded ? '0.001000' : '0.000000',
               source: 'personal',
             },
+            {
+              hasManagedKey: true,
+              isActive: true,
+              organizationId: 'personal',
+              organizationName: 'Demo organization',
+              remainingMicroUsd: '1000',
+              remainingPi: '1',
+              remainingUsd: '0.001000',
+              source: 'organization',
+            },
           ],
           trialActive: false,
           trialAvailable: false,
@@ -518,6 +528,113 @@ async function verifySidebarLayout(page, guest) {
   await setSidebarCompact(guest, false);
   await expect(row.getByText(botName, { exact: true })).toBeVisible();
   await expect.poll(async () => (await content.boundingBox()).width).toBeLessThan(width + 4);
+}
+
+async function verifySplitPicker(
+  page,
+  guest,
+  { label, modelLabel, personal, rtl = false, compact = false },
+) {
+  const header = guest.locator('header.conversation-header');
+  const model = header.getByRole('button', { name: new RegExp('^' + modelLabel + ',') });
+  const wallet = header.getByRole('button', { name: label + ', ' + personal });
+  await expect(model).toBeInViewport();
+  await expect(wallet).toBeInViewport();
+  const modelBox = await model.boundingBox();
+  const walletBox = await wallet.boundingBox();
+  assert.ok(
+    Math.abs(
+      rtl ? walletBox.x + walletBox.width - modelBox.x : modelBox.x + modelBox.width - walletBox.x,
+    ) <= 1,
+    'The model and wallet buttons should share one pill boundary',
+  );
+  if (!compact) {
+    const layout = await model.evaluate((node) => {
+      const pill = node.parentElement;
+      const host = node.closest('.panabot-arc-picker');
+      return {
+        actions: host.parentElement.getBoundingClientRect().width,
+        frame: innerWidth,
+        picker: host.getBoundingClientRect().width,
+        pill: pill.getBoundingClientRect().width,
+        stage: pill.parentElement.getBoundingClientRect().width,
+      };
+    });
+    assert.ok(
+      modelBox.width + walletBox.width >= 320,
+      'The split picker should be wider on desktop: ' + JSON.stringify(layout),
+    );
+  }
+  for (const button of [model, wallet]) {
+    const label = await button.getAttribute('aria-label');
+    await expect
+      .poll(
+        () =>
+          button.evaluate((node) => {
+            const label = [...node.querySelectorAll('bdi')].find(
+              (part) => !part.closest('[aria-hidden]'),
+            );
+            return !!label && label.clientWidth > 0 && label.scrollWidth <= label.clientWidth + 1;
+          }),
+        { message: `The selected label fits in the split picker: ${label}` },
+      )
+      .toBe(true);
+  }
+  await model.click();
+  await expect(modelPickerSurface(guest)).toBeVisible();
+  await wallet.click();
+  const menu = guest.getByRole('menu', { name: label + ', ' + personal, exact: true });
+  await expect(menu).toBeVisible();
+  await expect(modelPickerSurface(guest)).toBeHidden();
+  await expect(menu.getByRole('menuitemradio', { name: personal })).toBeChecked();
+  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeVisible();
+  await expect(menu).toBeInViewport({ ratio: 0.98 });
+  await saveScreenshot(
+    page,
+    compact
+      ? 'wallet-picker-compact-fa.png'
+      : rtl
+        ? 'wallet-picker-fa.png'
+        : 'wallet-picker-en.png',
+  );
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(wallet).toBeFocused();
+}
+
+async function verifyWalletPayment(page, guest, scope) {
+  const prompt = 'Confirm the selected wallet is charged';
+  const header = guest.locator('header.conversation-header');
+  const wallet = header.getByRole('button', { name: /^Wallet,/ });
+  await composer(guest).fill(prompt);
+  await wallet.press('ArrowDown');
+  const menu = guest.getByRole('menu', { name: /^Wallet,/ });
+  await menu.getByRole('menuitemradio', { name: 'Demo organization' }).press('Enter');
+  await expect(wallet).toHaveAccessibleName('Wallet, Demo organization');
+  await expect(composer(guest)).toHaveText(prompt);
+  await expect(page.getByRole('combobox', { name: 'Workspace' })).toHaveText('Personal');
+  const model = header.getByRole('button', { name: /^Model,/ });
+  await model.click();
+  const choices = modelPickerSurface(guest);
+  await expect(choices.getByRole('menuitemradio')).toHaveCount(2);
+  await choices.getByRole('menuitemradio', { name: /^PanaChat Standard/ }).click();
+  await expect(model).toContainText('PanaChat Standard');
+  await submitPrompt(guest, prompt);
+  const run = await terminalRun(page, scope, prompt);
+  assert.equal(run.requests.at(-1)?.organizationId, 'personal');
+  assert.deepEqual(calls.at(-1)?.aicoBilling, {
+    organizationId: 'personal',
+    source: 'organization',
+  });
+  await wallet.click();
+  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeChecked();
+  await menu.getByRole('menuitemradio', { name: 'Personal' }).click();
+  await expect(wallet).toHaveAccessibleName('Wallet, Personal');
+  await expect(model).toContainText('PanaChat Standard');
+  await expect(messages(guest).getByText(prompt, { exact: true })).toBeVisible();
+  log(
+    'switching wallets preserved the workspace and draft, filtered the models and charged the selected member wallet',
+  );
 }
 
 async function verifyPortraitMotion(page, guest) {
@@ -921,8 +1038,7 @@ async function inspectTabTitle(page, label) {
   });
 }
 
-async function verifyRtlEdgeSubmenus(page, guest) {
-  // At a desktop width the RTL conversation picker still sits against the left edge.
+async function verifyRtlSubmenus(page, guest) {
   await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeGreaterThan(639);
   const trigger = guest.locator('.panabot-model-trigger');
   await trigger.press('Space');
@@ -931,7 +1047,7 @@ async function verifyRtlEdgeSubmenus(page, guest) {
   const more = main.getByRole('menuitem', { name: 'مدل‌های بیشتر', exact: true });
   const back = main.getByRole('menuitem', { name: 'بازگشت به مدل‌ها', exact: true });
   await expect(main).toBeVisible();
-  await expect.poll(async () => (await main.boundingBox()).x).toBeLessThan(50);
+  await expect(main).toBeInViewport({ ratio: 0.98 });
 
   await effort.click();
   await expect(modelPickerSurface(guest, 'effort')).toHaveCount(0);
@@ -1077,9 +1193,15 @@ async function verifyLocales(page, guest) {
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
         await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', 'dark');
         await verifyWindowControls(page, locale, direction);
+        await verifySplitPicker(page, guest, {
+          label: 'کیف پول',
+          modelLabel,
+          personal: 'شخصی',
+          rtl: true,
+        });
         tabTitles.push(...(await inspectTitles()));
         await saveScreenshot(page, 'tab-titles-fa-dark.png');
-        await verifyRtlEdgeSubmenus(page, guest);
+        await verifyRtlSubmenus(page, guest);
       } finally {
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
       }
@@ -1092,6 +1214,13 @@ async function verifyLocales(page, guest) {
       if (small) {
         await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeLessThan(620);
         await verifyWindowControls(page, locale, direction);
+        await verifySplitPicker(page, guest, {
+          compact: true,
+          label: 'کیف پول',
+          modelLabel,
+          personal: 'شخصی',
+          rtl: true,
+        });
       }
       const trigger = guest.locator('.panabot-model-trigger');
       await expect(trigger).toHaveAccessibleName(new RegExp('^' + modelLabel));
@@ -1453,13 +1582,12 @@ try {
     { mode: 0o600 },
   );
   const page = await start();
-  const mainWindow = await desktop.browserWindow(page);
-  await mainWindow.evaluate((window) => {
+  await desktop.evaluate(({ BrowserWindow }, url) => {
+    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL() === url);
+    if (!window) throw new Error('The desktop renderer did not open a window');
     window.show();
     window.focus();
-    return window.isVisible();
-  });
-  await mainWindow.dispose();
+  }, page.url());
   await page.bringToFront();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const boot = await invoke(page, 'bootstrap');
@@ -1510,6 +1638,11 @@ try {
   const guest = await workspace(page);
   await createBot(guest);
   await verifySidebarLayout(page, guest);
+  await verifySplitPicker(page, guest, {
+    label: 'Wallet',
+    modelLabel: 'Model',
+    personal: 'Personal',
+  });
   const portraitType = await renderedPortrait(guest.locator('header.conversation-header'));
   assert.equal(await renderedPortrait(guest.locator('.agent-chat-empty-avatar')), portraitType);
   await withAgentList(guest, async (list) => {
@@ -1871,6 +2004,7 @@ try {
     'compact English and Persian views retained keyboard access, detail navigation and the composer',
   );
 
+  await verifyWalletPayment(finalPage, restoredGuest, scope);
   await verifyAgentPortraits(finalPage, restoredGuest, portraitType);
   await finalPage.getByRole('button', { name: 'Device access', exact: true }).click();
   await finalPage.getByRole('menuitem', { name: 'Revoke device access', exact: true }).click();
@@ -1880,7 +2014,7 @@ try {
   ).toBeVisible();
   await assert.rejects(invoke(finalPage, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(finalPage, scope));
-  assert.equal(calls.length, 7);
+  assert.equal(calls.length, 8);
   assert.deepEqual(
     guestRemoteRequests,
     [],

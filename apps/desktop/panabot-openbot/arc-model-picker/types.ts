@@ -45,4 +45,5 @@ export interface PickerCopy {
   reasoningEffort: string;
   selectedModel: string;
   tokens: string;
+  wallet: string;
 }

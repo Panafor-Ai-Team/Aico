@@ -4,13 +4,14 @@ import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
 
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(180);
+const organizationId = z.string().trim().min(1).max(180);
 const prompt = z.string().trim().min(1).max(32_000);
 const rev = z.number().int().nonnegative();
 const create = { commandId: id, expectedRevision: rev.optional(), id: id.optional(), name };
 const references = z.array(id).max(32);
 const scope = z
   .object({
-    organizationId: z.string().trim().min(1).max(180).nullable(),
+    organizationId: organizationId.nullable(),
     ownerKey: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
@@ -42,6 +43,7 @@ const command = z.discriminatedUnion('type', [
       prompt,
       threadId: id.optional(),
       type: z.literal('startRun'),
+      walletOrganizationId: organizationId.optional(),
     })
     .strict(),
   z.object({ ...create, botId: id, type: z.literal('saveThread') }).strict(),
@@ -121,5 +123,7 @@ export const readCommand = (value: unknown): PanabotCommand =>
 export const readScope = (value: unknown): PanabotScope =>
   parse(scope.safeParse(value)) as PanabotScope;
 export const readId = (value: unknown): string => parse(id.safeParse(value));
+export const readWalletOrganizationId = (value: unknown): string | undefined =>
+  parse(organizationId.optional().safeParse(value));
 export const readSequence = (value: unknown): number => parse(rev.safeParse(value));
 export const readConsent = (value: unknown): boolean => parse(z.boolean().safeParse(value));

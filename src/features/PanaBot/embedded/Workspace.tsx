@@ -12,6 +12,7 @@ import {
   OPENBOT_ORIGIN,
   type WorkspaceAction,
   type WorkspacePanel,
+  type WorkspaceWallet,
 } from '../../../../apps/desktop/panabot-openbot/contract';
 import { getPanabotBridge, type PanabotScope } from '../bridge';
 import BrowserPanel from '../browser/BrowserPanel';
@@ -29,8 +30,17 @@ import { useHostDictation } from './useHostDictation';
 
 interface Props {
   scope: PanabotScope;
+  wallets: WorkspaceWallet[];
   workspace: string;
 }
+
+interface ModelCatalog {
+  failed?: boolean;
+  items: EmbeddedWorkspace['models'];
+  payer?: string;
+}
+
+const emptyModels: EmbeddedWorkspace['models'] = [];
 
 function Frame({
   state,
@@ -110,13 +120,30 @@ function Frame({
   );
 }
 
-export default function Workspace({ scope, workspace }: Props) {
+export default function Workspace({ scope, wallets, workspace }: Props) {
   const { t, i18n } = useTranslation('panabot');
   const { isDarkMode } = useThemeMode();
   const [panel, setPanel] = useState<WorkspacePanel | null>(null);
-  const [models, setModels] = useState<EmbeddedWorkspace['models']>([]);
-  const [modelsFailed, setModelsFailed] = useState(false);
-  const [modelsLoading, setModelsLoading] = useState(true);
+  const [catalog, setCatalog] = useState<ModelCatalog>();
+  const [selectedWallet, setSelectedWallet] = useState<WorkspaceWallet>();
+  const availableWallet = wallets.find(
+    (item) => item.organizationId === (selectedWallet?.organizationId ?? scope.organizationId),
+  );
+  const wallet = useMemo(
+    () =>
+      availableWallet ??
+      selectedWallet ?? { label: workspace, organizationId: scope.organizationId },
+    [availableWallet, scope.organizationId, selectedWallet, workspace],
+  );
+  const alternatePayer =
+    wallet.organizationId === scope.organizationId
+      ? undefined
+      : (wallet.organizationId ?? undefined);
+  const currentCatalog = catalog && catalog.payer === alternatePayer ? catalog : undefined;
+  const walletAvailable = availableWallet !== undefined;
+  const models = walletAvailable ? (currentCatalog?.items ?? emptyModels) : emptyModels;
+  const modelsFailed = !walletAvailable || currentCatalog?.failed;
+  const modelsLoading = walletAvailable && !currentCatalog;
   const [address, setAddress] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
@@ -136,29 +163,22 @@ export default function Workspace({ scope, workspace }: Props) {
     !!snapshot?.runs.some((run) => run.status === 'running' || run.status === 'queued'),
   );
   useEffect(() => {
+    if (!walletAvailable) return;
     let live = true;
-    setModelsLoading(true);
     void getPanabotBridge()
-      .models({ scope })
+      .models({ scope, walletOrganizationId: alternatePayer })
       .then(
         (items) => {
-          if (live) {
-            setModels(items);
-            setModelsFailed(false);
-            setModelsLoading(false);
-          }
+          if (live) setCatalog({ items, payer: alternatePayer });
         },
         () => {
-          if (live) {
-            setModelsFailed(true);
-            setModelsLoading(false);
-          }
+          if (live) setCatalog({ failed: true, items: emptyModels, payer: alternatePayer });
         },
       );
     return () => {
       live = false;
     };
-  }, [attempt, scope]);
+  }, [alternatePayer, attempt, scope, walletAvailable]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const reasonLabels = useMemo(
     () =>
@@ -170,6 +190,11 @@ export default function Workspace({ scope, workspace }: Props) {
       ),
     [scope.organizationId, t],
   );
+  const organizationReasonLabels = useMemo(
+    () =>
+      Object.fromEntries(Object.entries(runReasonKeys(true)).map(([code, key]) => [code, t(key)])),
+    [t],
+  );
   const state = useMemo<EmbeddedWorkspace | undefined>(
     () =>
       snapshot && {
@@ -179,8 +204,11 @@ export default function Workspace({ scope, workspace }: Props) {
         locale,
         models,
         modelsLoading,
+        organizationReasonLabels,
         reasonLabels,
         snapshot,
+        wallet,
+        wallets,
         workspace,
       },
     [
@@ -188,10 +216,13 @@ export default function Workspace({ scope, workspace }: Props) {
       locale,
       models,
       modelsLoading,
+      organizationReasonLabels,
       reasonLabels,
       showingPanel,
       scope.organizationId,
       snapshot,
+      wallet,
+      wallets,
       workspace,
     ],
   );
@@ -241,6 +272,14 @@ export default function Workspace({ scope, workspace }: Props) {
         setPanel(action.panel);
         return null;
       }
+      case 'selectWallet': {
+        const next = wallets.find((item) => item.organizationId === action.organizationId);
+        if (!next) throw new Error('PANABOT_SCOPE_DENIED');
+        if (next.organizationId === wallet.organizationId) return null;
+        setCatalog(undefined);
+        setSelectedWallet(next);
+        return null;
+      }
       case 'openWallet': {
         if (scope.organizationId !== null) throw new Error('PANABOT_SCOPE_DENIED');
         useElectronStore.getState().addTab('/me/settings/credits', { title: t('billing.wallet') });
@@ -267,6 +306,7 @@ export default function Workspace({ scope, workspace }: Props) {
             size="small"
             onClick={() => {
               void refresh();
+              setCatalog(undefined);
               setAttempt((n) => n + 1);
             }}
           >

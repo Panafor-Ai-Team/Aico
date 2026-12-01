@@ -220,9 +220,15 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
 
   @IpcMethod()
   async models(input: Parameters<PanabotBridge['models']>[0]) {
-    return this.withWorkspace(input?.scope, async ({ scope }) =>
-      (await this.load()).model.models(scope),
-    );
+    return this.withWorkspace(input?.scope, async ({ scope }) => {
+      const model = (await this.load()).model;
+      if (input.walletOrganizationId === undefined) return model.models(scope);
+      const { readWalletOrganizationId } = await import('@/modules/panabot/validation');
+      const { billingScope } = await import('@/modules/panabot/managedModel');
+      const payer = billingScope(scope, readWalletOrganizationId(input.walletOrganizationId));
+      await model.authorize(payer);
+      return model.models(payer);
+    });
   }
 
   @IpcMethod()

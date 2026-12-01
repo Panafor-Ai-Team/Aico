@@ -18,6 +18,7 @@ import styles from './model-picker.module.css';
 import { ModelReview } from './model-review';
 import { motionTokens } from './motion-tokens';
 import type { Effort, PickerCopy, PickerModel, PickerProvider, PickerSelection } from './types';
+import { WalletPicker, type WalletSelection } from './wallet-picker';
 
 const cn = (...classes: string[]) => classes.join(' ');
 
@@ -38,6 +39,7 @@ export interface ModelPickerProps {
   providers: PickerProvider[];
   selection: PickerSelection;
   showSummary?: boolean;
+  wallet?: WalletSelection;
 }
 
 const PHONE_QUERY = '(max-width: 639px)';
@@ -398,6 +400,7 @@ export function ModelPicker({
   providers,
   selection,
   showSummary,
+  wallet,
 }: ModelPickerProps) {
   const reduced = useReducedMotion() ?? false;
   const phone = useIsPhone();
@@ -668,83 +671,93 @@ export function ModelPicker({
   return (
     <div className={styles.root}>
       <div className={styles.stage}>
-        <DropdownMenu.Root modal dir={layoutDirection} open={isOpen} onOpenChange={changeOpen}>
-          <DropdownMenu.Trigger
-            asChild
-            disabled={disabled || !models.length}
-            onKeyDown={() => {
-              markAll('keyboard');
-              setMod('keyboard');
-            }}
-            onPointerDown={() => {
-              markAll('pointer');
-              setMod('pointer');
-            }}
+        <div className={wallet ? styles.split : styles.single}>
+          <DropdownMenu.Root
+            dir={layoutDirection}
+            modal={!wallet}
+            open={isOpen}
+            onOpenChange={changeOpen}
           >
-            <button
-              aria-label={pillLabel}
-              className={cn(styles.trigger, 'panabot-model-trigger')}
-              data-mod={mod}
-              type="button"
-            >
-              <TriggerMark
-                mark={markName(model ?? {}, providerById.get(model?.provider ?? ''))}
-                reduced={reduced}
-              />
-              <TriggerText
-                id={model?.id ?? ''}
-                label={hasEffort ? effortLabel : undefined}
-                name={model?.name ?? placeholder}
-                reduced={reduced}
-              />
-              <ChevronDown aria-hidden className={styles.chevron} />
-            </button>
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Portal container={portalContainer}>
-            <DropdownMenu.Content
-              align="center"
-              aria-label={copy.model}
-              className={cn(styles.menu, 'panabot-model-menu')}
-              collisionPadding={12}
-              data-panabot-model-menu="main"
-              sideOffset={8}
-              onKeyDown={(event) => {
-                if (!inlineSubmenus) return;
-                const back = layoutDirection === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
-                const forward = layoutDirection === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
-                const next =
-                  event.target instanceof HTMLElement ? event.target.dataset.pickerPage : undefined;
-                if (page !== 'main' && event.key === back) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  go('main');
-                } else if (
-                  page === 'main' &&
-                  event.key === forward &&
-                  (next === 'effort' || next === 'more')
-                ) {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  go(next);
-                }
+            <DropdownMenu.Trigger
+              asChild
+              disabled={disabled || !models.length}
+              onKeyDown={() => {
+                markAll('keyboard');
+                setMod('keyboard');
               }}
-              {...main.handlers}
+              onPointerDown={() => {
+                markAll('pointer');
+                setMod('pointer');
+              }}
             >
-              <AutoHeight reduced={reduced}>
-                {main.surface(
-                  <motion.div
-                    animate={{ opacity: 1, x: 0 }}
-                    initial={reduced ? false : { opacity: 0, x: slideDirection * 8 }}
-                    key={page}
-                    transition={enter}
-                  >
-                    {pageContent}
-                  </motion.div>,
-                )}
-              </AutoHeight>
-            </DropdownMenu.Content>
-          </DropdownMenu.Portal>
-        </DropdownMenu.Root>
+              <button
+                aria-label={pillLabel}
+                className={cn(styles.trigger, 'panabot-model-trigger')}
+                data-mod={mod}
+                type="button"
+              >
+                <TriggerMark
+                  mark={markName(model ?? {}, providerById.get(model?.provider ?? ''))}
+                  reduced={reduced}
+                />
+                <TriggerText
+                  id={model?.id ?? ''}
+                  label={hasEffort ? effortLabel : undefined}
+                  name={model?.name ?? placeholder}
+                  reduced={reduced}
+                />
+                <ChevronDown aria-hidden className={styles.chevron} />
+              </button>
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Portal container={portalContainer}>
+              <DropdownMenu.Content
+                align="center"
+                aria-label={copy.model}
+                className={cn(styles.menu, 'panabot-model-menu')}
+                collisionPadding={12}
+                data-panabot-model-menu="main"
+                sideOffset={8}
+                onKeyDown={(event) => {
+                  if (!inlineSubmenus) return;
+                  const back = layoutDirection === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+                  const forward = layoutDirection === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+                  const next =
+                    event.target instanceof HTMLElement
+                      ? event.target.dataset.pickerPage
+                      : undefined;
+                  if (page !== 'main' && event.key === back) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    go('main');
+                  } else if (
+                    page === 'main' &&
+                    event.key === forward &&
+                    (next === 'effort' || next === 'more')
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    go(next);
+                  }
+                }}
+                {...main.handlers}
+              >
+                <AutoHeight reduced={reduced}>
+                  {main.surface(
+                    <motion.div
+                      animate={{ opacity: 1, x: 0 }}
+                      initial={reduced ? false : { opacity: 0, x: slideDirection * 8 }}
+                      key={page}
+                      transition={enter}
+                    >
+                      {pageContent}
+                    </motion.div>,
+                  )}
+                </AutoHeight>
+              </DropdownMenu.Content>
+            </DropdownMenu.Portal>
+          </DropdownMenu.Root>
+          {wallet && <WalletPicker direction={layoutDirection} label={copy.wallet} {...wallet} />}
+        </div>
 
         {showSummary && model && (
           <ModelReview

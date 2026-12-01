@@ -63,6 +63,12 @@ const action = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('openPanel'), panel }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
+  z
+    .object({
+      type: z.literal('selectWallet'),
+      organizationId: z.string().min(1).max(180).nullable(),
+    })
+    .strict(),
   z.object({ type: z.literal('openExternal'), url: z.string().max(4096) }).strict(),
 ]);
 const request = z

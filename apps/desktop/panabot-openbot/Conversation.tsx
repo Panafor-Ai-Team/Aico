@@ -16,7 +16,14 @@ import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
 import { ModelPicker } from './ModelPicker';
-import { agentProfile, attachment, isRunning, runMessages, runTask } from './presentation';
+import {
+  agentProfile,
+  attachment,
+  isRunning,
+  runMessages,
+  runReasonLabel,
+  runTask,
+} from './presentation';
 
 export interface Draft {
   files: PanabotAttachment[];
@@ -52,6 +59,7 @@ export function Conversation(props: {
   const [answer, setAnswer] = createSignal('');
   const [preview, setPreview] = createSignal<{ name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
+  const [pendingWallet, setPendingWallet] = createSignal<string | null>();
   let generation = 0;
   const threadId = () => (props.threadId === MAIN_THREAD_ID ? null : props.threadId);
   const visibleRuns = createMemo(() => {
@@ -83,15 +91,34 @@ export function Conversation(props: {
   });
   const newestQuestion = () => latest()?.questions?.find((question) => question.answer === null);
   const billing = () => latest()?.reason?.startsWith('PANABOT_BILLING') === true;
+  const personalPayer = (run: PanabotRun) => props.state.canOpenWallet && !run.walletOrganizationId;
   const reasonLabel = (run: PanabotRun) =>
-    props.state.reasonLabels[run.reason ?? ''] ??
+    runReasonLabel(props.state, run) ??
     (run.reason?.startsWith('PANABOT_BILLING')
-      ? props.state.canOpenWallet
+      ? personalPayer(run)
         ? copy().billing
         : copy().walletAdmin
       : copy().interrupted);
   const files = () => props.draft.files.map(attachment);
   const hasModel = () => props.state.models.some(({ id }) => id === props.agent.model);
+  const walletChanging = () =>
+    pendingWallet() !== undefined && pendingWallet() !== props.state.wallet.organizationId;
+
+  createEffect(
+    () => props.state.wallet.organizationId,
+    (organizationId) => {
+      if (pendingWallet() === organizationId) setPendingWallet(undefined);
+    },
+  );
+
+  function selectWallet(organizationId: string | null) {
+    if (walletChanging() || organizationId === props.state.wallet.organizationId) return;
+    setPendingWallet(organizationId);
+    void props.client.request({ organizationId, type: 'selectWallet' }).catch(() => {
+      setPendingWallet(undefined);
+      props.error();
+    });
+  }
 
   async function loadHistory(before?: string) {
     if (loading()) return;
@@ -119,7 +146,7 @@ export function Conversation(props: {
   }
 
   createEffect(
-    // Focus, theme and model updates deliver fresh agent objects for the same
+    // Theme, wallet and model updates deliver fresh agent objects for the same
     // conversation. Only switching agents or threads should reset its history.
     () => props.draftKey,
     (key, previousKey) => {
@@ -152,7 +179,7 @@ export function Conversation(props: {
   async function send(text: string) {
     const key = props.draftKey;
     const sent = props.draft;
-    if (!text.trim() || props.agent.archived || !hasModel()) return false;
+    if (!text.trim() || props.agent.archived || walletChanging() || !hasModel()) return false;
     try {
       await props.client.command({
         attachmentIds: sent.files.map(({ id }) => id),
@@ -160,6 +187,7 @@ export function Conversation(props: {
         prompt: text.trim(),
         threadId: threadId() ?? undefined,
         type: 'startRun',
+        walletOrganizationId: props.state.wallet.organizationId ?? undefined,
       });
       props.updateDraft(key, (current) => ({
         files: current.files === sent.files ? [] : current.files,
@@ -225,11 +253,16 @@ export function Conversation(props: {
         titleSelected={props.threadId === MAIN_THREAD_ID}
         modelControl={
           <ModelPicker
-            disabled={props.agent.archived}
+            disabled={props.agent.archived || walletChanging()}
             loading={props.state.modelsLoading}
             locale={props.state.locale}
             models={props.state.models}
             selection={{ model: props.agent.model, reasoningEffort: props.agent.reasoningEffort }}
+            wallet={{
+              options: props.state.wallets,
+              select: selectWallet,
+              selected: props.state.wallet,
+            }}
             onChange={(selection) => {
               if (
                 selection.model === props.agent.model &&
@@ -325,7 +358,7 @@ export function Conversation(props: {
                       <Show when={run().status !== 'failed'}>
                         <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
                       </Show>
-                      <Show when={billing() && props.state.canOpenWallet}>
+                      <Show when={billing() && personalPayer(run())}>
                         <Button
                           type="button"
                           variant="ghost"

@@ -80,6 +80,15 @@ function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope)
 function blocked(code: string): never {
   throw new PanabotRunError('blocked', code);
 }
+
+export function billingScope(scope: PanabotScope, organizationId?: string): PanabotScope {
+  if (organizationId === undefined || organizationId === scope.organizationId) return scope;
+  // A personal conversation can use an organization wallet, while an organization's
+  // local conversations remain confined to that organization's billing policy.
+  if (scope.organizationId !== null) return blocked('PANABOT_SCOPE_DENIED');
+  return { ...scope, organizationId };
+}
+
 function uncertain(): never {
   throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN');
 }

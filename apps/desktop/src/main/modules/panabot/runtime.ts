@@ -12,7 +12,7 @@ import {
 } from './fileTools';
 import type { PanabotInstallation } from './installation';
 import type { ModelMessage, PanabotManagedModel } from './managedModel';
-import { PanabotRunError } from './managedModel';
+import { billingScope, PanabotRunError } from './managedModel';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
 
@@ -192,6 +192,7 @@ export class PanabotRuntime {
 
   async send(scope: PanabotScope, command: PanabotCommand) {
     return this.withWorkspace(scope, () => {
+      if (command.type === 'startRun') billingScope(scope, command.walletOrganizationId);
       const worker = this.workspaces.get(scopeDirectory(this.storageRoot, scope))!;
       const snapshot = worker.repo.execute(
         command.type === 'saveBot' && isManagedAutoModelId(command.model)
@@ -261,6 +262,7 @@ export class PanabotRuntime {
       let received = false;
       let dispatched: string | undefined;
       try {
+        const payer = billingScope(worker.scope, run.walletOrganizationId);
         const messages = await this.messages(worker, run);
         signal.throwIfAborted();
         const check = () => {
@@ -287,13 +289,13 @@ export class PanabotRuntime {
             }),
           }));
           const response = await this.model.complete(
-            worker.scope,
+            payer,
             run.model,
             outbound,
             signal,
             () => {
               check();
-              dispatched = worker.repo.recordDispatch(run.id, worker.scope.organizationId);
+              dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
               active.sent = true;
             },
             turn < 2

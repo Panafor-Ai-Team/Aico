@@ -10,6 +10,11 @@ export const PANACHAT_ORIGIN = 'app://renderer';
 export type WorkspacePanel =
   'browser' | 'device' | 'groups' | 'integrations' | 'routines' | 'skills' | 'tools';
 
+export interface WorkspaceWallet {
+  label: string;
+  organizationId: string | null;
+}
+
 export interface EmbeddedWorkspace {
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
@@ -17,8 +22,11 @@ export interface EmbeddedWorkspace {
   locale: string;
   models: PanabotModel[];
   modelsLoading: boolean;
+  organizationReasonLabels: Record<string, string>;
   reasonLabels: Record<string, string>;
   snapshot: PanabotSnapshot;
+  wallet: WorkspaceWallet;
+  wallets: WorkspaceWallet[];
   workspace: string;
 }
 
@@ -32,6 +40,7 @@ export type WorkspaceAction =
   | { id: string; kind: 'attachment' | 'report'; type: 'saveFileCopy' }
   | { type: 'openExternal'; url: string }
   | { panel: WorkspacePanel; type: 'openPanel' }
+  | { organizationId: string | null; type: 'selectWallet' }
   | { type: 'openWallet' };
 
 export type WorkspaceRequest = { action: WorkspaceAction; id: number; type: 'request' };
