@@ -104,6 +104,7 @@ const guestRemoteRequests = [];
 const guestPageErrors = [];
 let walletState = 'funded';
 let organizationPi = '6789';
+let usageStatement = [];
 const walletPaymentPrompt = 'Confirm the selected wallet is charged';
 const organizationName = 'Demo organization';
 let firstChatWalletReads;
@@ -208,6 +209,7 @@ const gateway = createServer(async (req, res) => {
         providerId: 'aico',
         runtimeProviderId: 'openrouter',
       },
+      'aicoBilling.getMyUsage': usageStatement,
       'organization.getMine': [
         { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
       ],
@@ -243,6 +245,7 @@ const gateway = createServer(async (req, res) => {
       names.some((n) =>
         [
           'aicoBilling.getMyBillingSources',
+          'aicoBilling.getMyUsage',
           'aiModel.getAiProviderModelList',
           'organization.getMine',
         ].includes(n),
@@ -839,9 +842,9 @@ async function verifyUsageReport(page, guest, bot, tokens, name) {
   await expect(usage.getByRole('region', { name: 'Usage summary' })).toBeVisible();
   const summary = usage.getByRole('region', { name: 'Usage summary' });
   if (name === 'personal') {
-    await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('$0.00');
+    await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('$0.000008');
     await expect(
-      usage.getByRole('status').filter({ hasText: /^Cost is recorded for 1 of \d+ requests\.$/ }),
+      usage.getByRole('status').filter({ hasText: /^Cost is recorded for 2 of \d+ requests\.$/ }),
     ).toBeVisible();
   } else {
     await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('$0.00001');
@@ -898,6 +901,34 @@ async function verifyUsageWithoutCost(page, guest) {
   await navigateSection(guest, 'agents', 'fa-IR');
   await changeLocale(page, guest, 'en-US');
   log('702 recorded tokens are visible without a fabricated dollar amount in English and Persian');
+}
+
+async function verifyUsageWithBillingRecord(page, guest, run) {
+  usageStatement = [
+    {
+      completionTokens: 142,
+      costEstimated: false,
+      costMicroUsd: '8',
+      createdAt: new Date(run.updatedAt).toISOString(),
+      id: 'measured-usage-702',
+      modelId: 'mimo-v2.6-pro',
+      promptTokens: 560,
+      settlementStatus: 'shadow',
+      totalTokens: 702,
+    },
+  ];
+  const usage = guest.locator('[data-panabot-section="usage"]');
+  const amount = () => usage.locator('.agent-usage-hero [aria-hidden="true"]');
+  await navigateSection(guest, 'usage');
+  await expect(usage.getByRole('button', { name: /^Usage metric/ })).toHaveText('Cost');
+  await expect(amount()).toHaveText('$0.000008');
+  await expect(usage.getByText('The dollar amount for this period is unavailable.')).toHaveCount(0);
+  usageStatement = [];
+  await usage.getByRole('button', { name: 'Refresh usage' }).click();
+  await expect(amount()).toHaveText('$0.000008');
+  await saveScreenshot(page, 'usage-recovered-702.png');
+  await navigateSection(guest, 'agents');
+  log('matched the legacy 702-token receipt with its metered USD amount and retained it locally');
 }
 
 async function verifyConnectorNavigation(page, guest, fromSettings) {
@@ -2098,6 +2129,7 @@ try {
     'one authenticated model call, metering, selected CSV, visible response and local report verified',
   );
   await verifyUsageWithoutCost(page, guest);
+  await verifyUsageWithBillingRecord(page, guest, firstRun);
 
   await composer(guest).fill(mainDraft);
   await backToPanaChat.click();

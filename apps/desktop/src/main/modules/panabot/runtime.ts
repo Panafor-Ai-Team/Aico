@@ -1,6 +1,11 @@
 import { isManagedAutoModelId, MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
 
-import type { PanabotCommand, PanabotRun, PanabotScope } from '~common/panabot/contracts';
+import type {
+  PanabotCommand,
+  PanabotRun,
+  PanabotScope,
+  PanabotUsageRange,
+} from '~common/panabot/contracts';
 
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
@@ -15,6 +20,7 @@ import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
+import { matchUsageCosts } from './usageCosts';
 
 export interface Workspace {
   directory: string;
@@ -206,6 +212,30 @@ export class PanabotRuntime {
     });
   }
 
+  async usage(scope: PanabotScope, range: PanabotUsageRange) {
+    return this.withWorkspace(scope, async ({ repo }, check) => {
+      const report = repo.usage(range);
+      if (!report.totals.unpricedRecords || !report.totals.processedTokens) return report;
+      const history = await this.model.billingUsage(scope.ownerKey).catch(() => []);
+      check();
+      if (!history.length) return report;
+
+      const localReceipts = repo.usageReceipts(history);
+      const otherReceipts = [...this.workspaces.values()].flatMap((workspace) =>
+        workspace.live && workspace.scope.ownerKey === scope.ownerKey && workspace.repo !== repo
+          ? workspace.repo.usageReceipts(history)
+          : [],
+      );
+      const inWorkspace = new Set(localReceipts.map(({ receiptId }) => receiptId));
+      const matches = matchUsageCosts([...localReceipts, ...otherReceipts], history).filter(
+        ({ receiptId }) => inWorkspace.has(receiptId),
+      );
+      if (!matches.length) return repo.usage(range);
+      repo.saveMatchedUsageCosts(matches);
+      return repo.usage(range);
+    });
+  }
+
   liveProgress(scope: PanabotScope) {
     const directory = scopeDirectory(this.storageRoot, scope);
     const active = this.workspaces.get(directory)?.active;
@@ -314,6 +344,7 @@ export class PanabotRuntime {
           check();
           if (dispatched)
             worker.repo.settleRequest(run.id, dispatched, 'completed', {
+              resolvedModelId: response.resolvedModelId,
               totalTokens: response.totalTokens,
               usage: response.usage,
               walletCharge: response.walletCharge,

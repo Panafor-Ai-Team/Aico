@@ -133,6 +133,7 @@ type ReceiptRow = {
   assistant: number;
   bot: string;
   created: number;
+  matchedCostMicroUsd: number | null;
   receipt: string;
   run: string;
   thread: string | null;
@@ -164,8 +165,11 @@ export function readWorkspaceUsage(
       json_extract(runs.data, '$.botId') AS bot,
       json_extract(runs.data, '$.threadId') AS thread,
       runs.status = 'succeeded' AND length(json_extract(runs.data, '$.result')) > 0 AS assistant,
-      request.value AS receipt
-    FROM runs, json_each(runs.data, '$.requests') AS request
+      request.value AS receipt, cost.cost_micro_usd AS matchedCostMicroUsd
+    FROM runs
+    CROSS JOIN json_each(runs.data, '$.requests') AS request
+    LEFT JOIN matched_usage_costs AS cost
+      ON cost.receipt_id = json_extract(request.value, '$.id')
     WHERE json_extract(runs.data, '$.updatedAt') >= ? AND runs.created_at < ?
       ${range.agentId ? "AND json_extract(runs.data, '$.botId') = ?" : ''}
       AND json_extract(request.value, '$.status') = 'completed'
@@ -179,6 +183,10 @@ export function readWorkspaceUsage(
     const receipt = JSON.parse(row.receipt) as PanabotModelReceipt;
     const date = formatter.format(receipt.dispatchedAt);
     if (date < range.startDate || date > range.endDate) continue;
+    if (row.matchedCostMicroUsd !== null) {
+      receipt.usage ??= {};
+      receipt.usage.costUsd ??= row.matchedCostMicroUsd / 1_000_000;
+    }
     latest = Math.max(latest, receipt.dispatchedAt);
     const user = formatter.format(row.created) === date ? row.run : undefined;
     const assistant =

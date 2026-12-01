@@ -24,6 +24,7 @@ import type {
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
 import { readWorkspaceUsage } from './usage';
+import { type BillingUsageStatement, type MatchedUsageCost, readUsageReceipts } from './usageCosts';
 
 interface Entities {
   artifact: PanabotArtifact;
@@ -224,6 +225,21 @@ export class PanabotRepository {
 
   usage(range: PanabotUsageRange) {
     return readWorkspaceUsage(this.database, range);
+  }
+
+  usageReceipts(history: BillingUsageStatement) {
+    return readUsageReceipts(this.database, history);
+  }
+
+  saveMatchedUsageCosts(matches: MatchedUsageCost[]) {
+    if (matches.length === 0) return;
+    this.transaction(() => {
+      const insert = this.database.prepare(
+        'INSERT INTO matched_usage_costs (receipt_id, ledger_id, cost_micro_usd) VALUES (?, ?, ?) ON CONFLICT DO NOTHING',
+      );
+      for (const { receiptId, ledgerId, costMicroUsd } of matches)
+        insert.run(receiptId, ledgerId, costMicroUsd);
+    });
   }
 
   history(botId: string, before?: string, threadId?: string | null) {
@@ -701,7 +717,10 @@ export class PanabotRepository {
     id: string,
     receiptId: string,
     status: 'completed' | 'declined',
-    metrics?: Pick<PanabotModelReceipt, 'totalTokens' | 'usage' | 'walletCharge'>,
+    metrics?: Pick<
+      PanabotModelReceipt,
+      'resolvedModelId' | 'totalTokens' | 'usage' | 'walletCharge'
+    >,
   ) {
     this.transaction(() => {
       const run = this.getRun(id);

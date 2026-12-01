@@ -132,6 +132,7 @@ export interface PanabotModelReceipt {
   id: string;
   model: string;
   organizationId: string | null;
+  resolvedModelId?: string;
   status: 'sent' | 'completed' | 'declined' | 'uncertain';
   totalTokens?: number;
   usage?: {

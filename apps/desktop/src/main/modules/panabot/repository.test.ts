@@ -11,6 +11,7 @@ import type { PanabotScope } from '~common/panabot/contracts';
 import { PanabotRepository } from './repository';
 import { routineOccurrence } from './repositorySchedule';
 import { readUsageRange } from './usage';
+import { matchUsageCosts, readBillingUsageStatement } from './usageCosts';
 
 describe('PanabotRepository with a real private SQLite database', () => {
   let directory: string;
@@ -181,7 +182,7 @@ describe('PanabotRepository with a real private SQLite database', () => {
     const old = new DatabaseSync(path.join(directory, 'panabot', folder, 'panabot.sqlite3'));
     try {
       old.exec(
-        'DROP INDEX runs_by_thread; DROP INDEX runs_by_bot; DROP INDEX runs_by_update; DROP INDEX runs_successors; ALTER TABLE runs DROP COLUMN predecessor_id; DELETE FROM __local_database_migrations WHERE version >= 2',
+        'DROP INDEX events_kind_time; DROP TABLE matched_usage_costs; DROP INDEX runs_by_thread; DROP INDEX runs_by_bot; DROP INDEX runs_by_update; DROP INDEX runs_successors; ALTER TABLE runs DROP COLUMN predecessor_id; DELETE FROM __local_database_migrations WHERE version >= 2',
       );
     } finally {
       old.close();
@@ -211,6 +212,61 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(c.more).toBe(false);
     expect(new Set([...a.runs, ...b.runs, ...c.runs].map((run) => run.id)).size).toBe(70);
     expect(() => repo.history(other.id, a.runs[0].id)).toThrow('PANABOT_INVALID_CURSOR');
+  });
+
+  it('keeps the matched USD amount of an older Auto receipt across reopen without changing its tokens', () => {
+    vi.useFakeTimers();
+    const dispatchedAt = Date.parse('2026-12-01T10:31:52.676Z');
+    vi.setSystemTime(dispatchedAt);
+    const repo = open();
+    const [bot] = repo.execute({
+      commandId: randomUUID(),
+      instructions: 'Summarize',
+      model: 'openrouter/auto',
+      name: 'Auto',
+      type: 'saveBot',
+    }).bots;
+    repo.execute({ botId: bot.id, commandId: randomUUID(), prompt: 'Fixture', type: 'startRun' });
+    const run = repo.nextQueuedRun()!;
+    const receiptId = repo.recordDispatch(run.id, 'team');
+    vi.setSystemTime(dispatchedAt + 3000);
+    repo.settleRequest(run.id, receiptId, 'completed', { totalTokens: 702 });
+    const range = readUsageRange({
+      endDate: '2026-12-01',
+      startDate: '2026-12-01',
+      timeZone: 'UTC',
+    });
+    expect(repo.usage(range).totals).toMatchObject({
+      estimatedCostUsd: null,
+      processedTokens: 702,
+      unpricedRecords: 1,
+    });
+    const history = readBillingUsageStatement([
+      {
+        completionTokens: 142,
+        costEstimated: false,
+        costMicroUsd: '8',
+        createdAt: new Date(dispatchedAt + 3000).toISOString(),
+        id: 'metered-702',
+        modelId: 'mimo-v2.6-pro',
+        settlementStatus: 'shadow',
+        totalTokens: 702,
+      },
+    ]);
+    const matches = matchUsageCosts(repo.usageReceipts(history), history);
+    expect(matches).toEqual([{ costMicroUsd: 8, ledgerId: 'metered-702', receiptId }]);
+    repo.saveMatchedUsageCosts(matches);
+    repo.saveMatchedUsageCosts(matches);
+    repo.close();
+    const reopened = open();
+    expect(reopened.usage(range)).toMatchObject({
+      daily: [{ estimatedCostUsd: 0.000008, processedTokens: 702 }],
+      totals: { estimatedCostUsd: 0.000008, processedTokens: 702, unpricedRecords: 0 },
+    });
+    expect(reopened.getRun(run.id)?.requests?.[0]?.usage).toBeUndefined();
+    expect(
+      open({ ...personal, organizationId: 'team' }).usage(range).totals.estimatedCostUsd,
+    ).toBeNull();
   });
 
   it('reports scoped usage beyond the conversation snapshot in the requested local dates', () => {

@@ -299,6 +299,7 @@ describe('desktop device, account and model boundary', () => {
     const id = await bot(personal);
     modelText =
       frame('text', 'گزارش') +
+      frame('resolved_model', 'mimo-v2.6-pro') +
       frame('usage', { cost: 0.00002 }) +
       frame('usage', {
         inputCachedTokens: 2,
@@ -320,6 +321,7 @@ describe('desktop device, account and model boundary', () => {
         requests: [
           {
             organizationId: 'acme',
+            resolvedModelId: 'mimo-v2.6-pro',
             status: 'completed',
             totalTokens: 14,
             usage: {

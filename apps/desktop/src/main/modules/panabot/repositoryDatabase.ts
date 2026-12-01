@@ -74,6 +74,18 @@ const migrations: readonly LocalDatabaseMigration[] = [
     ],
     version: 4,
   },
+  {
+    name: 'panabot_matched_usage_costs',
+    statements: [
+      `CREATE TABLE matched_usage_costs (
+        receipt_id TEXT PRIMARY KEY,
+        ledger_id TEXT NOT NULL UNIQUE,
+        cost_micro_usd INTEGER NOT NULL CHECK (cost_micro_usd >= 0)
+      ) STRICT`,
+      'CREATE INDEX events_kind_time ON events(kind, at)',
+    ],
+    version: 5,
+  },
 ];
 
 export function scopeDirectory(storageRoot: string, scope: PanabotScope): string {

@@ -21,6 +21,11 @@ import type {
 } from '~common/panabot/contracts';
 
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
+import {
+  billingHistoryLimit,
+  type BillingUsageStatement,
+  readBillingUsageStatement,
+} from './usageCosts';
 
 export interface DesktopAccount {
   getAccessToken: () => Promise<string | null>;
@@ -181,6 +186,7 @@ export interface ModelMessage {
 }
 interface ModelTurn {
   calls: ToolCalls;
+  resolvedModelId?: string;
   text: string;
   totalTokens?: number;
   usage?: PanabotModelReceipt['usage'];
@@ -211,6 +217,7 @@ export function modelProvider(id: string) {
 
 export class PanabotManagedModel {
   private members?: { expires: number; list: Member[]; ownerKey: string };
+  private pendingStatement?: { ownerKey: string; request: Promise<BillingUsageStatement> };
   constructor(
     private readonly account: DesktopAccount,
     private readonly fetcher: typeof fetch,
@@ -291,6 +298,7 @@ export class PanabotManagedModel {
 
   invalidate() {
     this.members = undefined;
+    this.pendingStatement = undefined;
   }
 
   async authorize(scope: PanabotScope, fresh = false, signal?: AbortSignal) {
@@ -327,6 +335,22 @@ export class PanabotManagedModel {
         { organizationId, remainingPi: source.remainingPi, stale: source.usageKnown === false },
       ];
     });
+  }
+
+  billingUsage(ownerKey: string): Promise<BillingUsageStatement> {
+    if (this.pendingStatement?.ownerKey === ownerKey) return this.pendingStatement.request;
+    const request: Promise<BillingUsageStatement> = this.query(
+      ownerKey,
+      'aicoBilling.getMyUsage',
+      { limit: billingHistoryLimit },
+      AbortSignal.timeout(4_500),
+    )
+      .then(readBillingUsageStatement)
+      .finally(() => {
+        if (this.pendingStatement?.request === request) this.pendingStatement = undefined;
+      });
+    this.pendingStatement = { ownerKey, request };
+    return request;
   }
 
   async models(scope: PanabotScope, signal?: AbortSignal): Promise<PanabotModel[]> {
@@ -492,10 +516,12 @@ export async function readModelTurn(
   let length = 0;
   let stop = '';
   let calls: ToolCalls = [];
+  let resolvedModelId: string | undefined;
   let totalTokens: number | undefined;
   let usage: PanabotModelReceipt['usage'];
   const result = () => ({
     calls,
+    ...(resolvedModelId && { resolvedModelId }),
     text: output,
     totalTokens,
     ...(usage && { usage }),
@@ -506,8 +532,13 @@ export async function readModelTurn(
       ({ data, event }) => {
         if (!data) return;
         if (event === 'error') return uncertain();
-        if (!['text', 'content_part', 'stop', 'tool_calls', 'usage'].includes(event)) return;
+        if (
+          !['text', 'content_part', 'resolved_model', 'stop', 'tool_calls', 'usage'].includes(event)
+        )
+          return;
         const value = JSON.parse(data);
+        if (event === 'resolved_model' && typeof value === 'string' && /^\S{1,256}$/u.test(value))
+          resolvedModelId ??= value;
         if (event === 'usage') {
           const count = (amount: unknown) =>
             typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
