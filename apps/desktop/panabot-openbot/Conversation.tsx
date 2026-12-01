@@ -13,9 +13,8 @@ import { createEffect, createMemo, createSignal, Show } from 'solid-js';
 
 import type { PanabotAttachment, PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
-import type { EmbeddedWorkspace } from './contract';
+import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
 import { labelsFor } from './labels';
-import { ModelPicker } from './ModelPicker';
 import {
   agentProfile,
   attachment,
@@ -25,17 +24,12 @@ import {
   runTask,
 } from './presentation';
 
-export interface Draft {
-  files: PanabotAttachment[];
-  text: string;
-}
-
 export function Conversation(props: {
   agent: PanabotBot;
   avatarMood?: AvatarMood;
   agents: AgentProfile[];
   client: WorkspaceClient;
-  draft: Draft;
+  draft: WorkspaceDraft;
   draftKey: string;
   edit: () => void;
   error: () => void;
@@ -44,9 +38,10 @@ export function Conversation(props: {
   newThread: () => void;
   selectThread: (id: string) => void;
   state: EmbeddedWorkspace;
+  switchingWallet: boolean;
   threadId: string;
   threads: ThreadItem[];
-  updateDraft: (key: string, update: (draft: Draft) => Draft) => void;
+  updateDraft: (key: string, update: (draft: WorkspaceDraft) => WorkspaceDraft) => void;
 }) {
   const copy = () => labelsFor(props.state.locale);
   const agent = createMemo(() => agentProfile(props.agent));
@@ -59,7 +54,6 @@ export function Conversation(props: {
   const [answer, setAnswer] = createSignal('');
   const [preview, setPreview] = createSignal<{ name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
-  const [pendingWallet, setPendingWallet] = createSignal<string | null>();
   let generation = 0;
   const threadId = () => (props.threadId === MAIN_THREAD_ID ? null : props.threadId);
   const visibleRuns = createMemo(() => {
@@ -101,25 +95,6 @@ export function Conversation(props: {
       : copy().interrupted);
   const files = () => props.draft.files.map(attachment);
   const hasModel = () => props.state.models.some(({ id }) => id === props.agent.model);
-  const walletChanging = () =>
-    pendingWallet() !== undefined && pendingWallet() !== props.state.wallet.organizationId;
-
-  createEffect(
-    () => props.state.wallet.organizationId,
-    (organizationId) => {
-      if (pendingWallet() === organizationId) setPendingWallet(undefined);
-    },
-  );
-
-  function selectWallet(organizationId: string | null) {
-    if (walletChanging() || organizationId === props.state.wallet.organizationId) return;
-    setPendingWallet(organizationId);
-    void props.client.request({ organizationId, type: 'selectWallet' }).catch(() => {
-      setPendingWallet(undefined);
-      props.error();
-    });
-  }
-
   async function loadHistory(before?: string) {
     if (loading()) return;
     const request = ++generation;
@@ -179,7 +154,7 @@ export function Conversation(props: {
   async function send(text: string) {
     const key = props.draftKey;
     const sent = props.draft;
-    if (!text.trim() || props.agent.archived || walletChanging() || !hasModel()) return false;
+    if (!text.trim() || props.agent.archived || props.switchingWallet || !hasModel()) return false;
     try {
       await props.client.command({
         attachmentIds: sent.files.map(({ id }) => id),
@@ -187,7 +162,6 @@ export function Conversation(props: {
         prompt: text.trim(),
         threadId: threadId() ?? undefined,
         type: 'startRun',
-        walletOrganizationId: props.state.wallet.organizationId ?? undefined,
       });
       props.updateDraft(key, (current) => ({
         files: current.files === sent.files ? [] : current.files,
@@ -251,39 +225,6 @@ export function Conversation(props: {
         agent={agent()}
         avatarMood={props.avatarMood}
         titleSelected={props.threadId === MAIN_THREAD_ID}
-        modelControl={
-          <ModelPicker
-            disabled={props.agent.archived || walletChanging()}
-            loading={props.state.modelsLoading}
-            locale={props.state.locale}
-            models={props.state.models}
-            selection={{ model: props.agent.model, reasoningEffort: props.agent.reasoningEffort }}
-            wallet={{
-              loading: props.state.walletBalancesLoading,
-              options: props.state.wallets,
-              refresh: () => {
-                void props.client.request({ type: 'refreshWalletBalances' }).catch(() => {});
-              },
-              select: selectWallet,
-              selected: props.state.wallet,
-            }}
-            onChange={(selection) => {
-              if (
-                selection.model === props.agent.model &&
-                selection.reasoningEffort === props.agent.reasoningEffort
-              )
-                return;
-              command({
-                expectedRevision: props.agent.revision,
-                id: props.agent.id,
-                instructions: props.agent.instructions,
-                name: props.agent.name,
-                ...selection,
-                type: 'saveBot',
-              });
-            }}
-          />
-        }
         threads={
           <ThreadHeader
             activeId={props.threadId}

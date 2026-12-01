@@ -17,11 +17,13 @@ import type {
   PanabotSkill,
   PanabotSnapshot,
   PanabotThread,
+  PanabotUsageRange,
   PanabotWorkflow,
 } from '~common/panabot/contracts';
 
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
+import { readWorkspaceUsage } from './usage';
 
 interface Entities {
   artifact: PanabotArtifact;
@@ -218,6 +220,10 @@ export class PanabotRepository {
       threads: this.all('thread'),
       workflows: this.all('workflow'),
     };
+  }
+
+  usage(range: PanabotUsageRange) {
+    return readWorkspaceUsage(this.database, range);
   }
 
   history(botId: string, before?: string, threadId?: string | null) {
@@ -695,16 +701,14 @@ export class PanabotRepository {
     id: string,
     receiptId: string,
     status: 'completed' | 'declined',
-    totalTokens?: number,
-    walletCharge?: PanabotModelReceipt['walletCharge'],
+    metrics?: Pick<PanabotModelReceipt, 'totalTokens' | 'usage' | 'walletCharge'>,
   ) {
     this.transaction(() => {
       const run = this.getRun(id);
       const receipt = run?.requests?.find((item) => item.id === receiptId);
       if (!run || receipt?.status !== 'sent') return;
       receipt.status = status;
-      if (totalTokens !== undefined) receipt.totalTokens = totalTokens;
-      if (walletCharge) receipt.walletCharge = walletCharge;
+      Object.assign(receipt, metrics);
       this.database.prepare('UPDATE runs SET data = ? WHERE id = ?').run(JSON.stringify(run), id);
       this.emit('model.' + status, id, receiptId);
     });

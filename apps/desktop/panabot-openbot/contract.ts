@@ -1,14 +1,26 @@
 import type {
+  PanabotAttachment,
   PanabotCommand,
   PanabotModel,
   PanabotSnapshot,
+  PanabotUsageRange,
 } from '../src/common/panabot/contracts';
 
 export const OPENBOT_ORIGIN = 'app://panabot';
 export const PANACHAT_ORIGIN = 'app://renderer';
 
-export type WorkspacePanel =
-  'browser' | 'device' | 'groups' | 'integrations' | 'routines' | 'skills' | 'tools';
+export type WorkspacePanel = 'browser' | 'device' | 'groups' | 'routines' | 'skills' | 'tools';
+
+export interface WorkspaceDraft {
+  files: PanabotAttachment[];
+  text: string;
+}
+
+export interface WorkspaceResume {
+  agentId?: string;
+  drafts: Record<string, WorkspaceDraft>;
+  threads: Record<string, string>;
+}
 
 export interface WorkspaceWallet {
   balance?: { amount: string; stale: boolean; updating?: boolean };
@@ -20,11 +32,13 @@ export interface EmbeddedWorkspace {
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
   dark: boolean;
+  focusWallet: boolean;
   locale: string;
   models: PanabotModel[];
   modelsLoading: boolean;
   organizationReasonLabels: Record<string, string>;
   reasonLabels: Record<string, string>;
+  resume?: WorkspaceResume;
   snapshot: PanabotSnapshot;
   wallet: WorkspaceWallet;
   walletBalancesLoading: boolean;
@@ -34,6 +48,7 @@ export interface EmbeddedWorkspace {
 
 export type WorkspaceAction =
   | { type: 'attach' }
+  | { type: 'backToPanaChat' }
   | { type: 'dictate' }
   | { command: PanabotCommand; type: 'command' }
   | { before?: string; botId: string; threadId: string | null; type: 'history' }
@@ -41,9 +56,11 @@ export type WorkspaceAction =
   | { id: string; kind: 'attachment' | 'report'; type: 'previewFile' }
   | { id: string; kind: 'attachment' | 'report'; type: 'saveFileCopy' }
   | { type: 'openExternal'; url: string }
+  | { type: 'openConnections'; resume: WorkspaceResume }
   | { panel: WorkspacePanel; type: 'openPanel' }
   | { type: 'refreshWalletBalances' }
-  | { organizationId: string | null; type: 'selectWallet' }
+  | { range: PanabotUsageRange; type: 'usage' }
+  | { organizationId: string | null; resume: WorkspaceResume; type: 'selectWallet' }
   | { type: 'openWallet' };
 
 export type WorkspaceRequest = { action: WorkspaceAction; id: number; type: 'request' };

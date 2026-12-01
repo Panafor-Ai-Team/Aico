@@ -15,6 +15,7 @@ export type CommandInput = WithoutCommandId<PanabotCommand>;
 export function connectWorkspace() {
   const [state, setState] = createSignal<EmbeddedWorkspace>();
   const [progress, setProgress] = createSignal<{ id: string; text: string } | null>(null);
+  const [commands, setCommands] = createSignal(0);
   let port: MessagePort | undefined;
   let sequence = 0;
   const instance = crypto.randomUUID();
@@ -73,19 +74,24 @@ export function connectWorkspace() {
   }
 
   async function command(command: CommandInput) {
-    const snapshot = await request<PanabotSnapshot>({
-      command: { ...command, commandId: crypto.randomUUID() },
-      type: 'command',
-    });
-    setState((current) =>
-      current && snapshot.sequence >= current.snapshot.sequence
-        ? { ...current, snapshot }
-        : current,
-    );
-    return snapshot;
+    setCommands((count) => count + 1);
+    try {
+      const snapshot = await request<PanabotSnapshot>({
+        command: { ...command, commandId: crypto.randomUUID() },
+        type: 'command',
+      });
+      setState((current) =>
+        current && snapshot.sequence >= current.snapshot.sequence
+          ? { ...current, snapshot }
+          : current,
+      );
+      return snapshot;
+    } finally {
+      setCommands((count) => count - 1);
+    }
   }
 
-  return { command, progress, request, state };
+  return { command, commandPending: () => commands() > 0, progress, request, state };
 }
 
 export type WorkspaceClient = ReturnType<typeof connectWorkspace>;

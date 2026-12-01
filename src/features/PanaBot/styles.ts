@@ -52,26 +52,6 @@ export const styles = createStaticStyles(({ css }) => ({
     font-size: ${cssVar.fontSizeSM};
     color: ${cssVar.colorTextSecondary};
   `,
-  workspaceHeading: css`
-    position: absolute;
-
-    overflow: hidden;
-
-    width: 1px;
-    height: 1px;
-
-    white-space: nowrap;
-
-    clip-path: inset(50%);
-  `,
-  workspaceSelector: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
-
-    font-size: ${cssVar.fontSizeSM};
-  `,
   embeddedLayout: css`
     flex: 1;
     min-block-size: 0;

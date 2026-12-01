@@ -219,6 +219,15 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
+  async usage(input: Parameters<PanabotBridge['usage']>[0]) {
+    return this.withWorkspace(input?.scope, async ({ repo }, check) => {
+      const { readUsageRange } = await import('@/modules/panabot/usage');
+      check();
+      return repo.usage(readUsageRange(input.range));
+    });
+  }
+
+  @IpcMethod()
   async models(input: Parameters<PanabotBridge['models']>[0]) {
     return this.withWorkspace(input?.scope, async ({ scope }) => {
       const model = (await this.load()).model;

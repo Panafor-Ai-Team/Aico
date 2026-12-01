@@ -1,5 +1,5 @@
 diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
-index 0ead1ed..5b33466 100644
+index 0ead1ed..09962ef 100644
 --- a/packages/ui/src/features/conversation/ConversationHeader.tsx
 +++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index 0ead1ed..5b33466 100644
  import { Badge, Button, Clock3, Lock } from "@openbot/ui";
  import { ProviderModelPicker } from "@openbot/ui/components/ProviderModelPicker";
  import type { AgentProfile } from "@openbot/ui/data";
-@@ -12,9 +13,11 @@ import { createEffect, onSettled, Show } from "solid-js";
+@@ -12,9 +13,10 @@ import { createEffect, onSettled, Show } from "solid-js";
  import { modelPickerFit } from "./model-picker-fit";
 
  export interface ConversationHeaderProps {
@@ -16,11 +16,10 @@ index 0ead1ed..5b33466 100644
    title?: JSX.Element | undefined;
 -  modelPicker: ComponentProps<typeof ProviderModelPicker>;
 +  modelPicker?: ComponentProps<typeof ProviderModelPicker>;
-+  modelControl?: JSX.Element;
    pendingModel?: ConversationHeaderPendingModel | undefined;
    onSettingsIntent: () => void;
    onOpenSettings: () => void;
-@@ -138,7 +141,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+@@ -138,7 +140,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
                onFocus={() => props.onOpenChat || props.onSettingsIntent()}
                onClick={() => (props.onOpenChat ?? props.onOpenSettings)()}
              >
@@ -29,12 +28,12 @@ index 0ead1ed..5b33466 100644
                <h1 class="conversation-agent-heading" dir="auto">
                  <span class="conversation-agent-name">{agent().name}</span>
                  <Show when={agent().title.trim()}>{(title) => <AgentTitle title={title()} />}</Show>
-@@ -169,7 +172,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+@@ -169,7 +171,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
            }}
          </Show>
          <Show when={props.agent}>
 -          <ProviderModelPicker {...props.modelPicker} />
-+          {props.modelControl ?? (props.modelPicker && <ProviderModelPicker {...props.modelPicker} />)}
++          {props.modelPicker && <ProviderModelPicker {...props.modelPicker} />}
          </Show>
          <Show when={props.remoteControl}>
            {(control) => (
@@ -135,9 +134,10 @@ index 8442a5e..b5a7126 100644
            style={props.style}
          />
 diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/features/window/PageRail.tsx
+index 2df9d0c..b39087d 100644
 --- a/packages/ui/src/features/window/PageRail.tsx
 +++ b/packages/ui/src/features/window/PageRail.tsx
-@@ -67,6 +67,7 @@
+@@ -67,6 +67,7 @@ function RailContextMenu(props: {
 
  function RailButton(props: {
    label: string;
@@ -145,7 +145,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
    card?: () => JSX.Element;
    current?: boolean;
    class?: string;
-@@ -76,6 +77,8 @@
+@@ -76,6 +77,8 @@ function RailButton(props: {
    children: JSX.Element;
  }) {
    const [menuOpen, setMenuOpen] = createSignal(false);
@@ -154,7 +154,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
    const plain = () => (
      <Button
        variant="ghost"
-@@ -88,6 +91,7 @@
+@@ -88,6 +91,7 @@ function RailButton(props: {
        onClick={(event) => props.onClick(event.currentTarget)}
      >
        {props.children}
@@ -162,7 +162,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
      </Button>
    );
    const button = () => (
-@@ -112,6 +116,7 @@
+@@ -112,6 +116,7 @@ function RailButton(props: {
                }}
              >
                {props.children}
@@ -170,7 +170,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
              </ContextMenu.Trigger>
              <RailContextMenu label={props.label} items={items()} button={() => element} />
            </ContextMenu.Root>
-@@ -123,7 +128,7 @@
+@@ -123,7 +128,7 @@ function RailButton(props: {
      <Show
        when={props.card}
        fallback={
@@ -179,7 +179,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
            {button()}
          </MotionTooltip>
        }
-@@ -507,6 +512,7 @@
+@@ -507,10 +512,11 @@ export const PAGE_RAIL_HIDEABLE_ITEMS = ["credits", "marketplace", "help"] as co
  export type PageRailHideableItem = (typeof PAGE_RAIL_HIDEABLE_ITEMS)[number];
 
  export interface PageRailProps {
@@ -187,7 +187,20 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
    hidden: boolean;
    current: PageRailPage | null;
    pinned: readonly PageRailPinnablePage[];
-@@ -556,6 +562,7 @@
+-  onPinChange: (page: PageRailPinnablePage, pinned: boolean) => void;
++  onPinChange?: (page: PageRailPinnablePage, pinned: boolean) => void;
+   usageRows: readonly AccountUsageProviderRow[];
+   customAgentUsage?: readonly CustomAgentUsageRailRow[] | undefined;
+   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
+@@ -526,6 +532,7 @@ export interface PageRailProps {
+   onCrm?: ((button: HTMLElement) => void) | undefined;
+   onCrmConnectors?: ((button: HTMLElement) => void) | undefined;
+   onMarketplace?: (() => void) | undefined;
++  marketplaceIcon?: typeof Store;
+   onCredits?: (() => void) | undefined;
+   creditBalance?: number | undefined;
+   creditWelcome?: number | null | undefined;
+@@ -556,6 +563,7 @@ interface RailPage {
  }
 
  function RailMoreMenu(props: {
@@ -195,7 +208,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
    pages: readonly RailPage[];
    current: PageRailPage | null;
    pinned: readonly PageRailPinnablePage[];
-@@ -578,7 +585,7 @@
+@@ -578,7 +586,7 @@ function RailMoreMenu(props: {
        onOpenChange={changeOpen}
        getAnchorRect={(element?: HTMLElement) => anchor ?? element?.getBoundingClientRect()}
      >
@@ -204,7 +217,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
          <DropdownMenu.Trigger
            ref={(element: HTMLElement) => {
              trigger = element;
-@@ -588,6 +595,9 @@
+@@ -588,6 +596,9 @@ function RailMoreMenu(props: {
            aria-current={currentInMenu() ? "page" : undefined}
          >
            <Ellipsis aria-hidden="true" />
@@ -214,7 +227,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
          </DropdownMenu.Trigger>
        </MotionTooltip>
        <DropdownMenu.Portal>
-@@ -789,6 +799,7 @@
+@@ -789,6 +800,7 @@ export function PageRail(props: PageRailProps) {
        <ContextMenu.Trigger
          as="nav"
          class="window-rail"
@@ -222,7 +235,7 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
          aria-label={t("app.rail.label")}
          hidden={props.hidden}
          disabled={!props.onHiddenChange}
-@@ -803,13 +814,14 @@
+@@ -803,17 +815,20 @@ export function PageRail(props: PageRailProps) {
              pageGroup = element;
            }}
          >
@@ -238,16 +251,27 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
                  current={props.current === page().id}
                  menu={[
                    ...(page().menu ?? []),
-@@ -822,7 +834,7 @@
+-                  { label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange(page().id, false) },
++                  ...(props.onPinChange
++                    ? [{ label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange?.(page().id, false) }]
++                    : []),
+                 ]}
+                 onClick={page().open}
+                 onPreload={page().preload}
+@@ -822,7 +837,11 @@ export function PageRail(props: PageRailProps) {
                </RailButton>
              )}
            </For>
 -          <RailMoreMenu pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
-+          <RailMoreMenu revealLabel={props.revealLabels} pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
++          <Show when={props.onPinChange}>
++            {(onPinChange) => (
++              <RailMoreMenu revealLabel={props.revealLabels} pages={pages()} current={props.current} pinned={props.pinned} onPinChange={onPinChange()} />
++            )}
++          </Show>
          </div>
          <div
            class="window-rail-end"
-@@ -872,6 +884,7 @@
+@@ -872,10 +891,11 @@ export function PageRail(props: PageRailProps) {
                {(onMarketplace) => (
                  <RailButton
                    label={t("app.rail.marketplace")}
@@ -255,7 +279,12 @@ diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/feat
                    current={props.current === "marketplace"}
                    onClick={() => onMarketplace()()}
                  >
-@@ -886,6 +899,7 @@
+-                  <Store aria-hidden="true" />
++                  <Dynamic component={props.marketplaceIcon ?? Store} aria-hidden="true" />
+                 </RailButton>
+               )}
+             </Show>
+@@ -886,6 +906,7 @@ export function PageRail(props: PageRailProps) {
                    ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
                    : t("app.rail.settings")
                }

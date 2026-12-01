@@ -2,15 +2,30 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef } from 're
 
 import { isSameTabScope, resolveTabScope } from '@/features/Electron/titlebar/TabBar/scope';
 import { useElectronStore } from '@/store/electron';
+import { useUserStore } from '@/store/user';
 
+import type { WorkspaceResume } from '../../../apps/desktop/panabot-openbot/contract';
 import { isPanabotUrl } from './path';
 
-export const PanabotNavigationContext = createContext({
+interface SessionMemory {
+  preferredWallets: Map<string, string | null>;
+  workspaces: Map<string, WorkspaceResume>;
+}
+
+export const PanabotNavigationContext = createContext<{
+  backToPanaChat: () => void;
+  memory?: SessionMemory;
+}>({
   backToPanaChat: () => {},
 });
 
 export function usePanabotNavigation() {
   const tab = useElectronStore((s) => s.tabs.find((item) => item.id === s.activeTabId));
+  const identity = useUserStore((s) => (s.isSignedIn ? (s.user?.id ?? 'signed-in') : null));
+  const memory = useMemo<SessionMemory | undefined>(
+    () => (identity ? { preferredWallets: new Map(), workspaces: new Map() } : undefined),
+    [identity],
+  );
   const previous = useRef<{ id: string; url: string } | null>(null);
   const active = isPanabotUrl(tab?.url);
 
@@ -31,5 +46,5 @@ export function usePanabotNavigation() {
     else addTab(activeTabScope.type === 'workspace' ? `/${activeTabScope.slug}` : '/');
   }, []);
 
-  return useMemo(() => ({ active, backToPanaChat }), [active, backToPanaChat]);
+  return useMemo(() => ({ active, backToPanaChat, memory }), [active, backToPanaChat, memory]);
 }

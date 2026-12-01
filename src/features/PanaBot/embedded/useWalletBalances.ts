@@ -13,9 +13,16 @@ type PendingBalance = Partial<PanabotWalletCharge>;
 const reconcileDelays = [0, 1500, 4000, 8000];
 
 export function useWalletBalances(scope: PanabotScope, snapshot?: PanabotSnapshot) {
+  // Personal billing sources are the account's list of payable wallets.
+  // The active workspace still governs models, runs, and the selected payer.
+  const ownerKey = scope.ownerKey;
   const { data, isLoading, mutate } = useClientDataSWR<PanabotWalletBalance[]>(
-    snapshot ? ['panabot-wallet-balances', scope.ownerKey, scope.organizationId] : null,
-    () => getPanabotBridge().walletBalances({ scope, syncLive: false }),
+    snapshot ? ['panabot-wallet-balances', ownerKey] : null,
+    () =>
+      getPanabotBridge().walletBalances({
+        scope: { organizationId: null, ownerKey },
+        syncLive: false,
+      }),
     { dedupingInterval: 5000, shouldRetryOnError: false },
   );
   const [pending, setPending] = useState(() => new Map<Payer, PendingBalance>());
@@ -23,16 +30,17 @@ export function useWalletBalances(scope: PanabotScope, snapshot?: PanabotSnapsho
   const inFlight = useRef<Promise<PanabotWalletBalance[] | undefined> | undefined>(undefined);
   const refresh = useCallback(
     (syncLive = true) => {
-      inFlight.current ??= mutate(getPanabotBridge().walletBalances({ scope, syncLive }), {
-        revalidate: false,
-      })
+      inFlight.current ??= mutate(
+        getPanabotBridge().walletBalances({ scope: { organizationId: null, ownerKey }, syncLive }),
+        { revalidate: false },
+      )
         .catch(() => undefined)
         .finally(() => {
           inFlight.current = undefined;
         });
       return inFlight.current;
     },
-    [mutate, scope],
+    [mutate, ownerKey],
   );
 
   useEffect(() => {

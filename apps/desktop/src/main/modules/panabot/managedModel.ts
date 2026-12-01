@@ -13,6 +13,7 @@ import { z } from 'zod';
 
 import type {
   PanabotModel,
+  PanabotModelReceipt,
   PanabotReasoningEffort,
   PanabotScope,
   PanabotWalletBalance,
@@ -38,7 +39,14 @@ export class PanabotRunError extends Error {
   }
 }
 
-const organizations = z.array(z.object({ id: z.string(), name: z.string(), status: z.string() }));
+const organizations = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string().optional(),
+    status: z.string(),
+  }),
+);
 const modelPricing = z
   .object({
     currency: z.enum(['CNY', 'USD']).default('USD'),
@@ -173,9 +181,9 @@ export interface ModelMessage {
 }
 interface ModelTurn {
   calls: ToolCalls;
-  costUsd?: number;
   text: string;
   totalTokens?: number;
+  usage?: PanabotModelReceipt['usage'];
   walletCharge?: PanabotWalletCharge;
 }
 interface Session {
@@ -183,9 +191,9 @@ interface Session {
   server: string;
   subject: string;
 }
-type Member = { label: string; organizationId: string };
+type Member = { label: string; organizationId: string; slug?: string };
 
-function modelProvider(id: string) {
+export function modelProvider(id: string) {
   const [prefix, model] = id.toLowerCase().split('/', 2);
   if (model && !['aico', 'cheapvibecode', 'openrouter'].includes(prefix)) return prefix;
   const name = model ?? prefix;
@@ -276,7 +284,7 @@ export class PanabotManagedModel {
     if (!value.success) return blocked('PANABOT_UNAVAILABLE');
     const list = value.data
       .filter((o) => o.status === 'active')
-      .map((o) => ({ label: o.name, organizationId: o.id }));
+      .map((o) => ({ label: o.name, organizationId: o.id, ...(o.slug && { slug: o.slug }) }));
     this.members = { expires: Date.now() + 15_000, list, ownerKey: owner };
     return list;
   }
@@ -465,7 +473,7 @@ export class PanabotManagedModel {
       const result = await readModelTurn(response.body, signal, onText);
       return {
         ...result,
-        walletCharge: walletCharge(findWalletSource(wallet, scope), result.costUsd),
+        walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
       };
     } catch (error) {
       if (error instanceof PanabotRunError) throw error;
@@ -484,13 +492,13 @@ export async function readModelTurn(
   let length = 0;
   let stop = '';
   let calls: ToolCalls = [];
-  let costUsd: number | undefined;
   let totalTokens: number | undefined;
+  let usage: PanabotModelReceipt['usage'];
   const result = () => ({
     calls,
     text: output,
     totalTokens,
-    ...(costUsd !== undefined && { costUsd }),
+    ...(usage && { usage }),
   });
   const lines = getLines(
     getMessages(
@@ -501,9 +509,35 @@ export async function readModelTurn(
         if (!['text', 'content_part', 'stop', 'tool_calls', 'usage'].includes(event)) return;
         const value = JSON.parse(data);
         if (event === 'usage') {
-          if (Number.isSafeInteger(value?.totalTokens) && value.totalTokens >= 0)
-            totalTokens = value.totalTokens;
-          if (Number.isFinite(value?.cost) && value.cost >= 0) costUsd = value.cost;
+          const count = (amount: unknown) =>
+            typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+              ? amount
+              : undefined;
+          const input = count(value?.totalInputTokens);
+          const output = count(value?.totalOutputTokens);
+          const cost = value?.cost;
+          const cachedInput = count(value?.inputCachedTokens);
+          const uncachedInput =
+            count(value?.inputCacheMissTokens) ??
+            (input !== undefined && cachedInput !== undefined && input >= cachedInput
+              ? input - cachedInput
+              : undefined);
+          const counts = {
+            cacheCreation: count(value?.inputWriteCacheTokens),
+            cachedInput,
+            costUsd:
+              typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
+            output,
+            uncachedInput,
+          };
+          totalTokens =
+            count(value?.totalTokens) ??
+            (input !== undefined && output !== undefined ? count(input + output) : undefined) ??
+            totalTokens;
+          for (const field of Object.keys(counts) as (keyof typeof counts)[]) {
+            const amount = counts[field];
+            if (amount !== undefined) (usage ??= {})[field] = amount;
+          }
         }
         if (event === 'tool_calls') {
           if (

@@ -10,6 +10,7 @@ import type { PanabotScope } from '~common/panabot/contracts';
 
 import { PanabotRepository } from './repository';
 import { routineOccurrence } from './repositorySchedule';
+import { readUsageRange } from './usage';
 
 describe('PanabotRepository with a real private SQLite database', () => {
   let directory: string;
@@ -210,6 +211,67 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(c.more).toBe(false);
     expect(new Set([...a.runs, ...b.runs, ...c.runs].map((run) => run.id)).size).toBe(70);
     expect(() => repo.history(other.id, a.runs[0].id)).toThrow('PANABOT_INVALID_CURSOR');
+  });
+
+  it('reports scoped usage beyond the conversation snapshot in the requested local dates', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-11-29T22:00:00Z'));
+    const repo = open();
+    const team = open({ ...personal, organizationId: 'team' });
+    const first = newBot(repo);
+    const second = newBot(repo, 'Scholar');
+    const teamBot = newBot(team);
+    const run = (database: PanabotRepository, botId: string) => {
+      database.execute({ botId, commandId: randomUUID(), prompt: 'Fixture', type: 'startRun' });
+      return database.nextQueuedRun()!.id;
+    };
+    const paid = run(repo, first.id);
+    repo.settleRequest(paid, repo.recordDispatch(paid, null), 'completed', {
+      totalTokens: 12,
+      usage: { cachedInput: 2, costUsd: 0.02, output: 4, uncachedInput: 6 },
+    });
+    repo.settleRequest(paid, repo.recordDispatch(paid, null), 'declined');
+    repo.transitionRun(paid, 'succeeded', { result: 'Done' });
+    const legacy = run(repo, second.id);
+    repo.settleRequest(legacy, repo.recordDispatch(legacy, null), 'completed', { totalTokens: 5 });
+    repo.transitionRun(legacy, 'succeeded', { result: 'Done' });
+    const teamRun = run(team, teamBot.id);
+    team.settleRequest(teamRun, team.recordDispatch(teamRun, 'team'), 'completed', {
+      totalTokens: 100,
+    });
+    team.transitionRun(teamRun, 'succeeded', { result: 'Done' });
+
+    vi.setSystemTime(new Date('2026-11-30T05:00:00Z'));
+    for (let index = 0; index < 65; index++) repo.transitionRun(run(repo, first.id), 'succeeded');
+    expect(repo.snapshot().runs.some(({ id }) => id === paid)).toBe(false);
+    const range = readUsageRange({
+      endDate: '2026-11-30',
+      startDate: '2026-11-29',
+      timeZone: 'Asia/Tehran',
+    });
+    expect(repo.usage(range)).toMatchObject({
+      daily: [
+        { date: '2026-11-29', estimatedCostUsd: null, processedTokens: 0 },
+        { date: '2026-11-30', estimatedCostUsd: 0.02, processedTokens: 17 },
+      ],
+      totals: {
+        assistantMessages: 2,
+        cachedInput: 2,
+        estimatedCostUsd: 0.02,
+        output: 4,
+        processedTokens: 17,
+        sessions: 2,
+        turns: 2,
+        unpricedRecords: 1,
+      },
+    });
+    expect(repo.usage({ ...range, agentId: second.id })).toMatchObject({
+      totals: { cachedInput: null, estimatedCostUsd: null, processedTokens: 5 },
+    });
+    expect(team.usage(range).totals.processedTokens).toBe(100);
+    expect(repo.usage({ ...range, agentId: teamBot.id }).totals.processedTokens).toBe(0);
+    expect(() => readUsageRange({ ...range, timeZone: 'Made/Up' })).toThrow('PANABOT_REQUEST');
+    expect(() => readUsageRange({ ...range, startDate: '2025-01-01' })).toThrow('PANABOT_REQUEST');
   });
 
   it('rejects a conversation identifier or cursor that belongs to another bot or conversation', () => {

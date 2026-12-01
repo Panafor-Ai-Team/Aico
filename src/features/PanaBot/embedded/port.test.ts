@@ -69,7 +69,18 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
     { type: 'requestIPC', method: 'shell' },
     { type: 'attach', scope: { ownerKey: 'other' } },
     { type: 'command', command: { type: 'startRun', commandId: 'bad', scope: {} } },
+    {
+      type: 'command',
+      command: {
+        type: 'startRun',
+        commandId: '0329572e-ddf3-4fcd-a1c7-7782ed11cc92',
+        walletOrganizationId: 'other',
+      },
+    },
     { type: 'saveFileCopy', kind: 'report', id: 'private/file' },
+    { type: 'openPanel', panel: 'integrations' },
+    { type: 'openConnections', url: 'https://example.test' },
+    { type: 'usage', scope: { ownerKey: 'other' } },
     { type: 'selectWallet', organizationId: '' },
     { type: 'selectWallet', organizationId: null, scope: { ownerKey: 'other' } },
   ].entries()) {
@@ -81,7 +92,7 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
     });
   }
   expect(run).not.toHaveBeenCalled();
-  const accepted = { id: 10, type: 'request', action: { type: 'openPanel', panel: 'device' } };
+  const accepted = { id: 20, type: 'request', action: { type: 'openPanel', panel: 'device' } };
   await request(accepted);
   await expect(request(accepted)).resolves.toMatchObject({ error: 'PANABOT_REQUEST' });
   expect(run).toHaveBeenCalledTimes(1);
@@ -91,7 +102,16 @@ it('forwards personal and organization wallet selections to the host', async () 
   ready('app://panabot');
   for (const [index, organizationId] of ['team-wallet', null].entries()) {
     const id = index + 1;
-    const action = { organizationId, type: 'selectWallet' };
+    const agentId = '0329572e-ddf3-4fcd-a1c7-7782ed11cc92';
+    const action = {
+      organizationId,
+      resume: {
+        agentId,
+        drafts: { [`${agentId}/main`]: { files: [], text: 'Unsent draft' } },
+        threads: { [agentId]: 'main' },
+      },
+      type: 'selectWallet',
+    };
     await expect(request({ action, id, type: 'request' })).resolves.toEqual({
       id,
       result: { sequence: 4 },

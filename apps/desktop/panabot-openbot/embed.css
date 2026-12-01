@@ -1,6 +1,7 @@
 /* The tab uses the donor's rail, roster, conversation and controls. */
 :root {
   --panabot-rail-collapsed-width: 52px;
+  --panabot-toolbar-height: 48px;
 }
 
 html,
@@ -16,9 +17,35 @@ body,
   --openbot-font-sans: Vazirmatn, 'Inter Variable', system-ui, sans-serif;
 }
 
+.panabot-workspace-toolbar {
+  grid-area: 1 / 1 / 2 / -1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-inline: clamp(8px, 2%, 24px);
+  border-block-end: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-sidebar);
+}
+.panabot-back-to-chat {
+  flex: none;
+  white-space: nowrap;
+}
+:root[dir='rtl'] .panabot-back-to-chat svg {
+  transform: scaleX(-1);
+}
+@media (max-width: 460px) {
+  .panabot-workspace-toolbar {
+    gap: 4px;
+  }
+  .panabot-back-to-chat > span {
+    display: none;
+  }
+}
 .panabot-embed {
   --server-rail-width: var(--panabot-rail-collapsed-width);
-  grid-template-rows: minmax(0, 1fr);
+  grid-template-rows: var(--panabot-toolbar-height) minmax(0, 1fr);
   grid-template-columns: var(--server-rail-width) var(--left-panel-width) minmax(0, 1fr);
   transition: grid-template-columns 160ms ease;
 }
@@ -38,7 +65,7 @@ body,
   -webkit-app-region: no-drag;
 }
 .panabot-embed > .window-rail {
-  grid-area: 1 / 1;
+  grid-area: 2 / 1;
   padding-block-start: 8px;
   border-inline-end: 1px solid var(--openbot-border);
   background: var(--openbot-bg-sidebar);
@@ -90,7 +117,7 @@ body,
   display: none;
 }
 .panabot-embed > .sidebar {
-  grid-area: 1 / 2;
+  grid-area: 2 / 2;
 }
 .panabot-embed .sidebar-topbar {
   padding-inline: 12px 6px;
@@ -138,7 +165,7 @@ body,
 .panabot-navigation-drawer.ui-dialog-content {
   position: fixed;
   z-index: var(--openbot-layer-dialog);
-  inset-block: 0;
+  inset-block: var(--panabot-toolbar-height) 0;
   inset-inline-start: var(--panabot-rail-collapsed-width);
   display: flex;
   flex-direction: column;
@@ -167,7 +194,7 @@ body,
   min-width: 0;
   min-height: 0;
   grid-column: -2 / -1;
-  grid-row: 1;
+  grid-row: 2;
   overflow: auto;
 }
 .panabot-workspace-content > .conversation-panel {
@@ -186,17 +213,9 @@ body,
   min-inline-size: 0;
   max-inline-size: 304px;
 }
-.panabot-conversation .conversation-header-actions:has(> .panabot-arc-picker[data-wallet]) {
-  flex: 0 0 min(60%, clamp(196px, 52vw, 410px));
-}
-@media (max-width: 639px) {
-  .panabot-conversation .conversation-header-actions:has(> .panabot-arc-picker[data-wallet]) {
-    flex-basis: min(64%, clamp(196px, 56vw, 410px));
-  }
-}
-.panabot-conversation .panabot-arc-picker[data-wallet] {
-  inline-size: 100%;
-  max-inline-size: 100%;
+.panabot-workspace-toolbar .panabot-arc-picker[data-wallet] {
+  flex: 0 1 410px;
+  max-inline-size: none;
 }
 .panabot-edit-model .panabot-arc-picker[data-summary] {
   inline-size: 100%;

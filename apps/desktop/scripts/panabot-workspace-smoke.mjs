@@ -13,6 +13,7 @@ const labels = {
     files: 'Files',
     schedule: 'Schedule',
     tasks: 'Tasks',
+    usage: 'Usage',
     workflows: 'Workflows',
   },
   'fa-IR': {
@@ -21,6 +22,7 @@ const labels = {
     files: 'فایل‌ها',
     schedule: 'تقویم',
     tasks: 'کارها',
+    usage: 'مصرف',
     workflows: 'گردش‌کارها',
   },
   'fr-FR': {
@@ -29,6 +31,7 @@ const labels = {
     files: 'Fichiers',
     schedule: 'Calendrier',
     tasks: 'Tâches',
+    usage: 'Utilisation',
     workflows: 'Flux de travail',
   },
 };
@@ -90,14 +93,7 @@ export async function withAgentList(guest, inspect) {
 export async function navigateSection(guest, section, locale = 'en-US') {
   const name = labels[locale][section];
   const rail = guest.locator('nav.window-rail');
-  const direct = rail.getByRole('button', { name, exact: true });
-  if (await direct.isVisible()) {
-    await direct.click();
-  } else {
-    const more = { 'en-US': 'More', 'fa-IR': 'بیشتر', 'fr-FR': 'Plus' }[locale];
-    await rail.getByRole('button', { name: more, exact: true }).click();
-    await guest.getByRole('menuitem', { name, exact: true }).click();
-  }
+  await rail.getByRole('button', { name, exact: true }).click();
   if (section === 'agents') {
     await expect(guest.locator('header.conversation-header')).toBeVisible();
     return;
@@ -119,7 +115,6 @@ export async function visitAuxiliarySections(page, guest, botName) {
     'Skills',
     'Schedules',
     'Workspace tools',
-    'Integrations',
   ]) {
     console.info('PanaBot packaged smoke: opening local panel', name);
     await expect(
@@ -154,22 +149,6 @@ export async function visitAuxiliarySections(page, guest, botName) {
         await item.locator('summary').filter({ hasText: skillText }).click();
         await expect(item.locator('p').filter({ hasText: skillText })).toBeVisible();
       }
-    }
-    if (name === 'Integrations') {
-      const accounts = page
-        .locator('label')
-        .filter({ hasText: 'Application' })
-        .getByRole('combobox');
-      await expect(accounts).toBeVisible();
-      await accounts.click();
-      await expect(page.getByRole('option').first()).toBeVisible();
-      await accounts.press('Escape');
-      const vault = page
-        .locator('details')
-        .filter({ has: page.locator('summary', { hasText: 'Credential vault' }) });
-      await vault.locator('summary').click();
-      await expect(vault.getByRole('textbox')).toBeVisible();
-      await vault.locator('summary').click();
     }
     await back.click();
     await expect(settings).toBeVisible();
@@ -329,10 +308,18 @@ export async function verifyCompactWorkspace({
         false,
       );
 
-      for (const key of ['schedule', 'workflows']) {
+      for (const key of ['schedule', 'workflows', 'usage']) {
         await navigateSection(guest, key, locale);
         await expect(guest.locator('[data-panabot-section="' + key + '"]')).toBeInViewport();
       }
+      const report = guest.locator('[data-panabot-section="usage"]');
+      await expect(
+        report.getByRole('region', { name: persian ? 'خلاصهٔ مصرف' : 'Usage summary' }),
+      ).toBeVisible();
+      await expect(
+        report.getByRole('button', { name: persian ? /^بازهٔ زمانی/ : /^Usage period/ }),
+      ).toBeInViewport();
+      await saveScreenshot(page, persian ? 'usage-compact-fa.png' : 'usage-compact-en.png');
       await navigateSection(guest, 'agents', locale);
       const rail = guest.locator('nav.window-rail');
       const editor = guest.locator('.composer-editor-surface[contenteditable="true"]:visible');

@@ -6,6 +6,8 @@ import styles from './model-picker.module.css';
 import type { PickerCopy } from './types';
 
 export interface WalletSelection {
+  disabled?: boolean;
+  focusOnMount?: boolean;
   loading: boolean;
   options: WorkspaceWallet[];
   refresh: () => void;
@@ -28,6 +30,8 @@ function WalletAmount({ amount }: { amount: string }) {
 export function WalletPicker({
   copy,
   direction,
+  disabled,
+  focusOnMount,
   loading,
   options,
   refresh,
@@ -51,7 +55,9 @@ export function WalletPicker({
       <DropdownMenu.Trigger
         aria-description={description(selected)}
         aria-label={`${copy.wallet}, ${selected.label}`}
+        autoFocus={focusOnMount}
         className={`${styles.trigger} ${styles.walletTrigger}`}
+        disabled={disabled}
         title={[selected.label, description(selected)].join(' · ')}
       >
         {!selected.balance && <Wallet aria-hidden className={styles.walletMark} />}

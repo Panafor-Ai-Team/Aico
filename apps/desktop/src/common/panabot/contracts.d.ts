@@ -19,7 +19,7 @@ export interface PanabotBootstrap {
   consent: boolean;
   membershipUnavailable?: boolean;
   ownerKey: string | null;
-  scopes: { label: string; organizationId: string | null }[];
+  scopes: { label: string; organizationId: string | null; slug?: string }[];
   version: 1;
 }
 
@@ -134,7 +134,50 @@ export interface PanabotModelReceipt {
   organizationId: string | null;
   status: 'sent' | 'completed' | 'declined' | 'uncertain';
   totalTokens?: number;
+  usage?: {
+    cacheCreation?: number;
+    cachedInput?: number;
+    costUsd?: number;
+    output?: number;
+    uncachedInput?: number;
+  };
   walletCharge?: PanabotWalletCharge;
+}
+
+export interface PanabotUsageRange {
+  agentId?: string;
+  endDate: string;
+  startDate: string;
+  timeZone: string;
+}
+
+export interface PanabotUsageTotals {
+  assistantMessages: number;
+  cacheCreation: number | null;
+  cachedInput: number | null;
+  estimatedCostUsd: number | null;
+  incompleteRecords: number;
+  missingUsageTurns: number;
+  output: number | null;
+  processedTokens: number;
+  sessions: number;
+  turns: number;
+  uncachedInput: number | null;
+  unpricedRecords: number;
+  userMessages: number;
+}
+
+export interface PanabotUsageReport extends PanabotUsageRange {
+  agents: (PanabotUsageTotals & { agentId: string; share: number })[];
+  collectionStartedAt: string;
+  daily: (PanabotUsageTotals & { date: string })[];
+  models: (PanabotUsageTotals & { model: string; provider: string; share: number })[];
+  providerDaily: (Pick<
+    PanabotUsageTotals,
+    'cachedInput' | 'estimatedCostUsd' | 'processedTokens'
+  > & { date: string; provider: string })[];
+  totals: PanabotUsageTotals;
+  updatedAt: string | null;
 }
 
 export interface PanabotRun {
@@ -261,6 +304,7 @@ export interface PanabotBridge {
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  usage: (params: { range: PanabotUsageRange; scope: PanabotScope }) => Promise<PanabotUsageReport>;
   walletBalances: (params: {
     scope: PanabotScope;
     syncLive: boolean;

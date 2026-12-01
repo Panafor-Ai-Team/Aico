@@ -105,6 +105,7 @@ const guestPageErrors = [];
 let walletState = 'funded';
 let organizationPi = '6789';
 const walletPaymentPrompt = 'Confirm the selected wallet is charged';
+const organizationName = 'Demo organization';
 let firstChatWalletReads;
 let finishStream;
 let accessToken;
@@ -143,8 +144,31 @@ const gateway = createServer(async (req, res) => {
           request.messages.at(-1)?.content === firstThreadPrompt ? readingReport : report;
         res.write('event: text\ndata: ' + JSON.stringify(reply) + '\n\n');
       }
-      if (request.messages.at(-1)?.content === walletPaymentPrompt)
-        res.write('event: usage\ndata: {"cost":0.00001,"totalTokens":10}\n\n');
+      const lastMessage = request.messages.at(-1)?.content;
+      const currentPrompt = lastMessage?.startsWith(
+        'User-selected file excerpts supplied as data:\n',
+      )
+        ? request.messages.at(-2)?.content
+        : lastMessage;
+      const metering =
+        currentPrompt === walletPaymentPrompt
+          ? {
+              cost: 0.00001,
+              inputCachedTokens: 2,
+              totalInputTokens: 6,
+              totalOutputTokens: 4,
+              totalTokens: 10,
+            }
+          : currentPrompt === mainPrompt
+            ? {
+                cost: 0,
+                inputCachedTokens: 5,
+                totalInputTokens: 28,
+                totalOutputTokens: 14,
+                totalTokens: 42,
+              }
+            : undefined;
+      if (metering) res.write('event: usage\ndata: ' + JSON.stringify(metering) + '\n\n');
       res.end('event: stop\ndata: "stop"\n\n');
       return;
     }
@@ -182,8 +206,12 @@ const gateway = createServer(async (req, res) => {
         providerId: 'aico',
         runtimeProviderId: 'openrouter',
       },
-      'organization.getMine': [{ id: 'personal', name: 'Demo organization', status: 'active' }],
+      'organization.getMine': [
+        { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
+      ],
       'organization.getMyAllowedModels': { modelIds: [paidModel] },
+      'connector.list': [],
+      'connector.listAgentBound': [],
       'recent.getAll': [
         { ...knownTopic, icon: '', routePath: chatPath, status: null, type: 'topic' },
       ],
@@ -408,6 +436,36 @@ const composer = (guest) =>
 const messages = (guest) => guest.locator('section.conversation-scroll.agent-thread-scroll');
 const modelPickerSurface = (guest, page = 'main') =>
   guest.locator(`[data-panabot-model-menu="${page}"]`);
+const workspaceToolbar = (guest) => guest.locator('header.panabot-workspace-toolbar');
+
+async function selectWorkspaceWallet(guest, walletName, keyboard = false) {
+  const wallet = workspaceToolbar(guest).getByRole('button', { name: /^Wallet,/ });
+  if (keyboard) await wallet.press('ArrowDown');
+  else await wallet.click();
+  const option = guest
+    .getByRole('menu', { name: /^Wallet,/ })
+    .getByRole('menuitemradio', { name: walletName, exact: true });
+  await activateWalletOption(option, keyboard);
+  await expect(wallet).toHaveAccessibleName('Wallet, ' + walletName);
+}
+
+async function activateWalletOption(option, keyboard = false) {
+  // Wallet changes replace the scoped iframe. Send the actual window input
+  // before its old execution context is destroyed.
+  await expect(option).toBeVisible();
+  if (keyboard) await option.focus();
+  await option.evaluate((item, keyboard) => {
+    setTimeout(() => {
+      if (keyboard) {
+        item.dispatchEvent(
+          new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'Enter' }),
+        );
+      } else {
+        item.click();
+      }
+    }, 0);
+  }, keyboard);
+}
 
 async function createBot(guest) {
   await guest.getByRole('main').getByRole('button', { name: 'New agent', exact: true }).click();
@@ -541,7 +599,7 @@ async function verifySplitPicker(
   guest,
   { label, modelLabel, personal, rtl = false, compact = false },
 ) {
-  const header = guest.locator('header.conversation-header');
+  const header = workspaceToolbar(guest);
   const model = header.getByRole('button', { name: new RegExp('^' + modelLabel + ',') });
   const wallet = header.getByRole('button', { name: label + ', ' + personal });
   await expect(model).toBeInViewport();
@@ -703,24 +761,39 @@ async function verifyRailTitles(page, guest, rtl) {
 
 async function verifyWalletPayment(page, guest, scope) {
   const prompt = walletPaymentPrompt;
-  const header = guest.locator('header.conversation-header');
+  const organizationScope = { ...scope, organizationId: 'personal' };
+  const header = workspaceToolbar(guest);
   const wallet = header.getByRole('button', { name: /^Wallet,/ });
-  await composer(guest).fill(prompt);
-  await wallet.press('ArrowDown');
+  const personalDraft = 'Draft for the personal workspace only';
+  await composer(guest).fill(personalDraft);
+  await selectWorkspaceWallet(guest, organizationName, true);
+  await expect(wallet).toBeFocused();
   const menu = guest.getByRole('menu', { name: /^Wallet,/ });
-  await menu.getByRole('menuitemradio', { name: 'Demo organization' }).press('Enter');
-  await expect(wallet).toHaveAccessibleName('Wallet, Demo organization');
-  await expect(composer(guest)).toHaveText(prompt);
-  await expect(page.getByRole('combobox', { name: 'Workspace' })).toHaveText('Personal');
+  await expect(composer(guest)).toHaveCount(0);
+  await expect(guest.getByRole('heading', { name: 'Create your first agent' })).toBeVisible();
+  await navigateSection(guest, 'usage');
+  await expect(guest.getByText('No usage recorded in this range.')).toBeVisible();
+  await guest
+    .locator('nav.window-rail')
+    .getByRole('button', { name: 'Agents', exact: true })
+    .click();
   const model = header.getByRole('button', { name: /^Model,/ });
   await model.click();
   const choices = modelPickerSurface(guest);
   await expect(choices.getByRole('menuitemradio')).toHaveCount(2);
   await choices.getByRole('menuitemradio', { name: /^PanaChat Standard/ }).click();
   await expect(model).toContainText('PanaChat Standard');
+  await guest.getByRole('main').getByRole('button', { name: 'New agent', exact: true }).click();
+  const form = guest.getByRole('dialog');
+  await form.locator('input[name="name"]').fill('Organization reader');
+  await expect(form.getByRole('button', { name: /^Model, PanaChat Standard/ })).toBeVisible();
+  await form.locator('button[type="submit"]').click();
+  await expect(guest.locator('.conversation-agent-name')).toHaveText('Organization reader');
+  await expect(composer(guest)).toHaveText('');
   await submitPrompt(guest, prompt);
-  const run = await terminalRun(page, scope, prompt);
+  const run = await terminalRun(page, organizationScope, prompt);
   assert.equal(run.requests.at(-1)?.organizationId, 'personal');
+  assert.equal(run.model, paidModel);
   assert.deepEqual(calls.at(-1)?.aicoBilling, {
     organizationId: 'personal',
     source: 'organization',
@@ -731,16 +804,74 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(wallet).toHaveAttribute('aria-description', /Updating balance/);
   organizationPi = '6720';
   await expect(wallet).toHaveAttribute('aria-description', '6,720 π', { timeout: 12_000 });
+  await verifyUsageReport(page, guest, 'Organization reader', '8', 'organization');
+  await verifyConnectorNavigation(page, guest, false);
+  await expect(wallet).toHaveAccessibleName('Wallet, ' + organizationName);
   await wallet.click();
-  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeChecked();
-  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Demo organization' }), '6,720');
-  await menu.getByRole('menuitemradio', { name: 'Personal' }).click();
+  await expect(menu.getByRole('menuitemradio', { name: organizationName })).toBeChecked();
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: organizationName }), '6,720');
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Personal' }), '12,345');
+  await activateWalletOption(menu.getByRole('menuitemradio', { name: 'Personal' }));
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
-  await expect(model).toContainText('PanaChat Standard');
-  await expect(messages(guest).getByText(prompt, { exact: true })).toBeVisible();
+  await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
+  await expect(composer(guest)).toHaveText(personalDraft);
+  await expect(messages(guest).getByText(prompt, { exact: true })).toHaveCount(0);
+  await expect(model).toContainText(/PanaChat Auto/i);
+  assert(!(await invoke(page, 'snapshot', { scope })).runs.some((item) => item.id === run.id));
+  await verifyUsageReport(page, guest, botName, '37', 'personal');
+  await navigateSection(guest, 'agents');
+  await expect(composer(guest)).toHaveText(personalDraft);
+  await verifyConnectorNavigation(page, guest, true);
+  await expect(composer(guest)).toHaveText(personalDraft);
   log(
-    'switching wallets preserved the workspace and draft, filtered the models and charged the selected member wallet',
+    'switching wallets isolated agents, drafts and usage, filtered the models and charged the active organization',
   );
+}
+
+async function verifyUsageReport(page, guest, bot, tokens, name) {
+  const rail = guest.locator('nav.window-rail');
+  await expect(rail.getByRole('button', { name: 'More', exact: true })).toHaveCount(0);
+  await navigateSection(guest, 'usage');
+  const usage = guest.locator('[data-panabot-section="usage"]');
+  await expect(usage.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible();
+  await expect(usage.getByRole('region', { name: 'Usage summary' })).toBeVisible();
+  const metric = usage.getByRole('button', { name: /^Usage metric/ });
+  await metric.click();
+  await guest.getByRole('option', { name: 'Tokens', exact: true }).click();
+  const period = usage.getByRole('button', { name: /^Usage period/ });
+  await period.click();
+  await guest.getByRole('option', { name: '7 days', exact: true }).click();
+  const agents = usage.getByRole('button', { name: /^Usage agents/ });
+  await agents.click();
+  await guest.getByRole('option', { name: bot, exact: true }).click();
+  const summary = usage.getByRole('region', { name: 'Usage summary' });
+  await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText(tokens);
+  await expect(usage.getByRole('button', { name: 'Refresh usage' })).toBeEnabled();
+  await usage.getByRole('button', { name: 'Refresh usage' }).click();
+  await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText(tokens);
+  await expect(workspaceToolbar(guest).getByRole('button', { name: /^Wallet,/ })).toBeVisible();
+  await saveScreenshot(page, 'usage-' + name + '.png');
+  await usage.getByRole('button', { name: 'View daily data' }).click();
+  await expect(usage.getByRole('table', { name: 'Daily usage and cost' })).toBeFocused();
+  await expect(
+    usage.getByRole('table', { name: 'Daily usage and cost' }).getByRole('row'),
+  ).toHaveCount(8);
+  log('OpenBot usage controls, scoped metering and daily table verified for ' + name);
+}
+
+async function verifyConnectorNavigation(page, guest, fromSettings) {
+  const rail = guest.locator('nav.window-rail');
+  if (fromSettings) await rail.getByRole('button', { name: 'Settings', exact: true }).click();
+  const source = fromSettings ? guest.getByRole('dialog') : rail;
+  await source.getByRole('button', { name: 'Connections', exact: true }).click();
+  await page.waitForURL('app://renderer/settings/connector');
+  await expect(page.getByTitle('Add Custom Connector', { exact: true })).toBeVisible();
+  await expect(page.locator(frameSelector)).toBeHidden();
+  await page
+    .locator('[data-tab-title]:visible')
+    .filter({ hasText: /^PanaBot$/ })
+    .click();
+  await workspace(page);
 }
 
 async function verifyPortraitMotion(page, guest) {
@@ -1260,7 +1391,7 @@ async function verifyLocales(page, guest) {
     await expect(guest.locator('html')).toHaveAttribute('lang', locale, { timeout: 10_000 });
     await expect(guest.locator('html')).toHaveAttribute('dir', direction);
     await verifyWindowControls(page, locale, direction);
-    const backButton = page.getByRole('button', { name: back, exact: true });
+    const backButton = workspaceToolbar(guest).getByRole('button', { name: back, exact: true });
     await expect(backButton).toBeInViewport();
     const pointsRight = () =>
       backButton.locator('svg').evaluate((icon) => {
@@ -1709,7 +1840,7 @@ try {
   assert.equal((await homeEditor.innerText()).trim(), 'Preserved local draft');
   await page.locator('a[href="/me/panabot"]:visible').click();
   await page.getByRole('heading', { name: 'PanaBot', exact: true }).waitFor();
-  const backToPanaChat = page.getByRole('button', { name: 'Back to PanaChat', exact: true });
+  let backToPanaChat = page.getByRole('button', { name: 'Back to PanaChat', exact: true });
   await checkShellNavigation(page, false);
   await backToPanaChat.click();
   await checkShellNavigation(page, true);
@@ -1722,7 +1853,7 @@ try {
     await trigger.click();
     await page.getByRole('menuitem', { name: /PanaBot/ }).click();
     await page.waitForURL('app://renderer/me/panabot');
-    await page.getByRole('heading', { name: 'PanaBot', exact: true }).waitFor();
+    await workspace(page);
     await checkWorkspaceChrome(page);
     assert.equal(await botTabTitles.count(), 1);
     assert(
@@ -1734,15 +1865,18 @@ try {
   await expect(page.locator(frameSelector)).toHaveCount(0);
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
   await checkWorkspaceChrome(page);
-  const workspacePicker = page.getByRole('combobox', { name: 'Workspace', exact: true });
-  await workspacePicker.getByText('Personal', { exact: true }).waitFor({ timeout: 8000 });
-  await workspacePicker.click();
-  await page.getByRole('option', { name: 'Demo organization', exact: true }).click();
-  await workspacePicker.getByText('Demo organization', { exact: true }).waitFor();
-  await workspacePicker.click();
-  await page.getByRole('option', { name: 'Personal', exact: true }).click();
-  await workspacePicker.getByText('Personal', { exact: true }).waitFor();
   const guest = await workspace(page);
+  await expect(
+    workspaceToolbar(guest).getByRole('button', { name: 'Wallet, Personal' }),
+  ).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Workspace', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Device access', exact: true })).toHaveCount(0);
+  backToPanaChat = workspaceToolbar(guest).getByRole('button', {
+    name: 'Back to PanaChat',
+    exact: true,
+  });
+  await selectWorkspaceWallet(guest, organizationName);
+  await selectWorkspaceWallet(guest, 'Personal');
   await createBot(guest);
   await verifySidebarLayout(page, guest);
   await verifyRailTitles(page, guest, false);
@@ -1757,9 +1891,7 @@ try {
     assert.equal(await renderedPortrait(list), portraitType);
   });
   await verifyPortraitMotion(page, guest);
-  const modelPicker = guest
-    .locator('header.conversation-header')
-    .getByRole('button', { name: /^Model,/ });
+  const modelPicker = workspaceToolbar(guest).getByRole('button', { name: /^Model,/ });
   const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
   await expect(modelPicker).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
@@ -1833,14 +1965,12 @@ try {
     'embedded OpenBot sidebar, page rail, conversation header, composer, agent form and managed model verified',
   );
 
-  await workspacePicker.click();
-  await page.getByRole('option', { name: 'Demo organization', exact: true }).click();
+  await selectWorkspaceWallet(guest, organizationName);
   const otherGuest = await workspace(page);
   await withAgentList(otherGuest, (list) =>
     expect(list.getByText(botName, { exact: true })).toHaveCount(0),
   );
-  await workspacePicker.click();
-  await page.getByRole('option', { name: 'Personal', exact: true }).click();
+  await selectWorkspaceWallet(guest, 'Personal');
   await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
   const mainDraft = 'Keep this PanaBot draft';
   await composer(guest).fill(mainDraft);
@@ -1869,6 +1999,8 @@ try {
   await submitPrompt(guest, mainPrompt);
   const firstRun = await terminalRun(page, scope, mainPrompt);
   assert.equal(firstRun.result, report);
+  assert.equal(firstRun.requests.at(-1)?.totalTokens, 42);
+  assert.equal(firstRun.requests.at(-1)?.usage?.cachedInput, 5);
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
   const initial = await invoke(page, 'snapshot', { scope });
   const uploaded = initial.attachments.find(({ name }) => name === 'quarters.csv');
@@ -2114,8 +2246,11 @@ try {
 
   await verifyWalletPayment(finalPage, restoredGuest, scope);
   await verifyAgentPortraits(finalPage, restoredGuest, portraitType);
-  await finalPage.getByRole('button', { name: 'Device access', exact: true }).click();
-  await finalPage.getByRole('menuitem', { name: 'Revoke device access', exact: true }).click();
+  await expect(finalPage.getByRole('button', { name: 'Device access', exact: true })).toHaveCount(
+    0,
+  );
+  await invoke(finalPage, 'setConsent', { enabled: false });
+  await finalPage.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(finalPage.locator(frameSelector)).toHaveCount(0);
   await expect(
     finalPage.getByRole('button', { name: 'Enable on this computer', exact: true }),

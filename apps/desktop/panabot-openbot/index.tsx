@@ -7,7 +7,7 @@ import './avatars/accessories.css';
 
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
 import { loadLocale, type TranslatedLocale } from '@openbot/i18n';
-import { Bot, Button, IconButton, Input, PanelLeft, toast, Toaster, X } from '@openbot/ui';
+import { Bot, Button, IconButton, Input, PanelLeft, Plug, toast, Toaster, X } from '@openbot/ui';
 import { Dialog } from '@openbot/ui/complex';
 import { MAIN_THREAD_ID } from '@openbot/ui/features/conversation/threads/thread-types';
 import { Sidebar } from '@openbot/ui/features/sidebar/Sidebar';
@@ -18,13 +18,22 @@ import {
 } from '@openbot/ui/features/window/PageRail';
 import { TextProvider } from '@openbot/ui/text';
 import { render } from '@solidjs/web';
-import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  lazy,
+  Loading,
+  onCleanup,
+  Show,
+} from 'solid-js';
 
 import type { PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
 import { setPortraitTheme } from './AgentPortrait';
 import { connectWorkspace, type WorkspaceClient } from './client';
-import type { EmbeddedWorkspace, WorkspacePanel } from './contract';
-import { Conversation, type Draft } from './Conversation';
+import type { EmbeddedWorkspace, WorkspaceDraft, WorkspacePanel } from './contract';
+import { Conversation } from './Conversation';
 import { CrmView } from './CrmView';
 import { FilesView } from './FilesView';
 import { labelsFor, workspaceText } from './labels';
@@ -35,12 +44,23 @@ import { sectionUpstreamText } from './sectionLabels';
 import { TasksView } from './TasksView';
 import { WorkflowView } from './WorkflowView';
 import { Editor, WorkspaceDialog } from './WorkspaceEditors';
+import { WorkspaceToolbar } from './WorkspaceToolbar';
 
-const emptyDraft: Draft = { files: [], text: '' };
-const initialPins: PageRailPinnablePage[] = ['tasks', 'library', 'workflows', 'schedule', 'crm'];
+const UsageView = lazy(() =>
+  import('./UsageView').then(({ UsageView }) => ({ default: UsageView })),
+);
+const emptyDraft: WorkspaceDraft = { files: [], text: '' };
+const pinnedPages: PageRailPinnablePage[] = [
+  'tasks',
+  'library',
+  'workflows',
+  'schedule',
+  'crm',
+  'usage',
+];
 type WorkspaceView = Extract<
   PageRailPage,
-  'agents' | 'crm' | 'library' | 'schedule' | 'tasks' | 'workflows'
+  'agents' | 'crm' | 'library' | 'schedule' | 'tasks' | 'usage' | 'workflows'
 >;
 
 type WorkspaceDialogName = 'settings' | 'search' | 'new-agent' | 'edit-agent' | 'new-thread';
@@ -64,10 +84,11 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   });
   const [compact, setCompact] = createSignal(false);
   const [pinnedAgents, setPinnedAgents] = createSignal<{ id: string; kind: 'agent' }[]>([]);
-  const [pinned, setPinned] = createSignal(initialPins);
-  const [agentId, setAgentId] = createSignal<string>();
-  const [activeThreads, setActiveThreads] = createSignal<Record<string, string>>({});
-  const [drafts, setDrafts] = createSignal<Record<string, Draft>>({});
+  const [agentId, setAgentId] = createSignal(props.state.resume?.agentId);
+  const [activeThreads, setActiveThreads] = createSignal(props.state.resume?.threads ?? {});
+  const [drafts, setDrafts] = createSignal(props.state.resume?.drafts ?? {});
+  const [defaultModel, setDefaultModel] = createSignal<ModelSelection>();
+  const [switchingWallet, setSwitchingWallet] = createSignal(false);
   const [focusRun, setFocusRun] = createSignal<{ messageId: string; nonce: number }>();
   const allAgents = createMemo(() => props.state.snapshot.bots);
   const agentMoods = createMemo(() => {
@@ -107,6 +128,39 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     setDrawerOpen(false);
     request({ panel, type: 'openPanel' });
+  }
+
+  const resume = () => ({
+    agentId: selected()?.id,
+    drafts: Object.fromEntries(
+      Object.entries(drafts()).filter(([, draft]) => draft.files.length || draft.text),
+    ),
+    threads: activeThreads(),
+  });
+
+  function openConnections() {
+    setDialog(undefined);
+    setDrawerOpen(false);
+    void props.client.request({ resume: resume(), type: 'openConnections' }).catch((error) => {
+      // Opening an organization tab can disconnect the current tab's port.
+      if (error.message !== 'PANABOT_UNAVAILABLE') failed();
+    });
+  }
+
+  function selectWallet(organizationId: string | null) {
+    if (
+      switchingWallet() ||
+      props.client.commandPending() ||
+      organizationId === props.state.wallet.organizationId
+    )
+      return;
+    setSwitchingWallet(true);
+    void props.client
+      .request({ organizationId, resume: resume(), type: 'selectWallet' })
+      .catch(() => {
+        setSwitchingWallet(false);
+        failed();
+      });
   }
 
   function showDialog(next: WorkspaceDialogName) {
@@ -237,7 +291,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       onDeleteAgent={async () => undefined}
       onExpand={() => setCompact(false)}
       onMutateLayout={async () => undefined}
-      onOpenMarketplace={() => openPanel('integrations')}
+      onOpenMarketplace={openConnections}
       onReorderPeople={() => undefined}
       onSelectAgent={selectAgent}
       onSelectPerson={() => undefined}
@@ -279,12 +333,23 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         '--left-panel-width': compact() ? '54px' : 'clamp(184px, 22vw, 260px)',
       }}
     >
+      <WorkspaceToolbar
+        agent={selected()}
+        client={props.client}
+        defaultModel={defaultModel()}
+        error={failed}
+        selectWallet={selectWallet}
+        setDefaultModel={setDefaultModel}
+        state={props.state}
+        switchingWallet={switchingWallet()}
+      />
       <PageRail
         revealLabels
         current={page()}
         help={undefined}
         hidden={false}
-        pinned={pinned()}
+        marketplaceIcon={Plug}
+        pinned={pinnedPages}
         usageRows={[]}
         server={
           <Show when={drawerMode()}>
@@ -307,19 +372,12 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         onAgents={() => setPage('agents')}
         onCrm={() => setPage('crm')}
         onLibrary={() => setPage('library')}
-        onMarketplace={() => openPanel('integrations')}
+        onMarketplace={openConnections}
         onSchedule={() => setPage('schedule')}
         onSettings={() => showDialog('settings')}
         onTasks={() => setPage('tasks')}
+        onUsage={() => setPage('usage')}
         onWorkflows={() => setPage('workflows')}
-        onPinChange={(id, pin) =>
-          setPinned((current) =>
-            pin ? [...new Set([...current, id])] : current.filter((item) => item !== id),
-          )
-        }
-        onUsage={() =>
-          props.state.canOpenWallet ? request({ type: 'openWallet' }) : showDialog('settings')
-        }
       />
       <Show fallback={roster()} when={drawerMode()}>
         <Show when={drawerOpen()}>
@@ -371,6 +429,17 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         <Show when={page() === 'workflows'}>
           <WorkflowView openRun={openRun} request={props.client.request} state={props.state} />
         </Show>
+        <Show when={page() === 'usage'}>
+          <Loading
+            fallback={
+              <p class="panabot-start" role="status">
+                {copy().loadingUsage}
+              </p>
+            }
+          >
+            <UsageView client={props.client} state={props.state} />
+          </Loading>
+        </Show>
         <Show when={page() === 'agents'}>
           <Show
             when={selected()}
@@ -406,6 +475,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
                 restore={() => setArchive(bot(), false)}
                 selectThread={(threadId) => selectThread(bot().id, threadId)}
                 state={props.state}
+                switchingWallet={switchingWallet()}
                 threadId={currentThread()}
                 threads={threads(bot().id)}
                 updateDraft={(key, update) => {
@@ -422,25 +492,16 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       <Show when={dialog() === 'settings'}>
         <WorkspaceDialog close={() => setDialog(undefined)} title={copy().settings}>
           <div class="panabot-shortcuts">
-            <For
-              each={
-                [
-                  'browser',
-                  'device',
-                  'groups',
-                  'skills',
-                  'routines',
-                  'tools',
-                  'integrations',
-                ] as const
-              }
-            >
+            <For each={['browser', 'device', 'groups', 'skills', 'routines', 'tools'] as const}>
               {(panel) => (
                 <Button variant="ghost" onClick={() => openPanel(panel)}>
                   {copy()[panel]}
                 </Button>
               )}
             </For>
+            <Button variant="ghost" onClick={openConnections}>
+              {copy().connections}
+            </Button>
             <Button
               aria-pressed={archived() ? 'true' : 'false'}
               variant="ghost"
@@ -499,7 +560,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           close={() => setDialog(undefined)}
           initialInstructions={dialog() === 'edit-agent' ? selected()?.instructions : undefined}
           initialName={dialog() === 'edit-agent' ? selected()?.name : undefined}
-          initialSelection={dialog() === 'edit-agent' ? selected() : undefined}
+          initialSelection={dialog() === 'edit-agent' ? selected() : defaultModel()}
           instructionsLabel={copy().instructions}
           locale={props.state.locale}
           modelLabel={copy().model}

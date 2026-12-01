@@ -300,7 +300,13 @@ describe('desktop device, account and model boundary', () => {
     modelText =
       frame('text', 'گزارش') +
       frame('usage', { cost: 0.00002 }) +
-      frame('usage', { totalTokens: 14 }) +
+      frame('usage', {
+        inputCachedTokens: 2,
+        inputWriteCacheTokens: 1,
+        totalInputTokens: 9,
+        totalOutputTokens: 5,
+        totalTokens: 14,
+      }) +
       frame('stop', 'stop');
     await runtime.send(personal, {
       botId: id,
@@ -316,6 +322,13 @@ describe('desktop device, account and model boundary', () => {
             organizationId: 'acme',
             status: 'completed',
             totalTokens: 14,
+            usage: {
+              cacheCreation: 1,
+              cachedInput: 2,
+              costUsd: 0.00002,
+              output: 5,
+              uncachedInput: 7,
+            },
             walletCharge: { beforePi: 1500, estimatedRemainingPi: 1200 },
           },
         ],

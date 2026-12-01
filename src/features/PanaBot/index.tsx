@@ -1,27 +1,25 @@
 'use client';
 
 import { Flexbox, Text } from '@lobehub/ui';
-import { Button, DropdownMenu, Select } from '@lobehub/ui/base-ui';
-import { ArrowLeft, MonitorCog, ShieldOff } from 'lucide-react';
+import { Button } from '@lobehub/ui/base-ui';
+import { ArrowLeft } from 'lucide-react';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 
+import type { WorkspaceResume } from '../../../apps/desktop/panabot-openbot/contract';
 import { getPanabotBridge, type PanabotBootstrap } from './bridge';
 import { PanabotNavigationContext } from './desktopNavigation';
 import Workspace from './embedded/Workspace';
 import { styles } from './styles';
 
-function scopeOptionValue(organizationId: string | null) {
-  return organizationId === null ? 'personal' : `organization/${organizationId}`;
-}
-
 function DeviceSession() {
   const { t } = useTranslation('panabot');
-  const { backToPanaChat } = use(PanabotNavigationContext);
+  const { backToPanaChat, memory } = use(PanabotNavigationContext);
   const [boot, setBoot] = useState<PanabotBootstrap>();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
+  const [focusWallet, setFocusWallet] = useState(false);
   const [error, setError] = useState(false);
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
@@ -34,6 +32,13 @@ function DeviceSession() {
       const next = await getPanabotBridge().bootstrap();
       if (!live.current || generation !== request.current) return;
       setError(false);
+      if (memory && next.ownerKey) {
+        const preferred = memory.preferredWallets.get(next.ownerKey) ?? null;
+        const allowed = next.scopes.some((item) => item.organizationId === preferred);
+        if (next.consent && !next.membershipUnavailable && !allowed)
+          memory.preferredWallets.delete(next.ownerKey);
+        setOrganizationId(allowed || next.membershipUnavailable ? preferred : null);
+      }
       setBoot(next);
     } catch {
       if (live.current && generation === request.current) {
@@ -41,7 +46,7 @@ function DeviceSession() {
         setError(true);
       }
     }
-  }, []);
+  }, [memory]);
 
   useEffect(() => {
     live.current = true;
@@ -59,12 +64,12 @@ function DeviceSession() {
     };
   }, [reload]);
 
-  const consent = async (enabled: boolean) => {
+  const consent = async () => {
     if (consentPending.current) return;
     consentPending.current = true;
     setBusy(true);
     try {
-      await getPanabotBridge().setConsent({ enabled });
+      await getPanabotBridge().setConsent({ enabled: true });
       if (live.current) await reload();
     } catch {
       if (live.current) setError(true);
@@ -75,66 +80,32 @@ function DeviceSession() {
   };
 
   const ownerKey = boot?.ownerKey;
-  const allowed = boot?.scopes.some((s) => s.organizationId === organizationId);
+  const wallet =
+    boot?.scopes.find((item) => item.organizationId === organizationId) ??
+    boot?.scopes.find((item) => item.organizationId === null);
+  const activeOrganization = wallet?.organizationId;
   const scope = useMemo(
-    () => (ownerKey && allowed ? { organizationId, ownerKey } : null),
-    [organizationId, ownerKey, allowed],
+    () =>
+      ownerKey && activeOrganization !== undefined
+        ? { organizationId: activeOrganization, ownerKey }
+        : null,
+    [activeOrganization, ownerKey],
   );
+  const scopeKey = JSON.stringify(scope);
+  const workspaceOpen = Boolean(boot?.consent && scope);
+  const title = wallet?.organizationId === null ? t('scope.personal') : (wallet?.label ?? '');
+  const remember = (resume: WorkspaceResume) => memory?.workspaces.set(scopeKey, resume);
 
   return (
     <Flexbox className={styles.body}>
-      <header className={styles.toolbar}>
-        <div className={styles.row}>
+      {!workspaceOpen && (
+        <header className={styles.toolbar}>
           <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
             {t('navigation.backToPanaChat')}
           </Button>
-          <h1 className={boot?.consent && ownerKey ? styles.workspaceHeading : styles.toolbarTitle}>
-            {t('title')}
-          </h1>
-          {boot?.consent && ownerKey && (
-            <label className={styles.workspaceSelector}>
-              <span className={styles.workspaceHeading}>{t('scope.label')}</span>
-              <Select
-                aria-label={t('scope.label')}
-                placeholder={t('scope.none')}
-                size="small"
-                value={allowed ? scopeOptionValue(organizationId) : undefined}
-                options={boot.scopes.map((s) => ({
-                  label: s.organizationId === null ? t('scope.personal') : s.label,
-                  value: scopeOptionValue(s.organizationId),
-                }))}
-                onChange={(v) => {
-                  const candidate = boot.scopes.find(
-                    (s) => scopeOptionValue(s.organizationId) === v,
-                  );
-                  if (candidate) setOrganizationId(candidate.organizationId);
-                }}
-              />
-            </label>
-          )}
-        </div>
-        {boot?.consent && (
-          <DropdownMenu
-            items={[
-              {
-                icon: ShieldOff,
-                key: 'revoke',
-                label: t('consent.revoke'),
-                onClick: () => void consent(false),
-              },
-            ]}
-          >
-            <Button
-              aria-label={t('consent.settings')}
-              disabled={busy}
-              icon={MonitorCog}
-              size="small"
-              title={t('consent.settings')}
-              type="text"
-            />
-          </DropdownMenu>
-        )}
-      </header>
+          <h1 className={styles.toolbarTitle}>{t('title')}</h1>
+        </header>
+      )}
       {error && (
         <div className={styles.row} role="alert">
           <Text type="danger">{t('error.device')}</Text>
@@ -155,7 +126,7 @@ function DeviceSession() {
             <h2 className={styles.subtitle}>{t('consent.title')}</h2>
             <p className={styles.prompt}>{t('consent.description')}</p>
             <p className={styles.consentHint}>{t('consent.duration')}</p>
-            <Button disabled={busy} type="primary" onClick={() => void consent(true)}>
+            <Button disabled={busy} type="primary" onClick={() => void consent()}>
               {t('consent.allow')}
             </Button>
           </Flexbox>
@@ -173,19 +144,25 @@ function DeviceSession() {
           )}
           {scope ? (
             <Workspace
-              key={JSON.stringify(scope)}
+              focusWallet={focusWallet}
+              key={scopeKey}
+              organizationSlug={wallet?.slug}
+              resume={memory?.workspaces.get(scopeKey)}
               scope={scope}
-              wallets={boot.scopes
-                .filter((item) => organizationId === null || item.organizationId === organizationId)
-                .map((item) =>
-                  item.organizationId === null ? { ...item, label: t('scope.personal') } : item,
-                )}
-              workspace={
-                organizationId === null
-                  ? t('scope.personal')
-                  : (boot.scopes.find((item) => item.organizationId === organizationId)?.label ??
-                    '')
-              }
+              workspace={title}
+              wallets={boot.scopes.map((item) => ({
+                label: item.organizationId === null ? t('scope.personal') : item.label,
+                organizationId: item.organizationId,
+              }))}
+              onRemember={remember}
+              onSelectWallet={(next, resume) => {
+                if (!boot.scopes.some((item) => item.organizationId === next))
+                  throw new Error('PANABOT_SCOPE_DENIED');
+                remember(resume);
+                memory?.preferredWallets.set(ownerKey, next);
+                setFocusWallet(true);
+                setOrganizationId(next);
+              }}
             />
           ) : (
             <Text role="status">{t('scope.none')}</Text>

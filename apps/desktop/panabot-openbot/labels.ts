@@ -2,6 +2,7 @@ const en = {
   activeAgents: 'View active agents',
   agents: 'Agents',
   archivedChat: 'This agent is archived',
+  backToPanaChat: 'Back to PanaChat',
   closeNavigation: 'Close navigation',
   firstAgent: 'Create your first agent',
   historyError: 'This conversation could not be loaded.',
@@ -21,7 +22,7 @@ const en = {
   edit: 'Agent settings',
   error: 'PanaBot could not complete the action. Try again.',
   groups: 'Groups',
-  integrations: 'Integrations',
+  connections: 'Connections',
   instructions: 'What should this agent do?',
   model: 'Model',
   backToModels: 'Back to models',
@@ -43,6 +44,7 @@ const en = {
   },
   effortLevels: { high: 'High', low: 'Low', medium: 'Medium' },
   loadingModels: 'Loading models…',
+  loadingUsage: 'Loading usage…',
   moreModels: 'More models',
   noModels: 'No available models',
   otherProviders: 'Other providers',
@@ -72,6 +74,7 @@ const fa: typeof en = {
   activeAgents: 'دیدن ایجنت‌های فعال',
   agents: 'ایجنت‌ها',
   archivedChat: 'این ایجنت بایگانی شده است',
+  backToPanaChat: 'بازگشت به پاناچت',
   closeNavigation: 'بستن فهرست',
   firstAgent: 'اولین ایجنت را بسازید',
   historyError: 'این گفت‌وگو بارگیری نشد.',
@@ -91,7 +94,7 @@ const fa: typeof en = {
   edit: 'تنظیمات ایجنت',
   error: 'پانابات نتوانست این کار را انجام دهد. دوباره تلاش کنید.',
   groups: 'گروه‌ها',
-  integrations: 'اتصال‌ها',
+  connections: 'اتصال‌ها',
   instructions: 'این ایجنت چه کاری انجام دهد؟',
   model: 'مدل',
   backToModels: 'بازگشت به مدل‌ها',
@@ -113,6 +116,7 @@ const fa: typeof en = {
   },
   effortLevels: { high: 'زیاد', low: 'کم', medium: 'متوسط' },
   loadingModels: 'در حال بارگیری مدل‌ها…',
+  loadingUsage: 'در حال بارگیری گزارش مصرف…',
   moreModels: 'مدل‌های بیشتر',
   noModels: 'مدلی در دسترس نیست',
   otherProviders: 'سازندگان دیگر',
@@ -142,6 +146,7 @@ const fr: typeof en = {
   activeAgents: 'Voir les agents actifs',
   agents: 'Agents',
   archivedChat: 'Cet agent est archivé',
+  backToPanaChat: 'Retour à PanaChat',
   closeNavigation: 'Fermer la navigation',
   firstAgent: 'Créez votre premier agent',
   historyError: 'Impossible de charger cette conversation.',
@@ -161,7 +166,7 @@ const fr: typeof en = {
   edit: 'Paramètres de l’agent',
   error: 'PanaBot n’a pas pu terminer l’action. Réessayez.',
   groups: 'Groupes',
-  integrations: 'Intégrations',
+  connections: 'Connexions',
   instructions: 'Que doit faire cet agent ?',
   model: 'Modèle',
   backToModels: 'Retour aux modèles',
@@ -184,6 +189,7 @@ const fr: typeof en = {
   },
   effortLevels: { high: 'Élevé', low: 'Faible', medium: 'Moyen' },
   loadingModels: 'Chargement des modèles…',
+  loadingUsage: 'Chargement de la consommation…',
   moreModels: 'Plus de modèles',
   noModels: 'Aucun modèle disponible',
   otherProviders: 'Autres fournisseurs',
@@ -318,7 +324,7 @@ export function workspaceText(locale: string, key: string, params: unknown): str
     case 'app.rail.marketplace':
     case 'sidebar.topbar.marketplace':
     case 'sidebar.topbar.openMarketplace': {
-      return copy.integrations;
+      return copy.connections;
     }
     case 'conversation.threads.view.newPlaceholder':
     case 'conversation.threads.view.placeholder':

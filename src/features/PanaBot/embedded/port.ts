@@ -34,21 +34,39 @@ const panabotCommandSchema = z.custom<PanabotCommand>((value) => {
     !('commandId' in value)
   )
     return false;
+  if (value.type === 'startRun' && 'walletOrganizationId' in value) return false;
   return allowedCommands.has(value.type) && id.safeParse(value.commandId).success;
 });
 const kind = z.enum(['attachment', 'report']);
-const panel = z.enum([
-  'browser',
-  'device',
-  'groups',
-  'integrations',
-  'routines',
-  'skills',
-  'tools',
-]);
+const panel = z.enum(['browser', 'device', 'groups', 'routines', 'skills', 'tools']);
+const resume = z
+  .object({
+    agentId: id.optional(),
+    drafts: z.record(
+      z.string().max(73),
+      z
+        .object({
+          files: z.array(
+            z
+              .object({
+                createdAt: z.number(),
+                id,
+                name: z.string(),
+                size: z.number().nonnegative(),
+              })
+              .strict(),
+          ),
+          text: z.string(),
+        })
+        .strict(),
+    ),
+    threads: z.record(id, id.or(z.literal('main'))),
+  })
+  .strict();
 const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('command'), command: panabotCommandSchema }).strict(),
   z.object({ type: z.literal('attach') }).strict(),
+  z.object({ type: z.literal('backToPanaChat') }).strict(),
   z.object({ type: z.literal('dictate') }).strict(),
   z.object({ type: z.literal('openArtifact'), id }).strict(),
   z.object({ type: z.literal('previewFile'), id, kind }).strict(),
@@ -62,12 +80,27 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openPanel'), panel }).strict(),
+  z.object({ type: z.literal('openConnections'), resume }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
   z.object({ type: z.literal('refreshWalletBalances') }).strict(),
   z
     .object({
+      type: z.literal('usage'),
+      range: z
+        .object({
+          agentId: id.optional(),
+          endDate: z.iso.date(),
+          startDate: z.iso.date(),
+          timeZone: z.string().min(1).max(100),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('selectWallet'),
       organizationId: z.string().min(1).max(180).nullable(),
+      resume,
     })
     .strict(),
   z.object({ type: z.literal('openExternal'), url: z.string().max(4096) }).strict(),
