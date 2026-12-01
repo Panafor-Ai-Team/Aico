@@ -167,6 +167,7 @@ const gateway = createServer(async (req, res) => {
         { displayName: 'Claude Fixture', id: 'claude-fixture' },
         { displayName: 'GPT Fixture', id: 'gpt-fixture' },
         { displayName: 'Gemini Fixture', id: 'google/gemini-fixture' },
+        { displayName: 'Unassigned Fixture', id: 'unassigned-fixture' },
         { displayName: 'Private Model', id: 'managed/hidden', visible: false },
       ],
       'aicoBilling.getManagedProviderStatus': {
@@ -847,6 +848,27 @@ async function verifyTheme(page, guest) {
   );
 }
 
+async function inspectTabTitle(page, label) {
+  const title = page
+    .locator('[data-tab-title]:visible')
+    .filter({ hasText: new RegExp(`^${label}$`) });
+  await expect(title.first()).toBeVisible();
+  return title.first().evaluate((node) => {
+    const label = document.createRange();
+    label.selectNodeContents(node);
+    const text = label.getBoundingClientRect();
+    const bounds = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return {
+      direction: style.direction,
+      fits: text.left >= bounds.left - 1 && text.right <= bounds.right + 1,
+      mask: style.maskImage,
+      opacity: style.opacity,
+      overflow: style.textOverflow,
+    };
+  });
+}
+
 async function verifyLocales(page, guest) {
   for (const [locale, direction, agents, newThread, empty, back] of [
     ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟', 'بازگشت به پاناچت'],
@@ -892,6 +914,24 @@ async function verifyLocales(page, guest) {
       'fa-IR': 'مدل‌های بیشتر',
       'fr-FR': 'Plus de modèles',
     }[locale];
+    const [homeTitle, botTitle, otherProviders] = {
+      'en-US': ['Home', 'PanaBot', 'Other providers'],
+      'fa-IR': ['خانه', 'پانابات', 'سازندگان دیگر'],
+      'fr-FR': ['Accueil', 'PanaBot', 'Autres fournisseurs'],
+    }[locale];
+    const tabLabels = [homeTitle, botTitle];
+    const inspectTitles = () => Promise.all(tabLabels.map((label) => inspectTabTitle(page, label)));
+    const tabTitles = await inspectTitles();
+    if (direction === 'rtl') {
+      try {
+        await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+        await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        tabTitles.push(...(await inspectTitles()));
+        await saveScreenshot(page, 'tab-titles-fa-dark.png');
+      } finally {
+        await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
+      }
+    }
     const small =
       locale === 'fa-IR'
         ? await setWindowSize(desktop, { height: 800, width: 1000, zoom: 1.75 })
@@ -923,6 +963,21 @@ async function verifyLocales(page, guest) {
       await more.press(direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight');
       const googleGroup = modelMenu.getByRole('group', { name: 'Google' });
       await expect(googleGroup).toBeVisible();
+      const providerGroups = modelMenu.locator('[role="group"][aria-label]');
+      await expect(providerGroups).toHaveCount(3);
+      const titlesFit = { direction, fits: true, mask: 'none', opacity: '1', overflow: 'ellipsis' };
+      expect({
+        providerGroups: await providerGroups.evaluateAll((groups) =>
+          groups.map((group) => group.getAttribute('aria-label')),
+        ),
+        tabTitles,
+      }).toEqual({
+        providerGroups: ['OpenAI', 'Google', otherProviders],
+        tabTitles: Array.from({ length: direction === 'rtl' ? 4 : 2 }).fill(titlesFit),
+      });
+      await expect(
+        providerGroups.last().getByRole('menuitemradio', { name: 'Unassigned Fixture' }),
+      ).toBeVisible();
       if (small) {
         await expect(modelMenu.getByRole('menuitem', { name: 'بازگشت به مدل‌ها' })).toBeFocused();
         await expect

@@ -122,7 +122,7 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     /* The button and the room for it are one rule on purpose: reserving the footprint
        full-time cost the title 17px it almost never needed, and revealing the button
-       without the reservation would run the title's fade straight under it. Sharing a
+       without the reservation would let the title run under it. Sharing a
        selector makes the second state unreachable. Both sides ease over the same 0.15s,
        so the gap opens exactly as the glyph arrives.
 
@@ -133,16 +133,12 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
        mid-pin.
 
        A lone tab never mounts the button (the last tab cannot close), so :has([data-
-       tab-close]) keeps the title margin from opening a hole for a control that is not
-       there — which otherwise still ran the mask gradient in as if a close affordance
-       were arriving.
+       tab-close]) only reserves the space when there is a close affordance.
 
        :has() also carries the keyboard path — the button is focusable at these tiers, so
        without it a tabbing user would land on something invisible.
 
-       Reservation is 20px button + 3px inset - the tab's own 6px end padding. Margin
-       rather than padding: the mask applies to the padding box, so padding would put the
-       gradient inside the reservation instead of at the text's edge. */
+       Reservation is 20px button + 3px inset - the tab's own 6px end padding. */
     &[data-tier='full']:hover:has([data-tab-close]),
     &[data-tier='compact']:hover:has([data-tab-close]),
     &[data-tier='full']:has([data-tab-close]:focus-visible),
@@ -250,17 +246,12 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     font-size: 12px;
     color: ${cssVar.colorText};
+    text-overflow: ellipsis;
     white-space: nowrap;
 
     transition:
       margin-inline-end 0.15s ${cssVar.motionEaseInOut},
       opacity 0.12s ${cssVar.motionEaseInOut};
-
-    /* The one physical direction left in this file — mask-image has no logical form, and
-       nothing in the app sets dir="rtl". max(60%, …) caps the ramp at 40% of the box:
-       a narrow tab leaves the title barely 22px to live in, and a flat 20px ramp would
-       swallow the whole word rather than trailing it off. */
-    mask-image: linear-gradient(to right, #000 max(60%, calc(100% - 20px)), transparent);
   `,
   newTabButton: css`
     display: inline-flex;

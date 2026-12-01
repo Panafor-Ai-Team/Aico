@@ -42,9 +42,9 @@ export function ModelPicker(props: {
 }) {
   const copy = () => labelsFor(props.locale);
   const providerList = createMemo(() =>
-    [...new Set(props.models.map(({ provider }) => provider))].map((id) =>
-      catalogProvider(id, copy().otherProviders),
-    ),
+    [...new Set(props.models.map(({ provider }) => provider))]
+      .sort((a, b) => Number(a === '') - Number(b === ''))
+      .map((id) => catalogProvider(id, copy().otherProviders)),
   );
   const models = createMemo(() => {
     const names = new Map(providerList().map(({ id, name }) => [id, name]));
