@@ -52,6 +52,7 @@ if (voiceFixture)
   assert(path.isAbsolute(voiceFixture), 'Pass an absolute synthetic voice fixture directory.');
 const subject = 'offline-desktop-test';
 const paidModel = 'managed/test';
+const autoModel = 'openrouter/auto';
 const botName = 'خلاصه‌نویس جلسه';
 const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
 const mainPrompt = 'Summarize the selected rows.';
@@ -144,8 +145,9 @@ const gateway = createServer(async (req, res) => {
     }
     const outputs = {
       'aiModel.getAiProviderModelList': [
-        { displayName: 'PanaChat Auto', id: 'openrouter/auto' },
         { displayName: 'PanaChat Fast', id: 'managed/reference' },
+        { description: 'Routes each request automatically', displayName: autoModel, id: autoModel },
+        { displayName: 'Duplicate router', id: 'aico/auto' },
         {
           contextWindowTokens: 128_000,
           description: 'Reasoning for multi-step work',
@@ -396,13 +398,29 @@ async function createBot(guest) {
   const form = guest.getByRole('dialog');
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
-  const model = form.getByRole('button', { name: /^Model, PanaChat Fast/ });
+  const model = form.getByRole('button', { name: /^Model, PanaChat Auto, Default$/i });
   await expect(model).toBeVisible();
   await model.click();
   const menu = modelPickerSurface(guest);
   const additional = modelPickerSurface(guest, 'more');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitemradio', { name: /Auto|Private Model/ })).toHaveCount(0);
+  await expect(menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(
+    menu.getByRole('menuitemradio', { name: /openrouter\/auto|Private Model/ }),
+  ).toHaveCount(0);
+  await menu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
+  await modelPickerSurface(guest, 'effort')
+    .getByRole('menuitemradio', { name: /^Medium/ })
+    .click();
+  const selectedModel = form.locator('.panabot-model-trigger');
+  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  const review = form.getByRole('region', { name: 'Selected model', exact: true });
+  await expect(review.getByText('Effort set to Medium', { exact: true })).toBeVisible();
+
+  await selectedModel.click();
   await menu.getByRole('menuitem', { name: 'More models' }).press('ArrowRight');
   const additionalModel = additional.getByRole('menuitemradio', { name: 'Gemini Fixture' });
   await expect(additionalModel).toBeVisible();
@@ -411,12 +429,14 @@ async function createBot(guest) {
   await menu.getByRole('menuitemradio', { name: /PanaChat Standard/ }).click();
   await expect(menu).toBeHidden();
   await expect(form.getByRole('button', { name: /Model, PanaChat Standard/ })).toBeVisible();
-  const review = form.getByRole('region', { name: 'Selected model', exact: true });
   await expect(review.getByText('128K tokens', { exact: true })).toBeVisible();
   await expect(review.getByText('$1.25', { exact: true })).toBeVisible();
   await expect(review.getByText('$2.50', { exact: true })).toBeVisible();
   await expect(review.getByText('Catalog rates per million tokens', { exact: true })).toBeVisible();
-  await expect(review.getByText('Switched from PanaChat Fast', { exact: true })).toBeVisible();
+  await expect(review.getByText(/^Switched from PanaChat Auto$/i)).toBeVisible();
+  await selectedModel.click();
+  await menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i }).click();
+  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
@@ -883,6 +903,20 @@ async function verifyLocales(page, guest) {
       await expect(trigger).toHaveAccessibleName(new RegExp('^' + modelLabel));
       await trigger.press('Space');
       const mainMenu = modelPickerSurface(guest);
+      if (small) {
+        const effort = mainMenu.getByRole('menuitem', { name: /^سطح تفکر/ });
+        await effort.press('ArrowLeft');
+        const medium = mainMenu.getByRole('menuitemradio', { name: /^متوسط/ });
+        await expect(medium).toBeVisible();
+        await saveScreenshot(page, 'model-picker-effort-fa.png');
+        await medium.click();
+        await expect(trigger).toHaveAccessibleName(/متوسط$/);
+        await trigger.click();
+        await effort.click();
+        await mainMenu.getByRole('menuitemradio', { name: /^زیاد/ }).click();
+        await expect(trigger).toHaveAccessibleName(/زیاد$/);
+        await trigger.press('Space');
+      }
       const modelMenu = small ? mainMenu : modelPickerSurface(guest, 'more');
       const more = mainMenu.getByRole('menuitem', { name: moreLabel, exact: true });
       await expect(more).toBeVisible();
@@ -1273,12 +1307,13 @@ try {
     .getByRole('button', { name: /^Model,/ });
   const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
-  await expect(modelPicker).toContainText('PanaChat Standard');
+  await expect(modelPicker).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  assert.equal(await savedModel(), autoModel);
   await modelPicker.press('ArrowDown');
   await expect(pickerMenu).toBeVisible();
   await expect(pickerMenu.getByText('Reasoning for multi-step work')).toBeVisible();
   await expect(pickerMenu.getByRole('menuitemradio')).toHaveCount(4);
-  await expect(pickerMenu.getByRole('menuitemradio', { name: /PanaChat Standard/ })).toBeFocused();
+  await expect(pickerMenu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toBeFocused();
   await saveScreenshot(page, 'model-picker-featured.png');
   await page.keyboard.press('Escape');
   await expect(pickerMenu).toBeHidden();
@@ -1298,13 +1333,14 @@ try {
   for (const [id, label] of [
     ['managed/reference', 'PanaChat Fast'],
     [paidModel, 'PanaChat Standard'],
+    [autoModel, 'PanaChat Auto'],
   ]) {
-    await pickerMenu.getByRole('menuitemradio', { name: new RegExp(label) }).click();
+    await pickerMenu.getByRole('menuitemradio', { name: new RegExp(label, 'i') }).click();
     await expect.poll(savedModel).toBe(id);
     await navigateSection(guest, 'tasks');
     await navigateSection(guest, 'agents');
-    await expect(modelPicker).toContainText(label);
-    if (id !== paidModel) await modelPicker.click();
+    await expect(modelPicker).toContainText(new RegExp(label, 'i'));
+    if (id !== autoModel) await modelPicker.click();
   }
   await modelPicker.click();
   await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).press('ArrowRight');
@@ -1313,21 +1349,8 @@ try {
     .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.reasoningEffort)
     .toBe('high');
   await expect(modelPicker).toContainText('High');
-  await assert.rejects(
-    invoke(page, 'send', {
-      command: {
-        commandId: randomUUID(),
-        instructions: '',
-        model: 'openrouter/auto',
-        name: 'Removed model',
-        type: 'saveBot',
-      },
-      scope,
-    }),
-    /PANABOT_MODEL_DENIED/,
-  );
   log(
-    'the supplied Arc model picker hid aliases, supported the keyboard and saved a catalog model and its effort',
+    'PanaChat Auto defaulted in the agent form and saved reasoning levels via mouse and keyboard',
   );
   await setFocus(page, false);
   await verifyDisplay(guest);
@@ -1340,8 +1363,10 @@ try {
   const bot = created.bots[0];
   assert.equal(bot.name, botName);
   assert.equal(bot.instructions, instructions);
-  assert.equal(bot.model, paidModel);
+  assert.equal(bot.model, autoModel);
   const catalog = await invoke(page, 'models', { scope });
+  assert.equal(catalog[0].id, autoModel);
+  assert.equal(catalog.filter(({ id }) => id.endsWith('/auto')).length, 1);
   assert(catalog.some((model) => model.id === paidModel));
   const dictation = await getDictationStatus(page, scope);
   assert.equal(typeof dictation.engine, 'boolean');
@@ -1398,7 +1423,7 @@ try {
   assert.deepEqual(firstRun.attachmentIds, [uploaded.id]);
   assert.equal(initial.runs.length, 1);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].model, paidModel);
+  assert.equal(calls[0].model, autoModel);
   assert.equal(calls[0].reasoning_effort, 'high');
   assert.deepEqual(calls[0].aicoBilling, { source: 'personal' });
   assert.deepEqual(

@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 
+import { MANAGED_AUTO_MODEL_ID, OPENROUTER_AUTO_DISPLAY_NAME } from '@lobechat/business-const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PanabotScope } from '~common/panabot/contracts';
@@ -22,7 +23,7 @@ const uuid = () => randomUUID();
 
 describe('desktop device, account and model boundary', () => {
   let root: string, address: string, owner: string, runtime: PanabotRuntime;
-  let organization: boolean, wallet: number, modelText: string;
+  let organization: boolean, autoEnabled: boolean, wallet: number, modelText: string;
   let reply: ((body: { messages: Array<{ content: string; role: string }> }) => string) | undefined;
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
@@ -36,6 +37,7 @@ describe('desktop device, account and model boundary', () => {
     root = await mkdtemp(nodePath.join(tmpdir(), 'panabot-runtime-'));
     owner = 'first-user';
     organization = true;
+    autoEnabled = true;
     wallet = 100;
     modelText = frame('text', 'گزارش') + frame('stop', 'stop');
     calls = [];
@@ -77,9 +79,9 @@ describe('desktop device, account and model boundary', () => {
           ],
         },
         'aiModel.getAiProviderModelList': [
-          { id: 'openrouter/auto', displayName: 'Old alias' },
-          { id: 'aico/auto' },
           { id: 'managed/test', settings: { extendParams: ['reasoningEffort'] } },
+          { id: MANAGED_AUTO_MODEL_ID, displayName: MANAGED_AUTO_MODEL_ID, enabled: autoEnabled },
+          { id: 'aico/auto' },
           { id: 'claude-fixture', description: 'One line', displayName: 'Claude Fixture' },
           { id: 'wrong:free' },
           { id: 'off', visible: false },
@@ -198,33 +200,50 @@ describe('desktop device, account and model boundary', () => {
     await expect(snapshot(s)).rejects.toThrow('PANABOT_SCOPE_DENIED');
   });
 
-  it('excludes router aliases from the catalog and never dispatches a legacy Auto run', async () => {
+  it('offers branded Auto first and honors its reasoning level without catalog metadata', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const models = await runtime.model.models(s);
+    expect(models.map(({ id }) => id)).toEqual([MANAGED_AUTO_MODEL_ID, 'managed/test']);
+    expect(models[0]).toMatchObject({
+      label: OPENROUTER_AUTO_DISPLAY_NAME,
+      reasoningEfforts: ['low', 'medium', 'high'],
+    });
+    const personal = await runtime.model.models(await scope());
+    expect(personal.map(({ id }) => id)).toEqual([
+      MANAGED_AUTO_MODEL_ID,
+      'managed/test',
+      'claude-fixture',
+    ]);
+    expect(personal[2]).toMatchObject({ description: 'One line', provider: 'anthropic' });
+    expect(personal[2]).not.toHaveProperty('reasoningEfforts');
+
+    const id = await bot(s, 'aico/auto', 'high');
+    expect((await snapshot(s)).bots[0]).toMatchObject({
+      model: MANAGED_AUTO_MODEL_ID,
+      reasoningEffort: 'high',
+    });
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+      body: {
+        aicoBilling: { organizationId: 'acme', source: 'organization' },
+        model: MANAGED_AUTO_MODEL_ID,
+        reasoning_effort: 'high',
+      },
+    });
+  });
+
+  it('honors disabled Auto rows even when an older agent still uses Auto', async () => {
     runtime.setConsent(true);
     const s = await scope();
-    const models = await runtime.model.models(s);
-    expect(models.map(({ id }) => id)).toEqual(['managed/test', 'claude-fixture']);
-    expect(models[1]).toMatchObject({ description: 'One line', provider: 'anthropic' });
-    expect(models[1]).not.toHaveProperty('reasoningEfforts');
-    expect((await runtime.model.models(await scope('acme'))).map(({ id }) => id)).toEqual([
+    const id = await bot(s, MANAGED_AUTO_MODEL_ID);
+    autoEnabled = false;
+    expect((await runtime.model.models(s)).map(({ id }) => id)).toEqual([
       'managed/test',
+      'claude-fixture',
     ]);
-    await expect(bot(s, 'openrouter/auto')).rejects.toThrow('PANABOT_MODEL_DENIED');
-
-    const legacy = await runtime.withWorkspace(s, ({ repo }) =>
-      repo.execute({
-        commandId: uuid(),
-        instructions: '',
-        model: 'openrouter/auto',
-        name: 'Existing agent',
-        type: 'saveBot',
-      }),
-    );
-    await runtime.send(s, {
-      botId: legacy.bots[0].id,
-      commandId: uuid(),
-      prompt: 'Hi',
-      type: 'startRun',
-    });
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
     await vi.waitFor(async () =>
       expect((await snapshot(s)).runs[0]).toMatchObject({
         reason: 'PANABOT_MODEL_DENIED',

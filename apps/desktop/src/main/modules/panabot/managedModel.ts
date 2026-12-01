@@ -1,6 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import { DEFAULT_PROVIDER, isManagedAutoModelId } from '@lobechat/business-const';
+import {
+  DEFAULT_PROVIDER,
+  isManagedAutoModelId,
+  MANAGED_AUTO_MODEL_ID,
+  OPENROUTER_AUTO_DISPLAY_NAME,
+} from '@lobechat/business-const';
 import { parseToolCalls } from '@lobechat/model-runtime/helpers/parseToolCalls';
 import { getLines, getMessages } from '@lobechat/utils/client/fetchEventSource/parse';
 import { isAiModelVisible, isFreeAiModel, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
@@ -281,37 +286,46 @@ export class PanabotManagedModel {
       if (!grants.success) return blocked('PANABOT_SCOPE_DENIED');
       allowed = new Set(grants.data.modelIds);
     }
-    return catalog.data
-      .filter(
-        (row) =>
-          !isManagedAutoModelId(row.id) &&
-          (!row.type || row.type === 'chat') &&
-          row.enabled !== false &&
-          isAiModelVisible(row) &&
-          !isFreeAiModel(row) &&
-          (!allowed || allowed.has(row.id)),
-      )
-      .map((row) => {
-        const input = row.pricing?.units.find((unit) => unit?.name === 'textInput')?.rate;
-        const output = row.pricing?.units.find((unit) => unit?.name === 'textOutput')?.rate;
-        return {
-          ...(row.contextWindowTokens &&
-            row.contextWindowTokens > 0 && {
-              contextWindowTokens: row.contextWindowTokens,
+    return (
+      catalog.data
+        .filter(
+          (row) =>
+            (!row.type || row.type === 'chat') &&
+            row.enabled !== false &&
+            isAiModelVisible(row) &&
+            !isFreeAiModel(row) &&
+            // Auto is a product route usable with any wallet, per the managed chat policy.
+            (row.id === MANAGED_AUTO_MODEL_ID ||
+              (!isManagedAutoModelId(row.id) && (!allowed || allowed.has(row.id)))),
+        )
+        // The first available catalog entry is the default for new agents.
+        .toSorted(
+          (a, b) => Number(b.id === MANAGED_AUTO_MODEL_ID) - Number(a.id === MANAGED_AUTO_MODEL_ID),
+        )
+        .map((row) => {
+          const auto = row.id === MANAGED_AUTO_MODEL_ID;
+          const input = row.pricing?.units.find((unit) => unit?.name === 'textInput')?.rate;
+          const output = row.pricing?.units.find((unit) => unit?.name === 'textOutput')?.rate;
+          return {
+            ...(row.contextWindowTokens &&
+              row.contextWindowTokens > 0 && {
+                contextWindowTokens: row.contextWindowTokens,
+              }),
+            description: row.description?.trim().replaceAll(/\s+/g, ' '),
+            id: row.id,
+            label: auto ? OPENROUTER_AUTO_DISPLAY_NAME : row.displayName?.trim() || row.id,
+            ...(row.pricing &&
+              (input !== undefined || output !== undefined) && {
+                pricing: { currency: row.pricing.currency, input, output },
+              }),
+            provider: modelProvider(row.id),
+            // The managed Auto route accepts reasoning_effort even on older catalog rows.
+            ...((auto || row.settings?.extendParams?.includes('reasoningEffort')) && {
+              reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
             }),
-          description: row.description?.trim().replaceAll(/\s+/g, ' '),
-          id: row.id,
-          label: row.displayName?.trim() || row.id,
-          ...(row.pricing &&
-            (input !== undefined || output !== undefined) && {
-              pricing: { currency: row.pricing.currency, input, output },
-            }),
-          provider: modelProvider(row.id),
-          ...(row.settings?.extendParams?.includes('reasoningEffort') && {
-            reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
-          }),
-        };
-      });
+          };
+        })
+    );
   }
 
   async complete(
@@ -327,7 +341,7 @@ export class PanabotManagedModel {
     reasoningEffort?: PanabotReasoningEffort,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
-    if (isManagedAutoModelId(model)) return blocked('PANABOT_MODEL_DENIED');
+    const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
     const readWallet = async (syncLive: boolean) => {
       const wallet = billing.safeParse(
         await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
@@ -341,7 +355,7 @@ export class PanabotManagedModel {
       const liveReason = walletBlockReason(await readWallet(true), scope);
       if (liveReason) return blocked(liveReason);
     }
-    const selectedModel = (await this.models(scope, signal)).find((item) => item.id === model);
+    const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
     if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
     const { server, token } = await this.credential(scope.ownerKey);
     const payer = scope.organizationId
@@ -354,7 +368,7 @@ export class PanabotManagedModel {
         body: JSON.stringify({
           aicoBilling: payer,
           messages,
-          model,
+          model: selectedModel.id,
           ...(reasoningEffort &&
             selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
               reasoning_effort: reasoningEffort,
