@@ -101,6 +101,7 @@ const product: Readonly<Record<string, readonly [en: string, fr: string, fa: str
   'app.rail.crm': ['Contacts', 'Contacts', 'مخاطبان'],
   'app.rail.schedule': ['Schedule', 'Calendrier', 'تقویم'],
   'app.rail.workflows': ['Workflows', 'Flux de travail', 'گردش‌کارها'],
+  'usage.metric.cost': ['USD', 'USD', 'دلاری'],
   'usage.noCostEstimate': ['Cost unavailable', 'Coût indisponible', 'هزینه نامشخص'],
   'usage.panel.loadFailed': [
     'Could not load usage for this workspace.',
@@ -181,7 +182,6 @@ const persian: Readonly<Record<string, string>> = {
   'usage.exactCost': '{amount} دلار آمریکا',
   'usage.footer': 'آغاز ثبت {started} · آخرین به‌روزرسانی {updated}',
   'usage.knownTokens': 'توکن‌های ثبت‌شده به‌جز خواندن از حافظهٔ موقت',
-  'usage.metric.cost': 'هزینه',
   'usage.metric.tokens': 'توکن',
   'usage.monthlyCost': 'هزینهٔ ماهانه',
   'usage.monthlyTokens': 'توکن‌های ماهانه',

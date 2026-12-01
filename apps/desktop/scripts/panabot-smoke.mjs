@@ -878,29 +878,41 @@ async function verifyUsageWithoutCost(page, guest) {
   const amount = summary.locator('.agent-usage-hero [aria-hidden="true"]');
   const metric = usage.getByRole('button', { name: /^Usage metric/ });
   const notice = 'The dollar amount for this period is unavailable.';
+
+  await changeLocale(page, guest, 'fa-IR');
+  await navigateSection(guest, 'usage', 'fa-IR');
+  const persianMetric = usage.getByRole('button', { name: /^معیار مصرف/ });
+  const persianNotice = 'مبلغ دلاری این بازه در دسترس نیست.';
+  await expect(persianMetric).toHaveText('توکن');
+  await persianMetric.click();
+  const dollars = guest.getByRole('option', { name: 'دلاری', exact: true });
+  await expect(dollars).toBeVisible();
+  await dollars.click();
+  await expect(persianMetric).toHaveText('دلاری');
+  await expect(usage.getByRole('status')).toHaveText(persianNotice);
+  await usage.getByRole('button', { name: 'نمایش مصرف توکن', exact: true }).press('Enter');
+  await expect(persianMetric).toHaveText('توکن');
+  await expect(usage.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('۷۰۲');
+  await expect(
+    usage.getByRole('region', { name: 'خلاصهٔ مصرف' }).getByText(/هزینه نامشخص/),
+  ).toBeVisible();
+  await saveScreenshot(page, 'usage-702-fa.png');
+  await navigateSection(guest, 'agents', 'fa-IR');
+
+  await changeLocale(page, guest, 'en-US');
   await navigateSection(guest, 'usage');
   await expect(amount).toHaveText('702');
   await expect(metric).toHaveText('Tokens');
   await expect(usage.getByRole('status')).toHaveText(notice);
   await metric.click();
-  await guest.getByRole('option', { name: 'Cost', exact: true }).click();
+  await guest.getByRole('option', { name: 'USD', exact: true }).click();
   await expect(summary).toHaveCount(0);
   await expect(usage.getByRole('status')).toHaveText(notice);
   await usage.getByRole('button', { name: 'View token usage' }).press('Enter');
   await expect(amount).toHaveText('702');
   await expect(metric).toBeFocused();
   await navigateSection(guest, 'agents');
-  await changeLocale(page, guest, 'fa-IR');
-  await navigateSection(guest, 'usage', 'fa-IR');
-  await expect(usage.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('۷۰۲');
-  await expect(usage.getByRole('status')).toHaveText('مبلغ دلاری این بازه در دسترس نیست.');
-  await expect(
-    usage.getByRole('region', { name: 'خلاصهٔ مصرف' }).getByText(/هزینه نامشخص/),
-  ).toBeVisible();
-  await saveScreenshot(page, 'usage-702-fa.png');
-  await navigateSection(guest, 'agents', 'fa-IR');
-  await changeLocale(page, guest, 'en-US');
-  log('702 recorded tokens are visible without a fabricated dollar amount in English and Persian');
+  log('the usage selector names USD and token views correctly in Persian and English');
 }
 
 async function verifyUsageWithBillingRecord(page, guest, run) {
@@ -920,14 +932,22 @@ async function verifyUsageWithBillingRecord(page, guest, run) {
   const usage = guest.locator('[data-panabot-section="usage"]');
   const amount = () => usage.locator('.agent-usage-hero [aria-hidden="true"]');
   await navigateSection(guest, 'usage');
-  await expect(usage.getByRole('button', { name: /^Usage metric/ })).toHaveText('Cost');
+  await expect(usage.getByRole('button', { name: /^Usage metric/ })).toHaveText('USD');
   await expect(amount()).toHaveText('$0.000008');
   await expect(usage.getByText('The dollar amount for this period is unavailable.')).toHaveCount(0);
   usageStatement = [];
   await usage.getByRole('button', { name: 'Refresh usage' }).click();
   await expect(amount()).toHaveText('$0.000008');
   await saveScreenshot(page, 'usage-recovered-702.png');
-  await navigateSection(guest, 'agents');
+
+  await changeLocale(page, guest, 'fr-FR');
+  const frenchMetric = usage.getByRole('button', { name: /^Mesure de l’utilisation/ });
+  await expect(frenchMetric).toHaveText('USD');
+  await frenchMetric.click();
+  await guest.getByRole('option', { name: 'Jetons', exact: true }).click();
+  await expect(amount()).toHaveText('702');
+  await navigateSection(guest, 'agents', 'fr-FR');
+  await changeLocale(page, guest, 'en-US');
   log('matched the legacy 702-token receipt with its metered USD amount and retained it locally');
 }
 
