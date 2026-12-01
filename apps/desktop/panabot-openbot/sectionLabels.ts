@@ -24,6 +24,10 @@ const terms = {
     invalidZone: 'Enter a valid IANA time zone, such as Europe/London.',
     attachFailed: 'Could not add this file.',
     scheduleFailed: 'Could not save this schedule.',
+    usageCostUnavailable: 'The dollar amount for this period is unavailable.',
+    usagePartialCost: (recorded: string, total: string) =>
+      `Cost is recorded for ${recorded} of ${total} requests.`,
+    usageShowTokens: 'View token usage',
   },
   fa: {
     backTasks: 'بازگشت به کارها',
@@ -50,6 +54,10 @@ const terms = {
     invalidZone: 'یک منطقهٔ زمانی معتبر مانند Asia/Tehran وارد کنید.',
     attachFailed: 'افزودن فایل انجام نشد.',
     scheduleFailed: 'ذخیرهٔ زمان‌بندی انجام نشد.',
+    usageCostUnavailable: 'مبلغ دلاری این بازه در دسترس نیست.',
+    usagePartialCost: (recorded: string, total: string) =>
+      `هزینهٔ ${recorded} درخواست از ${total} درخواست ثبت شده است.`,
+    usageShowTokens: 'نمایش مصرف توکن',
   },
   fr: {
     backTasks: 'Retour aux tâches',
@@ -76,6 +84,10 @@ const terms = {
     invalidZone: 'Saisissez un fuseau IANA valide, par exemple Europe/Paris.',
     attachFailed: 'Impossible d’ajouter ce fichier.',
     scheduleFailed: 'Impossible d’enregistrer cette planification.',
+    usageCostUnavailable: 'Le montant en dollars de cette période est indisponible.',
+    usagePartialCost: (recorded: string, total: string) =>
+      `Le coût de ${recorded} requêtes sur ${total} a été enregistré.`,
+    usageShowTokens: 'Afficher les jetons utilisés',
   },
 };
 const language = (locale: string) =>
@@ -89,6 +101,7 @@ const product: Readonly<Record<string, readonly [en: string, fr: string, fa: str
   'app.rail.crm': ['Contacts', 'Contacts', 'مخاطبان'],
   'app.rail.schedule': ['Schedule', 'Calendrier', 'تقویم'],
   'app.rail.workflows': ['Workflows', 'Flux de travail', 'گردش‌کارها'],
+  'usage.noCostEstimate': ['Cost unavailable', 'Coût indisponible', 'هزینه نامشخص'],
   'usage.panel.loadFailed': [
     'Could not load usage for this workspace.',
     'Impossible de charger la consommation de cet espace.',
@@ -172,7 +185,6 @@ const persian: Readonly<Record<string, string>> = {
   'usage.metric.tokens': 'توکن',
   'usage.monthlyCost': 'هزینهٔ ماهانه',
   'usage.monthlyTokens': 'توکن‌های ماهانه',
-  'usage.noCostEstimate': 'هزینه ثبت نشده است',
   'usage.panel.agents': 'انتخاب ایجنت برای گزارش مصرف',
   'usage.panel.allAgents': 'همهٔ ایجنت‌ها',
   'usage.panel.label': 'گزارش مصرف ایجنت‌ها',

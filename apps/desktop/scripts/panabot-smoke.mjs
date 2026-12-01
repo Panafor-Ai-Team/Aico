@@ -160,14 +160,16 @@ const gateway = createServer(async (req, res) => {
               totalTokens: 10,
             }
           : currentPrompt === mainPrompt
-            ? {
-                cost: 0,
-                inputCachedTokens: 5,
-                totalInputTokens: 28,
-                totalOutputTokens: 14,
-                totalTokens: 42,
-              }
-            : undefined;
+            ? { totalTokens: 702 }
+            : currentPrompt === firstThreadPrompt
+              ? {
+                  cost: 0,
+                  inputCachedTokens: 5,
+                  totalInputTokens: 28,
+                  totalOutputTokens: 14,
+                  totalTokens: 42,
+                }
+              : undefined;
       if (metering) res.write('event: usage\ndata: ' + JSON.stringify(metering) + '\n\n');
       res.end('event: stop\ndata: "stop"\n\n');
       return;
@@ -818,7 +820,7 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(messages(guest).getByText(prompt, { exact: true })).toHaveCount(0);
   await expect(model).toContainText(/PanaChat Auto/i);
   assert(!(await invoke(page, 'snapshot', { scope })).runs.some((item) => item.id === run.id));
-  await verifyUsageReport(page, guest, botName, '37', 'personal');
+  await verifyUsageReport(page, guest, botName, '739', 'personal');
   await navigateSection(guest, 'agents');
   await expect(composer(guest)).toHaveText(personalDraft);
   await verifyConnectorNavigation(page, guest, true);
@@ -835,6 +837,15 @@ async function verifyUsageReport(page, guest, bot, tokens, name) {
   const usage = guest.locator('[data-panabot-section="usage"]');
   await expect(usage.getByRole('heading', { name: 'Usage', exact: true })).toBeVisible();
   await expect(usage.getByRole('region', { name: 'Usage summary' })).toBeVisible();
+  const summary = usage.getByRole('region', { name: 'Usage summary' });
+  if (name === 'personal') {
+    await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('$0.00');
+    await expect(
+      usage.getByRole('status').filter({ hasText: /^Cost is recorded for 1 of \d+ requests\.$/ }),
+    ).toBeVisible();
+  } else {
+    await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('$0.00001');
+  }
   const metric = usage.getByRole('button', { name: /^Usage metric/ });
   await metric.click();
   await guest.getByRole('option', { name: 'Tokens', exact: true }).click();
@@ -844,7 +855,6 @@ async function verifyUsageReport(page, guest, bot, tokens, name) {
   const agents = usage.getByRole('button', { name: /^Usage agents/ });
   await agents.click();
   await guest.getByRole('option', { name: bot, exact: true }).click();
-  const summary = usage.getByRole('region', { name: 'Usage summary' });
   await expect(summary.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText(tokens);
   await expect(usage.getByRole('button', { name: 'Refresh usage' })).toBeEnabled();
   await usage.getByRole('button', { name: 'Refresh usage' }).click();
@@ -857,6 +867,37 @@ async function verifyUsageReport(page, guest, bot, tokens, name) {
     usage.getByRole('table', { name: 'Daily usage and cost' }).getByRole('row'),
   ).toHaveCount(8);
   log('OpenBot usage controls, scoped metering and daily table verified for ' + name);
+}
+
+async function verifyUsageWithoutCost(page, guest) {
+  const usage = guest.locator('[data-panabot-section="usage"]');
+  const summary = usage.getByRole('region', { name: 'Usage summary' });
+  const amount = summary.locator('.agent-usage-hero [aria-hidden="true"]');
+  const metric = usage.getByRole('button', { name: /^Usage metric/ });
+  const notice = 'The dollar amount for this period is unavailable.';
+  await navigateSection(guest, 'usage');
+  await expect(amount).toHaveText('702');
+  await expect(metric).toHaveText('Tokens');
+  await expect(usage.getByRole('status')).toHaveText(notice);
+  await metric.click();
+  await guest.getByRole('option', { name: 'Cost', exact: true }).click();
+  await expect(summary).toHaveCount(0);
+  await expect(usage.getByRole('status')).toHaveText(notice);
+  await usage.getByRole('button', { name: 'View token usage' }).press('Enter');
+  await expect(amount).toHaveText('702');
+  await expect(metric).toBeFocused();
+  await navigateSection(guest, 'agents');
+  await changeLocale(page, guest, 'fa-IR');
+  await navigateSection(guest, 'usage', 'fa-IR');
+  await expect(usage.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('۷۰۲');
+  await expect(usage.getByRole('status')).toHaveText('مبلغ دلاری این بازه در دسترس نیست.');
+  await expect(
+    usage.getByRole('region', { name: 'خلاصهٔ مصرف' }).getByText(/هزینه نامشخص/),
+  ).toBeVisible();
+  await saveScreenshot(page, 'usage-702-fa.png');
+  await navigateSection(guest, 'agents', 'fa-IR');
+  await changeLocale(page, guest, 'en-US');
+  log('702 recorded tokens are visible without a fabricated dollar amount in English and Persian');
 }
 
 async function verifyConnectorNavigation(page, guest, fromSettings) {
@@ -1999,8 +2040,8 @@ try {
   await submitPrompt(guest, mainPrompt);
   const firstRun = await terminalRun(page, scope, mainPrompt);
   assert.equal(firstRun.result, report);
-  assert.equal(firstRun.requests.at(-1)?.totalTokens, 42);
-  assert.equal(firstRun.requests.at(-1)?.usage?.cachedInput, 5);
+  assert.equal(firstRun.requests.at(-1)?.totalTokens, 702);
+  assert.equal(firstRun.requests.at(-1)?.usage, undefined);
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
   const initial = await invoke(page, 'snapshot', { scope });
   const uploaded = initial.attachments.find(({ name }) => name === 'quarters.csv');
@@ -2056,6 +2097,7 @@ try {
   log(
     'one authenticated model call, metering, selected CSV, visible response and local report verified',
   );
+  await verifyUsageWithoutCost(page, guest);
 
   await composer(guest).fill(mainDraft);
   await backToPanaChat.click();

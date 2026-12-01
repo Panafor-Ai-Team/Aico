@@ -26,15 +26,19 @@ import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-j
 import type { PanabotUsageReport } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
+import { sectionTerms } from './sectionLabels';
 
 const all = 'all';
 type Report = { phase: 'error' | 'loading' } | { phase: 'ready'; result: PanabotUsageReport };
 
 export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorkspace }) {
-  const { t } = useText();
+  const { format, t } = useText();
+  const copy = () => sectionTerms(props.state.locale);
   const [agentId, setAgentId] = createSignal(all);
   const [period, setPeriod] = createSignal<UsagePeriod>('30d');
-  const [metric, setMetric] = createSignal<UsageMetric>('cost');
+  const [suggestedMetric, setSuggestedMetric] = createSignal<UsageMetric>('cost');
+  const [selectedMetric, setSelectedMetric] = createSignal<UsageMetric>();
+  const metric = () => selectedMetric() ?? suggestedMetric();
   const [refresh, setRefresh] = createSignal(0);
   const [usage, setUsage] = createSignal<Report>({ phase: 'loading' });
   const modelNames = createMemo(
@@ -51,6 +55,20 @@ export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorks
       })),
     };
   });
+  const costUnavailable = () => {
+    const totals = result()?.totals;
+    return !!totals?.turns && totals.estimatedCostUsd === null;
+  };
+  const costNotice = () => {
+    const totals = result()?.totals;
+    if (!totals?.turns) return;
+    if (costUnavailable()) return copy().usageCostUnavailable;
+    if (metric() === 'cost' && totals.unpricedRecords)
+      return copy().usagePartialCost(
+        format.number(totals.turns - totals.unpricedRecords),
+        format.number(totals.turns),
+      );
+  };
   const loading = () => usage().phase === 'loading';
   const sequence = createMemo(() => props.state.snapshot.sequence);
   const bots = createMemo(() => new Map(props.state.snapshot.bots.map((bot) => [bot.id, bot])));
@@ -81,6 +99,10 @@ export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorks
         .then(
           (result) => {
             if (generation !== request) return;
+            const { estimatedCostUsd, missingUsageTurns, turns } = result.totals;
+            setSuggestedMetric(
+              estimatedCostUsd === null && turns > missingUsageTurns ? 'tokens' : 'cost',
+            );
             displayedFilters = filters;
             setUsage({ phase: 'ready', result });
           },
@@ -91,6 +113,7 @@ export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorks
     },
   );
   let body: HTMLDivElement | undefined;
+  let metricTrigger: HTMLButtonElement | undefined;
 
   return (
     <section aria-label={t('usage.panel.label')} class="agent-usage" data-panabot-section="usage">
@@ -107,8 +130,9 @@ export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorks
             label={t('usage.panel.metric')}
             options={usageMetrics}
             text={(value: UsageMetric) => t(usageMetricLabels[value])}
+            triggerRef={(element) => (metricTrigger = element)}
             value={metric()}
-            onChange={setMetric}
+            onChange={setSelectedMetric}
           />
           <ReportSelect
             label={t('usage.panel.period')}
@@ -145,12 +169,39 @@ export function UsageView(props: { client: WorkspaceClient; state: EmbeddedWorks
         <Show when={result()}>
           {(result) => (
             <div class="agent-usage-report">
-              <AgentUsageReport
-                agentLabel={(id) => ({ name: label(id), provider: '' })}
-                metric={metric()}
-                result={result()}
-                onReady={() => body?.scrollTo({ top: 0 })}
-              />
+              <Show when={costNotice()}>
+                {(notice) => (
+                  <div class="agent-usage-notice">
+                    <p role="status">{notice()}</p>
+                    <Show
+                      when={
+                        metric() === 'cost' &&
+                        costUnavailable() &&
+                        result().totals.turns > result().totals.missingUsageTurns
+                      }
+                    >
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        onClick={() => {
+                          setSelectedMetric('tokens');
+                          metricTrigger?.focus();
+                        }}
+                      >
+                        {copy().usageShowTokens}
+                      </Button>
+                    </Show>
+                  </div>
+                )}
+              </Show>
+              <Show when={metric() === 'tokens' || !costUnavailable()}>
+                <AgentUsageReport
+                  agentLabel={(id) => ({ name: label(id), provider: '' })}
+                  metric={metric()}
+                  result={result()}
+                  onReady={() => body?.scrollTo({ top: 0 })}
+                />
+              </Show>
             </div>
           )}
         </Show>
@@ -164,6 +215,7 @@ function ReportSelect<Value extends string>(props: {
   onChange: (value: Value) => void;
   options: readonly Value[];
   text: (value: Value) => string;
+  triggerRef?: (element: HTMLButtonElement) => void;
   value: Value;
 }) {
   return (
@@ -177,7 +229,7 @@ function ReportSelect<Value extends string>(props: {
         if (value != null) props.onChange(value);
       }}
     >
-      <SelectTrigger aria-label={props.label} size="sm">
+      <SelectTrigger aria-label={props.label} ref={props.triggerRef} size="sm">
         <SelectValue<Value>>{(selection) => props.text(selection.selectedOption())}</SelectValue>
       </SelectTrigger>
       <SelectContent />
