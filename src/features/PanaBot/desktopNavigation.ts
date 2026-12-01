@@ -1,22 +1,18 @@
 import { createContext, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 
 import { isSameTabScope, resolveTabScope } from '@/features/Electron/titlebar/TabBar/scope';
-import { useLocalStorageState } from '@/hooks/useLocalStorageState';
 import { useElectronStore } from '@/store/electron';
 
 import { isPanabotUrl } from './path';
 
 export const PanabotNavigationContext = createContext({
   backToPanaChat: () => {},
-  focused: false,
-  setFocused: (_value: boolean) => {},
 });
 
 export function usePanabotNavigation() {
   const tab = useElectronStore((s) => s.tabs.find((item) => item.id === s.activeTabId));
   const previous = useRef<{ id: string; url: string } | null>(null);
   const active = isPanabotUrl(tab?.url);
-  const [preferred, setFocused] = useLocalStorageState('panabot.focus', false);
 
   useLayoutEffect(() => {
     if (tab && !active) previous.current = { id: tab.id, url: tab.url };
@@ -35,8 +31,5 @@ export function usePanabotNavigation() {
     else addTab(activeTabScope.type === 'workspace' ? `/${activeTabScope.slug}` : '/');
   }, []);
 
-  return useMemo(
-    () => ({ active, backToPanaChat, focused: active && preferred === true, setFocused }),
-    [active, backToPanaChat, preferred, setFocused],
-  );
+  return useMemo(() => ({ active, backToPanaChat }), [active, backToPanaChat]);
 }

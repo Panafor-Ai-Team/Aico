@@ -85,8 +85,6 @@
   "file.choose": "Choisir un fichier",
   "file.previous": "Ajouter une pièce jointe de l’espace de travail",
   "file.remove": "Retirer {{name}} de cette mission",
-  "focus.enter": "Mode concentration",
-  "focus.exit": "Quitter la concentration",
   "group.label": "Groupe",
   "group.membersCount_one": "{{count}} agent",
   "group.membersCount_other": "{{count}} agents",

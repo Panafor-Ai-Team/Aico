@@ -28,7 +28,6 @@ import { workspacePort } from './port';
 import { useHostDictation } from './useHostDictation';
 
 interface Props {
-  focused: boolean;
   scope: PanabotScope;
   workspace: string;
 }
@@ -111,7 +110,7 @@ function Frame({
   );
 }
 
-export default function Workspace({ focused, scope, workspace }: Props) {
+export default function Workspace({ scope, workspace }: Props) {
   const { t, i18n } = useTranslation('panabot');
   const { isDarkMode } = useThemeMode();
   const [panel, setPanel] = useState<WorkspacePanel | null>(null);
@@ -177,7 +176,6 @@ export default function Workspace({ focused, scope, workspace }: Props) {
         auxiliaryOpen: showingPanel,
         canOpenWallet: scope.organizationId === null,
         dark: isDarkMode,
-        focused,
         locale,
         models,
         modelsLoading,
@@ -186,7 +184,6 @@ export default function Workspace({ focused, scope, workspace }: Props) {
         workspace,
       },
     [
-      focused,
       isDarkMode,
       locale,
       models,

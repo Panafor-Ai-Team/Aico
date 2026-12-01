@@ -53,11 +53,10 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   const [busy, setBusy] = createSignal(false);
   const [archived, setArchived] = createSignal(false);
   const narrowWindow = window.matchMedia('(max-width: 760px)');
-  const [narrow, setNarrow] = createSignal(narrowWindow.matches);
-  const resize = (event: MediaQueryListEvent) => setNarrow(event.matches);
+  const [drawerMode, setDrawerMode] = createSignal(narrowWindow.matches);
+  const resize = (event: MediaQueryListEvent) => setDrawerMode(event.matches);
   narrowWindow.addEventListener('change', resize);
   onCleanup(() => narrowWindow.removeEventListener('change', resize));
-  const drawerMode = () => props.state.focused || narrow();
   const [drawerOpen, setDrawerOpen] = createSignal(false);
   let drawerTrigger: HTMLButtonElement | undefined;
   createEffect(drawerMode, (needed) => {

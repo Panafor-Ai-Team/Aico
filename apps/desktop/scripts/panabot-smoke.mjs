@@ -14,11 +14,10 @@ import { _electron as electron, expect } from '@playwright/test';
 import {
   changeLocale,
   checkEmptyComposer,
-  checkFocus,
-  checkFocusLayout,
   checkShellNavigation,
+  checkWorkspaceChrome,
   navigateSection,
-  setFocus,
+  setSidebarCompact,
   setWindowSize,
   verifyCompactWorkspace,
   verifyReadingPosition,
@@ -465,8 +464,63 @@ async function renderedPortrait(container) {
   return canvas.getAttribute('data-bot-avatar');
 }
 
+const compactAvatarAppearance = {
+  background: 'rgba(0, 0, 0, 0)',
+  centered: true,
+  contained: true,
+};
+
+async function compactAvatarLayout(row) {
+  return row.evaluate((button) => {
+    const sidebar = button.closest('#agent-sidebar').getBoundingClientRect();
+    const list = button.closest('.agent-list').getBoundingClientRect();
+    const canvas = button.querySelector('canvas[data-bot-avatar]');
+    const face = canvas.getBoundingClientRect();
+    const { width, height } = canvas;
+    const pixels = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    // The animation canvas intentionally adds transparent padding around the artwork.
+    let first = width;
+    let last = -1;
+    for (let alpha = 3; alpha < pixels.length; alpha += 4) {
+      if (pixels[alpha] <= 128) continue;
+      const x = ((alpha - 3) / 4) % width;
+      first = Math.min(first, x);
+      last = Math.max(last, x);
+    }
+    const paintedLeft = face.left + (first * face.width) / width;
+    const paintedRight = face.left + ((last + 1) * face.width) / width;
+    return {
+      background: getComputedStyle(button).backgroundColor,
+      centered: Math.abs(face.left + face.width / 2 - sidebar.left - sidebar.width / 2) <= 2,
+      contained: last >= 0 && paintedLeft >= list.left - 1 && paintedRight <= list.right + 1,
+    };
+  });
+}
+
+async function verifySidebarLayout(page, guest) {
+  await checkWorkspaceChrome(page);
+  await expect(guest.locator('.panabot-embed')).toHaveAttribute('data-navigation', 'sidebar');
+  const sidebar = guest.locator('#agent-sidebar');
+  const row = sidebar.locator('.agent-row[aria-pressed="true"]').first();
+  const content = guest.locator('.panabot-workspace-content');
+  const width = (await content.boundingBox()).width;
+  await setSidebarCompact(guest, true);
+  await expect.poll(async () => (await content.boundingBox()).width).toBeGreaterThan(width + 100);
+  await row.hover();
+  await renderedPortrait(row);
+  await saveScreenshot(page, 'panabot-collapsed-en.png');
+  await expect
+    .poll(async () => ({
+      avatar: await compactAvatarLayout(row),
+      focusButtonCount: await page.getByTestId('panabot-focus-toggle').count(),
+    }))
+    .toEqual({ avatar: compactAvatarAppearance, focusButtonCount: 0 });
+  await setSidebarCompact(guest, false);
+  await expect(row.getByText(botName, { exact: true })).toBeVisible();
+  await expect.poll(async () => (await content.boundingBox()).width).toBeLessThan(width + 4);
+}
+
 async function verifyPortraitMotion(page, guest) {
-  await setFocus(page, false);
   const sidebar = guest.locator('aside#agent-sidebar');
   const row = sidebar.getByRole('button', { name: new RegExp('^' + botName) }).first();
   const portrait = row.locator('canvas[data-bot-avatar]');
@@ -623,9 +677,6 @@ async function verifyPortraitMotion(page, guest) {
 
 async function verifyRecoveryNotice(page, guest) {
   const notice = guest.locator('.composer-notice[role="status"]');
-  const wasFocused =
-    (await page.getByTestId('panabot-focus-toggle').getAttribute('aria-pressed')) === 'true';
-  await setFocus(page, false);
   const original = await setWindowSize(desktop, { width: 1200, height: 800, zoom: 1 });
   try {
     for (const [locale, retry] of [
@@ -679,7 +730,6 @@ async function verifyRecoveryNotice(page, guest) {
     }
   } finally {
     await setWindowSize(desktop, original);
-    await setFocus(page, wasFocused);
     await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
     await changeLocale(page, guest, 'en-US');
   }
@@ -689,7 +739,7 @@ async function verifyRecoveryNotice(page, guest) {
 }
 
 async function verifyAgentPortraits(page, guest, originalType) {
-  await setFocus(page, false);
+  await setSidebarCompact(guest, false);
   const list = guest.locator('aside#agent-sidebar');
   const header = guest.locator('header.conversation-header');
   const names = ['پژوهشگر', 'مترجم', 'ویراستار'];
@@ -703,6 +753,7 @@ async function verifyAgentPortraits(page, guest, originalType) {
     await expect(header.locator('.conversation-agent-name')).toHaveText(name);
     types.set(name, await renderedPortrait(header));
   }
+  await setSidebarCompact(guest, true);
   for (const [name, type] of types) {
     const row = list.getByRole('button', { name: new RegExp('^' + name) }).first();
     assert.equal(await renderedPortrait(row), type);
@@ -710,6 +761,7 @@ async function verifyAgentPortraits(page, guest, originalType) {
     await expect(header.locator('.conversation-agent-name')).toHaveText(name);
     assert.equal(await renderedPortrait(header), type);
   }
+  await setSidebarCompact(guest, false);
   const beforeRename = await renderedPortrait(header);
   await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
   const form = guest.getByRole('dialog');
@@ -1114,7 +1166,7 @@ async function verifyLocales(page, guest) {
       if (small) await setWindowSize(desktop, small);
     }
     if (locale === 'fa-IR') {
-      await checkFocus(page, true);
+      await checkWorkspaceChrome(page);
       const tabInsideStrip = () =>
         page.locator('[data-active="true"] > [data-tab-title]:visible').evaluate((title) => {
           const tab = title.parentElement.getBoundingClientRect();
@@ -1125,7 +1177,6 @@ async function verifyLocales(page, guest) {
           );
         });
       await expect.poll(tabInsideStrip).toBe(true);
-      await saveScreenshot(page, 'panabot-focus-fa.png');
       const emptyState = await guest.locator('.panabot-conversation').evaluateHandle((panel) => {
         let disappeared = false;
         const observer = new MutationObserver(() => {
@@ -1140,20 +1191,26 @@ async function verifyLocales(page, guest) {
         };
       });
       try {
-        await setFocus(page, false);
+        await setSidebarCompact(guest, true);
         await expect.poll(tabInsideStrip).toBe(true);
         await expect(guest.locator('#agent-sidebar')).toBeInViewport({ ratio: 0.95 });
+        const row = guest.locator('#agent-sidebar .agent-row[aria-pressed="true"]').first();
+        await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+        await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', 'dark');
+        await renderedPortrait(row);
+        await expect.poll(() => compactAvatarLayout(row)).toEqual(compactAvatarAppearance);
         await checkEmptyComposer(guest, empty, instructions);
-        await saveScreenshot(page, 'panabot-standard-fa.png');
-        await setFocus(page, true);
+        await saveScreenshot(page, 'panabot-collapsed-fa.png');
+        await setSidebarCompact(guest, false);
         await checkEmptyComposer(guest, empty, instructions);
         assert.equal(
           await emptyState.evaluate((probe) => probe.stop()),
           false,
-          'switching focus reloaded the same conversation and hid its composer heading',
+          'toggling the agent sidebar reloaded the same conversation and hid its composer heading',
         );
       } finally {
         await emptyState.dispose();
+        await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
       }
     }
   }
@@ -1431,7 +1488,7 @@ try {
     await page.getByRole('menuitem', { name: /PanaBot/ }).click();
     await page.waitForURL('app://renderer/me/panabot');
     await page.getByRole('heading', { name: 'PanaBot', exact: true }).waitFor();
-    await checkFocus(page, true);
+    await checkWorkspaceChrome(page);
     assert.equal(await botTabTitles.count(), 1);
     assert(
       await originalBotTab.evaluate(
@@ -1441,7 +1498,7 @@ try {
   };
   await expect(page.locator(frameSelector)).toHaveCount(0);
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
-  await checkFocus(page, false);
+  await checkWorkspaceChrome(page);
   const workspacePicker = page.getByRole('combobox', { name: 'Workspace', exact: true });
   await workspacePicker.getByText('Personal', { exact: true }).waitFor({ timeout: 8000 });
   await workspacePicker.click();
@@ -1451,8 +1508,8 @@ try {
   await page.getByRole('option', { name: 'Personal', exact: true }).click();
   await workspacePicker.getByText('Personal', { exact: true }).waitFor();
   const guest = await workspace(page);
-  await checkFocusLayout(page, guest);
   await createBot(guest);
+  await verifySidebarLayout(page, guest);
   const portraitType = await renderedPortrait(guest.locator('header.conversation-header'));
   assert.equal(await renderedPortrait(guest.locator('.agent-chat-empty-avatar')), portraitType);
   await withAgentList(guest, async (list) => {
@@ -1509,9 +1566,7 @@ try {
   log(
     'PanaChat Auto defaulted in the agent form and saved reasoning levels via mouse and keyboard',
   );
-  await setFocus(page, false);
   await verifyDisplay(guest);
-  await setFocus(page, true);
   await verifyTheme(page, guest);
   await verifyLocales(page, guest);
   await verifyLocalVoice(page, guest, scope);
@@ -1689,8 +1744,10 @@ try {
   await submitPrompt(guest, firstThreadPrompt);
   const firstThreadRun = await terminalRun(page, scope, firstThreadPrompt);
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
-  await verifyReadingPosition(page, guest, followup);
-  log('focus toggles preserved the current paragraph and unsent reply in a long conversation');
+  await verifyReadingPosition(guest, followup);
+  log(
+    'collapsing and expanding the agent sidebar preserved the current paragraph and unsent reply in a long conversation',
+  );
   await newThread(guest, secondThread);
   await expect(composer(guest)).toHaveText('');
   await submitPrompt(guest, secondThreadPrompt);
@@ -1727,9 +1784,9 @@ try {
   const paidRequestsBeforeReturn = calls.length;
   const streamDraft = 'Keep this unsent reply while the model is streaming.';
   await composer(guest).fill(streamDraft);
-  await setFocus(page, false);
+  await setSidebarCompact(guest, true);
   await expect(composer(guest)).toHaveText(streamDraft);
-  await setFocus(page, true);
+  await setSidebarCompact(guest, false);
   await expect(composer(guest)).toHaveText(streamDraft);
   // A sidebar conversation link navigates the current tab. Select an existing
   // inactive tab in the tab bar to keep the streaming workspace alive.
@@ -1763,8 +1820,8 @@ try {
     'original thread editor, per-thread draft and model history, live streaming and billing recovery verified',
   );
 
-  // Save a non-default value. A fresh copy of the default cannot satisfy this check.
-  await setFocus(page, true);
+  // Simulate the old preference from a profile upgraded from an earlier release.
+  await page.evaluate(() => localStorage.setItem('panabot.focus', 'true'));
   await close();
   const finalPage = await start();
   assert.equal((await invoke(finalPage, 'bootstrap')).consent, true);
@@ -1779,9 +1836,13 @@ try {
     .first()
     .click();
   const restoredGuest = await workspace(finalPage);
-  await checkFocus(finalPage, true);
-  await setFocus(finalPage, false);
-  await setFocus(finalPage, true);
+  await checkWorkspaceChrome(finalPage);
+  await expect(finalPage.getByTestId('panabot-focus-toggle')).toHaveCount(0);
+  await expect(restoredGuest.locator('.panabot-embed')).toHaveAttribute(
+    'data-navigation',
+    'sidebar',
+  );
+  await expect(restoredGuest.locator('#agent-sidebar')).toBeVisible();
   assert.equal(
     await renderedPortrait(restoredGuest.locator('header.conversation-header')),
     portraitType,

@@ -52,6 +52,30 @@ body,
 .panabot-embed .sidebar-server-name:disabled {
   display: none;
 }
+.panabot-embed > #agent-sidebar.sidebar-compact .agent-list {
+  padding-inline: 4px;
+}
+.panabot-embed > #agent-sidebar.sidebar-compact .sidebar-pinned-item {
+  width: 100%;
+  flex-basis: 100%;
+}
+.panabot-embed > #agent-sidebar.sidebar-compact .agent-row {
+  --agent-avatar-outline: var(--openbot-bg-sidebar);
+  width: 100%;
+  justify-content: center;
+  gap: 0;
+  padding: 0;
+  background: transparent;
+}
+.panabot-embed > #agent-sidebar.sidebar-compact .agent-row-avatar {
+  transform: none;
+}
+.panabot-embed > #agent-sidebar.sidebar-compact .agent-row-copy {
+  display: none;
+}
+.panabot-embed > #agent-sidebar.sidebar-compact .agent-row-agent-status {
+  border-color: var(--openbot-bg-sidebar);
+}
 .panabot-roster-title {
   order: -1;
   margin: 0;

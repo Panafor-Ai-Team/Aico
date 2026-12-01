@@ -52,19 +52,20 @@ export async function checkShellNavigation(page, open, href = '/me/panabot') {
     .toBe(open);
 }
 
-export async function checkFocus(page, focused) {
-  await expect(page.getByTestId('panabot-focus-toggle')).toHaveAttribute(
-    'aria-pressed',
-    String(focused),
-  );
+export async function checkWorkspaceChrome(page) {
   await checkShellNavigation(page, false);
   await expect(page.locator('[data-active="true"] > [data-tab-title]:visible')).toBeVisible();
 }
 
-export async function setFocus(page, focused) {
-  const toggle = page.getByTestId('panabot-focus-toggle');
-  if ((await toggle.getAttribute('aria-pressed')) !== String(focused)) await toggle.click();
-  await checkFocus(page, focused);
+export async function setSidebarCompact(guest, compact) {
+  const panel = guest.locator(sidebar);
+  const toggle = panel.locator('.sidebar-toggle-button');
+  const expanded = String(!compact);
+  await expect(toggle).toBeVisible();
+  if ((await toggle.getAttribute('aria-expanded')) !== expanded) await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', expanded);
+  if (compact) await expect(panel).toHaveClass(/sidebar-compact/);
+  else await expect(panel).not.toHaveClass(/sidebar-compact/);
 }
 
 export async function withAgentList(guest, inspect) {
@@ -84,37 +85,6 @@ export async function withAgentList(guest, inspect) {
     .click();
   await expect(drawer).toBeHidden();
   await expect(open).toBeFocused();
-}
-
-export async function checkFocusLayout(page, guest) {
-  await checkFocus(page, false);
-  const content = guest.locator('main.panabot-workspace-content');
-  const standardWidth = (await content.boundingBox()).width;
-  const document = await guest.locator('html').elementHandle();
-  await setFocus(page, true);
-  await expect
-    .poll(async () => (await content.boundingBox()).width)
-    .toBeGreaterThan(standardWidth + 100);
-  const expandedWidth = (await content.boundingBox()).width;
-  const disclosure = guest.locator(drawerButton);
-  await expect(disclosure).toBeVisible();
-  await expect(guest.locator(sidebar)).toBeHidden();
-  await expect(guest.locator('nav.window-rail')).toBeInViewport();
-  await withAgentList(guest, async (list) => expect(list).toBeInViewport());
-  await setFocus(page, false);
-  await expect
-    .poll(async () => (await content.boundingBox()).width)
-    .toBeLessThan(expandedWidth - 100);
-  await expect(guest.locator(sidebar)).toBeInViewport();
-  await setFocus(page, true);
-  await expect
-    .poll(async () => (await content.boundingBox()).width)
-    .toBeGreaterThan(expandedWidth - 4);
-  assert(
-    await document.evaluate((node) => node.isConnected),
-    'focus recreated the embedded document',
-  );
-  await document.dispose();
 }
 
 export async function navigateSection(guest, section, locale = 'en-US') {
@@ -160,7 +130,7 @@ export async function visitAuxiliarySections(page, guest, botName) {
     const back = page.getByRole('button', { name: 'Close panel', exact: true });
     await expect(back).toBeVisible();
     await expect(page.locator(frameSelector)).toBeHidden();
-    await checkFocus(page, true);
+    await checkWorkspaceChrome(page);
     if (name === 'Groups' || name === 'Skills') {
       const group = name === 'Groups';
       const recordName = group ? 'Meeting team' : 'Meeting minutes';
@@ -209,7 +179,7 @@ export async function visitAuxiliarySections(page, guest, botName) {
   await expect(settings).toBeHidden();
 }
 
-export async function verifyReadingPosition(page, guest, draft) {
+export async function verifyReadingPosition(guest, draft) {
   const scroll = guest.locator('.agent-thread-scroll');
   const checkpoint = scroll.getByText('Local checkpoint 18.', { exact: true });
   const editor = guest.locator('.composer-editor-surface[contenteditable="true"]:visible');
@@ -229,13 +199,13 @@ export async function verifyReadingPosition(page, guest, draft) {
   assert(initialOffset > 30, 'the reader did not reach an interior message');
   const initialTop = await scroll.evaluate((node) => node.scrollTop);
   assert(initialTop > 40, 'the fixture did not scroll');
-  for (const focused of [false, true]) {
-    await setFocus(page, focused);
+  for (const compact of [true, false]) {
+    await setSidebarCompact(guest, compact);
     await expect(editor).toHaveText(draft);
     await expect(checkpoint).toBeInViewport();
     await expect
       .poll(async () => Math.abs((await offset()) - initialOffset), {
-        message: 'changing focus mode lost the reader’s current paragraph',
+        message: 'resizing the agent sidebar lost the reader’s current paragraph',
       })
       .toBeLessThan(90);
   }
@@ -318,7 +288,9 @@ export async function verifyCompactWorkspace({
   // Electron supports a minimum 1000 px window. Desktop zoom provides a real compact CSS viewport.
   const original = await setWindowSize(desktop, { width: 1000, height: 780, zoom: 1.5 });
   try {
-    await setFocus(page, true);
+    await checkWorkspaceChrome(page);
+    await expect(guest.locator('.panabot-embed')).toHaveAttribute('data-navigation', 'drawer');
+    await expect(guest.locator(drawerButton)).toBeVisible();
     for (const locale of ['en-US', 'fa-IR']) {
       await changeLocale(page, guest, locale);
       const persian = locale === 'fa-IR';

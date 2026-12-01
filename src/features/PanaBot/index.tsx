@@ -2,7 +2,7 @@
 
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button, DropdownMenu, Select } from '@lobehub/ui/base-ui';
-import { ArrowLeft, Maximize2, Minimize2, MonitorCog, ShieldOff } from 'lucide-react';
+import { ArrowLeft, MonitorCog, ShieldOff } from 'lucide-react';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,7 +19,7 @@ function scopeOptionValue(organizationId: string | null) {
 
 function DeviceSession() {
   const { t } = useTranslation('panabot');
-  const { backToPanaChat, focused, setFocused } = use(PanabotNavigationContext);
+  const { backToPanaChat } = use(PanabotNavigationContext);
   const [boot, setBoot] = useState<PanabotBootstrap>();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
   const [error, setError] = useState(false);
@@ -113,39 +113,27 @@ function DeviceSession() {
             </label>
           )}
         </div>
-        <div className={styles.row}>
-          <Button
-            aria-pressed={focused}
-            data-testid="panabot-focus-toggle"
-            icon={focused ? Minimize2 : Maximize2}
-            size="small"
-            type="text"
-            onClick={() => setFocused(!focused)}
+        {boot?.consent && (
+          <DropdownMenu
+            items={[
+              {
+                icon: ShieldOff,
+                key: 'revoke',
+                label: t('consent.revoke'),
+                onClick: () => void consent(false),
+              },
+            ]}
           >
-            {t(focused ? 'focus.exit' : 'focus.enter')}
-          </Button>
-          {boot?.consent && (
-            <DropdownMenu
-              items={[
-                {
-                  icon: ShieldOff,
-                  key: 'revoke',
-                  label: t('consent.revoke'),
-                  onClick: () => void consent(false),
-                },
-              ]}
-            >
-              <Button
-                aria-label={t('consent.settings')}
-                disabled={busy}
-                icon={MonitorCog}
-                size="small"
-                title={t('consent.settings')}
-                type="text"
-              />
-            </DropdownMenu>
-          )}
-        </div>
+            <Button
+              aria-label={t('consent.settings')}
+              disabled={busy}
+              icon={MonitorCog}
+              size="small"
+              title={t('consent.settings')}
+              type="text"
+            />
+          </DropdownMenu>
+        )}
       </header>
       {error && (
         <div className={styles.row} role="alert">
@@ -185,7 +173,6 @@ function DeviceSession() {
           )}
           {scope ? (
             <Workspace
-              focused={focused}
               key={JSON.stringify(scope)}
               scope={scope}
               workspace={

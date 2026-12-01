@@ -14,7 +14,6 @@ export interface EmbeddedWorkspace {
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
   dark: boolean;
-  focused: boolean;
   locale: string;
   models: PanabotModel[];
   modelsLoading: boolean;

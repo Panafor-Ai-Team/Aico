@@ -85,8 +85,6 @@
   "file.choose": "انتخاب فایل",
   "file.previous": "افزودن پیوست از فضای کاری",
   "file.remove": "برداشتن {{name}} از این کار",
-  "focus.enter": "حالت تمرکز",
-  "focus.exit": "خروج از تمرکز",
   "group.label": "گروه",
   "group.membersCount_one": "{{count}} ایجنت",
   "group.membersCount_other": "{{count}} ایجنت",

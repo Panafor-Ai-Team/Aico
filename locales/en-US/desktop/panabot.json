@@ -85,8 +85,6 @@
   "file.choose": "Choose a file",
   "file.previous": "Add a workspace attachment",
   "file.remove": "Remove {{name}} from this mission",
-  "focus.enter": "Focus mode",
-  "focus.exit": "Exit focus",
   "group.label": "Group",
   "group.membersCount_one": "{{count}} agent",
   "group.membersCount_other": "{{count}} agents",
