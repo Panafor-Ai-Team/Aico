@@ -869,6 +869,57 @@ async function inspectTabTitle(page, label) {
   });
 }
 
+async function verifyRtlEdgeSubmenus(page, guest) {
+  // At a desktop width the RTL conversation picker still sits against the left edge.
+  await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeGreaterThan(639);
+  const trigger = guest.locator('.panabot-model-trigger');
+  await trigger.press('Space');
+  const main = modelPickerSurface(guest);
+  const effort = main.getByRole('menuitem', { name: /^سطح تفکر/ });
+  const more = main.getByRole('menuitem', { name: 'مدل‌های بیشتر', exact: true });
+  const back = main.getByRole('menuitem', { name: 'بازگشت به مدل‌ها', exact: true });
+  await expect(main).toBeVisible();
+  await expect.poll(async () => (await main.boundingBox()).x).toBeLessThan(50);
+
+  await effort.click();
+  await expect(modelPickerSurface(guest, 'effort')).toHaveCount(0);
+  const medium = main.getByRole('menuitemradio', { name: /^متوسط/ });
+  await expect(medium).toBeVisible();
+  await expect(back).toBeVisible();
+  await saveScreenshot(page, 'model-picker-rtl-edge-effort.png');
+  await medium.press('ArrowRight');
+  await expect(effort).toBeFocused();
+
+  await more.press('ArrowLeft');
+  await expect(modelPickerSurface(guest, 'more')).toHaveCount(0);
+  await expect(main.getByRole('group', { name: 'Google' })).toBeVisible();
+  await saveScreenshot(page, 'model-picker-rtl-edge-more.png');
+  await back.click();
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(trigger).toBeFocused();
+
+  // The agent form uses the same RTL navigation as the conversation picker.
+  await guest
+    .locator('header.conversation-header')
+    .getByRole('button', { name: 'تنظیمات ایجنت', exact: true })
+    .click();
+  const form = guest.getByRole('dialog');
+  await form.locator('.panabot-model-trigger').press('Space');
+  await effort.press('ArrowLeft');
+  await expect(modelPickerSurface(guest, 'effort')).toHaveCount(0);
+  await expect(medium).toBeVisible();
+  await medium.press('ArrowRight');
+  await expect(effort).toBeFocused();
+  await more.press('ArrowLeft');
+  await expect(modelPickerSurface(guest, 'more')).toHaveCount(0);
+  await expect(main.getByRole('group', { name: 'Google' })).toBeVisible();
+  await back.click();
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Escape');
+  if (await form.isVisible()) await form.getByRole('button', { name: 'انصراف' }).click();
+}
+
 async function verifyLocales(page, guest) {
   for (const [locale, direction, agents, newThread, empty, back] of [
     ['fa-IR', 'rtl', 'ایجنت‌ها', 'گفت‌وگوی جدید', 'چه کاری انجام دهیم؟', 'بازگشت به پاناچت'],
@@ -926,8 +977,10 @@ async function verifyLocales(page, guest) {
       try {
         await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+        await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', 'dark');
         tabTitles.push(...(await inspectTitles()));
         await saveScreenshot(page, 'tab-titles-fa-dark.png');
+        await verifyRtlEdgeSubmenus(page, guest);
       } finally {
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
       }

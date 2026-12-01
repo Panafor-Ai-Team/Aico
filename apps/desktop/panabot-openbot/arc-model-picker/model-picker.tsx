@@ -422,8 +422,12 @@ export function ModelPicker({
   const [isOpen, setIsOpen] = useState(false);
   const [page, setPage] = useState<Page>('main');
   const pageChanged = useRef(false);
+  const returnTo = useRef<Exclude<Page, 'main'>>(undefined);
   const [mod, setMod] = useState<'pointer' | 'keyboard'>('keyboard');
   const [change, setChange] = useState<{ key: number; text: string }>();
+  // The RTL conversation picker sits against the left edge. Use the same
+  // in-panel navigation in RTL forms so the chevron and arrow keys stay consistent.
+  const inlineSubmenus = phone || layoutDirection === 'rtl' || page !== 'main';
   const effortLabel = effort ? copy.effortLevels[effort] : copy.defaultEffort;
   const pillLabel = [
     copy.model,
@@ -458,10 +462,15 @@ export function ModelPicker({
 
   const changeOpen = (open: boolean) => {
     setIsOpen(open);
-    if (!open) setPage('main');
+    if (!open) {
+      pageChanged.current = false;
+      returnTo.current = undefined;
+      setPage('main');
+    }
   };
 
   const go = (next: Page) => {
+    if (next !== 'main') returnTo.current = next;
     pageChanged.current = true;
     setPage(next);
   };
@@ -473,11 +482,15 @@ export function ModelPicker({
     const root = main.listRef.current?.closest<HTMLElement>("[role='menu']");
     if (!root) return;
     const frame = requestAnimationFrame(() => {
+      const previous =
+        page === 'main' && returnTo.current
+          ? root.querySelector<HTMLElement>(`[data-picker-page="${returnTo.current}"]`)
+          : null;
       const checked = root.querySelector<HTMLElement>(
         '[role="menuitemradio"][data-state="checked"]',
       );
       const first = root.querySelector<HTMLElement>('[role="menuitemradio"], [role="menuitem"]');
-      (checked ?? first)?.focus({ preventScroll: true });
+      (previous ?? checked ?? first)?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
   }, [page, main.listRef]);
@@ -529,7 +542,7 @@ export function ModelPicker({
 
   const effortRow =
     hasEffort &&
-    (phone ? (
+    (inlineSubmenus ? (
       <DropdownMenu.Item
         className={styles.row}
         data-picker-page="effort"
@@ -543,7 +556,11 @@ export function ModelPicker({
       </DropdownMenu.Item>
     ) : (
       <DropdownMenu.Sub>
-        <DropdownMenu.SubTrigger className={styles.row} style={stagger(4)}>
+        <DropdownMenu.SubTrigger
+          className={styles.row}
+          data-picker-page="effort"
+          style={stagger(4)}
+        >
           <Gauge aria-hidden className={styles.rowIcon} />
           <span className={styles.rowLabel}>{copy.reasoningEffort}</span>
           <span className={styles.rowValue}>{effortLabel}</span>
@@ -567,7 +584,7 @@ export function ModelPicker({
 
   const moreRow =
     groups.length > 0 &&
-    (phone ? (
+    (inlineSubmenus ? (
       <DropdownMenu.Item
         className={styles.row}
         data-picker-page="more"
@@ -580,7 +597,7 @@ export function ModelPicker({
       </DropdownMenu.Item>
     ) : (
       <DropdownMenu.Sub>
-        <DropdownMenu.SubTrigger className={styles.row} style={stagger(4)}>
+        <DropdownMenu.SubTrigger className={styles.row} data-picker-page="more" style={stagger(4)}>
           <Layers aria-hidden className={styles.rowIcon} />
           <span className={styles.rowLabel}>{copy.moreModels}</span>
           <ChevronRight aria-hidden className={styles.rowChevron} />
@@ -692,7 +709,7 @@ export function ModelPicker({
               data-panabot-model-menu="main"
               sideOffset={8}
               onKeyDown={(event) => {
-                if (!phone) return;
+                if (!inlineSubmenus) return;
                 const back = layoutDirection === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
                 const forward = layoutDirection === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
                 const next =
