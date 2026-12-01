@@ -756,7 +756,7 @@ export function ModelPicker({
               </DropdownMenu.Content>
             </DropdownMenu.Portal>
           </DropdownMenu.Root>
-          {wallet && <WalletPicker direction={layoutDirection} label={copy.wallet} {...wallet} />}
+          {wallet && <WalletPicker copy={copy} direction={layoutDirection} {...wallet} />}
         </div>
 
         {showSummary && model && (

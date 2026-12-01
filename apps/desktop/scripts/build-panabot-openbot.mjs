@@ -79,6 +79,7 @@ run('git', [
   'packages/ui/src/features/agents/AgentAvatar.tsx',
   'packages/ui/src/features/conversation/AgentChatEmptyState.tsx',
   'packages/ui/src/features/conversation/ConversationHeader.tsx',
+  'packages/ui/src/features/window/PageRail.tsx',
   'packages/ui/src/text.tsx',
 ]);
 run('git', ['apply', path.join(entry, 'openbot-host.patch')]);

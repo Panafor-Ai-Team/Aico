@@ -259,7 +259,11 @@ export function Conversation(props: {
             models={props.state.models}
             selection={{ model: props.agent.model, reasoningEffort: props.agent.reasoningEffort }}
             wallet={{
+              loading: props.state.walletBalancesLoading,
               options: props.state.wallets,
+              refresh: () => {
+                void props.client.request({ type: 'refreshWalletBalances' }).catch(() => {});
+              },
               select: selectWallet,
               selected: props.state.wallet,
             }}

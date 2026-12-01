@@ -279,6 +279,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       }}
     >
       <PageRail
+        revealLabels
         current={page()}
         help={undefined}
         hidden={false}

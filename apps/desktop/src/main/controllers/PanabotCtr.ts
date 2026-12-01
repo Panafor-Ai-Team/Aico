@@ -232,6 +232,13 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
+  async walletBalances(input: Parameters<PanabotBridge['walletBalances']>[0]) {
+    return this.withWorkspace(input?.scope, async ({ scope }) =>
+      (await this.load()).model.walletBalances(scope, input.syncLive === true),
+    );
+  }
+
+  @IpcMethod()
   async send(input: Parameters<PanabotBridge['send']>[0]) {
     this.assertCaller();
     try {

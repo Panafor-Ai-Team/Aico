@@ -341,6 +341,13 @@ export async function verifyCompactWorkspace({
       await expect.poll(() => editor.evaluateAll(isReachable)).toBe(true);
       const railBox = await rail.boundingBox();
       const editorBox = await editor.boundingBox();
+      const pages = rail.locator(':scope > .window-rail-group');
+      await expect(pages.locator('button[aria-current="page"] .window-rail-label')).toBeVisible();
+      const expanded = await pages.boundingBox();
+      assert(
+        expanded.width > 145 && expanded.y + expanded.height <= editorBox.y,
+        'The compact rail titles should expand above the composer',
+      );
       assert(
         persian
           ? railBox.x >= editorBox.x + editorBox.width - 2

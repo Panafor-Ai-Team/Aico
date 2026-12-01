@@ -11,6 +11,7 @@ export type WorkspacePanel =
   'browser' | 'device' | 'groups' | 'integrations' | 'routines' | 'skills' | 'tools';
 
 export interface WorkspaceWallet {
+  balance?: { amount: string; stale: boolean };
   label: string;
   organizationId: string | null;
 }
@@ -26,6 +27,7 @@ export interface EmbeddedWorkspace {
   reasonLabels: Record<string, string>;
   snapshot: PanabotSnapshot;
   wallet: WorkspaceWallet;
+  walletBalancesLoading: boolean;
   wallets: WorkspaceWallet[];
   workspace: string;
 }
@@ -40,6 +42,7 @@ export type WorkspaceAction =
   | { id: string; kind: 'attachment' | 'report'; type: 'saveFileCopy' }
   | { type: 'openExternal'; url: string }
   | { panel: WorkspacePanel; type: 'openPanel' }
+  | { type: 'refreshWalletBalances' }
   | { organizationId: string | null; type: 'selectWallet' }
   | { type: 'openWallet' };
 

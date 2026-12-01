@@ -11,7 +11,12 @@ import { getLines, getMessages } from '@lobechat/utils/client/fetchEventSource/p
 import { isAiModelVisible, isFreeAiModel, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
 import { z } from 'zod';
 
-import type { PanabotModel, PanabotReasoningEffort, PanabotScope } from '~common/panabot/contracts';
+import type {
+  PanabotModel,
+  PanabotReasoningEffort,
+  PanabotScope,
+  PanabotWalletBalance,
+} from '~common/panabot/contracts';
 
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
 
@@ -57,7 +62,13 @@ const billing = z.object({
       isActive: z.boolean().optional(),
       organizationId: z.string().optional(),
       remainingMicroUsd: z.string(),
+      remainingPi: z
+        .string()
+        .regex(/^\d+(?:\.\d+)?$/u)
+        .optional()
+        .catch(undefined),
       source: z.string(),
+      usageKnown: z.boolean().optional(),
     }),
   ),
   trialActive: z.boolean().optional(),
@@ -256,6 +267,31 @@ export class PanabotManagedModel {
       return blocked('PANABOT_SCOPE_DENIED');
   }
 
+  private async readWallet(scope: PanabotScope, syncLive: boolean, signal?: AbortSignal) {
+    const wallet = billing.safeParse(
+      await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
+    );
+    if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');
+    return wallet.data;
+  }
+
+  async walletBalances(scope: PanabotScope, syncLive: boolean): Promise<PanabotWalletBalance[]> {
+    const { sources } = await this.readWallet(scope, syncLive);
+    return sources.flatMap((source) => {
+      if (source.source !== 'personal' && source.source !== 'organization') return [];
+      const organizationId = source.source === 'personal' ? null : source.organizationId;
+      if (
+        organizationId === undefined ||
+        source.remainingPi === undefined ||
+        (scope.organizationId !== null && organizationId !== scope.organizationId)
+      )
+        return [];
+      return [
+        { organizationId, remainingPi: source.remainingPi, stale: source.usageKnown === false },
+      ];
+    });
+  }
+
   async models(scope: PanabotScope, signal?: AbortSignal): Promise<PanabotModel[]> {
     const catalog = z
       .array(
@@ -351,17 +387,10 @@ export class PanabotManagedModel {
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
-    const readWallet = async (syncLive: boolean) => {
-      const wallet = billing.safeParse(
-        await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
-      );
-      if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');
-      return wallet.data;
-    };
     // Confirm a blocked held balance with a live read before refusing the selected payer.
-    const heldReason = walletBlockReason(await readWallet(false), scope);
+    const heldReason = walletBlockReason(await this.readWallet(scope, false, signal), scope);
     if (heldReason) {
-      const liveReason = walletBlockReason(await readWallet(true), scope);
+      const liveReason = walletBlockReason(await this.readWallet(scope, true, signal), scope);
       if (liveReason) return blocked(liveReason);
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);

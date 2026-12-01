@@ -31,13 +31,71 @@ body,
   overflow-y: auto;
   scrollbar-width: none;
 }
+.panabot-embed > .window-rail[data-reveal-labels] {
+  z-index: 4;
+  align-items: stretch;
+  justify-self: start;
+  inline-size: var(--server-rail-width);
+  padding-inline: 7px;
+  overflow-x: hidden;
+  transition: inline-size 160ms ease;
+}
+.panabot-embed[data-navigation='sidebar'] > .window-rail[data-reveal-labels]:is(:hover, :has(:focus-visible)) {
+  inline-size: 176px;
+  box-shadow: var(--openbot-shadow-raised);
+}
+.panabot-embed .window-rail[data-reveal-labels] :is(.window-rail-group, .window-rail-end) {
+  align-items: stretch;
+}
+.panabot-embed .window-rail-button:has(> .window-rail-label) {
+  inline-size: 100%;
+  justify-content: flex-start;
+  gap: 10px;
+  padding-inline: 8px;
+}
+.panabot-embed .window-rail-button:has(> .window-rail-label) > svg {
+  flex: none;
+}
+.panabot-embed .window-rail-label {
+  visibility: hidden;
+  min-inline-size: 0;
+  overflow: hidden;
+  opacity: 0;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.panabot-embed[data-navigation='sidebar'] .window-rail:is(:hover, :has(:focus-visible)) .window-rail-label,
+.panabot-embed[data-navigation='drawer'] .window-rail-group:is(:hover, :has(:focus-visible)) .window-rail-label {
+  visibility: visible;
+  opacity: 1;
+}
 .panabot-embed[data-navigation='drawer'] > .window-rail {
   padding-block-start: 48px;
+  overflow: visible;
+}
+.panabot-embed[data-navigation='drawer'] .window-rail-group {
+  position: relative;
+  inline-size: calc(var(--server-rail-width) - 15px);
+  overflow: hidden auto;
+  scrollbar-width: none;
+  transition: inline-size 160ms ease;
+}
+.panabot-embed[data-navigation='drawer'] .window-rail > .window-rail-group {
+  max-block-size: calc(100% - 82px);
+}
+.panabot-embed[data-navigation='drawer'] .window-rail-group:is(:hover, :has(:focus-visible)) {
+  z-index: 1;
+  inline-size: 162px;
+  padding-inline-end: 7px;
+  border-radius: var(--openbot-radius-lg);
+  background: var(--openbot-bg-sidebar);
+  box-shadow: var(--openbot-shadow-raised);
 }
 .panabot-embed .window-rail-server-slot:has(.panabot-navigation-toggle) {
   position: absolute;
   inset-block-start: 6px;
-  inset-inline: 0;
+  inset-inline: 7px;
 }
 .panabot-embed .window-rail-server-slot:has(.panabot-navigation-toggle)::before {
   display: none;
@@ -336,7 +394,9 @@ body,
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .panabot-embed {
+  .panabot-embed,
+  .panabot-embed > .window-rail[data-reveal-labels],
+  .panabot-embed[data-navigation='drawer'] .window-rail-group {
     transition: none;
   }
 }

@@ -69,11 +69,17 @@ describe('desktop device, account and model boundary', () => {
       const results: Record<string, unknown> = {
         'aicoBilling.getMyBillingSources': {
           sources: [
-            { remainingMicroUsd: String(wallet), source: 'personal' },
+            {
+              remainingMicroUsd: String(wallet),
+              remainingPi: '0',
+              source: 'personal',
+              usageKnown: false,
+            },
             {
               isActive: true,
               organizationId: 'acme',
               remainingMicroUsd: String(wallet),
+              remainingPi: '1500',
               source: 'organization',
             },
           ],
@@ -275,6 +281,16 @@ describe('desktop device, account and model boundary', () => {
       organizationId: 'acme',
       source: 'organization',
     });
+  });
+
+  it('returns real zero balances, tracks held readings, and limits an organization workspace to its wallet', async () => {
+    await expect(runtime.model.walletBalances(await scope(), false)).resolves.toEqual([
+      { organizationId: null, remainingPi: '0', stale: true },
+      { organizationId: 'acme', remainingPi: '1500', stale: false },
+    ]);
+    await expect(runtime.model.walletBalances(await scope('acme'), true)).resolves.toEqual([
+      { organizationId: 'acme', remainingPi: '1500', stale: false },
+    ]);
   });
 
   it('charges the selected organization wallet without moving a personal conversation', async () => {

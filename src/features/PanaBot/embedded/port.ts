@@ -63,6 +63,7 @@ const action = z.discriminatedUnion('type', [
     .strict(),
   z.object({ type: z.literal('openPanel'), panel }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
+  z.object({ type: z.literal('refreshWalletBalances') }).strict(),
   z
     .object({
       type: z.literal('selectWallet'),

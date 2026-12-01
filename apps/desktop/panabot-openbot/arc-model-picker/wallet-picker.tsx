@@ -3,9 +3,12 @@ import { Check, ChevronDown, Wallet } from 'lucide-react';
 
 import type { WorkspaceWallet } from '../contract';
 import styles from './model-picker.module.css';
+import type { PickerCopy } from './types';
 
 export interface WalletSelection {
+  loading: boolean;
   options: WorkspaceWallet[];
+  refresh: () => void;
   select: (organizationId: string | null) => void;
   selected: WorkspaceWallet;
 }
@@ -14,27 +17,45 @@ const key = (wallet: WorkspaceWallet) =>
   wallet.organizationId === null ? 'personal' : `organization/${wallet.organizationId}`;
 
 export function WalletPicker({
+  copy,
   direction,
-  label,
+  loading,
   options,
+  refresh,
   select,
   selected,
-}: WalletSelection & { direction: 'ltr' | 'rtl'; label: string }) {
+}: WalletSelection & { copy: PickerCopy; direction: 'ltr' | 'rtl' }) {
+  const description = ({ balance }: WorkspaceWallet) =>
+    balance
+      ? [balance.amount, balance.stale ? copy.walletLastKnown : undefined]
+          .filter(Boolean)
+          .join(' · ')
+      : loading
+        ? copy.walletBalanceLoading
+        : copy.walletBalanceUnavailable;
   return (
-    <DropdownMenu.Root dir={direction} modal={false}>
+    <DropdownMenu.Root dir={direction} modal={false} onOpenChange={(open) => open && refresh()}>
       <DropdownMenu.Trigger
-        aria-label={`${label}, ${selected.label}`}
+        aria-description={description(selected)}
+        aria-label={`${copy.wallet}, ${selected.label}`}
         className={`${styles.trigger} ${styles.walletTrigger}`}
-        title={selected.label}
+        title={[selected.label, description(selected)].join(' · ')}
       >
         <Wallet aria-hidden className={styles.walletMark} />
-        <bdi className={styles.triggerName}>{selected.label}</bdi>
+        <span className={styles.walletLabel}>
+          <bdi className={styles.triggerName}>{selected.label}</bdi>
+          {selected.balance && (
+            <bdi className={styles.walletBalance} dir="ltr">
+              {selected.balance.amount}
+            </bdi>
+          )}
+        </span>
         <ChevronDown aria-hidden className={styles.chevron} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="center"
-          aria-label={label}
+          aria-label={copy.wallet}
           className={`${styles.menu} ${styles.walletMenu} panabot-wallet-menu`}
           collisionPadding={12}
           sideOffset={8}
@@ -42,14 +63,27 @@ export function WalletPicker({
           <DropdownMenu.RadioGroup value={key(selected)}>
             {options.map((option) => (
               <DropdownMenu.RadioItem
+                aria-description={description(option)}
+                aria-label={option.label}
                 className={styles.row}
                 key={key(option)}
+                textValue={option.label}
                 value={key(option)}
                 onSelect={() => select(option.organizationId)}
               >
                 <Wallet aria-hidden className={styles.rowIcon} />
-                <span className={styles.rowLabel}>
-                  <bdi>{option.label}</bdi>
+                <span className={`${styles.rowLabel} ${styles.walletLabel}`}>
+                  <bdi className={styles.triggerName}>{option.label}</bdi>
+                  <span className={styles.walletBalance}>
+                    {option.balance ? (
+                      <>
+                        <bdi dir="ltr">{option.balance.amount}</bdi>
+                        {option.balance.stale && <> · {copy.walletLastKnown}</>}
+                      </>
+                    ) : (
+                      description(option)
+                    )}
+                  </span>
                 </span>
                 <DropdownMenu.ItemIndicator asChild>
                   <Check aria-hidden className={styles.rowIcon} />

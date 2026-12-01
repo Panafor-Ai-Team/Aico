@@ -134,3 +134,132 @@ index 8442a5e..b5a7126 100644
            class={className()}
            style={props.style}
          />
+diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/features/window/PageRail.tsx
+--- a/packages/ui/src/features/window/PageRail.tsx
++++ b/packages/ui/src/features/window/PageRail.tsx
+@@ -67,6 +67,7 @@
+
+ function RailButton(props: {
+   label: string;
++  revealLabel?: boolean;
+   card?: () => JSX.Element;
+   current?: boolean;
+   class?: string;
+@@ -76,6 +77,8 @@
+   children: JSX.Element;
+ }) {
+   const [menuOpen, setMenuOpen] = createSignal(false);
++  const label = () =>
++    props.revealLabel ? <span class="window-rail-label" aria-hidden="true">{props.label}</span> : undefined;
+   const plain = () => (
+     <Button
+       variant="ghost"
+@@ -88,6 +91,7 @@
+       onClick={(event) => props.onClick(event.currentTarget)}
+     >
+       {props.children}
++      {label()}
+     </Button>
+   );
+   const button = () => (
+@@ -112,6 +116,7 @@
+               }}
+             >
+               {props.children}
++              {label()}
+             </ContextMenu.Trigger>
+             <RailContextMenu label={props.label} items={items()} button={() => element} />
+           </ContextMenu.Root>
+@@ -123,7 +128,7 @@
+     <Show
+       when={props.card}
+       fallback={
+-        <MotionTooltip content={props.label} suppressed={menuOpen()}>
++        <MotionTooltip content={props.label} suppressed={props.revealLabel || menuOpen()}>
+           {button()}
+         </MotionTooltip>
+       }
+@@ -507,6 +512,7 @@
+ export type PageRailHideableItem = (typeof PAGE_RAIL_HIDEABLE_ITEMS)[number];
+
+ export interface PageRailProps {
++  revealLabels?: boolean;
+   hidden: boolean;
+   current: PageRailPage | null;
+   pinned: readonly PageRailPinnablePage[];
+@@ -556,6 +562,7 @@
+ }
+
+ function RailMoreMenu(props: {
++  revealLabel?: boolean;
+   pages: readonly RailPage[];
+   current: PageRailPage | null;
+   pinned: readonly PageRailPinnablePage[];
+@@ -578,7 +585,7 @@
+       onOpenChange={changeOpen}
+       getAnchorRect={(element?: HTMLElement) => anchor ?? element?.getBoundingClientRect()}
+     >
+-      <MotionTooltip content={t("app.rail.more")} suppressed={open()}>
++      <MotionTooltip content={t("app.rail.more")} suppressed={props.revealLabel || open()}>
+         <DropdownMenu.Trigger
+           ref={(element: HTMLElement) => {
+             trigger = element;
+@@ -588,6 +595,9 @@
+           aria-current={currentInMenu() ? "page" : undefined}
+         >
+           <Ellipsis aria-hidden="true" />
++          <Show when={props.revealLabel}>
++            <span class="window-rail-label" aria-hidden="true">{t("app.rail.more")}</span>
++          </Show>
+         </DropdownMenu.Trigger>
+       </MotionTooltip>
+       <DropdownMenu.Portal>
+@@ -789,6 +799,7 @@
+       <ContextMenu.Trigger
+         as="nav"
+         class="window-rail"
++        data-reveal-labels={props.revealLabels ? "" : undefined}
+         aria-label={t("app.rail.label")}
+         hidden={props.hidden}
+         disabled={!props.onHiddenChange}
+@@ -803,13 +814,14 @@
+             pageGroup = element;
+           }}
+         >
+-          <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
++          <RailButton label={t("app.rail.agents")} revealLabel={props.revealLabels} current={props.current === "agents"} onClick={props.onAgents}>
+             <Bot aria-hidden="true" />
+           </RailButton>
+           <For each={pages().filter((page) => props.pinned.includes(page.id))} keyed={(page) => page.id}>
+             {(page) => (
+               <RailButton
+                 label={page().label}
++                revealLabel={props.revealLabels}
+                 current={props.current === page().id}
+                 menu={[
+                   ...(page().menu ?? []),
+@@ -822,7 +834,7 @@
+               </RailButton>
+             )}
+           </For>
+-          <RailMoreMenu pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
++          <RailMoreMenu revealLabel={props.revealLabels} pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
+         </div>
+         <div
+           class="window-rail-end"
+@@ -872,6 +884,7 @@
+               {(onMarketplace) => (
+                 <RailButton
+                   label={t("app.rail.marketplace")}
++                  revealLabel={props.revealLabels}
+                   current={props.current === "marketplace"}
+                   onClick={() => onMarketplace()()}
+                 >
+@@ -886,6 +899,7 @@
+                   ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
+                   : t("app.rail.settings")
+               }
++              revealLabel={props.revealLabels}
+               current={props.current === "settings"}
+               onClick={props.onSettings}
+             >

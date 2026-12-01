@@ -63,6 +63,9 @@ const en = {
   skills: 'Skills',
   walletAdmin: 'Ask the workspace administrator to review its credit.',
   wallet: 'Wallet',
+  walletBalanceLoading: 'Loading balance…',
+  walletBalanceUnavailable: 'Balance unavailable',
+  walletLastKnown: 'Last known balance',
 };
 const fa: typeof en = {
   activeAgents: 'دیدن ایجنت‌های فعال',
@@ -129,6 +132,9 @@ const fa: typeof en = {
   skills: 'مهارت‌ها',
   walletAdmin: 'از مدیر فضای کاری بخواهید اعتبار را بررسی کند.',
   wallet: 'کیف پول',
+  walletBalanceLoading: 'در حال دریافت موجودی…',
+  walletBalanceUnavailable: 'موجودی در دسترس نیست',
+  walletLastKnown: 'آخرین موجودی ثبت‌شده',
 };
 const fr: typeof en = {
   activeAgents: 'Voir les agents actifs',
@@ -196,6 +202,9 @@ const fr: typeof en = {
   skills: 'Compétences',
   walletAdmin: 'Demandez à l’administrateur de vérifier le crédit.',
   wallet: 'Portefeuille',
+  walletBalanceLoading: 'Chargement du solde…',
+  walletBalanceUnavailable: 'Solde indisponible',
+  walletLastKnown: 'Dernier solde connu',
 };
 
 export const labelsFor = (locale: string) =>

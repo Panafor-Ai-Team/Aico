@@ -103,6 +103,7 @@ const desktopWalletReads = [];
 const guestRemoteRequests = [];
 const guestPageErrors = [];
 let walletState = 'funded';
+let organizationPi = '6789';
 let finishStream;
 let accessToken;
 let address;
@@ -231,7 +232,7 @@ const gateway = createServer(async (req, res) => {
               hasManagedKey: true,
               isActive: true,
               remainingMicroUsd: funded ? '1000' : '0',
-              remainingPi: funded ? '1' : '0',
+              remainingPi: funded ? '12345' : '0',
               remainingUsd: funded ? '0.001000' : '0.000000',
               source: 'personal',
             },
@@ -241,7 +242,7 @@ const gateway = createServer(async (req, res) => {
               organizationId: 'personal',
               organizationName: 'Demo organization',
               remainingMicroUsd: '1000',
-              remainingPi: '1',
+              remainingPi: organizationPi,
               remainingUsd: '0.001000',
               source: 'organization',
             },
@@ -588,6 +589,14 @@ async function verifySplitPicker(
   await expect(modelPickerSurface(guest)).toBeHidden();
   await expect(menu.getByRole('menuitemradio', { name: personal })).toBeChecked();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeVisible();
+  const format = new Intl.NumberFormat(rtl ? 'fa-IR' : 'en-US');
+  await expect(wallet).toContainText(format.format(12345) + ' π');
+  await expect(menu.getByRole('menuitemradio', { name: personal })).toContainText(
+    format.format(12345) + ' π',
+  );
+  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toContainText(
+    format.format(6789) + ' π',
+  );
   await expect(menu).toBeInViewport({ ratio: 0.98 });
   await saveScreenshot(
     page,
@@ -600,6 +609,47 @@ async function verifySplitPicker(
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(wallet).toBeFocused();
+}
+
+async function verifyRailTitles(page, guest, rtl) {
+  const rail = guest.locator('nav.window-rail');
+  const items = rail.locator('.window-rail-group').first().locator('button.window-rail-button');
+  const content = guest.locator('.panabot-workspace-content');
+  const width = () => rail.evaluate((node) => node.getBoundingClientRect().width);
+  const title = items.first().locator('.window-rail-label');
+  await composer(guest).hover();
+  await expect.poll(width).toBeLessThan(55);
+  await expect(title).toBeHidden();
+  const sidebarIcon = await items.first().locator('svg').boundingBox();
+  const initial = await content.boundingBox();
+  await items.first().hover();
+  await expect.poll(width).toBeGreaterThan(150);
+  for (const button of await items.all()) {
+    const label = button.locator('.window-rail-label');
+    await expect(label).toBeVisible();
+    await expect(label).toHaveText(await button.getAttribute('aria-label'));
+    const [icon, text] = await Promise.all([
+      button.locator('svg').boundingBox(),
+      label.boundingBox(),
+    ]);
+    assert(rtl ? text.x + text.width <= icon.x : text.x >= icon.x + icon.width);
+  }
+  assert.equal((await items.first().locator('svg').boundingBox()).x, sidebarIcon.x);
+  assert.deepEqual(
+    await content.boundingBox(),
+    initial,
+    'The expanded rail moved the conversation',
+  );
+  await saveScreenshot(page, rtl ? 'rail-title-fa.png' : 'rail-title-en.png');
+  await composer(guest).hover();
+  await expect.poll(width).toBeLessThan(55);
+  await expect(title).toBeHidden();
+  await items.first().focus();
+  await items.first().press('Tab');
+  await expect(items.nth(1)).toBeFocused();
+  await expect(title).toBeVisible();
+  await composer(guest).click();
+  await expect(title).toBeHidden();
 }
 
 async function verifyWalletPayment(page, guest, scope) {
@@ -626,8 +676,12 @@ async function verifyWalletPayment(page, guest, scope) {
     organizationId: 'personal',
     source: 'organization',
   });
+  organizationPi = '6780';
   await wallet.click();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeChecked();
+  await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toContainText(
+    '6,780 π',
+  );
   await menu.getByRole('menuitemradio', { name: 'Personal' }).click();
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
   await expect(model).toContainText('PanaChat Standard');
@@ -1193,6 +1247,7 @@ async function verifyLocales(page, guest) {
         await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
         await expect(guest.locator('html')).toHaveAttribute('data-openbot-color-scheme', 'dark');
         await verifyWindowControls(page, locale, direction);
+        await verifyRailTitles(page, guest, true);
         await verifySplitPicker(page, guest, {
           label: 'کیف پول',
           modelLabel,
@@ -1638,6 +1693,7 @@ try {
   const guest = await workspace(page);
   await createBot(guest);
   await verifySidebarLayout(page, guest);
+  await verifyRailTitles(page, guest, false);
   await verifySplitPicker(page, guest, {
     label: 'Wallet',
     modelLabel: 'Model',

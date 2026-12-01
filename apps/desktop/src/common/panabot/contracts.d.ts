@@ -4,6 +4,12 @@ export interface PanabotScope {
   ownerKey: string;
 }
 
+export interface PanabotWalletBalance {
+  organizationId: string | null;
+  remainingPi: string;
+  stale: boolean;
+}
+
 export interface PanabotBootstrap {
   consent: boolean;
   membershipUnavailable?: boolean;
@@ -249,4 +255,8 @@ export interface PanabotBridge {
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  walletBalances: (params: {
+    scope: PanabotScope;
+    syncLive: boolean;
+  }) => Promise<PanabotWalletBalance[]>;
 }

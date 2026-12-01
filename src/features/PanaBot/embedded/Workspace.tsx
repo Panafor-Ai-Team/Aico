@@ -4,6 +4,7 @@ import { useThemeMode } from 'antd-style';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useClientDataSWR } from '@/libs/swr';
 import { useElectronStore } from '@/store/electron';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
@@ -147,6 +148,16 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
   const [address, setAddress] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
+  const {
+    data: balances,
+    isLoading: walletBalancesLoading,
+    mutate: updateBalances,
+  } = useClientDataSWR(
+    snapshot ? ['panabot-wallet-balances', scope.ownerKey, scope.organizationId] : null,
+    () => getPanabotBridge().walletBalances({ scope, syncLive: false }),
+    { dedupingInterval: 5000, shouldRetryOnError: false },
+  );
+  const refreshingBalances = useRef<Promise<unknown> | undefined>(undefined);
   const dictation = useHostDictation(!!snapshot);
   const frameSlot = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
@@ -180,6 +191,19 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
     };
   }, [alternatePayer, attempt, scope, walletAvailable]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
+  const visibleWallets = useMemo(() => {
+    const byOrganization = new Map(balances?.map((balance) => [balance.organizationId, balance]));
+    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
+    return wallets.map((entry) => {
+      const balance = byOrganization.get(entry.organizationId);
+      const amount = Number(balance?.remainingPi);
+      return balance && Number.isFinite(amount)
+        ? { ...entry, balance: { amount: format.format(amount) + ' π', stale: balance.stale } }
+        : entry;
+    });
+  }, [balances, locale, wallets]);
+  const visibleWallet =
+    visibleWallets.find((entry) => entry.organizationId === wallet.organizationId) ?? wallet;
   const reasonLabels = useMemo(
     () =>
       Object.fromEntries(
@@ -207,8 +231,9 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
         organizationReasonLabels,
         reasonLabels,
         snapshot,
-        wallet,
-        wallets,
+        wallet: visibleWallet,
+        walletBalancesLoading,
+        wallets: visibleWallets,
         workspace,
       },
     [
@@ -221,8 +246,9 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
       showingPanel,
       scope.organizationId,
       snapshot,
-      wallet,
-      wallets,
+      visibleWallet,
+      visibleWallets,
+      walletBalancesLoading,
       workspace,
     ],
   );
@@ -270,6 +296,20 @@ export default function Workspace({ scope, wallets, workspace }: Props) {
       case 'openPanel': {
         setAddress('');
         setPanel(action.panel);
+        return null;
+      }
+      case 'refreshWalletBalances': {
+        if (!refreshingBalances.current) {
+          refreshingBalances.current = updateBalances(
+            bridge.walletBalances({ scope, syncLive: true }),
+            { revalidate: false },
+          )
+            .catch(() => undefined)
+            .finally(() => {
+              refreshingBalances.current = undefined;
+            });
+        }
+        await refreshingBalances.current;
         return null;
       }
       case 'selectWallet': {
