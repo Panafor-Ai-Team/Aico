@@ -103,7 +103,10 @@ const desktopWalletReads = [];
 const guestRemoteRequests = [];
 const guestPageErrors = [];
 let walletState = 'funded';
+let personalPi = '12345';
 let organizationPi = '6789';
+let walletReadsUnavailable = false;
+let rejectedWalletReads = 0;
 let usageStatement = [];
 const walletPaymentPrompt = 'Confirm the selected wallet is charged';
 const organizationName = 'Demo organization';
@@ -257,6 +260,12 @@ const gateway = createServer(async (req, res) => {
     if (url.pathname.startsWith('/trpc/')) {
       const input = JSON.parse(url.searchParams.get('input') || '{}');
       const isBatch = url.searchParams.has('batch');
+      if (walletReadsUnavailable && !isBatch && names[0] === 'aicoBilling.getMyBillingSources') {
+        rejectedWalletReads++;
+        res.statusCode = 503;
+        res.end('{}');
+        return;
+      }
       const out = names.map((name, index) => {
         if (name !== 'aicoBilling.getMyBillingSources') return result(outputs[name] ?? null);
         const syncLive = (isBatch ? input[index] : input)?.json?.syncLive !== false;
@@ -270,7 +279,7 @@ const gateway = createServer(async (req, res) => {
               hasManagedKey: true,
               isActive: true,
               remainingMicroUsd: funded ? '1000' : '0',
-              remainingPi: funded ? '12345' : '0',
+              remainingPi: funded ? personalPi : '0',
               remainingUsd: funded ? '0.001000' : '0.000000',
               source: 'personal',
             },
@@ -602,8 +611,9 @@ async function verifySidebarLayout(page, guest) {
 async function verifySplitPicker(
   page,
   guest,
-  { label, modelLabel, personal, rtl = false, compact = false },
+  { label, modelLabel, personal, locale = 'en-US', compact = false },
 ) {
+  const rtl = locale === 'fa-IR';
   const header = workspaceToolbar(guest);
   const model = header.getByRole('button', { name: new RegExp('^' + modelLabel + ',') });
   const wallet = header.getByRole('button', { name: label + ', ' + personal });
@@ -611,6 +621,10 @@ async function verifySplitPicker(
   await expect(wallet).toBeInViewport();
   const modelBox = await model.boundingBox();
   const walletBox = await wallet.boundingBox();
+  for (const button of [model, wallet]) {
+    await expect(button).toHaveCSS('font-size', '12px');
+  }
+  assert.ok(modelBox.height >= 32 && walletBox.height >= 32, 'Both controls need a usable target');
   assert.ok(
     Math.abs(
       rtl ? walletBox.x + walletBox.width - modelBox.x : modelBox.x + modelBox.width - walletBox.x,
@@ -657,33 +671,66 @@ async function verifySplitPicker(
   await expect(modelPickerSurface(guest)).toBeHidden();
   await expect(menu.getByRole('menuitemradio', { name: personal })).toBeChecked();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeVisible();
-  const format = new Intl.NumberFormat(rtl ? 'fa-IR' : 'en-US');
-  await expectWalletAmount(wallet, format.format(12345));
+  const format = new Intl.NumberFormat(locale);
+  await expectWalletAmount(wallet, format.format(12345), { locale });
   await expectWalletAmount(
     menu.getByRole('menuitemradio', { name: personal }),
     format.format(12345),
+    { locale },
   );
   await expectWalletAmount(
     menu.getByRole('menuitemradio', { name: 'Demo organization' }),
     format.format(6789),
+    { locale },
   );
   await expect(menu).toBeInViewport({ ratio: 0.98 });
   await saveScreenshot(
     page,
-    compact
-      ? 'wallet-picker-compact-fa.png'
-      : rtl
-        ? 'wallet-picker-fa.png'
-        : 'wallet-picker-en.png',
+    compact ? 'wallet-picker-compact-fa.png' : 'wallet-picker-' + locale.slice(0, 2) + '.png',
   );
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(wallet).toBeFocused();
 }
 
-async function expectWalletAmount(wallet, amount) {
-  await expect(wallet).toContainText(amount);
-  await expect(wallet).toHaveAttribute('aria-description', new RegExp(amount + ' π'));
+async function expectWalletAmount(wallet, amount, { locale = 'en-US', fits = true } = {}) {
+  const figure = wallet.locator('[data-wallet-balance]');
+  const digits = figure.locator('span');
+  await expect(digits).toHaveText(amount);
+  await expect(figure).toHaveAttribute('title', amount);
+  await expect(figure).toHaveAttribute('dir', 'ltr');
+  await expect
+    .poll(async () => (await wallet.getAttribute('aria-description'))?.startsWith(amount + ' π'))
+    .toBe(true);
+  await expect(digits).toHaveCSS('font-size', '12px');
+  await expect(digits).toHaveCSS('font-weight', '500');
+  const persian = locale === 'fa-IR';
+  await expect(digits).toHaveCSS(
+    'font-variant-numeric',
+    persian ? 'proportional-nums' : 'tabular-nums',
+  );
+  await expect
+    .poll(() =>
+      digits.evaluate(
+        (node, family) => {
+          const style = getComputedStyle(node);
+          return (
+            style.fontFamily.includes(family) &&
+            Array.from(document.fonts).some(
+              (font) => font.family === family && font.status === 'loaded',
+            )
+          );
+        },
+        persian ? 'Vazirmatn' : 'Inter Variable',
+      ),
+    )
+    .toBe(true);
+  if (fits)
+    await expect
+      .poll(() =>
+        digits.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1),
+      )
+      .toBe(true);
   const token = wallet.locator('img[src="./assets/pi-token.webp"]');
   await expect(token).toBeVisible();
   await expect
@@ -693,6 +740,77 @@ async function expectWalletAmount(wallet, amount) {
   await expect(name).toBeVisible();
   const [label, icon] = await Promise.all([name.boundingBox(), token.boundingBox()]);
   assert(Math.abs(label.y + label.height / 2 - icon.y - icon.height / 2) < 5);
+}
+
+async function verifyWalletBalanceEdges(page, guest) {
+  const previous = await setWindowSize(desktop, { height: 850, width: 900, zoom: 2.25 });
+  const wallet = workspaceToolbar(guest).getByRole('button', { name: 'Wallet, Personal' });
+  const menu = guest.locator('.panabot-wallet-menu');
+  const personal = menu.getByRole('menuitemradio', { name: 'Personal', exact: true });
+  const organization = menu.getByRole('menuitemradio', { name: organizationName, exact: true });
+  const dismiss = async () => {
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(wallet).toBeFocused();
+  };
+  try {
+    await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeLessThan(460);
+    personalPi = '1234567890.125';
+    organizationPi = 'not-a-balance';
+    await wallet.press('Space');
+    await expect(personal).toBeChecked();
+    await expectWalletAmount(personal, '1,234,567,890.125');
+    await expectWalletAmount(wallet, '1,234,567,890.125', { fits: false });
+    await expect(organization).toHaveAttribute('aria-description', 'Balance unavailable');
+    await expect(organization.locator('[data-wallet-balance]')).toHaveCount(0);
+    await expect(menu).toBeInViewport();
+    await dismiss();
+
+    walletReadsUnavailable = true;
+    const rejectedBefore = rejectedWalletReads;
+    await wallet.press('ArrowDown');
+    await expect.poll(() => rejectedWalletReads).toBeGreaterThan(rejectedBefore);
+    await expectWalletAmount(personal, '1,234,567,890.125');
+    await dismiss();
+
+    walletReadsUnavailable = false;
+    personalPi = '12345';
+    organizationPi = '0';
+    await wallet.press('Space');
+    await expectWalletAmount(organization, '0');
+    await expectWalletAmount(wallet, '12,345');
+    await dismiss();
+    organizationPi = '6789';
+    await wallet.click();
+    await expectWalletAmount(organization, '6,789');
+    await expect(personal).toBeChecked();
+    await dismiss();
+  } finally {
+    personalPi = '12345';
+    organizationPi = '6789';
+    walletReadsUnavailable = false;
+    await setWindowSize(desktop, previous);
+  }
+  log(
+    'wallet typography retained exact values through narrow layout, unavailable balance and reconnect',
+  );
+}
+
+async function verifyPersianModelFigures(guest) {
+  await guest.locator('#agent-sidebar .sidebar-new-button').click();
+  await guest.getByRole('menuitem', { name: 'ایجنت جدید', exact: true }).click();
+  const form = guest.getByRole('dialog');
+  await form.locator('.panabot-model-trigger').click();
+  await modelPickerSurface(guest)
+    .getByRole('menuitemradio', { name: /PanaChat Standard/ })
+    .click();
+  const review = form.getByRole('region', { name: 'مدل انتخاب‌شده', exact: true });
+  const rate = new Intl.NumberFormat('fa-IR', { currency: 'USD', style: 'currency' }).format(1.25);
+  const inputPrice = review.locator('dd').filter({ hasText: rate });
+  await expect(inputPrice).toBeVisible();
+  await expect(inputPrice).toHaveCSS('font-variant-numeric', 'proportional-nums');
+  await form.getByRole('button', { name: 'انصراف', exact: true }).click();
+  await expect(form).toBeHidden();
 }
 
 async function verifyRailTitles(page, guest, rtl) {
@@ -892,7 +1010,9 @@ async function verifyUsageWithoutCost(page, guest) {
   await expect(usage.getByRole('status')).toHaveText(persianNotice);
   await usage.getByRole('button', { name: 'نمایش مصرف توکن', exact: true }).press('Enter');
   await expect(persianMetric).toHaveText('توکن');
-  await expect(usage.locator('.agent-usage-hero [aria-hidden="true"]')).toHaveText('۷۰۲');
+  const persianTotal = usage.locator('.agent-usage-hero [aria-hidden="true"]');
+  await expect(persianTotal).toHaveText('۷۰۲');
+  await expect(persianTotal).toHaveCSS('font-variant-numeric', 'proportional-nums');
   await expect(
     usage.getByRole('region', { name: 'خلاصهٔ مصرف' }).getByText(/هزینه نامشخص/),
   ).toBeVisible();
@@ -902,6 +1022,7 @@ async function verifyUsageWithoutCost(page, guest) {
   await changeLocale(page, guest, 'en-US');
   await navigateSection(guest, 'usage');
   await expect(amount).toHaveText('702');
+  await expect(amount).toHaveCSS('font-variant-numeric', 'tabular-nums');
   await expect(metric).toHaveText('Tokens');
   await expect(usage.getByRole('status')).toHaveText(notice);
   await metric.click();
@@ -1525,16 +1646,24 @@ async function verifyLocales(page, guest) {
         await verifyRailTitles(page, guest, true);
         await verifySplitPicker(page, guest, {
           label: 'کیف پول',
+          locale,
           modelLabel,
           personal: 'شخصی',
-          rtl: true,
         });
         tabTitles.push(...(await inspectTitles()));
         await saveScreenshot(page, 'tab-titles-fa-dark.png');
         await verifyRtlSubmenus(page, guest);
+        await verifyPersianModelFigures(guest);
       } finally {
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
       }
+    } else if (locale === 'fr-FR') {
+      await verifySplitPicker(page, guest, {
+        label: 'Portefeuille',
+        locale,
+        modelLabel,
+        personal: 'Personnel',
+      });
     }
     const small =
       locale === 'fa-IR'
@@ -1547,9 +1676,9 @@ async function verifyLocales(page, guest) {
         await verifySplitPicker(page, guest, {
           compact: true,
           label: 'کیف پول',
+          locale,
           modelLabel,
           personal: 'شخصی',
-          rtl: true,
         });
       }
       const trigger = guest.locator('.panabot-model-trigger');
@@ -2034,6 +2163,7 @@ try {
   await verifyDisplay(guest);
   await verifyTheme(page, guest);
   await verifyLocales(page, guest);
+  await verifyWalletBalanceEdges(page, guest);
   await verifyLocalVoice(page, guest, scope);
   const created = await invoke(page, 'snapshot', { scope });
   assert.equal(created.bots.length, 1);

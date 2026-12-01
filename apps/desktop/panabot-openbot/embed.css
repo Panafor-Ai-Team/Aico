@@ -2,6 +2,7 @@
 :root {
   --panabot-rail-collapsed-width: 52px;
   --panabot-toolbar-height: 48px;
+  --panabot-number-variant: tabular-nums;
 }
 
 html,
@@ -15,6 +16,7 @@ body,
 
 :root[lang^='fa'] {
   --openbot-font-sans: Vazirmatn, 'Inter Variable', system-ui, sans-serif;
+  --panabot-number-variant: proportional-nums;
 }
 
 .panabot-workspace-toolbar {
@@ -225,6 +227,12 @@ body,
   display: grid;
   justify-items: start;
   gap: 8px;
+}
+.agent-usage :is(.agent-usage-hero, .agent-usage-provider-heading strong, .agent-usage-totals dd) {
+  font-variant-numeric: var(--panabot-number-variant);
+}
+.agent-usage-hero:lang(fa) {
+  letter-spacing: normal;
 }
 .panabot-conversation > .composer-wrap {
   inline-size: min(100%, 52rem);

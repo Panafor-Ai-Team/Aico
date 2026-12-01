@@ -20,7 +20,7 @@ const key = (wallet: WorkspaceWallet) =>
 
 function WalletAmount({ amount }: { amount: string }) {
   return (
-    <bdi className={styles.walletAmount} dir="ltr">
+    <bdi data-wallet-balance className={styles.walletAmount} dir="ltr" title={amount}>
       <span>{amount}</span>
       <img alt="" draggable={false} height={14} src="./assets/pi-token.webp" width={14} />
     </bdi>
