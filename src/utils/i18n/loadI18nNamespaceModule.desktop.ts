@@ -12,6 +12,7 @@ const defaultLoaders = import.meta.glob([
   '!/packages/locales/src/default/index.ts',
 ]) as NamespaceLoaderMap;
 const localeLoaders = import.meta.glob('/locales/*/*.json') as NamespaceLoaderMap;
+const desktopLocales = import.meta.glob('/locales/*/desktop/panabot*.json') as NamespaceLoaderMap;
 
 const getDefaultKey = (ns: string) => `/packages/locales/src/default/${ns}.ts`;
 const getLocaleKey = (lng: string, ns: string) => `/locales/${lng}/${ns}.json`;
@@ -20,6 +21,17 @@ export const loadI18nNamespaceModule = async (
   params: LoadI18nNamespaceModuleParams,
 ): Promise<NamespaceModule> => {
   const { defaultLang, normalizeLocale, lng, ns } = params;
+
+  if (ns === 'panabot') {
+    const locale = normalizeLocale(lng);
+    const fragments = await Promise.all(
+      ['panabot', 'panabot-integrations', 'panabot-tools'].map((name) => {
+        const localized = desktopLocales[`/locales/${locale}/desktop/${name}.json`];
+        return (localized ?? desktopLocales[`/locales/en-US/desktop/${name}.json`])();
+      }),
+    );
+    return { default: Object.assign({}, ...fragments.map((fragment) => fragment.default)) };
+  }
 
   if (lng === defaultLang) {
     // Aico's default language (fa-IR) ships as locale JSON; the TS sources are English.
@@ -53,6 +65,7 @@ export const loadI18nNamespaceModuleWithFallback = async (
     return await loadI18nNamespaceModule(rest);
   } catch (error) {
     onFallback?.({ error, lng: rest.lng, ns: rest.ns });
+    if (rest.ns === 'panabot') return import('@/locales/default/desktop/panabot');
     const loadDefault = defaultLoaders[getDefaultKey(rest.ns)];
     if (!loadDefault) throw error;
     return loadDefault();

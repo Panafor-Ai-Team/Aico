@@ -1,0 +1,322 @@
+diff --git a/packages/ui/src/features/conversation/ConversationHeader.tsx b/packages/ui/src/features/conversation/ConversationHeader.tsx
+index 0ead1ed..09962ef 100644
+--- a/packages/ui/src/features/conversation/ConversationHeader.tsx
++++ b/packages/ui/src/features/conversation/ConversationHeader.tsx
+@@ -1,3 +1,4 @@
++import type { AvatarMood } from "@openbot/brand/bloub-avatar-motion";
+ import { Badge, Button, Clock3, Lock } from "@openbot/ui";
+ import { ProviderModelPicker } from "@openbot/ui/components/ProviderModelPicker";
+ import type { AgentProfile } from "@openbot/ui/data";
+@@ -12,9 +13,10 @@ import { createEffect, onSettled, Show } from "solid-js";
+ import { modelPickerFit } from "./model-picker-fit";
+
+ export interface ConversationHeaderProps {
++  avatarMood?: AvatarMood | undefined;
+   agent: AgentProfile | null | undefined;
+   title?: JSX.Element | undefined;
+-  modelPicker: ComponentProps<typeof ProviderModelPicker>;
++  modelPicker?: ComponentProps<typeof ProviderModelPicker>;
+   pendingModel?: ConversationHeaderPendingModel | undefined;
+   onSettingsIntent: () => void;
+   onOpenSettings: () => void;
+@@ -138,7 +140,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+               onFocus={() => props.onOpenChat || props.onSettingsIntent()}
+               onClick={() => (props.onOpenChat ?? props.onOpenSettings)()}
+             >
+-              <AgentAvatar agent={agent()} />
++              <AgentAvatar agent={agent()} mood={props.avatarMood} />
+               <h1 class="conversation-agent-heading" dir="auto">
+                 <span class="conversation-agent-name">{agent().name}</span>
+                 <Show when={agent().title.trim()}>{(title) => <AgentTitle title={title()} />}</Show>
+@@ -169,7 +171,7 @@ export function ConversationHeader(props: ConversationHeaderProps) {
+           }}
+         </Show>
+         <Show when={props.agent}>
+-          <ProviderModelPicker {...props.modelPicker} />
++          {props.modelPicker && <ProviderModelPicker {...props.modelPicker} />}
+         </Show>
+         <Show when={props.remoteControl}>
+           {(control) => (
+diff --git a/packages/ui/src/text.tsx b/packages/ui/src/text.tsx
+--- a/packages/ui/src/text.tsx
++++ b/packages/ui/src/text.tsx
+@@ -64,4 +64,5 @@
+ export interface TextProviderProps {
+   locale: TranslatedLocale;
+   formatLocale?: string | undefined;
++  overrideText?: (key: string, params: unknown) => string | undefined;
+ }
+@@ -73,6 +74,8 @@
+ export function TextProvider(props: ParentProps<TextProviderProps>): JSX.Element {
+   const formatLocale = () => props.formatLocale ?? props.locale;
+   const value = createTextValue(() => props.locale, formatLocale);
++  const translate = value.t;
++  value.t = (key, ...params) => props.overrideText?.(key, params[0]) ?? translate(key, ...params);
+   createEffect(
+     () => [props.locale, formatLocale()] as const,
+     ([locale, format]) => {
+diff --git a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
+index f583893..e4388a1 100644
+--- a/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
++++ b/packages/ui/src/features/conversation/AgentChatEmptyState.tsx
+@@ -1,3 +1,4 @@
++import type { AvatarMood } from "@openbot/brand/bloub-avatar-motion";
+ import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+ import type { AgentMessage, AgentProfile } from "../../data";
+ import { documentFocused } from "../../document-focus";
+@@ -9,7 +10,9 @@ import type { AgentStep } from "./AgentSteps";
+ import { ChatMessageRow } from "./ChatMessageRow";
+
+ export interface AgentChatEmptyStateProps {
++  avatarMood?: AvatarMood | undefined;
+   agent: AgentProfile;
++  heading?: string | undefined;
+   samplePrompt?: string | undefined;
+   sampleSkillName?: string | undefined;
+ }
+@@ -28,14 +31,20 @@ export function AgentChatEmptyState(props: AgentChatEmptyStateProps) {
+   return (
+     <div class="agent-chat-empty" data-still={still ? "" : undefined}>
+       <div class="agent-chat-empty-pitch">
+-        <AgentAvatar agent={props.agent} mood="idle" motion="always" class="agent-chat-empty-avatar" />
++        <AgentAvatar agent={props.agent} mood={props.avatarMood ?? "idle"} motion="always" class="agent-chat-empty-avatar" />
+         <h2 class="agent-chat-empty-title">
+-          <span class="agent-chat-empty-ready">{t("chat.empty.agent.ready", { name: props.agent.name })}</span>
+-          <span>
+-            {watchParts()[0]}
+-            <span class="agent-chat-empty-hand">{t("chat.empty.agent.watchWord")}</span>
+-            {watchParts()[1]}
+-          </span>
++          <Show when={props.heading} fallback={
++            <>
++              <span class="agent-chat-empty-ready">{t("chat.empty.agent.ready", { name: props.agent.name })}</span>
++              <span>
++                {watchParts()[0]}
++                <span class="agent-chat-empty-hand">{t("chat.empty.agent.watchWord")}</span>
++                {watchParts()[1]}
++              </span>
++            </>
++          }>
++            <span>{props.heading}</span>
++          </Show>
+         </h2>
+         <Show when={props.agent.description.trim()}>
+           {(description) => <p class="agent-chat-empty-description">{description()}</p>}
+diff --git a/packages/ui/src/features/agents/AgentAvatar.tsx b/packages/ui/src/features/agents/AgentAvatar.tsx
+index 8442a5e..b5a7126 100644
+--- a/packages/ui/src/features/agents/AgentAvatar.tsx
++++ b/packages/ui/src/features/agents/AgentAvatar.tsx
+@@ -1,3 +1,4 @@
++import { AgentPortrait, type PanabotPortrait } from "../../../../../panabot-openbot/AgentPortrait";
+ import { BloubBot, type ExpressionId, POSES } from "@norbert_bodziony/bloub";
+ import { PlushBot, type PlushState, type PlushTransition } from "@norbert_bodziony/bloub/plush";
+ import { type AvatarMood, avatarMoodPresentation, type ShapeSafeStateId } from "@openbot/brand/bloub-avatar-motion";
+@@ -81,6 +82,6 @@
+ interface AgentAvatarProps {
+-  agent?: Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl"> | undefined;
++  agent?: (Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl"> & { portrait?: PanabotPortrait }) | undefined;
+   seed?: string | undefined;
+   hue?: AvatarHue | null;
+   color?: AvatarColor | null | undefined;
+   url?: string | null | undefined;
+@@ -125,20 +126,10 @@ export function AgentAvatar(props: AgentAvatarProps) {
+     <Show
+       when={url() && !imageFailed()}
+       fallback={
+-        <GeneratedAvatar
++        <AgentPortrait
+           seed={seed()}
+-          hue={hue()}
+-          color={color()}
+-          motion={motion()}
+           mood={mood()}
++          portrait={props.agent?.portrait}
+-          animationOffset={props.animationOffset}
+-          shape={props.shape}
+-          expression={props.expression}
+-          transition={props.transition ?? "pop"}
+-          followPointer={props.followPointer === true}
+-          workingFaces={props.workingFaces === true}
+-          activity={props.activity ?? null}
+-          eyeScale={props.eyeScale}
+           class={className()}
+           style={props.style}
+         />
+diff --git a/packages/ui/src/features/window/PageRail.tsx b/packages/ui/src/features/window/PageRail.tsx
+index 2df9d0c..b39087d 100644
+--- a/packages/ui/src/features/window/PageRail.tsx
++++ b/packages/ui/src/features/window/PageRail.tsx
+@@ -67,6 +67,7 @@ function RailContextMenu(props: {
+
+ function RailButton(props: {
+   label: string;
++  revealLabel?: boolean;
+   card?: () => JSX.Element;
+   current?: boolean;
+   class?: string;
+@@ -76,6 +77,8 @@ function RailButton(props: {
+   children: JSX.Element;
+ }) {
+   const [menuOpen, setMenuOpen] = createSignal(false);
++  const label = () =>
++    props.revealLabel ? <span class="window-rail-label" aria-hidden="true">{props.label}</span> : undefined;
+   const plain = () => (
+     <Button
+       variant="ghost"
+@@ -88,6 +91,7 @@ function RailButton(props: {
+       onClick={(event) => props.onClick(event.currentTarget)}
+     >
+       {props.children}
++      {label()}
+     </Button>
+   );
+   const button = () => (
+@@ -112,6 +116,7 @@ function RailButton(props: {
+               }}
+             >
+               {props.children}
++              {label()}
+             </ContextMenu.Trigger>
+             <RailContextMenu label={props.label} items={items()} button={() => element} />
+           </ContextMenu.Root>
+@@ -123,7 +128,7 @@ function RailButton(props: {
+     <Show
+       when={props.card}
+       fallback={
+-        <MotionTooltip content={props.label} suppressed={menuOpen()}>
++        <MotionTooltip content={props.label} suppressed={props.revealLabel || menuOpen()}>
+           {button()}
+         </MotionTooltip>
+       }
+@@ -507,10 +512,11 @@ export const PAGE_RAIL_HIDEABLE_ITEMS = ["credits", "marketplace", "help"] as co
+ export type PageRailHideableItem = (typeof PAGE_RAIL_HIDEABLE_ITEMS)[number];
+
+ export interface PageRailProps {
++  revealLabels?: boolean;
+   hidden: boolean;
+   current: PageRailPage | null;
+   pinned: readonly PageRailPinnablePage[];
+-  onPinChange: (page: PageRailPinnablePage, pinned: boolean) => void;
++  onPinChange?: (page: PageRailPinnablePage, pinned: boolean) => void;
+   usageRows: readonly AccountUsageProviderRow[];
+   customAgentUsage?: readonly CustomAgentUsageRailRow[] | undefined;
+   mediaCredits?: readonly MediaCreditsRailRow[] | undefined;
+@@ -526,6 +532,7 @@ export interface PageRailProps {
+   onCrm?: ((button: HTMLElement) => void) | undefined;
+   onCrmConnectors?: ((button: HTMLElement) => void) | undefined;
+   onMarketplace?: (() => void) | undefined;
++  marketplaceIcon?: typeof Store;
+   onCredits?: (() => void) | undefined;
+   creditBalance?: number | undefined;
+   creditWelcome?: number | null | undefined;
+@@ -556,6 +563,7 @@ interface RailPage {
+ }
+
+ function RailMoreMenu(props: {
++  revealLabel?: boolean;
+   pages: readonly RailPage[];
+   current: PageRailPage | null;
+   pinned: readonly PageRailPinnablePage[];
+@@ -578,7 +586,7 @@ function RailMoreMenu(props: {
+       onOpenChange={changeOpen}
+       getAnchorRect={(element?: HTMLElement) => anchor ?? element?.getBoundingClientRect()}
+     >
+-      <MotionTooltip content={t("app.rail.more")} suppressed={open()}>
++      <MotionTooltip content={t("app.rail.more")} suppressed={props.revealLabel || open()}>
+         <DropdownMenu.Trigger
+           ref={(element: HTMLElement) => {
+             trigger = element;
+@@ -588,6 +596,9 @@ function RailMoreMenu(props: {
+           aria-current={currentInMenu() ? "page" : undefined}
+         >
+           <Ellipsis aria-hidden="true" />
++          <Show when={props.revealLabel}>
++            <span class="window-rail-label" aria-hidden="true">{t("app.rail.more")}</span>
++          </Show>
+         </DropdownMenu.Trigger>
+       </MotionTooltip>
+       <DropdownMenu.Portal>
+@@ -789,6 +800,7 @@ export function PageRail(props: PageRailProps) {
+       <ContextMenu.Trigger
+         as="nav"
+         class="window-rail"
++        data-reveal-labels={props.revealLabels ? "" : undefined}
+         aria-label={t("app.rail.label")}
+         hidden={props.hidden}
+         disabled={!props.onHiddenChange}
+@@ -803,17 +815,20 @@ export function PageRail(props: PageRailProps) {
+             pageGroup = element;
+           }}
+         >
+-          <RailButton label={t("app.rail.agents")} current={props.current === "agents"} onClick={props.onAgents}>
++          <RailButton label={t("app.rail.agents")} revealLabel={props.revealLabels} current={props.current === "agents"} onClick={props.onAgents}>
+             <Bot aria-hidden="true" />
+           </RailButton>
+           <For each={pages().filter((page) => props.pinned.includes(page.id))} keyed={(page) => page.id}>
+             {(page) => (
+               <RailButton
+                 label={page().label}
++                revealLabel={props.revealLabels}
+                 current={props.current === page().id}
+                 menu={[
+                   ...(page().menu ?? []),
+-                  { label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange(page().id, false) },
++                  ...(props.onPinChange
++                    ? [{ label: t("sidebar.unpin"), icon: PinOff, open: () => props.onPinChange?.(page().id, false) }]
++                    : []),
+                 ]}
+                 onClick={page().open}
+                 onPreload={page().preload}
+@@ -822,7 +837,11 @@ export function PageRail(props: PageRailProps) {
+               </RailButton>
+             )}
+           </For>
+-          <RailMoreMenu pages={pages()} current={props.current} pinned={props.pinned} onPinChange={props.onPinChange} />
++          <Show when={props.onPinChange}>
++            {(onPinChange) => (
++              <RailMoreMenu revealLabel={props.revealLabels} pages={pages()} current={props.current} pinned={props.pinned} onPinChange={onPinChange()} />
++            )}
++          </Show>
+         </div>
+         <div
+           class="window-rail-end"
+@@ -872,10 +891,11 @@ export function PageRail(props: PageRailProps) {
+               {(onMarketplace) => (
+                 <RailButton
+                   label={t("app.rail.marketplace")}
++                  revealLabel={props.revealLabels}
+                   current={props.current === "marketplace"}
+                   onClick={() => onMarketplace()()}
+                 >
+-                  <Store aria-hidden="true" />
++                  <Dynamic component={props.marketplaceIcon ?? Store} aria-hidden="true" />
+                 </RailButton>
+               )}
+             </Show>
+@@ -886,6 +906,7 @@ export function PageRail(props: PageRailProps) {
+                   ? t("app.rail.settingsNotice", { notice: props.settingsNotice })
+                   : t("app.rail.settings")
+               }
++              revealLabel={props.revealLabels}
+               current={props.current === "settings"}
+               onClick={props.onSettings}
+             >
+diff --git a/packages/ui/src/features/conversation/threads/AgentThreadView.tsx b/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
+--- a/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
++++ b/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
+@@ -230,6 +230,7 @@ export interface AgentThreadViewProps {
+   onCompactContext?: (() => Promise<void>) | undefined;
+   waitsForAnswer?: boolean | undefined;
+   attention?: JSX.Element | undefined;
++  composerStatus?: JSX.Element | undefined;
+   olderMessages?: AgentThreadOlderMessages | undefined;
+   newerMessages?: AgentThreadOlderMessages | undefined;
+   messageCard?:
+@@ -1042,6 +1043,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
+       </section>
+       <div class="composer-wrap">
+         <div class="composer-stack">
++          {props.composerStatus}
+           <ComposerStackCard when={failed()}>
+             {(task) => {
+               const shown = () => failure(task().error);

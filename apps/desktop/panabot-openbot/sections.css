@@ -1,0 +1,583 @@
+.panabot-section {
+  --panabot-section-gutter: clamp(16px, 3cqi, 32px);
+  position: relative;
+  container: panabot-section / inline-size;
+  box-sizing: border-box;
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+  color: var(--openbot-text-primary);
+  background-color: var(--openbot-bg-canvas);
+}
+
+.panabot-section .page-header-title,
+.panabot-section .crm-side-head h2,
+.panabot-section .panabot-workflow-heading {
+  margin: 0;
+  font-size: clamp(18px, 3cqi, 24px);
+  font-weight: var(--openbot-weight-semibold);
+  line-height: 1.3;
+}
+
+.panabot-section
+  :is(.page-header-title, .crm-customer-name, .file-row-copy, .tasks-page-row-title) {
+  min-inline-size: 0;
+}
+.panabot-section [data-panabot-back] {
+  display: none;
+}
+.panabot-section :is(button, input, textarea, select, summary):focus-visible {
+  outline: 2px solid var(--openbot-accent);
+  outline-offset: 2px;
+}
+:dir(rtl) .panabot-section [data-panabot-back] svg {
+  transform: scaleX(-1);
+}
+
+/* Tasks */
+.panabot-section .tasks-page-scroll {
+  padding: 0 var(--panabot-section-gutter) 24px;
+}
+.panabot-section .tasks-page-column {
+  max-width: 48rem;
+}
+.panabot-section .tasks-page-header {
+  padding: 20px 0 14px;
+}
+.panabot-section .tasks-page-row {
+  min-block-size: 38px;
+}
+.panabot-section .tasks-page-side {
+  max-inline-size: 55%;
+}
+.panabot-section .tasks-page-side-content {
+  max-inline-size: 100%;
+}
+.panabot-section .tasks-panel-body {
+  display: flex;
+  flex: 1;
+  min-block-size: 0;
+  flex-direction: column;
+  gap: 16px;
+  overflow: auto;
+  padding: 16px;
+}
+.panabot-section .panabot-task-meta,
+.panabot-section .panabot-task-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.panabot-section .panabot-task-meta {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-section .panabot-task-reason {
+  padding: 10px 12px;
+  border-inline-start: 2px solid var(--openbot-warning);
+  background-color: var(--openbot-warning-soft);
+  overflow-wrap: anywhere;
+}
+.panabot-workflow-topline {
+  display: flex;
+  min-inline-size: 0;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.panabot-section .tasks-panel-body :is(h3, p) {
+  margin: 0;
+}
+.panabot-section .panabot-task-block h3 {
+  margin-block-end: 6px;
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-muted);
+}
+.panabot-section .panabot-task-block p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.6;
+}
+.panabot-section .tasks-panel .file-preview-header {
+  block-size: auto;
+  min-block-size: 44px;
+}
+.panabot-section .tasks-panel .file-preview-header h2 {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Files: the original preview is absolute in a conversation. Here it has its own pane. */
+.panabot-section.library-page {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+}
+.panabot-files-list {
+  flex: 1;
+  min-inline-size: 0;
+  overflow: auto;
+  padding: 20px var(--panabot-section-gutter);
+}
+.panabot-files-list .page-header {
+  margin-block-end: 16px;
+}
+.panabot-section .file-row-name,
+.panabot-section .file-preview-header h2,
+.panabot-section .panabot-task-block p,
+.panabot-section .crm-customer-name bdi {
+  unicode-bidi: plaintext;
+}
+.panabot-section .file-row-name {
+  overflow-wrap: anywhere;
+}
+.panabot-file-detail {
+  position: relative;
+  display: flex;
+  min-inline-size: 0;
+  flex: 0 0 min(var(--panabot-inspector-width, 400px), 54%);
+  flex-direction: column;
+}
+.panabot-file-detail > .file-preview-panel {
+  position: relative;
+  inset: auto;
+  block-size: 100%;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  flex: 1;
+}
+.panabot-section .panabot-file-notice {
+  margin: 0;
+  padding: 8px 16px;
+  font-size: var(--openbot-text-sm);
+}
+.panabot-section .file-row-main {
+  min-inline-size: 0;
+}
+.panabot-section .file-row-copy {
+  flex: 1;
+}
+
+/* Contacts */
+.panabot-section.crm-page > .page-header {
+  flex: none;
+  padding: 20px var(--panabot-section-gutter) 12px;
+}
+.panabot-section .crm-top {
+  padding: 0 var(--panabot-section-gutter) 12px;
+}
+.panabot-section .crm-top-tools {
+  inline-size: 100%;
+  margin: 0;
+  justify-content: space-between;
+}
+.panabot-section .crm-top-tools .crm-search {
+  width: min(100%, 360px);
+  flex: 1;
+}
+.panabot-section .crm-customers {
+  display: flex;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 0;
+  flex-direction: column;
+}
+.panabot-section .crm-body {
+  flex-direction: row;
+}
+.panabot-section .crm-drawer {
+  position: relative;
+  inset: auto;
+  box-shadow: none;
+}
+.panabot-section .crm-drawer:not([data-open]) {
+  display: none;
+}
+.panabot-section .crm-drawer[data-open] {
+  flex: 0 0 min(360px, 48%);
+  min-inline-size: 0;
+}
+.panabot-section .crm-side {
+  inline-size: 100%;
+  border: 0;
+  border-inline-start: 1px solid var(--openbot-border);
+}
+.panabot-section .crm-side-head {
+  gap: 8px;
+  padding: 16px;
+}
+.panabot-section .crm-side-head h2 {
+  font-size: var(--openbot-text-lg);
+  overflow-wrap: anywhere;
+}
+.panabot-section .crm-side-body {
+  display: flex;
+  gap: 12px;
+  align-content: start;
+}
+.panabot-section .crm-side-body :is(input, select, textarea) {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+
+/* Calendar */
+.panabot-section.panabot-schedule {
+  overflow: auto;
+  padding: 20px var(--panabot-section-gutter) 24px;
+}
+.panabot-section .routine-planner,
+.panabot-section .routine-planner-grid,
+.panabot-section .routine-planner-header {
+  min-inline-size: 0;
+}
+.panabot-section .routine-planner-header {
+  gap: 12px;
+}
+.panabot-section .routine-planner {
+  min-block-size: 0;
+}
+.panabot-section .routine-planner-toolbar {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.panabot-section .routine-planner-range {
+  white-space: normal;
+}
+.panabot-routine-list {
+  margin-block-start: 20px;
+}
+.panabot-routine-heading,
+.panabot-routine-row {
+  display: flex;
+  min-inline-size: 0;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+.panabot-routine-heading h3 {
+  margin: 0;
+  font-size: var(--openbot-text-lg);
+}
+.panabot-routine-list ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0 0;
+}
+.panabot-routine-list li {
+  border-block-start: 1px solid var(--openbot-border);
+}
+.panabot-routine-row.ui-button {
+  inline-size: 100%;
+  block-size: auto;
+  padding: 10px 4px;
+  text-align: start;
+  white-space: normal;
+}
+.panabot-routine-row > span:first-child {
+  display: grid;
+  min-inline-size: 0;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+.panabot-routine-row small {
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-secondary);
+}
+.panabot-schedule-form {
+  min-block-size: 0;
+  overflow: auto;
+}
+.panabot-schedule-form .panabot-schedule-check {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+/* Workflows */
+.panabot-section.panabot-workflow {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  justify-content: flex-start;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  min-height: 0;
+  padding: 0;
+}
+.panabot-workflow .wfn-hud-top {
+  position: relative;
+  inset: auto;
+  flex: none;
+  min-inline-size: 0;
+  padding: 12px var(--panabot-section-gutter);
+  align-items: center;
+  justify-content: flex-start;
+  background: var(--openbot-bg-canvas);
+  border-block-end: 1px solid var(--openbot-border);
+}
+.panabot-workflow .wfn-hud-top > :first-child {
+  flex: 0 0 auto;
+}
+.panabot-workflow .wfn-tab-row {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  flex: 1;
+}
+.panabot-workflow .wfn-tab-row .agent-threads-tabs-area {
+  min-inline-size: 0;
+  flex: 1;
+}
+.panabot-workflow .wfn-tab-row .agent-threads-tab-title {
+  flex: 1;
+  white-space: nowrap;
+  text-align: left;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-tab {
+  flex-direction: row-reverse;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-tab-title {
+  text-align: right;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-title-numbered {
+  justify-content: flex-end;
+}
+.panabot-workflow-scroll {
+  flex: 1;
+  min-block-size: 0;
+  overflow: auto;
+  padding: 20px var(--panabot-section-gutter) 28px;
+}
+.panabot-workflow-column {
+  display: grid;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 42rem;
+  margin: 0 auto;
+  gap: 16px;
+}
+.panabot-workflow-column ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.panabot-workflow-steps,
+.panabot-run-steps {
+  display: grid;
+  min-inline-size: 0;
+  gap: 8px;
+}
+.panabot-workflow .wfn-node {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+.panabot-workflow .wfn-card,
+.panabot-workflow .wfn-settings {
+  min-inline-size: 0;
+}
+.panabot-workflow .panabot-workflow-heading {
+  overflow-wrap: anywhere;
+}
+.panabot-workflow .panabot-step-arrow {
+  display: flex;
+  justify-content: center;
+  color: var(--openbot-text-muted);
+}
+.panabot-workflow .panabot-workflow-condition {
+  margin: 0;
+  font-size: var(--openbot-text-sm);
+  color: var(--openbot-text-secondary);
+  overflow-wrap: anywhere;
+}
+.panabot-workflow .panabot-workflow-run-form {
+  padding: 16px;
+  gap: 12px;
+}
+.panabot-workflow .panabot-workflow-run-form > button {
+  justify-self: start;
+}
+.panabot-workflow .wfn-field,
+.panabot-workflow .wfn-step-text-body {
+  overflow-wrap: anywhere;
+}
+.panabot-workflow .wfn-row {
+  grid-template-columns: minmax(4rem, auto) minmax(0, 1fr) auto;
+}
+.panabot-workflow .wfn-settings-head .wfn-row-name {
+  display: block;
+  white-space: normal;
+}
+.panabot-section .panabot-schedule-next,
+.panabot-schedule-form .panabot-schedule-estimate {
+  inline-size: 100%;
+  block-size: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  white-space: normal;
+  text-align: start;
+  padding: 10px 12px;
+  margin: 0 0 12px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-md);
+  background: var(--openbot-bg-surface);
+}
+.panabot-section .panabot-schedule-next time,
+.panabot-schedule-form .panabot-schedule-estimate time {
+  font-variant-numeric: tabular-nums;
+}
+.panabot-workflow .panabot-edit-form > .panabot-actions {
+  justify-content: flex-start;
+}
+.panabot-workflow details summary {
+  cursor: pointer;
+  min-block-size: 32px;
+  padding-block: 6px;
+}
+.panabot-workflow .panabot-run-steps > li {
+  border-block-start: 1px solid var(--openbot-border);
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+}
+.panabot-workflow .panabot-run-reason {
+  margin-block: 4px;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-workflow .panabot-run-steps .panabot-actions {
+  justify-content: flex-start;
+  margin-block-start: 4px;
+}
+.panabot-workflow .panabot-execution-actions {
+  justify-content: flex-start;
+  margin-block: 4px 8px;
+}
+.panabot-workflow .panabot-answer {
+  margin-block: 8px;
+}
+.panabot-workflow .panabot-answer > button {
+  justify-self: start;
+}
+
+/* Size the inspector against the PanaBot content column, including the user's open sidebars. */
+@container panabot-section (max-width: 700px) {
+  .panabot-section .file-row-name {
+    line-height: 1.4;
+    white-space: normal;
+  }
+  .panabot-section[data-detail] [data-panabot-back] {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-self: flex-start;
+    position: relative;
+    z-index: 1;
+    margin: 8px 12px 4px;
+    inset: auto;
+  }
+  .panabot-section[data-detail] :is(.tasks-page-scroll, .panabot-files-list, .crm-customers),
+  .panabot-section[data-detail] > :is(.page-header, .crm-top),
+  .panabot-section[data-detail] :is(.panel-resizer, .side-panel-pane-close),
+  .panabot-section[data-detail] .crm-side-head [data-detail-focus] {
+    display: none;
+  }
+  .panabot-section[data-detail] .tasks-page {
+    block-size: calc(100% - 48px);
+  }
+  .panabot-section[data-detail] .tasks-page-side {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    flex: 1;
+  }
+  .panabot-section .tasks-page-side-content {
+    inline-size: 100%;
+  }
+  .panabot-section[data-detail] :is(.tasks-panel, .crm-side) {
+    border-inline-start: 0;
+  }
+  .panabot-section[data-detail] .panabot-file-detail {
+    position: absolute;
+    inset: 48px 0 0;
+  }
+  .panabot-section[data-detail] .file-preview-panel {
+    border-inline-start: 0;
+  }
+  .panabot-section[data-detail] .file-preview-header {
+    min-block-size: 44px;
+    block-size: auto;
+    flex-wrap: wrap;
+    padding-block: 6px;
+  }
+  .panabot-section[data-detail] .file-preview-header h2 {
+    min-inline-size: min(45%, 12ch);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .panabot-section[data-detail] .crm-drawer[data-open] {
+    flex: 1;
+  }
+  .panabot-section .routine-planner-nav {
+    min-inline-size: 0;
+    flex-wrap: wrap;
+  }
+  .panabot-section .tasks-page-composer .composer[data-compact] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: center;
+  }
+  .panabot-section .tasks-page-composer .composer[data-compact] .composer-input-label {
+    grid-column: 1 / -1;
+    grid-row: 1;
+  }
+  .panabot-section .tasks-page-composer .composer[data-compact] .tasks-page-composer-agent {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .panabot-section .tasks-page-composer .composer[data-compact] .composer-primary-actions {
+    grid-column: 2;
+    grid-row: 2;
+  }
+  .panabot-section .tasks-page-empty-board,
+  .panabot-section .routine-planner-empty-board,
+  .panabot-section .wfn-none-backdrop {
+    display: none;
+  }
+}
+
+@container panabot-section (max-width: 440px) {
+  .panabot-section .file-list-toolbar {
+    flex-wrap: wrap;
+  }
+  .panabot-section .file-list-toolbar .file-list-search {
+    flex-basis: 100%;
+  }
+  .panabot-section .file-list-filters {
+    flex-wrap: wrap;
+  }
+  .panabot-section .tasks-page-row.ui-button {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+  }
+  .panabot-section .tasks-page-row .tasks-page-avatar {
+    display: none;
+  }
+  .panabot-section .panabot-task-actions {
+    align-items: stretch;
+  }
+  .panabot-section .panabot-task-actions button {
+    min-block-size: 36px;
+  }
+  .panabot-workflow .panabot-workflow-run-form .wfn-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .panabot-workflow .panabot-workflow-run-form .wfn-row-name {
+    grid-column: 1/-1;
+  }
+}

@@ -1,0 +1,332 @@
+import type { PanabotPortrait } from './portrait';
+
+// Values cross the Electron bridge as structured-clone data. Keep this module free of runtime imports.
+export type { PanabotPortrait } from './portrait';
+export interface PanabotScope {
+  organizationId: string | null;
+  ownerKey: string;
+}
+
+export interface PanabotWalletBalance {
+  organizationId: string | null;
+  remainingPi: string;
+  stale: boolean;
+}
+
+export interface PanabotWalletCharge {
+  beforePi: number;
+  estimatedRemainingPi?: number;
+}
+
+export interface PanabotBootstrap {
+  consent: boolean;
+  membershipUnavailable?: boolean;
+  ownerKey: string | null;
+  scopes: { label: string; organizationId: string | null; slug?: string }[];
+  version: 1;
+}
+
+export interface PanabotBot {
+  archived: boolean;
+  id: string;
+  instructions: string;
+  model: string;
+  name: string;
+  portrait?: PanabotPortrait;
+  reasoningEffort?: PanabotReasoningEffort;
+  revision: number;
+}
+
+export type PanabotReasoningEffort = 'low' | 'medium' | 'high';
+
+export interface PanabotModelPricing {
+  currency: 'CNY' | 'USD';
+  input?: number;
+  output?: number;
+}
+
+export interface PanabotModel {
+  contextWindowTokens?: number;
+  description?: string;
+  id: string;
+  label: string;
+  pricing?: PanabotModelPricing;
+  provider: string;
+  reasoningEfforts?: readonly PanabotReasoningEffort[];
+}
+
+export interface PanabotThread {
+  botId: string;
+  createdAt: number;
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export interface PanabotGroup {
+  botIds: string[];
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export interface PanabotSkill {
+  botIds: string[];
+  content: string;
+  id: string;
+  name: string;
+  revision: number;
+}
+
+export type ContactStage = 'lead' | 'customer' | 'former';
+export interface PanabotContact {
+  company: string;
+  email: string;
+  id: string;
+  name: string;
+  notes: string;
+  phone: string;
+  revision: number;
+  stage: ContactStage;
+}
+
+export interface PanabotWorkflow {
+  id: string;
+  name: string;
+  revision: number;
+  steps: { botId: string; ifPreviousIncludes?: string; instruction: string }[];
+}
+
+export interface PanabotRoutine {
+  botId: string;
+  enabled: boolean;
+  id: string;
+  name: string;
+  nextAt: number;
+  prompt: string;
+  revision: number;
+  time: string;
+  timezone: string;
+}
+
+export interface PanabotAttachment {
+  createdAt: number;
+  id: string;
+  name: string;
+  size: number;
+}
+
+export interface PanabotArtifact extends PanabotAttachment {
+  runId: string;
+}
+
+export type PanabotRunStatus =
+  | 'blocked'
+  | 'cancelled'
+  | 'failed'
+  | 'needs_review'
+  | 'paused'
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'waiting_user';
+
+export interface PanabotModelReceipt {
+  dispatchedAt: number;
+  id: string;
+  model: string;
+  organizationId: string | null;
+  resolvedModelId?: string;
+  status: 'sent' | 'completed' | 'declined' | 'uncertain';
+  totalTokens?: number;
+  usage?: {
+    cacheCreation?: number;
+    cachedInput?: number;
+    costUsd?: number;
+    output?: number;
+    uncachedInput?: number;
+  };
+  walletCharge?: PanabotWalletCharge;
+}
+
+export interface PanabotUsageRange {
+  agentId?: string;
+  endDate: string;
+  startDate: string;
+  timeZone: string;
+}
+
+export interface PanabotUsageTotals {
+  assistantMessages: number;
+  cacheCreation: number | null;
+  cachedInput: number | null;
+  estimatedCostUsd: number | null;
+  incompleteRecords: number;
+  missingUsageTurns: number;
+  output: number | null;
+  processedTokens: number;
+  sessions: number;
+  turns: number;
+  uncachedInput: number | null;
+  unpricedRecords: number;
+  userMessages: number;
+}
+
+export interface PanabotUsageReport extends PanabotUsageRange {
+  agents: (PanabotUsageTotals & { agentId: string; share: number })[];
+  collectionStartedAt: string;
+  daily: (PanabotUsageTotals & { date: string })[];
+  models: (PanabotUsageTotals & { model: string; provider: string; share: number })[];
+  providerDaily: (Pick<
+    PanabotUsageTotals,
+    'cachedInput' | 'estimatedCostUsd' | 'processedTokens'
+  > & { date: string; provider: string })[];
+  totals: PanabotUsageTotals;
+  updatedAt: string | null;
+}
+
+export interface PanabotRun {
+  attachmentIds: string[];
+  botId: string;
+  createdAt: number;
+  groupId?: string | null;
+  id: string;
+  instructions: string;
+  memorySaved?: true;
+  model: string;
+  origin?: 'chat';
+  parentId?: string | null;
+  prompt: string;
+  questions?: { answer: string | null; prompt: string }[];
+  reason: string | null;
+  reasoningEffort?: PanabotReasoningEffort;
+  requests?: PanabotModelReceipt[];
+  result: string;
+  status: PanabotRunStatus;
+  threadId?: string;
+  updatedAt: number;
+  walletOrganizationId?: string;
+  workflow?: {
+    executionId: string;
+    id: string;
+    ifPreviousIncludes?: string;
+    name: string;
+    step: number;
+  };
+}
+
+export interface PanabotEvent {
+  createdAt: number;
+  entityId: string;
+  relatedEntityId?: string;
+  sequence: number;
+  type: string;
+}
+
+export interface PanabotSnapshot {
+  artifacts: PanabotArtifact[];
+  attachments: PanabotAttachment[];
+  bots: PanabotBot[];
+  contacts: PanabotContact[];
+  groups: PanabotGroup[];
+  hasOlderRuns?: boolean;
+  routines: PanabotRoutine[];
+  runs: PanabotRun[];
+  sequence: number;
+  skills: PanabotSkill[];
+  threads: PanabotThread[];
+  workflows: PanabotWorkflow[];
+}
+
+interface PanabotEdit {
+  expectedRevision?: number;
+  id?: string;
+}
+
+export type PanabotCommand = { commandId: string } & (
+  | (PanabotEdit & {
+      instructions: string;
+      model: string;
+      name: string;
+      portrait?: PanabotPortrait | null;
+      reasoningEffort?: PanabotReasoningEffort;
+      type: 'saveBot';
+    })
+  | { archived: boolean; expectedRevision: number; id: string; type: 'archiveBot' }
+  | (PanabotEdit & { botId: string; name: string; type: 'saveThread' })
+  | {
+      attachmentIds?: string[];
+      botId: string;
+      groupId?: string;
+      prompt: string;
+      threadId?: string;
+      type: 'startRun';
+      walletOrganizationId?: string;
+    }
+  | { id: string; type: 'cancelRun' }
+  | { executionId: string; type: 'cancelWorkflow' }
+  | { answer: string; id: string; type: 'answerRun' }
+  | {
+      expectedStatus: 'blocked' | 'needs_review' | 'paused';
+      id: string;
+      reviewConfirmed?: true;
+      type: 'retryRun';
+    }
+  | (PanabotEdit & { botIds: string[]; name: string; type: 'saveGroup' })
+  | (PanabotEdit & { botIds: string[]; content: string; name: string; type: 'saveSkill' })
+  | (PanabotEdit & Omit<PanabotContact, 'id' | 'revision'> & { type: 'saveContact' })
+  | (PanabotEdit & Pick<PanabotWorkflow, 'name' | 'steps'> & { type: 'saveWorkflow' })
+  | {
+      contactId?: string;
+      expectedRevision: number;
+      id: string;
+      prompt: string;
+      type: 'startWorkflow';
+    }
+  | (PanabotEdit & {
+      botId: string;
+      enabled: boolean;
+      name: string;
+      prompt: string;
+      time: string;
+      timezone: string;
+      type: 'saveRoutine';
+    })
+);
+
+export interface PanabotBridge {
+  attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
+  bootstrap: () => Promise<PanabotBootstrap>;
+  configureAccountMemory: (params: {
+    autoExtract?: boolean;
+    enabled: boolean;
+    ownerKey: string;
+  }) => Promise<void>;
+  events: (params: { afterSequence: number; scope: PanabotScope }) => Promise<PanabotEvent[]>;
+  history: (params: {
+    before?: string;
+    botId: string;
+    scope: PanabotScope;
+    threadId?: string | null;
+  }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
+  models: (params: {
+    scope: PanabotScope;
+    walletOrganizationId?: string;
+  }) => Promise<PanabotModel[]>;
+  openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
+  previewFile: (params: {
+    id: string;
+    kind: 'attachment' | 'report';
+    scope: PanabotScope;
+  }) => Promise<{ text: string; truncated: boolean }>;
+  progress: (params: { scope: PanabotScope }) => Promise<{ id: string; text: string } | null>;
+  remember: (params: { scope: PanabotScope; text: string }) => Promise<boolean>;
+  send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  setConsent: (params: { enabled: boolean }) => Promise<boolean>;
+  snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  usage: (params: { range: PanabotUsageRange; scope: PanabotScope }) => Promise<PanabotUsageReport>;
+  walletBalances: (params: {
+    scope: PanabotScope;
+    syncLive: boolean;
+  }) => Promise<PanabotWalletBalance[]>;
+}

@@ -287,6 +287,10 @@ jobs:
           NEXT_PUBLIC_DESKTOP_UMAMI_BASE_URL: ${{ secrets.UMAMI_BETA_DESKTOP_BASE_URL }}
 
       # 测量 app.asar 大小并上传为基线 artifact(PR 的 ASAR size gate 用它做对比)
+      - name: Smoke test packaged PanaBot with an isolated local model
+        if: runner.os == 'Linux'
+        run: npm --prefix apps/desktop run smoke:panabot:packaged
+
       - name: Measure ASAR size
         id: asar_size
         shell: bash

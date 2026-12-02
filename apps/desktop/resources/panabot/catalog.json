@@ -1,0 +1,3711 @@
+{
+  "apps": [
+    {
+      "id": "aave",
+      "name": "Aave",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.aave.com/mcp",
+      "fields": []
+    },
+    {
+      "id": "canva",
+      "name": "Canva",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.canva.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "linear",
+      "name": "Linear",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.linear.app/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "notion",
+      "name": "Notion",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.notion.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "obsidian",
+      "name": "Obsidian",
+      "category": "productivity",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "atlassian",
+      "name": "Atlassian",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.atlassian.com/v2/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "todoist",
+      "name": "Todoist",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://ai.todoist.net/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ticktick",
+      "name": "TickTick",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.ticktick.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "trello",
+      "name": "Trello",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.trello.com/v1",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "cobrain",
+      "name": "Cobrain",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://cobrain.space/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "honcho",
+      "name": "Honcho",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["key", "link"],
+      "endpoint": "https://mcp.honcho.dev",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "hindsight",
+      "name": "Hindsight",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["key", "link"],
+      "endpoint": "https://api.hindsight.vectorize.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "mem0",
+      "name": "Mem0",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mem0.ai/mcp/",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "figma",
+      "name": "Figma",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["local"],
+      "endpoint": "http://127.0.0.1:3845/mcp",
+      "fields": []
+    },
+    {
+      "id": "paper",
+      "name": "Paper",
+      "category": "design",
+      "transport": "stdio",
+      "authentication": []
+    },
+    {
+      "id": "higgsfield",
+      "name": "Higgsfield",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.higgsfield.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "sunra",
+      "name": "Sunra",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.sunra.ai",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "elevenlabs",
+      "name": "ElevenLabs",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.elevenlabs.io/v1/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "apple-apps",
+      "name": "Apple apps",
+      "category": "productivity",
+      "transport": "stdio",
+      "authentication": []
+    },
+    {
+      "id": "sentry",
+      "name": "Sentry",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.sentry.dev/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "appsignal",
+      "name": "AppSignal",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://appsignal.com/api/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://gitlab.com/api/v4/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "vercel",
+      "name": "Vercel",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.vercel.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "cloudflare",
+      "name": "Cloudflare",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.cloudflare.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "supabase",
+      "name": "Supabase",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.supabase.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "neon",
+      "name": "Neon",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.neon.tech/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "prisma",
+      "name": "Prisma",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.prisma.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "netlify",
+      "name": "Netlify",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://netlify-mcp.netlify.app/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "railway",
+      "name": "Railway",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.railway.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "render",
+      "name": "Render",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://mcp.render.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "cloud66",
+      "name": "Cloud 66",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.cloud66.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "context7",
+      "name": "Context7",
+      "category": "research",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.context7.com/mcp",
+      "fields": []
+    },
+    {
+      "id": "huggingface",
+      "name": "Hugging Face",
+      "category": "research",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://huggingface.co/mcp",
+      "fields": []
+    },
+    {
+      "id": "stripe",
+      "name": "Stripe",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.stripe.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "revenuecat",
+      "name": "RevenueCat",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://mcp.revenuecat.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "posthog",
+      "name": "PostHog",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://mcp.posthog.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "Personal API key"
+        }
+      ]
+    },
+    {
+      "id": "airtable",
+      "name": "Airtable",
+      "category": "data-analytics",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "firecrawl",
+      "name": "Firecrawl",
+      "category": "research",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "brave-search",
+      "name": "Brave Search",
+      "category": "research",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "resend",
+      "name": "Resend",
+      "category": "automation",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "omnisend",
+      "name": "Omnisend",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://mcp.omnisend.com/mcp",
+      "fields": [
+        {
+          "header": "X-Api-Key",
+          "prefix": "",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "postiz",
+      "name": "Postiz",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["key", "link"],
+      "endpoint": "https://mcp.postiz.com/mcp-oauth-dynamic",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "trypost",
+      "name": "TryPost",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.trypost.it/mcp/trypost",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "composio",
+      "name": "Composio",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["key", "link"],
+      "endpoint": "https://connect.composio.dev/mcp",
+      "fields": [
+        {
+          "header": "x-consumer-api-key",
+          "prefix": "",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "clickup",
+      "name": "ClickUp",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.clickup.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "coinbase",
+      "name": "Coinbase",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://agents.coinbase.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "robinhood",
+      "name": "Robinhood",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://agent.robinhood.com/mcp/trading",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "1inch",
+      "name": "1inch",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://api.1inch.com/mcp/protocol",
+      "fields": []
+    },
+    {
+      "id": "21st",
+      "name": "21st",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://21st.dev/api/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "2chat",
+      "name": "2Chat",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.2chat.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "adobe-analytics",
+      "name": "Adobe Analytics",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://aa-mcp.adobe.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "adspirer",
+      "name": "Adspirer",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.adspirer.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "affinity",
+      "name": "Affinity",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.affinity.co/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "agentmail",
+      "name": "AgentMail",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.agentmail.to/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ahrefs",
+      "name": "Ahrefs",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.ahrefs.com/mcp/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "airwallex",
+      "name": "Airwallex",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.airwallex.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "akiflow",
+      "name": "Akiflow",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.akiflow.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "aleph",
+      "name": "Aleph",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.getaleph.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "algolia",
+      "name": "Algolia",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.algolia.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "allo",
+      "name": "Allo",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.withallo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "alphavantage",
+      "name": "Alpha Vantage",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.alphavantage.co/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "amplemarket",
+      "name": "Amplemarket",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.amplemarket.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "amplitude",
+      "name": "Amplitude",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.amplitude.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ando",
+      "name": "Ando",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.ando.so/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "apify",
+      "name": "Apify",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.apify.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "apollo",
+      "name": "Apollo",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.apollo.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "artie",
+      "name": "Artie",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.artie.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "atlan",
+      "name": "Atlan",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.atlan.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "attio",
+      "name": "Attio",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.attio.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "aws-knowledge",
+      "name": "AWS Knowledge",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://knowledge-mcp.global.api.aws",
+      "fields": []
+    },
+    {
+      "id": "base44",
+      "name": "Base44",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.base44.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "basecamp",
+      "name": "Basecamp",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.basecamp.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "beehiiv",
+      "name": "beehiiv",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.beehiiv.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "betterstack",
+      "name": "Better Stack",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.betterstack.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "bird",
+      "name": "Bird",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.bird.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "blotato",
+      "name": "Blotato",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.blotato.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "brex",
+      "name": "Brex",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.brex.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "brightdata",
+      "name": "Bright Data",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.brightdata.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "browserless",
+      "name": "Browserless",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.browserless.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "buffer",
+      "name": "Buffer",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.buffer.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "buildkite",
+      "name": "Buildkite",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.buildkite.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "calendly",
+      "name": "Calendly",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.calendly.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "cartesia",
+      "name": "Cartesia",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.cartesia.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "circleback",
+      "name": "Circleback",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://circleback.ai/api/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "clarify",
+      "name": "Clarify",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.clarify.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "clerk",
+      "name": "Clerk",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.clerk.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "clickhouse",
+      "name": "ClickHouse Cloud",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.clickhouse.cloud/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "close",
+      "name": "Close",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.close.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "cloudinary",
+      "name": "Cloudinary",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://asset-management.mcp.cloudinary.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "coda",
+      "name": "Coda",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://coda.io/apis/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "coingecko",
+      "name": "CoinGecko",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.api.coingecko.com/mcp",
+      "fields": []
+    },
+    {
+      "id": "coinmarketcap",
+      "name": "CoinMarketCap",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["key", "link"],
+      "endpoint": "https://mcp.coinmarketcap.com/mcp",
+      "fields": [
+        {
+          "header": "X-CMC-MCP-API-KEY",
+          "prefix": "",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "convex",
+      "name": "Convex",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.convex.dev/mcp",
+      "fields": []
+    },
+    {
+      "id": "craft",
+      "name": "Craft",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.craft.do/my/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "crustdata",
+      "name": "Crustdata",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.crustdata.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "customerio",
+      "name": "Customer.io",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.customer.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "dart",
+      "name": "Dart",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.dartai.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "datadog",
+      "name": "Datadog",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.datadoghq.com/v1/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "datadog-eu",
+      "name": "Datadog EU",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.datadoghq.eu/v1/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "dataforseo",
+      "name": "DataForSEO",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.dataforseo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "dealroom",
+      "name": "Dealroom",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.dealroom.co/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "deepledger",
+      "name": "DeepLedger",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.deepledger.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "deepwiki",
+      "name": "DeepWiki",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.deepwiki.com/mcp",
+      "fields": []
+    },
+    {
+      "id": "dida365",
+      "name": "DIDA",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.dida365.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "digitalocean",
+      "name": "DigitalOcean",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.digitalocean.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "dropbox",
+      "name": "Dropbox",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.dropbox.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "eden",
+      "name": "Eden",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.eden.so/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "era",
+      "name": "Era",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://context.era.app/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "etoro",
+      "name": "eToro",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.public-api.etoro.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "evernote",
+      "name": "Evernote",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.evernote.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "exa",
+      "name": "Exa",
+      "category": "research",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.exa.ai/mcp",
+      "fields": []
+    },
+    {
+      "id": "excalidraw",
+      "name": "Excalidraw",
+      "category": "design",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.excalidraw.com/mcp",
+      "fields": []
+    },
+    {
+      "id": "extend",
+      "name": "Extend",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.paywithextend.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fal",
+      "name": "fal",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.fal.ai/mcp-relay",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fanvue",
+      "name": "Fanvue",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.fanvue.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fastmail",
+      "name": "Fastmail",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.fastmail.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fathom",
+      "name": "Fathom",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.fathom.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "feishu",
+      "name": "Feishu",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.feishu.cn/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fellow",
+      "name": "Fellow",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://fellow.app/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "fireflies",
+      "name": "Fireflies.ai",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.fireflies.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "floot",
+      "name": "Floot",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.floot.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "folk",
+      "name": "folk",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.folk.app/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "freee",
+      "name": "freee",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.freee.co.jp/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "futu",
+      "name": "Futu",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.futunn.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "gitbook",
+      "name": "GitBook",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.gitbook.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "godaddy",
+      "name": "GoDaddy",
+      "category": "other",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.godaddy.com",
+      "fields": []
+    },
+    {
+      "id": "gojiberry",
+      "name": "Gojiberry",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.gojiberry.ai",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "grafana",
+      "name": "Grafana Cloud",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.grafana.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "granola",
+      "name": "Granola",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.granola.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "greenhouse",
+      "name": "Greenhouse",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.greenhouse.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "guru",
+      "name": "Guru",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.api.getguru.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "harmonic",
+      "name": "Harmonic",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.api.harmonic.ai",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "helium10",
+      "name": "Helium 10",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.helium10.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "helpscout",
+      "name": "Help Scout",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.helpscout.net/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "hex",
+      "name": "Hex",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.hex.tech/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "heyreach",
+      "name": "HeyReach",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.heyreach.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "highlevel",
+      "name": "HighLevel",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://services.leadconnectorhq.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "Private Integration token"
+        },
+        {
+          "header": "locationId",
+          "prefix": "",
+          "label": "Location ID"
+        }
+      ]
+    },
+    {
+      "id": "hospitable",
+      "name": "Hospitable",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.hospitable.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "hostinger",
+      "name": "Hostinger",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.hostinger.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "hubspot",
+      "name": "HubSpot",
+      "category": "productivity",
+      "transport": "stdio",
+      "authentication": ["key"]
+    },
+    {
+      "id": "ibkr",
+      "name": "IBKR",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.ibkr.com/v1/api/mcp-public",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ifttt",
+      "name": "IFTTT",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://ifttt.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "incidentio",
+      "name": "incident.io",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.incident.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "instantly",
+      "name": "Instantly",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.instantly.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "intercom",
+      "name": "Intercom",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.intercom.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "invideo",
+      "name": "invideo",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.invideo.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "jobtread",
+      "name": "JobTread",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.jobtread.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "kajabi",
+      "name": "Kajabi",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.kajabi.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "kensho",
+      "name": "Kensho",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://kfinance.kensho.com/integrations/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "kit",
+      "name": "Kit",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.kit.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "klaviyo",
+      "name": "Klaviyo",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.klaviyo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "knowify",
+      "name": "Knowify",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://assistant.knowify.com/api/v2/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "krisp",
+      "name": "Krisp",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.krisp.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "lark",
+      "name": "Lark",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.larksuite.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "launchdarkly",
+      "name": "LaunchDarkly",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.launchdarkly.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "lemlist",
+      "name": "lemlist",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://app.lemlist.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "littlebird",
+      "name": "Littlebird",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.littlebird.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "localmcp",
+      "name": "LMCP",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://www.local-mcp.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "longbridge",
+      "name": "Longbridge",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.longbridge.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "lovable",
+      "name": "Lovable",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.lovable.dev",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "lusha",
+      "name": "Lusha",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.lusha.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "magicpatterns",
+      "name": "Magic Patterns",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.magicpatterns.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "magnific",
+      "name": "Magnific",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.magnific.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mailerlite",
+      "name": "MailerLite",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mailerlite.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "make",
+      "name": "Make",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.make.com/v2",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "massive",
+      "name": "Massive",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.massive.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mem",
+      "name": "Mem",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mem.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mercury",
+      "name": "Mercury",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mercury.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "meta-ads",
+      "name": "Meta Ads",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.facebook.com/ads",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "metricool",
+      "name": "Metricool",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://ai.metricool.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "miro",
+      "name": "Miro",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.miro.com/",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mixpanel",
+      "name": "Mixpanel",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mixpanel.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mobbin",
+      "name": "Mobbin",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.mobbin.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "monarch",
+      "name": "Monarch",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.monarch.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "monday",
+      "name": "monday.com",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.monday.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "moomoo",
+      "name": "moomoo",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.moomoo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "mural",
+      "name": "Mural",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp-canvas.mural.co/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "navan",
+      "name": "Navan",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.navan.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "northbeam",
+      "name": "Northbeam",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.northbeam.io",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "omneky",
+      "name": "Omneky",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.omneky.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "openart",
+      "name": "OpenArt",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.openart.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "opusclip",
+      "name": "OpusClip",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.opus.pro/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "otter",
+      "name": "Otter.ai",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.otter.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "pandadoc",
+      "name": "PandaDoc",
+      "category": "documents",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.pandadoc.com/v1/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "parallel",
+      "name": "Parallel",
+      "category": "research",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.parallel.ai/mcp",
+      "fields": []
+    },
+    {
+      "id": "pennylane",
+      "name": "Pennylane",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.pennylane.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "picsart",
+      "name": "Picsart",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.picsart.com/gen-ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "pipedrive",
+      "name": "Pipedrive",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.pipedrive.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "planetscale",
+      "name": "PlanetScale",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.pscale.dev/mcp/planetscale",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "planningcenter",
+      "name": "Planning Center",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.planningcenteronline.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "plaud",
+      "name": "Plaud",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.plaud.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "postman",
+      "name": "Postman",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.postman.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "profound",
+      "name": "Profound",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.tryprofound.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "public",
+      "name": "Public",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.public.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "pylon",
+      "name": "Pylon",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.usepylon.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "qonto",
+      "name": "Qonto",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.qonto.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "quo",
+      "name": "Quo",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.quo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "raindrop",
+      "name": "Raindrop.io",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.raindrop.io/rest/v2/ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ramp",
+      "name": "Ramp",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.ramp.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "readai",
+      "name": "Read AI",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.read.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "readwise",
+      "name": "Readwise",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp2.readwise.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "refero",
+      "name": "Refero",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.refero.design/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "restream",
+      "name": "Restream",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.restream.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "riverside",
+      "name": "Riverside",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.riverside.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "roam",
+      "name": "Roam Research",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.roamresearch.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "runpod",
+      "name": "Runpod",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.runpod.io/",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "runway",
+      "name": "Runway",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.runwayml.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ryze",
+      "name": "Ryze AI",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://connector.get-ryze.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "salesloft",
+      "name": "Salesloft",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.salesloft.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "sanity",
+      "name": "Sanity",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.sanity.io",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "scrapecreators",
+      "name": "Scrape Creators",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.scrapecreators.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "searchatlas",
+      "name": "Search Atlas",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.searchatlas.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "semrush",
+      "name": "Semrush",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.semrush.com/v2/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "seranking",
+      "name": "SE Ranking",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.seranking.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "servicem8",
+      "name": "ServiceM8",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.servicem8.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "smartlead",
+      "name": "Smartlead",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.smartlead.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "snaptrade",
+      "name": "SnapTrade",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://agent.snaptrade.com/mcp/portfolio",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "sonarqube",
+      "name": "SonarQube Cloud",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.sonarcloud.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "spacefast",
+      "name": "Spacefast",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.spacefast.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "speko",
+      "name": "Speko",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.speko.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "square",
+      "name": "Square",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.squareup.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "statsig",
+      "name": "Statsig",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.statsig.com/v3/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "sunsama",
+      "name": "Sunsama",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.sunsama.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "superhuman",
+      "name": "Superhuman Mail",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.mail.superhuman.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "superme",
+      "name": "SuperMe",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.superme.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "supermemory",
+      "name": "Supermemory",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.supermemory.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "svelte",
+      "name": "Svelte",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.svelte.dev/mcp",
+      "fields": []
+    },
+    {
+      "id": "syncro",
+      "name": "Syncro",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.services.syncromsp.com/mcp/stream",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "tableau",
+      "name": "Tableau",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.tableau.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "tavily",
+      "name": "Tavily",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.tavily.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "tessie",
+      "name": "Tessie",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["key"],
+      "endpoint": "https://mcp.tessie.com",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "Access token"
+        }
+      ]
+    },
+    {
+      "id": "tinyfish",
+      "name": "TinyFish",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://agent.tinyfish.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "tradingview",
+      "name": "TradingView",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.tradingview.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "transcriptapi",
+      "name": "TranscriptAPI",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://transcriptapi.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "truthifi",
+      "name": "Truthifi",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.truthifi.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "turso",
+      "name": "Turso",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.turso.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "twilio-docs",
+      "name": "Twilio Docs",
+      "category": "coding",
+      "transport": "http",
+      "authentication": [],
+      "endpoint": "https://mcp.twilio.com/docs",
+      "fields": []
+    },
+    {
+      "id": "typeform",
+      "name": "Typeform",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.typeform.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "typefully",
+      "name": "Typefully",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.typefully.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ubersuggest",
+      "name": "Ubersuggest",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://ubersuggest-mcp.neilpatelapi.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "upwork",
+      "name": "Upwork",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.upwork.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "videogen",
+      "name": "VideoGen",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.videogen.io/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "vidiq",
+      "name": "vidIQ",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.vidiq.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "webflow",
+      "name": "Webflow",
+      "category": "design",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.webflow.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "wellnessproject",
+      "name": "Wellness Project",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://wellnessproject.ai/api/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "whop",
+      "name": "Whop",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.whop.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "windsor",
+      "name": "Windsor.ai",
+      "category": "data-analytics",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.windsor.ai",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "withings",
+      "name": "Withings",
+      "category": "other",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.withings.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "wix",
+      "name": "Wix",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.wix.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "wordpress",
+      "name": "WordPress.com",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://public-api.wordpress.com/wpcom/v2/mcp/v1",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "workable",
+      "name": "Workable",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.workable.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "workos",
+      "name": "WorkOS",
+      "category": "coding",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.workos.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "wpvibe",
+      "name": "WPVibe",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.wpvibe.ai/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "ynab",
+      "name": "YNAB",
+      "category": "productivity",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.ynab.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "you",
+      "name": "You.com",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://api.you.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "zapier",
+      "name": "Zapier",
+      "category": "automation",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.zapier.com/api/v1/connect",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    },
+    {
+      "id": "zoominfo",
+      "name": "ZoomInfo",
+      "category": "research",
+      "transport": "http",
+      "authentication": ["link"],
+      "endpoint": "https://mcp.zoominfo.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "OAuth access token"
+        }
+      ]
+    }
+  ],
+  "revision": "8a5b117deb19c8424aa09a14c65c8ad071b84519"
+}

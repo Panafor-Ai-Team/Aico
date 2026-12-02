@@ -1,0 +1,1044 @@
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import nodePath from 'node:path';
+
+import { MANAGED_AUTO_MODEL_ID, OPENROUTER_AUTO_DISPLAY_NAME } from '@lobechat/business-const';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PanabotScope } from '~common/panabot/contracts';
+
+import { PanabotFiles } from './files';
+import { PanabotInstallation } from './installation';
+import { PanabotManagedModel, readModelTurn } from './managedModel';
+import { scopeDirectory } from './repositoryDatabase';
+import { PanabotRuntime } from './runtime';
+import { readCommand } from './validation';
+
+const frame = (event: string, data: unknown) =>
+  'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
+const rpc = (json: unknown) => JSON.stringify({ result: { data: { json } } });
+const uuid = () => randomUUID();
+const proposedMemory = (quote: string) =>
+  frame('tool_calls', [
+    {
+      function: {
+        arguments: JSON.stringify({ kind: 'context', quote }),
+        name: 'save_account_memory',
+      },
+      id: 'fixture-memory',
+      index: 0,
+      type: 'function',
+    },
+  ]) + frame('stop', 'tool_calls');
+
+describe('desktop device, account and model boundary', () => {
+  let root: string, address: string, owner: string, runtime: PanabotRuntime;
+  let organization: boolean, autoEnabled: boolean, wallet: number, modelText: string;
+  let accountNotes: string[], memoryAvailable: boolean, memoryWriteAvailable: boolean;
+  let reply:
+    | ((body: {
+        messages: Array<{ content: string; role: string }>;
+        tools?: Array<{ function: { name: string } }>;
+      }) => string)
+    | undefined;
+  let release: (() => void) | undefined, hold: boolean;
+  let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
+  let closeHttp: () => Promise<void>;
+  const token = () =>
+    'header.' +
+    Buffer.from(JSON.stringify({ iss: address + '/oidc', sub: owner })).toString('base64url') +
+    '.signature';
+
+  beforeEach(async () => {
+    root = await mkdtemp(nodePath.join(tmpdir(), 'panabot-runtime-'));
+    owner = 'first-user';
+    organization = true;
+    autoEnabled = true;
+    wallet = 100;
+    accountNotes = [];
+    memoryAvailable = true;
+    memoryWriteAvailable = true;
+    modelText = frame('text', 'گزارش') + frame('stop', 'stop');
+    calls = [];
+    hold = false;
+    release = undefined;
+    reply = undefined;
+    const server = createServer(async (req, res) => {
+      const bytes: Buffer[] = [];
+      for await (const chunk of req) bytes.push(chunk);
+      const body = Buffer.concat(bytes).toString();
+      const url = new URL(req.url!, 'http://localhost');
+      calls.push({
+        auth: String(req.headers['oidc-auth'] ?? ''),
+        body: body ? JSON.parse(body) : null,
+        method: req.method,
+        path: url.pathname,
+      });
+      if (req.method === 'POST' && url.pathname === '/webapi/chat/aico') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.flushHeaders();
+        if (hold)
+          await new Promise<void>((resolve) => {
+            release = resolve;
+          });
+        res.end(reply?.(JSON.parse(body)) ?? modelText);
+        return;
+      }
+      const procedure = url.pathname.split('/').pop();
+      if (procedure === 'userMemories.toolSearchMemory' && !memoryAvailable) {
+        res.writeHead(503).end('{}');
+        return;
+      }
+      if (procedure === 'userMemories.toolAddContextMemory') {
+        if (!memoryWriteAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
+        accountNotes.push(JSON.parse(body).json.withContext.description);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: true }));
+        return;
+      }
+      const results: Record<string, unknown> = {
+        'aicoBilling.getMyBillingSources': {
+          sources: [
+            {
+              remainingMicroUsd: String(wallet),
+              remainingPi: '0',
+              source: 'personal',
+              usageKnown: false,
+            },
+            {
+              isActive: true,
+              organizationId: 'acme',
+              remainingMicroUsd: String(wallet),
+              remainingPi: '1500',
+              source: 'organization',
+            },
+          ],
+        },
+        'aiModel.getAiProviderModelList': [
+          { id: 'managed/test', settings: { extendParams: ['reasoningEffort'] } },
+          { id: MANAGED_AUTO_MODEL_ID, displayName: MANAGED_AUTO_MODEL_ID, enabled: autoEnabled },
+          { id: 'aico/auto' },
+          { id: 'claude-fixture', description: 'One line', displayName: 'Claude Fixture' },
+          { id: 'wrong:free' },
+          { id: 'off', visible: false },
+        ],
+        'organization.getMine': organization
+          ? [{ id: 'acme', name: 'ACME', status: 'active' }]
+          : [],
+        'organization.getMyAllowedModels': { modelIds: ['managed/test'] },
+        'userMemories.toolSearchMemory': {
+          contexts: accountNotes.map((description) => ({ description })),
+          preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
+        },
+        'userMemory.getPersona': { summary: 'A project planner' },
+      };
+      res.setHeader('content-type', 'application/json');
+      res.end(rpc(results[procedure!]));
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const local = server.address();
+    if (!local || typeof local === 'string') throw new Error('missing port');
+    address = 'http://127.0.0.1:' + local.port;
+    closeHttp = () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      });
+    const model = new PanabotManagedModel(
+      {
+        getAccessToken: async () => token(),
+        getDesktopBootstrapIdentity: () => ({ isIdentityResolved: true, userId: owner }),
+        getRemoteServerUrl: async () => address,
+        isTokenExpiringSoon: () => false,
+        refreshAccessToken: async () => ({ success: true }),
+      },
+      fetch,
+    );
+    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+  });
+  afterEach(async () => {
+    release?.();
+    runtime.close();
+    await closeHttp();
+    await rm(root, { force: true, recursive: true });
+  });
+
+  const scope = async (organizationId: string | null = null): Promise<PanabotScope> => ({
+    organizationId,
+    ownerKey: (await runtime.model.identity())!.ownerKey,
+  });
+  const bot = async (s: PanabotScope, model = 'managed/test', reasoningEffort?: 'high') => {
+    const state = await runtime.send(s, {
+      commandId: uuid(),
+      instructions: '',
+      model,
+      name: 'Report writer',
+      reasoningEffort,
+      type: 'saveBot',
+    });
+    return state.bots[0].id;
+  };
+  const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it('reads from the PanaChat account and saves only the explicit note without dispatching a model', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    const note = 'The local project is named Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+    await expect(runtime.remember(personal, '  ' + note)).resolves.toBe(true);
+    expect(accountNotes).toEqual([note]);
+    expect(calls.filter(({ path }) => path === '/webapi/chat/aico')).toHaveLength(0);
+    expect((await snapshot(personal)).runs).toHaveLength(0);
+    const write = calls.find(({ path }) => path.endsWith('toolAddContextMemory'));
+    expect(write).toMatchObject({
+      auth: token(),
+      body: { json: { memoryType: 'context', withContext: { description: note } } },
+      method: 'POST',
+    });
+
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'What is the project called?',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]?.status).toBe('succeeded'),
+    );
+    const messages = calls.find(({ path }) => path === '/webapi/chat/aico')?.body.messages;
+    expect(messages.at(-1).content).toContain(note);
+    expect(messages.at(-1).content).toContain('Prefer short answers.');
+    expect(messages.at(-1).content).toContain('A project planner');
+    expect(messages.at(-1).content).toContain('What is the project called?');
+    expect((await snapshot(personal)).runs[0]?.prompt).toBe('What is the project called?');
+  });
+
+  it('keeps personal memory out of organizations and continues chat when memory is off or unavailable', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const team = await scope('acme');
+    const personalBot = await bot(personal);
+    const teamBot = await bot(team);
+    const searchCalls = () => calls.filter(({ path }) => path.endsWith('toolSearchMemory'));
+    const post = () => calls.findLast(({ path }) => path === '/webapi/chat/aico')?.body;
+    const send = async (
+      target: PanabotScope,
+      botId: string,
+      prompt: string,
+      walletOrganizationId?: string,
+    ) => {
+      await runtime.send(target, {
+        botId,
+        commandId: uuid(),
+        prompt,
+        type: 'startRun',
+        walletOrganizationId,
+      });
+      await vi.waitFor(async () =>
+        expect((await snapshot(target)).runs.find((run) => run.prompt === prompt)?.status).toBe(
+          'succeeded',
+        ),
+      );
+    };
+
+    await expect(runtime.remember(personal, 'A note')).rejects.toThrow('PANABOT_MEMORY_DISABLED');
+    await send(personal, personalBot, 'Local mode');
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+    await expect(runtime.remember(team, 'A note')).rejects.toThrow('PANABOT_MEMORY_PERSONAL_ONLY');
+    await expect(runtime.remember(personal, 'password=fixturecredential')).rejects.toThrow(
+      'PANABOT_MEMORY_SENSITIVE',
+    );
+    await expect(runtime.remember(personal, ' '.repeat(2001))).rejects.toThrow(
+      'PANABOT_INVALID_INPUT',
+    );
+    await send(team, teamBot, 'Organization mode');
+    await send(personal, personalBot, 'Run paid by organization', 'acme');
+    expect(searchCalls()).toHaveLength(0);
+    expect(post().messages.at(-1).content).not.toContain('<account_memory>');
+    expect(accountNotes).toEqual([]);
+
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    memoryAvailable = false;
+    await send(personal, personalBot, 'Memory service is unreachable');
+    expect(searchCalls()).toHaveLength(1);
+    expect(post().messages.at(-1).content).toBe('Memory service is unreachable');
+    expect(
+      post().tools?.some(
+        ({ function: tool }: { function: { name: string } }) => tool.name === 'save_account_memory',
+      ),
+    ).toBe(false);
+    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(0);
+    await runtime.configureAccountMemory(personal.ownerKey, false);
+    await send(personal, personalBot, 'Memory disabled in settings');
+    expect(searchCalls()).toHaveLength(1);
+  });
+
+  it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const note = 'My project is called Cedar.';
+    const saved = () => calls.filter(({ path }) => path.endsWith('toolAddContextMemory'));
+    const requests = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = ({ messages, tools }) => {
+      const last = messages.at(-1);
+      if (last?.role !== 'user' || !last.content.endsWith(note)) return modelText;
+      if (!tools?.some(({ function: tool }) => tool.name === 'save_account_memory'))
+        return modelText;
+      return proposedMemory(note);
+    };
+    const send = async (prompt: string) => {
+      const previous = (await snapshot(personal)).runs.map(({ id }) => id);
+      await runtime.send(personal, { botId, commandId: uuid(), prompt, type: 'startRun' });
+      await vi.waitFor(async () =>
+        expect(
+          (await snapshot(personal)).runs.find(({ id }) => !previous.includes(id))?.status,
+        ).toBe('succeeded'),
+      );
+    };
+    await send('How much is two plus two?');
+    expect(requests()).toHaveLength(1);
+    expect(saved()).toHaveLength(0);
+    await send(note);
+    await vi.waitFor(() => expect(saved()).toHaveLength(1));
+    expect(requests()).toHaveLength(3);
+    expect(accountNotes).toEqual([note]);
+    expect(calls.indexOf(saved()[0])).toBeGreaterThan(calls.indexOf(requests()[2]));
+    const beforeRepeat = requests().length;
+    await send(note);
+    expect(saved()).toHaveLength(1);
+    expect(
+      requests()[beforeRepeat]?.body.messages.some(
+        ({ content }: { content: string }) =>
+          content.includes('<account_memory>') && content.includes(note),
+      ),
+    ).toBe(true);
+    await runtime.configureAccountMemory(personal.ownerKey, true, false);
+    await send(note);
+    expect(saved()).toHaveLength(1);
+    expect(
+      requests()
+        .at(-1)
+        ?.body.tools?.map(({ function: tool }: { function: { name: string } }) => tool.name),
+    ).not.toContain('save_account_memory');
+  });
+
+  it('discards proposed account memory if the remaining conversation is interrupted', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const quote = 'My long-term project is called Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = () => {
+      hold = true;
+      return proposedMemory(quote);
+    };
+    const started = await runtime.send(personal, {
+      botId,
+      commandId: uuid(),
+      prompt: quote,
+      type: 'startRun',
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(accountNotes).toEqual([]);
+    await runtime.send(personal, { commandId: uuid(), id: started.runs[0].id, type: 'cancelRun' });
+    release?.();
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0].status).toBe('cancelled'),
+    );
+    expect(calls.filter(({ path }) => path.endsWith('toolAddContextMemory'))).toHaveLength(0);
+  });
+
+  it('keeps a successful reply during a memory write outage and confirms a later successful save', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const quote = 'My long-term project is called Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = ({ messages }) =>
+      messages.at(-1)?.role === 'tool' ? modelText : proposedMemory(quote);
+    memoryWriteAvailable = false;
+    const command = { botId, prompt: quote, type: 'startRun' } as const;
+    const first = (await runtime.send(personal, { ...command, commandId: uuid() })).runs[0];
+    await vi.waitFor(() =>
+      expect(calls.some(({ path }) => path.endsWith('toolAddContextMemory'))).toBe(true),
+    );
+    const completed = (await snapshot(personal)).runs.find(({ id }) => id === first.id);
+    expect(completed).toMatchObject({
+      result: 'گزارش',
+      status: 'succeeded',
+    });
+    expect(completed?.memorySaved).toBeUndefined();
+    expect(accountNotes).toEqual([]);
+    memoryWriteAvailable = true;
+    const second = (await runtime.send(personal, { ...command, commandId: uuid() })).runs.find(
+      ({ id }) => id !== first.id,
+    )!;
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs.find(({ id }) => id === second.id)?.memorySaved).toBe(
+        true,
+      ),
+    );
+    expect(accountNotes).toEqual([quote]);
+  });
+
+  it('persists installation permission separately from owners and denies stale renderers', async () => {
+    const first = await scope();
+    await expect(bot(first)).rejects.toThrow('PANABOT_WORKSPACE_CLOSED');
+    runtime.setConsent(true);
+    await bot(first);
+    expect(new PanabotInstallation(root).consent).toBe(true);
+    owner = 'next-user';
+    const second = await scope();
+    expect(first.ownerKey).not.toBe(second.ownerKey);
+    await expect(snapshot(first)).rejects.toThrow('PANABOT_SIGN_IN');
+    expect((await snapshot(second)).bots).toEqual([]);
+    runtime.setConsent(false);
+    expect(new PanabotInstallation(root).consent).toBe(false);
+  });
+
+  it('uses the existing managed HTTP transport and leaves selected files, reports and runs on the device', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const id = await bot(s, 'managed/test', 'high');
+    const selected = nodePath.join(root, 'sales.csv');
+    await writeFile(selected, 'item,total\ntea,8\ncoffee,13\n');
+    const attachment = await runtime.withWorkspace(s, async ({ files, repo }) => {
+      const value = await files.importSelected(selected);
+      repo.addAttachment(value);
+      return value;
+    });
+    const input = {
+      attachmentIds: [attachment.id],
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Summarize this file',
+      type: 'startRun' as const,
+    };
+    await runtime.send(s, input);
+    await runtime.send(s, input);
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0]?.status).toBe('succeeded'));
+    const state = await snapshot(s);
+    expect(state.runs).toHaveLength(1);
+    expect(state.artifacts).toHaveLength(1);
+    const report = new PanabotFiles(scopeDirectory(root, s)).path(state.artifacts[0].id, 'report');
+    expect(await readFile(report, 'utf8')).toBe('گزارش');
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(1);
+    expect(posts[0]).toMatchObject({
+      auth: token(),
+      body: {
+        aicoBilling: { organizationId: 'acme', source: 'organization' },
+        model: 'managed/test',
+        reasoning_effort: 'high',
+        stream: true,
+      },
+      path: '/webapi/chat/aico',
+    });
+    expect(posts[0].body.messages.at(-1).content).toContain('local CSV statistics');
+    expect(JSON.stringify(posts[0].body)).not.toContain(root);
+    expect((await snapshot(await scope())).runs).toEqual([]);
+    runtime.model.invalidate();
+    organization = false;
+    await expect(snapshot(s)).rejects.toThrow('PANABOT_SCOPE_DENIED');
+  });
+
+  it('offers branded Auto first and honors its reasoning level without catalog metadata', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const models = await runtime.model.models(s);
+    expect(models.map(({ id }) => id)).toEqual([MANAGED_AUTO_MODEL_ID, 'managed/test']);
+    expect(models[0]).toMatchObject({
+      label: OPENROUTER_AUTO_DISPLAY_NAME,
+      reasoningEfforts: ['low', 'medium', 'high'],
+    });
+    const personal = await runtime.model.models(await scope());
+    expect(personal.map(({ id }) => id)).toEqual([
+      MANAGED_AUTO_MODEL_ID,
+      'managed/test',
+      'claude-fixture',
+    ]);
+    expect(personal[2]).toMatchObject({ description: 'One line', provider: 'anthropic' });
+    expect(personal[2]).not.toHaveProperty('reasoningEfforts');
+
+    const id = await bot(s, 'aico/auto', 'high');
+    expect((await snapshot(s)).bots[0]).toMatchObject({
+      model: MANAGED_AUTO_MODEL_ID,
+      reasoningEffort: 'high',
+    });
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+      body: {
+        aicoBilling: { organizationId: 'acme', source: 'organization' },
+        model: MANAGED_AUTO_MODEL_ID,
+        reasoning_effort: 'high',
+      },
+    });
+  });
+
+  it('honors disabled Auto rows even when an older agent still uses Auto', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const id = await bot(s, MANAGED_AUTO_MODEL_ID);
+    autoEnabled = false;
+    expect((await runtime.model.models(s)).map(({ id }) => id)).toEqual([
+      'managed/test',
+      'claude-fixture',
+    ]);
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(async () =>
+      expect((await snapshot(s)).runs[0]).toMatchObject({
+        reason: 'PANABOT_MODEL_DENIED',
+        status: 'blocked',
+      }),
+    );
+    expect(calls.some((call) => call.method === 'POST')).toBe(false);
+  });
+
+  it('blocks a depleted wallet, keeps the original payer, and lets an explicit retry use the selected model', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme'),
+      id = await bot(s);
+    wallet = 0;
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(async () =>
+      expect((await snapshot(s)).runs[0].reason).toBe('PANABOT_BILLING'),
+    );
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+    wallet = 10;
+    await runtime.send(s, {
+      commandId: uuid(),
+      expectedStatus: 'blocked',
+      id: (await snapshot(s)).runs[0].id,
+      type: 'retryRun',
+    });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    expect(calls.find((call) => call.method === 'POST')?.body.aicoBilling).toEqual({
+      organizationId: 'acme',
+      source: 'organization',
+    });
+  });
+
+  it('returns real zero balances, tracks held readings, and limits an organization workspace to its wallet', async () => {
+    await expect(runtime.model.walletBalances(await scope(), false)).resolves.toEqual([
+      { organizationId: null, remainingPi: '0', stale: true },
+      { organizationId: 'acme', remainingPi: '1500', stale: false },
+    ]);
+    await expect(runtime.model.walletBalances(await scope('acme'), true)).resolves.toEqual([
+      { organizationId: 'acme', remainingPi: '1500', stale: false },
+    ]);
+  });
+
+  it('journals the decrease from the billed wallet and the cost reported by the model stream', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    modelText =
+      frame('text', 'گزارش') +
+      frame('resolved_model', 'mimo-v2.6-pro') +
+      frame('usage', { cost: 0.00002 }) +
+      frame('usage', {
+        inputCachedTokens: 2,
+        inputWriteCacheTokens: 1,
+        totalInputTokens: 9,
+        totalOutputTokens: 5,
+        totalTokens: 14,
+      }) +
+      frame('stop', 'stop');
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Check my team balance',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        requests: [
+          {
+            organizationId: 'acme',
+            resolvedModelId: 'mimo-v2.6-pro',
+            status: 'completed',
+            totalTokens: 14,
+            usage: {
+              cacheCreation: 1,
+              cachedInput: 2,
+              costUsd: 0.00002,
+              output: 5,
+              uncachedInput: 7,
+            },
+            walletCharge: { beforePi: 1500, estimatedRemainingPi: 1200 },
+          },
+        ],
+        status: 'succeeded',
+      }),
+    );
+  });
+
+  it('charges the selected organization wallet without moving a personal conversation', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    wallet = 0;
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Use my team wallet',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        reason: 'PANABOT_BILLING',
+        walletOrganizationId: 'acme',
+      }),
+    );
+    wallet = 100;
+    await runtime.send(personal, {
+      commandId: uuid(),
+      expectedStatus: 'blocked',
+      id: (await snapshot(personal)).runs[0].id,
+      type: 'retryRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        requests: [{ organizationId: 'acme', status: 'completed' }],
+        status: 'succeeded',
+      }),
+    );
+    expect(
+      calls.filter((call) => call.method === 'POST').map((call) => call.body.aicoBilling),
+    ).toEqual([{ organizationId: 'acme', source: 'organization' }]);
+    expect((await snapshot(await scope('acme'))).runs).toEqual([]);
+  });
+
+  it('rejects a different organization payer in an organization workspace and rejects a revoked payer before dispatch', async () => {
+    runtime.setConsent(true);
+    const team = await scope('acme');
+    const personal = await scope();
+    const id = await bot(personal);
+    await expect(
+      runtime.send(team, {
+        botId: await bot(team),
+        commandId: uuid(),
+        prompt: 'Use another wallet',
+        type: 'startRun',
+        walletOrganizationId: 'other',
+      }),
+    ).rejects.toThrow('PANABOT_SCOPE_DENIED');
+    organization = false;
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'Use a revoked wallet',
+      type: 'startRun',
+      walletOrganizationId: 'acme',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]).toMatchObject({
+        reason: 'PANABOT_SCOPE_DENIED',
+        status: 'blocked',
+      }),
+    );
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(0);
+  });
+
+  it('survives a lost stream without replaying a possibly billed request', async () => {
+    runtime.setConsent(true);
+    const s = await scope(),
+      id = await bot(s);
+    modelText = frame('text', 'unfinished');
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('needs_review'));
+    await runtime.tick();
+    await runtime.tick();
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+    expect((await snapshot(s)).artifacts).toEqual([]);
+  });
+
+  it('keeps a managed chat reply when its terminal frame contains metering without a stop event', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const text = 'سلام! پاسخ آماده است.';
+    modelText =
+      frame('resolved_model', 'mimo-v2.6-pro') +
+      frame('text', 'سلام! ') +
+      frame('text', 'پاسخ آماده است.') +
+      frame('usage', { totalInputTokens: 40, totalOutputTokens: 12, totalTokens: 52 }) +
+      frame('speed', { totalTokens: 52 });
+    await runtime.send(s, { botId, commandId: uuid(), prompt: 'سلام', type: 'startRun' });
+    await vi.waitFor(async () => {
+      const { runs, artifacts } = await snapshot(s);
+      expect(runs[0]).toMatchObject({ result: text, status: 'succeeded' });
+      expect(runs[0].requests).toMatchObject([
+        {
+          organizationId: 'acme',
+          resolvedModelId: 'mimo-v2.6-pro',
+          status: 'completed',
+          totalTokens: 52,
+        },
+      ]);
+      expect(artifacts).toHaveLength(1);
+    });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('still requires a complete reply when the stream ends without a successful stop event', async () => {
+    const usage = frame('usage', { totalInputTokens: 5, totalOutputTokens: 2, totalTokens: 7 });
+    const text = frame('text', 'Started');
+    const incomplete = [
+      usage,
+      text + frame('usage', { totalTokens: 7 }),
+      text + frame('usage', { totalInputTokens: 7, totalOutputTokens: 0, totalTokens: 7 }),
+      text + usage + frame('text', ' continued'),
+      text + usage + frame('reasoning_part', { content: ' unfinished', partType: 'text' }),
+      text + usage + frame('stop', 'abort'),
+      text + usage + frame('error', { type: 'gateway_error' }),
+      text +
+        frame('tool_calls', [
+          { function: { arguments: '{}', name: 'ask_user' }, id: 'q1', index: 0, type: 'function' },
+        ]) +
+        usage,
+    ];
+    for (const fixture of incomplete) {
+      await expect(
+        readModelTurn(new Response(fixture).body!, new AbortController().signal),
+      ).rejects.toThrow('PANABOT_REQUEST_UNCERTAIN');
+    }
+    const interrupted = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text + usage));
+      },
+      pull(controller) {
+        controller.error(new Error('connection lost'));
+      },
+    });
+    await expect(readModelTurn(interrupted, new AbortController().signal)).rejects.toThrow(
+      'connection lost',
+    );
+  });
+
+  it('accepts a metered, complete tool call without a stop frame and resumes the same workflow after answering', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const state = await runtime.send(s, {
+      commandId: uuid(),
+      name: 'Question handoff',
+      steps: [
+        { botId, instruction: 'Ask for the period.' },
+        { botId, instruction: 'Summarize that period.' },
+      ],
+      type: 'saveWorkflow',
+    });
+    const [workflow] = state.workflows;
+    const metering = frame('usage', {
+      totalInputTokens: 40,
+      totalOutputTokens: 10,
+      totalTokens: 50,
+    });
+    reply = ({ messages }) => {
+      const content = messages.at(-1)?.content;
+      if (content === 'Q4') return frame('text', 'Period: Q4') + metering;
+      if (content?.includes('Previous workflow step result:\nPeriod: Q4'))
+        return frame('text', 'Q4 report') + metering;
+      return (
+        frame('tool_calls', [
+          {
+            function: { arguments: '{"question":', name: 'ask_user' },
+            id: 'question-1',
+            index: 0,
+            type: 'function',
+          },
+        ]) +
+        frame('tool_calls', [
+          {
+            function: { arguments: '"Which period?"}', name: null },
+            id: 'question-1',
+            index: 0,
+            type: 'function',
+          },
+        ]) +
+        metering
+      );
+    };
+    await runtime.send(s, {
+      commandId: uuid(),
+      expectedRevision: workflow.revision,
+      id: workflow.id,
+      prompt: 'Prepare a report',
+      type: 'startWorkflow',
+    });
+    const steps = async () =>
+      (await snapshot(s)).runs.sort((a, b) => a.workflow!.step - b.workflow!.step);
+    await vi.waitFor(async () => {
+      expect((await steps()).map(({ status }) => status)).toEqual(['waiting_user', 'queued']);
+    });
+    const [first] = await steps();
+    expect(first.questions).toEqual([{ answer: null, prompt: 'Which period?' }]);
+    expect(first.requests).toMatchObject([{ status: 'completed', totalTokens: 50 }]);
+    expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    const answer = { answer: 'Q4', commandId: uuid(), id: first.id, type: 'answerRun' as const };
+    await runtime.send(s, answer);
+    await runtime.send(s, answer);
+    await vi.waitFor(async () => {
+      expect(await steps()).toMatchObject([
+        { id: first.id, result: 'Period: Q4', status: 'succeeded' },
+        { result: 'Q4 report', status: 'succeeded' },
+      ]);
+    });
+    const posts = calls.filter(({ method }) => method === 'POST');
+    expect(posts).toHaveLength(3);
+    expect(posts.every(({ body }) => body.aicoBilling.organizationId === 'acme')).toBe(true);
+  });
+
+  it('rejects partial or unoffered tool calls when usage is the only terminal frame', async () => {
+    const usage = frame('usage', { totalInputTokens: 12, totalOutputTokens: 3, totalTokens: 15 });
+    for (const [name, args] of [
+      ['ask_user', '{"question":'],
+      ['ask_user', '[]'],
+      ['unknown_tool', '{"question":"Continue?"}'],
+    ]) {
+      const chunks = frame('tool_calls', [
+        { function: { arguments: args, name }, id: 'request-1', index: 0, type: 'function' },
+      ]);
+      await expect(
+        readModelTurn(new Response(chunks + usage).body!, new AbortController().signal, undefined, [
+          'ask_user',
+        ]),
+      ).rejects.toThrow('PANABOT_REQUEST_UNCERTAIN');
+    }
+  });
+
+  it('revokes an in-flight device operation and rejects a late model response', async () => {
+    runtime.setConsent(true);
+    hold = true;
+    const s = await scope(),
+      id = await bot(s);
+    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    runtime.setConsent(false);
+    release?.();
+    runtime.setConsent(true);
+    const state = await snapshot(s);
+    expect(state.runs[0].status).toBe('needs_review');
+    expect(state.artifacts).toEqual([]);
+  });
+
+  it('parses split UTF-8 content parts and rejects unrecognized IPC commands and malformed ids', async () => {
+    const bytes = new TextEncoder().encode(
+      frame('content_part', { content: 'سلام', partType: 'text' }) + frame('stop', 'stop'),
+    );
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const byte of bytes) controller.enqueue(Uint8Array.of(byte));
+        controller.close();
+      },
+    });
+    expect((await readModelTurn(body, new AbortController().signal)).text).toBe('سلام');
+    expect(() => readCommand({ commandId: uuid(), type: 'unknown' })).toThrow(
+      'PANABOT_INVALID_INPUT',
+    );
+    expect(() =>
+      readCommand({
+        commandId: uuid(),
+        expectedStatus: 'needs_review',
+        id: uuid(),
+        reviewConfirmed: false,
+        type: 'retryRun',
+      }),
+    ).toThrow('PANABOT_INVALID_INPUT');
+    expect(() => new PanabotFiles(root).path('../outside', 'report')).toThrow(
+      'PANABOT_INVALID_INPUT',
+    );
+  });
+
+  it('keeps a question pending through a process restart and uses one explicit answer on the same mission', async () => {
+    runtime.setConsent(true);
+    const s = await scope(),
+      botId = await bot(s);
+    modelText =
+      frame('tool_calls', [
+        {
+          function: { arguments: JSON.stringify({ question: 'Which quarter?' }), name: 'ask_user' },
+          id: 'q1',
+          index: 0,
+          type: 'function',
+        },
+      ]) + frame('stop', 'tool_calls');
+    await runtime.send(s, { botId, commandId: uuid(), prompt: 'Prepare report', type: 'startRun' });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('waiting_user'));
+    const model = runtime.model;
+    runtime.close();
+    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+    await runtime.tick();
+    const [run] = (await snapshot(s)).runs;
+    expect(run.questions).toEqual([{ answer: null, prompt: 'Which quarter?' }]);
+    expect(calls.filter((c) => c.method === 'POST')).toHaveLength(1);
+    modelText = frame('text', 'Done') + frame('usage', { totalTokens: 17 }) + frame('stop', 'stop');
+    const answer = { answer: 'Q4', commandId: uuid(), id: run.id, type: 'answerRun' as const };
+    await runtime.send(s, answer);
+    await runtime.send(s, answer);
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    const requests = calls.filter((c) => c.method === 'POST');
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body.messages.at(-1)).toEqual({ content: 'Q4', role: 'user' });
+    expect((await snapshot(s)).runs[0].requests?.at(-1)).toMatchObject({
+      organizationId: null,
+      status: 'completed',
+      totalTokens: 17,
+    });
+  });
+
+  it('runs a selected-file search locally and sends only a bounded result to the same payer', async () => {
+    runtime.setConsent(true);
+    const s = await scope(),
+      botId = await bot(s);
+    const file = nodePath.join(root, 'poem.txt');
+    await writeFile(file, 'first\nneedle is here\nlast\n');
+    const attachment = await runtime.withWorkspace(s, async ({ files, repo }) => {
+      const added = await files.importSelected(file);
+      repo.addAttachment(added);
+      return added;
+    });
+    reply = ({ messages }) =>
+      messages.at(-1)?.role === 'tool'
+        ? frame('text', 'Found') + frame('stop', 'stop')
+        : frame('tool_calls', [
+            {
+              function: { arguments: '{"file":', name: 'search_selected_text' },
+              id: 'tool1',
+              index: 0,
+              type: 'function',
+            },
+          ]) +
+          frame('tool_calls', [
+            {
+              function: { arguments: '"' + attachment.id + '","text":"needle"}', name: null },
+              id: 'tool1',
+              index: 0,
+              type: 'function',
+            },
+          ]) +
+          frame('stop', 'tool_calls');
+    await runtime.send(s, {
+      attachmentIds: [attachment.id],
+      botId,
+      commandId: uuid(),
+      prompt: 'Find a line',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    const requests = calls.filter((c) => c.method === 'POST');
+    expect(requests).toHaveLength(2);
+    expect(requests[1].body.messages.at(-1)).toMatchObject({
+      content: JSON.stringify([{ line: 2, text: 'needle is here' }]),
+      role: 'tool',
+      tool_call_id: 'tool1',
+    });
+    expect(requests.every((call) => call.body.aicoBilling.source === 'personal')).toBe(true);
+    expect((await snapshot(s)).runs[0].requests).toHaveLength(2);
+  });
+
+  it('does not forward another issuer’s token, even to a newly selected HTTPS server', async () => {
+    const fetcher = vi.fn();
+    const account = new PanabotManagedModel(
+      {
+        getAccessToken: async () => token(),
+        getDesktopBootstrapIdentity: () => ({ isIdentityResolved: true, userId: owner }),
+        getRemoteServerUrl: async () => 'https://new.example.com',
+        isTokenExpiringSoon: () => true,
+        refreshAccessToken: vi.fn(() => {
+          throw new Error('unexpected refresh');
+        }),
+      },
+      fetcher,
+    );
+    await expect(account.organizations((await account.identity())!.ownerKey)).rejects.toThrow(
+      'PANABOT_SIGN_IN',
+    );
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it('offers the browser tool only to the bot holding a handed-over, scoped selection', async () => {
+    const model = runtime.model;
+    const s = await scope();
+    runtime.close();
+    let allowedBot = '';
+    const reader = {
+      available: (target: PanabotScope, id: string) =>
+        target.ownerKey === s.ownerKey && target.organizationId === null && id === allowedBot,
+      read: vi.fn(async () => ({ origin: 'https://docs.example', text: 'A selected passage' })),
+    };
+    runtime = new PanabotRuntime(
+      new PanabotInstallation(root),
+      model,
+      root,
+      undefined,
+      () => reader,
+    );
+    runtime.setConsent(true);
+    allowedBot = await bot(s);
+    reply = ({ messages }) =>
+      messages.at(-1)?.role === 'tool'
+        ? frame('text', 'Done') + frame('stop', 'stop')
+        : frame('tool_calls', [
+            {
+              function: { arguments: '{}', name: 'read_selected_browser_text' },
+              id: 'b1',
+              index: 0,
+              type: 'function',
+            },
+          ]) + frame('stop', 'tool_calls');
+    await runtime.send(s, {
+      botId: allowedBot,
+      commandId: uuid(),
+      prompt: 'Read my selection',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    expect(reader.read).toHaveBeenCalledWith(s, allowedBot);
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(
+      posts[0].body.tools.some(
+        (tool: { function: { name: string } }) =>
+          tool.function.name === 'read_selected_browser_text',
+      ),
+    ).toBe(true);
+    expect(posts[1].body.messages.at(-1).content).toContain('A selected passage');
+  });
+
+  it('honors revocation for other signed-out accounts and preserves a newer installation record', async () => {
+    runtime.setConsent(true);
+    const first = await scope();
+    const botId = await bot(first);
+    await runtime.withWorkspace(first, ({ repo }) =>
+      repo.execute({ botId, commandId: uuid(), prompt: 'Later', type: 'startRun' }),
+    );
+    owner = 'second';
+    runtime.interrupt('PANABOT_ACCOUNT_CHANGED');
+    await snapshot(await scope());
+    runtime.setConsent(false);
+    runtime.setConsent(true);
+    owner = 'first-user';
+    await runtime.tick();
+    expect((await snapshot(first)).runs[0].status).toBe('paused');
+    expect(calls.filter((call) => call.method === 'POST')).toEqual([]);
+    const config = nodePath.join(root, 'panabot', 'installation.json'),
+      newer = '{"version":42,"consent":true}';
+    await writeFile(config, newer);
+    const app = new PanabotInstallation(root);
+    expect(app.consent).toBe(false);
+    expect(() => app.setConsent(true)).toThrow('PANABOT_INSTALLATION_NEWER');
+    expect(await readFile(config, 'utf8')).toBe(newer);
+  });
+});

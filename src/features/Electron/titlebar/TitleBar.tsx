@@ -1,6 +1,7 @@
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import { Flexbox } from '@lobehub/ui';
 import { Divider } from 'antd';
+import { createStaticStyles, cx } from 'antd-style';
 import { memo } from 'react';
 
 import { electronStylish } from '@/styles/electron';
@@ -17,7 +18,15 @@ import WinControl from './WinControl';
 
 const platform = getPlatform();
 
-const TitleBar = memo(() => {
+const styles = createStaticStyles(({ css }) => ({
+  titleBar: css`
+    &:dir(rtl) > [data-window-controls] {
+      order: -1;
+    }
+  `,
+}));
+
+const TitleBar = memo(({ sidebarHidden = false }: { sidebarHidden?: boolean }) => {
   useWatchThemeUpdate();
 
   const { padding, showCustomWinControl } = getTitleBarLayoutConfig(platform);
@@ -26,28 +35,26 @@ const TitleBar = memo(() => {
     <Flexbox
       horizontal
       align={'center'}
-      className={electronStylish.draggable}
+      className={cx(electronStylish.draggable, styles.titleBar)}
       height={TITLE_BAR_HEIGHT}
       justify={'space-between'}
       style={{ minHeight: TITLE_BAR_HEIGHT, padding }}
       width={'100%'}
     >
-      <NavigationBar />
+      <NavigationBar sidebarHidden={sidebarHidden} />
       <TabBar />
 
-      <Flexbox horizontal align={'center'} gap={4}>
-        <Flexbox horizontal className={electronStylish.nodrag} gap={8}>
-          <UpdateNotification />
-          <DeviceGateway />
-          <Connection />
-        </Flexbox>
-        {showCustomWinControl && (
-          <>
-            <Divider orientation={'vertical'} />
-            <WinControl />
-          </>
-        )}
+      <Flexbox horizontal className={electronStylish.nodrag} gap={8}>
+        <UpdateNotification />
+        <DeviceGateway />
+        <Connection />
       </Flexbox>
+      {showCustomWinControl && (
+        <Flexbox horizontal align="center" data-window-controls="" dir="ltr" gap={4}>
+          <Divider orientation="vertical" />
+          <WinControl />
+        </Flexbox>
+      )}
     </Flexbox>
   );
 });

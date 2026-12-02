@@ -16,6 +16,25 @@ describe('ChatInput store actions', () => {
     vi.restoreAllMocks();
   });
 
+  it('captures the editor only when the expanded composer actually changes layout', () => {
+    const draft = { root: { children: [{ text: 'my existing draft' }] } };
+    const getDocument = vi.fn(() => draft);
+    const store = createStore({ editor: { getDocument } as unknown as IEditor });
+
+    // A hidden Home tab reacts to chat context updates too. A no-op collapse
+    // must leave its mounted editor and any pending restore intact.
+    store.getState().setExpand(false);
+    expect(getDocument).not.toHaveBeenCalled();
+    expect(store.getState()._savedEditorState).toBeUndefined();
+
+    store.getState().setExpand(true);
+    expect(store.getState()._savedEditorState).toBe(draft);
+    store.getState().setExpand(true);
+    expect(getDocument).toHaveBeenCalledTimes(1);
+    store.getState().setExpand(false);
+    expect(getDocument).toHaveBeenCalledTimes(2);
+  });
+
   it('clears the autocomplete breaker when dismissing its error', () => {
     const store = createStore();
 

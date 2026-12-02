@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import { getExternalRuntimeModulesFilesConfig } from './external-runtime-deps.config.mjs';
 import { getAsarUnpackPatterns, getNativeModulesFilesConfig } from './native-deps.config.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
+import { verifyPanabotPackage } from './scripts/verifyPanabotPackage.mjs';
 
 dotenv.config();
 
@@ -109,6 +110,7 @@ const config = {
     );
     console.info('✅ CLI bundle copied to resources/bin/panachat-cli.js');
   },
+  afterPack: verifyPanabotPackage,
   afterSign: verifyFontListSignature,
   appId: branding.appId,
   appImage: {
@@ -155,6 +157,7 @@ const config = {
     'dist',
     'resources',
     'dist/renderer/**/*',
+    'dist/panabot-openbot/**/*',
     '!resources/bin',
     '!resources/cli-package.json',
     '!resources/locales',

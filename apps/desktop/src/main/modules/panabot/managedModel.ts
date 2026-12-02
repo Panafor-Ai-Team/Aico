@@ -1,0 +1,743 @@
+import { createHash } from 'node:crypto';
+
+import {
+  DEFAULT_PROVIDER,
+  isManagedAutoModelId,
+  MANAGED_AUTO_MODEL_ID,
+  OPENROUTER_AUTO_DISPLAY_NAME,
+} from '@lobechat/business-const';
+import { parseToolCalls } from '@lobechat/model-runtime/helpers/parseToolCalls';
+import { getLines, getMessages } from '@lobechat/utils/client/fetchEventSource/parse';
+import { isAiModelVisible, isFreeAiModel, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
+import { z } from 'zod';
+
+import type {
+  PanabotModel,
+  PanabotModelReceipt,
+  PanabotReasoningEffort,
+  PanabotScope,
+  PanabotWalletBalance,
+  PanabotWalletCharge,
+} from '~common/panabot/contracts';
+
+import {
+  accountMemoryInput,
+  type AccountMemoryProposal,
+  formatAccountMemory,
+  saveAccountMemoryTool,
+} from './accountMemory';
+import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
+import {
+  billingHistoryLimit,
+  type BillingUsageStatement,
+  readBillingUsageStatement,
+} from './usageCosts';
+
+export interface DesktopAccount {
+  getAccessToken: () => Promise<string | null>;
+  getDesktopBootstrapIdentity: () => { isIdentityResolved: boolean; userId?: string };
+  getRemoteServerUrl: () => Promise<string | undefined | null>;
+  isTokenExpiringSoon: (buffer: number) => boolean;
+  refreshAccessToken: () => Promise<{ success: boolean }>;
+}
+
+export class PanabotRunError extends Error {
+  constructor(
+    public readonly status: 'blocked' | 'failed' | 'needs_review',
+    code: string,
+  ) {
+    super(code);
+  }
+}
+
+const organizations = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string(),
+    slug: z.string().optional(),
+    status: z.string(),
+  }),
+);
+const modelPricing = z
+  .object({
+    currency: z.enum(['CNY', 'USD']).default('USD'),
+    units: z.array(
+      z
+        .object({
+          name: z.enum(['textInput', 'textOutput']),
+          rate: z.number().nonnegative(),
+          strategy: z.literal('fixed'),
+          unit: z.literal('millionTokens'),
+        })
+        .nullable()
+        .catch(null),
+    ),
+  })
+  .nullish()
+  .catch(undefined);
+const billing = z.object({
+  sources: z.array(
+    z.object({
+      hasManagedKey: z.boolean().optional(),
+      isActive: z.boolean().optional(),
+      organizationId: z.string().optional(),
+      remainingMicroUsd: z.string(),
+      remainingPi: z
+        .string()
+        .regex(/^\d+(?:\.\d+)?$/u)
+        .optional()
+        .catch(undefined),
+      source: z.string(),
+      usageKnown: z.boolean().optional(),
+    }),
+  ),
+  trialActive: z.boolean().optional(),
+});
+
+function findWalletSource(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+  return wallet.sources.find((item) =>
+    scope.organizationId
+      ? item.source === 'organization' && item.organizationId === scope.organizationId
+      : item.source === 'personal',
+  );
+}
+
+function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+  const source = findWalletSource(wallet, scope);
+  if (!source || source.isActive === false) return 'PANABOT_BILLING_INACTIVE';
+  const remaining = Number(source.remainingMicroUsd);
+  const hasBudget = Number.isFinite(remaining) && remaining > 0;
+  if (!hasBudget && (scope.organizationId || !wallet.trialActive)) return 'PANABOT_BILLING';
+  if (source.hasManagedKey === false) return 'PANABOT_BILLING_KEY';
+  return undefined;
+}
+
+function walletCharge(
+  source: ReturnType<typeof findWalletSource>,
+  costUsd: number | undefined,
+): PanabotWalletCharge | undefined {
+  const beforePi = Number(source?.remainingPi);
+  if (!Number.isFinite(beforePi) || beforePi < 0) return undefined;
+  if (costUsd === 0) return { beforePi, estimatedRemainingPi: beforePi };
+  const remainingMicroUsd = Number(source?.remainingMicroUsd);
+  const costMicroUsd = Math.round((costUsd ?? 0) * 1_000_000);
+  if (
+    !Number.isSafeInteger(remainingMicroUsd) ||
+    remainingMicroUsd <= 0 ||
+    !Number.isSafeInteger(costMicroUsd) ||
+    costMicroUsd <= 0
+  )
+    return { beforePi };
+  const afterPi = Math.round(
+    beforePi * (Math.max(0, remainingMicroUsd - costMicroUsd) / remainingMicroUsd),
+  );
+  return { beforePi, estimatedRemainingPi: Math.min(beforePi, afterPi) };
+}
+
+function blocked(code: string): never {
+  throw new PanabotRunError('blocked', code);
+}
+
+export function billingScope(scope: PanabotScope, organizationId?: string): PanabotScope {
+  if (organizationId === undefined || organizationId === scope.organizationId) return scope;
+  // A personal conversation can use an organization wallet, while an organization's
+  // local conversations remain confined to that organization's billing policy.
+  if (scope.organizationId !== null) return blocked('PANABOT_SCOPE_DENIED');
+  return { ...scope, organizationId };
+}
+
+function uncertain(): never {
+  throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN');
+}
+
+function normalizeServer(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const url = new URL(value);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (
+    !(url.protocol === 'https:' || (local && url.protocol === 'http:')) ||
+    url.username ||
+    url.password ||
+    url.search ||
+    url.hash
+  )
+    return null;
+  return url.href.replace(/\/+$/, '');
+}
+
+// The backend verifies the signature. This check prevents a credential issued by the
+// previous server from being sent to a new destination during an account switch.
+function issuedFor(token: string | null, session: Session): boolean {
+  if (!token) return false;
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) return false;
+    const claim = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+    const issuer = typeof claim.iss === 'string' ? normalizeServer(claim.iss) : null;
+    return (
+      (issuer === session.server || issuer === session.server + '/oidc') &&
+      claim.sub === session.subject
+    );
+  } catch {
+    return false;
+  }
+}
+
+type ToolCalls = ReturnType<typeof parseToolCalls>;
+export interface ModelMessage {
+  content: string;
+  role: 'assistant' | 'tool' | 'user' | 'system';
+  tool_call_id?: string;
+  tool_calls?: ToolCalls;
+}
+interface ModelTurn {
+  calls: ToolCalls;
+  resolvedModelId?: string;
+  text: string;
+  totalTokens?: number;
+  usage?: PanabotModelReceipt['usage'];
+  walletCharge?: PanabotWalletCharge;
+}
+interface Session {
+  ownerKey: string;
+  server: string;
+  subject: string;
+}
+type Member = { label: string; organizationId: string; slug?: string };
+
+export function modelProvider(id: string) {
+  const [prefix, model] = id.toLowerCase().split('/', 2);
+  if (model && !['aico', 'cheapvibecode', 'openrouter'].includes(prefix)) return prefix;
+  const name = model ?? prefix;
+  if (/^(?:gpt|chatgpt|codex|o[1-9])/.test(name)) return 'openai';
+  if (name.startsWith('claude')) return 'anthropic';
+  if (/^(?:gemini|gemma)/.test(name)) return 'google';
+  if (name.startsWith('grok')) return 'x-ai';
+  if (name.startsWith('deepseek')) return 'deepseek';
+  if (/^(?:qwen|qwq)/.test(name)) return 'qwen';
+  if (name.startsWith('kimi')) return 'moonshotai';
+  if (name.startsWith('glm')) return 'z-ai';
+  if (name.startsWith('minimax')) return 'minimax';
+  return '';
+}
+
+export class PanabotManagedModel {
+  private members?: { expires: number; list: Member[]; ownerKey: string };
+  private pendingStatement?: { ownerKey: string; request: Promise<BillingUsageStatement> };
+  constructor(
+    private readonly account: DesktopAccount,
+    private readonly fetcher: typeof fetch,
+  ) {}
+
+  async identity(): Promise<Session | null> {
+    const server = normalizeServer(await this.account.getRemoteServerUrl());
+    const identity = this.account.getDesktopBootstrapIdentity();
+    if (!server || !identity.isIdentityResolved || !identity.userId) return null;
+    return {
+      ownerKey: createHash('sha256')
+        .update(JSON.stringify([server, identity.userId]))
+        .digest('hex'),
+      server,
+      subject: identity.userId,
+    };
+  }
+
+  private async credential(owner: string) {
+    const session = await this.identity();
+    if (!session || session.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
+    if (!issuedFor(await this.account.getAccessToken(), session)) return blocked('PANABOT_SIGN_IN');
+    if (
+      this.account.isTokenExpiringSoon(30_000) &&
+      !(await this.account.refreshAccessToken()).success
+    )
+      return blocked('PANABOT_SIGN_IN');
+    const token = await this.account.getAccessToken();
+    if (!token || !issuedFor(token, session) || (await this.identity())?.ownerKey !== owner)
+      return blocked('PANABOT_SIGN_IN');
+    return { server: session.server, token };
+  }
+
+  private async query(
+    owner: string,
+    procedure: string,
+    input?: object,
+    signal?: AbortSignal,
+    method: 'GET' | 'POST' = 'GET',
+  ): Promise<unknown> {
+    const { server, token } = await this.credential(owner);
+    const payload = input ? JSON.stringify({ json: input }) : undefined;
+    const suffix = method === 'GET' && payload ? '?input=' + encodeURIComponent(payload) : '';
+    try {
+      const response = await this.fetcher(server + '/trpc/lambda/' + procedure + suffix, {
+        ...(method === 'POST' && { body: payload }),
+        credentials: 'omit',
+        headers: {
+          'Oidc-Auth': token,
+          ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+        },
+        method,
+        redirect: 'error',
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
+          : AbortSignal.timeout(12_000),
+      });
+      if (response.status === 401 || response.status === 403)
+        return blocked('PANABOT_SCOPE_DENIED');
+      if (!response.ok) return blocked('PANABOT_UNAVAILABLE');
+      const body = await response.json();
+      if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
+      if (!body.result?.data || !('json' in body.result.data))
+        return blocked('PANABOT_UNAVAILABLE');
+      return body.result.data.json;
+    } catch (error) {
+      if (error instanceof PanabotRunError) throw error;
+      return blocked('PANABOT_UNAVAILABLE');
+    }
+  }
+
+  async readAccountMemory(
+    scope: PanabotScope,
+    query: string,
+    signal: AbortSignal,
+    sanitize: (text: string) => string,
+  ) {
+    if (scope.organizationId || !query) return;
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+    try {
+      const notes = await this.query(
+        scope.ownerKey,
+        'userMemories.toolSearchMemory',
+        {
+          queries: [query],
+          topK: { activities: 0, contexts: 2, experiences: 2, identities: 2, preferences: 2 },
+        },
+        bounded,
+      );
+      const persona = await this.query(
+        scope.ownerKey,
+        'userMemory.getPersona',
+        undefined,
+        bounded,
+      ).catch(() => null);
+      return formatAccountMemory(notes, persona, sanitize);
+    } catch {
+      return undefined;
+    }
+  }
+
+  async saveAccountMemory(
+    scope: PanabotScope,
+    text: string,
+    kind: AccountMemoryProposal['kind'] = 'context',
+    signal?: AbortSignal,
+  ) {
+    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+    const result = await this.query(
+      scope.ownerKey,
+      kind === 'context'
+        ? 'userMemories.toolAddContextMemory'
+        : 'userMemories.toolAddPreferenceMemory',
+      accountMemoryInput(text, kind),
+      signal,
+      'POST',
+    );
+    if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
+    throw new Error('PANABOT_MEMORY_SAVE_FAILED');
+  }
+
+  async organizations(owner: string, fresh = false, signal?: AbortSignal): Promise<Member[]> {
+    if (!fresh && this.members?.ownerKey === owner && this.members.expires > Date.now())
+      return this.members.list;
+    const value = organizations.safeParse(
+      await this.query(owner, 'organization.getMine', undefined, signal),
+    );
+    if (!value.success) return blocked('PANABOT_UNAVAILABLE');
+    const list = value.data
+      .filter((o) => o.status === 'active')
+      .map((o) => ({ label: o.name, organizationId: o.id, ...(o.slug && { slug: o.slug }) }));
+    this.members = { expires: Date.now() + 15_000, list, ownerKey: owner };
+    return list;
+  }
+
+  invalidate() {
+    this.members = undefined;
+    this.pendingStatement = undefined;
+  }
+
+  async authorize(scope: PanabotScope, fresh = false, signal?: AbortSignal) {
+    if ((await this.identity())?.ownerKey !== scope.ownerKey) return blocked('PANABOT_SIGN_IN');
+    if (
+      scope.organizationId &&
+      !(await this.organizations(scope.ownerKey, fresh, signal)).some(
+        (o) => o.organizationId === scope.organizationId,
+      )
+    )
+      return blocked('PANABOT_SCOPE_DENIED');
+  }
+
+  private async readWallet(scope: PanabotScope, syncLive: boolean, signal?: AbortSignal) {
+    const wallet = billing.safeParse(
+      await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
+    );
+    if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');
+    return wallet.data;
+  }
+
+  async walletBalances(scope: PanabotScope, syncLive: boolean): Promise<PanabotWalletBalance[]> {
+    const { sources } = await this.readWallet(scope, syncLive);
+    return sources.flatMap((source) => {
+      if (source.source !== 'personal' && source.source !== 'organization') return [];
+      const organizationId = source.source === 'personal' ? null : source.organizationId;
+      if (
+        organizationId === undefined ||
+        source.remainingPi === undefined ||
+        (scope.organizationId !== null && organizationId !== scope.organizationId)
+      )
+        return [];
+      return [
+        { organizationId, remainingPi: source.remainingPi, stale: source.usageKnown === false },
+      ];
+    });
+  }
+
+  billingUsage(ownerKey: string): Promise<BillingUsageStatement> {
+    if (this.pendingStatement?.ownerKey === ownerKey) return this.pendingStatement.request;
+    const request: Promise<BillingUsageStatement> = this.query(
+      ownerKey,
+      'aicoBilling.getMyUsage',
+      { limit: billingHistoryLimit },
+      AbortSignal.timeout(4_500),
+    )
+      .then(readBillingUsageStatement)
+      .finally(() => {
+        if (this.pendingStatement?.request === request) this.pendingStatement = undefined;
+      });
+    this.pendingStatement = { ownerKey, request };
+    return request;
+  }
+
+  async models(scope: PanabotScope, signal?: AbortSignal): Promise<PanabotModel[]> {
+    const catalog = z
+      .array(
+        z.object({
+          contextWindowTokens: z.number().nullish(),
+          description: z.string().nullish(),
+          displayName: z.string().nullish(),
+          enabled: z.boolean().nullish(),
+          id: z.string(),
+          pricing: modelPricing,
+          settings: z.object({ extendParams: z.array(z.string()).nullish() }).nullish(),
+          type: z.string().nullish(),
+          visible: z.boolean().optional(),
+        }),
+      )
+      .safeParse(
+        await this.query(
+          scope.ownerKey,
+          'aiModel.getAiProviderModelList',
+          { id: DEFAULT_PROVIDER },
+          signal,
+        ),
+      );
+    if (!catalog.success) return blocked('PANABOT_UNAVAILABLE');
+    let allowed: Set<string> | undefined;
+    if (scope.organizationId) {
+      const grants = z
+        .object({ modelIds: z.array(z.string()) })
+        .safeParse(
+          await this.query(
+            scope.ownerKey,
+            'organization.getMyAllowedModels',
+            { organizationId: scope.organizationId },
+            signal,
+          ),
+        );
+      if (!grants.success) return blocked('PANABOT_SCOPE_DENIED');
+      allowed = new Set(grants.data.modelIds);
+    }
+    return (
+      catalog.data
+        .filter(
+          (row) =>
+            (!row.type || row.type === 'chat') &&
+            row.enabled !== false &&
+            isAiModelVisible(row) &&
+            !isFreeAiModel(row) &&
+            // Auto is a product route usable with any wallet, per the managed chat policy.
+            (row.id === MANAGED_AUTO_MODEL_ID ||
+              (!isManagedAutoModelId(row.id) && (!allowed || allowed.has(row.id)))),
+        )
+        // The first available catalog entry is the default for new agents.
+        .toSorted(
+          (a, b) => Number(b.id === MANAGED_AUTO_MODEL_ID) - Number(a.id === MANAGED_AUTO_MODEL_ID),
+        )
+        .map((row) => {
+          const auto = row.id === MANAGED_AUTO_MODEL_ID;
+          const input = row.pricing?.units.find((unit) => unit?.name === 'textInput')?.rate;
+          const output = row.pricing?.units.find((unit) => unit?.name === 'textOutput')?.rate;
+          return {
+            ...(row.contextWindowTokens &&
+              row.contextWindowTokens > 0 && {
+                contextWindowTokens: row.contextWindowTokens,
+              }),
+            description: row.description?.trim().replaceAll(/\s+/g, ' '),
+            id: row.id,
+            label: auto ? OPENROUTER_AUTO_DISPLAY_NAME : row.displayName?.trim() || row.id,
+            ...(row.pricing &&
+              (input !== undefined || output !== undefined) && {
+                pricing: { currency: row.pricing.currency, input, output },
+              }),
+            provider: modelProvider(row.id),
+            // The managed Auto route accepts reasoning_effort even on older catalog rows.
+            ...((auto || row.settings?.extendParams?.includes('reasoningEffort')) && {
+              reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
+            }),
+          };
+        })
+    );
+  }
+
+  async complete(
+    scope: PanabotScope,
+    model: string,
+    messages: ModelMessage[],
+    signal: AbortSignal,
+    beforeSend: () => void,
+    tools: (
+      ReturnType<typeof fileTools>[number] | typeof askUserTool | typeof browserSelectionTool
+    )[] = [],
+    onText?: (text: string) => void,
+    reasoningEffort?: PanabotReasoningEffort,
+    accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>,
+  ): Promise<ModelTurn> {
+    await this.authorize(scope, true, signal);
+    const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
+    // Confirm a blocked held balance with a live read before refusing the selected payer.
+    let wallet = await this.readWallet(scope, false, signal);
+    const heldReason = walletBlockReason(wallet, scope);
+    if (heldReason) {
+      wallet = await this.readWallet(scope, true, signal);
+      const liveReason = walletBlockReason(wallet, scope);
+      if (liveReason) return blocked(liveReason);
+    }
+    const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
+    if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
+    const memory = scope.organizationId ? undefined : await accountMemory?.();
+    const memoryPrompt = memory?.prompt;
+    const list = memory?.extract ? [...tools, saveAccountMemoryTool] : tools;
+    const firstUser = memoryPrompt ? messages.findIndex(({ role }) => role === 'user') : -1;
+    const prepared =
+      firstUser < 0
+        ? messages
+        : messages.map((message, index) =>
+            index === firstUser
+              ? { ...message, content: memoryPrompt + '\n\n' + message.content }
+              : message,
+          );
+    const { server, token } = await this.credential(scope.ownerKey);
+    const payer = scope.organizationId
+      ? { organizationId: scope.organizationId, source: 'organization' }
+      : { source: 'personal' };
+    signal.throwIfAborted();
+    beforeSend();
+    try {
+      const response = await this.fetcher(server + '/webapi/chat/aico', {
+        body: JSON.stringify({
+          aicoBilling: payer,
+          messages: prepared,
+          model: selectedModel.id,
+          ...(reasoningEffort &&
+            selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
+              reasoning_effort: reasoningEffort,
+            }),
+          stream: true,
+          ...(list.length && { tools: list }),
+        }),
+        credentials: 'omit',
+        headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
+        method: 'POST',
+        redirect: 'error',
+        signal,
+      });
+      if ([401, 403].includes(response.status)) return blocked('PANABOT_SCOPE_DENIED');
+      if (response.status === 402) return blocked('PANABOT_BILLING');
+      if (response.status === 429) return blocked('PANABOT_RATE_LIMIT');
+      if (response.status === 400 || response.status === 404)
+        throw new PanabotRunError('failed', 'PANABOT_MODEL_DENIED');
+      if (
+        !response.ok ||
+        !response.body ||
+        !response.headers.get('content-type')?.includes('text/event-stream')
+      )
+        return uncertain();
+      const result = await readModelTurn(
+        response.body,
+        signal,
+        onText,
+        list.map(({ function: { name } }) => name),
+      );
+      return {
+        ...result,
+        walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
+      };
+    } catch (error) {
+      if (error instanceof PanabotRunError) throw error;
+      return uncertain();
+    }
+  }
+}
+
+export async function readModelTurn(
+  body: ReadableStream<Uint8Array>,
+  signal: AbortSignal,
+  onText?: (text: string) => void,
+  offeredTools: readonly string[] = [],
+): Promise<ModelTurn> {
+  const reader = body.getReader();
+  let output = '';
+  let length = 0;
+  let stop: string | undefined;
+  let finalUsage = false;
+  let calls: ToolCalls = [];
+  let resolvedModelId: string | undefined;
+  let totalTokens: number | undefined;
+  let usage: PanabotModelReceipt['usage'];
+  const result = () => ({
+    calls,
+    ...(resolvedModelId && { resolvedModelId }),
+    text: output,
+    totalTokens,
+    ...(usage && { usage }),
+  });
+  const lines = getLines(
+    getMessages(
+      () => {},
+      ({ data, event }) => {
+        if (!data) return;
+        if (event === 'error') return uncertain();
+        if (
+          [
+            'base64_image',
+            'content_part',
+            'reasoning',
+            'reasoning_part',
+            'text',
+            'tool_calls',
+          ].includes(event)
+        )
+          finalUsage = false;
+        if (
+          !['text', 'content_part', 'resolved_model', 'stop', 'tool_calls', 'usage'].includes(event)
+        )
+          return;
+        const value = JSON.parse(data);
+        if (event === 'resolved_model' && typeof value === 'string' && /^\S{1,256}$/u.test(value))
+          resolvedModelId ??= value;
+        if (event === 'usage') {
+          const count = (amount: unknown) =>
+            typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0
+              ? amount
+              : undefined;
+          const input = count(value?.totalInputTokens);
+          const output = count(value?.totalOutputTokens);
+          const cost = value?.cost;
+          const cachedInput = count(value?.inputCachedTokens);
+          const uncachedInput =
+            count(value?.inputCacheMissTokens) ??
+            (input !== undefined && cachedInput !== undefined && input >= cachedInput
+              ? input - cachedInput
+              : undefined);
+          const counts = {
+            cacheCreation: count(value?.inputWriteCacheTokens),
+            cachedInput,
+            costUsd:
+              typeof cost === 'number' && Number.isFinite(cost) && cost >= 0 ? cost : undefined,
+            output,
+            uncachedInput,
+          };
+          const total =
+            count(value?.totalTokens) ??
+            (input !== undefined && output !== undefined ? count(input + output) : undefined);
+          totalTokens = total ?? totalTokens;
+          finalUsage = output !== undefined && output > 0 && total !== undefined && total >= output;
+          for (const field of Object.keys(counts) as (keyof typeof counts)[]) {
+            const amount = counts[field];
+            if (amount !== undefined) (usage ??= {})[field] = amount;
+          }
+        }
+        if (event === 'tool_calls') {
+          if (
+            !Array.isArray(value) ||
+            value.length > 8 ||
+            value.some((c) => !Number.isInteger(c.index) || c.index < 0 || c.index > 7)
+          )
+            return uncertain();
+          calls = parseToolCalls(calls, value);
+          if (calls.length > 8) return uncertain();
+        }
+        if (event === 'stop') stop = typeof value === 'string' ? value : '';
+        if (event === 'text' && typeof value === 'string') output += value;
+        if (
+          event === 'content_part' &&
+          value?.partType === 'text' &&
+          typeof value.content === 'string'
+        )
+          output += value.content;
+      },
+    ),
+  );
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    while (true) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      if (done) break;
+      length += value.byteLength;
+      if (length > 2_000_000) return uncertain();
+      const previousLength = output.length;
+      lines(value);
+      if (output.length !== previousLength) onText?.(output.slice(0, 16_000));
+    }
+    signal.throwIfAborted();
+    const reason = stop?.toLowerCase();
+    if (calls.length) {
+      if (
+        reason !== undefined &&
+        ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
+      )
+        return result();
+      // A gateway can put usage in the tool turn's terminal frame as well.
+      // Only return complete calls to tools that this request offered.
+      if (
+        reason === undefined &&
+        finalUsage &&
+        calls.every(({ id, function: call }) => {
+          if (!id || !offeredTools.includes(call.name)) return false;
+          try {
+            const args: unknown = JSON.parse(call.arguments);
+            return args !== null && typeof args === 'object' && !Array.isArray(args);
+          } catch {
+            return false;
+          }
+        })
+      )
+        return result();
+      return uncertain();
+    }
+    // The managed gateway can emit just usage from a provider's terminal
+    // chunk. Require metered output and clean EOF after the last content event.
+    const completed =
+      reason === undefined
+        ? finalUsage
+        : ['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason);
+    if (!output.trim() || !completed) return uncertain();
+    return result();
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    cancel();
+    reader.releaseLock();
+  }
+}

@@ -91,18 +91,17 @@ describe('NetworkProxyCtr', () => {
       proxyBypass: 'localhost,127.0.0.1,::1',
     };
 
-    it('should validate enabled proxy config with all required fields', () => {
-      // Indirectly test validation logic by testing public methods
-      expect(() => networkProxyCtr.setProxySettings(validConfig)).not.toThrow();
+    it('should validate enabled proxy config with all required fields', async () => {
+      await expect(networkProxyCtr.setProxySettings(validConfig)).resolves.toBeUndefined();
     });
 
-    it('should validate disabled proxy config', () => {
+    it('should validate disabled proxy config', async () => {
       const disabledConfig: NetworkProxySettings = {
         ...validConfig,
         enableProxy: false,
       };
 
-      expect(() => networkProxyCtr.setProxySettings(disabledConfig)).not.toThrow();
+      await expect(networkProxyCtr.setProxySettings(disabledConfig)).resolves.toBeUndefined();
     });
 
     it('should reject invalid proxy type', async () => {

@@ -207,6 +207,21 @@ describe('RendererProtocolManager + StaticRendererFallback', () => {
     expect(await fallthrough.text()).toBe('static');
   });
 
+  it('keeps the isolated workspace out of backend interceptors and the dev proxy', async () => {
+    const handle = vi.fn(async () => new Response(null, { status: 404 }));
+    const fallback = { handle: vi.fn() };
+    const manager = new RendererProtocolManager({ fallback, workspace: { handle } });
+    const intercept = vi.fn();
+    manager.addRequestInterceptor(intercept);
+    manager.registerHandler();
+    const handler = protocolHandlerRef.current;
+    expect((await handler(new Request('app://panabot/trpc/private'))).status).toBe(404);
+    expect((await handler(new Request('app://panabot:77/private'))).status).toBe(404);
+    expect(handle).toHaveBeenCalledOnce();
+    expect(intercept).not.toHaveBeenCalled();
+    expect(fallback.handle).not.toHaveBeenCalled();
+  });
+
   it('returns 404 for cross-host requests', async () => {
     const resolveRendererFilePath = vi.fn(async () => '/export/index.html');
     buildStaticManager(resolveRendererFilePath);

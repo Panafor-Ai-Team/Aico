@@ -356,6 +356,40 @@ pnpm type-check # Type validation
 - **Integration Tests** - End-to-end workflow testing
 - **Type Tests** - TypeScript interface validation
 
+### Optional PanaBot offline dictation
+
+Local dictation uses an externally installed whisper.cpp CLI. On macOS and Linux, PanaChat checks `/opt/homebrew/bin/whisper-cli`, `/usr/local/bin/whisper-cli` and `/usr/bin/whisper-cli`. On Windows it checks `%ProgramFiles%\whisper.cpp\whisper-cli.exe`. A distributor can supply the platform CLI and its required libraries under `resources/panabot/voice/` in the desktop package. The default package includes neither the engine nor model. The Linux fixture uses whisper.cpp 1.8.2. [whisper.cpp releases](https://github.com/ggml-org/whisper.cpp/releases)
+
+After installing the engine, use the microphone button in the conversation composer to open local dictation. Select the multilingual `ggml-tiny-q5_1.bin` file. PanaChat verifies its SHA-256 digest `818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7` and stores a private copy under the desktop profile. Dictation accepts up to sixty seconds of audio in English, Persian or French and inserts the transcript into the originating draft. [Official multilingual model](https://huggingface.co/ggerganov/whisper.cpp/blob/main/ggml-tiny-q5_1.bin)
+
+### Using PanaBot
+
+Open PanaBot from the Home mode menu, the conversation mode menu or the sidebar. All three focus the same desktop tab and preserve the current draft. On first use, sign in, enable access on this computer, choose Personal or an organization, then create a bot and select its PanaChat model.
+
+PanaBot uses the original OpenBot workspace components inside the PanaChat tab. Desktop
+development and release builds compile the revision in `panabot-openbot/source.json` to
+`dist/panabot-openbot`. Set `PANABOT_OPENBOT_SOURCE` to build from a local checkout of that
+same revision. The packaged UI loads from `app://panabot/` and uses the desktop workspace
+bridge for local data, PanaChat model calls and device actions.
+
+A mission can work with an explicitly selected text file, a CSV or text selected in the bot’s browser. The selected model receives the prompt and the excerpts used for the mission. Model calls use the existing PanaChat service and the wallet for the selected workspace. The desktop app keeps mission history, reports, reusable skills, contacts and workflows on the device. Schedules run while the desktop process is running. After a full quit or an interrupted request, the history shows which work needs review.
+
+The integrations page names each available operation. Seven native integrations can verify a supplied credential and list account data. WhatsApp opens its official pairing page in an isolated view. GitHub issues and Slack, Discord and Telegram messages require a destination and text from the user. The imported catalog supports MCP tool discovery for HTTP entries and displays metadata for entries that require a local process.
+
+### PanaBot desktop release checks
+
+Every platform build checks the packaged desktop route, preload, native IPC controllers, pinned OpenBot renderer, versioned app catalog and third-party notices. Linux CI launches the packaged app in Xvfb with a temporary profile and a loopback network. The test opens the embedded workspace, creates an agent, attaches a local file, sends a message to a signed-in model fixture and reads the saved report. It revisits Home and an existing conversation, resumes the connection, restarts the app, checks the model request count and revokes device consent.
+
+From `apps/desktop`, run the same check against a previously packaged Linux binary with Docker-free tools `ip`, `unshare` and `xvfb-run`.
+
+```bash
+npm run smoke:panabot:packaged -- /absolute/path/to/linux-unpacked/panachat-desktop
+```
+
+Use the macOS ARM/Intel and Windows release jobs to validate their respective artifacts on their native runners. The macOS job uses its existing signing identity and notarization setting when configured. The packaging inventory runs on unsigned builds as well. On a clean macOS or Windows workstation, verify launch and exercise native operations with the OS permissions granted to the installed app. On Linux, exercise the target display server and installed native applications where applicable.
+
+For a client rollback, revoke device access, quit PanaChat and back up its user-data directory and configured storage directory together. Reinstall the previously retained desktop build and confirm the same account, workspace and local files. Preserve the backup if that build cannot read a newer database migration. Reopen the supported build to recover that data. Canary or preview **server** rollbacks are managed separately through the versioned operational bundle.
+
 ## 🔒 Security Features
 
 ### Authentication & Authorization

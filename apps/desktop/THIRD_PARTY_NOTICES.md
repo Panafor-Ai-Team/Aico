@@ -1,5 +1,12 @@
 # Third-Party Notices
 
+## Arc UI Pro model picker
+
+The desktop PanaBot model picker includes adapted Arc UI Pro code and styles
+supplied for use in this application. Files marked Arc UI Pro are covered by the
+[Arc Pro license](https://uiarc.dev/license) and are excluded from the project's
+open-source license.
+
 ## font-list
 
 This product uses `font-list` 2.1.0.

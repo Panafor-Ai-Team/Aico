@@ -1,0 +1,548 @@
+import { Flexbox, Text } from '@lobehub/ui';
+import { Button } from '@lobehub/ui/base-ui';
+import { useThemeMode } from 'antd-style';
+import { ArrowLeft } from 'lucide-react';
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useSWRConfig } from 'swr';
+
+import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
+import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import { useUserMemoryAllowed } from '@/helpers/userMemoryAvailability';
+import { userMemoryKeys } from '@/libs/swr/keys';
+import { useElectronStore } from '@/store/electron';
+import { useUserStore } from '@/store/user';
+import { settingsSelectors } from '@/store/user/selectors';
+import { ensureElectronIpc } from '@/utils/electron/ipc';
+
+import {
+  type EmbeddedWorkspace,
+  OPENBOT_ORIGIN,
+  type WorkspaceAction,
+  type WorkspacePanel,
+  type WorkspaceResume,
+  type WorkspaceWallet,
+} from '../../../../apps/desktop/panabot-openbot/contract';
+import { getPanabotBridge, type PanabotScope } from '../bridge';
+import BrowserPanel from '../browser/BrowserPanel';
+import { PanabotNavigationContext } from '../desktopNavigation';
+import DevicePanel from '../device/DevicePanel';
+import Dictation from '../Dictation';
+import Library from '../Library';
+import { runReasonKeys } from '../runReasons';
+import { styles } from '../styles';
+import { useLiveRun } from '../useLiveRun';
+import { useLocalWorkspace } from '../useLocalWorkspace';
+import { WorkspaceToolsPanel } from '../workspaceTools/WorkspaceToolsPanel';
+import { workspacePort } from './port';
+import { useHostDictation } from './useHostDictation';
+import { useWalletBalances } from './useWalletBalances';
+
+interface Props {
+  focusWallet: boolean;
+  onRemember: (resume: WorkspaceResume) => void;
+  onSelectWallet: (organizationId: string | null, resume: WorkspaceResume) => void;
+  organizationSlug?: string;
+  resume?: WorkspaceResume;
+  scope: PanabotScope;
+  wallets: WorkspaceWallet[];
+  workspace: string;
+}
+
+interface ModelCatalog {
+  failed?: boolean;
+  items: EmbeddedWorkspace['models'];
+}
+
+const emptyModels: EmbeddedWorkspace['models'] = [];
+const accountMemoryKeys = [
+  userMemoryKeys.contexts.root,
+  userMemoryKeys.preferences.root,
+  userMemoryKeys.retrieve.root,
+  userMemoryKeys.topicMemories.root,
+];
+
+function WorkspaceHeader() {
+  const { t } = useTranslation('panabot');
+  const { backToPanaChat } = use(PanabotNavigationContext);
+  return (
+    <header className={styles.toolbar}>
+      <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
+        {t('navigation.backToPanaChat')}
+      </Button>
+      <h1 className={styles.toolbarTitle}>{t('title')}</h1>
+    </header>
+  );
+}
+
+function WorkspaceStatus({ workspace, onRetry }: { workspace: string; onRetry?: () => void }) {
+  const { t } = useTranslation('panabot');
+  return (
+    <div
+      className={styles.workspaceStatus}
+      data-panabot-workspace-status={onRetry ? 'error' : 'loading'}
+    >
+      <WorkspaceHeader />
+      {onRetry ? (
+        <div className={styles.workspaceStatusBody} role="alert">
+          <Text type="danger">{t('error.load')}</Text>
+          <Button size="small" onClick={onRetry}>
+            {t('retry')}
+          </Button>
+        </div>
+      ) : (
+        <div className={styles.workspaceStatusBody} role="status">
+          <div aria-hidden>
+            <NeuralNetworkLoading size={40} />
+          </div>
+          <Text type="secondary">{t('scope.opening', { workspace })}</Text>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function Frame({
+  state,
+  progress,
+  perform,
+}: {
+  state: EmbeddedWorkspace;
+  progress: { id: string; text: string } | null;
+  perform: (action: WorkspaceAction) => Promise<unknown>;
+}) {
+  const [generation, setGeneration] = useState(0);
+  const [phase, setPhase] = useState<'loading' | 'ready' | 'failed'>('loading');
+  const frame = useRef<HTMLIFrameElement>(null);
+  const port = useRef<ReturnType<typeof workspacePort> | null>(null);
+  const latest = useRef({ state, progress, perform });
+  useLayoutEffect(() => {
+    latest.current = { state, progress, perform };
+  });
+  useLayoutEffect(() => {
+    // Activity disconnects the port for inactive tabs without discarding painted content.
+    const iframe = frame.current;
+    if (iframe) iframe.inert = true;
+    const timer = window.setTimeout(() => setPhase('failed'), 12_000);
+    const connection = workspacePort({
+      frame: () => frame.current?.contentWindow ?? null,
+      run: (action) => latest.current.perform(action),
+      connected: () => {
+        connection.send({ type: 'state', state: latest.current.state });
+        connection.send({ type: 'progress', progress: latest.current.progress });
+      },
+      rendered: () => {
+        window.clearTimeout(timer);
+        if (iframe) iframe.inert = false;
+        setPhase('ready');
+        connection.send({ type: 'activate' });
+      },
+    });
+    port.current = connection;
+    return () => {
+      window.clearTimeout(timer);
+      if (iframe) iframe.inert = true;
+      connection.close();
+      port.current = null;
+    };
+  }, [generation]);
+  useEffect(() => {
+    port.current?.send({ type: 'state', state });
+  }, [state]);
+  useEffect(() => {
+    port.current?.send({ type: 'progress', progress });
+  }, [progress]);
+  const retry = () => {
+    setPhase('loading');
+    setGeneration((value) => value + 1);
+  };
+  return (
+    <>
+      <iframe
+        className={styles.embeddedFrame}
+        data-panabot-loading={phase === 'ready' ? undefined : ''}
+        inert={phase !== 'ready'}
+        key={generation}
+        ref={frame}
+        // eslint-disable-next-line @eslint-react/dom/no-unsafe-iframe-sandbox -- A separate app://panabot origin authenticates the guest. The parent is app://renderer.
+        sandbox="allow-scripts allow-same-origin allow-forms"
+        src={OPENBOT_ORIGIN + '/'}
+        title="PanaBot"
+      />
+      {phase !== 'ready' && (
+        <WorkspaceStatus
+          workspace={state.workspace}
+          onRetry={phase === 'failed' ? retry : undefined}
+        />
+      )}
+    </>
+  );
+}
+
+export default function Workspace({
+  focusWallet,
+  onRemember,
+  onSelectWallet,
+  organizationSlug,
+  resume,
+  scope,
+  wallets,
+  workspace,
+}: Props) {
+  const { t, i18n } = useTranslation('panabot');
+  const { backToPanaChat } = use(PanabotNavigationContext);
+  const workspaces = useWorkspaces();
+  const { isDarkMode } = useThemeMode();
+  const [panel, setPanel] = useState<WorkspacePanel | null>(null);
+  const [catalog, setCatalog] = useState<ModelCatalog>();
+  const models = catalog?.items ?? emptyModels;
+  const modelsLoading = !catalog;
+  const [address, setAddress] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
+  const { mutate } = useSWRConfig();
+  const userMemoryAllowed = useUserMemoryAllowed();
+  const memoryEnabled = useUserStore(
+    (state) =>
+      state.isUserStateInit && state.isSignedIn === true && settingsSelectors.memoryEnabled(state),
+  );
+  const autoExtract = useUserStore(
+    (state) => settingsSelectors.currentMemorySettings(state).autoExtract !== false,
+  );
+  const accountMemoryEnabled = userMemoryAllowed && memoryEnabled;
+  const latestMemorySave = snapshot?.runs.find(({ memorySaved }) => memorySaved)?.id;
+  const refreshAccountMemory = useCallback(() => {
+    void mutate((key) => Array.isArray(key) && accountMemoryKeys.includes(key[0])).catch(() => {});
+  }, [mutate]);
+  useEffect(() => {
+    if (latestMemorySave) refreshAccountMemory();
+  }, [latestMemorySave, refreshAccountMemory]);
+  const workspaceReady = !!snapshot;
+  useEffect(() => {
+    if (!workspaceReady || !accountMemoryEnabled || scope.organizationId !== null) return;
+    const bridge = getPanabotBridge();
+    const configure = (enabled: boolean) => {
+      void bridge
+        .configureAccountMemory({
+          autoExtract: enabled && autoExtract,
+          enabled,
+          ownerKey: scope.ownerKey,
+        })
+        .catch(() => {});
+    };
+    configure(true);
+    return () => configure(false);
+  }, [accountMemoryEnabled, autoExtract, scope.organizationId, scope.ownerKey, workspaceReady]);
+  const {
+    balances,
+    isLoading: walletBalancesLoading,
+    pending,
+    refresh: refreshWallets,
+  } = useWalletBalances(scope, snapshot);
+  const dictation = useHostDictation(!!snapshot);
+  const frameSlot = useRef<HTMLDivElement>(null);
+  const backButton = useRef<HTMLButtonElement>(null);
+  const wasInPanel = useRef(false);
+  const showingPanel = Boolean(panel || dictation.open);
+  useLayoutEffect(() => {
+    if (showingPanel) backButton.current?.focus();
+    else if (wasInPanel.current) frameSlot.current?.querySelector('iframe')?.focus();
+    wasInPanel.current = showingPanel;
+  }, [showingPanel]);
+
+  const progress = useLiveRun(
+    scope,
+    !!snapshot?.runs.some((run) => run.status === 'running' || run.status === 'queued'),
+  );
+  useEffect(() => {
+    let live = true;
+    void getPanabotBridge()
+      .models({ scope })
+      .then(
+        (items) => {
+          if (live) setCatalog({ items });
+        },
+        () => {
+          if (live) setCatalog({ failed: true, items: emptyModels });
+        },
+      );
+    return () => {
+      live = false;
+    };
+  }, [attempt, scope]);
+  const locale = i18n.resolvedLanguage ?? i18n.language;
+  const visibleWallets = useMemo(() => {
+    const byOrganization = new Map(balances?.map((balance) => [balance.organizationId, balance]));
+    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
+    return wallets.map((entry) => {
+      const balance = byOrganization.get(entry.organizationId);
+      const change = pending.get(entry.organizationId);
+      const amount = Math.min(
+        balance ? Number(balance.remainingPi) : Infinity,
+        change?.estimatedRemainingPi ?? Infinity,
+      );
+      return Number.isFinite(amount)
+        ? {
+            ...entry,
+            balance: {
+              amount: format.format(amount),
+              stale: balance?.stale ?? false,
+              updating: !!change,
+            },
+          }
+        : entry;
+    });
+  }, [balances, locale, pending, wallets]);
+  const visibleWallet = useMemo(
+    () =>
+      visibleWallets.find((entry) => entry.organizationId === scope.organizationId) ?? {
+        label: workspace,
+        organizationId: scope.organizationId,
+      },
+    [scope.organizationId, visibleWallets, workspace],
+  );
+  const reasonLabels = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.entries(runReasonKeys(scope.organizationId !== null)).map(([code, key]) => [
+          code,
+          t(key),
+        ]),
+      ),
+    [scope.organizationId, t],
+  );
+  const organizationReasonLabels = useMemo(
+    () =>
+      Object.fromEntries(Object.entries(runReasonKeys(true)).map(([code, key]) => [code, t(key)])),
+    [t],
+  );
+  const state = useMemo<EmbeddedWorkspace | undefined>(
+    () =>
+      snapshot && {
+        accountMemoryEnabled,
+        auxiliaryOpen: showingPanel,
+        canOpenWallet: scope.organizationId === null,
+        dark: isDarkMode,
+        focusWallet,
+        locale,
+        models,
+        modelsLoading,
+        organizationReasonLabels,
+        reasonLabels,
+        resume,
+        snapshot,
+        wallet: visibleWallet,
+        walletBalancesLoading,
+        wallets: visibleWallets,
+        workspace,
+      },
+    [
+      accountMemoryEnabled,
+      focusWallet,
+      isDarkMode,
+      locale,
+      models,
+      modelsLoading,
+      organizationReasonLabels,
+      reasonLabels,
+      resume,
+      showingPanel,
+      scope.organizationId,
+      snapshot,
+      visibleWallet,
+      visibleWallets,
+      walletBalancesLoading,
+      workspace,
+    ],
+  );
+
+  const perform = async (action: WorkspaceAction) => {
+    const bridge = getPanabotBridge();
+    const configureMemory = () =>
+      bridge.configureAccountMemory({
+        autoExtract,
+        enabled: accountMemoryEnabled,
+        ownerKey: scope.ownerKey,
+      });
+    switch (action.type) {
+      case 'backToPanaChat': {
+        backToPanaChat();
+        return null;
+      }
+      case 'openConnections': {
+        const target = scope.organizationId
+          ? workspaces.find(
+              ({ id, slug }) =>
+                id === scope.organizationId || (organizationSlug && slug === organizationSlug),
+            )
+          : undefined;
+        onRemember(action.resume);
+        useElectronStore
+          .getState()
+          .addTab(target ? `/${target.slug}/settings/connector` : '/settings/connector');
+        return null;
+      }
+      case 'command': {
+        if (
+          scope.organizationId === null &&
+          ['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type)
+        )
+          await configureMemory();
+        // Preserve the child's journal key when a saved request is retried.
+        try {
+          const next = await bridge.send({ command: action.command, scope });
+          void refresh();
+          return next;
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('PANABOT_REVISION_CONFLICT'))
+            await refresh();
+          throw error;
+        }
+      }
+      case 'remember': {
+        if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+        if (!accountMemoryEnabled) throw new Error('PANABOT_MEMORY_DISABLED');
+        await configureMemory();
+        const saved = await bridge.remember({ scope, text: action.text });
+        if (saved) refreshAccountMemory();
+        return saved;
+      }
+      case 'attach': {
+        const attachment = await bridge.attachFile({ scope });
+        if (attachment) await refresh();
+        return attachment;
+      }
+      case 'dictate': {
+        if (panel) throw new Error('PANABOT_VOICE_BUSY');
+        return dictation.start();
+      }
+      case 'history': {
+        return bridge.history({
+          before: action.before,
+          botId: action.botId,
+          scope,
+          threadId: action.threadId,
+        });
+      }
+      case 'usage': {
+        return bridge.usage({ range: action.range, scope });
+      }
+      case 'previewFile': {
+        return bridge.previewFile({ id: action.id, kind: action.kind, scope });
+      }
+      case 'saveFileCopy': {
+        const device = ensureElectronIpc().panabotDevice;
+        const input = { id: action.id, scope };
+        return !!(action.kind === 'report'
+          ? await device.exportReport(input)
+          : await device.exportAttachment(input));
+      }
+      case 'openArtifact': {
+        await bridge.openArtifact({ id: action.id, scope });
+        return null;
+      }
+      case 'openPanel': {
+        setAddress('');
+        setPanel(action.panel);
+        return null;
+      }
+      case 'refreshWalletBalances': {
+        await refreshWallets();
+        return null;
+      }
+      case 'selectWallet': {
+        if (action.organizationId !== scope.organizationId)
+          onSelectWallet(action.organizationId, action.resume);
+        return null;
+      }
+      case 'openWallet': {
+        if (scope.organizationId !== null) throw new Error('PANABOT_SCOPE_DENIED');
+        useElectronStore.getState().addTab('/me/settings/credits', { title: t('billing.wallet') });
+        return null;
+      }
+      case 'openExternal': {
+        const url = new URL(action.url);
+        if (url.protocol !== 'https:' || url.username || url.password)
+          throw new Error('PANABOT_BROWSER_URL');
+        // Present the URL to the person. The native browser's normal Open operation
+        // applies its full address policy and owns any request to the selected site.
+        setAddress(url.href);
+        setPanel('browser');
+        return null;
+      }
+    }
+  };
+
+  const retryWorkspace = () => {
+    void refresh();
+    setCatalog(undefined);
+    setAttempt((value) => value + 1);
+  };
+  if (!snapshot || !state)
+    return <WorkspaceStatus workspace={workspace} onRetry={error ? retryWorkspace : undefined} />;
+
+  return (
+    <Flexbox className={styles.embeddedLayout} gap={8}>
+      {showingPanel && <WorkspaceHeader />}
+      {(error || catalog?.failed) && (
+        <div className={styles.row} role="alert">
+          <Text type="danger">{t(error ?? 'error.load')}</Text>
+          <Button size="small" onClick={retryWorkspace}>
+            {t('refresh')}
+          </Button>
+        </div>
+      )}
+      <div className={styles.workspaceStack}>
+        <div
+          aria-hidden={showingPanel || undefined}
+          className={styles.frameSlot}
+          inert={showingPanel}
+          ref={frameSlot}
+        >
+          <Frame perform={perform} progress={progress} state={state} />
+        </div>
+        {dictation.open && (
+          <section aria-label={t('dictation.start')} className={styles.auxiliaryPanel}>
+            <Button ref={backButton} size="small" onClick={() => dictation.finish(null)}>
+              {t('library.close')}
+            </Button>
+            <Dictation disabled={busy} locale={locale} scope={scope} onText={dictation.finish} />
+          </section>
+        )}
+        {panel && (
+          <section aria-label={t(`tabs.${panel}`)} className={styles.auxiliaryPanel}>
+            <Button ref={backButton} size="small" onClick={() => setPanel(null)}>
+              {t('library.close')}
+            </Button>
+            {panel === 'browser' && (
+              <BrowserPanel
+                busy={busy}
+                initialAddress={address}
+                key={address}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+            {panel === 'device' && (
+              <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+            )}
+            {panel === 'tools' && (
+              <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />
+            )}
+            {(panel === 'groups' || panel === 'skills' || panel === 'routines') && (
+              <Library
+                busy={busy}
+                key={panel}
+                kind={panel}
+                scope={scope}
+                send={send}
+                snapshot={snapshot}
+              />
+            )}
+          </section>
+        )}
+      </div>
+    </Flexbox>
+  );
+}

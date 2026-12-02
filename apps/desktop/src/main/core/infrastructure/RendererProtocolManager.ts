@@ -38,6 +38,7 @@ interface RendererProtocolManagerOptions {
   fallback: RendererFallbackStrategy;
   host?: string;
   scheme?: string;
+  workspace?: RendererFallbackStrategy;
 }
 
 const RENDERER_DIR = 'renderer';
@@ -46,6 +47,7 @@ export class RendererProtocolManager {
   private readonly scheme: string;
   private readonly host: string;
   private readonly fallback: RendererFallbackStrategy;
+  private readonly workspace?: RendererFallbackStrategy;
   private readonly interceptors: RendererRequestInterceptor[] = [];
   private handlerRegistered = false;
 
@@ -53,6 +55,7 @@ export class RendererProtocolManager {
     this.scheme = options.scheme ?? 'app';
     this.host = options.host ?? RENDERER_DIR;
     this.fallback = options.fallback;
+    this.workspace = options.workspace;
   }
 
   /**
@@ -86,6 +89,12 @@ export class RendererProtocolManager {
 
       protocol.handle(this.scheme, async (request) => {
         const url = new URL(request.url);
+
+        if (this.workspace && url.host === 'panabot' && !url.username && !url.password) {
+          // A separate origin with its own static files, including in development. It must
+          // never reach the renderer's authenticated remote API and local file interceptors.
+          return this.workspace.handle(request, url);
+        }
 
         if (url.hostname !== this.host) {
           return new Response('Not Found', { status: 404 });

@@ -29,6 +29,7 @@ const SimpleTitleBar: FC = () => {
       horizontal
       align={'center'}
       className={electronStylish.draggable}
+      dir={showWinControl ? 'ltr' : undefined}
       height={TITLE_BAR_HEIGHT}
       justify={showWinControl ? 'space-between' : 'center'}
       style={{ minHeight: TITLE_BAR_HEIGHT, padding: '0 12px' }}

@@ -6,6 +6,7 @@ import { isDev } from '@/const/env';
 import { getDesktopEnv } from '@/env';
 import { createLogger } from '@/utils/logger';
 
+import { PanabotRendererFiles } from './PanabotRendererFiles';
 import {
   RendererProtocolManager,
   type RendererRequestInterceptor,
@@ -29,6 +30,7 @@ export class RendererUrlManager {
   constructor() {
     this.rendererProtocolManager = new RendererProtocolManager({
       fallback: this.pickFallback(),
+      workspace: new PanabotRendererFiles(path.resolve(rendererDir, '../panabot-openbot')),
     });
 
     this.rendererLoadedUrl = this.rendererProtocolManager.getRendererUrl();

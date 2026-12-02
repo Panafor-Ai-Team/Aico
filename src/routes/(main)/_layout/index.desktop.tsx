@@ -29,6 +29,10 @@ import TabCacheBridges from '@/features/Electron/titlebar/TabBar/TabCacheBridges
 import TitleBar from '@/features/Electron/titlebar/TitleBar';
 import HotkeyHelperPanel from '@/features/HotkeyHelperPanel';
 import NavPanelShell from '@/features/NavPanel/Shell';
+import {
+  PanabotNavigationContext,
+  usePanabotNavigation,
+} from '@/features/PanaBot/desktopNavigation';
 import { DndContextWrapper } from '@/features/ResourceManager/DndContextWrapper';
 import { usePlatform } from '@/hooks/usePlatform';
 import CmdkLazy from '@/layout/GlobalProvider/CmdkLazy';
@@ -47,6 +51,8 @@ const tabHostContainer: CSSProperties = { position: 'relative' };
 const Layout: FC = () => {
   const { isPWA } = usePlatform();
   const { showCloudPromotion } = useServerConfigStore(featureFlagsSelectors);
+
+  const panabot = usePanabotNavigation();
 
   useSeedTabsOnBoot();
   useWindowUrlMirror();
@@ -72,7 +78,7 @@ const Layout: FC = () => {
         <ZoomHUD />
 
         <Suspense fallback={null}>
-          <TitleBar />
+          <TitleBar sidebarHidden={panabot.active} />
         </Suspense>
         <DndContextWrapper>
           <Flexbox
@@ -81,10 +87,14 @@ const Layout: FC = () => {
             height={`calc(100% - ${TITLE_BAR_HEIGHT}px)`}
             width={'100%'}
           >
-            <NavPanelShell />
-            <DesktopLayoutContainer>
+            <div className={styles.navSlot} hidden={panabot.active}>
+              <NavPanelShell />
+            </div>
+            <DesktopLayoutContainer sidebarHidden={panabot.active}>
               <Flexbox height={'100%'} style={tabHostContainer} width={'100%'}>
-                <TabHost />
+                <PanabotNavigationContext value={panabot}>
+                  <TabHost />
+                </PanabotNavigationContext>
               </Flexbox>
             </DesktopLayoutContainer>
           </Flexbox>

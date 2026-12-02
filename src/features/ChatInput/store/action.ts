@@ -135,6 +135,9 @@ export const store: CreateStore = (publicState) => (set, get) => ({
   },
 
   setExpand: (expand) => {
+    // Only a layout transition remounts the editor. A redundant request can
+    // otherwise leave an old document waiting to overwrite newly typed text.
+    if (Boolean(get().expand) === expand) return;
     const editor = get().editor;
     const _savedEditorState = editor?.getDocument('json') as Record<string, any> | undefined;
     set({ _savedEditorState, expand });

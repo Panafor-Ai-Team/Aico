@@ -172,6 +172,10 @@ jobs:
           NEXT_PUBLIC_DESKTOP_UMAMI_BASE_URL: ${{ secrets.UMAMI_NIGHTLY_DESKTOP_BASE_URL }}
 
       # 处理 macOS latest-mac.yml 重命名 (避免多架构覆盖)
+      - name: Smoke test packaged PanaBot with an isolated local model
+        if: runner.os == 'Linux'
+        run: npm --prefix apps/desktop run smoke:panabot:packaged
+
       - name: Rename macOS latest-mac.yml for multi-architecture support
         if: runner.os == 'macOS'
         run: |

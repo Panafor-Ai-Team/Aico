@@ -1,7 +1,10 @@
 'use client';
 
+import { BotIcon } from 'lucide-react';
 import type { RouteObject } from 'react-router';
 
+import { PANABOT_PATH } from '@/features/PanaBot/path';
+import { PanabotRouteTitle } from '@/features/PanaBot/RouteTitle';
 import { dynamicElement, ErrorBoundary } from '@/utils/router';
 
 import DesktopHomeRoute from './DesktopHomeRoute';
@@ -23,7 +26,18 @@ const mainAreaRouteOptions: MainAreaRouteOptions = {
     ),
 };
 
-export const createMainAreaChildren = createMainAreaRouteFactory(mainAreaRouteOptions);
+const createSharedMainAreaChildren = createMainAreaRouteFactory(mainAreaRouteOptions);
+const panabotRoute: RouteObject = {
+  element: dynamicElement(() => import('@/routes/(desktop)/panabot'), 'Desktop > PanaBot'),
+  errorElement: <ErrorBoundary />,
+  handle: { meta: { DynamicMeta: PanabotRouteTitle, icon: BotIcon, titleKey: 'panabot:title' } },
+  path: PANABOT_PATH,
+};
+
+export const createMainAreaChildren = (): RouteObject[] => [
+  panabotRoute,
+  ...createSharedMainAreaChildren(),
+];
 
 // The Electron root router contains only TabHost stubs, so tab titles and
 // recently-viewed entries resolve metadata against this complete content tree.
