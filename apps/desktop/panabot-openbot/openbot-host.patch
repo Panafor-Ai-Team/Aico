@@ -107,11 +107,19 @@ index 8442a5e..b5a7126 100644
 --- a/packages/ui/src/features/agents/AgentAvatar.tsx
 +++ b/packages/ui/src/features/agents/AgentAvatar.tsx
 @@ -1,3 +1,4 @@
-+import { AgentPortrait } from "../../../../../panabot-openbot/AgentPortrait";
++import { AgentPortrait, type PanabotPortrait } from "../../../../../panabot-openbot/AgentPortrait";
  import { BloubBot, type ExpressionId, POSES } from "@norbert_bodziony/bloub";
  import { PlushBot, type PlushState, type PlushTransition } from "@norbert_bodziony/bloub/plush";
  import { type AvatarMood, avatarMoodPresentation, type ShapeSafeStateId } from "@openbot/brand/bloub-avatar-motion";
-@@ -125,20 +126,9 @@ export function AgentAvatar(props: AgentAvatarProps) {
+@@ -81,6 +82,6 @@
+ interface AgentAvatarProps {
+-  agent?: Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl"> | undefined;
++  agent?: (Pick<AgentProfile, "avatarSeed" | "avatarHue" | "avatarColor" | "avatarUrl"> & { portrait?: PanabotPortrait }) | undefined;
+   seed?: string | undefined;
+   hue?: AvatarHue | null;
+   color?: AvatarColor | null | undefined;
+   url?: string | null | undefined;
+@@ -125,20 +126,10 @@ export function AgentAvatar(props: AgentAvatarProps) {
      <Show
        when={url() && !imageFailed()}
        fallback={
@@ -122,6 +130,7 @@ index 8442a5e..b5a7126 100644
 -          color={color()}
 -          motion={motion()}
            mood={mood()}
++          portrait={props.agent?.portrait}
 -          animationOffset={props.animationOffset}
 -          shape={props.shape}
 -          expression={props.expression}

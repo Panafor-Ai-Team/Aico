@@ -20,6 +20,8 @@ const en = {
   cancel: 'Cancel',
   device: 'Computer tools',
   edit: 'Agent settings',
+  profileConflict:
+    'This agent changed while its settings were open. Reopen the settings to edit the latest profile.',
   error: 'PanaBot could not complete the action. Try again.',
   groups: 'Groups',
   connections: 'Connections',
@@ -99,6 +101,8 @@ const fa: typeof en = {
   cancel: 'انصراف',
   device: 'ابزارهای این رایانه',
   edit: 'تنظیمات ایجنت',
+  profileConflict:
+    'این ایجنت هنگام ویرایش تغییر کرده است. تنظیمات را دوباره باز کنید تا آخرین نسخهٔ پروفایل را ویرایش کنید.',
   error: 'پانابات نتوانست این کار را انجام دهد. دوباره تلاش کنید.',
   groups: 'گروه‌ها',
   connections: 'اتصال‌ها',
@@ -178,6 +182,8 @@ const fr: typeof en = {
   cancel: 'Annuler',
   device: 'Outils de cet ordinateur',
   edit: 'Paramètres de l’agent',
+  profileConflict:
+    'Cet agent a changé pendant la modification. Rouvrez ses paramètres pour modifier le profil actuel.',
   error: 'PanaBot n’a pas pu terminer l’action. Réessayez.',
   groups: 'Groupes',
   connections: 'Connexions',

@@ -20,12 +20,29 @@ const frame = (event: string, data: unknown) =>
   'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
 const rpc = (json: unknown) => JSON.stringify({ result: { data: { json } } });
 const uuid = () => randomUUID();
+const proposedMemory = (quote: string) =>
+  frame('tool_calls', [
+    {
+      function: {
+        arguments: JSON.stringify({ kind: 'context', quote }),
+        name: 'save_account_memory',
+      },
+      id: 'fixture-memory',
+      index: 0,
+      type: 'function',
+    },
+  ]) + frame('stop', 'tool_calls');
 
 describe('desktop device, account and model boundary', () => {
   let root: string, address: string, owner: string, runtime: PanabotRuntime;
   let organization: boolean, autoEnabled: boolean, wallet: number, modelText: string;
-  let accountNotes: string[], memoryAvailable: boolean;
-  let reply: ((body: { messages: Array<{ content: string; role: string }> }) => string) | undefined;
+  let accountNotes: string[], memoryAvailable: boolean, memoryWriteAvailable: boolean;
+  let reply:
+    | ((body: {
+        messages: Array<{ content: string; role: string }>;
+        tools?: Array<{ function: { name: string } }>;
+      }) => string)
+    | undefined;
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
   let closeHttp: () => Promise<void>;
@@ -42,6 +59,7 @@ describe('desktop device, account and model boundary', () => {
     wallet = 100;
     accountNotes = [];
     memoryAvailable = true;
+    memoryWriteAvailable = true;
     modelText = frame('text', 'گزارش') + frame('stop', 'stop');
     calls = [];
     hold = false;
@@ -74,6 +92,10 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       if (procedure === 'userMemories.toolAddContextMemory') {
+        if (!memoryWriteAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
         accountNotes.push(JSON.parse(body).json.withContext.description);
         res.setHeader('content-type', 'application/json');
         res.end(rpc({ success: true }));
@@ -241,14 +263,130 @@ describe('desktop device, account and model boundary', () => {
     expect(post().messages.at(-1).content).not.toContain('<account_memory>');
     expect(accountNotes).toEqual([]);
 
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
     memoryAvailable = false;
     await send(personal, personalBot, 'Memory service is unreachable');
     expect(searchCalls()).toHaveLength(1);
     expect(post().messages.at(-1).content).toBe('Memory service is unreachable');
+    expect(
+      post().tools?.some(
+        ({ function: tool }: { function: { name: string } }) => tool.name === 'save_account_memory',
+      ),
+    ).toBe(false);
     expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(0);
     await runtime.configureAccountMemory(personal.ownerKey, false);
     await send(personal, personalBot, 'Memory disabled in settings');
     expect(searchCalls()).toHaveLength(1);
+  });
+
+  it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const note = 'My project is called Cedar.';
+    const saved = () => calls.filter(({ path }) => path.endsWith('toolAddContextMemory'));
+    const requests = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = ({ messages, tools }) => {
+      const last = messages.at(-1);
+      if (last?.role !== 'user' || !last.content.endsWith(note)) return modelText;
+      if (!tools?.some(({ function: tool }) => tool.name === 'save_account_memory'))
+        return modelText;
+      return proposedMemory(note);
+    };
+    const send = async (prompt: string) => {
+      const previous = (await snapshot(personal)).runs.map(({ id }) => id);
+      await runtime.send(personal, { botId, commandId: uuid(), prompt, type: 'startRun' });
+      await vi.waitFor(async () =>
+        expect(
+          (await snapshot(personal)).runs.find(({ id }) => !previous.includes(id))?.status,
+        ).toBe('succeeded'),
+      );
+    };
+    await send('How much is two plus two?');
+    expect(requests()).toHaveLength(1);
+    expect(saved()).toHaveLength(0);
+    await send(note);
+    await vi.waitFor(() => expect(saved()).toHaveLength(1));
+    expect(requests()).toHaveLength(3);
+    expect(accountNotes).toEqual([note]);
+    expect(calls.indexOf(saved()[0])).toBeGreaterThan(calls.indexOf(requests()[2]));
+    const beforeRepeat = requests().length;
+    await send(note);
+    expect(saved()).toHaveLength(1);
+    expect(
+      requests()[beforeRepeat]?.body.messages.some(
+        ({ content }: { content: string }) =>
+          content.includes('<account_memory>') && content.includes(note),
+      ),
+    ).toBe(true);
+    await runtime.configureAccountMemory(personal.ownerKey, true, false);
+    await send(note);
+    expect(saved()).toHaveLength(1);
+    expect(
+      requests()
+        .at(-1)
+        ?.body.tools?.map(({ function: tool }: { function: { name: string } }) => tool.name),
+    ).not.toContain('save_account_memory');
+  });
+
+  it('discards proposed account memory if the remaining conversation is interrupted', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const quote = 'My long-term project is called Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = () => {
+      hold = true;
+      return proposedMemory(quote);
+    };
+    const started = await runtime.send(personal, {
+      botId,
+      commandId: uuid(),
+      prompt: quote,
+      type: 'startRun',
+    });
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'));
+    expect(accountNotes).toEqual([]);
+    await runtime.send(personal, { commandId: uuid(), id: started.runs[0].id, type: 'cancelRun' });
+    release?.();
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0].status).toBe('cancelled'),
+    );
+    expect(calls.filter(({ path }) => path.endsWith('toolAddContextMemory'))).toHaveLength(0);
+  });
+
+  it('keeps a successful reply during a memory write outage and confirms a later successful save', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const quote = 'My long-term project is called Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true, true);
+    reply = ({ messages }) =>
+      messages.at(-1)?.role === 'tool' ? modelText : proposedMemory(quote);
+    memoryWriteAvailable = false;
+    const command = { botId, prompt: quote, type: 'startRun' } as const;
+    const first = (await runtime.send(personal, { ...command, commandId: uuid() })).runs[0];
+    await vi.waitFor(() =>
+      expect(calls.some(({ path }) => path.endsWith('toolAddContextMemory'))).toBe(true),
+    );
+    const completed = (await snapshot(personal)).runs.find(({ id }) => id === first.id);
+    expect(completed).toMatchObject({
+      result: 'گزارش',
+      status: 'succeeded',
+    });
+    expect(completed?.memorySaved).toBeUndefined();
+    expect(accountNotes).toEqual([]);
+    memoryWriteAvailable = true;
+    const second = (await runtime.send(personal, { ...command, commandId: uuid() })).runs.find(
+      ({ id }) => id !== first.id,
+    )!;
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs.find(({ id }) => id === second.id)?.memorySaved).toBe(
+        true,
+      ),
+    );
+    expect(accountNotes).toEqual([quote]);
   });
 
   it('persists installation permission separately from owners and denies stale renderers', async () => {

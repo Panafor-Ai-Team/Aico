@@ -417,10 +417,10 @@ export function Conversation(props: {
           </>
         }
         composerStatus={
-          <Show when={remembering() || memoryNotice()}>
+          <Show when={remembering() || memoryNotice() || latest()?.memorySaved}>
             <div class="composer-notice panabot-run-notice" role="status">
               <span class="panabot-run-notice-message">
-                {remembering() ? copy().memorySaving : copy()[memoryNotice()!]}
+                {remembering() ? copy().memorySaving : copy()[memoryNotice() ?? 'memorySaved']}
               </span>
             </div>
           </Show>

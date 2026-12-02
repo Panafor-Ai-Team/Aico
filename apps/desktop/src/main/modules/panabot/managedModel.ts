@@ -20,7 +20,12 @@ import type {
   PanabotWalletCharge,
 } from '~common/panabot/contracts';
 
-import { accountMemoryInput, formatAccountMemory } from './accountMemory';
+import {
+  accountMemoryInput,
+  type AccountMemoryProposal,
+  formatAccountMemory,
+  saveAccountMemoryTool,
+} from './accountMemory';
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
 import {
   billingHistoryLimit,
@@ -296,7 +301,7 @@ export class PanabotManagedModel {
     signal: AbortSignal,
     sanitize: (text: string) => string,
   ) {
-    if (scope.organizationId || !query) return '';
+    if (scope.organizationId || !query) return;
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
     try {
       const notes = await this.query(
@@ -316,17 +321,24 @@ export class PanabotManagedModel {
       ).catch(() => null);
       return formatAccountMemory(notes, persona, sanitize);
     } catch {
-      return '';
+      return undefined;
     }
   }
 
-  async saveAccountMemory(scope: PanabotScope, text: string) {
+  async saveAccountMemory(
+    scope: PanabotScope,
+    text: string,
+    kind: AccountMemoryProposal['kind'] = 'context',
+    signal?: AbortSignal,
+  ) {
     if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const result = await this.query(
       scope.ownerKey,
-      'userMemories.toolAddContextMemory',
-      accountMemoryInput(text),
-      undefined,
+      kind === 'context'
+        ? 'userMemories.toolAddContextMemory'
+        : 'userMemories.toolAddPreferenceMemory',
+      accountMemoryInput(text, kind),
+      signal,
       'POST',
     );
     if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
@@ -496,7 +508,7 @@ export class PanabotManagedModel {
     )[] = [],
     onText?: (text: string) => void,
     reasoningEffort?: PanabotReasoningEffort,
-    accountMemory?: () => Promise<string>,
+    accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
@@ -510,14 +522,16 @@ export class PanabotManagedModel {
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
     if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
-    const memory = scope.organizationId ? '' : await accountMemory?.();
-    const firstUser = memory ? messages.findIndex(({ role }) => role === 'user') : -1;
+    const memory = scope.organizationId ? undefined : await accountMemory?.();
+    const memoryPrompt = memory?.prompt;
+    const list = memory?.extract ? [...tools, saveAccountMemoryTool] : tools;
+    const firstUser = memoryPrompt ? messages.findIndex(({ role }) => role === 'user') : -1;
     const prepared =
       firstUser < 0
         ? messages
         : messages.map((message, index) =>
             index === firstUser
-              ? { ...message, content: memory + '\n\n' + message.content }
+              ? { ...message, content: memoryPrompt + '\n\n' + message.content }
               : message,
           );
     const { server, token } = await this.credential(scope.ownerKey);
@@ -537,7 +551,7 @@ export class PanabotManagedModel {
               reasoning_effort: reasoningEffort,
             }),
           stream: true,
-          ...(tools.length && { tools }),
+          ...(list.length && { tools: list }),
         }),
         credentials: 'omit',
         headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
@@ -560,7 +574,7 @@ export class PanabotManagedModel {
         response.body,
         signal,
         onText,
-        tools.map(({ function: { name } }) => name),
+        list.map(({ function: { name } }) => name),
       );
       return {
         ...result,

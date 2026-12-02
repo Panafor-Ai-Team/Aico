@@ -63,6 +63,8 @@ export function Bot({
           <canvas
             data-bot-avatar={look.type}
             data-face={look.face}
+            data-glasses={look.glasses}
+            data-hat={look.hat}
             data-state={state}
             ref={canvas}
           />

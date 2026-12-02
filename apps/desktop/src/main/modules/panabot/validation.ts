@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
+import { portraitOptions } from '~common/panabot/portrait';
 
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(180);
@@ -21,6 +22,16 @@ const command = z.discriminatedUnion('type', [
       ...create,
       instructions: z.string().max(32_000),
       model: z.string().trim().min(1).max(250),
+      portrait: z
+        .object({
+          face: z.enum(portraitOptions.face).optional(),
+          glasses: z.enum(portraitOptions.glasses).optional(),
+          hat: z.enum(portraitOptions.hat).optional(),
+          type: z.enum(portraitOptions.type).optional(),
+        })
+        .strict()
+        .nullable()
+        .optional(),
       reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
       type: z.literal('saveBot'),
     })

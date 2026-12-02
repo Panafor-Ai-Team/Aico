@@ -43,7 +43,7 @@ import { ScheduleView } from './ScheduleView';
 import { sectionUpstreamText } from './sectionLabels';
 import { TasksView } from './TasksView';
 import { WorkflowView } from './WorkflowView';
-import { Editor, WorkspaceDialog } from './WorkspaceEditors';
+import { Editor, type EditorSubmission, WorkspaceDialog } from './WorkspaceEditors';
 import { WorkspaceToolbar } from './WorkspaceToolbar';
 
 const UsageView = lazy(() =>
@@ -206,7 +206,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       .catch(failed);
   }
 
-  async function save(name: string, instructions: string, selection: ModelSelection) {
+  async function save({ name, instructions, portrait, selection, target }: EditorSubmission) {
     if (busy()) return;
     const action = dialog();
     const bot = selected();
@@ -219,25 +219,27 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         const thread = snapshot.threads.find((item) => item.botId === bot.id && !ids.has(item.id));
         if (thread) selectThread(bot.id, thread.id);
       } else {
-        const current = action === 'edit-agent' ? bot : undefined;
+        if (action === 'edit-agent' && !target) return;
         const old = new Set(allAgents().map(({ id }) => id));
         const snapshot = await props.client.command({
-          ...(current && { expectedRevision: current.revision, id: current.id }),
+          ...(target && { expectedRevision: target.revision, id: target.id, portrait }),
           instructions,
           model: selection.model,
           name,
           reasoningEffort: selection.reasoningEffort,
           type: 'saveBot',
         });
-        const id = current?.id ?? snapshot.bots.find((item) => !old.has(item.id))?.id;
+        const id = target?.id ?? snapshot.bots.find((item) => !old.has(item.id))?.id;
         if (id) {
           setArchived(false);
           selectAgent(id);
         }
       }
       setDialog(undefined);
-    } catch {
-      failed();
+    } catch (error) {
+      if (target && error instanceof Error && error.message.includes('PANABOT_REVISION_CONFLICT'))
+        toast.error(copy().profileConflict);
+      else failed();
     } finally {
       setBusy(false);
     }
@@ -558,9 +560,8 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           busy={busy()}
           cancelLabel={copy().cancel}
           close={() => setDialog(undefined)}
-          initialInstructions={dialog() === 'edit-agent' ? selected()?.instructions : undefined}
-          initialName={dialog() === 'edit-agent' ? selected()?.name : undefined}
-          initialSelection={dialog() === 'edit-agent' ? selected() : defaultModel()}
+          initialProfile={dialog() === 'edit-agent' ? selected() : undefined}
+          initialSelection={defaultModel()}
           instructionsLabel={copy().instructions}
           locale={props.state.locale}
           modelLabel={copy().model}
@@ -571,7 +572,11 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           footer={
             <Show when={dialog() === 'edit-agent' && selected()}>
               {(bot) => (
-                <Button variant="ghost" onClick={() => setArchive(bot(), !bot().archived)}>
+                <Button
+                  disabled={busy()}
+                  variant="ghost"
+                  onClick={() => setArchive(bot(), !bot().archived)}
+                >
                   {bot().archived ? copy().restore : copy().archive}
                 </Button>
               )}
@@ -584,7 +589,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
                 ? copy().edit
                 : copy().newAgent
           }
-          onSave={(name, instructions, model) => void save(name, instructions, model)}
+          onSave={(submission) => void save(submission)}
         />
       </Show>
       <Toaster />

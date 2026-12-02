@@ -346,8 +346,67 @@ body,
   display: grid;
   gap: 8px;
 }
-.panabot-edit-form {
+.panabot-edit-form,
+.panabot-edit-fields {
+  display: grid;
   gap: 16px;
+}
+.panabot-avatar-editor {
+  min-inline-size: 0;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card);
+}
+.panabot-avatar-editor > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-block-size: 56px;
+  padding: 8px 12px;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.panabot-avatar-editor > summary:hover {
+  background: var(--openbot-bg-control-hover);
+}
+.panabot-avatar-editor > summary::-webkit-details-marker {
+  display: none;
+}
+.panabot-avatar-editor > summary > svg {
+  inline-size: 16px;
+  block-size: 16px;
+  margin-inline-start: auto;
+  color: var(--openbot-text-muted);
+}
+.panabot-avatar-editor[open] > summary > svg {
+  rotate: 180deg;
+}
+.panabot-avatar-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  inline-size: 36px;
+  block-size: 36px;
+}
+.panabot-avatar-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  padding: 12px;
+  border-block-start: 1px solid var(--openbot-border);
+}
+.panabot-avatar-field {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+}
+.panabot-avatar-field > span {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-avatar-fields > .ui-button {
+  grid-column: 1 / -1;
+  justify-self: start;
 }
 .panabot-dialog {
   gap: 16px;
@@ -378,6 +437,28 @@ body,
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+}
+.panabot-profile-dialog {
+  overflow: hidden;
+}
+.panabot-profile-dialog > .panabot-edit-form {
+  display: flex;
+  min-block-size: 0;
+  flex-direction: column;
+  gap: 8px;
+}
+.panabot-profile-dialog .panabot-edit-fields {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: auto;
+  margin-inline: -2px;
+  padding-inline: 2px;
+  padding-block-end: 4px;
+}
+.panabot-profile-dialog .panabot-actions {
+  flex: none;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--openbot-border);
 }
 .panabot-answer {
   display: grid;

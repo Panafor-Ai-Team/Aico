@@ -1,17 +1,20 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
 import { createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
 
+import type { PanabotPortrait } from '../src/common/panabot/contracts';
 import { avatarLook, mountPortrait } from './reactGuest.js';
 
+export type { PanabotPortrait } from '../src/common/panabot/contracts';
 export const [portraitTheme, setPortraitTheme] = createSignal<'light' | 'dark'>('light');
 
 export function AgentPortrait(props: {
   class: string;
   mood: AvatarMood;
+  portrait?: PanabotPortrait | null;
   seed: string;
   style?: Record<string, string>;
 }) {
-  const look = createMemo(() => avatarLook(props.seed));
+  const look = createMemo(() => avatarLook(props.seed, props.portrait));
   const [onScreen, setOnScreen] = createSignal(false);
   const [motionEnabled, setMotionEnabled] = createSignal(false);
   const draw = (element: HTMLSpanElement) => {

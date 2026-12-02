@@ -1,5 +1,6 @@
 import { botAvatarTypes } from 'bot-avatars';
 
+import type { PanabotPortrait } from '../../src/common/panabot/contracts';
 import type { BotProps } from './Bot';
 import { type ExtraId, EXTRAS } from './extras';
 
@@ -12,7 +13,7 @@ const decorations: (ExtraId | null)[] = [
 
 // The local repository assigns a random UUID once. Keep the look independent
 // of the agent's name, list position, current task and the number of agents.
-export function avatarLook(seed: string) {
+export function avatarLook(seed: string, portrait?: PanabotPortrait | null) {
   let bits = 2166136261;
   for (const char of seed) bits = Math.imul(bits ^ char.charCodeAt(0), 16777619);
   bits >>>= 0;
@@ -33,8 +34,9 @@ export function avatarLook(seed: string) {
     face,
     hat,
     glasses,
-    headphones,
     bowTie,
     extras: extra ? [extra] : [],
+    ...portrait,
+    headphones: (portrait?.hat ?? hat) === 'none' && headphones,
   } satisfies BotProps;
 }

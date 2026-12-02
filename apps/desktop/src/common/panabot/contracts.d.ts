@@ -1,4 +1,7 @@
+import type { PanabotPortrait } from './portrait';
+
 // Values cross the Electron bridge as structured-clone data. Keep this module free of runtime imports.
+export type { PanabotPortrait } from './portrait';
 export interface PanabotScope {
   organizationId: string | null;
   ownerKey: string;
@@ -29,6 +32,7 @@ export interface PanabotBot {
   instructions: string;
   model: string;
   name: string;
+  portrait?: PanabotPortrait;
   reasoningEffort?: PanabotReasoningEffort;
   revision: number;
 }
@@ -188,7 +192,9 @@ export interface PanabotRun {
   groupId?: string | null;
   id: string;
   instructions: string;
+  memorySaved?: true;
   model: string;
+  origin?: 'chat';
   parentId?: string | null;
   prompt: string;
   questions?: { answer: string | null; prompt: string }[];
@@ -242,6 +248,7 @@ export type PanabotCommand = { commandId: string } & (
       instructions: string;
       model: string;
       name: string;
+      portrait?: PanabotPortrait | null;
       reasoningEffort?: PanabotReasoningEffort;
       type: 'saveBot';
     })
@@ -290,7 +297,11 @@ export type PanabotCommand = { commandId: string } & (
 export interface PanabotBridge {
   attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
-  configureAccountMemory: (params: { enabled: boolean; ownerKey: string }) => Promise<void>;
+  configureAccountMemory: (params: {
+    autoExtract?: boolean;
+    enabled: boolean;
+    ownerKey: string;
+  }) => Promise<void>;
   events: (params: { afterSequence: number; scope: PanabotScope }) => Promise<PanabotEvent[]>;
   history: (params: {
     before?: string;

@@ -190,7 +190,13 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     try {
       const { readScope, readConsent } = await import('@/modules/panabot/validation');
       const { ownerKey } = readScope({ organizationId: null, ownerKey: input?.ownerKey });
-      await (await this.load()).configureAccountMemory(ownerKey, readConsent(input?.enabled));
+      await (
+        await this.load()
+      ).configureAccountMemory(
+        ownerKey,
+        readConsent(input?.enabled),
+        input?.autoExtract === undefined ? false : readConsent(input.autoExtract),
+      );
     } catch (error) {
       return safeFailure(error);
     }

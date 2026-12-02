@@ -101,6 +101,53 @@ describe('PanabotRepository with a real private SQLite database', () => {
     ]);
   });
 
+  it('edits an existing agent portrait, retains it on model or name edits and can restore the original random look', () => {
+    const repo = open();
+    const bot = newBot(repo);
+    const portrait = { face: 'mouth', glasses: 'square', hat: 'beret', type: 'star' } as const;
+    const edit = {
+      id: bot.id,
+      instructions: bot.instructions,
+      model: bot.model,
+      name: bot.name,
+      type: 'saveBot',
+    } as const;
+    const [changed] = repo.execute({
+      ...edit,
+      commandId: randomUUID(),
+      expectedRevision: bot.revision,
+      portrait,
+    }).bots;
+    expect(changed.portrait).toEqual(portrait);
+    const [renamed] = repo.execute({
+      ...edit,
+      commandId: randomUUID(),
+      expectedRevision: changed.revision,
+      name: 'Editor',
+    }).bots;
+    expect(renamed.portrait).toEqual(portrait);
+    repo.close();
+    const restarted = open();
+    expect(restarted.snapshot().bots[0]).toEqual(renamed);
+    expect(() =>
+      restarted.execute({
+        ...edit,
+        commandId: randomUUID(),
+        expectedRevision: changed.revision,
+        portrait: null,
+      }),
+    ).toThrow('PANABOT_REVISION_CONFLICT');
+    const [reset] = restarted.execute({
+      ...edit,
+      commandId: randomUUID(),
+      expectedRevision: renamed.revision,
+      name: renamed.name,
+      portrait: null,
+    }).bots;
+    expect(reset.portrait).toBeUndefined();
+    expect(reset.id).toBe(bot.id);
+  });
+
   it('runs an ordered workflow against a frozen contact, and never dispatches its dependent step first', () => {
     const repo = open(),
       second = open();

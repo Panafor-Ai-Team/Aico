@@ -365,12 +365,14 @@ export class PanabotRepository {
       }
       case 'saveBot': {
         const edit = this.edit('bot', command);
+        const portrait = command.portrait === undefined ? edit.current?.portrait : command.portrait;
         this.put('bot', {
           archived: edit.current?.archived ?? false,
           id: edit.id,
           instructions: command.instructions,
           model: command.model,
           name: command.name,
+          ...(portrait && { portrait }),
           reasoningEffort: command.reasoningEffort,
           revision: edit.revision,
         });
@@ -450,6 +452,7 @@ export class PanabotRepository {
           throw new Error('PANABOT_NOT_FOUND');
         const { threadId, walletOrganizationId } = command;
         const root = this.enqueue(bot, command.prompt, attachmentIds, group?.id ?? null, null, 0, {
+          origin: 'chat',
           threadId,
           walletOrganizationId,
         });
@@ -544,7 +547,7 @@ export class PanabotRepository {
     groupId: string | null,
     parentId: string | null,
     ordinal: number,
-    context?: Pick<PanabotRun, 'threadId' | 'walletOrganizationId' | 'workflow'>,
+    context?: Pick<PanabotRun, 'origin' | 'threadId' | 'walletOrganizationId' | 'workflow'>,
   ): PanabotRun {
     const skills = this.all('skill').filter((skill) => skill.botIds.includes(bot.id));
     const instructions = [
@@ -756,6 +759,18 @@ export class PanabotRepository {
     this.transaction(() => {
       if (!this.getRun(runId)) throw new Error('PANABOT_NOT_FOUND');
       this.emit(type, runId);
+    });
+  }
+
+  recordAccountMemorySaved(runId: string): void {
+    this.transaction(() => {
+      const run = this.getRun(runId);
+      if (run?.status !== 'succeeded' || run.memorySaved) return;
+      run.memorySaved = true;
+      this.database
+        .prepare('UPDATE runs SET data = ? WHERE id = ?')
+        .run(JSON.stringify(run), runId);
+      this.emit('account-memory.saved', runId);
     });
   }
 

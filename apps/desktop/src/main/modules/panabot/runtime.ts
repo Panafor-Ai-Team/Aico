@@ -7,7 +7,14 @@ import type {
   PanabotUsageRange,
 } from '~common/panabot/contracts';
 
-import { accountMemoryNoteSchema } from './accountMemory';
+import {
+  accountMemoryNoteSchema,
+  type AccountMemoryProposal,
+  canExtractFromPrompt,
+  readAccountMemoryProposal,
+  type RetrievedAccountMemory,
+  saveAccountMemoryTool,
+} from './accountMemory';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -48,7 +55,7 @@ export class PanabotRuntime {
   private workspaces = new Map<string, Worker>();
   private listeners = new Set<(scope: PanabotScope) => void>();
   private memoryConfiguration = 0;
-  private accountMemory?: { enabled: boolean; ownerKey: string };
+  private accountMemory?: { autoExtract: boolean; enabled: boolean; ownerKey: string };
 
   constructor(
     readonly installation: PanabotInstallation,
@@ -215,12 +222,13 @@ export class PanabotRuntime {
     });
   }
 
-  async configureAccountMemory(ownerKey: string, enabled: boolean) {
+  async configureAccountMemory(ownerKey: string, enabled: boolean, autoExtract = false) {
     const generation = this.generation;
     const revision = ++this.memoryConfiguration;
     if ((await this.model.identity())?.ownerKey !== ownerKey) throw new Error('PANABOT_SIGN_IN');
     this.ensureAvailable(generation);
-    if (revision === this.memoryConfiguration) this.accountMemory = { enabled, ownerKey };
+    if (revision === this.memoryConfiguration)
+      this.accountMemory = { autoExtract, enabled, ownerKey };
   }
 
   private canUseAccountMemory(scope: PanabotScope) {
@@ -333,24 +341,38 @@ export class PanabotRuntime {
           signal.throwIfAborted();
         };
         const redact = this.vaultRedactor(worker.directory);
-        let sharedMemory: string | undefined;
-        const accountMemory = async () => {
-          if (payer.organizationId || !this.canUseAccountMemory(worker.scope)) return '';
+        const sanitize = (text: string) => redact(redactSensitiveText(text));
+        const mayExtract = () =>
+          !payer.organizationId &&
+          this.canUseAccountMemory(worker.scope) &&
+          this.accountMemory?.autoExtract === true;
+        const extractionCandidate =
+          run.origin === 'chat' &&
+          !run.questions?.length &&
+          canExtractFromPrompt(run.prompt, sanitize);
+        let proposed: AccountMemoryProposal | undefined;
+        let sharedMemory: RetrievedAccountMemory | null | undefined;
+        const accountMemory = async (firstTurn: boolean) => {
+          if (payer.organizationId || !this.canUseAccountMemory(worker.scope)) return;
           if (sharedMemory === undefined) {
             // Workflow prompts append contact data and predecessor output. Use
             // the starting request as the search query.
             const query = run.workflow
               ? run.prompt.split(/\n(?:Selected contact:|\n)/u, 1)[0]!
               : run.prompt;
-            const sanitize = (text: string) => redact(redactSensitiveText(text));
-            sharedMemory = await this.model.readAccountMemory(
-              payer,
-              sanitize(query).trim().slice(0, 700),
-              signal,
-              sanitize,
-            );
+            sharedMemory =
+              (await this.model.readAccountMemory(
+                payer,
+                sanitize(query).trim().slice(0, 700),
+                signal,
+                sanitize,
+              )) ?? null;
           }
-          return this.canUseAccountMemory(worker.scope) ? sharedMemory : '';
+          if (!sharedMemory || !this.canUseAccountMemory(worker.scope)) return;
+          return {
+            extract: firstTurn && extractionCandidate && mayExtract(),
+            prompt: sharedMemory.prompt,
+          };
         };
         let text: string | undefined;
         let waiting = false;
@@ -390,7 +412,7 @@ export class PanabotRuntime {
               if (worker.live && !signal.aborted) active.text = text;
             },
             run.reasoningEffort,
-            accountMemory,
+            () => accountMemory(turn === 0),
           );
           received = true;
           check();
@@ -407,13 +429,16 @@ export class PanabotRuntime {
             break;
           }
           active.text = '';
+          const actions = response.calls.filter(
+            ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
+          );
           if (
             questionsAvailable &&
             turn < 2 &&
-            response.calls.length === 1 &&
-            response.calls[0].function.name === 'ask_user'
+            actions.length === 1 &&
+            actions[0].function.name === 'ask_user'
           ) {
-            const question = userQuestion(response.calls[0].function.arguments);
+            const question = userQuestion(actions[0].function.arguments);
             waiting = worker.repo.askUser(run.id, redact(redactSensitiveText(question)));
             break;
           }
@@ -422,7 +447,23 @@ export class PanabotRuntime {
           for (const call of response.calls) {
             check();
             let output: string;
-            if (call.function.name === browserSelectionTool.function.name) {
+            if (call.function.name === saveAccountMemoryTool.function.name) {
+              const next =
+                sharedMemory &&
+                !proposed &&
+                mayExtract() &&
+                readAccountMemoryProposal(
+                  call.function.arguments,
+                  run.prompt,
+                  sharedMemory.known,
+                  sanitize,
+                );
+              if (next) proposed = next;
+              output = JSON.stringify({
+                status: next ? 'pending_successful_reply' : 'skipped',
+                message: 'Reply to the user normally. The app handles memory after the reply.',
+              });
+            } else if (call.function.name === browserSelectionTool.function.name) {
               if (
                 !browserAvailable ||
                 !reader ||
@@ -464,6 +505,12 @@ export class PanabotRuntime {
             committed = worker.repo.completeRun(run.id, clean, file);
         } finally {
           if (!committed) await worker.files.discard(file.id, 'report');
+        }
+        if (committed && proposed && mayExtract() && worker.live && !signal.aborted) {
+          const saved = await this.model
+            .saveAccountMemory(payer, proposed.text, proposed.kind, signal)
+            .catch(() => false);
+          if (saved && worker.live && !signal.aborted) worker.repo.recordAccountMemorySaved(run.id);
         }
       } catch (error) {
         if (worker.live && worker.repo.getRun(run.id)?.status === 'running') {

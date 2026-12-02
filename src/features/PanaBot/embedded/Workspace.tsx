@@ -2,7 +2,7 @@ import { Flexbox, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
 import { useThemeMode } from 'antd-style';
 import { ArrowLeft } from 'lucide-react';
-import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
 
@@ -55,6 +55,12 @@ interface ModelCatalog {
 }
 
 const emptyModels: EmbeddedWorkspace['models'] = [];
+const accountMemoryKeys = [
+  userMemoryKeys.contexts.root,
+  userMemoryKeys.preferences.root,
+  userMemoryKeys.retrieve.root,
+  userMemoryKeys.topicMemories.root,
+];
 
 function WorkspaceHeader() {
   const { t } = useTranslation('panabot');
@@ -200,17 +206,33 @@ export default function Workspace({
     (state) =>
       state.isUserStateInit && state.isSignedIn === true && settingsSelectors.memoryEnabled(state),
   );
+  const autoExtract = useUserStore(
+    (state) => settingsSelectors.currentMemorySettings(state).autoExtract !== false,
+  );
   const accountMemoryEnabled = userMemoryAllowed && memoryEnabled;
+  const latestMemorySave = snapshot?.runs.find(({ memorySaved }) => memorySaved)?.id;
+  const refreshAccountMemory = useCallback(() => {
+    void mutate((key) => Array.isArray(key) && accountMemoryKeys.includes(key[0])).catch(() => {});
+  }, [mutate]);
+  useEffect(() => {
+    if (latestMemorySave) refreshAccountMemory();
+  }, [latestMemorySave, refreshAccountMemory]);
   const workspaceReady = !!snapshot;
   useEffect(() => {
     if (!workspaceReady || !accountMemoryEnabled || scope.organizationId !== null) return;
     const bridge = getPanabotBridge();
     const configure = (enabled: boolean) => {
-      void bridge.configureAccountMemory({ enabled, ownerKey: scope.ownerKey }).catch(() => {});
+      void bridge
+        .configureAccountMemory({
+          autoExtract: enabled && autoExtract,
+          enabled,
+          ownerKey: scope.ownerKey,
+        })
+        .catch(() => {});
     };
     configure(true);
     return () => configure(false);
-  }, [accountMemoryEnabled, scope.organizationId, scope.ownerKey, workspaceReady]);
+  }, [accountMemoryEnabled, autoExtract, scope.organizationId, scope.ownerKey, workspaceReady]);
   const {
     balances,
     isLoading: walletBalancesLoading,
@@ -337,7 +359,11 @@ export default function Workspace({
   const perform = async (action: WorkspaceAction) => {
     const bridge = getPanabotBridge();
     const configureMemory = () =>
-      bridge.configureAccountMemory({ enabled: accountMemoryEnabled, ownerKey: scope.ownerKey });
+      bridge.configureAccountMemory({
+        autoExtract,
+        enabled: accountMemoryEnabled,
+        ownerKey: scope.ownerKey,
+      });
     switch (action.type) {
       case 'backToPanaChat': {
         backToPanaChat();
@@ -363,23 +389,22 @@ export default function Workspace({
         )
           await configureMemory();
         // Preserve the child's journal key when a saved request is retried.
-        const next = await bridge.send({ command: action.command, scope });
-        void refresh();
-        return next;
+        try {
+          const next = await bridge.send({ command: action.command, scope });
+          void refresh();
+          return next;
+        } catch (error) {
+          if (error instanceof Error && error.message.includes('PANABOT_REVISION_CONFLICT'))
+            await refresh();
+          throw error;
+        }
       }
       case 'remember': {
         if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
         if (!accountMemoryEnabled) throw new Error('PANABOT_MEMORY_DISABLED');
         await configureMemory();
         const saved = await bridge.remember({ scope, text: action.text });
-        if (saved) {
-          const keys = [
-            userMemoryKeys.contexts.root,
-            userMemoryKeys.retrieve.root,
-            userMemoryKeys.topicMemories.root,
-          ];
-          void mutate((key) => Array.isArray(key) && keys.includes(key[0])).catch(() => {});
-        }
+        if (saved) refreshAccountMemory();
         return saved;
       }
       case 'attach': {

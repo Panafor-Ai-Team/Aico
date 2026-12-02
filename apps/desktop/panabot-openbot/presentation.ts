@@ -21,7 +21,7 @@ export function runReasonLabel(state: EmbeddedWorkspace, run: PanabotRun) {
 
 export const isRunning = (run: PanabotRun) => ['queued', 'running'].includes(run.status);
 
-export function agentProfile(bot: PanabotBot): AgentProfile {
+export function agentProfile(bot: PanabotBot): AgentProfile & Pick<PanabotBot, 'portrait'> {
   return {
     avatarHue: null,
     avatarSeed: bot.id,
@@ -31,6 +31,7 @@ export function agentProfile(bot: PanabotBot): AgentProfile {
     model: bot.model,
     name: bot.name,
     notifications: false,
+    portrait: bot.portrait,
     preview: '',
     provider: 'pana-managed' as ForeignProviderId,
     reasoningEffort: 'none',

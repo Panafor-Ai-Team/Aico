@@ -125,15 +125,42 @@ let finishInterruptedStep;
 let stoppedWorkflowStream = false;
 let accountMemoryEnabled = false;
 const accountNotes = [];
+const accountPreferences = [];
 const memoryReads = [];
 const memoryNote = 'The shared account project is called Cedar.';
 const memoryQuestion = 'What is the name of the project in the account note?';
 const memoryReply = 'The account project is called Cedar.';
+const existingPreference = 'Prefer short answers.';
+const inferredFact = 'نام پروژهٔ بلندمدت من بادبادک است.';
+const inferredPreference = 'I always prefer dates written in ISO format.';
+const inferredQuestion = 'نام پروژهٔ بلندمدت من چیست؟';
+const inferredReply = 'نام پروژهٔ بلندمدت شما بادبادک است.';
+const memoryCandidateReply = 'Understood.';
 let accessToken;
 let address;
 let desktop;
 let activeScope;
 const result = (json) => ({ result: { data: { json } } });
+function fixtureMemories(layers, layer) {
+  return {
+    items: layers.map((note, index) => ({
+      [layer]: {
+        ...(layer === 'context' ? note.withContext : note.withPreference),
+        id: 'fixture-' + layer + '-' + index,
+      },
+      memory: {
+        capturedAt: new Date().toISOString(),
+        createdAt: new Date().toISOString(),
+        id: 'fixture-memory-' + layer + '-' + index,
+        memoryCategory: note.memoryCategory,
+        summary: note.summary,
+        title: note.title,
+        updatedAt: new Date().toISOString(),
+      },
+    })),
+    total: layers.length,
+  };
+}
 const gateway = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
@@ -143,15 +170,23 @@ const gateway = createServer(async (req, res) => {
       res.end(JSON.stringify({ version: '99.0.0' }));
       return;
     }
-    if (url.pathname === '/trpc/lambda/userMemories.toolAddContextMemory') {
+    const writeContext = url.pathname === '/trpc/lambda/userMemories.toolAddContextMemory';
+    const writePreference = url.pathname === '/trpc/lambda/userMemories.toolAddPreferenceMemory';
+    if (writeContext || writePreference) {
       assert.equal(req.method, 'POST');
       assert.equal(req.headers['oidc-auth'], accessToken);
       const chunks = [];
       for await (const chunk of req) chunks.push(chunk);
       const note = JSON.parse(Buffer.concat(chunks).toString()).json;
-      assert.equal(note.withContext.description, memoryNote);
-      assert.equal(note.memoryType, 'context');
-      accountNotes.push(note);
+      if (writeContext) {
+        assert([memoryNote, inferredFact].includes(note.withContext.description));
+        assert.equal(note.memoryType, 'context');
+        accountNotes.push(note);
+      } else {
+        assert.equal(note.withPreference.conclusionDirectives, inferredPreference);
+        assert.equal(note.memoryType, 'preference');
+        accountPreferences.push(note);
+      }
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result({ success: true })));
       return;
@@ -170,10 +205,57 @@ const gateway = createServer(async (req, res) => {
       if (lastMessage?.endsWith(memoryQuestion)) {
         assert(
           request.messages.some(
-            ({ content }) => content.includes('<account_memory>') && content.includes(memoryNote),
+            ({ content }) =>
+              content.includes('<account_memory>') &&
+              content.includes(memoryNote) &&
+              content.includes(existingPreference),
           ),
         );
         sending('text', memoryReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
+      if (lastMessage?.endsWith(inferredQuestion)) {
+        assert(
+          request.messages.some(
+            ({ content }) =>
+              content.includes('<account_memory>') &&
+              content.includes(inferredFact) &&
+              content.includes(inferredPreference),
+          ),
+        );
+        sending('text', inferredReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
+      const candidate = [
+        [inferredFact, 'context'],
+        [inferredPreference, 'preference'],
+      ].find(([text]) => lastMessage?.endsWith(text));
+      if (candidate) {
+        assert(request.tools?.some(({ function: tool }) => tool.name === 'save_account_memory'));
+        const [quote, kind] = candidate;
+        sending('tool_calls', [
+          {
+            function: { arguments: JSON.stringify({ kind, quote }), name: 'save_account_memory' },
+            id: 'inferred-account-memory',
+            index: 0,
+            type: 'function',
+          },
+        ]);
+        sending('stop', 'tool_calls');
+        res.end();
+        return;
+      }
+      if (
+        request.messages.at(-1)?.role === 'tool' &&
+        request.messages
+          .at(-2)
+          ?.tool_calls?.some(({ function: tool }) => tool.name === 'save_account_memory')
+      ) {
+        sending('text', memoryCandidateReply);
         sending('stop', 'stop');
         res.end();
         return;
@@ -328,29 +410,14 @@ const gateway = createServer(async (req, res) => {
       'topic.queryTopics': [knownTopic],
       'topic.getTopics': { items: [knownTopic], total: 1 },
       'message.getMessages': [knownMessage],
-      'userMemories.queryMemories': {
-        items: accountNotes.map((note, index) => ({
-          context: {
-            ...note.withContext,
-            id: 'fixture-context-' + index,
-          },
-          memory: {
-            capturedAt: new Date().toISOString(),
-            createdAt: new Date().toISOString(),
-            id: 'fixture-memory-' + index,
-            memoryCategory: note.memoryCategory,
-            summary: note.summary,
-            title: note.title,
-            updatedAt: new Date().toISOString(),
-          },
-        })),
-        total: accountNotes.length,
-      },
       'userMemories.toolSearchMemory': {
         activities: [],
         contexts: accountNotes.map(({ withContext }) => withContext),
         experiences: [],
-        preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
+        preferences: [
+          { conclusionDirectives: existingPreference },
+          ...accountPreferences.map(({ withPreference }) => withPreference),
+        ],
       },
       'userMemory.getPersona': { content: '', summary: 'Project planner' },
       'user.getUserState': {
@@ -394,6 +461,14 @@ const gateway = createServer(async (req, res) => {
         return;
       }
       const out = names.map((name, index) => {
+        if (name === 'userMemories.queryMemories') {
+          const layer = (isBatch ? input[index] : input)?.json?.layer;
+          return result(
+            layer === 'preference'
+              ? fixtureMemories(accountPreferences, 'preference')
+              : fixtureMemories(accountNotes, 'context'),
+          );
+        }
         if (name !== 'aicoBilling.getMyBillingSources') return result(outputs[name] ?? null);
         const syncLive = (isBatch ? input[index] : input)?.json?.syncLive !== false;
         if (!isBatch) desktopWalletReads.push({ state: walletState, syncLive });
@@ -1648,6 +1723,160 @@ async function verifyAgentPortraits(page, guest, originalType) {
   );
 }
 
+async function verifyAgentProfileEditing(page, guest, scope, botId) {
+  const original = (await invoke(page, 'snapshot', { scope })).bots.find(({ id }) => id === botId);
+  assert(original);
+  const profileName = 'پروفایل بادبادک';
+  const instructions = 'Review the latest draft and return a concise checklist.';
+  const headerFor = (workspace) => workspace.locator('header.conversation-header');
+  const openSettings = async (workspace) => {
+    const header = headerFor(workspace);
+    const mainChat = header.getByRole('button', { name: 'Open main chat', exact: true });
+    if (await mainChat.isVisible()) await mainChat.click();
+    await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
+    const form = workspace.getByRole('dialog', { name: 'Agent settings' });
+    await expect(form).toBeVisible();
+    await form.locator('.panabot-avatar-editor > summary').click();
+    return form;
+  };
+  const choose = async (workspace, form, label, option) => {
+    const trigger = form.getByRole('button', { name: new RegExp(`^${label} `) });
+    const previous = await trigger.innerText();
+    await trigger.click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    await expect(trigger).toHaveText(previous);
+    await workspace.getByRole('option', { name: option, exact: true }).click();
+    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  };
+  const preview = (form) => form.locator('.panabot-avatar-preview canvas[data-bot-avatar]');
+  await withAgentList(guest, (list) => list.getByText(original.name, { exact: true }).click());
+  const originalShape = await renderedPortrait(headerFor(guest));
+  const [type, shapeLabel] = originalShape === 'star' ? ['cat', 'Cat'] : ['star', 'Star'];
+  let dialog = await openSettings(guest);
+  await choose(guest, dialog, 'Shape', shapeLabel);
+  await expect(preview(dialog)).toHaveAttribute('data-bot-avatar', type);
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  assert.equal(await renderedPortrait(headerFor(guest)), originalShape);
+  assert.deepEqual(
+    (await invoke(page, 'snapshot', { scope })).bots.find(({ id }) => id === botId),
+    original,
+  );
+
+  const stale = await openSettings(guest);
+  const concurrentName = 'Profile updated elsewhere';
+  await stale.locator('input[name="name"]').fill('Unsaved edit from the older profile');
+  await invoke(page, 'send', {
+    command: {
+      commandId: randomUUID(),
+      expectedRevision: original.revision,
+      id: original.id,
+      instructions: original.instructions,
+      model: original.model,
+      name: concurrentName,
+      reasoningEffort: original.reasoningEffort,
+      type: 'saveBot',
+    },
+    scope,
+  });
+  await stale.locator('button[type="submit"]').click();
+  const conflict = guest.getByText(/This agent changed while its settings were open/);
+  await expect(conflict).toBeVisible();
+  await expect(stale.locator('input[name="name"]')).toHaveValue(
+    'Unsaved edit from the older profile',
+  );
+  await stale.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(stale).toBeHidden();
+
+  await expect(headerFor(guest).locator('.conversation-agent-name')).toHaveText(concurrentName);
+
+  dialog = await openSettings(guest);
+  await choose(guest, dialog, 'Shape', shapeLabel);
+  const [face, faceLabel] =
+    (await preview(dialog).getAttribute('data-face')) === 'eyes'
+      ? ['mouth', 'Smile']
+      : ['eyes', 'Eyes'];
+  const [hat, hatLabel] =
+    (await preview(dialog).getAttribute('data-hat')) === 'beret'
+      ? ['crown', 'Crown']
+      : ['beret', 'Beret'];
+  const [glasses, glassesLabel] =
+    (await preview(dialog).getAttribute('data-glasses')) === 'shades'
+      ? ['round', 'Round']
+      : ['shades', 'Sunglasses'];
+  await choose(guest, dialog, 'Expression', faceLabel);
+  await choose(guest, dialog, 'Hat', hatLabel);
+  await choose(guest, dialog, 'Glasses', glassesLabel);
+  await expect(preview(dialog)).toHaveAttribute('data-hat', hat);
+  await expect(preview(dialog)).toHaveAttribute('data-glasses', glasses);
+  await dialog.locator('input[name="name"]').fill(profileName);
+  await dialog.locator('textarea[name="instructions"]').fill(instructions);
+  await expect(conflict).toBeHidden({ timeout: 10_000 });
+  const save = dialog.locator('button[type="submit"]');
+  const originalWindow = await setWindowSize(desktop, { width: 1000, height: 620, zoom: 1 });
+  try {
+    await dialog.locator('.panabot-edit-fields').evaluate((node) => {
+      node.scrollTop = 0;
+    });
+    await expect(save).toBeInViewport({ ratio: 1 });
+    await expect
+      .poll(() =>
+        save.evaluate((button) => {
+          const scroller = button.form.querySelector('.panabot-edit-fields');
+          const footer = button.parentElement;
+          const bounds = button.getBoundingClientRect();
+          return (
+            scroller.scrollHeight > scroller.clientHeight &&
+            scroller.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top + 1 &&
+            button.contains(
+              document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2),
+            )
+          );
+        }),
+      )
+      .toBe(true);
+    await saveScreenshot(page, 'agent-profile-customizing.png');
+  } finally {
+    await setWindowSize(desktop, originalWindow);
+  }
+  await save.click();
+  await expect(dialog).toBeHidden();
+  await expect(headerFor(guest).locator('.conversation-agent-name')).toHaveText(profileName);
+  assert.equal(await renderedPortrait(headerFor(guest)), type);
+  await withAgentList(guest, async (list) => assert.equal(await renderedPortrait(list), type));
+  const edited = (await invoke(page, 'snapshot', { scope })).bots.find(({ id }) => id === botId);
+  assert.deepEqual(edited.portrait, { face, glasses, hat, type });
+  assert.equal(edited.instructions, instructions);
+  assert.equal(edited.model, original.model);
+
+  await close();
+  const restarted = await start();
+  const reopened = await openPanaBot(restarted);
+  await withAgentList(reopened, (list) => list.getByText(profileName, { exact: true }).click());
+  const restored = await openSettings(reopened);
+  await expect(preview(restored)).toHaveAttribute('data-bot-avatar', type);
+  await expect(preview(restored)).toHaveAttribute('data-face', face);
+  await expect(preview(restored)).toHaveAttribute('data-hat', hat);
+  await expect(preview(restored)).toHaveAttribute('data-glasses', glasses);
+  await expect(restored.locator('textarea[name="instructions"]')).toHaveValue(instructions);
+  await restored.getByRole('button', { name: 'Restore automatic avatar', exact: true }).click();
+  await expect(preview(restored)).toHaveAttribute('data-bot-avatar', originalShape);
+  await restored.locator('input[name="name"]').fill(original.name);
+  await restored.locator('textarea[name="instructions"]').fill(original.instructions);
+  await restored.locator('button[type="submit"]').press('Enter');
+  await expect(restored).toBeHidden();
+  const reset = (await invoke(restarted, 'snapshot', { scope })).bots.find(
+    ({ id }) => id === botId,
+  );
+  assert.equal(reset.portrait, undefined);
+  assert.equal(reset.name, original.name);
+  assert.equal(await renderedPortrait(headerFor(reopened)), originalShape);
+  log(
+    'agent profile preview, cancellation, four customizations, cold restart and restore all verified',
+  );
+  return restarted;
+}
+
 async function newThread(guest, name) {
   const header = guest.locator('header.conversation-header');
   const direct = header.getByRole('button', { name: 'New thread', exact: true });
@@ -2519,6 +2748,43 @@ async function verifySharedAccountMemory(guest, scope) {
     ),
   );
 
+  const routineQuestion = 'What is the temperature of freezing water?';
+  await submitPrompt(personal, routineQuestion);
+  const ordinary = await terminalRun(restarted, scope, routineQuestion);
+  assert.equal(ordinary.memorySaved, undefined);
+  assert.equal(calls.length, before + 2);
+  assert.equal(accountNotes.length, 1);
+
+  await submitPrompt(personal, inferredFact);
+  const firstFact = await terminalRun(restarted, scope, inferredFact);
+  await expect.poll(() => accountNotes.length).toBe(2);
+  await expect(personal.getByText('Saved to PanaChat memory.', { exact: true })).toBeVisible();
+  assert.equal(accountNotes[1].withContext.description, inferredFact);
+  assert.equal(calls.length, before + 4);
+
+  await submitPrompt(personal, inferredPreference);
+  await terminalRun(restarted, scope, inferredPreference);
+  await expect.poll(() => accountPreferences.length).toBe(1);
+  assert.equal(accountPreferences[0].withPreference.conclusionDirectives, inferredPreference);
+  assert.equal(calls.length, before + 6);
+
+  await composer(personal).fill(inferredFact);
+  await personal.getByRole('button', { name: 'Send message', exact: true }).click();
+  await expect
+    .poll(
+      async () =>
+        (await invoke(restarted, 'snapshot', { scope })).runs.find(
+          (run) => run.prompt === inferredFact && run.id !== firstFact.id,
+        )?.status,
+    )
+    .toBe('succeeded');
+  assert.equal(accountNotes.length, 2, 'a repeated assertion duplicated existing account memory');
+  assert.equal(calls.length, before + 8);
+
+  await submitPrompt(personal, inferredQuestion);
+  await terminalRun(restarted, scope, inferredQuestion);
+  await expect(messages(personal).getByText(inferredReply, { exact: true })).toBeVisible();
+
   await selectWorkspaceWallet(personal, organizationName);
   const organization = await workspace(restarted);
   await enterMemoryNote(organization);
@@ -2527,8 +2793,9 @@ async function verifySharedAccountMemory(guest, scope) {
       exact: true,
     }),
   ).toBeVisible();
-  assert.equal(accountNotes.length, 1);
-  assert.equal(calls.length, before + 1);
+  assert.equal(accountNotes.length, 2);
+  assert.equal(accountPreferences.length, 1);
+  assert.equal(calls.length, before + 9);
   await composer(organization).fill('');
   await selectWorkspaceWallet(organization, 'Personal');
   await workspaceToolbar(personal)
@@ -2548,16 +2815,21 @@ async function verifySharedAccountMemory(guest, scope) {
   });
   await terminalRun(restarted, scope, backgroundPrompt);
   assert.equal(memoryReads.length, priorReads, 'an inactive workspace reused account memory');
-  assert.equal(calls.length, before + 2);
+  assert.equal(calls.length, before + 10);
   await restarted.goto('app://renderer/memory/contexts', { waitUntil: 'domcontentloaded' });
   await expect(restarted.getByText(memoryNote, { exact: true }).first()).toBeVisible({
     timeout: 25_000,
   });
+  await expect(restarted.getByText(inferredFact, { exact: true }).first()).toBeVisible();
   await saveScreenshot(restarted, 'shared-memory-in-panachat.png');
+  await restarted.goto('app://renderer/memory/preferences', { waitUntil: 'domcontentloaded' });
+  await expect(restarted.getByText(inferredPreference, { exact: true }).first()).toBeVisible({
+    timeout: 25_000,
+  });
   const reopened = await openPanaBot(restarted);
-  await expect(messages(reopened).getByText(memoryReply, { exact: true })).toBeVisible();
+  await expect(messages(reopened).getByText(inferredReply, { exact: true })).toBeVisible();
   log(
-    'one explicit PanaBot note appeared in PanaChat memory and was recalled from the shared service',
+    'ordinary conversation stored a fact and a preference in the original PanaChat memory screens, recalled them and skipped duplicate and temporary inputs',
   );
   return restarted;
 }
@@ -3072,7 +3344,13 @@ try {
   );
 
   await verifyWalletPayment(finalPage, restoredGuest, scope);
-  const memoryPage = await verifySharedAccountMemory(restoredGuest, scope);
+  const sharedPage = await verifySharedAccountMemory(restoredGuest, scope);
+  const memoryPage = await verifyAgentProfileEditing(
+    sharedPage,
+    await workspace(sharedPage),
+    scope,
+    bot.id,
+  );
   await verifyAgentPortraits(memoryPage, await workspace(memoryPage), portraitType);
   await expect(memoryPage.getByRole('button', { name: 'Device access', exact: true })).toHaveCount(
     0,
@@ -3085,7 +3363,7 @@ try {
   ).toBeVisible();
   await assert.rejects(invoke(memoryPage, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(memoryPage, scope));
-  assert.equal(calls.length, 17);
+  assert.equal(calls.length, 25);
   assert.deepEqual(
     guestRemoteRequests,
     [],
