@@ -14,6 +14,7 @@ const allowedCommands: ReadonlySet<unknown> = new Set([
   'saveThread',
   'startRun',
   'cancelRun',
+  'cancelWorkflow',
   'answerRun',
   'retryRun',
   'saveGroup',

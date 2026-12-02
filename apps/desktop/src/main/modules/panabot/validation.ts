@@ -48,6 +48,7 @@ const command = z.discriminatedUnion('type', [
     .strict(),
   z.object({ ...create, botId: id, type: z.literal('saveThread') }).strict(),
   z.object({ commandId: id, id, type: z.literal('cancelRun') }).strict(),
+  z.object({ commandId: id, executionId: id, type: z.literal('cancelWorkflow') }).strict(),
   z.object({ answer: prompt, commandId: id, id, type: z.literal('answerRun') }).strict(),
   z
     .object({

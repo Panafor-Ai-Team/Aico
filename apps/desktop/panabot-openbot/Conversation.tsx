@@ -1,5 +1,5 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
-import { Button, Textarea } from '@openbot/ui';
+import { Button } from '@openbot/ui';
 import type { AgentProfile } from '@openbot/ui/data';
 import { AgentChatEmptyState } from '@openbot/ui/features/conversation/AgentChatEmptyState';
 import { ConversationHeader } from '@openbot/ui/features/conversation/ConversationHeader';
@@ -23,6 +23,7 @@ import {
   runReasonLabel,
   runTask,
 } from './presentation';
+import { RunAnswer } from './RunAnswer';
 
 export function Conversation(props: {
   agent: PanabotBot;
@@ -50,8 +51,6 @@ export function Conversation(props: {
   const [historyFailed, setHistoryFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [closedTabs, setClosedTabs] = createSignal(new Set<string>());
-  const [answering, setAnswering] = createSignal(false);
-  const [answer, setAnswer] = createSignal('');
   const [preview, setPreview] = createSignal<{ name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
   let generation = 0;
@@ -70,6 +69,16 @@ export function Conversation(props: {
     return [...runs.values()].sort((a, b) => a.createdAt - b.createdAt);
   });
   const latest = () => visibleRuns().at(-1);
+  const attentionRun = () => {
+    const message = props.focusRun?.messageId;
+    return (
+      (message &&
+        visibleRuns().find(
+          (run) => run.status === 'waiting_user' && run.id + '-prompt' === message,
+        )) ||
+      latest()
+    );
+  };
   const messages = createMemo(() => {
     const progress = props.client.progress();
     return visibleRuns().flatMap((run) => {
@@ -83,8 +92,11 @@ export function Conversation(props: {
       return entries;
     });
   });
-  const newestQuestion = () => latest()?.questions?.find((question) => question.answer === null);
-  const billing = () => latest()?.reason?.startsWith('PANABOT_BILLING') === true;
+  const newestQuestion = () => {
+    const question = attentionRun()?.questions?.at(-1);
+    return question?.answer === null ? question : undefined;
+  };
+  const billing = () => attentionRun()?.reason?.startsWith('PANABOT_BILLING') === true;
   const personalPayer = (run: PanabotRun) => props.state.canOpenWallet && !run.walletOrganizationId;
   const reasonLabel = (run: PanabotRun) =>
     runReasonLabel(props.state, run) ??
@@ -130,7 +142,6 @@ export function Conversation(props: {
       setLoading(false);
       setHistory([]);
       setMore(true);
-      setAnswer('');
       setPreview(undefined);
       void loadHistory();
     },
@@ -285,7 +296,7 @@ export function Conversation(props: {
         rowAttachments={files()}
         sendShortcut="enter"
         task={activeTask()}
-        waitsForAnswer={latest()?.status === 'waiting_user'}
+        waitsForAnswer={attentionRun()?.status === 'waiting_user'}
         attention={
           <>
             <Show when={!props.agent.archived && props.state.models.length && !hasModel()}>
@@ -293,7 +304,7 @@ export function Conversation(props: {
                 <span class="panabot-run-notice-message">{copy().chooseModelToSend}</span>
               </div>
             </Show>
-            <Show when={latest()}>
+            <Show when={attentionRun()}>
               {(run) => (
                 <>
                   <Show
@@ -329,38 +340,19 @@ export function Conversation(props: {
                   </Show>
                   <Show when={run().status === 'waiting_user' && newestQuestion()}>
                     {(question) => (
-                      <form
-                        class="panabot-answer"
-                        onSubmit={async (event) => {
-                          event.preventDefault();
-                          if (!answer().trim() || answering()) return;
-                          setAnswering(true);
+                      <RunAnswer
+                        locale={props.state.locale}
+                        question={question().prompt}
+                        onAnswer={async (answer) => {
                           try {
-                            await props.client.command({
-                              answer: answer().trim(),
-                              id: run().id,
-                              type: 'answerRun',
-                            });
-                            setAnswer('');
+                            await props.client.command({ answer, id: run().id, type: 'answerRun' });
+                            return true;
                           } catch {
                             props.error();
-                          } finally {
-                            setAnswering(false);
+                            return false;
                           }
                         }}
-                      >
-                        <label>
-                          {question().prompt}
-                          <Textarea
-                            aria-label={copy().question}
-                            value={answer()}
-                            onInput={(event) => setAnswer(event.currentTarget.value)}
-                          />
-                        </label>
-                        <Button disabled={answering()} type="submit">
-                          {copy().answer}
-                        </Button>
-                      </form>
+                      />
                     )}
                   </Show>
                 </>

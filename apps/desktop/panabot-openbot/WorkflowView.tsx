@@ -30,7 +30,7 @@ import type { PanabotRun, PanabotSnapshot, PanabotWorkflow } from '../src/common
 import type { CommandInput, WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
-import { runReasonLabel } from './presentation';
+import { WorkflowExecutionCard } from './WorkflowExecutionCard';
 import { WorkspaceDialog } from './WorkspaceEditors';
 
 interface Props {
@@ -41,7 +41,10 @@ interface Props {
 type Step = PanabotWorkflow['steps'][number];
 type DraftStep = Step & { key: string };
 type Draft = Pick<PanabotWorkflow, 'name'> & { original?: PanabotWorkflow; steps: DraftStep[] };
-type InputCommand = Extract<CommandInput, { type: 'retryRun' | 'saveWorkflow' | 'startWorkflow' }>;
+type InputCommand = Extract<
+  CommandInput,
+  { type: 'answerRun' | 'cancelWorkflow' | 'retryRun' | 'saveWorkflow' | 'startWorkflow' }
+>;
 
 const en = {
   add: 'Add step',
@@ -65,6 +68,7 @@ const en = {
   retryQuestion: 'Retry this step?',
   retryWarning: 'The previous request was sent to the model. Retrying may use wallet credit again.',
   run: 'Run workflow',
+  stop: 'Stop execution',
   step: 'Step',
   unavailable: 'Choose an active agent for each step.',
   up: 'Move step up',
@@ -73,7 +77,7 @@ const en = {
   failed: 'Failed',
   needs_review: 'Needs review',
   paused: 'Paused',
-  pending: 'Queued',
+  queued: 'Queued',
   running: 'Running',
   skipped: 'Skipped by condition',
   succeeded: 'Completed',
@@ -102,6 +106,7 @@ const fa: typeof en = {
   retryWarning:
     'درخواست قبلی به مدل ارسال شده است. اجرای دوباره ممکن است دوباره از اعتبار کیف پول کم کند.',
   run: 'اجرای گردش‌کار',
+  stop: 'توقف اجرا',
   step: 'گام',
   unavailable: 'برای هر گام یک ایجنت فعال انتخاب کنید.',
   up: 'انتقال گام به بالا',
@@ -110,7 +115,7 @@ const fa: typeof en = {
   failed: 'ناموفق',
   needs_review: 'نیازمند بررسی',
   paused: 'مکث‌شده',
-  pending: 'در صف',
+  queued: 'در صف',
   running: 'در حال اجرا',
   skipped: 'ردشده به‌دلیل شرط',
   succeeded: 'تکمیل‌شده',
@@ -140,6 +145,7 @@ const fr: typeof en = {
   retryWarning:
     'La requête précédente a été envoyée au modèle. Une nouvelle tentative peut de nouveau débiter votre portefeuille.',
   run: 'Exécuter le flux',
+  stop: 'Arrêter l’exécution',
   step: 'Étape',
   unavailable: 'Choisissez un agent actif pour chaque étape.',
   up: 'Monter cette étape',
@@ -148,16 +154,13 @@ const fr: typeof en = {
   failed: 'Échec',
   needs_review: 'À vérifier',
   paused: 'En pause',
-  pending: 'En attente',
+  queued: 'En attente',
   running: 'En cours',
   skipped: 'Ignorée selon la condition',
   succeeded: 'Terminée',
   waiting_user: 'Votre réponse est attendue',
   waitingPrevious: 'En attente du résultat de l’étape précédente',
 };
-
-const skippedByCondition = (run: PanabotRun) => run.reason === 'PANABOT_WORKFLOW_CONDITION';
-const finishedStep = (run: PanabotRun) => run.status === 'succeeded' || skippedByCondition(run);
 
 function move<T>(values: readonly T[], index: number, target: number): T[] {
   const next = [...values];
@@ -407,10 +410,6 @@ export function WorkflowView(props: Props) {
       )}
     </Show>
   );
-  const statusText = (run: PanabotRun) =>
-    skippedByCondition(run)
-      ? copy().skipped
-      : copy()[run.status === 'queued' ? 'pending' : run.status];
 
   return (
     <section
@@ -510,7 +509,9 @@ export function WorkflowView(props: Props) {
                                 )}
                               </Show>
                               <Field>
-                                <ClampedText value={step().instruction} />
+                                <div dir="auto">
+                                  <ClampedText value={step().instruction} />
+                                </div>
                               </Field>
                             </StepCard>
                           )}
@@ -575,103 +576,25 @@ export function WorkflowView(props: Props) {
                         <h3>{copy().history}</h3>
                         <For each={recent()} keyed={(group) => group.id}>
                           {(group, executionIndex) => (
-                            <details class="wfn-card" open={executionIndex() === 0}>
-                              <summary>
-                                <span aria-live={executionIndex() === 0 ? 'polite' : undefined}>
-                                  {(() => {
-                                    const firstUnfinished = group().steps.find(
-                                      (run) => !finishedStep(run),
-                                    );
-                                    return firstUnfinished
-                                      ? statusText(firstUnfinished)
-                                      : copy().succeeded;
-                                  })()}
-                                </span>{' '}
-                                ·{' '}
-                                {t('workflow.canvas.switcher.steps', {
-                                  count: group().steps.length,
-                                })}{' '}
-                                ·{' '}
-                                <time datetime={new Date(group().at).toISOString()}>
-                                  {new Date(group().at).toLocaleString(props.state.locale)}
-                                </time>
-                              </summary>
-                              <ol class="panabot-run-steps">
-                                <For each={group().steps} keyed={(item) => item.id}>
-                                  {(record, stepIndex) => {
-                                    const status = () => {
-                                      const waitForPrevious =
-                                        record().status === 'queued' &&
-                                        group()
-                                          .steps.slice(0, stepIndex())
-                                          .some((run) => !finishedStep(run));
-                                      return waitForPrevious
-                                        ? copy().waitingPrevious
-                                        : statusText(record());
-                                    };
-                                    const progress = () => {
-                                      const active = props.client.progress();
-                                      return record().status === 'running' &&
-                                        active?.id === record().id
-                                        ? active.text
-                                        : undefined;
-                                    };
-                                    const canResume = () =>
-                                      ['blocked', 'needs_review', 'paused'].includes(
-                                        record().status,
-                                      );
-                                    return (
-                                      <li>
-                                        <strong>
-                                          {stepTitle(record().workflow!.step - 1)} ·{' '}
-                                          {agentName(record().botId)} · {status()}
-                                        </strong>
-                                        <Show
-                                          when={
-                                            !skippedByCondition(record()) &&
-                                            runReasonLabel(props.state, record())
-                                          }
-                                        >
-                                          {(reason) => <p class="panabot-run-reason">{reason()}</p>}
-                                        </Show>
-                                        <Show when={record().result || progress()}>
-                                          {(result) => <ClampedText value={result()} />}
-                                        </Show>
-                                        <div class="panabot-actions">
-                                          <Show
-                                            when={canResume() && activeIds().has(record().botId)}
-                                          >
-                                            <Button
-                                              disabled={busy()}
-                                              size="xs"
-                                              type="button"
-                                              variant="outline"
-                                              onClick={() => resume(record())}
-                                            >
-                                              {record().status === 'needs_review'
-                                                ? copy().retryStep
-                                                : copy().resumeStep}
-                                            </Button>
-                                          </Show>
-                                          <Show when={props.openRun}>
-                                            {(open) => (
-                                              <Button
-                                                size="xs"
-                                                type="button"
-                                                variant="ghost"
-                                                onClick={() => open()(record())}
-                                              >
-                                                {t('conversation.tasks.panel.openInChat')}
-                                              </Button>
-                                            )}
-                                          </Show>
-                                        </div>
-                                      </li>
-                                    );
-                                  }}
-                                </For>
-                              </ol>
-                            </details>
+                            <WorkflowExecutionCard
+                              agentName={agentName}
+                              at={group().at}
+                              busy={busy()}
+                              client={props.client}
+                              copy={copy()}
+                              enabledAgents={activeIds()}
+                              open={executionIndex() === 0}
+                              openRun={props.openRun}
+                              state={props.state}
+                              steps={group().steps}
+                              onResume={resume}
+                              onAnswer={async (id, answer) =>
+                                Boolean(await transact({ answer, id, type: 'answerRun' }))
+                              }
+                              onStop={() =>
+                                void transact({ executionId: group().id, type: 'cancelWorkflow' })
+                              }
+                            />
                           )}
                         </For>
                       </Show>

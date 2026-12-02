@@ -35,7 +35,7 @@
   }
   .split {
     display: grid;
-    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-columns: repeat(2, minmax(0, max-content));
     width: 100%;
     border: 1px solid var(--border);
     border-radius: var(--radius-pill);
@@ -65,9 +65,6 @@
   }
   .split .trigger:is(:hover:not(:disabled), [data-state='open']) {
     background: var(--surface-muted);
-  }
-  .split .chevron {
-    margin-inline-start: auto;
   }
   .walletMark {
     flex: none;
@@ -120,12 +117,12 @@
     object-fit: contain;
   }
   .walletTrigger > .triggerName {
-    flex: 0 0 auto;
-    max-inline-size: 50%;
+    flex: 0 1 auto;
+    max-inline-size: 9rem;
   }
   .walletTrigger .walletAmount {
     min-inline-size: 14px;
-    max-inline-size: 55%;
+    max-inline-size: 8.5rem;
   }
   .walletTrigger .chevron {
     inline-size: 13px;
@@ -141,9 +138,6 @@
     color: var(--text-secondary);
   }
   @media (max-width: 639px) {
-    .split {
-      grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-    }
     .split .trigger {
       gap: 4px;
       padding-inline: 7px;

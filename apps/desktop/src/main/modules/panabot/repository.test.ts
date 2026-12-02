@@ -235,6 +235,52 @@ describe('PanabotRepository with a real private SQLite database', () => {
     ]);
   });
 
+  it('stops just one execution atomically while preserving completed steps and other executions', () => {
+    const repo = open();
+    const bot = newBot(repo);
+    const [workflow] = repo.execute({
+      commandId: randomUUID(),
+      name: 'Briefing',
+      steps: ['Research', 'Draft', 'Review'].map((instruction) => ({ botId: bot.id, instruction })),
+      type: 'saveWorkflow',
+    }).workflows;
+    const start = {
+      commandId: randomUUID(),
+      expectedRevision: workflow.revision,
+      id: workflow.id,
+      prompt: 'Prepare a briefing',
+      type: 'startWorkflow',
+    } as const;
+    repo.execute(start);
+    repo.execute(start);
+    const first = repo.nextQueuedRun()!;
+    repo.transitionRun(first.id, 'succeeded', { result: 'Preserve this result' });
+    const second = repo.nextQueuedRun()!;
+    const receipt = repo.recordDispatch(second.id, null);
+    repo.execute({ ...start, commandId: randomUUID() });
+    const before = repo.snapshot().sequence;
+    const stop = {
+      commandId: randomUUID(),
+      executionId: first.workflow!.executionId,
+      type: 'cancelWorkflow',
+    } as const;
+    expect(() => open({ ...personal, organizationId: 'other' }).execute(stop)).toThrow(
+      'PANABOT_NOT_FOUND',
+    );
+    const snapshot = repo.execute(stop);
+    expect(repo.execute(stop)).toEqual(snapshot);
+    const execution = snapshot.runs.filter((it) => it.workflow?.executionId === stop.executionId);
+    expect(execution.sort((a, b) => a.workflow!.step - b.workflow!.step)).toMatchObject([
+      { id: first.id, result: 'Preserve this result', status: 'succeeded' },
+      { id: second.id, requests: [{ id: receipt, status: 'uncertain' }], status: 'cancelled' },
+      { status: 'cancelled' },
+    ]);
+    expect(repo.events(before).filter((event) => event.type === 'run.cancelled')).toHaveLength(2);
+    const next = repo.nextQueuedRun()!;
+    expect(next.workflow).toMatchObject({ id: workflow.id, step: 1 });
+    expect(next.workflow?.executionId).not.toBe(stop.executionId);
+  });
+
   it('upgrades local v1 storage while keeping existing bots and receipts', () => {
     const repo = open(),
       bot = newBot(repo);

@@ -477,6 +477,18 @@ export class PanabotRepository {
         this.updateStatus(run, 'cancelled', {});
         return;
       }
+      case 'cancelWorkflow': {
+        const steps = this.database
+          .prepare(
+            "SELECT data FROM runs WHERE json_extract(data, '$.workflow.executionId') = ? ORDER BY rowid DESC",
+          )
+          .all(command.executionId);
+        if (!steps.length) throw new Error('PANABOT_NOT_FOUND');
+        // Stop dependents first so their cancellation cannot be emitted twice
+        // when an earlier step is stopped in the same transaction.
+        for (const step of steps) this.updateStatus(decode<PanabotRun>(step), 'cancelled', {});
+        return;
+      }
       case 'answerRun': {
         const run = this.getRun(command.id);
         const last = run?.questions?.at(-1);

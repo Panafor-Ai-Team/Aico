@@ -483,6 +483,98 @@ describe('desktop device, account and model boundary', () => {
     );
   });
 
+  it('accepts a metered, complete tool call without a stop frame and resumes the same workflow after answering', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const state = await runtime.send(s, {
+      commandId: uuid(),
+      name: 'Question handoff',
+      steps: [
+        { botId, instruction: 'Ask for the period.' },
+        { botId, instruction: 'Summarize that period.' },
+      ],
+      type: 'saveWorkflow',
+    });
+    const [workflow] = state.workflows;
+    const metering = frame('usage', {
+      totalInputTokens: 40,
+      totalOutputTokens: 10,
+      totalTokens: 50,
+    });
+    reply = ({ messages }) => {
+      const content = messages.at(-1)?.content;
+      if (content === 'Q4') return frame('text', 'Period: Q4') + metering;
+      if (content?.includes('Previous workflow step result:\nPeriod: Q4'))
+        return frame('text', 'Q4 report') + metering;
+      return (
+        frame('tool_calls', [
+          {
+            function: { arguments: '{"question":', name: 'ask_user' },
+            id: 'question-1',
+            index: 0,
+            type: 'function',
+          },
+        ]) +
+        frame('tool_calls', [
+          {
+            function: { arguments: '"Which period?"}', name: null },
+            id: 'question-1',
+            index: 0,
+            type: 'function',
+          },
+        ]) +
+        metering
+      );
+    };
+    await runtime.send(s, {
+      commandId: uuid(),
+      expectedRevision: workflow.revision,
+      id: workflow.id,
+      prompt: 'Prepare a report',
+      type: 'startWorkflow',
+    });
+    const steps = async () =>
+      (await snapshot(s)).runs.sort((a, b) => a.workflow!.step - b.workflow!.step);
+    await vi.waitFor(async () => {
+      expect((await steps()).map(({ status }) => status)).toEqual(['waiting_user', 'queued']);
+    });
+    const [first] = await steps();
+    expect(first.questions).toEqual([{ answer: null, prompt: 'Which period?' }]);
+    expect(first.requests).toMatchObject([{ status: 'completed', totalTokens: 50 }]);
+    expect(calls.filter(({ method }) => method === 'POST')).toHaveLength(1);
+    const answer = { answer: 'Q4', commandId: uuid(), id: first.id, type: 'answerRun' as const };
+    await runtime.send(s, answer);
+    await runtime.send(s, answer);
+    await vi.waitFor(async () => {
+      expect(await steps()).toMatchObject([
+        { id: first.id, result: 'Period: Q4', status: 'succeeded' },
+        { result: 'Q4 report', status: 'succeeded' },
+      ]);
+    });
+    const posts = calls.filter(({ method }) => method === 'POST');
+    expect(posts).toHaveLength(3);
+    expect(posts.every(({ body }) => body.aicoBilling.organizationId === 'acme')).toBe(true);
+  });
+
+  it('rejects partial or unoffered tool calls when usage is the only terminal frame', async () => {
+    const usage = frame('usage', { totalInputTokens: 12, totalOutputTokens: 3, totalTokens: 15 });
+    for (const [name, args] of [
+      ['ask_user', '{"question":'],
+      ['ask_user', '[]'],
+      ['unknown_tool', '{"question":"Continue?"}'],
+    ]) {
+      const chunks = frame('tool_calls', [
+        { function: { arguments: args, name }, id: 'request-1', index: 0, type: 'function' },
+      ]);
+      await expect(
+        readModelTurn(new Response(chunks + usage).body!, new AbortController().signal, undefined, [
+          'ask_user',
+        ]),
+      ).rejects.toThrow('PANABOT_REQUEST_UNCERTAIN');
+    }
+  });
+
   it('revokes an in-flight device operation and rejects a late model response', async () => {
     runtime.setConsent(true);
     hold = true;

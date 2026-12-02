@@ -494,7 +494,12 @@ export class PanabotManagedModel {
         !response.headers.get('content-type')?.includes('text/event-stream')
       )
         return uncertain();
-      const result = await readModelTurn(response.body, signal, onText);
+      const result = await readModelTurn(
+        response.body,
+        signal,
+        onText,
+        tools.map(({ function: { name } }) => name),
+      );
       return {
         ...result,
         walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
@@ -510,6 +515,7 @@ export async function readModelTurn(
   body: ReadableStream<Uint8Array>,
   signal: AbortSignal,
   onText?: (text: string) => void,
+  offeredTools: readonly string[] = [],
 ): Promise<ModelTurn> {
   const reader = body.getReader();
   let output = '';
@@ -621,20 +627,37 @@ export async function readModelTurn(
     }
     signal.throwIfAborted();
     const reason = stop?.toLowerCase();
-    if (
-      calls.length &&
-      ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(
-        reason ?? '',
+    if (calls.length) {
+      if (
+        reason !== undefined &&
+        ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
       )
-    )
-      return result();
+        return result();
+      // A gateway can put usage in the tool turn's terminal frame as well.
+      // Only return complete calls to tools that this request offered.
+      if (
+        reason === undefined &&
+        finalUsage &&
+        calls.every(({ id, function: call }) => {
+          if (!id || !offeredTools.includes(call.name)) return false;
+          try {
+            const args: unknown = JSON.parse(call.arguments);
+            return args !== null && typeof args === 'object' && !Array.isArray(args);
+          } catch {
+            return false;
+          }
+        })
+      )
+        return result();
+      return uncertain();
+    }
     // The managed gateway can emit just usage from a provider's terminal
     // chunk. Require metered output and clean EOF after the last content event.
     const completed =
       reason === undefined
         ? finalUsage
         : ['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason);
-    if (calls.length || !output.trim() || !completed) return uncertain();
+    if (!output.trim() || !completed) return uncertain();
     return result();
   } finally {
     signal.removeEventListener('abort', cancel);

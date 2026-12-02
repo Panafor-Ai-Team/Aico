@@ -257,6 +257,7 @@ export type PanabotCommand = { commandId: string } & (
       walletOrganizationId?: string;
     }
   | { id: string; type: 'cancelRun' }
+  | { executionId: string; type: 'cancelWorkflow' }
   | { answer: string; id: string; type: 'answerRun' }
   | {
       expectedStatus: 'blocked' | 'needs_review' | 'paused';

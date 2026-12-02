@@ -112,11 +112,17 @@ const walletPaymentPrompt = 'Confirm the selected wallet is charged';
 const workflowRecoveryName = 'تست';
 const workflowRecoveryPrompt = 'Check recovery of an interrupted workflow';
 const workflowRecoverySteps = ['Prepare the source note.', 'Summarize the source note.'];
+const workflowQuestionPrompt = 'Verify the workflow question';
+const workflowStopPrompt = 'Verify stopping the workflow';
+const workflowQuestionSteps = ['Get the reporting period.', 'Summarize the selected period.'];
+const workflowAnswer = 'Quarter four';
+const workflowQuestionResult = 'Period selected: Quarter four.';
 const organizationName = 'Demo organization';
 let firstChatWalletReads;
 let finishStream;
 let finishWalletReply;
 let finishInterruptedStep;
+let stoppedWorkflowStream = false;
 let accessToken;
 let address;
 let desktop;
@@ -140,6 +146,42 @@ const gateway = createServer(async (req, res) => {
       if (calls.length === 1) firstChatWalletReads = desktopWalletReads.slice();
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const lastMessage = request.messages.at(-1)?.content;
+      const sending = (event, value) =>
+        res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (lastMessage === workflowQuestionPrompt + '\n\n' + workflowQuestionSteps[0]) {
+        sending('tool_calls', [
+          {
+            function: { arguments: '{"question":', name: 'ask_user' },
+            id: 'fixture-question',
+            index: 0,
+            type: 'function',
+          },
+        ]);
+        sending('tool_calls', [
+          {
+            function: { arguments: '"Which reporting period?"}', name: null },
+            id: 'fixture-question',
+            index: 0,
+            type: 'function',
+          },
+        ]);
+        sending('usage', { totalInputTokens: 32, totalOutputTokens: 8, totalTokens: 40 });
+        res.end();
+        return;
+      }
+      if (lastMessage === workflowAnswer) {
+        sending('text', workflowQuestionResult);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
+      if (lastMessage === workflowStopPrompt + '\n\n' + workflowQuestionSteps[0]) {
+        sending('text', partialReply);
+        res.once('close', () => {
+          stoppedWorkflowStream = true;
+        });
+        return;
+      }
       const firstRecoveryStep =
         lastMessage === workflowRecoveryPrompt + '\n\n' + workflowRecoverySteps[0];
       if (firstRecoveryStep && !finishInterruptedStep) {
@@ -148,7 +190,7 @@ const gateway = createServer(async (req, res) => {
           finishInterruptedStep = resolve;
           res.once('close', resolve);
         });
-        res.end();
+        res.destroy();
         return;
       }
       if (lastMessage === followup || lastMessage === walletPaymentPrompt) {
@@ -777,25 +819,30 @@ async function verifySplitPicker(
     ) <= 1,
     'The model and wallet buttons should share one pill boundary',
   );
-  if (!compact) {
-    const layout = await model.evaluate((node) => {
-      const pill = node.parentElement;
-      const host = node.closest('.panabot-arc-picker');
-      return {
-        actions: host.parentElement.getBoundingClientRect().width,
-        frame: innerWidth,
-        picker: host.getBoundingClientRect().width,
-        pill: pill.getBoundingClientRect().width,
-        stage: pill.parentElement.getBoundingClientRect().width,
-      };
-    });
-    assert.ok(
-      modelBox.width + walletBox.width >= 320,
-      'The split picker should be wider on desktop: ' + JSON.stringify(layout),
-    );
-  }
   for (const button of [model, wallet]) {
     const label = await button.getAttribute('aria-label');
+    await expect
+      .poll(
+        () =>
+          button.evaluate((node) => {
+            const style = getComputedStyle(node);
+            const widths = [...node.children]
+              .filter((child) => getComputedStyle(child).display !== 'none')
+              .map((child) => child.getBoundingClientRect().width);
+            const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+            const borders = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+            const gaps = (widths.length - 1) * parseFloat(style.columnGap);
+            return (
+              node.getBoundingClientRect().width -
+              widths.reduce((sum, width) => sum + width, 0) -
+              padding -
+              borders -
+              gaps
+            );
+          }),
+        { message: `No unused inline space in ${label}` },
+      )
+      .toBeLessThan(6);
     await expect
       .poll(
         () =>
@@ -1089,6 +1136,7 @@ async function verifyWalletPayment(page, guest, scope) {
   await verifyUsageReport(page, guest, 'Organization reader', '8', 'organization');
   await verifyConnectorNavigation(page, guest, false);
   await verifyWorkflowRecovery(page, guest, organizationScope);
+  await verifyWorkflowQuestionAndStop(page, guest, organizationScope);
   await expect(wallet).toHaveAccessibleName('Wallet, ' + organizationName);
   await wallet.click();
   await expect(organization).toBeChecked();
@@ -2187,6 +2235,91 @@ async function verifyWorkflowRecovery(page, guest, scope) {
   );
 }
 
+async function verifyWorkflowQuestionAndStop(page, guest, scope) {
+  const initialCalls = calls.length;
+  const name = 'Workflow with a question';
+  await navigateSection(guest, 'workflows');
+  const canvas = guest.locator('[data-panabot-section="workflows"]');
+  await canvas.getByRole('button', { name: 'New workflow', exact: true }).click();
+  await canvas.getByLabel('Workflow name', { exact: true }).fill(name);
+  const instructions = canvas.getByLabel('Step instructions', { exact: true });
+  await instructions.nth(0).fill(workflowQuestionSteps[0]);
+  await canvas.getByRole('button', { name: 'Add step', exact: true }).click();
+  const save = canvas.getByRole('button', { name: 'Save', exact: true });
+  await expect(save).toBeDisabled();
+  await instructions.nth(1).fill(workflowQuestionSteps[1]);
+  const secondCondition = canvas.getByLabel('Run if the previous result contains', { exact: true });
+  await secondCondition.fill(workflowAnswer);
+  await canvas.getByRole('button', { name: 'Move step up', exact: true }).last().click();
+  await expect(canvas.getByRole('alert')).toContainText('The first step has no previous result.');
+  await expect(save).toBeDisabled();
+  await canvas.getByRole('button', { name: 'Move step down', exact: true }).first().click();
+  await save.click();
+  const run = canvas.getByRole('button', { name: 'Run workflow', exact: true });
+  const startingPrompt = canvas.getByLabel('Starting prompt', { exact: true });
+  await startingPrompt.fill(workflowQuestionPrompt);
+  await run.click();
+  const execution = canvas.locator('details.wfn-card').first();
+  const summary = execution.locator('summary');
+  const question = 'Which reporting period?';
+  const stepAnswer = execution.locator('li').filter({ hasText: question });
+  await expect(summary).toContainText('Waiting for you', { timeout: 20_000 });
+  await expect(execution.getByText(/Step 2.*Waiting for the previous step/)).toBeVisible();
+  await expect(stepAnswer.getByText(question, { exact: true })).toBeVisible();
+  assert.equal(calls.length, initialCalls + 1);
+
+  const inChat = stepAnswer.getByRole('button', { name: 'Open in chat', exact: true });
+  await inChat.click();
+  await expect(guest.locator('.panabot-conversation .panabot-answer')).toContainText(question);
+  await navigateSection(guest, 'workflows');
+  await canvas.getByRole('tab', { name, exact: true }).click();
+  await expect(stepAnswer).toBeVisible();
+  const send = stepAnswer.locator('form').getByRole('button', { name: 'Send answer', exact: true });
+  const field = stepAnswer.locator('textarea');
+  await field.fill('  ');
+  await expect(send).toBeDisabled();
+  await field.fill(workflowAnswer);
+  await send.click();
+  await expect(summary).toContainText('Completed', { timeout: 25_000 });
+  await expect(execution.getByText(workflowQuestionResult, { exact: true })).toBeVisible();
+  assert.equal(calls.length, initialCalls + 3);
+  assert(
+    calls
+      .at(-1)
+      .messages.at(-1)
+      .content.includes('Previous workflow step result:\n' + workflowQuestionResult),
+  );
+  const complete = (await invoke(page, 'snapshot', { scope })).runs.filter(
+    (item) => item.workflow?.name === name,
+  );
+  assert.equal(complete.length, 2);
+  assert(complete.every((item) => item.status === 'succeeded'));
+  assert.deepEqual(complete.find((item) => item.workflow.step === 1).questions, [
+    { answer: workflowAnswer, prompt: question },
+  ]);
+
+  await startingPrompt.fill(workflowStopPrompt);
+  await run.click();
+  await expect(summary).toContainText('Running', { timeout: 20_000 });
+  await expect(execution.getByText(partialReply, { exact: true })).toBeVisible();
+  await execution.getByRole('button', { name: 'Stop execution', exact: true }).click();
+  await expect(summary).toContainText('Stopped');
+  await expect.poll(() => stoppedWorkflowStream).toBe(true);
+  const runs = (await invoke(page, 'snapshot', { scope })).runs.filter(
+    (item) =>
+      item.workflow?.name === name &&
+      item.workflow?.executionId !== complete[0].workflow.executionId,
+  );
+  assert.equal(runs.length, 2);
+  assert(runs.every((item) => item.status === 'cancelled'));
+  assert.equal(runs.flatMap((item) => item.requests ?? []).length, 1);
+  assert.equal(calls.length, initialCalls + 4);
+  await navigateSection(guest, 'agents');
+  log(
+    'workflow questions resumed the exact step and stopping a second execution aborted its connection and preserved the finished run',
+  );
+}
+
 async function verifyCrmAndCalendar(page, guest, scope, botId) {
   const requests = calls.length;
   const contactName = 'Example Contact';
@@ -2758,7 +2891,7 @@ try {
   ).toBeVisible();
   await assert.rejects(invoke(finalPage, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(finalPage, scope));
-  assert.equal(calls.length, 11);
+  assert.equal(calls.length, 15);
   assert.deepEqual(
     guestRemoteRequests,
     [],

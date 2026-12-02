@@ -216,8 +216,9 @@ body,
   max-inline-size: 304px;
 }
 .panabot-workspace-toolbar .panabot-arc-picker[data-wallet] {
-  flex: 0 1 410px;
-  max-inline-size: none;
+  flex: 0 1 auto;
+  inline-size: max-content;
+  max-inline-size: 25rem;
 }
 .panabot-edit-model .panabot-arc-picker[data-summary] {
   inline-size: 100%;
