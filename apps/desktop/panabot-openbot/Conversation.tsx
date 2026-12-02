@@ -25,6 +25,17 @@ import {
 } from './presentation';
 import { RunAnswer } from './RunAnswer';
 
+const rememberCommand =
+  /^(?:\/remember(?=$|[\s:：])|(?:remember|mémorise)\s*[:：]|(?:این را )?به[\s\u200C]+خاطر بسپار(?=$|[\s:：]))/iu;
+
+type MemoryNotice =
+  | 'memoryDisabled'
+  | 'memoryInvalid'
+  | 'memoryPersonal'
+  | 'memorySaved'
+  | 'memorySensitive'
+  | 'memoryUnconfirmed';
+
 export function Conversation(props: {
   agent: PanabotBot;
   avatarMood?: AvatarMood;
@@ -53,6 +64,8 @@ export function Conversation(props: {
   const [closedTabs, setClosedTabs] = createSignal(new Set<string>());
   const [preview, setPreview] = createSignal<{ name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
+  const [remembering, setRemembering] = createSignal(false);
+  const [memoryNotice, setMemoryNotice] = createSignal<MemoryNotice>();
   let generation = 0;
   const threadId = () => (props.threadId === MAIN_THREAD_ID ? null : props.threadId);
   const visibleRuns = createMemo(() => {
@@ -143,6 +156,7 @@ export function Conversation(props: {
       setHistory([]);
       setMore(true);
       setPreview(undefined);
+      setMemoryNotice(undefined);
       void loadHistory();
     },
   );
@@ -165,12 +179,54 @@ export function Conversation(props: {
   async function send(text: string) {
     const key = props.draftKey;
     const sent = props.draft;
-    if (!text.trim() || props.agent.archived || props.switchingWallet || !hasModel()) return false;
+    const prompt = text.trim();
+    if (!prompt || props.agent.archived || props.switchingWallet || remembering()) return false;
+    setMemoryNotice(undefined);
+    const remember = rememberCommand.exec(prompt);
+    if (remember) {
+      const note = prompt
+        .slice(remember[0].length)
+        .replace(/^\s*[:：]\s*/u, '')
+        .trim();
+      if (props.state.wallet.organizationId) {
+        setMemoryNotice('memoryPersonal');
+        return false;
+      }
+      if (!props.state.accountMemoryEnabled) {
+        setMemoryNotice('memoryDisabled');
+        return false;
+      }
+      if (!note || note.length > 2000) {
+        setMemoryNotice('memoryInvalid');
+        return false;
+      }
+      setRemembering(true);
+      try {
+        await props.client.request({ text: note, type: 'remember' });
+        props.updateDraft(key, (current) => ({
+          ...current,
+          text: current.text === sent.text ? '' : current.text,
+        }));
+        if (key === props.draftKey) setMemoryNotice('memorySaved');
+        return true;
+      } catch (error) {
+        if (key === props.draftKey)
+          setMemoryNotice(
+            error instanceof Error && error.message === 'PANABOT_MEMORY_SENSITIVE'
+              ? 'memorySensitive'
+              : 'memoryUnconfirmed',
+          );
+        return false;
+      } finally {
+        setRemembering(false);
+      }
+    }
+    if (!hasModel()) return false;
     try {
       await props.client.command({
         attachmentIds: sent.files.map(({ id }) => id),
         botId: props.agent.id,
-        prompt: text.trim(),
+        prompt,
         threadId: threadId() ?? undefined,
         type: 'startRun',
       });
@@ -359,6 +415,15 @@ export function Conversation(props: {
               )}
             </Show>
           </>
+        }
+        composerStatus={
+          <Show when={remembering() || memoryNotice()}>
+            <div class="composer-notice panabot-run-notice" role="status">
+              <span class="panabot-run-notice-message">
+                {remembering() ? copy().memorySaving : copy()[memoryNotice()!]}
+              </span>
+            </div>
+          </Show>
         }
         olderMessages={
           more() && history().length

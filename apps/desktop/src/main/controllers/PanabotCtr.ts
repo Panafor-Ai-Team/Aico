@@ -185,6 +185,29 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
+  async configureAccountMemory(input: Parameters<PanabotBridge['configureAccountMemory']>[0]) {
+    this.assertCaller();
+    try {
+      const { readScope, readConsent } = await import('@/modules/panabot/validation');
+      const { ownerKey } = readScope({ organizationId: null, ownerKey: input?.ownerKey });
+      await (await this.load()).configureAccountMemory(ownerKey, readConsent(input?.enabled));
+    } catch (error) {
+      return safeFailure(error);
+    }
+  }
+
+  @IpcMethod()
+  async remember(input: Parameters<PanabotBridge['remember']>[0]) {
+    this.assertCaller();
+    try {
+      const { readScope } = await import('@/modules/panabot/validation');
+      return await (await this.load()).remember(readScope(input?.scope), input?.text);
+    } catch (error) {
+      return safeFailure(error);
+    }
+  }
+
+  @IpcMethod()
   async snapshot(input: Parameters<PanabotBridge['snapshot']>[0]) {
     return this.withWorkspace(input?.scope, ({ repo }) => repo.snapshot());
   }

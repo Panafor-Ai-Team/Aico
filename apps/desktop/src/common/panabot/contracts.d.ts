@@ -290,6 +290,7 @@ export type PanabotCommand = { commandId: string } & (
 export interface PanabotBridge {
   attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
+  configureAccountMemory: (params: { enabled: boolean; ownerKey: string }) => Promise<void>;
   events: (params: { afterSequence: number; scope: PanabotScope }) => Promise<PanabotEvent[]>;
   history: (params: {
     before?: string;
@@ -308,6 +309,7 @@ export interface PanabotBridge {
     scope: PanabotScope;
   }) => Promise<{ text: string; truncated: boolean }>;
   progress: (params: { scope: PanabotScope }) => Promise<{ id: string; text: string } | null>;
+  remember: (params: { scope: PanabotScope; text: string }) => Promise<boolean>;
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;

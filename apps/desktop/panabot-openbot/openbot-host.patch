@@ -292,3 +292,22 @@ index 2df9d0c..b39087d 100644
                current={props.current === "settings"}
                onClick={props.onSettings}
              >
+diff --git a/packages/ui/src/features/conversation/threads/AgentThreadView.tsx b/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
+--- a/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
++++ b/packages/ui/src/features/conversation/threads/AgentThreadView.tsx
+@@ -230,6 +230,7 @@ export interface AgentThreadViewProps {
+   onCompactContext?: (() => Promise<void>) | undefined;
+   waitsForAnswer?: boolean | undefined;
+   attention?: JSX.Element | undefined;
++  composerStatus?: JSX.Element | undefined;
+   olderMessages?: AgentThreadOlderMessages | undefined;
+   newerMessages?: AgentThreadOlderMessages | undefined;
+   messageCard?:
+@@ -1042,6 +1043,7 @@ export function AgentThreadView(props: AgentThreadViewProps) {
+       </section>
+       <div class="composer-wrap">
+         <div class="composer-stack">
++          {props.composerStatus}
+           <ComposerStackCard when={failed()}>
+             {(task) => {
+               const shown = () => failure(task().error);

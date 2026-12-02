@@ -7,6 +7,7 @@ import type {
   PanabotUsageRange,
 } from '~common/panabot/contracts';
 
+import { accountMemoryNoteSchema } from './accountMemory';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -46,6 +47,8 @@ export class PanabotRuntime {
   private timer?: NodeJS.Timeout;
   private workspaces = new Map<string, Worker>();
   private listeners = new Set<(scope: PanabotScope) => void>();
+  private memoryConfiguration = 0;
+  private accountMemory?: { enabled: boolean; ownerKey: string };
 
   constructor(
     readonly installation: PanabotInstallation,
@@ -212,6 +215,35 @@ export class PanabotRuntime {
     });
   }
 
+  async configureAccountMemory(ownerKey: string, enabled: boolean) {
+    const generation = this.generation;
+    const revision = ++this.memoryConfiguration;
+    if ((await this.model.identity())?.ownerKey !== ownerKey) throw new Error('PANABOT_SIGN_IN');
+    this.ensureAvailable(generation);
+    if (revision === this.memoryConfiguration) this.accountMemory = { enabled, ownerKey };
+  }
+
+  private canUseAccountMemory(scope: PanabotScope) {
+    return (
+      scope.organizationId === null &&
+      this.accountMemory?.ownerKey === scope.ownerKey &&
+      this.accountMemory.enabled
+    );
+  }
+
+  async remember(scope: PanabotScope, input: unknown) {
+    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+    const note = accountMemoryNoteSchema.safeParse(input);
+    if (!note.success) throw new Error('PANABOT_INVALID_INPUT');
+    return this.withWorkspace(scope, ({ directory }, check) => {
+      if (!this.canUseAccountMemory(scope)) throw new Error('PANABOT_MEMORY_DISABLED');
+      if (this.vaultRedactor(directory)(redactSensitiveText(note.data)) !== note.data)
+        throw new Error('PANABOT_MEMORY_SENSITIVE');
+      check();
+      return this.model.saveAccountMemory(scope, note.data);
+    });
+  }
+
   async usage(scope: PanabotScope, range: PanabotUsageRange) {
     return this.withWorkspace(scope, async ({ repo }, check) => {
       const report = repo.usage(range);
@@ -300,6 +332,26 @@ export class PanabotRuntime {
             throw new Error('PANABOT_WORKSPACE_CLOSED');
           signal.throwIfAborted();
         };
+        const redact = this.vaultRedactor(worker.directory);
+        let sharedMemory: string | undefined;
+        const accountMemory = async () => {
+          if (payer.organizationId || !this.canUseAccountMemory(worker.scope)) return '';
+          if (sharedMemory === undefined) {
+            // Workflow prompts append contact data and predecessor output. Use
+            // the starting request as the search query.
+            const query = run.workflow
+              ? run.prompt.split(/\n(?:Selected contact:|\n)/u, 1)[0]!
+              : run.prompt;
+            const sanitize = (text: string) => redact(redactSensitiveText(text));
+            sharedMemory = await this.model.readAccountMemory(
+              payer,
+              sanitize(query).trim().slice(0, 700),
+              signal,
+              sanitize,
+            );
+          }
+          return this.canUseAccountMemory(worker.scope) ? sharedMemory : '';
+        };
         let text: string | undefined;
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
@@ -307,7 +359,6 @@ export class PanabotRuntime {
           check();
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
-          const redact = this.vaultRedactor(worker.directory);
           const outbound = messages.map((message) => ({
             ...message,
             content: redact(redactSensitiveText(message.content)),
@@ -339,6 +390,7 @@ export class PanabotRuntime {
               if (worker.live && !signal.aborted) active.text = text;
             },
             run.reasoningEffort,
+            accountMemory,
           );
           received = true;
           check();

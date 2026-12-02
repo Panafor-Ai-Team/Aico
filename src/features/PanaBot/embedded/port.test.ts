@@ -80,6 +80,9 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
     { type: 'saveFileCopy', kind: 'report', id: 'private/file' },
     { type: 'openPanel', panel: 'integrations' },
     { type: 'openConnections', url: 'https://example.test' },
+    { type: 'remember', text: '  ' },
+    { type: 'remember', text: 'a'.repeat(2001) },
+    { type: 'remember', text: 'Shared note', scope: { ownerKey: 'other' } },
     { type: 'usage', scope: { ownerKey: 'other' } },
     { type: 'selectWallet', organizationId: '' },
     { type: 'selectWallet', organizationId: null, scope: { ownerKey: 'other' } },
@@ -96,6 +99,15 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
   await request(accepted);
   await expect(request(accepted)).resolves.toMatchObject({ error: 'PANABOT_REQUEST' });
   expect(run).toHaveBeenCalledTimes(1);
+});
+
+it('forwards the explicit memory note with the host-owned scope', async () => {
+  ready('app://panabot');
+  const action = { type: 'remember', text: 'Shared note' };
+  await expect(request({ action, id: 1, type: 'request' })).resolves.toMatchObject({
+    result: { sequence: 4 },
+  });
+  expect(run).toHaveBeenCalledExactlyOnceWith(action);
 });
 
 it('forwards personal and organization wallet selections to the host', async () => {

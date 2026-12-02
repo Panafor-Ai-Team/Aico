@@ -29,6 +29,7 @@ export interface WorkspaceWallet {
 }
 
 export interface EmbeddedWorkspace {
+  accountMemoryEnabled: boolean;
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
   dark: boolean;
@@ -59,6 +60,7 @@ export type WorkspaceAction =
   | { type: 'openConnections'; resume: WorkspaceResume }
   | { panel: WorkspacePanel; type: 'openPanel' }
   | { type: 'refreshWalletBalances' }
+  | { text: string; type: 'remember' }
   | { range: PanabotUsageRange; type: 'usage' }
   | { organizationId: string | null; resume: WorkspaceResume; type: 'selectWallet' }
   | { type: 'openWallet' };

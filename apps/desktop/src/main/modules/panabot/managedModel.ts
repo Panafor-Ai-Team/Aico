@@ -20,6 +20,7 @@ import type {
   PanabotWalletCharge,
 } from '~common/panabot/contracts';
 
+import { accountMemoryInput, formatAccountMemory } from './accountMemory';
 import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
 import {
   billingHistoryLimit,
@@ -256,13 +257,20 @@ export class PanabotManagedModel {
     procedure: string,
     input?: object,
     signal?: AbortSignal,
+    method: 'GET' | 'POST' = 'GET',
   ): Promise<unknown> {
     const { server, token } = await this.credential(owner);
-    const suffix = input ? '?input=' + encodeURIComponent(JSON.stringify({ json: input })) : '';
+    const payload = input ? JSON.stringify({ json: input }) : undefined;
+    const suffix = method === 'GET' && payload ? '?input=' + encodeURIComponent(payload) : '';
     try {
       const response = await this.fetcher(server + '/trpc/lambda/' + procedure + suffix, {
+        ...(method === 'POST' && { body: payload }),
         credentials: 'omit',
-        headers: { 'Oidc-Auth': token },
+        headers: {
+          'Oidc-Auth': token,
+          ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+        },
+        method,
         redirect: 'error',
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
@@ -280,6 +288,49 @@ export class PanabotManagedModel {
       if (error instanceof PanabotRunError) throw error;
       return blocked('PANABOT_UNAVAILABLE');
     }
+  }
+
+  async readAccountMemory(
+    scope: PanabotScope,
+    query: string,
+    signal: AbortSignal,
+    sanitize: (text: string) => string,
+  ) {
+    if (scope.organizationId || !query) return '';
+    const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
+    try {
+      const notes = await this.query(
+        scope.ownerKey,
+        'userMemories.toolSearchMemory',
+        {
+          queries: [query],
+          topK: { activities: 0, contexts: 2, experiences: 2, identities: 2, preferences: 2 },
+        },
+        bounded,
+      );
+      const persona = await this.query(
+        scope.ownerKey,
+        'userMemory.getPersona',
+        undefined,
+        bounded,
+      ).catch(() => null);
+      return formatAccountMemory(notes, persona, sanitize);
+    } catch {
+      return '';
+    }
+  }
+
+  async saveAccountMemory(scope: PanabotScope, text: string) {
+    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+    const result = await this.query(
+      scope.ownerKey,
+      'userMemories.toolAddContextMemory',
+      accountMemoryInput(text),
+      undefined,
+      'POST',
+    );
+    if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
+    throw new Error('PANABOT_MEMORY_SAVE_FAILED');
   }
 
   async organizations(owner: string, fresh = false, signal?: AbortSignal): Promise<Member[]> {
@@ -445,6 +496,7 @@ export class PanabotManagedModel {
     )[] = [],
     onText?: (text: string) => void,
     reasoningEffort?: PanabotReasoningEffort,
+    accountMemory?: () => Promise<string>,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
@@ -458,6 +510,16 @@ export class PanabotManagedModel {
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
     if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
+    const memory = scope.organizationId ? '' : await accountMemory?.();
+    const firstUser = memory ? messages.findIndex(({ role }) => role === 'user') : -1;
+    const prepared =
+      firstUser < 0
+        ? messages
+        : messages.map((message, index) =>
+            index === firstUser
+              ? { ...message, content: memory + '\n\n' + message.content }
+              : message,
+          );
     const { server, token } = await this.credential(scope.ownerKey);
     const payer = scope.organizationId
       ? { organizationId: scope.organizationId, source: 'organization' }
@@ -468,7 +530,7 @@ export class PanabotManagedModel {
       const response = await this.fetcher(server + '/webapi/chat/aico', {
         body: JSON.stringify({
           aicoBilling: payer,
-          messages,
+          messages: prepared,
           model: selectedModel.id,
           ...(reasoningEffort &&
             selectedModel.reasoningEfforts?.includes(reasoningEffort) && {

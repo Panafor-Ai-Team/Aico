@@ -4,10 +4,15 @@ import { useThemeMode } from 'antd-style';
 import { ArrowLeft } from 'lucide-react';
 import { use, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSWRConfig } from 'swr';
 
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import { useUserMemoryAllowed } from '@/helpers/userMemoryAvailability';
+import { userMemoryKeys } from '@/libs/swr/keys';
 import { useElectronStore } from '@/store/electron';
+import { useUserStore } from '@/store/user';
+import { settingsSelectors } from '@/store/user/selectors';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
 import {
@@ -189,6 +194,23 @@ export default function Workspace({
   const [address, setAddress] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
+  const { mutate } = useSWRConfig();
+  const userMemoryAllowed = useUserMemoryAllowed();
+  const memoryEnabled = useUserStore(
+    (state) =>
+      state.isUserStateInit && state.isSignedIn === true && settingsSelectors.memoryEnabled(state),
+  );
+  const accountMemoryEnabled = userMemoryAllowed && memoryEnabled;
+  const workspaceReady = !!snapshot;
+  useEffect(() => {
+    if (!workspaceReady || !accountMemoryEnabled || scope.organizationId !== null) return;
+    const bridge = getPanabotBridge();
+    const configure = (enabled: boolean) => {
+      void bridge.configureAccountMemory({ enabled, ownerKey: scope.ownerKey }).catch(() => {});
+    };
+    configure(true);
+    return () => configure(false);
+  }, [accountMemoryEnabled, scope.organizationId, scope.ownerKey, workspaceReady]);
   const {
     balances,
     isLoading: walletBalancesLoading,
@@ -275,6 +297,7 @@ export default function Workspace({
   const state = useMemo<EmbeddedWorkspace | undefined>(
     () =>
       snapshot && {
+        accountMemoryEnabled,
         auxiliaryOpen: showingPanel,
         canOpenWallet: scope.organizationId === null,
         dark: isDarkMode,
@@ -292,6 +315,7 @@ export default function Workspace({
         workspace,
       },
     [
+      accountMemoryEnabled,
       focusWallet,
       isDarkMode,
       locale,
@@ -312,6 +336,8 @@ export default function Workspace({
 
   const perform = async (action: WorkspaceAction) => {
     const bridge = getPanabotBridge();
+    const configureMemory = () =>
+      bridge.configureAccountMemory({ enabled: accountMemoryEnabled, ownerKey: scope.ownerKey });
     switch (action.type) {
       case 'backToPanaChat': {
         backToPanaChat();
@@ -331,10 +357,30 @@ export default function Workspace({
         return null;
       }
       case 'command': {
+        if (
+          scope.organizationId === null &&
+          ['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type)
+        )
+          await configureMemory();
         // Preserve the child's journal key when a saved request is retried.
         const next = await bridge.send({ command: action.command, scope });
         void refresh();
         return next;
+      }
+      case 'remember': {
+        if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+        if (!accountMemoryEnabled) throw new Error('PANABOT_MEMORY_DISABLED');
+        await configureMemory();
+        const saved = await bridge.remember({ scope, text: action.text });
+        if (saved) {
+          const keys = [
+            userMemoryKeys.contexts.root,
+            userMemoryKeys.retrieve.root,
+            userMemoryKeys.topicMemories.root,
+          ];
+          void mutate((key) => Array.isArray(key) && keys.includes(key[0])).catch(() => {});
+        }
+        return saved;
       }
       case 'attach': {
         const attachment = await bridge.attachFile({ scope });

@@ -24,6 +24,7 @@ const uuid = () => randomUUID();
 describe('desktop device, account and model boundary', () => {
   let root: string, address: string, owner: string, runtime: PanabotRuntime;
   let organization: boolean, autoEnabled: boolean, wallet: number, modelText: string;
+  let accountNotes: string[], memoryAvailable: boolean;
   let reply: ((body: { messages: Array<{ content: string; role: string }> }) => string) | undefined;
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
@@ -39,6 +40,8 @@ describe('desktop device, account and model boundary', () => {
     organization = true;
     autoEnabled = true;
     wallet = 100;
+    accountNotes = [];
+    memoryAvailable = true;
     modelText = frame('text', 'گزارش') + frame('stop', 'stop');
     calls = [];
     hold = false;
@@ -55,7 +58,7 @@ describe('desktop device, account and model boundary', () => {
         method: req.method,
         path: url.pathname,
       });
-      if (req.method === 'POST') {
+      if (req.method === 'POST' && url.pathname === '/webapi/chat/aico') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.flushHeaders();
         if (hold)
@@ -66,6 +69,16 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       const procedure = url.pathname.split('/').pop();
+      if (procedure === 'userMemories.toolSearchMemory' && !memoryAvailable) {
+        res.writeHead(503).end('{}');
+        return;
+      }
+      if (procedure === 'userMemories.toolAddContextMemory') {
+        accountNotes.push(JSON.parse(body).json.withContext.description);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: true }));
+        return;
+      }
       const results: Record<string, unknown> = {
         'aicoBilling.getMyBillingSources': {
           sources: [
@@ -96,6 +109,11 @@ describe('desktop device, account and model boundary', () => {
           ? [{ id: 'acme', name: 'ACME', status: 'active' }]
           : [],
         'organization.getMyAllowedModels': { modelIds: ['managed/test'] },
+        'userMemories.toolSearchMemory': {
+          contexts: accountNotes.map((description) => ({ description })),
+          preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
+        },
+        'userMemory.getPersona': { summary: 'A project planner' },
       };
       res.setHeader('content-type', 'application/json');
       res.end(rpc(results[procedure!]));
@@ -144,6 +162,94 @@ describe('desktop device, account and model boundary', () => {
     return state.bots[0].id;
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it('reads from the PanaChat account and saves only the explicit note without dispatching a model', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const id = await bot(personal);
+    const note = 'The local project is named Cedar.';
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+    await expect(runtime.remember(personal, '  ' + note)).resolves.toBe(true);
+    expect(accountNotes).toEqual([note]);
+    expect(calls.filter(({ path }) => path === '/webapi/chat/aico')).toHaveLength(0);
+    expect((await snapshot(personal)).runs).toHaveLength(0);
+    const write = calls.find(({ path }) => path.endsWith('toolAddContextMemory'));
+    expect(write).toMatchObject({
+      auth: token(),
+      body: { json: { memoryType: 'context', withContext: { description: note } } },
+      method: 'POST',
+    });
+
+    await runtime.send(personal, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'What is the project called?',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(personal)).runs[0]?.status).toBe('succeeded'),
+    );
+    const messages = calls.find(({ path }) => path === '/webapi/chat/aico')?.body.messages;
+    expect(messages.at(-1).content).toContain(note);
+    expect(messages.at(-1).content).toContain('Prefer short answers.');
+    expect(messages.at(-1).content).toContain('A project planner');
+    expect(messages.at(-1).content).toContain('What is the project called?');
+    expect((await snapshot(personal)).runs[0]?.prompt).toBe('What is the project called?');
+  });
+
+  it('keeps personal memory out of organizations and continues chat when memory is off or unavailable', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const team = await scope('acme');
+    const personalBot = await bot(personal);
+    const teamBot = await bot(team);
+    const searchCalls = () => calls.filter(({ path }) => path.endsWith('toolSearchMemory'));
+    const post = () => calls.findLast(({ path }) => path === '/webapi/chat/aico')?.body;
+    const send = async (
+      target: PanabotScope,
+      botId: string,
+      prompt: string,
+      walletOrganizationId?: string,
+    ) => {
+      await runtime.send(target, {
+        botId,
+        commandId: uuid(),
+        prompt,
+        type: 'startRun',
+        walletOrganizationId,
+      });
+      await vi.waitFor(async () =>
+        expect((await snapshot(target)).runs.find((run) => run.prompt === prompt)?.status).toBe(
+          'succeeded',
+        ),
+      );
+    };
+
+    await expect(runtime.remember(personal, 'A note')).rejects.toThrow('PANABOT_MEMORY_DISABLED');
+    await send(personal, personalBot, 'Local mode');
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+    await expect(runtime.remember(team, 'A note')).rejects.toThrow('PANABOT_MEMORY_PERSONAL_ONLY');
+    await expect(runtime.remember(personal, 'password=fixturecredential')).rejects.toThrow(
+      'PANABOT_MEMORY_SENSITIVE',
+    );
+    await expect(runtime.remember(personal, ' '.repeat(2001))).rejects.toThrow(
+      'PANABOT_INVALID_INPUT',
+    );
+    await send(team, teamBot, 'Organization mode');
+    await send(personal, personalBot, 'Run paid by organization', 'acme');
+    expect(searchCalls()).toHaveLength(0);
+    expect(post().messages.at(-1).content).not.toContain('<account_memory>');
+    expect(accountNotes).toEqual([]);
+
+    memoryAvailable = false;
+    await send(personal, personalBot, 'Memory service is unreachable');
+    expect(searchCalls()).toHaveLength(1);
+    expect(post().messages.at(-1).content).toBe('Memory service is unreachable');
+    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(0);
+    await runtime.configureAccountMemory(personal.ownerKey, false);
+    await send(personal, personalBot, 'Memory disabled in settings');
+    expect(searchCalls()).toHaveLength(1);
+  });
 
   it('persists installation permission separately from owners and denies stale renderers', async () => {
     const first = await scope();

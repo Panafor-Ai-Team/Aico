@@ -238,7 +238,7 @@
   }
   .triggerInner {
     display: inline-flex;
-    align-items: center;
+    align-items: baseline;
     gap: 7px;
     min-width: 0;
     white-space: nowrap;
@@ -252,6 +252,15 @@
   .triggerEffort {
     flex: none;
     color: var(--text-muted);
+  }
+  @media (min-width: 640px) {
+    /* TriggerText supplies an offset when the model name and label use different scripts. */
+    .triggerInner > .triggerName {
+      translate: 0 var(--panabot-picker-model-offset, 0px);
+    }
+    .triggerInner > .triggerEffort {
+      translate: 0 calc(-1 * var(--panabot-picker-model-offset, 0px));
+    }
   }
   .chevron {
     flex: none;

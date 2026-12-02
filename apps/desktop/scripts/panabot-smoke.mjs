@@ -123,6 +123,12 @@ let finishStream;
 let finishWalletReply;
 let finishInterruptedStep;
 let stoppedWorkflowStream = false;
+let accountMemoryEnabled = false;
+const accountNotes = [];
+const memoryReads = [];
+const memoryNote = 'The shared account project is called Cedar.';
+const memoryQuestion = 'What is the name of the project in the account note?';
+const memoryReply = 'The account project is called Cedar.';
 let accessToken;
 let address;
 let desktop;
@@ -137,6 +143,19 @@ const gateway = createServer(async (req, res) => {
       res.end(JSON.stringify({ version: '99.0.0' }));
       return;
     }
+    if (url.pathname === '/trpc/lambda/userMemories.toolAddContextMemory') {
+      assert.equal(req.method, 'POST');
+      assert.equal(req.headers['oidc-auth'], accessToken);
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const note = JSON.parse(Buffer.concat(chunks).toString()).json;
+      assert.equal(note.withContext.description, memoryNote);
+      assert.equal(note.memoryType, 'context');
+      accountNotes.push(note);
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify(result({ success: true })));
+      return;
+    }
     if (url.pathname === '/webapi/chat/aico') {
       assert.equal(req.headers['oidc-auth'], accessToken);
       const chunks = [];
@@ -148,6 +167,17 @@ const gateway = createServer(async (req, res) => {
       const lastMessage = request.messages.at(-1)?.content;
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (lastMessage?.endsWith(memoryQuestion)) {
+        assert(
+          request.messages.some(
+            ({ content }) => content.includes('<account_memory>') && content.includes(memoryNote),
+          ),
+        );
+        sending('text', memoryReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
       if (lastMessage === workflowQuestionPrompt + '\n\n' + workflowQuestionSteps[0]) {
         sending('tool_calls', [
           {
@@ -298,12 +328,40 @@ const gateway = createServer(async (req, res) => {
       'topic.queryTopics': [knownTopic],
       'topic.getTopics': { items: [knownTopic], total: 1 },
       'message.getMessages': [knownMessage],
+      'userMemories.queryMemories': {
+        items: accountNotes.map((note, index) => ({
+          context: {
+            ...note.withContext,
+            id: 'fixture-context-' + index,
+          },
+          memory: {
+            capturedAt: new Date().toISOString(),
+            createdAt: new Date().toISOString(),
+            id: 'fixture-memory-' + index,
+            memoryCategory: note.memoryCategory,
+            summary: note.summary,
+            title: note.title,
+            updatedAt: new Date().toISOString(),
+          },
+        })),
+        total: accountNotes.length,
+      },
+      'userMemories.toolSearchMemory': {
+        activities: [],
+        contexts: accountNotes.map(({ withContext }) => withContext),
+        experiences: [],
+        preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
+      },
+      'userMemory.getPersona': { content: '', summary: 'Project planner' },
       'user.getUserState': {
         hasConversation: true,
         isOnboard: true,
         onboarding: { finishedAt: new Date().toISOString() },
         preference: {},
-        settings: { general: { language: 'en-US', responseLanguage: 'en-US', timezone: 'UTC' } },
+        settings: {
+          general: { language: 'en-US', responseLanguage: 'en-US', timezone: 'UTC' },
+          memory: { enabled: accountMemoryEnabled },
+        },
         userId: subject,
         username: subject,
       },
@@ -325,6 +383,10 @@ const gateway = createServer(async (req, res) => {
     if (url.pathname.startsWith('/trpc/')) {
       const input = JSON.parse(url.searchParams.get('input') || '{}');
       const isBatch = url.searchParams.has('batch');
+      if (!isBatch && names[0] === 'userMemories.toolSearchMemory') {
+        assert.equal(req.headers['oidc-auth'], accessToken);
+        memoryReads.push(input.json?.queries);
+      }
       if (walletReadsUnavailable && !isBatch && names[0] === 'aicoBilling.getMyBillingSources') {
         rejectedWalletReads++;
         res.statusCode = 503;
@@ -1746,6 +1808,49 @@ async function verifyRtlSubmenus(page, guest) {
   if (await form.isVisible()) await form.getByRole('button', { name: 'انصراف' }).click();
 }
 
+async function verifyMixedPickerTypography(page, guest) {
+  const picker = workspaceToolbar(guest).getByRole('button', { name: /^مدل,/ });
+  const menu = modelPickerSurface(guest);
+  const difference = (expectedLabel) =>
+    picker.evaluate(async (button, text) => {
+      await document.fonts.ready;
+      const name = [...button.querySelectorAll('[data-model-name]')].find(
+        (node) => !node.closest('[aria-hidden]') && node.nextElementSibling?.textContent === text,
+      );
+      const effort = name?.nextElementSibling;
+      if (!effort) return Infinity;
+      const canvas = document.createElement('canvas').getContext('2d');
+      const center = (label) => {
+        const style = getComputedStyle(label);
+        canvas.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+        canvas.direction = style.direction;
+        const { actualBoundingBoxAscent, actualBoundingBoxDescent } = canvas.measureText(
+          label.textContent,
+        );
+        const marker = document.createElement('span');
+        marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        label.append(marker);
+        const baseline = marker.getBoundingClientRect().top;
+        marker.remove();
+        return baseline + (actualBoundingBoxDescent - actualBoundingBoxAscent) / 2;
+      };
+      return Math.abs(center(name) - center(effort));
+    }, expectedLabel);
+  for (const text of ['پیش‌فرض', 'زیاد']) {
+    await picker.click();
+    await menu.getByRole('menuitem', { name: /سطح تفکر/ }).click();
+    await menu.getByRole('menuitemradio', { name: new RegExp(`^${text}`) }).click();
+    await expect(picker.locator('[data-model-effort]:visible').last()).toHaveText(text);
+    await expect
+      .poll(() => difference(text), {
+        message: `Latin model name is optically aligned with ${text}`,
+      })
+      .toBeLessThanOrEqual(1.25);
+    if (text === 'پیش‌فرض') await saveScreenshot(page, 'model-effort-aligned-fa.png');
+  }
+  log('the Latin model name and Persian reasoning label aligned optically at desktop size');
+}
+
 async function verifyWindowControls(page, locale, direction) {
   await expect(page.locator('html')).toHaveAttribute('dir', direction);
   await expect
@@ -1861,6 +1966,7 @@ async function verifyLocales(page, guest) {
         tabTitles.push(...(await inspectTitles()));
         await saveScreenshot(page, 'tab-titles-fa-dark.png');
         await verifyRtlSubmenus(page, guest);
+        await verifyMixedPickerTypography(page, guest);
         await verifyPersianModelFigures(guest);
       } finally {
         await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
@@ -2367,6 +2473,93 @@ async function verifyCrmAndCalendar(page, guest, scope, botId) {
   );
   await saveScreenshot(page, 'openbot-calendar.png');
   log('upstream CRM sheet and daily calendar saved local records without dispatching a request');
+}
+
+async function openPanaBot(page) {
+  const tab = page.locator('[data-tab-title]:visible').filter({ hasText: /^PanaBot$/ });
+  if (!(await page.locator(frameSelector).isVisible()))
+    await tab.or(page.locator('a[href="/me/panabot"]:visible')).first().click();
+  return workspace(page);
+}
+
+async function enterMemoryNote(guest, command = '/remember') {
+  await composer(guest).fill(`${command} ${memoryNote}`);
+  await guest.getByRole('button', { name: 'Send message', exact: true }).click();
+}
+
+async function verifySharedAccountMemory(guest, scope) {
+  const before = calls.length;
+  await enterMemoryNote(guest);
+  await expect(
+    guest.getByText('Turn on account memory in PanaChat settings to save a note.', { exact: true }),
+  ).toBeVisible();
+  assert.equal(accountNotes.length, 0);
+  assert.equal(memoryReads.length, 0);
+  assert.equal(calls.length, before);
+  await composer(guest).fill('');
+
+  accountMemoryEnabled = true;
+  await close();
+  const restarted = await start();
+  const personal = await openPanaBot(restarted);
+  await expect(composer(personal)).toBeEditable();
+  await enterMemoryNote(personal, 'به‌خاطر بسپار:');
+  await expect(personal.getByText('Saved to PanaChat memory.', { exact: true })).toBeVisible();
+  await expect(composer(personal)).toHaveText('');
+  assert.equal(accountNotes.length, 1);
+  assert.equal(calls.length, before, 'saving a note must not dispatch a chat model request');
+  await submitPrompt(personal, memoryQuestion);
+  const recall = await terminalRun(restarted, scope, memoryQuestion);
+  await expect(messages(personal).getByText(memoryReply, { exact: true })).toBeVisible();
+  assert.equal(calls.length, before + 1);
+  assert.deepEqual(memoryReads.at(-1), [memoryQuestion]);
+  assert(
+    !(await invoke(restarted, 'snapshot', { scope })).runs.some((run) =>
+      run.prompt.includes(memoryNote),
+    ),
+  );
+
+  await selectWorkspaceWallet(personal, organizationName);
+  const organization = await workspace(restarted);
+  await enterMemoryNote(organization);
+  await expect(
+    organization.getByText('Switch to your personal workspace to save to account memory.', {
+      exact: true,
+    }),
+  ).toBeVisible();
+  assert.equal(accountNotes.length, 1);
+  assert.equal(calls.length, before + 1);
+  await composer(organization).fill('');
+  await selectWorkspaceWallet(organization, 'Personal');
+  await workspaceToolbar(personal)
+    .getByRole('button', { name: 'Back to PanaChat', exact: true })
+    .click();
+  await checkShellNavigation(restarted, true);
+  const priorReads = memoryReads.length;
+  const backgroundPrompt = 'Check local work with the PanaBot tab inactive.';
+  await invoke(restarted, 'send', {
+    command: {
+      botId: recall.botId,
+      commandId: randomUUID(),
+      prompt: backgroundPrompt,
+      type: 'startRun',
+    },
+    scope,
+  });
+  await terminalRun(restarted, scope, backgroundPrompt);
+  assert.equal(memoryReads.length, priorReads, 'an inactive workspace reused account memory');
+  assert.equal(calls.length, before + 2);
+  await restarted.goto('app://renderer/memory/contexts', { waitUntil: 'domcontentloaded' });
+  await expect(restarted.getByText(memoryNote, { exact: true }).first()).toBeVisible({
+    timeout: 25_000,
+  });
+  await saveScreenshot(restarted, 'shared-memory-in-panachat.png');
+  const reopened = await openPanaBot(restarted);
+  await expect(messages(reopened).getByText(memoryReply, { exact: true })).toBeVisible();
+  log(
+    'one explicit PanaBot note appeared in PanaChat memory and was recalled from the shared service',
+  );
+  return restarted;
 }
 
 async function verifyDisplay(guest) {
@@ -2879,19 +3072,20 @@ try {
   );
 
   await verifyWalletPayment(finalPage, restoredGuest, scope);
-  await verifyAgentPortraits(finalPage, restoredGuest, portraitType);
-  await expect(finalPage.getByRole('button', { name: 'Device access', exact: true })).toHaveCount(
+  const memoryPage = await verifySharedAccountMemory(restoredGuest, scope);
+  await verifyAgentPortraits(memoryPage, await workspace(memoryPage), portraitType);
+  await expect(memoryPage.getByRole('button', { name: 'Device access', exact: true })).toHaveCount(
     0,
   );
-  await invoke(finalPage, 'setConsent', { enabled: false });
-  await finalPage.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(finalPage.locator(frameSelector)).toHaveCount(0);
+  await invoke(memoryPage, 'setConsent', { enabled: false });
+  await memoryPage.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(memoryPage.locator(frameSelector)).toHaveCount(0);
   await expect(
-    finalPage.getByRole('button', { name: 'Enable on this computer', exact: true }),
+    memoryPage.getByRole('button', { name: 'Enable on this computer', exact: true }),
   ).toBeVisible();
-  await assert.rejects(invoke(finalPage, 'snapshot', { scope }));
-  await assert.rejects(getDictationStatus(finalPage, scope));
-  assert.equal(calls.length, 15);
+  await assert.rejects(invoke(memoryPage, 'snapshot', { scope }));
+  await assert.rejects(getDictationStatus(memoryPage, scope));
+  assert.equal(calls.length, 17);
   assert.deepEqual(
     guestRemoteRequests,
     [],

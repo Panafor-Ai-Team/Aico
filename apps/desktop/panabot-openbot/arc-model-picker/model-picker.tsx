@@ -201,11 +201,13 @@ function TriggerMark({ mark, reduced }: { mark: string; reduced: boolean }) {
 
 /** The pill's label: a hidden measure sets the width, the visible layer crossfades on change. */
 function TriggerText({
+  alignMixedText,
   id,
   name,
   label,
   reduced,
 }: {
+  alignMixedText: boolean;
   id: string;
   name: string;
   label?: string;
@@ -216,16 +218,50 @@ function TriggerText({
   useLayoutEffect(() => {
     const node = measure.current;
     if (!node) return;
-    const update = () => setWidth(Math.ceil(node.getBoundingClientRect().width));
+    const canvas =
+      alignMixedText && label ? document.createElement('canvas').getContext('2d') : null;
+    const nameNode = node.querySelector('[data-model-name]:dir(ltr)');
+    const effortNode = node.querySelector('[data-model-effort]');
+    const center = (context: CanvasRenderingContext2D, text: Element) => {
+      const style = getComputedStyle(text);
+      context.font = [style.fontWeight, style.fontSize, style.fontFamily].join(' ');
+      context.direction = style.direction === 'rtl' ? 'rtl' : 'ltr';
+      const { actualBoundingBoxAscent, actualBoundingBoxDescent } = context.measureText(
+        text.textContent ?? '',
+      );
+      return (actualBoundingBoxDescent - actualBoundingBoxAscent) / 2;
+    };
+    const opticalOffset = '--panabot-picker-model-offset';
+    const style = node.parentElement?.style;
+    const update = () => {
+      setWidth(Math.ceil(node.getBoundingClientRect().width));
+      if (canvas && nameNode && effortNode && getComputedStyle(effortNode).display !== 'none') {
+        const offset = (center(canvas, effortNode) - center(canvas, nameNode)) / 2;
+        style?.setProperty(opticalOffset, `${offset}px`);
+      } else {
+        style?.removeProperty(opticalOffset);
+      }
+    };
     const observer = new ResizeObserver(update);
     observer.observe(node);
     update();
-    return () => observer.disconnect();
-  }, []);
+    if (canvas) document.fonts.addEventListener('loadingdone', update);
+    return () => {
+      observer.disconnect();
+      if (canvas) document.fonts.removeEventListener('loadingdone', update);
+      style?.removeProperty(opticalOffset);
+    };
+  }, [alignMixedText, label, name]);
   const content = (
     <>
-      <bdi className={styles.triggerName}>{name}</bdi>
-      {label && <span className={styles.triggerEffort}>{label}</span>}
+      <bdi className={styles.triggerName} data-model-name="" dir="auto">
+        {name}
+      </bdi>
+      {label && (
+        <span className={styles.triggerEffort} data-model-effort="">
+          {label}
+        </span>
+      )}
     </>
   );
   return (
@@ -701,6 +737,7 @@ export function ModelPicker({
                   reduced={reduced}
                 />
                 <TriggerText
+                  alignMixedText={!!wallet && layoutDirection === 'rtl'}
                   id={model?.id ?? ''}
                   label={hasEffort ? effortLabel : undefined}
                   name={model?.name ?? placeholder}
