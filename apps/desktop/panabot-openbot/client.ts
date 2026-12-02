@@ -87,11 +87,11 @@ export function connectWorkspace() {
     });
   }
 
-  async function command(command: CommandInput) {
+  async function command(command: CommandInput, commandId: string = crypto.randomUUID()) {
     setCommands((count) => count + 1);
     try {
       const snapshot = await request<PanabotSnapshot>({
-        command: { ...command, commandId: crypto.randomUUID() },
+        command: { ...command, commandId },
         type: 'command',
       });
       setState((current) =>

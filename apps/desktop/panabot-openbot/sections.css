@@ -334,6 +334,20 @@
   min-inline-size: 0;
   flex: 1;
 }
+.panabot-workflow .wfn-tab-row .agent-threads-tab-title {
+  flex: 1;
+  white-space: nowrap;
+  text-align: left;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-tab {
+  flex-direction: row-reverse;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-tab-title {
+  text-align: right;
+}
+:root[dir='rtl'] .panabot-workflow .wfn-tab-row .agent-threads-title-numbered {
+  justify-content: flex-end;
+}
 .panabot-workflow-scroll {
   flex: 1;
   min-block-size: 0;
@@ -431,6 +445,16 @@
 .panabot-workflow .panabot-run-steps > li {
   border-block-start: 1px solid var(--openbot-border);
   padding: 8px 4px;
+  overflow-wrap: anywhere;
+}
+.panabot-workflow .panabot-run-reason {
+  margin-block: 4px;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-workflow .panabot-run-steps .panabot-actions {
+  justify-content: flex-start;
+  margin-block-start: 4px;
 }
 
 /* Size the inspector against the PanaBot content column, including the user's open sidebars. */

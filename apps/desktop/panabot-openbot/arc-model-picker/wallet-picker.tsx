@@ -96,11 +96,6 @@ export function WalletPicker({
                   <bdi data-wallet-name className={styles.triggerName} title={option.label}>
                     {option.label}
                   </bdi>
-                  {(!option.balance || status(option.balance)) && (
-                    <span className={styles.walletBalance}>
-                      {option.balance ? status(option.balance) : description(option)}
-                    </span>
-                  )}
                 </span>
                 {option.balance && <WalletAmount amount={option.balance.amount} />}
                 <span aria-hidden className={styles.walletCheckSlot}>
@@ -108,6 +103,11 @@ export function WalletPicker({
                     <Check size={14} />
                   </DropdownMenu.ItemIndicator>
                 </span>
+                {(!option.balance || status(option.balance)) && (
+                  <span aria-hidden className={styles.walletBalance}>
+                    {option.balance ? status(option.balance) : description(option)}
+                  </span>
+                )}
               </DropdownMenu.RadioItem>
             ))}
           </DropdownMenu.RadioGroup>

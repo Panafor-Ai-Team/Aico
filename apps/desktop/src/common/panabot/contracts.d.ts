@@ -258,7 +258,12 @@ export type PanabotCommand = { commandId: string } & (
     }
   | { id: string; type: 'cancelRun' }
   | { answer: string; id: string; type: 'answerRun' }
-  | { expectedStatus: 'blocked' | 'needs_review' | 'paused'; id: string; type: 'retryRun' }
+  | {
+      expectedStatus: 'blocked' | 'needs_review' | 'paused';
+      id: string;
+      reviewConfirmed?: true;
+      type: 'retryRun';
+    }
   | (PanabotEdit & { botIds: string[]; name: string; type: 'saveGroup' })
   | (PanabotEdit & { botIds: string[]; content: string; name: string; type: 'saveSkill' })
   | (PanabotEdit & Omit<PanabotContact, 'id' | 'revision'> & { type: 'saveContact' })

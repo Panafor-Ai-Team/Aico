@@ -26,29 +26,22 @@ import {
   SettingRows,
 } from '../packages/ui/src/features/workflows/workflow-setting-rows';
 import { WorkflowsEmpty } from '../packages/ui/src/features/workflows/WorkflowsEmpty';
-import type {
-  PanabotCommand,
-  PanabotRun,
-  PanabotSnapshot,
-  PanabotWorkflow,
-} from '../src/common/panabot/contracts';
-import type { WorkspaceClient } from './client';
+import type { PanabotRun, PanabotSnapshot, PanabotWorkflow } from '../src/common/panabot/contracts';
+import type { CommandInput, WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
-import { sectionTerms } from './sectionLabels';
+import { runReasonLabel } from './presentation';
+import { WorkspaceDialog } from './WorkspaceEditors';
 
 interface Props {
+  client: WorkspaceClient;
   openRun?: (run: PanabotRun) => void;
-  request: WorkspaceClient['request'];
   state: EmbeddedWorkspace;
 }
 type Step = PanabotWorkflow['steps'][number];
 type DraftStep = Step & { key: string };
 type Draft = Pick<PanabotWorkflow, 'name'> & { original?: PanabotWorkflow; steps: DraftStep[] };
-type WorkflowCommand = Extract<PanabotCommand, { type: 'saveWorkflow' | 'startWorkflow' }>;
-type InputCommand =
-  | Omit<Extract<WorkflowCommand, { type: 'saveWorkflow' }>, 'commandId'>
-  | Omit<Extract<WorkflowCommand, { type: 'startWorkflow' }>, 'commandId'>;
+type InputCommand = Extract<CommandInput, { type: 'retryRun' | 'saveWorkflow' | 'startWorkflow' }>;
 
 const en = {
   add: 'Add step',
@@ -65,9 +58,12 @@ const en = {
   needAgent: 'Create an agent to assign a workflow step.',
   none: 'None',
   prompt: 'Starting prompt',
-  queued: 'Workflow queued.',
   reload: 'Reload saved version',
   remove: 'Remove step',
+  resumeStep: 'Resume step',
+  retryStep: 'Retry step',
+  retryQuestion: 'Retry this step?',
+  retryWarning: 'The previous request was sent to the model. Retrying may use wallet credit again.',
   run: 'Run workflow',
   step: 'Step',
   unavailable: 'Choose an active agent for each step.',
@@ -82,6 +78,7 @@ const en = {
   skipped: 'Skipped by condition',
   succeeded: 'Completed',
   waiting_user: 'Waiting for you',
+  waitingPrevious: 'Waiting for the previous step',
 };
 const fa: typeof en = {
   add: 'افزودن گام',
@@ -97,9 +94,13 @@ const fa: typeof en = {
   needAgent: 'برای تعیین مسئول گام، یک ایجنت بسازید.',
   none: 'هیچ‌کدام',
   prompt: 'درخواست آغازین',
-  queued: 'گردش‌کار در صف اجرا قرار گرفت.',
   reload: 'بارگیری نسخهٔ ذخیره‌شده',
   remove: 'حذف گام',
+  resumeStep: 'ادامهٔ گام',
+  retryStep: 'اجرای دوبارهٔ گام',
+  retryQuestion: 'این گام دوباره اجرا شود؟',
+  retryWarning:
+    'درخواست قبلی به مدل ارسال شده است. اجرای دوباره ممکن است دوباره از اعتبار کیف پول کم کند.',
   run: 'اجرای گردش‌کار',
   step: 'گام',
   unavailable: 'برای هر گام یک ایجنت فعال انتخاب کنید.',
@@ -114,6 +115,7 @@ const fa: typeof en = {
   skipped: 'ردشده به‌دلیل شرط',
   succeeded: 'تکمیل‌شده',
   waiting_user: 'منتظر پاسخ شما',
+  waitingPrevious: 'منتظر نتیجهٔ گام قبلی',
 };
 const fr: typeof en = {
   add: 'Ajouter une étape',
@@ -130,9 +132,13 @@ const fr: typeof en = {
   needAgent: 'Créez un agent à affecter à une étape.',
   none: 'Aucun',
   prompt: 'Demande initiale',
-  queued: 'Flux mis en file d’attente.',
   reload: 'Recharger la version enregistrée',
   remove: 'Supprimer l’étape',
+  resumeStep: 'Reprendre l’étape',
+  retryStep: 'Relancer l’étape',
+  retryQuestion: 'Relancer cette étape ?',
+  retryWarning:
+    'La requête précédente a été envoyée au modèle. Une nouvelle tentative peut de nouveau débiter votre portefeuille.',
   run: 'Exécuter le flux',
   step: 'Étape',
   unavailable: 'Choisissez un agent actif pour chaque étape.',
@@ -147,7 +153,11 @@ const fr: typeof en = {
   skipped: 'Ignorée selon la condition',
   succeeded: 'Terminée',
   waiting_user: 'Votre réponse est attendue',
+  waitingPrevious: 'En attente du résultat de l’étape précédente',
 };
+
+const skippedByCondition = (run: PanabotRun) => run.reason === 'PANABOT_WORKFLOW_CONDITION';
+const finishedStep = (run: PanabotRun) => run.status === 'succeeded' || skippedByCondition(run);
 
 function move<T>(values: readonly T[], index: number, target: number): T[] {
   const next = [...values];
@@ -192,7 +202,7 @@ export function WorkflowView(props: Props) {
   const [contact, setContact] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<'conflict' | 'unavailable' | 'error'>();
-  const [queued, setQueued] = createSignal(false);
+  const [reviewRun, setReviewRun] = createSignal<string>();
   const retries = new Map<string, string>();
   const tabs = createMemo(() => {
     const byId = new Map(workflows().map((flow) => [flow.id, flow]));
@@ -247,7 +257,7 @@ export function WorkflowView(props: Props) {
     if (selected()?.id !== id) {
       setPrompt('');
       setContact('');
-      setQueued(false);
+      setReviewRun(undefined);
       setError(undefined);
     }
     if (!orderedIds().includes(id)) setTabOrder([...orderedIds(), id]);
@@ -258,7 +268,7 @@ export function WorkflowView(props: Props) {
     if (current && !ids.includes(current)) {
       setPrompt('');
       setContact('');
-      setQueued(false);
+      setReviewRun(undefined);
       setError(undefined);
       setChosen(ids.at(-1));
     }
@@ -272,7 +282,6 @@ export function WorkflowView(props: Props) {
   const edit = (flow?: PanabotWorkflow) => {
     if (busy()) return;
     setError(undefined);
-    setQueued(false);
     setDraft({
       name: flow?.name ?? '',
       original: flow,
@@ -301,12 +310,8 @@ export function WorkflowView(props: Props) {
     retries.set(fingerprint, commandId);
     setBusy(true);
     setError(undefined);
-    setQueued(false);
     try {
-      const snapshot = await props.request<PanabotSnapshot>({
-        type: 'command',
-        command: { ...command, commandId },
-      });
+      const snapshot = await props.client.command(command, commandId);
       retries.delete(fingerprint);
       return snapshot;
     } catch (cause) {
@@ -369,10 +374,17 @@ export function WorkflowView(props: Props) {
         prompt: text,
         ...(contactId && { contactId }),
       })) &&
-      selected()?.id === flow.id
-    ) {
-      if (prompt().trim() === text) setPrompt('');
-      setQueued(true);
+      selected()?.id === flow.id &&
+      prompt().trim() === text
+    )
+      setPrompt('');
+  };
+  const resume = (run: PanabotRun) => {
+    if (run.status === 'needs_review') {
+      setError(undefined);
+      setReviewRun(run.id);
+    } else if (run.status === 'paused' || run.status === 'blocked') {
+      void transact({ expectedStatus: run.status, id: run.id, type: 'retryRun' });
     }
   };
   const rename = async (id: string, name: string) => {
@@ -387,19 +399,18 @@ export function WorkflowView(props: Props) {
       });
   };
   const feedback = () => (
-    <>
-      <Show when={error()}>
-        {(reason) => (
-          <p role="alert">
-            {reason() === 'error' ? common().error : copy()[reason() as 'conflict' | 'unavailable']}
-          </p>
-        )}
-      </Show>
-      <Show when={queued()}>
-        <p role="status">{copy().queued}</p>
-      </Show>
-    </>
+    <Show when={error()}>
+      {(reason) => (
+        <p role="alert">
+          {reason() === 'error' ? common().error : copy()[reason() as 'conflict' | 'unavailable']}
+        </p>
+      )}
+    </Show>
   );
+  const statusText = (run: PanabotRun) =>
+    skippedByCondition(run)
+      ? copy().skipped
+      : copy()[run.status === 'queued' ? 'pending' : run.status];
 
   return (
     <section
@@ -563,10 +574,20 @@ export function WorkflowView(props: Props) {
                       <Show when={recent().length}>
                         <h3>{copy().history}</h3>
                         <For each={recent()} keyed={(group) => group.id}>
-                          {(group) => (
-                            <details class="wfn-card">
+                          {(group, executionIndex) => (
+                            <details class="wfn-card" open={executionIndex() === 0}>
                               <summary>
-                                {sectionTerms(props.state.locale).execution} ·{' '}
+                                <span aria-live={executionIndex() === 0 ? 'polite' : undefined}>
+                                  {(() => {
+                                    const firstUnfinished = group().steps.find(
+                                      (run) => !finishedStep(run),
+                                    );
+                                    return firstUnfinished
+                                      ? statusText(firstUnfinished)
+                                      : copy().succeeded;
+                                  })()}
+                                </span>{' '}
+                                ·{' '}
                                 {t('workflow.canvas.switcher.steps', {
                                   count: group().steps.length,
                                 })}{' '}
@@ -577,36 +598,74 @@ export function WorkflowView(props: Props) {
                               </summary>
                               <ol class="panabot-run-steps">
                                 <For each={group().steps} keyed={(item) => item.id}>
-                                  {(record) => {
+                                  {(record, stepIndex) => {
                                     const status = () => {
-                                      const item = record();
-                                      return item.reason === 'PANABOT_WORKFLOW_CONDITION'
-                                        ? copy().skipped
-                                        : copy()[
-                                            item.status === 'queued' ? 'pending' : item.status
-                                          ];
+                                      const waitForPrevious =
+                                        record().status === 'queued' &&
+                                        group()
+                                          .steps.slice(0, stepIndex())
+                                          .some((run) => !finishedStep(run));
+                                      return waitForPrevious
+                                        ? copy().waitingPrevious
+                                        : statusText(record());
                                     };
+                                    const progress = () => {
+                                      const active = props.client.progress();
+                                      return record().status === 'running' &&
+                                        active?.id === record().id
+                                        ? active.text
+                                        : undefined;
+                                    };
+                                    const canResume = () =>
+                                      ['blocked', 'needs_review', 'paused'].includes(
+                                        record().status,
+                                      );
                                     return (
                                       <li>
                                         <strong>
                                           {stepTitle(record().workflow!.step - 1)} ·{' '}
                                           {agentName(record().botId)} · {status()}
                                         </strong>
-                                        <Show when={record().result}>
-                                          <ClampedText value={record().result} />
+                                        <Show
+                                          when={
+                                            !skippedByCondition(record()) &&
+                                            runReasonLabel(props.state, record())
+                                          }
+                                        >
+                                          {(reason) => <p class="panabot-run-reason">{reason()}</p>}
                                         </Show>
-                                        <Show when={props.openRun}>
-                                          {(open) => (
+                                        <Show when={record().result || progress()}>
+                                          {(result) => <ClampedText value={result()} />}
+                                        </Show>
+                                        <div class="panabot-actions">
+                                          <Show
+                                            when={canResume() && activeIds().has(record().botId)}
+                                          >
                                             <Button
+                                              disabled={busy()}
                                               size="xs"
                                               type="button"
-                                              variant="ghost"
-                                              onClick={() => open()(record())}
+                                              variant="outline"
+                                              onClick={() => resume(record())}
                                             >
-                                              {t('conversation.tasks.panel.openInChat')}
+                                              {record().status === 'needs_review'
+                                                ? copy().retryStep
+                                                : copy().resumeStep}
                                             </Button>
-                                          )}
-                                        </Show>
+                                          </Show>
+                                          <Show when={props.openRun}>
+                                            {(open) => (
+                                              <Button
+                                                size="xs"
+                                                type="button"
+                                                variant="ghost"
+                                                onClick={() => open()(record())}
+                                              >
+                                                {t('conversation.tasks.panel.openInChat')}
+                                              </Button>
+                                            )}
+                                          </Show>
+                                        </div>
                                       </li>
                                     );
                                   }}
@@ -776,6 +835,36 @@ export function WorkflowView(props: Props) {
               </div>
             </form>
           </div>
+        )}
+      </Show>
+      <Show when={reviewRun()}>
+        {(id) => (
+          <WorkspaceDialog close={() => setReviewRun(undefined)} title={copy().retryQuestion}>
+            <div class="panabot-edit-form">
+              <p>{copy().retryWarning}</p>
+              <div class="panabot-actions">
+                <Button type="button" variant="ghost" onClick={() => setReviewRun(undefined)}>
+                  {common().cancel}
+                </Button>
+                <Button
+                  disabled={busy()}
+                  type="button"
+                  onClick={() => {
+                    const runId = id();
+                    setReviewRun(undefined);
+                    void transact({
+                      expectedStatus: 'needs_review',
+                      id: runId,
+                      reviewConfirmed: true,
+                      type: 'retryRun',
+                    });
+                  }}
+                >
+                  {copy().retryStep}
+                </Button>
+              </div>
+            </div>
+          </WorkspaceDialog>
         )}
       </Show>
     </section>

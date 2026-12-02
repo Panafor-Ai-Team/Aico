@@ -87,9 +87,12 @@
     white-space: nowrap;
   }
   .walletBalance {
+    grid-column: 2 / -1;
+    grid-row: 2;
     color: var(--text-secondary);
     font-size: var(--text-xs);
     line-height: 1.5;
+    overflow-wrap: anywhere;
   }
   .walletAmount {
     display: inline-flex;
@@ -128,12 +131,13 @@
     inline-size: 13px;
   }
   .walletMenu .walletAmount {
-    flex-shrink: 0;
-    max-inline-size: 60%;
+    grid-column: 3;
+    grid-row: 1;
   }
   .walletCheckSlot {
     display: inline-flex;
-    flex: 0 0 14px;
+    grid-column: 4;
+    grid-row: 1;
     color: var(--text-secondary);
   }
   @media (max-width: 639px) {
@@ -446,7 +450,10 @@
     background: var(--surface-muted);
   }
   .walletMenu .row {
-    gap: 8px;
+    display: grid;
+    grid-template-columns: 18px minmax(0, 1fr) fit-content(60%) 14px;
+    align-content: center;
+    gap: 2px 8px;
     min-height: 48px;
     padding-block: 6px;
   }

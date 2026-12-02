@@ -514,7 +514,8 @@ export async function readModelTurn(
   const reader = body.getReader();
   let output = '';
   let length = 0;
-  let stop = '';
+  let stop: string | undefined;
+  let finalUsage = false;
   let calls: ToolCalls = [];
   let resolvedModelId: string | undefined;
   let totalTokens: number | undefined;
@@ -532,6 +533,17 @@ export async function readModelTurn(
       ({ data, event }) => {
         if (!data) return;
         if (event === 'error') return uncertain();
+        if (
+          [
+            'base64_image',
+            'content_part',
+            'reasoning',
+            'reasoning_part',
+            'text',
+            'tool_calls',
+          ].includes(event)
+        )
+          finalUsage = false;
         if (
           !['text', 'content_part', 'resolved_model', 'stop', 'tool_calls', 'usage'].includes(event)
         )
@@ -561,10 +573,11 @@ export async function readModelTurn(
             output,
             uncachedInput,
           };
-          totalTokens =
+          const total =
             count(value?.totalTokens) ??
-            (input !== undefined && output !== undefined ? count(input + output) : undefined) ??
-            totalTokens;
+            (input !== undefined && output !== undefined ? count(input + output) : undefined);
+          totalTokens = total ?? totalTokens;
+          finalUsage = output !== undefined && output > 0 && total !== undefined && total >= output;
           for (const field of Object.keys(counts) as (keyof typeof counts)[]) {
             const amount = counts[field];
             if (amount !== undefined) (usage ??= {})[field] = amount;
@@ -607,18 +620,21 @@ export async function readModelTurn(
       if (output.length !== previousLength) onText?.(output.slice(0, 16_000));
     }
     signal.throwIfAborted();
-    const reason = stop.toLowerCase();
+    const reason = stop?.toLowerCase();
     if (
       calls.length &&
-      ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
+      ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(
+        reason ?? '',
+      )
     )
       return result();
-    if (
-      calls.length ||
-      !output.trim() ||
-      !['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason)
-    )
-      return uncertain();
+    // The managed gateway can emit just usage from a provider's terminal
+    // chunk. Require metered output and clean EOF after the last content event.
+    const completed =
+      reason === undefined
+        ? finalUsage
+        : ['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason);
+    if (calls.length || !output.trim() || !completed) return uncertain();
     return result();
   } finally {
     signal.removeEventListener('abort', cancel);

@@ -174,6 +174,67 @@ describe('PanabotRepository with a real private SQLite database', () => {
     ).toBe('cancelled');
   });
 
+  it('resumes an uncertain workflow step only after confirmation and retains its receipts and successor', () => {
+    const scope = { ...personal, organizationId: 'acme' };
+    let repo = open(scope);
+    const bot = newBot(repo);
+    const [workflow] = repo.execute({
+      commandId: randomUUID(),
+      name: 'Briefing',
+      steps: [
+        { botId: bot.id, instruction: 'Research' },
+        { botId: bot.id, instruction: 'Summarize' },
+      ],
+      type: 'saveWorkflow',
+    }).workflows;
+    expect(
+      repo.execute({
+        commandId: randomUUID(),
+        expectedRevision: workflow.revision,
+        id: workflow.id,
+        prompt: 'Prepare a briefing',
+        type: 'startWorkflow',
+      }).runs,
+    ).toHaveLength(2);
+    const first = repo.nextQueuedRun()!;
+    const oldReceipt = repo.recordDispatch(first.id, 'acme');
+    repo.transitionRun(first.id, 'needs_review', { reason: 'PANABOT_REQUEST_UNCERTAIN' });
+    const retry = {
+      commandId: randomUUID(),
+      expectedStatus: 'needs_review',
+      id: first.id,
+      type: 'retryRun',
+    } as const;
+    expect(repo.nextQueuedRun()).toBeNull();
+    repo.close();
+    repo = open(scope);
+    expect(repo.nextQueuedRun()).toBeNull();
+    expect(() => repo.execute(retry)).toThrow('PANABOT_GROUP_REVIEW');
+    const confirmed = { ...retry, reviewConfirmed: true } as const;
+    const retried = repo.execute(confirmed).runs.find((run) => run.id === first.id);
+    expect(repo.execute(confirmed).runs).toHaveLength(2);
+    expect(retried).toMatchObject({
+      requests: [{ id: oldReceipt, status: 'uncertain' }],
+      status: 'queued',
+      workflow: first.workflow,
+    });
+    expect(() => repo.execute({ ...confirmed, commandId: randomUUID() })).toThrow(
+      'PANABOT_STATUS_CONFLICT',
+    );
+    expect(repo.nextQueuedRun()?.id).toBe(first.id);
+    expect(repo.nextQueuedRun()).toBeNull();
+    const newReceipt = repo.recordDispatch(first.id, 'acme');
+    repo.settleRequest(first.id, newReceipt, 'completed', { totalTokens: 20 });
+    repo.transitionRun(first.id, 'succeeded', { result: 'Research findings' });
+    const second = repo.nextQueuedRun()!;
+    expect(second.workflow).toMatchObject({ executionId: first.workflow!.executionId, step: 2 });
+    expect(second.prompt).toContain('Previous workflow step result:\nResearch findings');
+    expect(repo.getRun(first.id)?.requests).toMatchObject([
+      { id: oldReceipt, status: 'uncertain' },
+      { id: newReceipt, status: 'completed', totalTokens: 20 },
+    ]);
+  });
+
   it('upgrades local v1 storage while keeping existing bots and receipts', () => {
     const repo = open(),
       bot = newBot(repo);

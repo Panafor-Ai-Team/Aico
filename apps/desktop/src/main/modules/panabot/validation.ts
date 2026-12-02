@@ -54,6 +54,7 @@ const command = z.discriminatedUnion('type', [
       commandId: id,
       expectedStatus: z.enum(['paused', 'blocked', 'needs_review']),
       id,
+      reviewConfirmed: z.literal(true).optional(),
       type: z.literal('retryRun'),
     })
     .strict(),

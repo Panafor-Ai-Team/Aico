@@ -46,7 +46,7 @@ const transitions: Record<PanabotRunStatus, readonly PanabotRunStatus[]> = {
   blocked: ['queued', 'cancelled'],
   cancelled: [],
   failed: [],
-  needs_review: ['cancelled'],
+  needs_review: ['queued', 'cancelled'],
   paused: ['queued', 'cancelled'],
   queued: ['running', 'paused', 'cancelled', 'blocked'],
   running: [
@@ -492,6 +492,13 @@ export class PanabotRepository {
         if (run.status !== command.expectedStatus) throw new Error('PANABOT_STATUS_CONFLICT');
         this.bot(run.botId);
         if (run.status === 'needs_review') {
+          if (run.workflow && command.reviewConfirmed) {
+            // Retry the same logical step after explicit review. Keep its
+            // previous receipts and the downstream steps' dependency intact.
+            this.updateStatus(run, 'queued', { result: '' });
+            this.emit('run.retried', run.id);
+            return;
+          }
           // A grouped branch can already have had external effects. Its ambiguous result cannot satisfy its parent.
           if (run.groupId || run.parentId || run.workflow) throw new Error('PANABOT_GROUP_REVIEW');
           if (this.database.prepare('SELECT id FROM runs WHERE retry_of = ?').get(run.id)) return;

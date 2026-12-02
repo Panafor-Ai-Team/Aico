@@ -427,7 +427,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
           />
         </Show>
         <Show when={page() === 'workflows'}>
-          <WorkflowView openRun={openRun} request={props.client.request} state={props.state} />
+          <WorkflowView client={props.client} openRun={openRun} state={props.state} />
         </Show>
         <Show when={page() === 'usage'}>
           <Loading

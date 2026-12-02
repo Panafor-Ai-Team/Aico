@@ -420,6 +420,69 @@ describe('desktop device, account and model boundary', () => {
     expect((await snapshot(s)).artifacts).toEqual([]);
   });
 
+  it('keeps a managed chat reply when its terminal frame contains metering without a stop event', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const text = 'سلام! پاسخ آماده است.';
+    modelText =
+      frame('resolved_model', 'mimo-v2.6-pro') +
+      frame('text', 'سلام! ') +
+      frame('text', 'پاسخ آماده است.') +
+      frame('usage', { totalInputTokens: 40, totalOutputTokens: 12, totalTokens: 52 }) +
+      frame('speed', { totalTokens: 52 });
+    await runtime.send(s, { botId, commandId: uuid(), prompt: 'سلام', type: 'startRun' });
+    await vi.waitFor(async () => {
+      const { runs, artifacts } = await snapshot(s);
+      expect(runs[0]).toMatchObject({ result: text, status: 'succeeded' });
+      expect(runs[0].requests).toMatchObject([
+        {
+          organizationId: 'acme',
+          resolvedModelId: 'mimo-v2.6-pro',
+          status: 'completed',
+          totalTokens: 52,
+        },
+      ]);
+      expect(artifacts).toHaveLength(1);
+    });
+    expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('still requires a complete reply when the stream ends without a successful stop event', async () => {
+    const usage = frame('usage', { totalInputTokens: 5, totalOutputTokens: 2, totalTokens: 7 });
+    const text = frame('text', 'Started');
+    const incomplete = [
+      usage,
+      text + frame('usage', { totalTokens: 7 }),
+      text + frame('usage', { totalInputTokens: 7, totalOutputTokens: 0, totalTokens: 7 }),
+      text + usage + frame('text', ' continued'),
+      text + usage + frame('reasoning_part', { content: ' unfinished', partType: 'text' }),
+      text + usage + frame('stop', 'abort'),
+      text + usage + frame('error', { type: 'gateway_error' }),
+      text +
+        frame('tool_calls', [
+          { function: { arguments: '{}', name: 'ask_user' }, id: 'q1', index: 0, type: 'function' },
+        ]) +
+        usage,
+    ];
+    for (const fixture of incomplete) {
+      await expect(
+        readModelTurn(new Response(fixture).body!, new AbortController().signal),
+      ).rejects.toThrow('PANABOT_REQUEST_UNCERTAIN');
+    }
+    const interrupted = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(text + usage));
+      },
+      pull(controller) {
+        controller.error(new Error('connection lost'));
+      },
+    });
+    await expect(readModelTurn(interrupted, new AbortController().signal)).rejects.toThrow(
+      'connection lost',
+    );
+  });
+
   it('revokes an in-flight device operation and rejects a late model response', async () => {
     runtime.setConsent(true);
     hold = true;
@@ -449,6 +512,15 @@ describe('desktop device, account and model boundary', () => {
     expect(() => readCommand({ commandId: uuid(), type: 'unknown' })).toThrow(
       'PANABOT_INVALID_INPUT',
     );
+    expect(() =>
+      readCommand({
+        commandId: uuid(),
+        expectedStatus: 'needs_review',
+        id: uuid(),
+        reviewConfirmed: false,
+        type: 'retryRun',
+      }),
+    ).toThrow('PANABOT_INVALID_INPUT');
     expect(() => new PanabotFiles(root).path('../outside', 'report')).toThrow(
       'PANABOT_INVALID_INPUT',
     );

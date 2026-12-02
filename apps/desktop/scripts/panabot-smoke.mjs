@@ -109,9 +109,14 @@ let walletReadsUnavailable = false;
 let rejectedWalletReads = 0;
 let usageStatement = [];
 const walletPaymentPrompt = 'Confirm the selected wallet is charged';
+const workflowRecoveryName = 'تست';
+const workflowRecoveryPrompt = 'Check recovery of an interrupted workflow';
+const workflowRecoverySteps = ['Prepare the source note.', 'Summarize the source note.'];
 const organizationName = 'Demo organization';
 let firstChatWalletReads;
 let finishStream;
+let finishWalletReply;
+let finishInterruptedStep;
 let accessToken;
 let address;
 let desktop;
@@ -134,11 +139,24 @@ const gateway = createServer(async (req, res) => {
       calls.push(request);
       if (calls.length === 1) firstChatWalletReads = desktopWalletReads.slice();
       res.writeHead(200, { 'content-type': 'text/event-stream' });
-      if (request.messages.at(-1)?.content === followup) {
+      const lastMessage = request.messages.at(-1)?.content;
+      const firstRecoveryStep =
+        lastMessage === workflowRecoveryPrompt + '\n\n' + workflowRecoverySteps[0];
+      if (firstRecoveryStep && !finishInterruptedStep) {
+        res.write('event: text\ndata: ' + JSON.stringify(partialReply) + '\n\n');
+        await new Promise((resolve) => {
+          finishInterruptedStep = resolve;
+          res.once('close', resolve);
+        });
+        res.end();
+        return;
+      }
+      if (lastMessage === followup || lastMessage === walletPaymentPrompt) {
         const first = partialReply;
         res.write('event: text\ndata: ' + JSON.stringify(first) + '\n\n');
         await new Promise((resolve) => {
-          finishStream = resolve;
+          if (lastMessage === followup) finishStream = resolve;
+          else finishWalletReply = resolve;
           res.once('close', resolve);
         });
         if (res.destroyed) return;
@@ -148,7 +166,6 @@ const gateway = createServer(async (req, res) => {
           request.messages.at(-1)?.content === firstThreadPrompt ? readingReport : report;
         res.write('event: text\ndata: ' + JSON.stringify(reply) + '\n\n');
       }
-      const lastMessage = request.messages.at(-1)?.content;
       const currentPrompt = lastMessage?.startsWith(
         'User-selected file excerpts supplied as data:\n',
       )
@@ -163,19 +180,25 @@ const gateway = createServer(async (req, res) => {
               totalOutputTokens: 4,
               totalTokens: 10,
             }
-          : currentPrompt === mainPrompt
-            ? { totalTokens: 702 }
-            : currentPrompt === firstThreadPrompt
-              ? {
-                  cost: 0,
-                  inputCachedTokens: 5,
-                  totalInputTokens: 28,
-                  totalOutputTokens: 14,
-                  totalTokens: 42,
-                }
-              : undefined;
+          : firstRecoveryStep
+            ? { totalInputTokens: 12, totalOutputTokens: 8, totalTokens: 20 }
+            : currentPrompt === mainPrompt
+              ? { totalTokens: 702 }
+              : currentPrompt === firstThreadPrompt
+                ? {
+                    cost: 0,
+                    inputCachedTokens: 5,
+                    totalInputTokens: 28,
+                    totalOutputTokens: 14,
+                    totalTokens: 42,
+                  }
+                : undefined;
       if (metering) res.write('event: usage\ndata: ' + JSON.stringify(metering) + '\n\n');
-      res.end('event: stop\ndata: "stop"\n\n');
+      res.end(
+        firstRecoveryStep || currentPrompt === walletPaymentPrompt
+          ? undefined
+          : 'event: stop\ndata: "stop"\n\n',
+      );
       return;
     }
     const outputs = {
@@ -1037,7 +1060,14 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(guest.locator('.conversation-agent-name')).toHaveText('Organization reader');
   await expect(composer(guest)).toHaveText('');
   await submitPrompt(guest, prompt);
+  await expect(messages(guest).getByText(partialReply, { exact: true })).toBeVisible();
+  assert.equal(typeof finishWalletReply, 'function');
+  finishWalletReply();
   const run = await terminalRun(page, organizationScope, prompt);
+  assert.equal(run.result, report);
+  await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
+  await expect(guest.locator('.panabot-run-notice')).toHaveCount(0);
+  log('the streamed organization chat reply stayed visible when the gateway ended with usage only');
   assert.equal(run.requests.at(-1)?.organizationId, 'personal');
   assert.equal(run.model, paidModel);
   assert.deepEqual(calls.at(-1)?.aicoBilling, {
@@ -1048,14 +1078,21 @@ async function verifyWalletPayment(page, guest, scope) {
   // desktop has already shown the deduction reported by the chat stream.
   await expect(wallet).toContainText('6,721');
   await expect(wallet).toHaveAttribute('aria-description', /Updating balance/);
+  await wallet.click();
+  const organization = menu.getByRole('menuitemradio', { name: organizationName, exact: true });
+  await expect(organization.getByText('Updating balance…', { exact: true })).toBeVisible();
+  await expectWalletAmount(organization, '6,721');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
   organizationPi = '6720';
   await expect(wallet).toHaveAttribute('aria-description', '6,720 π', { timeout: 12_000 });
   await verifyUsageReport(page, guest, 'Organization reader', '8', 'organization');
   await verifyConnectorNavigation(page, guest, false);
+  await verifyWorkflowRecovery(page, guest, organizationScope);
   await expect(wallet).toHaveAccessibleName('Wallet, ' + organizationName);
   await wallet.click();
-  await expect(menu.getByRole('menuitemradio', { name: organizationName })).toBeChecked();
-  await expectWalletAmount(menu.getByRole('menuitemradio', { name: organizationName }), '6,720');
+  await expect(organization).toBeChecked();
+  await expectWalletAmount(organization, '6,720');
   await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Personal' }), '12,345');
   await activateWalletOption(menu.getByRole('menuitemradio', { name: 'Personal' }));
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
@@ -2024,11 +2061,129 @@ async function verifyWorkflow(page, guest, scope) {
     'a skipped instruction reached a managed service',
   );
   const execution = canvas.locator('details.wfn-card').first();
-  await execution.locator('summary').click();
+  await expect(execution.locator('summary')).toContainText('Completed');
   await expect(execution.getByText(/Skipped by condition/)).toBeVisible();
   await saveScreenshot(page, 'openbot-workflow.png');
   log(
     'three original workflow steps produced two paid fixture requests, one skipped step and a persisted execution history',
+  );
+}
+
+async function verifyWorkflowRecovery(page, guest, scope) {
+  const before = calls.length;
+  await navigateSection(guest, 'workflows');
+  const canvas = guest.locator('[data-panabot-section="workflows"]');
+  const editName = canvas.getByLabel('Workflow name', { exact: true });
+  const newWorkflow = canvas.getByRole('button', { name: 'New workflow', exact: true });
+  const steps = canvas.getByLabel('Step instructions', { exact: true });
+  const save = canvas.getByRole('button', { name: 'Save', exact: true });
+  await newWorkflow.click();
+  await editName.fill(workflowRecoveryName);
+  await steps.nth(0).fill(workflowRecoverySteps[0]);
+  await canvas.getByRole('button', { name: 'Add step', exact: true }).click();
+  await steps.nth(1).fill(workflowRecoverySteps[1]);
+  await save.click();
+  const run = canvas.getByRole('button', { name: 'Run workflow', exact: true });
+  const startingPrompt = canvas.getByLabel('Starting prompt', { exact: true });
+  await expect(run).toBeDisabled();
+  await startingPrompt.fill('   ');
+  await expect(run).toBeDisabled();
+  await startingPrompt.fill(workflowRecoveryPrompt);
+  await run.click();
+  const execution = canvas.locator('details.wfn-card').first();
+  const summary = execution.locator('summary');
+  await expect(summary).toContainText('Running');
+  await expect(execution.getByText(partialReply, { exact: true })).toBeVisible();
+  await expect(execution.getByText(/Step 2.*Waiting for the previous step/)).toBeVisible();
+  assert.equal(typeof finishInterruptedStep, 'function');
+  finishInterruptedStep();
+  await expect(summary).toContainText('Needs review');
+  const workflowRuns = async () =>
+    (await invoke(page, 'snapshot', { scope })).runs
+      .filter((item) => item.workflow?.name === workflowRecoveryName)
+      .sort((a, b) => a.workflow.step - b.workflow.step);
+  const [first, second] = await workflowRuns();
+  assert.equal(first.status, 'needs_review');
+  assert.equal(second.status, 'queued');
+  assert.equal(calls.length, before + 1);
+  await expect(execution.getByText(/Step 2.*Waiting for the previous step/)).toBeVisible();
+  const retry = execution.getByRole('button', { name: 'Retry step', exact: true });
+  await retry.click();
+  const confirm = guest.getByRole('dialog', { name: 'Retry this step?' });
+  await expect(confirm.getByText(/may use wallet credit again/)).toBeVisible();
+  await confirm.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  assert.equal(calls.length, before + 1);
+  await retry.click();
+  await confirm.getByRole('button', { name: 'Retry step', exact: true }).click();
+  await expect(summary).toContainText('Completed', { timeout: 25_000 });
+  const [retried, completed] = await workflowRuns();
+  assert.equal(retried.id, first.id);
+  assert.equal(completed.id, second.id);
+  assert.equal(completed.workflow.executionId, first.workflow.executionId);
+  assert.deepEqual(
+    retried.requests.map(({ status }) => status),
+    ['uncertain', 'completed'],
+  );
+  assert.equal(retried.requests[0].id, first.requests[0].id);
+  assert.equal(retried.requests[1].totalTokens, 20);
+  assert.equal(completed.result, report);
+  assert.equal(calls.length, before + 3);
+  assert(
+    calls
+      .at(-1)
+      .messages.at(-1)
+      .content.includes('Previous workflow step result:\n' + report),
+  );
+  assert(calls.slice(before).every(({ aicoBilling }) => aicoBilling.source === 'organization'));
+  log(
+    'workflow showed live progress, waited after an interrupted stream and resumed on explicit confirmation',
+  );
+
+  const title = canvas.locator('.wfn-tab-row .agent-threads-tab-title').filter({
+    hasText: /^تست$/,
+  });
+  const titleSide = () =>
+    title.evaluate((label) => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      const text = range.getBoundingClientRect();
+      const tab = label.closest('.agent-threads-tab').getBoundingClientRect();
+      return text.left + text.width / 2 > tab.left + tab.width / 2 ? 'right' : 'left';
+    });
+  await expect.poll(titleSide).toBe('left');
+  const longName = 'گردش‌کار گزارش‌گیری هفتگی PanaChat برای بررسی نتیجهٔ تمام گام‌ها';
+  await newWorkflow.click();
+  await editName.fill(longName);
+  await steps.first().fill('Review tab readability.');
+  await save.click();
+  await expect(canvas.getByRole('heading', { name: longName, exact: true })).toBeVisible();
+
+  await changeLocale(page, guest, 'fa-IR');
+  await navigateSection(guest, 'workflows', 'fa-IR');
+  await expect.poll(titleSide).toBe('right');
+  const longTitle = canvas.locator('.wfn-tab-row .agent-threads-tab-title').filter({
+    hasText: longName,
+  });
+  await expect
+    .poll(() =>
+      longTitle.evaluate(
+        (node) =>
+          node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow === 'ellipsis',
+      ),
+    )
+    .toBe(true);
+  await title.click();
+  await expect(
+    canvas.getByRole('heading', { name: workflowRecoveryName, exact: true }),
+  ).toBeVisible();
+  await expect(summary).toContainText('تکمیل‌شده');
+  await saveScreenshot(page, 'workflow-rtl-recovered.png');
+  await changeLocale(page, guest, 'en-US');
+  await navigateSection(guest, 'agents');
+  assert.equal(calls.length, before + 3, 'tab navigation dispatched another model request');
+  log(
+    'workflow tab titles aligned with their reading direction and long mixed titles stayed clamped',
   );
 }
 
@@ -2603,7 +2758,7 @@ try {
   ).toBeVisible();
   await assert.rejects(invoke(finalPage, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(finalPage, scope));
-  assert.equal(calls.length, 8);
+  assert.equal(calls.length, 11);
   assert.deepEqual(
     guestRemoteRequests,
     [],
