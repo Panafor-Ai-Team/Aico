@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -55,6 +56,19 @@ afterEach(() => {
 
 it.each(['linux', 'darwin', 'win32'])('checks the packaged resource layout on %s', (platform) => {
   const { check } = makePackage(platform);
+  expect(check).not.toThrow();
+});
+
+it('reads nested resources from a real ASAR archive on the build host', async () => {
+  const require = createRequire(import.meta.url);
+  const builder = createRequire(require.resolve('electron-builder'));
+  const library = createRequire(builder.resolve('app-builder-lib'));
+  const asar = library('@electron/asar');
+  const { check, resources } = makePackage('win32');
+  const app = path.join(resources, 'app');
+  await asar.createPackage(app, path.join(resources, 'app.asar'));
+  rmSync(app, { recursive: true });
+
   expect(check).not.toThrow();
 });
 

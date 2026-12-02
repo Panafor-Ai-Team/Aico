@@ -16,7 +16,7 @@ function inventory(resources) {
     const asar = library('@electron/asar');
     return {
       names: asar.listPackage(archive).map((name) => name.replaceAll('\\', '/').replace(/^\//, '')),
-      read: (name) => asar.extractFile(archive, name).toString('utf8'),
+      read: (name) => asar.extractFile(archive, path.normalize(name)).toString('utf8'),
     };
   }
   const app = path.join(resources, 'app');
