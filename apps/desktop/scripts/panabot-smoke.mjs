@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { _electron as electron, expect } from '@playwright/test';
 
+import { verifyNativePanels } from './panabot-native-smoke.mjs';
 import {
   changeLocale,
   checkEmptyComposer,
@@ -3094,6 +3095,18 @@ async function runChecks() {
         'created agenda.md via chat, verified its UTF-8 bytes independently and opened it in the file library',
       );
     }
+    const botId = (await invoke(page, 'snapshot', { scope })).bots[0].id;
+    await verifyNativePanels({
+      desktop,
+      page,
+      guest,
+      dir,
+      evidenceDir,
+      scope,
+      botId,
+      expected: mode === 'candidate' ? fileContent : run.result,
+      extension: mode === 'candidate' ? '.md' : '.txt',
+    });
     return;
   }
   await verifyWalletSwitchLoading(page, guest);
