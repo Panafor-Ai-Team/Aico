@@ -2,6 +2,12 @@ import integrations from './panabot-integrations';
 import tools from './panabot-tools';
 
 export default {
+  'computer.start': 'Allow desktop control',
+  'computer.active': '{{name}} can control this desktop. Ctrl+Alt+Shift+F12 stops control.',
+  'computer.stop': 'Stop desktop control',
+  'computer.failed':
+    'Could not enable desktop control. Close any app using Ctrl+Alt+Shift+F12 and try again.',
+
   'conversation.create': 'Create conversation',
   'conversation.missions': 'Unfiled missions',
   'conversation.name': 'Conversation name',

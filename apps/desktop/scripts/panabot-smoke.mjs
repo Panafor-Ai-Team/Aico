@@ -2,6 +2,7 @@
 // network namespace. The gateway issues a synthetic test identity. All product
 // calls originate in the packaged app's own renderer and cross its real preload.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -11,6 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { _electron as electron, expect } from '@playwright/test';
 
+import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
+import { verifyNativePanels } from './panabot-native-smoke.mjs';
 import {
   changeLocale,
   checkEmptyComposer,
@@ -30,12 +33,25 @@ assert(
   executable && path.isAbsolute(executable),
   'Pass the absolute path to the packaged executable.',
 );
-assert(
-  Object.values(networkInterfaces())
-    .flat()
-    .every((address) => address.internal),
-  'Run this smoke test in a network namespace with only a loopback interface.',
-);
+if (process.platform === 'win32') {
+  // Verify the disposable runner's firewall before starting the installed binary.
+  const query = `$ErrorActionPreference='Stop'
+    if ((Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -ne 'True' }).Count) { exit 2 }
+    $rule=Get-NetFirewallRule -PolicyStore ActiveStore -Name PanaBotE2EIsolation
+    if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block' -or $rule.Direction -ne 'Outbound') { exit 3 }
+    ($rule | Get-NetFirewallApplicationFilter).Program`;
+  const blocked = execFileSync('powershell.exe', ['-NoProfile', '-Command', query], {
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(path.resolve(blocked).toLowerCase(), executable.toLowerCase());
+} else {
+  assert(
+    Object.values(networkInterfaces())
+      .flat()
+      .every((address) => address.internal),
+    'Run this smoke test in a namespace with only a loopback interface.',
+  );
+}
 const dir = await mkdtemp(path.join(tmpdir(), 'panachat-packaged-smoke-'));
 const profile = path.join(dir, 'profile');
 const storage = path.join(profile, 'storage');
@@ -54,6 +70,9 @@ const paidModel = 'managed/test';
 const autoModel = 'openrouter/auto';
 const botName = 'خلاصه‌نویس جلسه';
 const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
+const filePrompt = 'Create a file called agenda.md with the requested meeting agenda.';
+const fileContent = '# Weekly agenda\n\n- Review the budget\n- برنامهٔ هفته';
+const fileReply = 'The meeting agenda is ready.';
 const mainPrompt = 'Summarize the selected rows.';
 const firstThread = 'Quarterly review';
 const secondThread = 'Separate research';
@@ -202,6 +221,39 @@ const gateway = createServer(async (req, res) => {
       const lastMessage = request.messages.at(-1)?.content;
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (process.env.PANABOT_FILE_CASE === 'computer' && computerReply(request, sending)) {
+        res.end();
+        return;
+      }
+      if (lastMessage === filePrompt) {
+        const names = (request.tools ?? []).map((tool) => tool.function.name);
+        console.info('Tools advertised to this installed agent:', names.join(', '));
+        if (names.includes('create_text_file')) {
+          sending('tool_calls', [
+            {
+              function: {
+                arguments: JSON.stringify({ name: 'agenda.md', content: fileContent }),
+                name: 'create_text_file',
+              },
+              id: 'create-agenda',
+              index: 0,
+              type: 'function',
+            },
+          ]);
+          sending('stop', 'tool_calls');
+        } else {
+          sending('text', 'There is no named file tool in this version.');
+          sending('stop', 'stop');
+        }
+        res.end();
+        return;
+      }
+      if (request.messages.at(-1)?.tool_call_id === 'create-agenda') {
+        sending('text', fileReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
       if (lastMessage?.endsWith(memoryQuestion)) {
         assert(
           request.messages.some(
@@ -534,6 +586,23 @@ async function start() {
     chromiumSandbox: true,
     cwd: dir,
     env: {
+      ...(process.platform === 'win32' &&
+        Object.fromEntries(
+          [
+            'SystemRoot',
+            'WINDIR',
+            'TEMP',
+            'TMP',
+            'USERPROFILE',
+            'LOCALAPPDATA',
+            'APPDATA',
+            'COMSPEC',
+            'ProgramData',
+            'ProgramFiles',
+          ]
+            .map((key) => [key, process.env[key]])
+            .filter(([, value]) => value),
+        )),
       DISPLAY: process.env.DISPLAY,
       HOME: dir,
       LANG: 'C.UTF-8',
@@ -551,6 +620,12 @@ async function start() {
     timeout: 45_000,
   });
   desktop.context().on('request', (request) => {
+    if (
+      request.isNavigationRequest() &&
+      request.url() === 'https://panabot-fixture.test/agenda' &&
+      process.env.PANABOT_FILE_CASE
+    )
+      return;
     if (
       /^https?:/.test(request.url()) &&
       !request.serviceWorker() &&
@@ -2082,6 +2157,26 @@ async function verifyMixedPickerTypography(page, guest) {
 
 async function verifyWindowControls(page, locale, direction) {
   await expect(page.locator('html')).toHaveAttribute('dir', direction);
+  if (process.platform === 'win32') {
+    // The Windows caption buttons are native. Chromium exposes their reserved area.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const overlay = navigator.windowControlsOverlay;
+            const rect = overlay?.getTitlebarAreaRect();
+            return {
+              visible: overlay?.visible,
+              leftAligned: rect && rect.x < 16 && rect.width > innerWidth / 2,
+              controlsOnRight:
+                rect && rect.height > 0 && (innerWidth - rect.right) * devicePixelRatio >= 90,
+            };
+          }),
+        { message: 'Native Windows caption controls occupy the right edge in ' + locale },
+      )
+      .toEqual({ visible: true, leftAligned: true, controlsOnRight: true });
+    return;
+  }
   await expect
     .poll(
       () =>
@@ -2861,7 +2956,7 @@ async function verifyDisplay(guest) {
   );
 }
 
-try {
+async function runChecks() {
   await mkdir(storage, { recursive: true });
   await mkdir(path.join(dir, 'runtime'), { mode: 0o700 });
   await writeFile(attachment, 'quarter,amount\nQ1,10\nQ2,15\n');
@@ -2889,7 +2984,9 @@ try {
 
   // The real OS-backed storage format can vary by platform. Let the installed
   // runtime encrypt the fixture, then seed the disposable settings while closed.
+  console.info('Starting installed Panachat with a clean user profile');
   const first = await start();
+  console.info('Packaged renderer and preload opened at', first.url());
   assert.equal((await invoke(first, 'bootstrap')).ownerKey, null);
   const credentials = await desktop.evaluate(
     ({ safeStorage }, { access, refresh }) => {
@@ -2917,12 +3014,12 @@ try {
     { mode: 0o600 },
   );
   const page = await start();
-  await desktop.evaluate(({ BrowserWindow }, url) => {
-    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL() === url);
-    if (!window) throw new Error('The desktop renderer did not open a window');
+  const nativeWindow = await desktop.browserWindow(page);
+  await nativeWindow.evaluate((window) => {
     window.show();
     window.focus();
-  }, page.url());
+  });
+  await nativeWindow.dispose();
   await page.bringToFront();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const boot = await invoke(page, 'bootstrap');
@@ -2972,6 +3069,73 @@ try {
     name: 'Back to PanaChat',
     exact: true,
   });
+  const mode = process.env.PANABOT_FILE_CASE;
+  if (mode) {
+    assert(['release', 'candidate', 'computer'].includes(mode));
+    await createBot(guest);
+    if (mode === 'computer') {
+      await verifyComputer({ desktop, page, guest, dir, submitPrompt, terminalRun, scope });
+      await close();
+      const restarted = await start();
+      const reopened = await openPanaBot(restarted);
+      assert.deepEqual(await invoke(restarted, 'computerStatus', { scope }), {
+        supported: true,
+        botId: null,
+      });
+      await expect(
+        restarted.getByRole('button', { name: 'Stop desktop control', exact: true }),
+      ).toHaveCount(0);
+      await expect(composer(reopened)).toBeVisible();
+      log('cold restart of the installed application expired the active desktop grant');
+      return;
+    }
+    await submitPrompt(guest, filePrompt);
+    const run = await terminalRun(page, scope, filePrompt);
+    const saved = (await invoke(page, 'snapshot', { scope })).artifacts.filter(
+      (f) => f.runId === run.id,
+    );
+    const entries = await readdir(storage, { recursive: true });
+    if (mode === 'release') {
+      assert.equal(saved.length, 1);
+      assert.match(saved[0].name, /^Report-.+\.txt$/u);
+      assert(!entries.some((file) => path.basename(file) === 'agenda.md'));
+      assert(!calls[0].tools.some((tool) => tool.function.name === 'create_text_file'));
+      log(
+        'REPRODUCED on the released installer: the agent has no file creation tool and creates only a generic report',
+      );
+    } else {
+      assert.equal(run.result, fileReply);
+      assert.deepEqual(
+        saved.map((file) => file.name),
+        ['agenda.md'],
+      );
+      const stored = (await readdir(profile, { recursive: true })).find(
+        (file) => path.basename(file) === 'agenda.md',
+      );
+      assert(stored);
+      assert.equal(await readFile(path.join(profile, stored), 'utf8'), fileContent);
+      await navigateSection(guest, 'files');
+      await guest.locator('.file-row-main').filter({ hasText: 'agenda.md' }).click();
+      await expect(guest.locator('.file-preview-panel')).toContainText('برنامهٔ هفته');
+      await saveScreenshot(page, 'named-file.png');
+      log(
+        'created agenda.md via chat, verified its UTF-8 bytes independently and opened it in the file library',
+      );
+    }
+    const botId = (await invoke(page, 'snapshot', { scope })).bots[0].id;
+    await verifyNativePanels({
+      desktop,
+      page,
+      guest,
+      dir,
+      evidenceDir,
+      scope,
+      botId,
+      expected: mode === 'candidate' ? fileContent : run.result,
+      extension: mode === 'candidate' ? '.md' : '.txt',
+    });
+    return;
+  }
   await verifyWalletSwitchLoading(page, guest);
   await createBot(guest);
   await verifySidebarLayout(page, guest);
@@ -3148,6 +3312,35 @@ try {
   await library.locator('.file-row-main').filter({ hasText: artifact.name }).click();
   await expect(preview).toContainText(report);
   await saveScreenshot(page, 'openbot-files.png');
+  if (process.platform === 'win32') {
+    const rail = guest.locator('nav.window-rail');
+    await rail.getByRole('button', { name: 'Settings', exact: true }).click();
+    const menu = guest.getByRole('dialog');
+    await menu.getByRole('button', { name: 'Computer tools', exact: true }).click();
+    const destination = path.join(dir, 'exported-report.txt');
+    const capture = path.join(dir, 'captured-desktop.png');
+    const choose = (target) =>
+      desktop.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+      }, target);
+    await choose(destination);
+    await page.getByRole('button', { name: 'Save to computer', exact: true }).click();
+    await expect.poll(() => readFile(destination, 'utf8').catch(() => null)).toBe(report);
+    log('exported report outside the app on Windows and verified its exact UTF-8 bytes');
+    await choose(capture);
+    await page.getByRole('button', { name: 'Save screenshot…', exact: true }).click();
+    await expect
+      .poll(async () =>
+        (await readFile(capture).catch(() => Buffer.alloc(0))).subarray(0, 8).toString('hex'),
+      )
+      .toBe('89504e470d0a1a0a');
+    const png = await readFile(capture);
+    assert(png.readUInt32BE(16) >= 640 && png.readUInt32BE(20) >= 480);
+    if (evidenceDir) await writeFile(path.join(evidenceDir, 'native-desktop-capture.png'), png);
+    log('captured the real Windows primary display to a PNG through Computer tools');
+    await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+    await menu.getByRole('button', { name: 'Close', exact: true }).click();
+  }
   await navigateSection(guest, 'agents');
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
   log(
@@ -3373,6 +3566,10 @@ try {
   log(
     'restart retained reports, thread history and consent; user revocation closed the embedded workspace',
   );
+}
+
+try {
+  await runChecks();
 } catch (error) {
   const host = desktop?.windows().find((page) => page.url().startsWith('app://renderer/'));
   if (host && activeScope) {

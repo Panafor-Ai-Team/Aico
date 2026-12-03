@@ -26,7 +26,7 @@ import {
   formatAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
-import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
+import type { ComputerTool } from './device/computer';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -186,6 +186,7 @@ function issuedFor(token: string | null, session: Session): boolean {
 type ToolCalls = ReturnType<typeof parseToolCalls>;
 export interface ModelMessage {
   content: string;
+  desktopImage?: string;
   role: 'assistant' | 'tool' | 'user' | 'system';
   tool_call_id?: string;
   tool_calls?: ToolCalls;
@@ -503,9 +504,7 @@ export class PanabotManagedModel {
     messages: ModelMessage[],
     signal: AbortSignal,
     beforeSend: () => void,
-    tools: (
-      ReturnType<typeof fileTools>[number] | typeof askUserTool | typeof browserSelectionTool
-    )[] = [],
+    tools: ComputerTool[] = [],
     onText?: (text: string) => void,
     reasoningEffort?: PanabotReasoningEffort,
     accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>,
@@ -544,7 +543,17 @@ export class PanabotManagedModel {
       const response = await this.fetcher(server + '/webapi/chat/aico', {
         body: JSON.stringify({
           aicoBilling: payer,
-          messages: prepared,
+          messages: prepared.map(({ desktopImage, ...message }) =>
+            desktopImage
+              ? {
+                  ...message,
+                  content: [
+                    { type: 'text', text: message.content },
+                    { type: 'image_url', image_url: { url: desktopImage } },
+                  ],
+                }
+              : message,
+          ),
           model: selectedModel.id,
           ...(reasoningEffort &&
             selectedModel.reasoningEfforts?.includes(reasoningEffort) && {

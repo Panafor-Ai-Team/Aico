@@ -27,6 +27,7 @@ import { getPanabotBridge, type PanabotScope } from '../bridge';
 import BrowserPanel from '../browser/BrowserPanel';
 import { PanabotNavigationContext } from '../desktopNavigation';
 import DevicePanel from '../device/DevicePanel';
+import { useComputerControl } from '../device/useComputerControl';
 import Dictation from '../Dictation';
 import Library from '../Library';
 import { runReasonKeys } from '../runReasons';
@@ -197,6 +198,8 @@ export default function Workspace({
   const [catalog, setCatalog] = useState<ModelCatalog>();
   const models = catalog?.items ?? emptyModels;
   const modelsLoading = !catalog;
+  const computer = useComputerControl(scope);
+  const [deviceBotId, setDeviceBotId] = useState<string>();
   const [address, setAddress] = useState('');
   const [attempt, setAttempt] = useState(0);
   const { busy, error, refresh, send, snapshot } = useLocalWorkspace(scope);
@@ -366,10 +369,12 @@ export default function Workspace({
       });
     switch (action.type) {
       case 'backToPanaChat': {
+        await bridge.stopComputer({ scope });
         backToPanaChat();
         return null;
       }
       case 'openConnections': {
+        await bridge.stopComputer({ scope });
         const target = scope.organizationId
           ? workspaces.find(
               ({ id, slug }) =>
@@ -443,6 +448,7 @@ export default function Workspace({
       }
       case 'openPanel': {
         setAddress('');
+        setDeviceBotId(action.botId);
         setPanel(action.panel);
         return null;
       }
@@ -451,8 +457,10 @@ export default function Workspace({
         return null;
       }
       case 'selectWallet': {
-        if (action.organizationId !== scope.organizationId)
+        if (action.organizationId !== scope.organizationId) {
+          await bridge.stopComputer({ scope });
           onSelectWallet(action.organizationId, action.resume);
+        }
         return null;
       }
       case 'openWallet': {
@@ -484,6 +492,18 @@ export default function Workspace({
   return (
     <Flexbox className={styles.embeddedLayout} gap={8}>
       {showingPanel && <WorkspaceHeader />}
+      {computer.botId && (
+        <div className={styles.row} role="status">
+          <Text>
+            {t('computer.active', {
+              name: snapshot.bots.find((bot) => bot.id === computer.botId)?.name,
+            })}
+          </Text>
+          <Button danger onClick={() => void computer.change()}>
+            {t('computer.stop')}
+          </Button>
+        </div>
+      )}
       {(error || catalog?.failed) && (
         <div className={styles.row} role="alert">
           <Text type="danger">{t(error ?? 'error.load')}</Text>
@@ -525,7 +545,24 @@ export default function Workspace({
               />
             )}
             {panel === 'device' && (
-              <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+              <>
+                {computer.supported && deviceBotId && !computer.botId && (
+                  <div className={styles.row}>
+                    <Button
+                      disabled={computer.busy}
+                      onClick={() => void computer.change(deviceBotId)}
+                    >
+                      {t('computer.start')}
+                    </Button>
+                    {computer.failed && (
+                      <Text role="alert" type="danger">
+                        {t('computer.failed')}
+                      </Text>
+                    )}
+                  </div>
+                )}
+                <DevicePanel refresh={refresh} scope={scope} snapshot={snapshot} />
+              </>
             )}
             {panel === 'tools' && (
               <WorkspaceToolsPanel scope={scope} send={send} snapshot={snapshot} />

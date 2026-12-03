@@ -58,7 +58,7 @@ export type WorkspaceAction =
   | { id: string; kind: 'attachment' | 'report'; type: 'saveFileCopy' }
   | { type: 'openExternal'; url: string }
   | { type: 'openConnections'; resume: WorkspaceResume }
-  | { panel: WorkspacePanel; type: 'openPanel' }
+  | { botId?: string; panel: WorkspacePanel; type: 'openPanel' }
   | { type: 'refreshWalletBalances' }
   | { text: string; type: 'remember' }
   | { range: PanabotUsageRange; type: 'usage' }

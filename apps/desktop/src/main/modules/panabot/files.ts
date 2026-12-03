@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, rm } from 'node:fs/promises';
+import { mkdir, open, rm, rmdir } from 'node:fs/promises';
 import nodePath from 'node:path';
 
 import { csvParseRows } from 'd3-dsv';
@@ -17,6 +17,18 @@ export interface FileIdentity {
   size: number;
 }
 export const textExtensions = ['txt', 'md', 'csv', 'tsv', 'json', 'log'];
+
+export function validOutputName(name: string) {
+  return (
+    name.length > 0 &&
+    Buffer.byteLength(name) <= 200 &&
+    name === name.trim() &&
+    !name.startsWith('.') &&
+    !/[<>:"/\\|?*\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/u.test(name) &&
+    !/^(?:con|prn|aux|nul|conin\$|conout\$|(?:com|lpt)[0-9¹²³]) *(?:\.|$)/iu.test(name) &&
+    textExtensions.includes(nodePath.extname(name).toLowerCase().slice(1))
+  );
+}
 
 export function redactSensitiveText(text: string): string {
   return text
@@ -118,9 +130,11 @@ export class PanabotFiles {
     return nodePath.join(this.directory, readId(id) + (kind === 'report' ? '.txt' : '.attachment'));
   }
 
-  private async write(id: string, kind: 'attachment' | 'report', data: Buffer) {
+  private async write(id: string, kind: 'attachment' | 'report', data: Buffer, name?: string) {
     await mkdir(this.directory, { mode: 0o700, recursive: true });
-    const path = this.path(id, kind);
+    const path =
+      name === undefined ? this.path(id, kind) : this.reportPath({ id, name, namedFile: true });
+    if (name !== undefined) await mkdir(nodePath.dirname(path), { mode: 0o700 });
     const handle = await open(path, 'wx', 0o600);
     try {
       try {
@@ -174,22 +188,35 @@ export class PanabotFiles {
     return (await readTextFile(this.path(id, 'attachment'))).text;
   }
 
-  async reportBytes(id: string) {
-    return (await readTextFile(this.path(id, 'report'))).data;
+  reportPath(file: { id: string; name: string; namedFile?: boolean }) {
+    if (!file.namedFile) return this.path(file.id, 'report');
+    if (!validOutputName(file.name)) throw new Error('PANABOT_OUTPUT_TYPE');
+    return nodePath.join(this.directory, readId(file.id), file.name);
+  }
+
+  async reportBytes(file: PanabotAttachment & { namedFile?: boolean }) {
+    return (await readTextFile(this.reportPath(file))).data;
+  }
+
+  async discardReport(file: PanabotArtifact) {
+    const path = this.reportPath(file);
+    await rm(path, { force: true });
+    if (file.namedFile) await rmdir(nodePath.dirname(path));
   }
 
   async attachmentBytes(id: string) {
     return (await readTextFile(this.path(id, 'attachment'))).data;
   }
 
-  async report(runId: string, result: string): Promise<PanabotArtifact> {
+  async report(runId: string, result: string, name?: string): Promise<PanabotArtifact> {
     const data = Buffer.from(result, 'utf8');
     const id = randomUUID();
-    await this.write(id, 'report', data);
+    await this.write(id, 'report', data, name);
     return {
       createdAt: Date.now(),
       id,
-      name: 'Report-' + runId.slice(0, 8) + '.txt',
+      name: name ?? 'Report-' + runId.slice(0, 8) + '.txt',
+      ...(name !== undefined && { namedFile: true }),
       runId,
       size: data.length,
     };
