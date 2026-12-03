@@ -1,0 +1,99 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+
+import { WindowsComputerSession } from './computer.mjs';
+import { preparePanabotComputer } from './preparePanabotComputer.mjs';
+
+const ps = 'powershell.exe';
+const baseArgs = ['-NoProfile', '-NonInteractive', '-STA'];
+const encoded = (code) => Buffer.from(code, 'utf16le').toString('base64');
+const fixture = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$f = New-Object Windows.Forms.Form
+$f.Text = 'PanaBot QA Pad'
+$f.StartPosition = 'Manual'
+$f.Location = [Drawing.Point]::new(40,100)
+$f.Size = [Drawing.Size]::new(380,240)
+$b = New-Object Windows.Forms.Button
+$b.Text = 'Verify click'
+$b.Location = [Drawing.Point]::new(20,20)
+$b.Size = [Drawing.Size]::new(180,40)
+$e = New-Object Windows.Forms.TextBox
+$e.Name = 'Sample'
+$e.AccessibleName = 'Sample'
+$e.Location = [Drawing.Point]::new(20,90)
+$e.Width = 270
+$f.Controls.AddRange(@($b,$e))
+$b.Add_Click({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'clicked'),'yes'); $f.Activate(); $e.Focus()})
+$e.Add_TextChanged({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'written'), $e.Text)})
+$f.Add_Shown({ [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
+[void]$f.ShowDialog()
+`;
+
+const root = process.cwd();
+await preparePanabotComputer(root);
+process.resourcesPath = path.join(root, 'build');
+const external = spawn(ps, [...baseArgs, '-EncodedCommand', encoded(fixture)], {
+  env: { ...process.env, PANABOT_CASE_DIR: root },
+  stdio: 'ignore',
+  windowsHide: true,
+});
+const session = new WindowsComputerSession({ ownerKey: 'test', organizationId: null }, 'test');
+const read = (f) => readFile(path.join(root, f), 'utf8').catch(() => '');
+const call = async (name, args) => {
+  const r = await session.call(
+    'desktop_' + name,
+    JSON.stringify(args),
+    new AbortController().signal,
+  );
+  const o = JSON.parse(r.text);
+  console.log(
+    name,
+    'ok',
+    o.ok,
+    'imageBytes',
+    r.image?.length,
+    'details',
+    JSON.stringify(o).slice(0, 2100),
+  );
+  assert(o.ok);
+  return { data: o.data, image: r.image };
+};
+try {
+  for (let i = 0; i < 100 && !(await read('shown')); i++) await delay(100);
+  assert.equal(await read('shown'), 'yes');
+  await session.start();
+  console.log(
+    'Tools',
+    session.tools.map((t) => t.function.name),
+  );
+  const wins = await call('list_windows', { pid: external.pid });
+  const win = wins.data.windows.find((w) => w.title === 'PanaBot QA Pad');
+  assert(win);
+  const target = { pid: external.pid, window_id: win.window_id };
+  const view = await call('get_window_state', {
+    ...target,
+    tree_format: 'elements',
+    include_screenshot: true,
+    max_elements: 20,
+  });
+  const button = view.data.elements.find((e) => e.label === 'Verify click');
+  assert(button?.element_token);
+  assert(view.image?.startsWith('data:image/'));
+  await call('click', { element_token: button.element_token });
+  assert.equal(await read('clicked'), 'yes');
+  await call('type_text', { ...target, delivery_mode: 'foreground', text: 'PanaBot Windows 104' });
+  for (let i = 0; i < 50 && (await read('written')) !== 'PanaBot Windows 104'; i++)
+    await delay(100);
+  assert.equal(await read('written'), 'PanaBot Windows 104');
+  session.stop();
+  await assert.rejects(call('list_windows', target));
+  console.log('Verified native window, image, mouse, typing and revocation');
+} finally {
+  external.kill();
+  session.stop();
+}

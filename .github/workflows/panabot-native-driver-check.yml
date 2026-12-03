@@ -1,0 +1,28 @@
+name: Windows PanaBot native driver contract
+on:
+  push:
+    branches: [codex/panabot-native-driver-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2025
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            apps/desktop/scripts
+            apps/desktop/src/main/modules/panabot/device
+          persist-credentials: false
+      - run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'native-driver-probe'
+          New-Item $dir -ItemType Directory | Out-Null
+          Copy-Item apps/desktop/scripts/preparePanabotComputer.mjs, apps/desktop/scripts/panabot-driver-probe.mjs, apps/desktop/src/main/modules/panabot/device/computer.ts $dir
+          Set-Location $dir
+          npm install --no-audit --no-fund fflate@0.8.2 zod@4 esbuild@0.25.12
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          npx --no-install esbuild computer.ts --bundle --platform=node --format=esm --outfile=computer.mjs
+          if ($LASTEXITCODE) {exit $LASTEXITCODE}
+          node panabot-driver-probe.mjs
+          exit $LASTEXITCODE
