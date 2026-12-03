@@ -176,7 +176,11 @@ export async function verifyComputer({
     await menu.getByRole('button', { name: 'Computer tools', exact: true }).click();
   };
   const allow = async (answer) => {
-    await Promise.all([confirm(desktop.process().pid, answer), enable.click()]);
+    await expect(enable).toBeVisible();
+    const pid = await desktop.evaluate(() => process.pid);
+    console.info('Choosing native consent action', answer, 'in main PID', pid);
+    await Promise.all([confirm(pid, answer), enable.click()]);
+    console.info('Native consent action returned', answer);
   };
   try {
     await expect.poll(() => textAt('shown'), { timeout: 15000 }).toBe('yes');
@@ -222,6 +226,15 @@ foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
     console.info(
       'WINDOWS CONTROL: native decline, global shortcut from external window, absent tools on next request, regrant and visible Stop button verified',
     );
+  } catch (error) {
+    console.info(
+      'Host workspace on control failure',
+      await page
+        .locator('body')
+        .ariaSnapshot({ timeout: 2500 })
+        .catch(() => ''),
+    );
+    throw error;
   } finally {
     external.kill();
     target = undefined;
