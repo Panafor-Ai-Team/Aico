@@ -127,6 +127,15 @@ const confirm = async (procId, answer) => {
   const script = `
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class ConsentInput {
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
+ [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+}
+'@
 $r = [Windows.Automation.AutomationElement]::RootElement
 $pc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$env:PANABOT_DESKTOP_PID)
 $nc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $env:PANABOT_CONFIRM_BUTTON)
@@ -136,11 +145,21 @@ do {
   foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) {
     if (!$w.FindFirst([Windows.Automation.TreeScope]::Descendants,$ac)) {continue}
     $b = $w.FindFirst([Windows.Automation.TreeScope]::Descendants,$nc)
-    if ($b) {$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); exit 0}
+    if ($b -and $w.Current.ClassName -eq '#32770') {
+      $rect=$b.Current.BoundingRectangle
+      if ($rect.IsEmpty) { continue }
+      [void][ConsentInput]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
+      [void][ConsentInput]::SetCursorPos([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2))
+      [ConsentInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 80
+      [ConsentInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
+      Write-Output ('Clicked ' + $b.Current.Name + ' in ' + $w.Current.Name)
+      exit 0
+    }
   }
   Start-Sleep -Milliseconds 100
 } while ((Get-Date) -lt $end)
-$names = foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) { $w.Current.Name }
+$names = foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) { ($w.Current.ClassName + ' ' + $w.Current.Name) }
 throw ('Native consent button missing. Windows for installed application: ' + ($names -join ', '))
 `;
   await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(script)], {
@@ -184,6 +203,17 @@ export async function verifyComputer({
   };
   try {
     await expect.poll(() => textAt('shown'), { timeout: 15000 }).toBe('yes');
+    await desktop.evaluate(({ dialog }) => {
+      const show = dialog.showMessageBox.bind(dialog);
+      globalThis.panabotTestConsent = [];
+      dialog.showMessageBox = async (...args) => {
+        const entry = { title: args.at(-1).title, buttons: args.at(-1).buttons };
+        globalThis.panabotTestConsent.push(entry);
+        const answer = await show(...args);
+        entry.response = answer.response;
+        return answer;
+      };
+    });
     await open();
     await allow('Cancel');
     await expect(enable).toBeEnabled();
@@ -227,6 +257,10 @@ foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
       'WINDOWS CONTROL: native decline, global shortcut from external window, absent tools on next request, regrant and visible Stop button verified',
     );
   } catch (error) {
+    console.info(
+      'Native dialogs during test',
+      await desktop.evaluate(() => globalThis.panabotTestConsent),
+    );
     console.info(
       'Host workspace on control failure',
       await page
