@@ -2113,6 +2113,25 @@ async function verifyMixedPickerTypography(page, guest) {
 
 async function verifyWindowControls(page, locale, direction) {
   await expect(page.locator('html')).toHaveAttribute('dir', direction);
+  if (process.platform === 'win32') {
+    // The Windows caption buttons are native. Chromium exposes their reserved area.
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const overlay = navigator.windowControlsOverlay;
+            const rect = overlay?.getTitlebarAreaRect();
+            return {
+              visible: overlay?.visible,
+              leftAligned: rect && rect.x < 16 && rect.width > innerWidth / 2,
+              controlsOnRight: rect && rect.height > 0 && innerWidth - rect.right >= 90,
+            };
+          }),
+        { message: 'Native Windows caption controls occupy the right edge in ' + locale },
+      )
+      .toEqual({ visible: true, leftAligned: true, controlsOnRight: true });
+    return;
+  }
   await expect
     .poll(
       () =>
@@ -3181,6 +3200,35 @@ try {
   await library.locator('.file-row-main').filter({ hasText: artifact.name }).click();
   await expect(preview).toContainText(report);
   await saveScreenshot(page, 'openbot-files.png');
+  if (process.platform === 'win32') {
+    const rail = guest.locator('nav.window-rail');
+    await rail.getByRole('button', { name: 'Settings', exact: true }).click();
+    const menu = guest.getByRole('dialog');
+    await menu.getByRole('button', { name: 'Computer tools', exact: true }).click();
+    const destination = path.join(dir, 'exported-report.txt');
+    const capture = path.join(dir, 'captured-desktop.png');
+    const choose = (target) =>
+      desktop.evaluate(({ dialog }, filePath) => {
+        dialog.showSaveDialog = async () => ({ canceled: false, filePath });
+      }, target);
+    await choose(destination);
+    await page.getByRole('button', { name: 'Save to computer', exact: true }).click();
+    await expect.poll(() => readFile(destination, 'utf8').catch(() => null)).toBe(report);
+    log('exported report outside the app on Windows and verified its exact UTF-8 bytes');
+    await choose(capture);
+    await page.getByRole('button', { name: 'Save screenshot…', exact: true }).click();
+    await expect
+      .poll(async () =>
+        (await readFile(capture).catch(() => Buffer.alloc(0))).subarray(0, 8).toString('hex'),
+      )
+      .toBe('89504e470d0a1a0a');
+    const png = await readFile(capture);
+    assert(png.readUInt32BE(16) >= 640 && png.readUInt32BE(20) >= 480);
+    if (evidenceDir) await writeFile(path.join(evidenceDir, 'native-desktop-capture.png'), png);
+    log('captured the real Windows primary display to a PNG through Computer tools');
+    await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+    await menu.getByRole('button', { name: 'Close', exact: true }).click();
+  }
   await navigateSection(guest, 'agents');
   await expect(messages(guest).getByText(report, { exact: true })).toBeVisible();
   log(
