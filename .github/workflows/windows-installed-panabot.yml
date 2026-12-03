@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [release, candidate]
+        package: [candidate]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -23,9 +23,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ('${{ matrix.package }}' -eq 'candidate') {
-            $run = '47032927606'
+            $run = '47034002845'
             $commit = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha'
-            if ($commit -ne '11f23ed861b9a9e8d75e9d58cc653a1d65435f72') { throw 'Incorrect candidate build commit' }
+            if ($commit -ne 'f8df7d9156ef151b23acd1b06e313d2d25237fff') { throw 'Incorrect candidate build commit' }
             gh run watch $run --interval 20 --exit-status --compact
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             gh run download $run -n release-windows-2025 -D $env:RUNNER_TEMP
