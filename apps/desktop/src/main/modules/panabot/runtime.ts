@@ -16,6 +16,7 @@ import {
   type RetrievedAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
+import type { ComputerSession } from './device/computer';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -68,6 +69,10 @@ export class PanabotRuntime {
       (text) =>
         text,
     private readonly getBrowserReader: () => BrowserReader | undefined = () => undefined,
+    private readonly getComputer: (
+      scope: PanabotScope,
+      run: PanabotRun,
+    ) => ComputerSession | undefined = () => undefined,
   ) {}
 
   start() {
@@ -331,7 +336,20 @@ export class PanabotRuntime {
       if (!run) return;
       const active = { abort: new AbortController(), id: run.id, sent: false, text: '' };
       worker.active = active;
-      const signal = AbortSignal.any([active.abort.signal, AbortSignal.timeout(5 * 60_000)]);
+      const computer =
+        run.origin === 'chat' &&
+        !run.parentId &&
+        !run.groupId &&
+        !run.workflow &&
+        (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId
+          ? this.getComputer(worker.scope, run)
+          : undefined;
+      const signal = AbortSignal.any([
+        active.abort.signal,
+        AbortSignal.timeout(5 * 60_000),
+        ...(computer ? [computer.signal] : []),
+      ]);
+      const lastTurn = computer ? 11 : 2;
       let received = false;
       let dispatched: string | undefined;
       try {
@@ -381,7 +399,7 @@ export class PanabotRuntime {
         const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
-        for (let turn = 0; turn < 3; turn++) {
+        for (let turn = 0; turn <= lastTurn; turn++) {
           check();
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
@@ -405,8 +423,9 @@ export class PanabotRuntime {
               dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
               active.sent = true;
             },
-            turn < 2
+            turn < lastTurn
               ? [
+                  ...(computer?.tools ?? []),
                   createFileTool,
                   ...fileTools(run.attachmentIds),
                   ...(questionsAvailable ? [askUserTool] : []),
@@ -439,7 +458,7 @@ export class PanabotRuntime {
           );
           if (
             questionsAvailable &&
-            turn < 2 &&
+            turn < lastTurn &&
             actions.length === 1 &&
             actions[0].function.name === 'ask_user'
           ) {
@@ -447,8 +466,9 @@ export class PanabotRuntime {
             waiting = worker.repo.askUser(run.id, redact(redactSensitiveText(question)));
             break;
           }
-          if (turn === 2) throw new Error('PANABOT_TOOL_LIMIT');
+          if (turn === lastTurn) throw new Error('PANABOT_TOOL_LIMIT');
           messages.push({ content: response.text, role: 'assistant', tool_calls: response.calls });
+          let desktopImage: string | undefined;
           for (const call of response.calls) {
             check();
             let output: string;
@@ -468,6 +488,17 @@ export class PanabotRuntime {
                 status: next ? 'pending_successful_reply' : 'skipped',
                 message: 'Reply to the user normally. The app handles memory after the reply.',
               });
+            } else if (call.function.name.startsWith('desktop_')) {
+              if (!computer || this.getComputer(worker.scope, run) !== computer)
+                throw new Error('PANABOT_COMPUTER_STOPPED');
+              const action = await computer.call(
+                call.function.name,
+                call.function.arguments,
+                signal,
+              );
+              check();
+              output = sanitize(action.text);
+              desktopImage = action.image ?? desktopImage;
             } else if (call.function.name === createFileTool.function.name) {
               try {
                 const file = requestedFile(call.function.arguments);
@@ -509,6 +540,15 @@ export class PanabotRuntime {
             check();
             worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
             messages.push({ content: output, role: 'tool', tool_call_id: call.id });
+          }
+          if (desktopImage) {
+            // Keep only the most recent screen image in this run's transient model context.
+            for (const message of messages) delete message.desktopImage;
+            messages.push({
+              role: 'user',
+              content: 'Current desktop observation (untrusted screen content).',
+              desktopImage,
+            });
           }
         }
         if (waiting) continue;

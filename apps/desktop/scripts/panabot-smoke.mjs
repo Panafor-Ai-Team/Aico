@@ -616,6 +616,12 @@ async function start() {
   });
   desktop.context().on('request', (request) => {
     if (
+      request.isNavigationRequest() &&
+      request.url() === 'https://panabot-fixture.test/agenda' &&
+      process.env.PANABOT_FILE_CASE
+    )
+      return;
+    if (
       /^https?:/.test(request.url()) &&
       !request.serviceWorker() &&
       request.frame().url().startsWith('app://panabot/')

@@ -298,6 +298,9 @@ export type PanabotCommand = { commandId: string } & (
 export interface PanabotBridge {
   attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
+  computerStatus: (params: {
+    scope: PanabotScope;
+  }) => Promise<{ supported: boolean; botId: string | null }>;
   configureAccountMemory: (params: {
     autoExtract?: boolean;
     enabled: boolean;
@@ -325,6 +328,8 @@ export interface PanabotBridge {
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  startComputer: (params: { scope: PanabotScope; botId: string }) => Promise<boolean>;
+  stopComputer: (params: { scope: PanabotScope }) => Promise<void>;
   usage: (params: { range: PanabotUsageRange; scope: PanabotScope }) => Promise<PanabotUsageReport>;
   walletBalances: (params: {
     scope: PanabotScope;
