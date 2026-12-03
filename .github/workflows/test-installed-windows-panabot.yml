@@ -14,20 +14,6 @@ on:
         description: Expected SHA-256 of the NSIS installer
         type: string
         required: true
-  workflow_call:
-    inputs:
-      build_run:
-        description: Windows desktop build run ID
-        type: string
-        required: true
-      version:
-        description: Expected numeric desktop version
-        type: string
-        required: true
-      sha256:
-        description: Expected SHA-256 of the NSIS installer
-        type: string
-        required: true
 permissions:
   contents: read
   actions: read
