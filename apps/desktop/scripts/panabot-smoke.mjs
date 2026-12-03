@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { _electron as electron, expect } from '@playwright/test';
 
+import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
 import { verifyNativePanels } from './panabot-native-smoke.mjs';
 import {
   changeLocale,
@@ -220,6 +221,10 @@ const gateway = createServer(async (req, res) => {
       const lastMessage = request.messages.at(-1)?.content;
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (process.env.PANABOT_FILE_CASE === 'computer' && computerReply(request, sending)) {
+        res.end();
+        return;
+      }
       if (lastMessage === filePrompt) {
         const names = (request.tools ?? []).map((tool) => tool.function.name);
         console.info('Tools advertised to this installed agent:', names.join(', '));
@@ -3066,8 +3071,12 @@ async function runChecks() {
   });
   const mode = process.env.PANABOT_FILE_CASE;
   if (mode) {
-    assert(['release', 'candidate'].includes(mode));
+    assert(['release', 'candidate', 'computer'].includes(mode));
     await createBot(guest);
+    if (mode === 'computer') {
+      await verifyComputer({ desktop, page, guest, dir, submitPrompt, terminalRun, scope });
+      return;
+    }
     await submitPrompt(guest, filePrompt);
     const run = await terminalRun(page, scope, filePrompt);
     const saved = (await invoke(page, 'snapshot', { scope })).artifacts.filter(

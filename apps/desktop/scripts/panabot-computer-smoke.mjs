@@ -1,0 +1,196 @@
+import assert from 'node:assert/strict';
+import { execFile, spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { promisify } from 'node:util';
+
+import { expect } from '@playwright/test';
+
+const exercise = 'Use the Windows test pad to click the check button and type the sample.';
+const sample = 'PanaBot Windows 104';
+const checkStop = 'Check whether desktop controls are available now.';
+let target;
+function call(sending, name, args, id) {
+  sending('tool_calls', [
+    {
+      function: { name: 'desktop_' + name, arguments: JSON.stringify(args) },
+      id,
+      index: 0,
+      type: 'function',
+    },
+  ]);
+  sending('stop', 'tool_calls');
+}
+export function computerReply(request, sending) {
+  const last = request.messages.at(-1);
+  if (last.content === checkStop) {
+    assert(!request.tools.some((tool) => tool.function.name.startsWith('desktop_')));
+    sending('text', 'Desktop control is off.');
+    sending('stop', 'stop');
+  } else if (last.content === exercise) {
+    assert(request.tools.some((tool) => tool.function.name === 'desktop_click'));
+    call(sending, 'list_windows', { pid: target.pid }, 'native-list');
+  } else if (last.tool_call_id === 'native-list') {
+    const windows = JSON.parse(last.content).data.windows;
+    const win = windows.find((entry) => entry.title === 'PanaBot QA Pad');
+    assert(win && win.pid === target.pid, 'driver must discover the actual external window');
+    target.window_id = win.window_id;
+    call(
+      sending,
+      'get_window_state',
+      { ...target, include_screenshot: false, tree_format: 'elements' },
+      'native-tree',
+    );
+  } else if (last.tool_call_id === 'native-tree') {
+    const data = JSON.parse(last.content).data;
+    const button = data.elements.find((entry) => entry.label === 'Verify click');
+    assert(
+      button?.element_token,
+      'expected the external Windows Forms button in the observed UIA tree: ' +
+        JSON.stringify(data).slice(0, 1500),
+    );
+    call(sending, 'click', { element_token: button.element_token }, 'native-click');
+  } else if (last.tool_call_id === 'native-click') {
+    assert(JSON.parse(last.content).ok, last.content);
+    call(
+      sending,
+      'type_text',
+      { ...target, text: sample, delivery_mode: 'foreground' },
+      'native-typing',
+    );
+  } else if (last.tool_call_id === 'native-typing') {
+    assert(JSON.parse(last.content).ok, last.content);
+    sending('text', 'Finished the Windows pad.');
+    sending('stop', 'stop');
+  } else return false;
+  return true;
+}
+
+const ps = 'powershell.exe';
+const baseArgs = ['-NoProfile', '-NonInteractive', '-STA'];
+const encoded = (code) => Buffer.from(code, 'utf16le').toString('base64');
+const fixture = `
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$f = New-Object Windows.Forms.Form
+$f.Text = 'PanaBot QA Pad'
+$f.StartPosition = 'Manual'
+$f.Location = [Drawing.Point]::new(40,100)
+$f.Size = [Drawing.Size]::new(380,240)
+$b = New-Object Windows.Forms.Button
+$b.Text = 'Verify click'
+$b.Location = [Drawing.Point]::new(20,20)
+$b.Size = [Drawing.Size]::new(180,40)
+$e = New-Object Windows.Forms.TextBox
+$e.Name = 'Sample'
+$e.AccessibleName = 'Sample'
+$e.Location = [Drawing.Point]::new(20,90)
+$e.Width = 270
+$f.Controls.AddRange(@($b,$e))
+$b.Add_Click({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'clicked'),'yes'); $f.Activate(); $e.Focus()})
+$e.Add_TextChanged({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'written'), $e.Text)})
+$f.Add_Shown({ [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
+[void]$f.ShowDialog()
+`;
+const confirm = async (procId, answer) => {
+  const script = `
+Add-Type -AssemblyName UIAutomationClient
+Add-Type -AssemblyName UIAutomationTypes
+$r = [Windows.Automation.AutomationElement]::RootElement
+$pc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$env:PANABOT_DESKTOP_PID)
+$nc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $env:PANABOT_CONFIRM_BUTTON)
+$end = (Get-Date).AddSeconds(15)
+do {
+  foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) {
+    if ($w.Current.Name -notlike '*desktop control*') {continue}
+    $b = $w.FindFirst([Windows.Automation.TreeScope]::Descendants,$nc)
+    if ($b) {$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); exit 0}
+  }
+  Start-Sleep -Milliseconds 100
+} while ((Get-Date) -lt $end)
+throw 'Native confirmation button was not found'
+`;
+  await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(script)], {
+    timeout: 25000,
+    env: { ...process.env, PANABOT_DESKTOP_PID: String(procId), PANABOT_CONFIRM_BUTTON: answer },
+  });
+};
+
+export async function verifyComputer({
+  desktop,
+  page,
+  guest,
+  dir,
+  submitPrompt,
+  terminalRun,
+  scope,
+}) {
+  const external = spawn(ps, [...baseArgs, '-EncodedCommand', encoded(fixture)], {
+    env: { ...process.env, PANABOT_CASE_DIR: dir },
+    stdio: 'ignore',
+    windowsHide: true,
+  });
+  target = { pid: external.pid };
+  const menu = guest.getByRole('dialog');
+  const stop = page.getByRole('button', { name: 'Stop desktop control', exact: true });
+  const enable = page.getByRole('button', { name: 'Allow desktop control', exact: true });
+  const textAt = (file) => readFile(path.join(dir, file), 'utf8').catch(() => '');
+  const open = async () => {
+    await guest
+      .locator('nav.window-rail')
+      .getByRole('button', { name: 'Settings', exact: true })
+      .click();
+    await menu.getByRole('button', { name: 'Computer tools', exact: true }).click();
+  };
+  const allow = async (answer) => {
+    await Promise.all([confirm(desktop.process().pid, answer), enable.click()]);
+  };
+  try {
+    await expect.poll(() => textAt('shown'), { timeout: 15000 }).toBe('yes');
+    await open();
+    await allow('Cancel');
+    await expect(enable).toBeEnabled();
+    await expect(stop).toHaveCount(0);
+    await allow('Allow this session');
+    await expect(stop).toBeVisible({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Close panel', exact: true }).click();
+    await menu.getByRole('button', { name: 'Close', exact: true }).click();
+    await submitPrompt(guest, exercise);
+    await terminalRun(page, scope, exercise);
+    await expect.poll(() => textAt('clicked')).toBe('yes');
+    await expect.poll(() => textAt('written')).toBe(sample);
+    console.info(
+      'WINDOWS CONTROL: model discovered a real external HWND, read its UI, clicked its native button and typed into its text box',
+    );
+    const hotkey = `
+Add-Type @'
+using System.Runtime.InteropServices;
+public static class StopKeys {
+ [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, int flags, int extra);
+ [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+}
+'@
+[void][StopKeys]::SetForegroundWindow([IntPtr]([Int64]$env:PANABOT_PAD_HWND))
+foreach ($k in @(17,18,16,123)) { [StopKeys]::keybd_event($k,0,0,0) }
+foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
+`;
+    await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(hotkey)], {
+      env: { ...process.env, PANABOT_PAD_HWND: String(target.window_id) },
+    });
+    await expect(stop).toBeHidden();
+    await submitPrompt(guest, checkStop);
+    await terminalRun(page, scope, checkStop);
+    assert.equal(await textAt('written'), sample);
+    await open();
+    await allow('Allow this session');
+    await expect(stop).toBeVisible();
+    await stop.click();
+    await expect(stop).toBeHidden();
+    console.info(
+      'WINDOWS CONTROL: native decline, global shortcut from external window, absent tools on next request, regrant and visible Stop button verified',
+    );
+  } finally {
+    external.kill();
+    target = undefined;
+  }
+}

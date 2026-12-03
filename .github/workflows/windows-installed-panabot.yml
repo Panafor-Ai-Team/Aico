@@ -23,9 +23,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if ('${{ matrix.package }}' -eq 'candidate') {
-            $run = '47031186662'
+            $run = '47032927606'
             $commit = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha'
-            if ($commit -ne '2e9248ebb953eb3e888bf0a3f5d4039341dde3e8') { throw 'Incorrect candidate build commit' }
+            if ($commit -ne '11f23ed861b9a9e8d75e9d58cc653a1d65435f72') { throw 'Incorrect candidate build commit' }
             gh run watch $run --interval 20 --exit-status --compact
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
             gh run download $run -n release-windows-2025 -D $env:RUNNER_TEMP
@@ -63,6 +63,14 @@ jobs:
       - name: Exercise agent file creation from chat
         env:
           PANABOT_FILE_CASE: ${{ matrix.package }}
+        run: |
+          cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
+          node panabot-smoke.mjs "$env:PANABOT_EXE"
+          exit $LASTEXITCODE
+      - name: Control a real Windows Forms window and exercise both stop controls
+        if: ${{ !cancelled() && matrix.package == 'candidate' && env.PANABOT_EVIDENCE_DIR != '' }}
+        env:
+          PANABOT_FILE_CASE: computer
         run: |
           cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
           node panabot-smoke.mjs "$env:PANABOT_EXE"
