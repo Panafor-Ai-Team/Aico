@@ -1,6 +1,37 @@
 import { z } from 'zod';
 
-import type { PanabotFiles } from './files';
+import { type PanabotFiles, validOutputName } from './files';
+
+export const createFileTool = {
+  function: {
+    name: 'create_text_file',
+    description:
+      'Create a named UTF-8 file in the agent workspace when the user requests a file. The user can open or export it from Files after the run completes. Supported extensions: txt, md, csv, tsv, json, log. Use a filename without a directory.',
+    parameters: {
+      additionalProperties: false,
+      properties: { name: { type: 'string' }, content: { type: 'string' } },
+      required: ['name', 'content'],
+      type: 'object',
+    },
+  },
+  type: 'function',
+};
+
+export function requestedFile(args: string) {
+  if (args.length > 128_000) throw new Error('PANABOT_TOOL_INPUT');
+  const parsed = z
+    .object({
+      name: z.string().refine(validOutputName),
+      content: z
+        .string()
+        .max(64_000)
+        .refine((value) => !value.includes('\0')),
+    })
+    .strict()
+    .safeParse(JSON.parse(args));
+  if (!parsed.success) throw new Error('PANABOT_TOOL_INPUT');
+  return parsed.data;
+}
 
 export const browserSelectionTool = {
   function: {

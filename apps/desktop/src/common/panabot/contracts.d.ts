@@ -117,6 +117,7 @@ export interface PanabotAttachment {
 }
 
 export interface PanabotArtifact extends PanabotAttachment {
+  namedFile?: true;
   runId: string;
 }
 

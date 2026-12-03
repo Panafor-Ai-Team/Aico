@@ -322,11 +322,12 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       const { readId } = await import('@/modules/panabot/validation');
       const id = readId(input.id);
       check();
+      const artifact = input.kind === 'report' ? repo.getArtifact(id) : null;
       let content: string;
       if (input.kind === 'attachment' && repo.getAttachment(id)) {
         content = await files.content(id);
-      } else if (input.kind === 'report' && repo.getArtifact(id)) {
-        content = (await files.reportBytes(id)).toString('utf8');
+      } else if (artifact) {
+        content = (await files.reportBytes(artifact)).toString('utf8');
       } else {
         throw new Error('PANABOT_NOT_FOUND');
       }
@@ -342,11 +343,10 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       check();
       const artifact = repo.getArtifact(readId(input.id));
       if (!artifact) throw new Error('PANABOT_NOT_FOUND');
-      const data = await files.reportBytes(artifact.id);
+      const data = await files.reportBytes(artifact);
       check();
       if (data.byteLength !== artifact.size) throw new Error('PANABOT_FILE_CHANGED');
-      if (await shell.openPath(files.path(artifact.id, 'report')))
-        throw new Error('PANABOT_FILE_MISSING');
+      if (await shell.openPath(files.reportPath(artifact))) throw new Error('PANABOT_FILE_MISSING');
     });
   }
 }

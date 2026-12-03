@@ -26,7 +26,7 @@ import {
   formatAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
-import type { askUserTool, browserSelectionTool, fileTools } from './fileTools';
+import type { askUserTool, browserSelectionTool, createFileTool, fileTools } from './fileTools';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -504,7 +504,10 @@ export class PanabotManagedModel {
     signal: AbortSignal,
     beforeSend: () => void,
     tools: (
-      ReturnType<typeof fileTools>[number] | typeof askUserTool | typeof browserSelectionTool
+      | ReturnType<typeof fileTools>[number]
+      | typeof askUserTool
+      | typeof browserSelectionTool
+      | typeof createFileTool
     )[] = [],
     onText?: (text: string) => void,
     reasoningEffort?: PanabotReasoningEffort,

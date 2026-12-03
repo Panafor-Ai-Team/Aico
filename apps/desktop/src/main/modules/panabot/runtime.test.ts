@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PanabotScope } from '~common/panabot/contracts';
 
 import { PanabotFiles } from './files';
+import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
 import { scopeDirectory } from './repositoryDatabase';
@@ -897,6 +898,58 @@ describe('desktop device, account and model boundary', () => {
       status: 'completed',
       totalTokens: 17,
     });
+  });
+
+  it.each([
+    '../note.md',
+    'C:\\note.txt',
+    'a:b.txt',
+    'NUL.txt',
+    'LPT¹.log',
+    'note.exe',
+    'note.md.',
+    'a\u202Etxt.md',
+  ])('rejects nonportable or unsafe output name %s', (name) => {
+    expect(() => requestedFile(JSON.stringify({ name, content: '' }))).toThrow(
+      'PANABOT_TOOL_INPUT',
+    );
+  });
+
+  it('creates the requested named file in the workspace and preserves the separate chat reply', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const botId = await bot(s);
+    const name = 'یادداشت.md';
+    const content = '# برنامه\n- چای';
+    reply = ({ messages, tools }) => {
+      if (messages.at(-1)?.role === 'tool')
+        return frame('text', 'Your file is ready.') + frame('stop', 'stop');
+      if (!tools?.some((tool) => tool.function.name === 'create_text_file')) return modelText;
+      return (
+        frame('tool_calls', [
+          {
+            function: { arguments: JSON.stringify({ content, name }), name: 'create_text_file' },
+            id: 'file',
+            index: 0,
+            type: 'function',
+          },
+        ]) + frame('stop', 'tool_calls')
+      );
+    };
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Create یادداشت.md for me',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    const state = await snapshot(s);
+    expect(state.artifacts.map((file) => file.name)).toEqual([name]);
+    expect(state.runs[0].result).toBe('Your file is ready.');
+    const file = state.artifacts[0];
+    expect(
+      await readFile(nodePath.join(scopeDirectory(root, s), 'files', file.id, name), 'utf8'),
+    ).toBe(content);
   });
 
   it('runs a selected-file search locally and sends only a bounded result to the same payer', async () => {

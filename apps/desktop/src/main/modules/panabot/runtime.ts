@@ -1,6 +1,7 @@
 import { isManagedAutoModelId, MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
 
 import type {
+  PanabotArtifact,
   PanabotCommand,
   PanabotRun,
   PanabotScope,
@@ -19,8 +20,10 @@ import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
   browserSelectionTool,
+  createFileTool,
   executeFileTool,
   fileTools,
+  requestedFile,
   userQuestion,
 } from './fileTools';
 import type { PanabotInstallation } from './installation';
@@ -375,6 +378,7 @@ export class PanabotRuntime {
           };
         };
         let text: string | undefined;
+        const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
         for (let turn = 0; turn < 3; turn++) {
@@ -403,6 +407,7 @@ export class PanabotRuntime {
             },
             turn < 2
               ? [
+                  createFileTool,
                   ...fileTools(run.attachmentIds),
                   ...(questionsAvailable ? [askUserTool] : []),
                   ...(browserAvailable ? [browserSelectionTool] : []),
@@ -463,6 +468,20 @@ export class PanabotRuntime {
                 status: next ? 'pending_successful_reply' : 'skipped',
                 message: 'Reply to the user normally. The app handles memory after the reply.',
               });
+            } else if (call.function.name === createFileTool.function.name) {
+              try {
+                const file = requestedFile(call.function.arguments);
+                requestedFiles.set(file.name.toLowerCase(), {
+                  ...file,
+                  content: sanitize(file.content),
+                });
+                output = JSON.stringify({ name: file.name, status: 'staged' });
+              } catch {
+                output = JSON.stringify({
+                  error:
+                    'Invalid filename or content. Use a supported text extension and a single filename.',
+                });
+              }
             } else if (call.function.name === browserSelectionTool.function.name) {
               if (
                 !browserAvailable ||
@@ -498,13 +517,18 @@ export class PanabotRuntime {
         await this.model.authorize(worker.scope, true, signal);
         if (!worker.live || worker.repo.getRun(run.id)?.status !== 'running') continue;
         const clean = this.vaultRedactor(worker.directory)(redactSensitiveText(text));
-        const file = await worker.files.report(run.id, clean);
+        const files: PanabotArtifact[] = [];
         let committed = false;
         try {
+          if (!requestedFiles.size) files.push(await worker.files.report(run.id, clean));
+          for (const file of requestedFiles.values()) {
+            check();
+            files.push(await worker.files.report(run.id, file.content, file.name));
+          }
           if (worker.live && !signal.aborted)
-            committed = worker.repo.completeRun(run.id, clean, file);
+            committed = worker.repo.completeRun(run.id, clean, files);
         } finally {
-          if (!committed) await worker.files.discard(file.id, 'report');
+          if (!committed) await Promise.all(files.map((file) => worker.files.discardReport(file)));
         }
         if (committed && proposed && mayExtract() && worker.live && !signal.aborted) {
           const saved = await this.model

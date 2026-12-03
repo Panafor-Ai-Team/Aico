@@ -184,7 +184,7 @@ export default class PanabotDeviceCtr extends ControllerModule implements Panabo
       check();
       if (destination.canceled || !destination.filePath) return null;
       const bytes =
-        kind === 'report' ? await files.reportBytes(id) : await files.attachmentBytes(id);
+        kind === 'report' ? await files.reportBytes(item) : await files.attachmentBytes(id);
       if (bytes.byteLength !== item.size) throw new Error('PANABOT_FILE_CHANGED');
       check();
       return saveNativeOutput(destination.filePath, extension, bytes, check);
