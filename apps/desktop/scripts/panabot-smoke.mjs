@@ -68,6 +68,9 @@ const paidModel = 'managed/test';
 const autoModel = 'openrouter/auto';
 const botName = 'خلاصه‌نویس جلسه';
 const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
+const filePrompt = 'Create a file called agenda.md with the requested meeting agenda.';
+const fileContent = '# Weekly agenda\n\n- Review the budget\n- برنامهٔ هفته';
+const fileReply = 'The meeting agenda is ready.';
 const mainPrompt = 'Summarize the selected rows.';
 const firstThread = 'Quarterly review';
 const secondThread = 'Separate research';
@@ -216,6 +219,35 @@ const gateway = createServer(async (req, res) => {
       const lastMessage = request.messages.at(-1)?.content;
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (lastMessage === filePrompt) {
+        const names = (request.tools ?? []).map((tool) => tool.function.name);
+        console.info('Tools advertised to this installed agent:', names.join(', '));
+        if (names.includes('create_text_file')) {
+          sending('tool_calls', [
+            {
+              function: {
+                arguments: JSON.stringify({ name: 'agenda.md', content: fileContent }),
+                name: 'create_text_file',
+              },
+              id: 'create-agenda',
+              index: 0,
+              type: 'function',
+            },
+          ]);
+          sending('stop', 'tool_calls');
+        } else {
+          sending('text', 'There is no named file tool in this version.');
+          sending('stop', 'stop');
+        }
+        res.end();
+        return;
+      }
+      if (request.messages.at(-1)?.tool_call_id === 'create-agenda') {
+        sending('text', fileReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
       if (lastMessage?.endsWith(memoryQuestion)) {
         assert(
           request.messages.some(
@@ -2124,7 +2156,8 @@ async function verifyWindowControls(page, locale, direction) {
             return {
               visible: overlay?.visible,
               leftAligned: rect && rect.x < 16 && rect.width > innerWidth / 2,
-              controlsOnRight: rect && rect.height > 0 && innerWidth - rect.right >= 90,
+              controlsOnRight:
+                rect && rect.height > 0 && (innerWidth - rect.right) * devicePixelRatio >= 90,
             };
           }),
         { message: 'Native Windows caption controls occupy the right edge in ' + locale },
@@ -2911,7 +2944,7 @@ async function verifyDisplay(guest) {
   );
 }
 
-try {
+async function runChecks() {
   await mkdir(storage, { recursive: true });
   await mkdir(path.join(dir, 'runtime'), { mode: 0o700 });
   await writeFile(attachment, 'quarter,amount\nQ1,10\nQ2,15\n');
@@ -2969,12 +3002,12 @@ try {
     { mode: 0o600 },
   );
   const page = await start();
-  await desktop.evaluate(({ BrowserWindow }, url) => {
-    const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL() === url);
-    if (!window) throw new Error('The desktop renderer did not open a window');
+  const nativeWindow = await desktop.browserWindow(page);
+  await nativeWindow.evaluate((window) => {
     window.show();
     window.focus();
-  }, page.url());
+  });
+  await nativeWindow.dispose();
   await page.bringToFront();
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const boot = await invoke(page, 'bootstrap');
@@ -3024,6 +3057,45 @@ try {
     name: 'Back to PanaChat',
     exact: true,
   });
+  const mode = process.env.PANABOT_FILE_CASE;
+  if (mode) {
+    assert(['release', 'candidate'].includes(mode));
+    await createBot(guest);
+    await submitPrompt(guest, filePrompt);
+    const run = await terminalRun(page, scope, filePrompt);
+    const saved = (await invoke(page, 'snapshot', { scope })).artifacts.filter(
+      (f) => f.runId === run.id,
+    );
+    const entries = await readdir(storage, { recursive: true });
+    if (mode === 'release') {
+      assert.equal(saved.length, 1);
+      assert.match(saved[0].name, /^Report-.+\.txt$/u);
+      assert(!entries.some((file) => path.basename(file) === 'agenda.md'));
+      assert(!calls[0].tools.some((tool) => tool.function.name === 'create_text_file'));
+      log(
+        'REPRODUCED on the released installer: the agent has no file creation tool and creates only a generic report',
+      );
+    } else {
+      assert.equal(run.result, fileReply);
+      assert.deepEqual(
+        saved.map((file) => file.name),
+        ['agenda.md'],
+      );
+      const stored = (await readdir(profile, { recursive: true })).find(
+        (file) => path.basename(file) === 'agenda.md',
+      );
+      assert(stored);
+      assert.equal(await readFile(path.join(profile, stored), 'utf8'), fileContent);
+      await navigateSection(guest, 'files');
+      await guest.locator('.file-row-main').filter({ hasText: 'agenda.md' }).click();
+      await expect(guest.locator('.file-preview-panel')).toContainText('برنامهٔ هفته');
+      await saveScreenshot(page, 'named-file.png');
+      log(
+        'created agenda.md via chat, verified its UTF-8 bytes independently and opened it in the file library',
+      );
+    }
+    return;
+  }
   await verifyWalletSwitchLoading(page, guest);
   await createBot(guest);
   await verifySidebarLayout(page, guest);
@@ -3454,6 +3526,10 @@ try {
   log(
     'restart retained reports, thread history and consent; user revocation closed the embedded workspace',
   );
+}
+
+try {
+  await runChecks();
 } catch (error) {
   const host = desktop?.windows().find((page) => page.url().startsWith('app://renderer/'));
   if (host && activeScope) {

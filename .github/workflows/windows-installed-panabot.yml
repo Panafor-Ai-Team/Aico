@@ -4,32 +4,52 @@ on:
     branches: [codex/panabot-windows-installed-e2e]
 permissions:
   contents: read
+  actions: read
 jobs:
   installed:
     runs-on: windows-2025
-    timeout-minutes: 35
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [release, candidate]
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: apps/desktop/scripts
           persist-credentials: false
-      - name: Install the published x64 release
+      - name: Install the selected x64 installer
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download v1.0.4 --pattern Panachat-1.0.4-setup.exe --dir $env:RUNNER_TEMP
+          if ('${{ matrix.package }}' -eq 'candidate') {
+            $run = '47031186662'
+            $commit = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$run" --jq '.head_sha'
+            if ($commit -ne '2e9248ebb953eb3e888bf0a3f5d4039341dde3e8') { throw 'Incorrect candidate build commit' }
+            gh run watch $run --interval 20 --exit-status --compact
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            gh run download $run -n release-windows-2025 -D $env:RUNNER_TEMP
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            $installer = (Get-ChildItem $env:RUNNER_TEMP -Recurse -Filter Panachat-1.0.5-setup.exe | Select-Object -First 1).FullName
+            if (!$installer) { throw 'Candidate installer missing' }
+            $version = '1.0.5'
+            Write-Host "Candidate installer SHA256 $((Get-FileHash $installer).Hash)"
+          } else {
+            $version = '1.0.4'
+            gh release download v1.0.4 --pattern Panachat-1.0.4-setup.exe --dir $env:RUNNER_TEMP
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $installer = Join-Path $env:RUNNER_TEMP 'Panachat-1.0.4-setup.exe'
           if ((Get-FileHash $installer).Hash -ne 'a4022970018cf8ee706f046fe8d029eba3ac7704c40cd7c3f39ea9c7a6c24066') { throw 'Installer integrity mismatch' }
+          }
           $target = Join-Path $env:LOCALAPPDATA 'Programs\Panachat'
           $proc = Start-Process $installer -ArgumentList "/S /D=$target" -PassThru
           if (!$proc.WaitForExit(240000) -or $proc.ExitCode -ne 0) { throw 'NSIS installation failed' }
           $exe = Get-Item (Join-Path $target 'Panachat.exe')
           Write-Host "Installed $($exe.VersionInfo.ProductVersion) at $($exe.FullName) in session $((Get-Process -Id $PID).SessionId)"
-          if ($exe.VersionInfo.ProductVersion -notmatch '^1\.0\.4(\.|$)') { throw 'Installed version mismatch' }
+          if (!$exe.VersionInfo.ProductVersion.StartsWith("$version.")) { throw 'Installed version mismatch' }
           "PANABOT_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
           New-NetFirewallRule -Name PanaBotE2EIsolation -DisplayName PanaBotE2EIsolation -Program $exe.FullName -Profile Any -Direction Outbound -Action Block -RemoteAddress '0.0.0.1-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
-      - name: Exercise installed renderer and local runtime
+      - name: Set up installed test driver
         run: |
           $suite = Join-Path $env:RUNNER_TEMP 'panabot-test'
           New-Item -ItemType Directory $suite | Out-Null
@@ -39,10 +59,22 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:PANABOT_EVIDENCE_DIR = Join-Path $env:RUNNER_TEMP 'panabot-evidence'
           New-Item -ItemType Directory $env:PANABOT_EVIDENCE_DIR | Out-Null
+          "PANABOT_EVIDENCE_DIR=$env:PANABOT_EVIDENCE_DIR" >> $env:GITHUB_ENV
+      - name: Exercise agent file creation from chat
+        env:
+          PANABOT_FILE_CASE: ${{ matrix.package }}
+        run: |
+          cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
+          node panabot-smoke.mjs "$env:PANABOT_EXE"
+          exit $LASTEXITCODE
+      - name: Exercise installed renderer and local runtime
+        if: ${{ !cancelled() && env.PANABOT_EVIDENCE_DIR != '' }}
+        run: |
+          cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
           node panabot-smoke.mjs "$env:PANABOT_EXE"
           exit $LASTEXITCODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: installed-windows-evidence
+          name: installed-windows-${{ matrix.package }}-evidence
           path: ${{ runner.temp }}/panabot-evidence
