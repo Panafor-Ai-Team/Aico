@@ -28,6 +28,7 @@ $e.AccessibleName = 'Sample'
 $e.Location = [Drawing.Point]::new(20,90)
 $e.Width = 270
 $f.Controls.AddRange(@($b,$e))
+$b.Add_MouseDown({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'mouse-down'), [string]$_.Button)})
 $b.Add_Click({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'clicked'),'yes'); $f.Activate(); $e.Focus()})
 $e.Add_TextChanged({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'written'), $e.Text)})
 $f.Add_Shown({ $f.Activate(); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'hwnd'), [string]$f.Handle); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
@@ -106,6 +107,11 @@ try {
     readback.data.elements.some((e) => e.role === 'Edit' && e.value === 'PanaBot Windows 104'),
   );
   assert(readback.image?.startsWith('data:image/png;base64,'));
+  const targetButton = readback.data.elements.find((e) => e.label === 'Verify click');
+  await call('click', { element_token: targetButton.element_token, delivery_mode: 'foreground' });
+  for (let i = 0; i < 40 && !(await read('mouse-down')); i++) await delay(100);
+  assert.equal(await read('mouse-down'), 'Left');
+  console.log('Independent window received a physical left mouse button event');
   session.stop();
   await assert.rejects(call('list_windows', target));
   console.log('Verified native window, image, mouse, typing and revocation');
