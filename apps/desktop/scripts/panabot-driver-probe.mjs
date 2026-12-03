@@ -30,8 +30,8 @@ $e.Width = 270
 $f.Controls.AddRange(@($b,$e))
 $b.Add_Click({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'clicked'),'yes'); $f.Activate(); $e.Focus()})
 $e.Add_TextChanged({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'written'), $e.Text)})
-$f.Add_Shown({ [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
-[void]$f.ShowDialog()
+$f.Add_Shown({ $f.Activate(); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'hwnd'), [string]$f.Handle); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
+[Windows.Forms.Application]::Run($f)
 `;
 
 const root = process.cwd();
@@ -40,7 +40,7 @@ process.resourcesPath = path.join(root, 'build');
 const external = spawn(ps, [...baseArgs, '-EncodedCommand', encoded(fixture)], {
   env: { ...process.env, PANABOT_CASE_DIR: root },
   stdio: 'ignore',
-  windowsHide: true,
+  windowsHide: false,
 });
 const session = new WindowsComputerSession({ ownerKey: 'test', organizationId: null }, 'test');
 const read = (f) => readFile(path.join(root, f), 'utf8').catch(() => '');
@@ -71,8 +71,14 @@ try {
     'Tools',
     session.tools.map((t) => t.function.name),
   );
-  const wins = await call('list_windows', { pid: external.pid });
-  const win = wins.data.windows.find((w) => w.title === 'PanaBot QA Pad');
+  console.log('Fixture', external.pid, await read('hwnd'));
+  let win;
+  for (let attempt = 0; attempt < 5 && !win; attempt++) {
+    const wins = await call('list_windows', { pid: external.pid });
+    win = wins.data.windows.find((w) => w.title === 'PanaBot QA Pad');
+    if (!win) await delay(400);
+  }
+  if (!win) await call('list_windows', {});
   assert(win);
   const target = { pid: external.pid, window_id: win.window_id };
   const view = await call('get_window_state', {
