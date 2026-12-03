@@ -1,0 +1,48 @@
+name: Installed Windows PanaBot E2E
+on:
+  push:
+    branches: [codex/panabot-windows-installed-e2e]
+permissions:
+  contents: read
+jobs:
+  installed:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: apps/desktop/scripts
+          persist-credentials: false
+      - name: Install the published x64 release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.0.4 --pattern Panachat-1.0.4-setup.exe --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $installer = Join-Path $env:RUNNER_TEMP 'Panachat-1.0.4-setup.exe'
+          if ((Get-FileHash $installer).Hash -ne 'a4022970018cf8ee706f046fe8d029eba3ac7704c40cd7c3f39ea9c7a6c24066') { throw 'Installer integrity mismatch' }
+          $target = Join-Path $env:LOCALAPPDATA 'Programs\Panachat'
+          $proc = Start-Process $installer -ArgumentList "/S /D=$target" -PassThru
+          if (!$proc.WaitForExit(240000) -or $proc.ExitCode -ne 0) { throw 'NSIS installation failed' }
+          $exe = Get-Item (Join-Path $target 'Panachat.exe')
+          Write-Host "Installed $($exe.VersionInfo.ProductVersion) at $($exe.FullName) in session $((Get-Process -Id $PID).SessionId)"
+          if ($exe.VersionInfo.ProductVersion -notmatch '^1\.0\.4(\.|$)') { throw 'Installed version mismatch' }
+          "PANABOT_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+          New-NetFirewallRule -Name PanaBotE2EIsolation -DisplayName PanaBotE2EIsolation -Program $exe.FullName -Profile Any -Direction Outbound -Action Block -RemoteAddress '0.0.0.1-126.255.255.255','128.0.0.0-255.255.255.255','::2-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff'
+      - name: Exercise installed renderer and local runtime
+        run: |
+          $suite = Join-Path $env:RUNNER_TEMP 'panabot-test'
+          New-Item -ItemType Directory $suite | Out-Null
+          Copy-Item apps/desktop/scripts/panabot*smoke.mjs $suite
+          Set-Location $suite
+          npm install --no-audit --no-fund --save-exact @playwright/test@1.65.0
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:PANABOT_EVIDENCE_DIR = Join-Path $env:RUNNER_TEMP 'panabot-evidence'
+          New-Item -ItemType Directory $env:PANABOT_EVIDENCE_DIR | Out-Null
+          node panabot-smoke.mjs "$env:PANABOT_EXE"
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-windows-evidence
+          path: ${{ runner.temp }}/panabot-evidence

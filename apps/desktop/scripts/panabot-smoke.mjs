@@ -2,6 +2,7 @@
 // network namespace. The gateway issues a synthetic test identity. All product
 // calls originate in the packaged app's own renderer and cross its real preload.
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -30,12 +31,25 @@ assert(
   executable && path.isAbsolute(executable),
   'Pass the absolute path to the packaged executable.',
 );
-assert(
-  Object.values(networkInterfaces())
-    .flat()
-    .every((address) => address.internal),
-  'Run this smoke test in a network namespace with only a loopback interface.',
-);
+if (process.platform === 'win32') {
+  // Verify the disposable runner's firewall before starting the installed binary.
+  const query = `$ErrorActionPreference='Stop'
+    if ((Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.Enabled -ne 'True' }).Count) { exit 2 }
+    $rule=Get-NetFirewallRule -PolicyStore ActiveStore -Name PanaBotE2EIsolation
+    if ($rule.Enabled -ne 'True' -or $rule.Action -ne 'Block' -or $rule.Direction -ne 'Outbound') { exit 3 }
+    ($rule | Get-NetFirewallApplicationFilter).Program`;
+  const blocked = execFileSync('powershell.exe', ['-NoProfile', '-Command', query], {
+    encoding: 'utf8',
+  }).trim();
+  assert.equal(path.resolve(blocked).toLowerCase(), executable.toLowerCase());
+} else {
+  assert(
+    Object.values(networkInterfaces())
+      .flat()
+      .every((address) => address.internal),
+    'Run this smoke test in a namespace with only a loopback interface.',
+  );
+}
 const dir = await mkdtemp(path.join(tmpdir(), 'panachat-packaged-smoke-'));
 const profile = path.join(dir, 'profile');
 const storage = path.join(profile, 'storage');
@@ -534,6 +548,23 @@ async function start() {
     chromiumSandbox: true,
     cwd: dir,
     env: {
+      ...(process.platform === 'win32' &&
+        Object.fromEntries(
+          [
+            'SystemRoot',
+            'WINDIR',
+            'TEMP',
+            'TMP',
+            'USERPROFILE',
+            'LOCALAPPDATA',
+            'APPDATA',
+            'COMSPEC',
+            'ProgramData',
+            'ProgramFiles',
+          ]
+            .map((key) => [key, process.env[key]])
+            .filter(([, value]) => value),
+        )),
       DISPLAY: process.env.DISPLAY,
       HOME: dir,
       LANG: 'C.UTF-8',
@@ -2889,7 +2920,9 @@ try {
 
   // The real OS-backed storage format can vary by platform. Let the installed
   // runtime encrypt the fixture, then seed the disposable settings while closed.
+  console.info('Starting installed Panachat with a clean user profile');
   const first = await start();
+  console.info('Packaged renderer and preload opened at', first.url());
   assert.equal((await invoke(first, 'bootstrap')).ownerKey, null);
   const credentials = await desktop.evaluate(
     ({ safeStorage }, { access, refresh }) => {
