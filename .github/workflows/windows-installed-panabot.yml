@@ -13,7 +13,7 @@ jobs:
       fail-fast: false
       matrix:
         package: [candidate]
-        scenario: [files, computer, workspace]
+        scenario: ${{ fromJSON(contains(github.event.head_commit.message, '[control]') && '["computer"]' || '["files","computer","workspace"]') }}
     steps:
       - uses: actions/checkout@v4
         with:

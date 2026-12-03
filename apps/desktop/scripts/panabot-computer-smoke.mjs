@@ -125,42 +125,56 @@ $f.Add_Shown({ $f.Activate(); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CA
 `;
 const confirm = async (procId, answer) => {
   const script = `
-Add-Type -AssemblyName UIAutomationClient
-Add-Type -AssemblyName UIAutomationTypes
 Add-Type @'
 using System;
+using System.Text;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-public static class ConsentInput {
- [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
- [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
- [DllImport("user32.dll")] public static extern void mouse_event(uint flags, uint dx, uint dy, uint data, UIntPtr extra);
+public static class NativeConsent {
+ public delegate bool EnumProc(IntPtr h, IntPtr d);
+ [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc f, IntPtr d);
+ [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr h, EnumProc f, IntPtr d);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s,int len);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder s,int len);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr h);
+ [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
+ static string Name(IntPtr h){var s=new StringBuilder(512);GetWindowText(h,s,s.Capacity);return s.ToString();}
+ static string Class(IntPtr h){var s=new StringBuilder(128);GetClassName(h,s,s.Capacity);return s.ToString();}
+ public static string[] Inspect(int pid, string answer, out bool clicked) {
+  var labels=new List<string>(); IntPtr control=IntPtr.Zero,dialog=IntPtr.Zero;
+  EnumWindows(delegate(IntPtr w, IntPtr ignored){
+    uint owner;GetWindowThreadProcessId(w,out owner);
+    if(owner!=pid || !IsWindowVisible(w))return true;
+    var title=Name(w); var cls=Class(w); labels.Add(cls+" ["+title+"]");
+    if(title!="Allow full desktop control?" || cls!="#32770")return true;
+    EnumChildWindows(w,delegate(IntPtr b,IntPtr unused){
+      var label=Name(b);var role=Class(b); labels.Add(role+" ["+label+"]");
+      if(label.Replace("&","")==answer && role=="Button" && IsWindowEnabled(b) && IsWindowVisible(b)){control=b;dialog=w;}
+      return true;
+    },IntPtr.Zero);
+    return true;
+  },IntPtr.Zero);
+  clicked=control!=IntPtr.Zero && dialog!=IntPtr.Zero;
+  if(clicked){
+    SetForegroundWindow(dialog);
+    clicked=PostMessage(control,0x00F5,IntPtr.Zero,IntPtr.Zero);
+  }
+  return labels.ToArray();
+ }
 }
 '@
-$r = [Windows.Automation.AutomationElement]::RootElement
-$pc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$env:PANABOT_DESKTOP_PID)
-$nc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $env:PANABOT_CONFIRM_BUTTON)
-$ac = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, 'Allow this session')
-$end = (Get-Date).AddSeconds(20)
+$end=(Get-Date).AddSeconds(18)
 do {
-  foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) {
-    if (!$w.FindFirst([Windows.Automation.TreeScope]::Descendants,$ac)) {continue}
-    $b = $w.FindFirst([Windows.Automation.TreeScope]::Descendants,$nc)
-    if ($b -and $w.Current.ClassName -eq '#32770') {
-      $rect=$b.Current.BoundingRectangle
-      if ($rect.IsEmpty) { continue }
-      [void][ConsentInput]::SetForegroundWindow([IntPtr]$w.Current.NativeWindowHandle)
-      [void][ConsentInput]::SetCursorPos([int]($rect.Left+$rect.Width/2),[int]($rect.Top+$rect.Height/2))
-      [ConsentInput]::mouse_event(2,0,0,0,[UIntPtr]::Zero)
-      Start-Sleep -Milliseconds 80
-      [ConsentInput]::mouse_event(4,0,0,0,[UIntPtr]::Zero)
-      Write-Output ('Clicked ' + $b.Current.Name + ' in ' + $w.Current.Name)
-      exit 0
-    }
-  }
-  Start-Sleep -Milliseconds 100
+ $clicked=$false
+ $names=[NativeConsent]::Inspect([int]$env:PANABOT_DESKTOP_PID,$env:PANABOT_CONFIRM_BUTTON,[ref]$clicked)
+ if ($clicked) {Write-Output ('Activated native button ' + $env:PANABOT_CONFIRM_BUTTON);exit 0}
+ Start-Sleep -Milliseconds 150
 } while ((Get-Date) -lt $end)
-$names = foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) { ($w.Current.ClassName + ' ' + $w.Current.Name) }
-throw ('Native consent button missing. Windows for installed application: ' + ($names -join ', '))
+Write-Output ('Visible windows and controls for installed app: ' + ($names -join ', '))
+exit 2
 `;
   await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(script)], {
     timeout: 30000,
@@ -199,6 +213,11 @@ export async function verifyComputer({
     const pid = await desktop.evaluate(() => process.pid);
     console.info('Choosing native consent action', answer, 'in main PID', pid);
     await Promise.all([confirm(pid, answer), enable.click()]);
+    await expect
+      .poll(() => desktop.evaluate(() => globalThis.panabotTestConsent.at(-1)?.response), {
+        timeout: 10000,
+      })
+      .toBe(answer === 'Cancel' ? 0 : 1);
     console.info('Native consent action returned', answer);
   };
   try {
