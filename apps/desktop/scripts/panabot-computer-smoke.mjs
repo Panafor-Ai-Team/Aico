@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { promisify } from 'node:util';
@@ -22,7 +23,11 @@ function call(sending, name, args, id) {
   sending('stop', 'tool_calls');
 }
 export function computerReply(request, sending) {
-  const last = request.messages.at(-1);
+  const finalMessage = request.messages.at(-1);
+  const observation = Array.isArray(finalMessage.content)
+    ? finalMessage.content.find((part) => part.type === 'image_url')
+    : undefined;
+  const last = observation ? request.messages.at(-2) : finalMessage;
   if (last.content === checkStop) {
     assert(!request.tools.some((tool) => tool.function.name.startsWith('desktop_')));
     sending('text', 'Desktop control is off.');
@@ -31,7 +36,9 @@ export function computerReply(request, sending) {
     assert(request.tools.some((tool) => tool.function.name === 'desktop_click'));
     call(sending, 'list_windows', { pid: target.pid }, 'native-list');
   } else if (last.tool_call_id === 'native-list') {
-    const windows = JSON.parse(last.content).data.windows;
+    const result = JSON.parse(last.content);
+    assert(result.ok, last.content);
+    const windows = result.data.windows;
     const win = windows.find((entry) => entry.title === 'PanaBot QA Pad');
     assert(win && win.pid === target.pid, 'driver must discover the actual external window');
     target.window_id = win.window_id;
@@ -60,6 +67,30 @@ export function computerReply(request, sending) {
     );
   } else if (last.tool_call_id === 'native-typing') {
     assert(JSON.parse(last.content).ok, last.content);
+    call(
+      sending,
+      'get_window_state',
+      { ...target, include_screenshot: true, tree_format: 'elements', max_elements: 20 },
+      'native-readback',
+    );
+  } else if (last.tool_call_id === 'native-readback') {
+    const data = JSON.parse(last.content);
+    assert(data.ok, last.content);
+    assert(
+      data.data.elements.some((element) => element.role === 'Edit' && element.value === sample),
+      'read back text through the external accessibility tree',
+    );
+    assert(
+      observation?.image_url.url.startsWith('data:image/png;base64,'),
+      'Windows window screenshot must reach the model',
+    );
+    const png = Buffer.from(observation.image_url.url.split(',')[1], 'base64');
+    assert.equal(png.readUInt32BE(0), 0x89504e47);
+    if (process.env.PANABOT_EVIDENCE_DIR)
+      writeFileSync(
+        path.join(process.env.PANABOT_EVIDENCE_DIR, 'desktop-control-readback.png'),
+        png,
+      );
     sending('text', 'Finished the Windows pad.');
     sending('stop', 'stop');
   } else return false;
@@ -89,8 +120,8 @@ $e.Width = 270
 $f.Controls.AddRange(@($b,$e))
 $b.Add_Click({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'clicked'),'yes'); $f.Activate(); $e.Focus()})
 $e.Add_TextChanged({[IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'written'), $e.Text)})
-$f.Add_Shown({ [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
-[void]$f.ShowDialog()
+$f.Add_Shown({ $f.Activate(); [IO.File]::WriteAllText((Join-Path $env:PANABOT_CASE_DIR 'shown'), 'yes') })
+[Windows.Forms.Application]::Run($f)
 `;
 const confirm = async (procId, answer) => {
   const script = `
@@ -99,19 +130,21 @@ Add-Type -AssemblyName UIAutomationTypes
 $r = [Windows.Automation.AutomationElement]::RootElement
 $pc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$env:PANABOT_DESKTOP_PID)
 $nc = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, $env:PANABOT_CONFIRM_BUTTON)
-$end = (Get-Date).AddSeconds(15)
+$ac = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::NameProperty, 'Allow this session')
+$end = (Get-Date).AddSeconds(20)
 do {
   foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) {
-    if ($w.Current.Name -notlike '*desktop control*') {continue}
+    if (!$w.FindFirst([Windows.Automation.TreeScope]::Descendants,$ac)) {continue}
     $b = $w.FindFirst([Windows.Automation.TreeScope]::Descendants,$nc)
     if ($b) {$b.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke(); exit 0}
   }
   Start-Sleep -Milliseconds 100
 } while ((Get-Date) -lt $end)
-throw 'Native confirmation button was not found'
+$names = foreach ($w in $r.FindAll([Windows.Automation.TreeScope]::Children,$pc)) { $w.Current.Name }
+throw ('Native consent button missing. Windows for installed application: ' + ($names -join ', '))
 `;
   await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(script)], {
-    timeout: 25000,
+    timeout: 30000,
     env: { ...process.env, PANABOT_DESKTOP_PID: String(procId), PANABOT_CONFIRM_BUTTON: answer },
   });
 };
@@ -128,7 +161,7 @@ export async function verifyComputer({
   const external = spawn(ps, [...baseArgs, '-EncodedCommand', encoded(fixture)], {
     env: { ...process.env, PANABOT_CASE_DIR: dir },
     stdio: 'ignore',
-    windowsHide: true,
+    windowsHide: false,
   });
   target = { pid: external.pid };
   const menu = guest.getByRole('dialog');
