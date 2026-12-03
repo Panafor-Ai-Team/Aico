@@ -96,6 +96,16 @@ try {
   for (let i = 0; i < 50 && (await read('written')) !== 'PanaBot Windows 104'; i++)
     await delay(100);
   assert.equal(await read('written'), 'PanaBot Windows 104');
+  const readback = await call('get_window_state', {
+    ...target,
+    tree_format: 'elements',
+    max_elements: 20,
+    include_screenshot: true,
+  });
+  assert(
+    readback.data.elements.some((e) => e.role === 'Edit' && e.value === 'PanaBot Windows 104'),
+  );
+  assert(readback.image?.startsWith('data:image/png;base64,'));
   session.stop();
   await assert.rejects(call('list_windows', target));
   console.log('Verified native window, image, mouse, typing and revocation');
