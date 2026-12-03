@@ -27,7 +27,7 @@ const guiTools = new Set([
 const toolSchema = z.object({
   name: z.string(),
   description: z.string().optional(),
-  inputSchema: z.record(z.string(), z.unknown()),
+  input_schema: z.object({ properties: z.record(z.string(), z.unknown()) }).passthrough(),
 });
 export interface ComputerTool {
   function: { name: string; description: string; parameters: Record<string, unknown> };
@@ -41,6 +41,33 @@ export interface ComputerSession {
   ) => Promise<{ text: string; image?: string }>;
   signal: AbortSignal;
   tools: ComputerTool[];
+}
+
+export function desktopToolsFromDriver(list: unknown): ComputerTool[] {
+  const { tools } = z.object({ tools: z.array(z.unknown()) }).parse(list);
+  const exposed = tools.flatMap((item) => {
+    const parsed = toolSchema.safeParse(item);
+    if (!parsed.success || !guiTools.has(parsed.data.name)) return [];
+    const { name, description, input_schema } = parsed.data;
+    const properties = { ...input_schema.properties };
+    delete properties.session;
+    delete properties.screenshot_out_file;
+    return [
+      {
+        type: 'function',
+        function: {
+          name: 'desktop_' + name,
+          description: description || name,
+          parameters: { ...input_schema, properties },
+        },
+      },
+    ];
+  });
+  for (const name of ['list_windows', 'get_window_state', 'click', 'type_text']) {
+    if (!exposed.some((tool) => tool.function.name === 'desktop_' + name))
+      throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+  }
+  return exposed;
 }
 
 // One private daemon per explicit grant. Its pipe, session and lifetime are never
@@ -95,34 +122,7 @@ export class WindowsComputerSession implements ComputerSession {
     for (;;) {
       try {
         const list = await this.request({ method: 'list' }, signal);
-        const { tools } = z.object({ tools: z.array(z.unknown()) }).parse(list);
-        this.tools = tools.flatMap((item) => {
-          const parsed = toolSchema.safeParse(item);
-          if (!parsed.success || !guiTools.has(parsed.data.name)) return [];
-          const { name, description, inputSchema } = parsed.data;
-          return [
-            {
-              type: 'function' as const,
-              function: {
-                name: 'desktop_' + name,
-                description: description || name,
-                parameters: inputSchema,
-              },
-            },
-          ];
-        });
-        for (const name of [
-          'list_windows',
-          'get_window_state',
-          'get_desktop_state',
-          'get_screen_size',
-          'bring_to_front',
-          'click',
-          'type_text',
-        ]) {
-          if (!this.tools.some((tool) => tool.function.name === 'desktop_' + name))
-            throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
-        }
+        this.tools = desktopToolsFromDriver(list);
         return;
       } catch (error) {
         if (
@@ -181,6 +181,12 @@ export class WindowsComputerSession implements ComputerSession {
       throw new Error('PANABOT_TOOL_INPUT');
     const signal = AbortSignal.any([this.signal, caller, AbortSignal.timeout(20000)]);
     const input = z.record(z.string(), z.unknown()).parse(JSON.parse(args));
+    if (
+      Object.keys(input).some(
+        (key) => key.startsWith('_') || key === 'session' || key === 'screenshot_out_file',
+      )
+    )
+      throw new Error('PANABOT_TOOL_INPUT');
     const result = await this.request(
       { method: 'call', name: name.slice('desktop_'.length), args: input },
       signal,
