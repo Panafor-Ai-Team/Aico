@@ -254,9 +254,19 @@ using System.Runtime.InteropServices;
 public static class StopKeys {
  [DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, int flags, int extra);
  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 }
 '@
-[void][StopKeys]::SetForegroundWindow([IntPtr]([Int64]$env:PANABOT_PAD_HWND))
+$target = [IntPtr]([Int64]$env:PANABOT_PAD_HWND)
+$deadline = (Get-Date).AddSeconds(4)
+do {
+  if ([StopKeys]::GetForegroundWindow() -eq $target) { break }
+  $shell = New-Object -ComObject WScript.Shell
+  [void]$shell.AppActivate('PanaBot QA Pad')
+  [void][StopKeys]::SetForegroundWindow($target)
+  Start-Sleep -Milliseconds 150
+} while ((Get-Date) -lt $deadline)
+if ([StopKeys]::GetForegroundWindow() -ne $target) {throw 'The external test window must have focus before global Stop'}
 foreach ($k in @(17,18,16,123)) { [StopKeys]::keybd_event($k,0,0,0) }
 foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
 `;
@@ -273,8 +283,10 @@ foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
     await stop.click();
     await expect(stop).toBeHidden();
     console.info(
-      'WINDOWS CONTROL: native decline, global shortcut from external window, absent tools on next request, regrant and visible Stop button verified',
+      'WINDOWS CONTROL: native decline, global shortcut from confirmed external foreground window, absent tools on next request, regrant and visible Stop button verified',
     );
+    await allow('Allow this session');
+    await expect(stop).toBeVisible();
   } catch (error) {
     console.info(
       'Native dialogs during test',

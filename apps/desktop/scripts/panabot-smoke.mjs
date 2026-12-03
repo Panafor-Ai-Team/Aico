@@ -3075,6 +3075,18 @@ async function runChecks() {
     await createBot(guest);
     if (mode === 'computer') {
       await verifyComputer({ desktop, page, guest, dir, submitPrompt, terminalRun, scope });
+      await close();
+      const restarted = await start();
+      const reopened = await openPanaBot(restarted);
+      assert.deepEqual(await invoke(restarted, 'computerStatus', { scope }), {
+        supported: true,
+        botId: null,
+      });
+      await expect(
+        restarted.getByRole('button', { name: 'Stop desktop control', exact: true }),
+      ).toHaveCount(0);
+      await expect(composer(reopened)).toBeVisible();
+      log('cold restart of the installed application expired the active desktop grant');
       return;
     }
     await submitPrompt(guest, filePrompt);
