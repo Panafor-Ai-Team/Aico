@@ -1,19 +1,25 @@
 // @vitest-environment node
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '@/database/core/getTestDB';
 import { ConnectorModel } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { users } from '@/database/schemas';
+import type { LobeChatDatabase } from '@/database/type';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { mcpService } from '@/server/services/mcp';
 
 import { PanabotConnectors } from './panabot';
 
+let db: LobeChatDatabase;
+
+beforeAll(async () => {
+  db = await getTestDB();
+});
+
 afterEach(() => vi.restoreAllMocks());
 
 it('uses the PanaChat connector, enforces approval changes and isolates the account', async () => {
-  const db = await getTestDB();
   const userId = 'panabot-shared-connector-owner';
   const otherId = 'panabot-shared-connector-outsider';
   await db
