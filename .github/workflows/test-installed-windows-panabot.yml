@@ -20,7 +20,7 @@ on:
         default: all
         options: [all, files, computer, workspace, thread-memory]
       include_linux:
-        description: Also test conversation memory in the Linux package from this build
+        description: Also verify conversation memory or desktop control in the Linux package from this build
         type: boolean
         default: false
 permissions:
@@ -116,6 +116,10 @@ jobs:
     if: inputs.include_linux
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: ${{ fromJSON(inputs.scenario == 'all' && '["computer","thread-memory"]' || inputs.scenario == 'computer' && '["computer"]' || '["thread-memory"]') }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -143,7 +147,19 @@ jobs:
           mkdir -p "$suite/scripts"
           cp apps/desktop/scripts/panabot*smoke.mjs apps/desktop/scripts/smoke-packaged-linux.sh "$suite/scripts"
           npm --prefix "$suite" install --no-audit --no-fund --save-exact @playwright/test@1.65.0
+      - name: Install the Linux desktop test fixture
+        if: matrix.scenario == 'computer'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends openbox x11-utils zenity
+      - name: Test control of a native Linux window and session expiry
+        if: matrix.scenario == 'computer'
+        env:
+          PANABOT_FILE_CASE: computer
+          PANABOT_EVIDENCE_DIR: ${{ runner.temp }}/panabot-evidence
+        run: bash "$RUNNER_TEMP/panabot-test/scripts/smoke-packaged-linux.sh" "$PANABOT_EXE"
       - name: Test conversation memory after restarting the installed app
+        if: matrix.scenario == 'thread-memory'
         env:
           DEBUG: pw:browser
           PANABOT_SMOKE_SCENARIO: thread-memory
@@ -152,5 +168,5 @@ jobs:
       - uses: actions/upload-artifact@v6
         if: always()
         with:
-          name: installed-linux-thread-memory-evidence
+          name: installed-linux-${{ matrix.scenario }}-evidence
           path: ${{ runner.temp }}/panabot-evidence

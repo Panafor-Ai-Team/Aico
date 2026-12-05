@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { _electron as electron, expect } from '@playwright/test';
 
 import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
+import { linuxComputerReply, verifyLinuxComputer } from './panabot-linux-computer-smoke.mjs';
 import { verifyNativePanels } from './panabot-native-smoke.mjs';
 import { threadMemoryReply, verifyThreadMemory } from './panabot-thread-memory-smoke.mjs';
 import {
@@ -228,7 +229,8 @@ const gateway = createServer(async (req, res) => {
         res.end();
         return;
       }
-      if (process.env.PANABOT_FILE_CASE === 'computer' && computerReply(request, sending)) {
+      const computerFixture = process.platform === 'linux' ? linuxComputerReply : computerReply;
+      if (process.env.PANABOT_FILE_CASE === 'computer' && computerFixture(request, sending)) {
         res.end();
         return;
       }
@@ -3112,7 +3114,8 @@ async function runChecks() {
     assert(['release', 'candidate', 'computer'].includes(mode));
     await createBot(guest);
     if (mode === 'computer') {
-      await verifyComputer({ desktop, page, guest, dir, submitPrompt, terminalRun, scope });
+      const verify = process.platform === 'linux' ? verifyLinuxComputer : verifyComputer;
+      await verify({ botName, desktop, page, guest, dir, submitPrompt, terminalRun, scope });
       await close();
       const restarted = await start();
       const reopened = await openPanaBot(restarted);
