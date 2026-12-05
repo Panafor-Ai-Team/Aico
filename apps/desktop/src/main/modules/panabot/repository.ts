@@ -860,12 +860,14 @@ export class PanabotRepository {
   }
 
   /** Publish the staged output and finish the claimed run as one commit. */
-  completeRun(runId: string, result: string, artifact: PanabotArtifact): boolean {
+  completeRun(runId: string, result: string, output: PanabotArtifact | PanabotArtifact[]): boolean {
     return this.transaction(() => {
-      if (artifact.runId !== runId) throw new Error('PANABOT_FILE_CONFLICT');
+      const artifacts = Array.isArray(output) ? output : [output];
+      if (!artifacts.length || artifacts.some((artifact) => artifact.runId !== runId))
+        throw new Error('PANABOT_FILE_CONFLICT');
       const run = this.getRun(runId);
       if (run?.status !== 'running') return false;
-      this.addFile('artifact', artifact);
+      for (const file of artifacts) this.addFile('artifact', file);
       return this.updateStatus(run, 'succeeded', { result });
     });
   }

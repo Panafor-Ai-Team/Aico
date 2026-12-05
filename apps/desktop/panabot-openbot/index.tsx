@@ -127,7 +127,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     panelTrigger =
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
     setDrawerOpen(false);
-    request({ panel, type: 'openPanel' });
+    request({ botId: selected()?.id, panel, type: 'openPanel' });
   }
 
   const resume = () => ({

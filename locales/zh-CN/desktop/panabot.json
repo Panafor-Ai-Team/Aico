@@ -1,0 +1,6 @@
+{
+  "computer.active": "{{name}} 可以控制此桌面。按 Ctrl+Alt+Shift+F12 停止。",
+  "computer.failed": "无法启用桌面控制。请检查 Ctrl+Alt+Shift+F12 是否可用，然后重试。",
+  "computer.start": "允许控制桌面",
+  "computer.stop": "停止控制桌面"
+}

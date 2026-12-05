@@ -8,6 +8,7 @@ import dotenv from 'dotenv';
 
 import { getExternalRuntimeModulesFilesConfig } from './external-runtime-deps.config.mjs';
 import { getAsarUnpackPatterns, getNativeModulesFilesConfig } from './native-deps.config.mjs';
+import { preparePanabotComputer } from './scripts/preparePanabotComputer.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
 import { verifyPanabotPackage } from './scripts/verifyPanabotPackage.mjs';
 
@@ -78,7 +79,8 @@ const protocolScheme = channel === 'stable' ? branding.scheme : `${branding.sche
  * @see https://www.electron.build/configuration
  */
 const config = {
-  beforePack: async () => {
+  beforePack: async (context) => {
+    if (context.electronPlatformName === 'win32') await preparePanabotComputer(__dirname);
     // agent-browser is no longer bundled in the installer — BinaryManager
     // lazily downloads it on first use into the per-user cache dir. See
     // apps/desktop/src/main/modules/binaries/agentBrowserBinaries.ts.
@@ -264,6 +266,14 @@ const config = {
   ],
 
   win: {
+    extraResources: [
+      {
+        from: 'build/panabot-computer',
+        to: 'panabot-computer',
+        filter: ['cua-driver.exe', 'cua-driver-uia.exe'],
+      },
+      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
+    ],
     executableName: branding.name,
     icon: 'build/icon.ico',
   },
