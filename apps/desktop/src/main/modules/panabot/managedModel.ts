@@ -27,11 +27,15 @@ import {
   saveAccountMemoryTool,
 } from './accountMemory';
 import {
+  authenticatedGitHubRepositories,
+  type CompatibleConnectorTool,
   findCompatibleConnectorTools,
   readCompatibleConnectorResult,
   readCompatibleConnectorTools,
+  readGitHubRepositoryNames,
 } from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
+import type { ConnectorApproval } from './panaChatTools';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -390,31 +394,71 @@ export class PanabotManagedModel {
       if (!tool) return { status: 'unavailable' };
       if (tool.requiresApproval && input.approved !== true)
         return { connector: tool.connector, name: tool.name, status: 'approval_required' };
-      const result =
-        tool.transport === 'composio'
-          ? await this.query(
-              scope.ownerKey,
-              'composio.executeAction',
-              { identifier: tool.identifier, toolArgs: input.args, toolSlug: tool.name },
-              signal,
-              'POST',
-              60_000,
-              'tools',
-            )
-          : await this.query(
-              scope.ownerKey,
-              'connector.callTool',
-              {
-                args: JSON.stringify(input.args),
-                identifier: tool.identifier,
-                toolName: tool.name,
-              },
-              signal,
-              'POST',
-              60_000,
-            );
+      const result = await this.executeCompatibleTool(scope.ownerKey, tool, input.args, signal);
       return readCompatibleConnectorResult(tool.name, result);
     }
+  }
+
+  private executeCompatibleTool(
+    ownerKey: string,
+    tool: CompatibleConnectorTool,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ) {
+    if (tool.transport === 'composio')
+      return this.query(
+        ownerKey,
+        'composio.executeAction',
+        { identifier: tool.identifier, toolArgs: args, toolSlug: tool.name },
+        signal,
+        'POST',
+        60_000,
+        'tools',
+      );
+    return this.query(
+      ownerKey,
+      'connector.callTool',
+      { args: JSON.stringify(args), identifier: tool.identifier, toolName: tool.name },
+      signal,
+      'POST',
+      60_000,
+    );
+  }
+
+  async readPersonalGitHubRepositories(
+    scope: PanabotScope,
+    signal: AbortSignal,
+    approve: (request: Omit<ConnectorApproval, 'botName'>) => Promise<boolean>,
+  ) {
+    await this.authorize(scope, true, signal);
+    const personal = { ownerKey: scope.ownerKey, organizationId: null };
+    const find = async (id?: string) =>
+      (await this.compatibleConnectorTools(personal, signal)).find(
+        (item) =>
+          item.name === authenticatedGitHubRepositories &&
+          item.identifier.toLowerCase() === 'github' &&
+          (!id || item.id === id),
+      );
+    let tool = await find();
+    if (!tool) return blocked('PANABOT_GITHUB_CONNECTION');
+    const properties = z.record(z.string(), z.unknown()).safeParse(tool.parameters.properties);
+    const pageSize = properties.success && 'per_page' in properties.data ? 100 : 30;
+    const args = pageSize === 100 ? { per_page: pageSize } : {};
+    if (tool.requiresApproval) {
+      const allowed = await approve({
+        args: JSON.stringify(args),
+        connector: tool.connector,
+        tool: tool.name,
+      });
+      signal.throwIfAborted();
+      if (!allowed) return blocked('PANABOT_GITHUB_DECLINED');
+      tool = await find(tool.id);
+      if (!tool) return blocked('PANABOT_GITHUB_CONNECTION');
+    }
+    const result = await this.executeCompatibleTool(scope.ownerKey, tool, args, signal);
+    const names = readGitHubRepositoryNames(result);
+    if (!names) return blocked('PANABOT_GITHUB_READ');
+    return { more: names.length >= pageSize, names: names.slice(0, pageSize) };
   }
 
   async readAccountMemory(

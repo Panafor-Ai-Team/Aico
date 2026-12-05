@@ -77,6 +77,28 @@ export function isPanaChatTool(name: string) {
   return name === findName || name === callName;
 }
 
+export function isPersonalGitHubRepositoryRequest(prompt: string) {
+  const text = prompt
+    .normalize('NFKC')
+    .toLowerCase()
+    .replaceAll(/[\u064B-\u0652\u200C\u200D]/gu, '')
+    .replaceAll('ي', 'ی')
+    .replaceAll('ك', 'ک')
+    .replaceAll(/\s+/gu, ' ')
+    .trim()
+    .replace(/[.!?؟]+$/u, '')
+    .trimEnd();
+  return (
+    /^(?:please )?(?:list|show(?: me)?|give me) (?:all )?my (?:github )?(?:repos|repositories)(?: (?:on|from) github)?(?: please)?$/u.test(
+      text,
+    ) ||
+    /^(?:liste|affiche|montre-moi) (?:tous )?mes (?:dépôts|repos)(?: github)?$/u.test(text) ||
+    /^(?:لطفا )?(?:لیست|فهرست) (?:ریپو|مخزن)(?: ?های?)?(?: (?:github|گیت ?هاب))? من(?:و| رو| را)?(?: (?:بده|بیار|نشان بده|نشون بده))?$/u.test(
+      text,
+    )
+  );
+}
+
 function scopeForConnection(
   scope: PanabotScope,
   connection: z.infer<typeof connectionScope>,

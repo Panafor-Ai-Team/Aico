@@ -63,6 +63,10 @@ const report = 'Review completed. Q2 reached 15, up from 10 in Q1.';
 const partialReply = 'Review completed.';
 const evidenceDir = process.env.PANABOT_EVIDENCE_DIR;
 const threadMemory = process.env.PANABOT_SMOKE_SCENARIO === 'thread-memory';
+const githubRepositories = process.env.PANABOT_SMOKE_SCENARIO === 'github-repositories';
+const githubTool = 'GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER';
+const githubRepository = 'fixture/private-project';
+let githubRequests = 0;
 // Optional directory containing a synthetic WAV plus the verified multilingual model.
 // Use an isolated package with whisper-cli installed for this additional voice check.
 const voiceFixture = process.env.PANABOT_VOICE_FIXTURE;
@@ -211,6 +215,28 @@ const gateway = createServer(async (req, res) => {
       }
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify(result({ success: true })));
+      return;
+    }
+    if (githubRepositories && url.pathname === '/trpc/tools/composio.executeAction') {
+      assert.equal(req.method, 'POST');
+      assert.equal(req.headers['oidc-auth'], accessToken);
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()).json, {
+        identifier: 'github',
+        toolArgs: { per_page: 100 },
+        toolSlug: githubTool,
+      });
+      githubRequests += 1;
+      res.end(
+        JSON.stringify(
+          result({
+            content: JSON.stringify({ response_data: [{ full_name: githubRepository }] }),
+            state: { isError: false },
+            success: true,
+          }),
+        ),
+      );
       return;
     }
     if (url.pathname === '/webapi/chat/aico') {
@@ -455,7 +481,26 @@ const gateway = createServer(async (req, res) => {
         { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
       ],
       'organization.getMyAllowedModels': { modelIds: [paidModel] },
-      'connector.list': [],
+      'connector.list': githubRepositories
+        ? [
+            {
+              identifier: 'github',
+              isEnabled: true,
+              metadata: { composio: { connectedAccountId: 'fixture-github-account' } },
+              name: 'GitHub',
+              status: 'connected',
+              tools: [
+                {
+                  crudType: 'read',
+                  id: 'ea0b034e-03be-4c29-875a-a0a0d40cb204',
+                  inputSchema: { properties: { per_page: { type: 'integer' } }, type: 'object' },
+                  permission: 'auto',
+                  toolName: githubTool,
+                },
+              ],
+            },
+          ]
+        : [],
       'connector.listAgentBound': [],
       'recent.getAll': [
         { ...knownTopic, icon: '', routePath: chatPath, status: null, type: 'topic' },
@@ -3047,11 +3092,22 @@ async function runChecks() {
   activeScope = scope;
   await assert.rejects(invoke(page, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(page, scope));
-  if (threadMemory) {
+  if (threadMemory || githubRepositories) {
     await page.locator('a[href="/me/panabot"]:visible').click();
     await page.getByRole('button', { name: 'Enable on this computer' }).click();
     const guest = await workspace(page);
     await createBot(guest);
+    if (githubRepositories) {
+      const prompt = 'لیست ریپو های منو بده';
+      await submitPrompt(guest, prompt);
+      const run = await terminalRun(page, scope, prompt);
+      assert(run.result.includes(githubRepository));
+      await expect(messages(guest).getByRole('link', { name: githubRepository })).toBeVisible();
+      assert.equal(githubRequests, 1);
+      assert.equal(calls.length, 0);
+      log('the repository request used the connected GitHub account from the installed app');
+      return;
+    }
     await verifyThreadMemory({
       calls,
       close,

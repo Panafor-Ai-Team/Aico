@@ -15,7 +15,11 @@ import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
-import { type ApproveConnector, executePanaChatTool } from './panaChatTools';
+import {
+  type ApproveConnector,
+  executePanaChatTool,
+  isPersonalGitHubRepositoryRequest,
+} from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
 import { PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
@@ -141,6 +145,7 @@ describe('desktop device, account and model boundary', () => {
                 {
                   crudType: 'read',
                   id: githubToolId,
+                  inputSchema: { properties: { per_page: { type: 'integer' } }, type: 'object' },
                   permission: githubPermission,
                   toolName: authenticatedGitHubRepositories,
                 },
@@ -326,7 +331,7 @@ describe('desktop device, account and model boundary', () => {
       await runtime.send(s, {
         botId,
         commandId: uuid(),
-        prompt: 'لیست ریپوهای منو بده',
+        prompt: 'از GitHub فهرست ریپوهای من را بگیر و برایم توضیح بده',
         type: 'startRun',
       });
       await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
@@ -349,6 +354,70 @@ describe('desktop device, account and model boundary', () => {
       ).toBeNull();
     },
   );
+
+  it('lists repositories by the exact Persian request even when the managed model emits no tools', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    modelText = frame('text', 'Which platform?') + frame('stop', 'stop');
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'لیست ریپو های منو بده',
+      type: 'startRun',
+    });
+
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+    expect((await snapshot(s)).runs[0].result).toContain(
+      '[fixture/private-project](https://github.com/fixture/private-project)',
+    );
+    const actions = calls.filter(({ path }) => path === '/trpc/tools/composio.executeAction');
+    expect(actions).toHaveLength(1);
+    expect(actions[0].body.json).toEqual({
+      identifier: 'github',
+      toolArgs: { per_page: 100 },
+      toolSlug: authenticatedGitHubRepositories,
+    });
+    expect(actions[0].auth).toBe(token());
+    expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+  });
+
+  it.each([
+    ['disabled', 'PANABOT_GITHUB_CONNECTION'],
+    ['needs_approval', 'PANABOT_GITHUB_DECLINED'],
+  ] as const)(
+    'preserves %s when handling an explicit repository list',
+    async (permission, reason) => {
+      runtime.setConsent(true);
+      githubPermission = permission;
+      const s = await scope('acme');
+      const botId = await bot(s);
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'List my GitHub repositories',
+        type: 'startRun',
+      });
+
+      await vi.waitFor(async () =>
+        expect((await snapshot(s)).runs[0]).toMatchObject({ reason, status: 'blocked' }),
+      );
+      expect(calls.some(({ path }) => path.endsWith('composio.executeAction'))).toBe(false);
+      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+    },
+  );
+
+  it('keeps other providers, local repositories and compound requests in the managed model', () => {
+    for (const prompt of [
+      'List my GitLab repositories',
+      'List my local repositories',
+      'List my repositories and delete the archived ones',
+      'لیست ریپوهای گیت‌لب منو بده',
+      'مثال: «لیست ریپو های منو بده»',
+    ]) {
+      expect(isPersonalGitHubRepositoryRequest(prompt)).toBe(false);
+    }
+  });
 
   it('rejects access to a personal connector from a background organization run', async () => {
     const s = await scope('acme');

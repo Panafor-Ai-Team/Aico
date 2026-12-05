@@ -24,6 +24,10 @@ export default {
   'reason.consent': 'Device access was revoked.',
   'reason.device': 'The device was locked or suspended.',
   'reason.file': 'The selected file is missing, changed or unreadable.',
+  'reason.githubConnection':
+    'Enable the GitHub connection and its repository listing tool in PanaChat Connectors.',
+  'reason.githubDeclined': 'The repository lookup was declined.',
+  'reason.githubRead': 'Could not read your repositories from GitHub. Try again in a moment.',
   'reason.identity': 'Check the signed-in account and workspace membership.',
   'reason.interrupted': 'Execution was interrupted.',
   'reason.membership': 'Organization access could not be verified.',

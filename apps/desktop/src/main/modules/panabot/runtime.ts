@@ -35,8 +35,13 @@ import {
 import type { PanabotInstallation } from './installation';
 import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
-import type { ApproveConnector } from './panaChatTools';
-import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
+import type { ApproveConnector, ConnectorApproval } from './panaChatTools';
+import {
+  executePanaChatTool,
+  isPanaChatTool,
+  isPersonalGitHubRepositoryRequest,
+  panaChatTools,
+} from './panaChatTools';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
 import { matchUsageCosts } from './usageCosts';
@@ -72,15 +77,8 @@ const desktopAccessTool = {
   type: 'function',
 };
 
-function directUserChat(scope: PanabotScope, run: PanabotRun) {
-  return (
-    run.origin === 'chat' &&
-    !run.parentId &&
-    !run.groupId &&
-    !run.workflow &&
-    !run.routine &&
-    (run.walletOrganizationId ?? scope.organizationId) === scope.organizationId
-  );
+function directUserChat(run: PanabotRun) {
+  return run.origin === 'chat' && !run.parentId && !run.groupId && !run.workflow && !run.routine;
 }
 
 const summaryOutputTokens = 2_048;
@@ -383,7 +381,10 @@ export class PanabotRuntime {
       let received = false;
       let dispatched: string | undefined;
       try {
-        const direct = directUserChat(worker.scope, run);
+        const directChat = directUserChat(run);
+        const direct =
+          directChat &&
+          (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId;
         if (run.routine && worker.repo.routineAllowsComputer(run)) {
           computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
         } else if (direct) {
@@ -393,7 +394,6 @@ export class PanabotRuntime {
         let lastTurn = computer ? 11 : 2;
         let desktopAccessRequested = false;
         const payer = billingScope(worker.scope, run.walletOrganizationId);
-        const messages = await this.messages(worker, run);
         signal.throwIfAborted();
         const check = () => {
           if (!worker.live || worker.repo.getRun(run.id)?.status !== 'running')
@@ -402,6 +402,38 @@ export class PanabotRuntime {
         };
         const redact = this.vaultRedactor(worker.directory);
         const sanitize = (text: string) => redact(redactSensitiveText(text));
+        const approve = (request: Omit<ConnectorApproval, 'botName'>) =>
+          run.origin === 'chat' && !run.parentId
+            ? this.approveConnector(
+                {
+                  args: sanitize(request.args).slice(0, 2_000),
+                  botName: worker.repo.getBot(run.botId)?.name ?? '',
+                  connector: sanitize(request.connector),
+                  tool: sanitize(request.tool),
+                },
+                signal,
+              )
+            : Promise.resolve(false);
+        let text: string | undefined;
+        if (
+          directChat &&
+          !run.questions?.length &&
+          !run.attachmentIds.length &&
+          isPersonalGitHubRepositoryRequest(run.prompt)
+        ) {
+          const { more, names } = await this.model.readPersonalGitHubRepositories(
+            worker.scope,
+            signal,
+            approve,
+          );
+          check();
+          worker.repo.appendRunEvent(run.id, 'tool.list_my_github_repositories');
+          text = [
+            'GitHub (' + names.length + (more ? '+' : '') + ')',
+            ...names.map((name) => '- [' + name + '](https://github.com/' + name + ')'),
+          ].join('\n\n');
+        }
+        const messages = await this.messages(worker, run);
         const beforeSend = () => {
           check();
           dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
@@ -423,7 +455,7 @@ export class PanabotRuntime {
             });
           dispatched = undefined;
         };
-        const context = worker.repo.conversationContext(run);
+        const context = text === undefined ? worker.repo.conversationContext(run) : undefined;
         if (context) {
           let { summary } = context;
           if (context.candidates.length) {
@@ -486,11 +518,10 @@ export class PanabotRuntime {
             prompt: sharedMemory.prompt,
           };
         };
-        let text: string | undefined;
         const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
-        for (let turn = 0; turn <= lastTurn; turn++) {
+        for (let turn = 0; text === undefined && turn <= lastTurn; turn++) {
           check();
           const desktopAtDispatch = computer;
           const mayRequestDesktop = !!(
@@ -585,18 +616,7 @@ export class PanabotRuntime {
                   signal,
                   {
                     allowPersonal: direct,
-                    approve: (approval) =>
-                      run.origin === 'chat' && !run.parentId
-                        ? this.approveConnector(
-                            {
-                              args: sanitize(approval.args).slice(0, 2_000),
-                              botName: worker.repo.getBot(run.botId)?.name ?? '',
-                              connector: sanitize(approval.connector),
-                              tool: sanitize(approval.tool),
-                            },
-                            signal,
-                          )
-                        : Promise.resolve(false),
+                    approve,
                   },
                 ),
               );
