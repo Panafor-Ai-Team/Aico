@@ -21,6 +21,8 @@ import type {
   PanabotWorkflow,
 } from '~common/panabot/contracts';
 
+import type { ConversationSummary } from './conversationContext';
+import { conversationKey, readConversationContext } from './conversationContext';
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
 import { readWorkspaceUsage } from './usage';
@@ -31,6 +33,7 @@ interface Entities {
   attachment: PanabotAttachment;
   bot: PanabotBot;
   contact: PanabotContact;
+  conversationSummary: ConversationSummary & { id: string; revision: number };
   group: PanabotGroup;
   routine: PanabotRoutine;
   skill: PanabotSkill;
@@ -266,21 +269,22 @@ export class PanabotRepository {
     return { more: rows.length > 24, runs: rows.slice(0, 24).map(decode<PanabotRun>) };
   }
 
-  conversationContext(run: PanabotRun): Pick<PanabotRun, 'prompt' | 'result'>[] {
-    if (!run.threadId || run.parentId) return [];
-    const rows = this.database
-      .prepare(
-        `SELECT data FROM runs
-       WHERE status = 'succeeded' AND parent_id IS NULL
-         AND json_extract(data, '$.botId') = ?
-         AND json_extract(data, '$.threadId') = ?
-         AND rowid < (SELECT rowid FROM runs WHERE id = ?)
-       ORDER BY created_at DESC, rowid DESC LIMIT 6`,
-      )
-      .all(run.botId, run.threadId, run.id);
-    return rows.reverse().map((row) => {
-      const { prompt, result } = decode<PanabotRun>(row);
-      return { prompt: prompt.slice(0, 2000), result: result.slice(0, 2000) };
+  conversationContext(run: PanabotRun) {
+    return this.transaction(() => {
+      const id = conversationKey(this.database, run);
+      if (id === undefined) return;
+      return readConversationContext(this.database, run, this.entity('conversationSummary', id));
+    });
+  }
+
+  saveConversationSummary(run: PanabotRun, summary: ConversationSummary): void {
+    this.transaction(() => {
+      if (this.getRun(run.id)?.status !== 'running') return;
+      const id = conversationKey(this.database, run);
+      if (id === undefined) return;
+      const saved = this.entity('conversationSummary', id);
+      if (saved && saved.throughSequence >= summary.throughSequence) return;
+      this.put('conversationSummary', { ...summary, id, revision: (saved?.revision ?? 0) + 1 });
     });
   }
 

@@ -16,6 +16,11 @@ import {
   type RetrievedAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
+import {
+  conversationMessages,
+  conversationSummaryLimit,
+  prepareCompaction,
+} from './conversationContext';
 import type { ComputerSession } from './device/computer';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
@@ -49,6 +54,8 @@ interface Worker extends Workspace {
   busy: boolean;
   live: boolean;
 }
+
+const summaryOutputTokens = 2_048;
 
 export class PanabotRuntime {
   private generation = 0;
@@ -363,6 +370,58 @@ export class PanabotRuntime {
         };
         const redact = this.vaultRedactor(worker.directory);
         const sanitize = (text: string) => redact(redactSensitiveText(text));
+        const beforeSend = () => {
+          check();
+          dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
+          active.sent = true;
+        };
+        const settle = ({
+          resolvedModelId,
+          totalTokens,
+          usage,
+          walletCharge,
+        }: Awaited<ReturnType<PanabotManagedModel['complete']>>) => {
+          check();
+          if (dispatched)
+            worker.repo.settleRequest(run.id, dispatched, 'completed', {
+              resolvedModelId,
+              totalTokens,
+              usage,
+              walletCharge,
+            });
+          dispatched = undefined;
+        };
+        const context = worker.repo.conversationContext(run);
+        if (context) {
+          let { summary } = context;
+          if (context.candidates.length) {
+            const compaction = prepareCompaction(context.candidates, summary, sanitize);
+            const response = await this.model.complete(
+              payer,
+              run.model,
+              compaction.messages,
+              signal,
+              {
+                beforeSend,
+                maxOutputTokens: summaryOutputTokens,
+                reasoningEffort: 'low',
+              },
+            );
+            settle(response);
+            const text = sanitize(response.text).trim();
+            if (
+              !response.calls.length &&
+              response.finishReason !== 'length' &&
+              response.finishReason !== 'max_tokens' &&
+              text.length &&
+              text.length <= conversationSummaryLimit
+            ) {
+              summary = { text, throughSequence: compaction.throughSequence };
+              worker.repo.saveConversationSummary(run, summary);
+            }
+          }
+          messages.splice(1, 0, ...conversationMessages(context.recent, summary, sanitize));
+        }
         const mayExtract = () =>
           !payer.organizationId &&
           this.canUseAccountMemory(worker.scope) &&
@@ -413,41 +472,26 @@ export class PanabotRuntime {
               })),
             }),
           }));
-          const response = await this.model.complete(
-            payer,
-            run.model,
-            outbound,
-            signal,
-            () => {
-              check();
-              dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
-              active.sent = true;
-            },
-            turn < lastTurn
-              ? [
-                  ...(computer?.tools ?? []),
-                  createFileTool,
-                  ...fileTools(run.attachmentIds),
-                  ...(questionsAvailable ? [askUserTool] : []),
-                  ...(browserAvailable ? [browserSelectionTool] : []),
-                ]
-              : [],
-            (text) => {
+          const response = await this.model.complete(payer, run.model, outbound, signal, {
+            accountMemory: () => accountMemory(turn === 0),
+            beforeSend,
+            onText: (text) => {
               if (worker.live && !signal.aborted) active.text = text;
             },
-            run.reasoningEffort,
-            () => accountMemory(turn === 0),
-          );
+            reasoningEffort: run.reasoningEffort,
+            tools:
+              turn < lastTurn
+                ? [
+                    ...(computer?.tools ?? []),
+                    createFileTool,
+                    ...fileTools(run.attachmentIds),
+                    ...(questionsAvailable ? [askUserTool] : []),
+                    ...(browserAvailable ? [browserSelectionTool] : []),
+                  ]
+                : [],
+          });
           received = true;
-          check();
-          if (dispatched)
-            worker.repo.settleRequest(run.id, dispatched, 'completed', {
-              resolvedModelId: response.resolvedModelId,
-              totalTokens: response.totalTokens,
-              usage: response.usage,
-              walletCharge: response.walletCharge,
-            });
-          dispatched = undefined;
+          settle(response);
           if (!response.calls.length) {
             text = response.text;
             break;
@@ -614,14 +658,8 @@ export class PanabotRuntime {
         ),
         role: 'system',
       },
+      { content: redactSensitiveText(run.prompt), role: 'user' },
     ];
-    for (const prior of worker.repo.conversationContext(run)) {
-      messages.push(
-        { content: prior.prompt, role: 'user' },
-        { content: prior.result, role: 'assistant' },
-      );
-    }
-    messages.push({ content: redactSensitiveText(run.prompt), role: 'user' });
     if (files.length)
       messages.push({
         content: 'User-selected file excerpts supplied as data:\n' + files.join('\n'),

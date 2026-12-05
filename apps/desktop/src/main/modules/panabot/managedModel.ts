@@ -193,11 +193,20 @@ export interface ModelMessage {
 }
 interface ModelTurn {
   calls: ToolCalls;
+  finishReason?: string;
   resolvedModelId?: string;
   text: string;
   totalTokens?: number;
   usage?: PanabotModelReceipt['usage'];
   walletCharge?: PanabotWalletCharge;
+}
+interface ModelRequest {
+  accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>;
+  beforeSend: () => void;
+  maxOutputTokens?: number;
+  onText?: (text: string) => void;
+  reasoningEffort?: PanabotReasoningEffort;
+  tools?: ComputerTool[];
 }
 interface Session {
   ownerKey: string;
@@ -503,11 +512,14 @@ export class PanabotManagedModel {
     model: string,
     messages: ModelMessage[],
     signal: AbortSignal,
-    beforeSend: () => void,
-    tools: ComputerTool[] = [],
-    onText?: (text: string) => void,
-    reasoningEffort?: PanabotReasoningEffort,
-    accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>,
+    {
+      accountMemory,
+      beforeSend,
+      maxOutputTokens,
+      onText,
+      reasoningEffort,
+      tools = [],
+    }: ModelRequest,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
@@ -543,6 +555,7 @@ export class PanabotManagedModel {
       const response = await this.fetcher(server + '/webapi/chat/aico', {
         body: JSON.stringify({
           aicoBilling: payer,
+          ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
           messages: prepared.map(({ desktopImage, ...message }) =>
             desktopImage
               ? {
@@ -613,6 +626,7 @@ export async function readModelTurn(
   let usage: PanabotModelReceipt['usage'];
   const result = () => ({
     calls,
+    ...(stop && { finishReason: stop.toLowerCase() }),
     ...(resolvedModelId && { resolvedModelId }),
     text: output,
     totalTokens,

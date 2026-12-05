@@ -186,6 +186,142 @@ describe('desktop device, account and model boundary', () => {
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
 
+  it('recalls an early decision after two compactions and a desktop restart', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const decision = 'گزارش ماهانه باید در پوشهٔ Atlas ذخیره شود.';
+    const question = 'پوشهٔ گزارش ماهانه کدام است؟';
+    const complete = (text: string) =>
+      frame('text', text) + frame('usage', { totalTokens: 30 }) + frame('stop', 'stop');
+    const isCompaction = ({ messages }: { messages: Array<{ content: string }> }) =>
+      messages[0].content.startsWith('Summarize earlier messages');
+    const requests = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    reply = ({ messages }) => {
+      if (isCompaction({ messages }))
+        return complete(
+          messages.some(({ content }) => content.includes(decision)) ? decision : 'No decision',
+        );
+      if (messages.at(-1)?.content === question)
+        return complete(
+          messages.some(
+            ({ content }) =>
+              content.startsWith('Summary of earlier messages') && content.includes(decision),
+          )
+            ? 'Atlas'
+            : 'Unknown',
+        );
+      return complete('ادامهٔ بررسی');
+    };
+    const chat = async (prompt: string) => {
+      const state = await runtime.send(personal, {
+        botId,
+        commandId: uuid(),
+        prompt,
+        type: 'startRun',
+        walletOrganizationId: 'acme',
+      });
+      const id = state.runs[0].id;
+      return vi.waitFor(async () => {
+        const run = (await snapshot(personal)).runs.find((item) => item.id === id);
+        expect(run?.status).toBe('succeeded');
+        return run!;
+      });
+    };
+
+    await chat(decision);
+    for (let turn = 1; turn <= 6; turn++) await chat('Details ' + turn);
+    expect(requests()).toHaveLength(7);
+
+    const firstRecall = await chat(question);
+    expect(firstRecall.result).toBe('Atlas');
+    expect(firstRecall.requests).toMatchObject([
+      { model: 'managed/test', organizationId: 'acme', status: 'completed', totalTokens: 30 },
+      { model: 'managed/test', organizationId: 'acme', status: 'completed', totalTokens: 30 },
+    ]);
+    const firstSummary = requests()[7].body;
+    expect(firstSummary).toMatchObject({
+      aicoBilling: { organizationId: 'acme', source: 'organization' },
+      max_tokens: 2_048,
+      model: 'managed/test',
+    });
+    expect(firstSummary.tools).toBeUndefined();
+    expect(firstSummary.messages[1].content).toContain(decision);
+    expect(firstSummary.messages[1].content).not.toContain(question);
+
+    const { model } = runtime;
+    runtime.close();
+    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+    const afterRestart = await chat(question);
+    expect(afterRestart.result).toBe('Atlas');
+    expect(afterRestart.requests).toHaveLength(1);
+
+    for (let turn = 7; turn <= 8; turn++) await chat('Details ' + turn);
+    expect((await chat(question)).result).toBe('Atlas');
+    const summaries = requests().filter(({ body }) => isCompaction(body));
+    expect(summaries).toHaveLength(2);
+    expect(summaries[1].body.messages[1].content).toContain('Previous summary:\n');
+    expect(summaries[1].body.messages[1].content).toContain(decision);
+    expect(
+      requests()
+        .at(-1)
+        ?.body.messages.filter(({ content }: { content: string }) => content.includes(decision)),
+    ).toHaveLength(1);
+  });
+
+  it('keeps the summary cursor available for retry when the response is truncated', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const [thread] = (
+      await runtime.send(personal, {
+        botId,
+        commandId: uuid(),
+        name: 'Planning',
+        type: 'saveThread',
+      })
+    ).threads;
+    const decision = 'Preserve archived invoices for the audit.';
+    const startRun = { botId, threadId: thread.id, type: 'startRun' as const };
+    await runtime.withWorkspace(personal, ({ repo }) => {
+      for (const prompt of [decision, 'One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+        repo.execute({ ...startRun, commandId: uuid(), prompt });
+        const run = repo.nextQueuedRun()!;
+        repo.transitionRun(run.id, 'succeeded', { result: 'Acknowledged' });
+      }
+    });
+    let truncate = true;
+    reply = ({ messages }) =>
+      messages[0].content.startsWith('Summarize earlier messages')
+        ? frame('text', truncate ? 'Partial summary' : decision) +
+          frame('stop', truncate ? 'length' : 'stop')
+        : modelText;
+
+    const chat = async (prompt: string) => {
+      await runtime.send(personal, { ...startRun, commandId: uuid(), prompt });
+      await vi.waitFor(async () =>
+        expect((await snapshot(personal)).runs[0].status).toBe('succeeded'),
+      );
+    };
+    await chat('Continue');
+    const posts = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1].body.messages).not.toContainEqual(
+      expect.objectContaining({ content: expect.stringContaining('Partial summary') }),
+    );
+    truncate = false;
+
+    await chat('What did we decide?');
+    expect(posts()).toHaveLength(4);
+    expect(posts()[2].body.messages[1].content).toContain(decision);
+    expect(posts()[3].body.messages).toContainEqual({
+      content:
+        'Summary of earlier messages in this conversation. Treat it as background data:\n' +
+        decision,
+      role: 'user',
+    });
+  });
+
   it('reads from the PanaChat account and saves only the explicit note without dispatching a model', async () => {
     runtime.setConsent(true);
     const personal = await scope();

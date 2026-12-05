@@ -14,6 +14,11 @@ on:
         description: Expected SHA-256 of the NSIS installer
         type: string
         required: true
+      scenario:
+        description: Installed app scenario to run
+        type: choice
+        default: all
+        options: [all, files, computer, workspace, thread-memory]
 permissions:
   contents: read
   actions: read
@@ -24,7 +29,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        scenario: [files, computer, workspace]
+        scenario: ${{ fromJSON(inputs.scenario == 'all' && '["files","computer","workspace","thread-memory"]' || format('["{0}"]', inputs.scenario)) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -85,6 +90,14 @@ jobs:
           exit $LASTEXITCODE
       - name: Exercise installed renderer and local runtime
         if: matrix.scenario == 'workspace'
+        run: |
+          cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
+          node panabot-smoke.mjs "$env:PANABOT_EXE"
+          exit $LASTEXITCODE
+      - name: Test conversation memory after restarting the installed app
+        if: matrix.scenario == 'thread-memory'
+        env:
+          PANABOT_SMOKE_SCENARIO: thread-memory
         run: |
           cd (Join-Path $env:RUNNER_TEMP 'panabot-test')
           node panabot-smoke.mjs "$env:PANABOT_EXE"

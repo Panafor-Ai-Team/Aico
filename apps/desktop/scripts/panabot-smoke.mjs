@@ -14,6 +14,7 @@ import { _electron as electron, expect } from '@playwright/test';
 
 import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
 import { verifyNativePanels } from './panabot-native-smoke.mjs';
+import { threadMemoryReply, verifyThreadMemory } from './panabot-thread-memory-smoke.mjs';
 import {
   changeLocale,
   checkEmptyComposer,
@@ -60,6 +61,7 @@ const attachment = path.join(dir, 'quarters.csv');
 const report = 'Review completed. Q2 reached 15, up from 10 in Q1.';
 const partialReply = 'Review completed.';
 const evidenceDir = process.env.PANABOT_EVIDENCE_DIR;
+const threadMemory = process.env.PANABOT_SMOKE_SCENARIO === 'thread-memory';
 // Optional directory containing a synthetic WAV plus the verified multilingual model.
 // Use an isolated package with whisper-cli installed for this additional voice check.
 const voiceFixture = process.env.PANABOT_VOICE_FIXTURE;
@@ -221,6 +223,11 @@ const gateway = createServer(async (req, res) => {
       const lastMessage = request.messages.at(-1)?.content;
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
+      if (threadMemory) {
+        threadMemoryReply(request, sending, autoModel);
+        res.end();
+        return;
+      }
       if (process.env.PANABOT_FILE_CASE === 'computer' && computerReply(request, sending)) {
         res.end();
         return;
@@ -2813,6 +2820,7 @@ async function enterMemoryNote(guest, command = '/remember') {
 
 async function verifySharedAccountMemory(guest, scope) {
   const before = calls.length;
+  const accountMemoryThread = 'Shared account memory';
   await enterMemoryNote(guest);
   await expect(
     guest.getByText('Turn on account memory in PanaChat settings to save a note.', { exact: true }),
@@ -2826,6 +2834,7 @@ async function verifySharedAccountMemory(guest, scope) {
   await close();
   const restarted = await start();
   const personal = await openPanaBot(restarted);
+  await newThread(personal, accountMemoryThread);
   await expect(composer(personal)).toBeEditable();
   await enterMemoryNote(personal, 'به‌خاطر بسپار:');
   await expect(personal.getByText('Saved to PanaChat memory.', { exact: true })).toBeVisible();
@@ -2922,6 +2931,7 @@ async function verifySharedAccountMemory(guest, scope) {
     timeout: 25_000,
   });
   const reopened = await openPanaBot(restarted);
+  await selectThread(reopened, accountMemoryThread);
   await expect(messages(reopened).getByText(inferredReply, { exact: true })).toBeVisible();
   log(
     'ordinary conversation stored a fact and a preference in the original PanaChat memory screens, recalled them and skipped duplicate and temporary inputs',
@@ -3014,20 +3024,43 @@ async function runChecks() {
     { mode: 0o600 },
   );
   const page = await start();
-  const nativeWindow = await desktop.browserWindow(page);
-  await nativeWindow.evaluate((window) => {
-    window.show();
-    window.focus();
-  });
-  await nativeWindow.dispose();
-  await page.bringToFront();
-  await page.emulateMedia({ reducedMotion: 'reduce' });
+  if (!threadMemory) {
+    const nativeWindow = await desktop.browserWindow(page);
+    await nativeWindow.evaluate((window) => {
+      window.show();
+      window.focus();
+    });
+    await nativeWindow.dispose();
+    await page.bringToFront();
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  }
   const boot = await invoke(page, 'bootstrap');
   assert(boot.ownerKey && !boot.consent, 'fresh authenticated installation requires consent');
   const scope = { organizationId: null, ownerKey: boot.ownerKey };
   activeScope = scope;
   await assert.rejects(invoke(page, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(page, scope));
+  if (threadMemory) {
+    await page.locator('a[href="/me/panabot"]:visible').click();
+    await page.getByRole('button', { name: 'Enable on this computer' }).click();
+    const guest = await workspace(page);
+    await createBot(guest);
+    await verifyThreadMemory({
+      calls,
+      close,
+      guest,
+      messages,
+      openPanaBot,
+      page,
+      saveScreenshot,
+      scope,
+      start,
+      submitPrompt,
+      terminalRun,
+    });
+    log('the main chat recalled an early decision after compaction and a cold restart');
+    return;
+  }
   const homeEditor = page.locator('[contenteditable="true"]:visible').first();
   await homeEditor.click();
   await homeEditor.pressSequentially('Preserved local draft', { delay: 12 });
