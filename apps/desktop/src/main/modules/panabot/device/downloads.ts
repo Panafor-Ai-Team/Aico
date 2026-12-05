@@ -15,23 +15,6 @@ export const downloadsTool = {
   type: 'function',
 } satisfies ComputerTool;
 
-const simpleRequests = [
-  /^(?:وصل شو به (?:همین )?سیستمم? و )?ببین (?:توی?|در) پوشه (?:ی )?دانلود(?:م| من)? چی(?:ا|زهایی)? هست(?:ن|ند)?$/u,
-  /^(?:لیست|فهرست) (?:فایل ?های )?(?:پوشه (?:ی )?)?دانلود(?:م| من)? (?:رو|را) (?:بده|نشون بده|نشان بده)$/u,
-  /^(?:list (?:the contents of )?(?:my |the )?downloads(?: folder)?|what(?:['’]s| is) (?:in|inside) (?:my |the )?downloads(?: folder)?)$/u,
-  /^(?:liste (?:les fichiers de )?mes téléchargements|qu['’]est-ce qu['’]il y a dans (?:mon dossier )?téléchargements)$/u,
-];
-
-export function isDownloadsListRequest(prompt: string) {
-  const normalized = prompt
-    .normalize('NFKC')
-    .toLowerCase()
-    .replaceAll(/[\s\u200C]+/gu, ' ')
-    .trim();
-  const request = normalized.replace(/[.!?؟]+$/u, '').trimEnd();
-  return simpleRequests.some((pattern) => pattern.test(request));
-}
-
 function markdownName(name: string) {
   return name
     .replaceAll(/[\p{Cc}\p{Bidi_Control}\u2028\u2029]/gu, ' ')

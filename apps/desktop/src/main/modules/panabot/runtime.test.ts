@@ -11,7 +11,9 @@ import type { PanabotScope } from '~common/panabot/contracts';
 
 import { authenticatedGitHubRepositories } from './connectorCompatibility';
 import type { ComputerSession } from './device/computer';
-import { downloadsTool, isDownloadsListRequest, listDownloads } from './device/downloads';
+import { createDocumentTool, createTextDocument } from './device/documents';
+import { downloadsTool, listDownloads } from './device/downloads';
+import { isDownloadsListRequest } from './device/requests';
 import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
@@ -621,6 +623,85 @@ describe('desktop device, account and model boundary', () => {
       expect(isDownloadsListRequest('list my Downloads and delete the PDFs')).toBe(false);
     },
   );
+
+  it.each([false, true])(
+    'creates a test file in Documents without a model turn only when desktop access is approved (%s)',
+    async (granted) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const directory = nodePath.join(root, 'Documents');
+      await mkdir(directory);
+      const desktopCall = vi.fn<ComputerSession['call']>(async (_name, args, signal) => ({
+        text: await createTextDocument(directory, args, signal),
+      }));
+      requestComputer = vi.fn(async () => {
+        if (!granted) return;
+        computer = {
+          call: desktopCall,
+          signal: new AbortController().signal,
+          tools: [createDocumentTool],
+        };
+        return computer;
+      });
+      const prompt = 'توی پوشه داکیومنتم رو همین سیستم یه فایل تستی متن بساز';
+      const queued = await runtime.send(s, { botId, commandId: uuid(), prompt, type: 'startRun' });
+      const filename = 'PanaBot-test-' + queued.runs[0].id.slice(0, 8) + '.txt';
+
+      await vi.waitFor(async () => {
+        const { artifacts, runs } = await snapshot(s);
+        expect(runs[0]).toMatchObject(
+          granted
+            ? {
+                result: 'فایل متنی در پوشهٔ Documents ساخته شد\n\n' + '`' + filename + '`',
+                status: 'succeeded',
+              }
+            : { reason: 'PANABOT_COMPUTER_DECLINED', status: 'blocked' },
+        );
+        expect(artifacts).toHaveLength(0);
+      });
+      expect(requestComputer).toHaveBeenCalledOnce();
+      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
+      const read = readFile(nodePath.join(directory, filename), 'utf8');
+      if (granted) await expect(read).resolves.toBe('این یک فایل متنی آزمایشی است.\n');
+      else await expect(read).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+    },
+  );
+
+  it('reports an expired run separately and keeps the outstanding request uncertain', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const streams: ServerResponse[] = [];
+    modelStreams = streams;
+    const timer = new AbortController();
+    const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
+    const mocked = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockImplementation((ms) => (ms === 5 * 60_000 ? timer.signal : nativeTimeout(ms)));
+    try {
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'Check a window and tell me the result.',
+        type: 'startRun',
+      });
+      await vi.waitFor(() => expect(streams).toHaveLength(1));
+      timer.abort(new DOMException('Run time expired', 'TimeoutError'));
+      await vi.waitFor(async () => {
+        const { runs } = await snapshot(s);
+        expect(runs[0]).toMatchObject({
+          reason: 'PANABOT_RUN_DEADLINE',
+          requests: [expect.objectContaining({ status: 'uncertain' })],
+          status: 'needs_review',
+        });
+      });
+      expect(calls.filter(({ path }) => path === '/webapi/chat/aico')).toHaveLength(1);
+    } finally {
+      mocked.mockRestore();
+    }
+  });
 
   it('keeps a textual desktop call from succeeding after the tool budget is exhausted', async () => {
     runtime.setConsent(true);

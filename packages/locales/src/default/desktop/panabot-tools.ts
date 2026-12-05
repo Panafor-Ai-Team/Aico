@@ -25,6 +25,7 @@ export default {
   'reason.computerUnavailable': 'Desktop control could not start for this request.',
   'reason.consent': 'Device access was revoked.',
   'reason.device': 'The device was locked or suspended.',
+  'reason.documentsUnwritable': 'Could not save the file in Documents.',
   'reason.downloadsUnreadable': 'Could not read the Downloads folder.',
   'reason.file': 'The selected file is missing, changed or unreadable.',
   'reason.githubConnection':
@@ -36,8 +37,10 @@ export default {
   'reason.membership': 'Organization access could not be verified.',
   'reason.model': 'The selected model is unavailable for this workspace.',
   'reason.network': 'Could not reach the model.',
+  'reason.outputExists': 'A file with this name already exists.',
   'reason.previous': 'A previous workflow step stopped.',
   'reason.rate': 'The model temporarily limited requests.',
+  'reason.runDeadline': 'The run reached its time limit. Check what was completed before retrying.',
   'reason.tool': 'The requested action exceeded the available local tools or their limits.',
   'reason.uncertain': 'The model request was sent. Its final outcome is unknown.',
   'reason.vault': 'Unlock the system keychain to use this workspace.',

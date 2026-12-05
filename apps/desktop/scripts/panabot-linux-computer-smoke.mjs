@@ -4,7 +4,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
-import { prepareDownloadsFixture, verifyDownloadsListing } from './panabot-downloads-smoke.mjs';
+import {
+  prepareDesktopFilesFixture,
+  verifyDocumentCreation,
+  verifyDownloadsListing,
+} from './panabot-desktop-files-smoke.mjs';
 import { navigateSection } from './panabot-workspace-smoke.mjs';
 
 const exercise = 'Open the Linux test pad and enter the sample.';
@@ -89,7 +93,7 @@ export async function verifyLinuxComputer({
   terminalRun,
   scope,
 }) {
-  await prepareDownloadsFixture(desktop, dir);
+  await prepareDesktopFilesFixture(desktop, dir);
   await desktop.evaluate(({ dialog }) => {
     const show = dialog.showMessageBox.bind(dialog);
     let asked = false;
@@ -136,6 +140,7 @@ export async function verifyLinuxComputer({
     await expect(stop).toBeVisible();
     await expect.poll(() => entered.trim()).toBe(sample);
     await verifyDownloadsListing({ guest, page, scope, submitPrompt, terminalRun });
+    await verifyDocumentCreation({ dir, guest, page, scope, submitPrompt, terminalRun });
     await submitPrompt(guest, malformedToolPrompt);
     const malformed = await terminalRun(page, scope, malformedToolPrompt, 'needs_review');
     assert.equal(malformed.reason, 'PANABOT_TOOL_INPUT');
