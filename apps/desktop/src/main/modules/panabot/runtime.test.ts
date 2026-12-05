@@ -13,6 +13,7 @@ import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
+import type { ApproveConnector } from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
 import { PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
@@ -21,6 +22,7 @@ const frame = (event: string, data: unknown) =>
   'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
 const rpc = (json: unknown) => JSON.stringify({ result: { data: { json } } });
 const uuid = () => randomUUID();
+const connectorToolId = '6f01b042-de34-43dc-a6d0-2317fd0bea83';
 const proposedMemory = (quote: string) =>
   frame('tool_calls', [
     {
@@ -46,6 +48,7 @@ describe('desktop device, account and model boundary', () => {
     | undefined;
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
+  let approveConnector: ApproveConnector;
   let closeHttp: () => Promise<void>;
   const token = () =>
     'header.' +
@@ -66,6 +69,7 @@ describe('desktop device, account and model boundary', () => {
     hold = false;
     release = undefined;
     reply = undefined;
+    approveConnector = async () => false;
     const server = createServer(async (req, res) => {
       const bytes: Buffer[] = [];
       for await (const chunk of req) bytes.push(chunk);
@@ -88,6 +92,17 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       const procedure = url.pathname.split('/').pop();
+      if (procedure === 'connector.callForPanabot') {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          rpc(
+            JSON.parse(body).json.approved === true
+              ? { content: 'Task created', status: 'completed' }
+              : { connector: 'Shared tasks', name: 'create_task', status: 'approval_required' },
+          ),
+        );
+        return;
+      }
       if (procedure === 'userMemories.toolSearchMemory' && !memoryAvailable) {
         res.writeHead(503).end('{}');
         return;
@@ -132,6 +147,7 @@ describe('desktop device, account and model boundary', () => {
           ? [{ id: 'acme', name: 'ACME', status: 'active' }]
           : [],
         'organization.getMyAllowedModels': { modelIds: ['managed/test'] },
+        'connector.searchForPanabot': [{ connector: 'Shared tasks', id: connectorToolId }],
         'userMemories.toolSearchMemory': {
           contexts: accountNotes.map((description) => ({ description })),
           preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
@@ -160,7 +176,15 @@ describe('desktop device, account and model boundary', () => {
       },
       fetch,
     );
-    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+    runtime = new PanabotRuntime(
+      new PanabotInstallation(root),
+      model,
+      root,
+      undefined,
+      undefined,
+      undefined,
+      (request, signal) => approveConnector(request, signal),
+    );
   });
   afterEach(async () => {
     release?.();
@@ -185,6 +209,66 @@ describe('desktop device, account and model boundary', () => {
     return state.bots[0].id;
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it.each([false, true])(
+    'uses the shared connector only after an explicit decision (%s)',
+    async (allowed) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const decide = vi.fn<ApproveConnector>().mockResolvedValue(allowed);
+      approveConnector = decide;
+      const request = (name: string, args: Record<string, unknown>) =>
+        frame('tool_calls', [
+          {
+            function: { arguments: JSON.stringify(args), name },
+            id: name,
+            index: 0,
+            type: 'function',
+          },
+        ]) + frame('stop', 'tool_calls');
+      reply = ({ messages, tools }) => {
+        const last = messages.at(-1)!;
+        if (last.role === 'user') {
+          expect(tools?.map((tool) => tool.function.name)).toContain('find_panachat_connectors');
+          return request('find_panachat_connectors', { query: 'tasks' });
+        }
+        if (last.content.includes(connectorToolId))
+          return request('use_panachat_connector', {
+            arguments: { title: 'Fixture task' },
+            toolId: connectorToolId,
+          });
+        expect(last.content).toContain(allowed ? 'Task created' : 'declined');
+        return frame('text', allowed ? 'Created' : 'Declined') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'Create a task',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      expect(decide).toHaveBeenCalledOnce();
+      expect(decide.mock.calls[0][0]).toMatchObject({
+        connector: 'Shared tasks',
+        tool: 'create_task',
+      });
+      const dispatch = calls.filter(({ path }) => path.endsWith('connector.callForPanabot'));
+      expect(dispatch.map(({ body }) => body.json)).toEqual([
+        { args: { title: 'Fixture task' }, organizationId: 'acme', toolId: connectorToolId },
+        ...(allowed
+          ? [
+              {
+                approved: true,
+                args: { title: 'Fixture task' },
+                organizationId: 'acme',
+                toolId: connectorToolId,
+              },
+            ]
+          : []),
+      ]);
+    },
+  );
 
   it('recalls an early decision after two compactions and a desktop restart', async () => {
     runtime.setConsent(true);

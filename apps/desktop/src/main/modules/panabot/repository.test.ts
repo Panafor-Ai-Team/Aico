@@ -918,6 +918,45 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(b.nextRoutineAt()).toBe(Date.parse('2026-03-13T05:30:00Z'));
   });
 
+  it('grants desktop control only to occurrences of the authorized schedule and stops honoring revoked grants', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T08:00:00Z'));
+    const repo = open();
+    const bot = newBot(repo);
+    const make = (name: string) =>
+      repo
+        .execute({
+          botId: bot.id,
+          commandId: randomUUID(),
+          enabled: true,
+          name,
+          prompt: name,
+          time: '09:00',
+          timezone: 'UTC',
+          type: 'saveRoutine',
+        })
+        .routines.find((routine) => routine.name === name)!;
+    const chosen = make('Chosen schedule');
+    const other = make('Other schedule');
+    repo.setRoutineComputer(chosen.id, chosen.revision, bot.revision);
+    vi.setSystemTime(new Date('2026-01-01T09:01:00Z'));
+    expect(repo.claimDueRoutines()).toBe(2);
+    const reopened = open();
+    const runs = reopened.snapshot().runs;
+    const selected = runs.find((run) => run.routine?.id === chosen.id)!;
+    const unselected = runs.find((run) => run.routine?.id === other.id)!;
+    expect(reopened.routineAllowsComputer(selected)).toBe(true);
+    expect(reopened.routineAllowsComputer(unselected)).toBe(false);
+    expect(reopened.routineAllowsComputer({ ...selected, id: randomUUID() })).toBe(false);
+    reopened.setRoutineComputer(chosen.id, chosen.revision);
+    expect(reopened.routineAllowsComputer(selected)).toBe(false);
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    reopened.setRoutineComputer(chosen.id, chosen.revision, bot.revision);
+    expect(reopened.routineAllowsComputer(selected)).toBe(false);
+    reopened.pauseRevokedWork(Date.now());
+    expect(reopened.getRoutine(chosen.id)?.computerGrant).toBeUndefined();
+  });
+
   it('skips a missing spring minute and chooses only the first copy of a repeated autumn minute', () => {
     const next = (time: string, at: string) =>
       new Date(

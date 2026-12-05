@@ -273,6 +273,7 @@ export class PanabotManagedModel {
     input?: object,
     signal?: AbortSignal,
     method: 'GET' | 'POST' = 'GET',
+    timeoutMs = 12_000,
   ): Promise<unknown> {
     const { server, token } = await this.credential(owner);
     const payload = input ? JSON.stringify({ json: input }) : undefined;
@@ -288,8 +289,8 @@ export class PanabotManagedModel {
         method,
         redirect: 'error',
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-          : AbortSignal.timeout(12_000),
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
       });
       if (response.status === 401 || response.status === 403)
         return blocked('PANABOT_SCOPE_DENIED');
@@ -303,6 +304,30 @@ export class PanabotManagedModel {
       if (error instanceof PanabotRunError) throw error;
       return blocked('PANABOT_UNAVAILABLE');
     }
+  }
+
+  findConnectorTools(scope: PanabotScope, query: string, signal: AbortSignal) {
+    return this.query(
+      scope.ownerKey,
+      'connector.searchForPanabot',
+      { organizationId: scope.organizationId, query },
+      signal,
+    );
+  }
+
+  callConnectorTool(
+    scope: PanabotScope,
+    input: { approved?: boolean; args: Record<string, unknown>; toolId: string },
+    signal: AbortSignal,
+  ) {
+    return this.query(
+      scope.ownerKey,
+      'connector.callForPanabot',
+      { ...input, organizationId: scope.organizationId },
+      signal,
+      'POST',
+      60_000,
+    );
   }
 
   async readAccountMemory(

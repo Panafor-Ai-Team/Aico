@@ -23,6 +23,9 @@ const terms = {
     invalidZone: 'Enter a valid IANA time zone, such as Europe/London.',
     attachFailed: 'Could not add this file.',
     scheduleFailed: 'Could not save this schedule.',
+    scheduleComputerAllow: 'Allow desktop control for this schedule',
+    scheduleComputerRevoke: 'Revoke desktop control for this schedule',
+    scheduleComputerFailed: 'Could not update desktop control for this schedule.',
     usageCostUnavailable: 'The dollar amount for this period is unavailable.',
     usagePartialCost: (recorded: string, total: string) =>
       `Cost is recorded for ${recorded} of ${total} requests.`,
@@ -52,6 +55,9 @@ const terms = {
     invalidZone: 'یک منطقهٔ زمانی معتبر مانند Asia/Tehran وارد کنید.',
     attachFailed: 'افزودن فایل انجام نشد.',
     scheduleFailed: 'ذخیرهٔ زمان‌بندی انجام نشد.',
+    scheduleComputerAllow: 'اجازهٔ کنترل دسکتاپ برای این برنامه',
+    scheduleComputerRevoke: 'لغو مجوز کنترل دسکتاپ برای این برنامه',
+    scheduleComputerFailed: 'مجوز کنترل دسکتاپ این برنامه به‌روزرسانی نشد.',
     usageCostUnavailable: 'مبلغ دلاری این بازه در دسترس نیست.',
     usagePartialCost: (recorded: string, total: string) =>
       `هزینهٔ ${recorded} درخواست از ${total} درخواست ثبت شده است.`,
@@ -81,6 +87,9 @@ const terms = {
     invalidZone: 'Saisissez un fuseau IANA valide, par exemple Europe/Paris.',
     attachFailed: 'Impossible d’ajouter ce fichier.',
     scheduleFailed: 'Impossible d’enregistrer cette planification.',
+    scheduleComputerAllow: 'Autoriser le contrôle du bureau pour cette planification',
+    scheduleComputerRevoke: 'Révoquer le contrôle du bureau pour cette planification',
+    scheduleComputerFailed: 'Impossible de modifier l’accès au bureau pour cette planification.',
     usageCostUnavailable: 'Le montant en dollars de cette période est indisponible.',
     usagePartialCost: (recorded: string, total: string) =>
       `Le coût de ${recorded} requêtes sur ${total} a été enregistré.`,

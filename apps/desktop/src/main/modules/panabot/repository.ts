@@ -216,7 +216,11 @@ export class PanabotRepository {
       bots: this.all('bot'),
       contacts: this.all('contact'),
       groups: this.all('group'),
-      routines: this.all('routine'),
+      routines: this.all('routine').map((routine) =>
+        routine.computerGrant?.botRevision === this.getBot(routine.botId)?.revision
+          ? routine
+          : { ...routine, computerGrant: undefined },
+      ),
       hasOlderRuns: recent.length > 64,
       runs: recent.slice(0, 64).map(decode<PanabotRun>),
       sequence: Number(sequence?.value ?? 0),
@@ -551,7 +555,10 @@ export class PanabotRepository {
     groupId: string | null,
     parentId: string | null,
     ordinal: number,
-    context?: Pick<PanabotRun, 'origin' | 'threadId' | 'walletOrganizationId' | 'workflow'>,
+    context?: Pick<
+      PanabotRun,
+      'origin' | 'routine' | 'threadId' | 'walletOrganizationId' | 'workflow'
+    >,
   ): PanabotRun {
     const skills = this.all('skill').filter((skill) => skill.botIds.includes(bot.id));
     const instructions = [
@@ -804,10 +811,12 @@ export class PanabotRepository {
         });
       }
       for (const routine of this.all('routine')) {
+        let nextAt = routine.nextAt;
         if (routine.enabled && routine.nextAt <= grantedAt) {
-          const next = routineOccurrence(routine.time, routine.timezone, grantedAt, 'next');
-          this.put('routine', { ...routine, nextAt: next.at });
+          nextAt = routineOccurrence(routine.time, routine.timezone, grantedAt, 'next').at;
         }
+        if (routine.computerGrant || nextAt !== routine.nextAt)
+          this.put('routine', { ...routine, computerGrant: undefined, nextAt });
       }
     });
   }
@@ -826,7 +835,9 @@ export class PanabotRepository {
           )
           .run(routine.id, due.day);
         if (claimed.changes) {
-          const run = this.enqueue(this.bot(routine.botId), routine.prompt, [], null, null, 0);
+          const run = this.enqueue(this.bot(routine.botId), routine.prompt, [], null, null, 0, {
+            routine: { id: routine.id, revision: routine.revision },
+          });
           this.database
             .prepare(
               'UPDATE routine_occurrences SET run_id = ? WHERE routine_id = ? AND scheduled_for = ?',
@@ -843,6 +854,48 @@ export class PanabotRepository {
 
   getBot(id: string): PanabotBot | null {
     return this.entity('bot', id);
+  }
+
+  getRoutine(id: string): PanabotRoutine | null {
+    return this.entity('routine', id);
+  }
+
+  setRoutineComputer(id: string, revision: number, botRevision?: number) {
+    return this.transaction(() => {
+      const routine = this.getRoutine(id);
+      if (!routine || routine.revision !== revision) throw new Error('PANABOT_REVISION_CONFLICT');
+      if (
+        botRevision !== undefined &&
+        (!routine.enabled || this.bot(routine.botId).revision !== botRevision)
+      )
+        throw new Error('PANABOT_REVISION_CONFLICT');
+      this.put('routine', {
+        ...routine,
+        computerGrant:
+          botRevision === undefined ? undefined : { botRevision, grantedAt: Date.now() },
+      });
+      this.emit('routine.computer', id);
+    });
+  }
+
+  routineAllowsComputer(run: PanabotRun) {
+    if (!run.routine) return false;
+    const routine = this.getRoutine(run.routine.id);
+    const grant = routine?.computerGrant;
+    const bot = this.getBot(run.botId);
+    return !!(
+      grant &&
+      routine.enabled &&
+      routine.revision === run.routine.revision &&
+      run.botId === routine.botId &&
+      grant.grantedAt <= run.createdAt &&
+      bot &&
+      !bot.archived &&
+      bot.revision === grant.botRevision &&
+      this.database
+        .prepare('SELECT 1 FROM routine_occurrences WHERE run_id = ? AND routine_id = ?')
+        .get(run.id, routine.id)
+    );
   }
 
   getAttachment(id: string): PanabotAttachment | null {

@@ -35,6 +35,8 @@ import {
 import type { PanabotInstallation } from './installation';
 import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
+import type { ApproveConnector } from './panaChatTools';
+import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
 import { matchUsageCosts } from './usageCosts';
@@ -53,6 +55,11 @@ interface Worker extends Workspace {
   active?: { abort: AbortController; id: string; sent: boolean; text: string };
   busy: boolean;
   live: boolean;
+}
+
+interface ScheduledComputer {
+  open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
+  stop: (session: ComputerSession) => void;
 }
 
 const summaryOutputTokens = 2_048;
@@ -80,6 +87,8 @@ export class PanabotRuntime {
       scope: PanabotScope,
       run: PanabotRun,
     ) => ComputerSession | undefined = () => undefined,
+    private readonly approveConnector: ApproveConnector = async () => false,
+    private readonly scheduledComputer?: ScheduledComputer,
   ) {}
 
   start() {
@@ -343,23 +352,24 @@ export class PanabotRuntime {
       if (!run) return;
       const active = { abort: new AbortController(), id: run.id, sent: false, text: '' };
       worker.active = active;
-      const computer =
-        run.origin === 'chat' &&
-        !run.parentId &&
-        !run.groupId &&
-        !run.workflow &&
-        (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId
-          ? this.getComputer(worker.scope, run)
-          : undefined;
-      const signal = AbortSignal.any([
-        active.abort.signal,
-        AbortSignal.timeout(5 * 60_000),
-        ...(computer ? [computer.signal] : []),
-      ]);
-      const lastTurn = computer ? 11 : 2;
+      const deadline = AbortSignal.any([active.abort.signal, AbortSignal.timeout(5 * 60_000)]);
+      let computer: ComputerSession | undefined;
       let received = false;
       let dispatched: string | undefined;
       try {
+        if (run.routine && worker.repo.routineAllowsComputer(run)) {
+          computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
+        } else if (
+          run.origin === 'chat' &&
+          !run.parentId &&
+          !run.groupId &&
+          !run.workflow &&
+          (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId
+        ) {
+          computer = this.getComputer(worker.scope, run);
+        }
+        const signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
+        let lastTurn = computer ? 11 : 2;
         const payer = billingScope(worker.scope, run.walletOrganizationId);
         const messages = await this.messages(worker, run);
         signal.throwIfAborted();
@@ -484,6 +494,7 @@ export class PanabotRuntime {
                 ? [
                     ...(computer?.tools ?? []),
                     createFileTool,
+                    ...panaChatTools,
                     ...fileTools(run.attachmentIds),
                     ...(questionsAvailable ? [askUserTool] : []),
                     ...(browserAvailable ? [browserSelectionTool] : []),
@@ -500,6 +511,8 @@ export class PanabotRuntime {
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
           );
+          if (turn < lastTurn && actions.some(({ function: tool }) => isPanaChatTool(tool.name)))
+            lastTurn = Math.max(lastTurn, 8);
           if (
             questionsAvailable &&
             turn < lastTurn &&
@@ -532,8 +545,34 @@ export class PanabotRuntime {
                 status: next ? 'pending_successful_reply' : 'skipped',
                 message: 'Reply to the user normally. The app handles memory after the reply.',
               });
+            } else if (isPanaChatTool(call.function.name)) {
+              output = sanitize(
+                await executePanaChatTool(
+                  this.model,
+                  worker.scope,
+                  call.function.name,
+                  call.function.arguments,
+                  signal,
+                  (approval) =>
+                    run.origin === 'chat' && !run.parentId
+                      ? this.approveConnector(
+                          {
+                            args: sanitize(approval.args).slice(0, 2_000),
+                            botName: worker.repo.getBot(run.botId)?.name ?? '',
+                            connector: sanitize(approval.connector),
+                            tool: sanitize(approval.tool),
+                          },
+                          signal,
+                        )
+                      : Promise.resolve(false),
+                ),
+              );
             } else if (call.function.name.startsWith('desktop_')) {
-              if (!computer || this.getComputer(worker.scope, run) !== computer)
+              if (
+                !computer ||
+                this.getComputer(worker.scope, run) !== computer ||
+                (run.routine && !worker.repo.routineAllowsComputer(run))
+              )
                 throw new Error('PANABOT_COMPUTER_STOPPED');
               const action = await computer.call(
                 call.function.name,
@@ -638,6 +677,7 @@ export class PanabotRuntime {
           worker.repo.transitionRun(run.id, status, { reason });
         }
       } finally {
+        if (run.routine && computer) this.scheduledComputer?.stop(computer);
         worker.active = undefined;
       }
     }

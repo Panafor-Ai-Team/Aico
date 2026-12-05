@@ -3,11 +3,16 @@ import nodePath from 'node:path';
 
 import { app, dialog, globalShortcut, powerMonitor, safeStorage, shell } from 'electron';
 
-import type { WindowsComputerSession } from '@/modules/panabot/device/computer';
+import type { DesktopComputerSession } from '@/modules/panabot/device/computer';
 import type { BrowserReader, PanabotRuntime, Workspace } from '@/modules/panabot/runtime';
 import { getIpcContext } from '@/utils/ipc/base';
 import { netFetch } from '@/utils/net-fetch';
-import type { PanabotBootstrap, PanabotBridge, PanabotScope } from '~common/panabot/contracts';
+import type {
+  PanabotBootstrap,
+  PanabotBridge,
+  PanabotRun,
+  PanabotScope,
+} from '~common/panabot/contracts';
 
 import { ControllerModule, IpcMethod } from './index';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
@@ -22,18 +27,65 @@ function safeFailure(error: unknown): never {
 
 export default class PanabotCtr extends ControllerModule implements PanabotBridge {
   static override readonly groupName = 'panabot';
-  private computer?: WindowsComputerSession;
+  private computer?: DesktopComputerSession;
   private computerPrompt?: { scope: PanabotScope };
+  private computerRoutine?: { id: string; runId: string };
+  private routineComputerPrompt?: { id: string; scope: PanabotScope };
   private readonly stopShortcut = 'Control+Alt+Shift+F12';
 
   private endControl() {
     this.computerPrompt = undefined;
+    this.computerRoutine = undefined;
     const current = this.computer;
     this.computer = undefined;
     if (current) {
       current.stop();
       globalShortcut.unregister(this.stopShortcut);
     }
+  }
+
+  private async openComputer(
+    session: DesktopComputerSession,
+    routine?: typeof this.computerRoutine,
+  ) {
+    if (!globalShortcut.register(this.stopShortcut, () => this.endControl()))
+      throw new Error('PANABOT_COMPUTER_SHORTCUT');
+    this.computer = session;
+    this.computerRoutine = routine;
+    session.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.computer === session) this.endControl();
+      },
+      { once: true },
+    );
+    try {
+      await session.start();
+      session.signal.throwIfAborted();
+      return session;
+    } catch (error) {
+      if (this.computer === session) this.endControl();
+      throw error;
+    }
+  }
+
+  private async openScheduledComputer(scope: PanabotScope, run: PanabotRun, signal: AbortSignal) {
+    const { DesktopComputerSession, supportsDesktopControl } =
+      await import('@/modules/panabot/device/computer');
+    signal.throwIfAborted();
+    if (!run.routine || !supportsDesktopControl() || this.stopped || this.sleeping || this.locked)
+      throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+    if (this.computer || this.computerPrompt || this.routineComputerPrompt)
+      throw new Error('PANABOT_COMPUTER_BUSY');
+    const session = new DesktopComputerSession(scope, run.botId);
+    const cancel = () => {
+      if (this.computer === session) this.endControl();
+    };
+    signal.addEventListener('abort', cancel, { once: true });
+    session.signal.addEventListener('abort', () => signal.removeEventListener('abort', cancel), {
+      once: true,
+    });
+    return this.openComputer(session, { id: run.routine.id, runId: run.id });
   }
 
   private sameScope(first: PanabotScope | undefined, second: PanabotScope) {
@@ -45,9 +97,10 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   @IpcMethod()
   async computerStatus({ scope }: Parameters<PanabotBridge['computerStatus']>[0]) {
     this.assertCaller();
+    const { supportsDesktopControl } = await import('@/modules/panabot/device/computer');
     const current = this.computer;
     return {
-      supported: process.platform === 'win32' && process.arch === 'x64',
+      supported: supportsDesktopControl(),
       botId:
         current && !current.signal.aborted && this.sameScope(current.scope, scope)
           ? current.botId
@@ -56,8 +109,9 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
-  async stopComputer({ scope }: Parameters<PanabotBridge['stopComputer']>[0]) {
+  async stopComputer({ scope, sessionOnly }: Parameters<PanabotBridge['stopComputer']>[0]) {
     this.assertCaller();
+    if (sessionOnly === true && this.computerRoutine) return;
     if (
       this.sameScope(this.computer?.scope, scope) ||
       this.sameScope(this.computerPrompt?.scope, scope)
@@ -68,12 +122,14 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   @IpcMethod()
   async startComputer({ scope, botId }: Parameters<PanabotBridge['startComputer']>[0]) {
     this.assertCaller();
-    if (process.platform !== 'win32' || process.arch !== 'x64')
-      throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
-    if (this.computerPrompt || this.computer) throw new Error('PANABOT_COMPUTER_BUSY');
+    const { DesktopComputerSession, supportsDesktopControl } =
+      await import('@/modules/panabot/device/computer');
+    if (!supportsDesktopControl()) throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+    if (this.computerPrompt || this.computer || this.routineComputerPrompt)
+      throw new Error('PANABOT_COMPUTER_BUSY');
     const ticket = { scope };
     this.computerPrompt = ticket;
-    let started: WindowsComputerSession | undefined;
+    let started: DesktopComputerSession | undefined;
     try {
       return await this.withWorkspace(scope, async ({ repo }, check) => {
         const bot = repo.getBot(botId);
@@ -92,21 +148,10 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         });
         check();
         if (answer.response !== 1 || this.computerPrompt !== ticket) return false;
-        const { WindowsComputerSession } = await import('@/modules/panabot/device/computer');
         check();
         if (this.computerPrompt !== ticket) return false;
-        if (!globalShortcut.register(this.stopShortcut, () => this.endControl()))
-          throw new Error('PANABOT_COMPUTER_SHORTCUT');
-        started = new WindowsComputerSession(scope, botId);
-        this.computer = started;
-        started.signal.addEventListener(
-          'abort',
-          () => {
-            if (this.computer === started) this.endControl();
-          },
-          { once: true },
-        );
-        await started.start();
+        started = new DesktopComputerSession(scope, botId);
+        await this.openComputer(started);
         check();
         return !started.signal.aborted;
       });
@@ -116,6 +161,56 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     } finally {
       if (this.computerPrompt === ticket) this.computerPrompt = undefined;
     }
+  }
+
+  @IpcMethod()
+  async setRoutineComputer(input: Parameters<PanabotBridge['setRoutineComputer']>[0]) {
+    this.assertCaller();
+    const { readId } = await import('@/modules/panabot/validation');
+    const id = readId(input?.routineId);
+    return this.withWorkspace(input?.scope, async ({ repo, scope }, check) => {
+      const routine = repo.getRoutine(id);
+      if (!routine || routine.revision !== input.revision)
+        throw new Error('PANABOT_REVISION_CONFLICT');
+      if (input.enabled !== true) {
+        if (
+          this.routineComputerPrompt?.id === id &&
+          this.sameScope(this.routineComputerPrompt.scope, scope)
+        )
+          this.routineComputerPrompt = undefined;
+        repo.setRoutineComputer(id, input.revision);
+        if (this.sameScope(this.computer?.scope, scope) && this.computerRoutine?.id === id)
+          this.endControl();
+        return true;
+      }
+      const { supportsDesktopControl } = await import('@/modules/panabot/device/computer');
+      const bot = repo.getBot(routine.botId);
+      if (!supportsDesktopControl() || !routine.enabled || !bot || bot.archived)
+        throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+      if (this.computer || this.computerPrompt || this.routineComputerPrompt)
+        throw new Error('PANABOT_COMPUTER_BUSY');
+      const ticket = { id, scope };
+      this.routineComputerPrompt = ticket;
+      const t = this.app.i18n.ns('dialog');
+      const window = this.app.browserManager.getMainWindow().browserWindow;
+      try {
+        const answer = await dialog.showMessageBox(window, {
+          buttons: [t('confirm.cancel'), t('computer.scheduleAllow')],
+          cancelId: 0,
+          defaultId: 0,
+          detail: t('computer.scheduleExplain', { bot: bot.name, routine: routine.name }),
+          message: t('computer.scheduleTitle'),
+          title: t('computer.scheduleTitle'),
+          type: 'warning',
+        });
+        check();
+        if (answer.response !== 1 || this.routineComputerPrompt !== ticket) return false;
+        repo.setRoutineComputer(id, input.revision, bot.revision);
+        return true;
+      } finally {
+        if (this.routineComputerPrompt === ticket) this.routineComputerPrompt = undefined;
+      }
+    });
   }
   private loading?: Promise<PanabotRuntime>;
   private runtime?: PanabotRuntime;
@@ -161,12 +256,39 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
             (directory) => createVaultRedactor(directory, safeStorage),
             () => this.browserReader,
             (scope, run) =>
-              this.computer?.matches(scope, run.botId) && run.createdAt >= this.computer.enabledAt
+              this.computer?.matches(scope, run.botId) &&
+              (this.computerRoutine
+                ? this.computerRoutine.runId === run.id
+                : run.origin === 'chat' && run.createdAt >= this.computer.enabledAt)
                 ? this.computer
                 : undefined,
+            async ({ args, botName, connector, tool }, signal) => {
+              signal.throwIfAborted();
+              const t = this.app.i18n.ns('dialog');
+              const window = this.app.browserManager.getMainWindow().browserWindow;
+              const result = await dialog.showMessageBox(window, {
+                buttons: [t('confirm.cancel'), t('connector.allowOnce')],
+                cancelId: 0,
+                defaultId: 0,
+                detail: `${t('connector.details', { botName, connector, tool })}\n\n${args}`,
+                message: t('connector.title'),
+                signal,
+                title: t('connector.title'),
+                type: 'question',
+              });
+              return !signal.aborted && result.response === 1;
+            },
+            {
+              open: (scope, run, signal) => this.openScheduledComputer(scope, run, signal),
+              stop: (session) => {
+                if (this.computer === session) this.endControl();
+              },
+            },
           );
           this.runtime = runtime;
           runtime.onWorkspaceInterrupted((scope) => {
+            if (this.sameScope(this.routineComputerPrompt?.scope, scope))
+              this.routineComputerPrompt = undefined;
             if (
               this.sameScope(this.computer?.scope, scope) ||
               this.sameScope(this.computerPrompt?.scope, scope)
@@ -390,7 +512,16 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     this.assertCaller();
     try {
       const { readScope, readCommand } = await import('@/modules/panabot/validation');
-      return await (await this.load()).send(readScope(input?.scope), readCommand(input?.command));
+      const scope = readScope(input?.scope);
+      const state = await (await this.load()).send(scope, readCommand(input?.command));
+      const active = this.computerRoutine;
+      if (
+        active &&
+        this.sameScope(this.computer?.scope, scope) &&
+        !state.routines.some((routine) => routine.id === active.id && routine.computerGrant)
+      )
+        this.endControl();
+      return state;
     } catch (error) {
       return safeFailure(error);
     }

@@ -37,6 +37,7 @@ import {
   registerDynamicClient,
   withOfflineAccessScope,
 } from '@/server/services/connector/oauth';
+import { PanabotConnectors } from '@/server/services/connector/panabot';
 import {
   generateConnectorOAuthState,
   saveConnectorOAuthState,
@@ -71,6 +72,8 @@ const connectorProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts
 // Writes: workspace mode requires at least the member role, gating viewers
 // out (read-only role) while personal mode passes through unrestricted.
 const connectorWriteProcedure = connectorProcedure.use(requireWorkspaceRoleWhenScoped('member'));
+const panabotConnectorProcedure = wsCompatProcedure.use(serverDatabase);
+const panabotOrganizationId = z.string().min(1).max(255).nullable();
 
 const oidcConfigSchema = z.object({
   authorizationEndpoint: z.string().optional(),
@@ -133,6 +136,25 @@ const createConnectorSchema = z.object({
 });
 
 export const connectorRouter = router({
+  searchForPanabot: panabotConnectorProcedure
+    .input(z.object({ organizationId: panabotOrganizationId, query: z.string().max(200) }))
+    .query(({ ctx, input }) =>
+      new PanabotConnectors(ctx.serverDB, ctx.userId).search(input.organizationId, input.query),
+    ),
+
+  callForPanabot: panabotConnectorProcedure
+    .input(
+      z.object({
+        approved: z.boolean().optional(),
+        args: z
+          .record(z.string(), z.unknown())
+          .refine((args) => JSON.stringify(args).length <= 16_000),
+        organizationId: panabotOrganizationId,
+        toolId: z.string().uuid(),
+      }),
+    )
+    .mutation(({ ctx, input }) => new PanabotConnectors(ctx.serverDB, ctx.userId).call(input)),
+
   // ── Queries ──────────────────────────────────────────────────────────────
 
   list: connectorProcedure.query(async ({ ctx }) => {

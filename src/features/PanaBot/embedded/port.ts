@@ -87,6 +87,14 @@ const action = z.discriminatedUnion('type', [
   z.object({ text: z.string().trim().min(1).max(2000), type: z.literal('remember') }).strict(),
   z
     .object({
+      enabled: z.boolean(),
+      revision: z.number().int().positive(),
+      routineId: id,
+      type: z.literal('setRoutineComputer'),
+    })
+    .strict(),
+  z
+    .object({
       type: z.literal('usage'),
       range: z
         .object({

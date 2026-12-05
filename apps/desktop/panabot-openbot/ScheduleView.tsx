@@ -38,7 +38,9 @@ export function ScheduleView(props: {
   const bots = () => props.state.snapshot.bots.filter((bot) => !bot.archived);
   const [entry, edit] = createSignal<Editing>();
   const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<'invalidZone' | 'noEligible' | 'scheduleFailed'>();
+  const [error, setError] = createSignal<
+    'invalidZone' | 'noEligible' | 'scheduleFailed' | 'scheduleComputerFailed'
+  >();
   let retry: { signature: string; commandId: string } | undefined;
   const common = () => labelsFor(props.state.locale);
   const terms = () => sectionTerms(props.state.locale);
@@ -59,6 +61,23 @@ export function ScheduleView(props: {
     if (!busy()) edit(undefined);
   };
   const schedules = () => props.state.snapshot.routines;
+  const selectedSchedule = () => schedules().find((routine) => routine.id === entry()?.routine?.id);
+  const changeComputerGrant = async (routine: PanabotRoutine) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await props.client.request({
+        enabled: !routine.computerGrant,
+        revision: routine.revision,
+        routineId: routine.id,
+        type: 'setRoutineComputer',
+      });
+    } catch {
+      setError('scheduleComputerFailed');
+    } finally {
+      setBusy(false);
+    }
+  };
   const nextRule = createMemo(() =>
     schedules().reduce<PanabotRoutine | undefined>(
       (first, item) => (item.enabled && (!first || item.nextAt < first.nextAt) ? item : first),
@@ -329,6 +348,26 @@ export function ScheduleView(props: {
                         {timeLabel(at(), draftZone().trim())}
                       </time>
                     </p>
+                  )}
+                </Show>
+                <Show
+                  when={
+                    props.state.computerControlSupported &&
+                    selectedSchedule()?.enabled &&
+                    selectedSchedule()
+                  }
+                >
+                  {(routine) => (
+                    <Button
+                      disabled={busy()}
+                      type="button"
+                      variant="ghost"
+                      onClick={() => void changeComputerGrant(routine())}
+                    >
+                      {routine().computerGrant
+                        ? terms().scheduleComputerRevoke
+                        : terms().scheduleComputerAllow}
+                    </Button>
                   )}
                 </Show>
                 <Show when={error()}>{(code) => <p role="alert">{terms()[code()]}</p>}</Show>

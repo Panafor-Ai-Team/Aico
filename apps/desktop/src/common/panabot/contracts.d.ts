@@ -99,6 +99,7 @@ export interface PanabotWorkflow {
 
 export interface PanabotRoutine {
   botId: string;
+  computerGrant?: { botRevision: number; grantedAt: number };
   enabled: boolean;
   id: string;
   name: string;
@@ -203,6 +204,7 @@ export interface PanabotRun {
   reasoningEffort?: PanabotReasoningEffort;
   requests?: PanabotModelReceipt[];
   result: string;
+  routine?: { id: string; revision: number };
   status: PanabotRunStatus;
   threadId?: string;
   updatedAt: number;
@@ -327,9 +329,15 @@ export interface PanabotBridge {
   remember: (params: { scope: PanabotScope; text: string }) => Promise<boolean>;
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
+  setRoutineComputer: (params: {
+    enabled: boolean;
+    revision: number;
+    routineId: string;
+    scope: PanabotScope;
+  }) => Promise<boolean>;
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
   startComputer: (params: { scope: PanabotScope; botId: string }) => Promise<boolean>;
-  stopComputer: (params: { scope: PanabotScope }) => Promise<void>;
+  stopComputer: (params: { scope: PanabotScope; sessionOnly?: boolean }) => Promise<void>;
   usage: (params: { range: PanabotUsageRange; scope: PanabotScope }) => Promise<PanabotUsageReport>;
   walletBalances: (params: {
     scope: PanabotScope;

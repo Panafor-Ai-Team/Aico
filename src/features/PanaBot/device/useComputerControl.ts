@@ -25,15 +25,15 @@ export function useComputerControl(scope: PanabotScope) {
       .catch(() => {});
     return () => {
       current = false;
-      void bridge.stopComputer({ scope }).catch(() => {});
+      void bridge.stopComputer({ scope, sessionOnly: true }).catch(() => {});
     };
   }, [organizationId, ownerKey]);
 
   useEffect(() => {
-    if (!status.botId) return;
+    if (!status.supported) return;
     const timer = setInterval(() => void refresh().catch(() => {}), 750);
     return () => clearInterval(timer);
-  }, [refresh, status.botId]);
+  }, [refresh, status.supported]);
 
   const change = async (botId?: string) => {
     setBusy(true);

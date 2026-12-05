@@ -32,6 +32,7 @@ export interface EmbeddedWorkspace {
   accountMemoryEnabled: boolean;
   auxiliaryOpen: boolean;
   canOpenWallet: boolean;
+  computerControlSupported?: boolean;
   dark: boolean;
   focusWallet: boolean;
   locale: string;
@@ -61,6 +62,7 @@ export type WorkspaceAction =
   | { botId?: string; panel: WorkspacePanel; type: 'openPanel' }
   | { type: 'refreshWalletBalances' }
   | { text: string; type: 'remember' }
+  | { enabled: boolean; revision: number; routineId: string; type: 'setRoutineComputer' }
   | { range: PanabotUsageRange; type: 'usage' }
   | { organizationId: string | null; resume: WorkspaceResume; type: 'selectWallet' }
   | { type: 'openWallet' };

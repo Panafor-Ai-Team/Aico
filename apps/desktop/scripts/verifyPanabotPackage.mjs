@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { accessSync, constants, existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 
@@ -34,6 +34,14 @@ export function verifyPanabotPackage(context) {
           'Resources',
         )
       : path.join(context.appOutDir, 'resources');
+  const computer = path.join(resources, 'panabot-computer');
+  if (context.electronPlatformName === 'linux') {
+    accessSync(path.join(computer, 'cua-driver'), constants.R_OK | constants.X_OK);
+    accessSync(path.join(computer, 'LICENSE.md'), constants.R_OK);
+  } else if (context.electronPlatformName === 'win32') {
+    for (const file of ['cua-driver.exe', 'cua-driver-uia.exe', 'LICENSE.md'])
+      accessSync(path.join(computer, file), constants.R_OK);
+  }
   const { names, read } = inventory(resources);
   const list = new Set(names);
   assert(list.has('resources/panabot/NOTICE.txt'), 'missing desktop PanaBot attribution');
