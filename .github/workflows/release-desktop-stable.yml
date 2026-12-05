@@ -275,18 +275,10 @@ jobs:
 
       - name: Install the Linux package for desktop tests
         if: runner.os == 'Linux'
+        env:
+          DESKTOP_VERSION: ${{ needs.check-stable.outputs.version }}
         run: |
-          shopt -s nullglob
-          packages=(apps/desktop/release/*.deb)
-          if [ "${#packages[@]}" -ne 1 ]; then
-            echo "::error::Expected exactly one Linux installer"
-            exit 1
-          fi
-          installer="$(realpath "${packages[0]}")"
-          sudo apt-get install --no-install-recommends -y "$installer"
-          package_name="$(dpkg-deb -f "$installer" Package)"
-          binary="$(dpkg-query -L "$package_name" | awk '/^\/opt\/.*\/panachat-desktop$/')"
-          test -x "$binary"
+          binary="$(bash apps/desktop/scripts/install-panabot-linux-smoke.sh apps/desktop/release "$DESKTOP_VERSION")"
           echo "PANABOT_TEST_EXE=$binary" >> "$GITHUB_ENV"
 
       - name: Test conversation memory in the installed Linux app
