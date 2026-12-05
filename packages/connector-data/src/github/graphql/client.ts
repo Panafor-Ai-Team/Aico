@@ -175,8 +175,10 @@ export const createOctokitTransport = (accessToken: string): GitHubConnectorTran
     },
   });
   const getAuthenticatedUser = createRecoverableMemo(async () => {
-    const response = await octokit.rest.users.getAuthenticated();
-    return { id: response.data.id, login: response.data.login };
+    const {
+      data: { id, login },
+    } = await octokit.rest.users.getAuthenticated();
+    return { id: typeof id === 'bigint' ? String(id) : id, login };
   });
 
   return {
