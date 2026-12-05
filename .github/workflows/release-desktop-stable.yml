@@ -268,14 +268,37 @@ jobs:
           DATABASE_URL: 'postgresql://postgres@localhost:5432/postgres'
           KEY_VAULTS_SECRET: 'oLXWIiR/AKF+rWaqy9lHkrYgzpATbW3CtJp3UfkVgpE='
 
-      - name: Smoke test packaged PanaBot with an isolated local model
-        if: runner.os == 'Linux'
-        run: npm --prefix apps/desktop run smoke:panabot:packaged
-
       - name: Upload artifacts
         uses: ./.github/actions/desktop-upload-artifacts
         with:
           artifact-name: release-${{ matrix.name }}
+
+      - name: Install the Linux package for desktop tests
+        if: runner.os == 'Linux'
+        env:
+          DESKTOP_VERSION: ${{ needs.check-stable.outputs.version }}
+        run: |
+          binary="$(bash apps/desktop/scripts/install-panabot-linux-smoke.sh apps/desktop/release "$DESKTOP_VERSION")"
+          echo "PANABOT_TEST_EXE=$binary" >> "$GITHUB_ENV"
+
+      - name: Test conversation memory in the installed Linux app
+        if: runner.os == 'Linux'
+        env:
+          DEBUG: pw:browser
+          PANABOT_EVIDENCE_DIR: ${{ runner.temp }}/panabot-thread-memory
+          PANABOT_SMOKE_SCENARIO: thread-memory
+        run: npm --prefix apps/desktop run smoke:panabot:packaged -- "$PANABOT_TEST_EXE"
+
+      - uses: actions/upload-artifact@v6
+        if: always() && runner.os == 'Linux'
+        with:
+          name: packaged-linux-thread-memory-evidence
+          path: ${{ runner.temp }}/panabot-thread-memory
+          if-no-files-found: ignore
+
+      - name: Smoke test installed PanaBot with an isolated local model
+        if: runner.os == 'Linux'
+        run: npm --prefix apps/desktop run smoke:panabot:packaged -- "$PANABOT_TEST_EXE"
 
   # ============================================
   # 合并 macOS 多架构文件

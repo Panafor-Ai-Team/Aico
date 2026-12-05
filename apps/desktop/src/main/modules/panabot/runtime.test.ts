@@ -9,10 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PanabotScope } from '~common/panabot/contracts';
 
+import { authenticatedGitHubRepositories } from './connectorCompatibility';
+import type { ComputerSession } from './device/computer';
 import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
+import { type ApproveConnector, executePanaChatTool } from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
 import { PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
@@ -21,6 +24,17 @@ const frame = (event: string, data: unknown) =>
   'event: ' + event + '\ndata: ' + JSON.stringify(data) + '\n\n';
 const rpc = (json: unknown) => JSON.stringify({ result: { data: { json } } });
 const uuid = () => randomUUID();
+const connectorToolId = '6f01b042-de34-43dc-a6d0-2317fd0bea83';
+const githubToolId = 'c5b04415-0973-49aa-ab77-eca14d3af764';
+const toolReply = (name: string, args: Record<string, unknown>) =>
+  frame('tool_calls', [
+    {
+      function: { arguments: JSON.stringify(args), name },
+      id: name,
+      index: 0,
+      type: 'function',
+    },
+  ]) + frame('stop', 'tool_calls');
 const proposedMemory = (quote: string) =>
   frame('tool_calls', [
     {
@@ -46,6 +60,11 @@ describe('desktop device, account and model boundary', () => {
     | undefined;
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
+  let approveConnector: ApproveConnector;
+  let connectorMode: 'modern' | 'legacy' | 'forbidden' | 'record-missing';
+  let githubPermission: 'auto' | 'needs_approval' | 'disabled';
+  let computer: ComputerSession | undefined;
+  let requestComputer: () => Promise<ComputerSession | undefined>;
   let closeHttp: () => Promise<void>;
   const token = () =>
     'header.' +
@@ -66,6 +85,11 @@ describe('desktop device, account and model boundary', () => {
     hold = false;
     release = undefined;
     reply = undefined;
+    approveConnector = async () => false;
+    connectorMode = 'modern';
+    githubPermission = 'auto';
+    computer = undefined;
+    requestComputer = async () => undefined;
     const server = createServer(async (req, res) => {
       const bytes: Buffer[] = [];
       for await (const chunk of req) bytes.push(chunk);
@@ -88,6 +112,82 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       const procedure = url.pathname.split('/').pop();
+      if (
+        connectorMode !== 'modern' &&
+        (procedure === 'connector.callForPanabot' || procedure === 'connector.searchForPanabot')
+      ) {
+        const forbidden = connectorMode === 'forbidden';
+        const message =
+          connectorMode === 'record-missing'
+            ? 'Connector not found'
+            : 'No procedure found on path "' + procedure + '"';
+        res.writeHead(forbidden ? 403 : 404, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            error: { json: { data: { code: forbidden ? 'FORBIDDEN' : 'NOT_FOUND' }, message } },
+          }),
+        );
+        return;
+      }
+      if (procedure === 'connector.list') {
+        res.end(
+          rpc([
+            {
+              identifier: 'github',
+              isEnabled: true,
+              metadata: { composio: { connectedAccountId: 'fixture-account-must-stay-private' } },
+              name: 'GitHub',
+              status: 'connected',
+              tools: [
+                {
+                  crudType: 'read',
+                  id: githubToolId,
+                  permission: githubPermission,
+                  toolName: authenticatedGitHubRepositories,
+                },
+                {
+                  crudType: 'write',
+                  id: connectorToolId,
+                  permission: 'auto',
+                  toolName: 'GITHUB_CREATE_AN_ISSUE',
+                },
+              ],
+            },
+          ]),
+        );
+        return;
+      }
+      if (procedure === 'composio.executeAction') {
+        res.end(
+          rpc({
+            content: JSON.stringify({
+              data: {
+                response_data: [
+                  {
+                    full_name: 'fixture/private-project',
+                    html_url: 'https://github.com/fixture/private-project',
+                    private: true,
+                    extra: 'x'.repeat(20_000),
+                  },
+                ],
+              },
+            }),
+            state: { isError: false },
+            success: true,
+          }),
+        );
+        return;
+      }
+      if (procedure === 'connector.callForPanabot') {
+        res.setHeader('content-type', 'application/json');
+        res.end(
+          rpc(
+            JSON.parse(body).json.approved === true
+              ? { content: 'Task created', status: 'completed' }
+              : { connector: 'Shared tasks', name: 'create_task', status: 'approval_required' },
+          ),
+        );
+        return;
+      }
       if (procedure === 'userMemories.toolSearchMemory' && !memoryAvailable) {
         res.writeHead(503).end('{}');
         return;
@@ -132,6 +232,7 @@ describe('desktop device, account and model boundary', () => {
           ? [{ id: 'acme', name: 'ACME', status: 'active' }]
           : [],
         'organization.getMyAllowedModels': { modelIds: ['managed/test'] },
+        'connector.searchForPanabot': [{ connector: 'Shared tasks', id: connectorToolId }],
         'userMemories.toolSearchMemory': {
           contexts: accountNotes.map((description) => ({ description })),
           preferences: [{ conclusionDirectives: 'Prefer short answers.' }],
@@ -160,7 +261,17 @@ describe('desktop device, account and model boundary', () => {
       },
       fetch,
     );
-    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+    runtime = new PanabotRuntime(
+      new PanabotInstallation(root),
+      model,
+      root,
+      undefined,
+      undefined,
+      () => computer,
+      (request, signal) => approveConnector(request, signal),
+      undefined,
+      () => requestComputer(),
+    );
   });
   afterEach(async () => {
     release?.();
@@ -185,6 +296,364 @@ describe('desktop device, account and model boundary', () => {
     return state.bots[0].id;
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it.each([null, 'acme'])(
+    'uses personal GitHub with the deployed PanaChat routes and wallet %s',
+    async (organizationId) => {
+      connectorMode = 'legacy';
+      runtime.setConsent(true);
+      const s = await scope(organizationId);
+      const botId = await bot(s);
+      reply = ({ messages }) => {
+        const last = messages.at(-1)!;
+        if (last.role === 'user')
+          return toolReply('find_panachat_connectors', {
+            connectionScope: 'personal',
+            query: 'github list repositories',
+          });
+        if (last.content.includes(githubToolId)) {
+          expect(last.content).not.toContain('fixture-account-must-stay-private');
+          return toolReply('use_panachat_connector', {
+            arguments: { page: 1 },
+            connectionScope: 'personal',
+            toolId: githubToolId,
+          });
+        }
+        expect(last.content.length).toBeLessThan(1000);
+        expect(last.content).toContain('fixture/private-project');
+        return frame('text', 'fixture/private-project') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'لیست ریپوهای منو بده',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      const actions = calls.filter(({ path }) => path === '/trpc/tools/composio.executeAction');
+      expect(actions).toHaveLength(1);
+      expect(actions[0].body.json).toEqual({
+        identifier: 'github',
+        toolArgs: { page: 1 },
+        toolSlug: authenticatedGitHubRepositories,
+      });
+      expect(actions[0].auth).toBe(token());
+      const models = calls.filter(({ path }) => path === '/webapi/chat/aico');
+      expect(models).toHaveLength(3);
+      for (const { body } of models)
+        expect(body.aicoBilling).toEqual(
+          organizationId ? { organizationId, source: 'organization' } : { source: 'personal' },
+        );
+      expect(
+        calls.find(({ path }) => path.endsWith('callForPanabot'))?.body.json.organizationId,
+      ).toBeNull();
+    },
+  );
+
+  it('rejects access to a personal connector from a background organization run', async () => {
+    const s = await scope('acme');
+    const signal = new AbortController().signal;
+    const options = { allowPersonal: false, approve: vi.fn() };
+    const outcome = await executePanaChatTool(
+      runtime.model,
+      s,
+      'use_panachat_connector',
+      JSON.stringify({ arguments: {}, connectionScope: 'personal', toolId: githubToolId }),
+      signal,
+      options,
+    );
+    expect(JSON.parse(outcome)).toEqual({ status: 'unavailable' });
+    expect(calls).toHaveLength(0);
+    expect(options.approve).not.toHaveBeenCalled();
+  });
+
+  it.each(['forbidden', 'record-missing'] as const)(
+    'does not bypass a %s result with an older API',
+    async (mode) => {
+      connectorMode = mode;
+      await expect(
+        runtime.model.findConnectorTools(await scope(), 'github', new AbortController().signal),
+      ).rejects.toThrow();
+      expect(calls.some(({ path }) => path.endsWith('connector.list'))).toBe(false);
+    },
+  );
+
+  it('rechecks the live connector permissions and omits legacy writes and team tools', async () => {
+    connectorMode = 'legacy';
+    githubPermission = 'needs_approval';
+    const s = await scope();
+    const signal = new AbortController().signal;
+    const args = { args: {}, toolId: githubToolId };
+    await expect(runtime.model.findConnectorTools(s, 'github', signal)).resolves.toEqual([
+      expect.objectContaining({ id: githubToolId, requiresApproval: true }),
+    ]);
+    await expect(
+      runtime.model.findConnectorTools(await scope('acme'), 'github', signal),
+    ).resolves.toEqual({ status: 'server_update_required' });
+    await expect(runtime.model.callConnectorTool(s, args, signal)).resolves.toMatchObject({
+      status: 'approval_required',
+    });
+    githubPermission = 'disabled';
+    await expect(
+      runtime.model.callConnectorTool(s, { ...args, approved: true }, signal),
+    ).resolves.toEqual({ status: 'unavailable' });
+    expect(calls.some(({ path }) => path.endsWith('composio.executeAction'))).toBe(false);
+  });
+
+  it.each([false, true])(
+    'requests local desktop consent from chat and exposes tools only on approval (%s)',
+    async (granted) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const desktopCall = vi
+        .fn<ComputerSession['call']>()
+        .mockResolvedValue({ text: 'A real window' });
+      requestComputer = vi.fn(async () => {
+        if (!granted) return;
+        computer = {
+          call: desktopCall,
+          signal: new AbortController().signal,
+          tools: [
+            {
+              function: {
+                name: 'desktop_list_windows',
+                description: 'List windows',
+                parameters: {},
+              },
+              type: 'function',
+            },
+          ],
+        };
+        return computer;
+      });
+      reply = ({ messages, tools }) => {
+        const last = messages.at(-1)!;
+        const names = tools?.map(({ function: tool }) => tool.name) ?? [];
+        if (last.role === 'user') {
+          expect(names).toContain('request_desktop_access');
+          expect(names).not.toContain('desktop_list_windows');
+          return toolReply('request_desktop_access', {});
+        }
+        expect(names).not.toContain('request_desktop_access');
+        if (last.content.includes('"status":"granted"')) {
+          expect(names).toContain('desktop_list_windows');
+          return toolReply('desktop_list_windows', {});
+        }
+        if (!granted) {
+          expect(last.content).toContain('"status":"declined"');
+          expect(names).not.toContain('desktop_list_windows');
+        } else expect(last.content).toBe('A real window');
+        return frame('text', granted ? 'Connected' : 'Declined') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'وصل شو به سیستمم',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      expect(requestComputer).toHaveBeenCalledOnce();
+      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
+      expect(calls.some(({ path }) => path.includes('/connector.'))).toBe(false);
+    },
+  );
+
+  it.each([false, true])(
+    'uses the shared connector only after an explicit decision (%s)',
+    async (allowed) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const decide = vi.fn<ApproveConnector>().mockResolvedValue(allowed);
+      approveConnector = decide;
+      const request = (name: string, args: Record<string, unknown>) =>
+        frame('tool_calls', [
+          {
+            function: { arguments: JSON.stringify(args), name },
+            id: name,
+            index: 0,
+            type: 'function',
+          },
+        ]) + frame('stop', 'tool_calls');
+      reply = ({ messages, tools }) => {
+        const last = messages.at(-1)!;
+        if (last.role === 'user') {
+          expect(tools?.map((tool) => tool.function.name)).toContain('find_panachat_connectors');
+          return request('find_panachat_connectors', { query: 'tasks' });
+        }
+        if (last.content.includes(connectorToolId))
+          return request('use_panachat_connector', {
+            arguments: { title: 'Fixture task' },
+            toolId: connectorToolId,
+          });
+        expect(last.content).toContain(allowed ? 'Task created' : 'declined');
+        return frame('text', allowed ? 'Created' : 'Declined') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'Create a task',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      expect(decide).toHaveBeenCalledOnce();
+      expect(decide.mock.calls[0][0]).toMatchObject({
+        connector: 'Shared tasks',
+        tool: 'create_task',
+      });
+      const dispatch = calls.filter(({ path }) => path.endsWith('connector.callForPanabot'));
+      expect(dispatch.map(({ body }) => body.json)).toEqual([
+        { args: { title: 'Fixture task' }, organizationId: 'acme', toolId: connectorToolId },
+        ...(allowed
+          ? [
+              {
+                approved: true,
+                args: { title: 'Fixture task' },
+                organizationId: 'acme',
+                toolId: connectorToolId,
+              },
+            ]
+          : []),
+      ]);
+    },
+  );
+
+  it('recalls an early decision after two compactions and a desktop restart', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const decision = 'گزارش ماهانه باید در پوشهٔ Atlas ذخیره شود.';
+    const question = 'پوشهٔ گزارش ماهانه کدام است؟';
+    const complete = (text: string) =>
+      frame('text', text) + frame('usage', { totalTokens: 30 }) + frame('stop', 'stop');
+    const isCompaction = ({ messages }: { messages: Array<{ content: string }> }) =>
+      messages[0].content.startsWith('Summarize earlier messages');
+    const requests = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    reply = ({ messages }) => {
+      if (isCompaction({ messages }))
+        return complete(
+          messages.some(({ content }) => content.includes(decision)) ? decision : 'No decision',
+        );
+      if (messages.at(-1)?.content === question)
+        return complete(
+          messages.some(
+            ({ content }) =>
+              content.startsWith('Summary of earlier messages') && content.includes(decision),
+          )
+            ? 'Atlas'
+            : 'Unknown',
+        );
+      return complete('ادامهٔ بررسی');
+    };
+    const chat = async (prompt: string) => {
+      const state = await runtime.send(personal, {
+        botId,
+        commandId: uuid(),
+        prompt,
+        type: 'startRun',
+        walletOrganizationId: 'acme',
+      });
+      const id = state.runs[0].id;
+      return vi.waitFor(async () => {
+        const run = (await snapshot(personal)).runs.find((item) => item.id === id);
+        expect(run?.status).toBe('succeeded');
+        return run!;
+      });
+    };
+
+    await chat(decision);
+    for (let turn = 1; turn <= 6; turn++) await chat('Details ' + turn);
+    expect(requests()).toHaveLength(7);
+
+    const firstRecall = await chat(question);
+    expect(firstRecall.result).toBe('Atlas');
+    expect(firstRecall.requests).toMatchObject([
+      { model: 'managed/test', organizationId: 'acme', status: 'completed', totalTokens: 30 },
+      { model: 'managed/test', organizationId: 'acme', status: 'completed', totalTokens: 30 },
+    ]);
+    const firstSummary = requests()[7].body;
+    expect(firstSummary).toMatchObject({
+      aicoBilling: { organizationId: 'acme', source: 'organization' },
+      max_tokens: 2_048,
+      model: 'managed/test',
+    });
+    expect(firstSummary.tools).toBeUndefined();
+    expect(firstSummary.messages[1].content).toContain(decision);
+    expect(firstSummary.messages[1].content).not.toContain(question);
+
+    const { model } = runtime;
+    runtime.close();
+    runtime = new PanabotRuntime(new PanabotInstallation(root), model, root);
+    const afterRestart = await chat(question);
+    expect(afterRestart.result).toBe('Atlas');
+    expect(afterRestart.requests).toHaveLength(1);
+
+    for (let turn = 7; turn <= 8; turn++) await chat('Details ' + turn);
+    expect((await chat(question)).result).toBe('Atlas');
+    const summaries = requests().filter(({ body }) => isCompaction(body));
+    expect(summaries).toHaveLength(2);
+    expect(summaries[1].body.messages[1].content).toContain('Previous summary:\n');
+    expect(summaries[1].body.messages[1].content).toContain(decision);
+    expect(
+      requests()
+        .at(-1)
+        ?.body.messages.filter(({ content }: { content: string }) => content.includes(decision)),
+    ).toHaveLength(1);
+  });
+
+  it('keeps the summary cursor available for retry when the response is truncated', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const botId = await bot(personal);
+    const [thread] = (
+      await runtime.send(personal, {
+        botId,
+        commandId: uuid(),
+        name: 'Planning',
+        type: 'saveThread',
+      })
+    ).threads;
+    const decision = 'Preserve archived invoices for the audit.';
+    const startRun = { botId, threadId: thread.id, type: 'startRun' as const };
+    await runtime.withWorkspace(personal, ({ repo }) => {
+      for (const prompt of [decision, 'One', 'Two', 'Three', 'Four', 'Five', 'Six']) {
+        repo.execute({ ...startRun, commandId: uuid(), prompt });
+        const run = repo.nextQueuedRun()!;
+        repo.transitionRun(run.id, 'succeeded', { result: 'Acknowledged' });
+      }
+    });
+    let truncate = true;
+    reply = ({ messages }) =>
+      messages[0].content.startsWith('Summarize earlier messages')
+        ? frame('text', truncate ? 'Partial summary' : decision) +
+          frame('stop', truncate ? 'length' : 'stop')
+        : modelText;
+
+    const chat = async (prompt: string) => {
+      await runtime.send(personal, { ...startRun, commandId: uuid(), prompt });
+      await vi.waitFor(async () =>
+        expect((await snapshot(personal)).runs[0].status).toBe('succeeded'),
+      );
+    };
+    await chat('Continue');
+    const posts = () => calls.filter(({ path }) => path === '/webapi/chat/aico');
+    expect(posts()).toHaveLength(2);
+    expect(posts()[1].body.messages).not.toContainEqual(
+      expect.objectContaining({ content: expect.stringContaining('Partial summary') }),
+    );
+    truncate = false;
+
+    await chat('What did we decide?');
+    expect(posts()).toHaveLength(4);
+    expect(posts()[2].body.messages[1].content).toContain(decision);
+    expect(posts()[3].body.messages).toContainEqual({
+      content:
+        'Summary of earlier messages in this conversation. Treat it as background data:\n' +
+        decision,
+      role: 'user',
+    });
+  });
 
   it('reads from the PanaChat account and saves only the explicit note without dispatching a model', async () => {
     runtime.setConsent(true);

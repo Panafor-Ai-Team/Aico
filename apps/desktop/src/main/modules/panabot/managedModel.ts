@@ -26,6 +26,11 @@ import {
   formatAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
+import {
+  findCompatibleConnectorTools,
+  readCompatibleConnectorResult,
+  readCompatibleConnectorTools,
+} from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
 import {
   billingHistoryLimit,
@@ -48,6 +53,25 @@ export class PanabotRunError extends Error {
   ) {
     super(code);
   }
+}
+
+class ConnectorProcedureUnavailable extends Error {}
+
+const rpcError = z.object({ data: z.object({ code: z.string() }), message: z.string() });
+
+function missingConnectorProcedure(payload: unknown, procedure: string) {
+  const parsed = z
+    .object({
+      error: z.union([z.object({ json: rpcError }), rpcError]),
+    })
+    .safeParse(payload);
+  if (!parsed.success) return false;
+  const raw = parsed.data.error;
+  const error = 'json' in raw ? raw.json : raw;
+  return (
+    error.data.code === 'NOT_FOUND' &&
+    error.message === 'No procedure found on path "' + procedure + '"'
+  );
 }
 
 const organizations = z.array(
@@ -193,11 +217,20 @@ export interface ModelMessage {
 }
 interface ModelTurn {
   calls: ToolCalls;
+  finishReason?: string;
   resolvedModelId?: string;
   text: string;
   totalTokens?: number;
   usage?: PanabotModelReceipt['usage'];
   walletCharge?: PanabotWalletCharge;
+}
+interface ModelRequest {
+  accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>;
+  beforeSend: () => void;
+  maxOutputTokens?: number;
+  onText?: (text: string) => void;
+  reasoningEffort?: PanabotReasoningEffort;
+  tools?: ComputerTool[];
 }
 interface Session {
   ownerKey: string;
@@ -264,12 +297,14 @@ export class PanabotManagedModel {
     input?: object,
     signal?: AbortSignal,
     method: 'GET' | 'POST' = 'GET',
+    timeoutMs = 12_000,
+    endpoint: 'lambda' | 'tools' = 'lambda',
   ): Promise<unknown> {
     const { server, token } = await this.credential(owner);
     const payload = input ? JSON.stringify({ json: input }) : undefined;
     const suffix = method === 'GET' && payload ? '?input=' + encodeURIComponent(payload) : '';
     try {
-      const response = await this.fetcher(server + '/trpc/lambda/' + procedure + suffix, {
+      const response = await this.fetcher(server + '/trpc/' + endpoint + '/' + procedure + suffix, {
         ...(method === 'POST' && { body: payload }),
         credentials: 'omit',
         headers: {
@@ -279,11 +314,17 @@ export class PanabotManagedModel {
         method,
         redirect: 'error',
         signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
-          : AbortSignal.timeout(12_000),
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
       });
       if (response.status === 401 || response.status === 403)
         return blocked('PANABOT_SCOPE_DENIED');
+      if (
+        response.status === 404 &&
+        (procedure === 'connector.searchForPanabot' || procedure === 'connector.callForPanabot') &&
+        missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
+      )
+        throw new ConnectorProcedureUnavailable();
       if (!response.ok) return blocked('PANABOT_UNAVAILABLE');
       const body = await response.json();
       if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
@@ -291,8 +332,88 @@ export class PanabotManagedModel {
         return blocked('PANABOT_UNAVAILABLE');
       return body.result.data.json;
     } catch (error) {
-      if (error instanceof PanabotRunError) throw error;
+      if (error instanceof PanabotRunError || error instanceof ConnectorProcedureUnavailable)
+        throw error;
       return blocked('PANABOT_UNAVAILABLE');
+    }
+  }
+
+  private async compatibleConnectorTools(scope: PanabotScope, signal: AbortSignal) {
+    return readCompatibleConnectorTools(
+      await this.query(scope.ownerKey, 'connector.list', undefined, signal),
+    );
+  }
+
+  async findConnectorTools(scope: PanabotScope, query: string, signal: AbortSignal) {
+    try {
+      return await this.query(
+        scope.ownerKey,
+        'connector.searchForPanabot',
+        { organizationId: scope.organizationId, query },
+        signal,
+      );
+    } catch (error) {
+      if (!(error instanceof ConnectorProcedureUnavailable)) throw error;
+      signal.throwIfAborted();
+      // Older servers do not validate PanaBot's organization-to-workspace mapping.
+      if (scope.organizationId) return { status: 'server_update_required' };
+      return findCompatibleConnectorTools(
+        await this.compatibleConnectorTools(scope, signal),
+        query,
+      );
+    }
+  }
+
+  async callConnectorTool(
+    scope: PanabotScope,
+    input: { approved?: boolean; args: Record<string, unknown>; toolId: string },
+    signal: AbortSignal,
+  ) {
+    try {
+      return await this.query(
+        scope.ownerKey,
+        'connector.callForPanabot',
+        { ...input, organizationId: scope.organizationId },
+        signal,
+        'POST',
+        60_000,
+      );
+    } catch (error) {
+      if (!(error instanceof ConnectorProcedureUnavailable)) throw error;
+      signal.throwIfAborted();
+      if (scope.organizationId) return { status: 'unavailable' };
+      // Resolve the id from freshly authorized account data on every invocation,
+      // including the second invocation after a user approves an individual call.
+      const tool = (await this.compatibleConnectorTools(scope, signal)).find(
+        ({ id }) => id === input.toolId,
+      );
+      if (!tool) return { status: 'unavailable' };
+      if (tool.requiresApproval && input.approved !== true)
+        return { connector: tool.connector, name: tool.name, status: 'approval_required' };
+      const result =
+        tool.transport === 'composio'
+          ? await this.query(
+              scope.ownerKey,
+              'composio.executeAction',
+              { identifier: tool.identifier, toolArgs: input.args, toolSlug: tool.name },
+              signal,
+              'POST',
+              60_000,
+              'tools',
+            )
+          : await this.query(
+              scope.ownerKey,
+              'connector.callTool',
+              {
+                args: JSON.stringify(input.args),
+                identifier: tool.identifier,
+                toolName: tool.name,
+              },
+              signal,
+              'POST',
+              60_000,
+            );
+      return readCompatibleConnectorResult(tool.name, result);
     }
   }
 
@@ -503,11 +624,14 @@ export class PanabotManagedModel {
     model: string,
     messages: ModelMessage[],
     signal: AbortSignal,
-    beforeSend: () => void,
-    tools: ComputerTool[] = [],
-    onText?: (text: string) => void,
-    reasoningEffort?: PanabotReasoningEffort,
-    accountMemory?: () => Promise<{ extract: boolean; prompt: string } | undefined>,
+    {
+      accountMemory,
+      beforeSend,
+      maxOutputTokens,
+      onText,
+      reasoningEffort,
+      tools = [],
+    }: ModelRequest,
   ): Promise<ModelTurn> {
     await this.authorize(scope, true, signal);
     const modelId = isManagedAutoModelId(model) ? MANAGED_AUTO_MODEL_ID : model;
@@ -543,6 +667,7 @@ export class PanabotManagedModel {
       const response = await this.fetcher(server + '/webapi/chat/aico', {
         body: JSON.stringify({
           aicoBilling: payer,
+          ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
           messages: prepared.map(({ desktopImage, ...message }) =>
             desktopImage
               ? {
@@ -613,6 +738,7 @@ export async function readModelTurn(
   let usage: PanabotModelReceipt['usage'];
   const result = () => ({
     calls,
+    ...(stop && { finishReason: stop.toLowerCase() }),
     ...(resolvedModelId && { resolvedModelId }),
     text: output,
     totalTokens,

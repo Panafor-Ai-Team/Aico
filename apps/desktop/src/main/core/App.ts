@@ -70,7 +70,14 @@ export class App {
   localFileProtocolManager: LocalFileProtocolManager;
   binaryManager: BinaryManager;
   screenCaptureManager: ScreenCaptureManager;
-  chromeFlags: string[] = ['OverlayScrollbar', 'FluentOverlayScrollbar', 'FluentScrollbar'];
+  chromeFlags: string[] = [
+    'OverlayScrollbar',
+    'FluentOverlayScrollbar',
+    'FluentScrollbar',
+    ...(process.platform === 'linux' && process.env.XDG_SESSION_TYPE === 'wayland'
+      ? ['GlobalShortcutsPortal']
+      : []),
+  ];
 
   /**
    * whether app is in quiting

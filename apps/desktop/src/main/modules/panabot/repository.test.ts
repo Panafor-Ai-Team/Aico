@@ -65,6 +65,80 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(open().snapshot().bots).toEqual([bot]);
   });
 
+  it('keeps a summary inside its conversation and excludes later prompts when resuming a waiting turn', () => {
+    const repo = open();
+    const bot = newBot(repo);
+    const other = newBot(repo, 'Other');
+    const [thread] = repo.execute({
+      botId: bot.id,
+      commandId: randomUUID(),
+      name: 'Separate conversation',
+      type: 'saveThread',
+    }).threads;
+    const [group] = repo.execute({
+      botIds: [bot.id],
+      commandId: randomUUID(),
+      name: 'Separate group',
+      type: 'saveGroup',
+    }).groups;
+    const claim = (
+      prompt: string,
+      options: { botId?: string; groupId?: string; threadId?: string } = {},
+    ) => {
+      repo.execute({
+        botId: bot.id,
+        commandId: randomUUID(),
+        prompt,
+        type: 'startRun',
+        ...options,
+      });
+      return repo.nextQueuedRun()!;
+    };
+    const waiting = claim('A request that will finish late');
+    expect(repo.askUser(waiting.id, 'Which month?')).toBe(true);
+    for (let turn = 1; turn <= 7; turn++) {
+      const run = claim('Later message ' + turn);
+      repo.transitionRun(run.id, 'succeeded', { result: 'Later response ' + turn });
+    }
+    const compaction = claim('Summarize this conversation');
+    const compacted = repo.conversationContext(compaction)!.candidates.at(-1)!;
+    repo.saveConversationSummary(compaction, {
+      text: 'The main conversation summary',
+      throughSequence: compacted.sequence,
+    });
+    repo.transitionRun(compaction.id, 'succeeded', { result: 'Done' });
+
+    for (const options of [{ threadId: thread.id }, { botId: other.id }, { groupId: group.id }]) {
+      const isolated = claim('A separate conversation', options);
+      expect(repo.conversationContext(isolated)).toEqual({
+        candidates: [],
+        recent: [],
+        summary: undefined,
+      });
+      repo.transitionRun(isolated.id, 'succeeded', { result: 'Separate response' });
+    }
+
+    repo.execute({
+      answer: 'February',
+      commandId: randomUUID(),
+      id: waiting.id,
+      type: 'answerRun',
+    });
+    const resumed = repo.nextQueuedRun()!;
+    expect(resumed.id).toBe(waiting.id);
+    expect(repo.conversationContext(resumed)).toEqual({
+      candidates: [],
+      recent: [],
+      summary: undefined,
+    });
+    repo.transitionRun(resumed.id, 'succeeded', { result: 'February it is' });
+
+    const context = repo.conversationContext(claim('Follow up'));
+    expect(context?.summary?.text).toBe('The main conversation summary');
+    expect(context?.recent.at(-1)).toMatchObject({ result: 'February it is' });
+    expect(context?.recent.every(({ result }) => result !== 'Separate response')).toBe(true);
+  });
+
   it('commits revisions, event cursors and idempotency receipts once across connections and restarts', () => {
     const a = open();
     const b = open();
@@ -842,6 +916,45 @@ describe('PanabotRepository with a real private SQLite database', () => {
     b.execute({ ...save, commandId: randomUUID(), expectedRevision: 2, id: routine.id });
     expect(b.claimDueRoutines()).toBe(0);
     expect(b.nextRoutineAt()).toBe(Date.parse('2026-03-13T05:30:00Z'));
+  });
+
+  it('grants desktop control only to occurrences of the authorized schedule and stops honoring revoked grants', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-01-01T08:00:00Z'));
+    const repo = open();
+    const bot = newBot(repo);
+    const make = (name: string) =>
+      repo
+        .execute({
+          botId: bot.id,
+          commandId: randomUUID(),
+          enabled: true,
+          name,
+          prompt: name,
+          time: '09:00',
+          timezone: 'UTC',
+          type: 'saveRoutine',
+        })
+        .routines.find((routine) => routine.name === name)!;
+    const chosen = make('Chosen schedule');
+    const other = make('Other schedule');
+    repo.setRoutineComputer(chosen.id, chosen.revision, bot.revision);
+    vi.setSystemTime(new Date('2026-01-01T09:01:00Z'));
+    expect(repo.claimDueRoutines()).toBe(2);
+    const reopened = open();
+    const runs = reopened.snapshot().runs;
+    const selected = runs.find((run) => run.routine?.id === chosen.id)!;
+    const unselected = runs.find((run) => run.routine?.id === other.id)!;
+    expect(reopened.routineAllowsComputer(selected)).toBe(true);
+    expect(reopened.routineAllowsComputer(unselected)).toBe(false);
+    expect(reopened.routineAllowsComputer({ ...selected, id: randomUUID() })).toBe(false);
+    reopened.setRoutineComputer(chosen.id, chosen.revision);
+    expect(reopened.routineAllowsComputer(selected)).toBe(false);
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+    reopened.setRoutineComputer(chosen.id, chosen.revision, bot.revision);
+    expect(reopened.routineAllowsComputer(selected)).toBe(false);
+    reopened.pauseRevokedWork(Date.now());
+    expect(reopened.getRoutine(chosen.id)?.computerGrant).toBeUndefined();
   });
 
   it('skips a missing spring minute and chooses only the first copy of a repeated autumn minute', () => {

@@ -10,6 +10,10 @@ describe('native desktop consent', () => {
       expect(messages['computer.title']).toBeTruthy();
       expect(messages['computer.allow']).toBeTruthy();
       expect(messages['computer.explain']).toContain('F12');
+      expect(messages['computer.scheduleTitle']).toBeTruthy();
+      expect(messages['computer.scheduleExplain']).toContain('{{routine}}');
+      expect(messages['connector.title']).toBeTruthy();
+      expect(messages['connector.details']).toContain('{{connector}}');
     },
   );
 });

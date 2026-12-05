@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 
-import { desktopToolsFromDriver } from './computer';
+import { desktopToolsFromDriver, supportsDesktopControl } from './computer';
 
 it('reads the Windows daemon tool list and restricts it to interactive GUI actions', () => {
   const schema = {
@@ -25,4 +25,23 @@ it('reads the Windows daemon tool list and restricts it to interactive GUI actio
   ]);
   expect(tools[0].function.parameters.properties).toEqual({ pid: { type: 'integer' } });
   expect(() => desktopToolsFromDriver({ tools: [] })).toThrow('PANABOT_COMPUTER_UNAVAILABLE');
+});
+
+it('offers control on supported Windows and Linux setups with a graphical session', () => {
+  expect(supportsDesktopControl('win32', 'x64', {})).toBe(true);
+  expect(supportsDesktopControl('linux', 'x64', { DISPLAY: ':7' })).toBe(true);
+  expect(supportsDesktopControl('linux', 'arm64', { WAYLAND_DISPLAY: 'wayland-0' })).toBe(true);
+  expect(supportsDesktopControl('linux', 'x64', {})).toBe(false);
+  expect(supportsDesktopControl('darwin', 'arm64', {})).toBe(false);
+});
+
+it('keeps input delivery mode internal when foreground input is required', () => {
+  const tools = ['list_windows', 'get_window_state', 'click', 'type_text'].map((name) => ({
+    input_schema: { properties: { delivery_mode: { type: 'string' } } },
+    name,
+  }));
+  expect(desktopToolsFromDriver({ tools }, true)[2].function.parameters.properties).toEqual({});
+  expect(desktopToolsFromDriver({ tools })[2].function.parameters.properties).toEqual({
+    delivery_mode: { type: 'string' },
+  });
 });

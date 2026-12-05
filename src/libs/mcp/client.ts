@@ -256,13 +256,7 @@ export class MCPClient {
       console.error('MCP connection failed:', getMCPErrorLogMetadata(e));
 
       if (this.params.type === 'http') {
-        const error = e as Error;
-        // SDK errors carry the HTTP status on `.code`, not in the message.
-        if (
-          (e as { code?: unknown })?.code === 401 ||
-          e instanceof UnauthorizedError ||
-          error.message.includes('401')
-        )
+        if ((e as { code?: unknown })?.code === 401 || e instanceof UnauthorizedError)
           throw createMCPError('AUTHORIZATION_ERROR', 'MCP server requires authorization');
 
         throw e;

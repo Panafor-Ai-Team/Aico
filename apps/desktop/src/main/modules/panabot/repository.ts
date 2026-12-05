@@ -21,6 +21,8 @@ import type {
   PanabotWorkflow,
 } from '~common/panabot/contracts';
 
+import type { ConversationSummary } from './conversationContext';
+import { conversationKey, readConversationContext } from './conversationContext';
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
 import { readWorkspaceUsage } from './usage';
@@ -31,6 +33,7 @@ interface Entities {
   attachment: PanabotAttachment;
   bot: PanabotBot;
   contact: PanabotContact;
+  conversationSummary: ConversationSummary & { id: string; revision: number };
   group: PanabotGroup;
   routine: PanabotRoutine;
   skill: PanabotSkill;
@@ -213,7 +216,11 @@ export class PanabotRepository {
       bots: this.all('bot'),
       contacts: this.all('contact'),
       groups: this.all('group'),
-      routines: this.all('routine'),
+      routines: this.all('routine').map((routine) =>
+        routine.computerGrant?.botRevision === this.getBot(routine.botId)?.revision
+          ? routine
+          : { ...routine, computerGrant: undefined },
+      ),
       hasOlderRuns: recent.length > 64,
       runs: recent.slice(0, 64).map(decode<PanabotRun>),
       sequence: Number(sequence?.value ?? 0),
@@ -266,21 +273,22 @@ export class PanabotRepository {
     return { more: rows.length > 24, runs: rows.slice(0, 24).map(decode<PanabotRun>) };
   }
 
-  conversationContext(run: PanabotRun): Pick<PanabotRun, 'prompt' | 'result'>[] {
-    if (!run.threadId || run.parentId) return [];
-    const rows = this.database
-      .prepare(
-        `SELECT data FROM runs
-       WHERE status = 'succeeded' AND parent_id IS NULL
-         AND json_extract(data, '$.botId') = ?
-         AND json_extract(data, '$.threadId') = ?
-         AND rowid < (SELECT rowid FROM runs WHERE id = ?)
-       ORDER BY created_at DESC, rowid DESC LIMIT 6`,
-      )
-      .all(run.botId, run.threadId, run.id);
-    return rows.reverse().map((row) => {
-      const { prompt, result } = decode<PanabotRun>(row);
-      return { prompt: prompt.slice(0, 2000), result: result.slice(0, 2000) };
+  conversationContext(run: PanabotRun) {
+    return this.transaction(() => {
+      const id = conversationKey(this.database, run);
+      if (id === undefined) return;
+      return readConversationContext(this.database, run, this.entity('conversationSummary', id));
+    });
+  }
+
+  saveConversationSummary(run: PanabotRun, summary: ConversationSummary): void {
+    this.transaction(() => {
+      if (this.getRun(run.id)?.status !== 'running') return;
+      const id = conversationKey(this.database, run);
+      if (id === undefined) return;
+      const saved = this.entity('conversationSummary', id);
+      if (saved && saved.throughSequence >= summary.throughSequence) return;
+      this.put('conversationSummary', { ...summary, id, revision: (saved?.revision ?? 0) + 1 });
     });
   }
 
@@ -547,7 +555,10 @@ export class PanabotRepository {
     groupId: string | null,
     parentId: string | null,
     ordinal: number,
-    context?: Pick<PanabotRun, 'origin' | 'threadId' | 'walletOrganizationId' | 'workflow'>,
+    context?: Pick<
+      PanabotRun,
+      'origin' | 'routine' | 'threadId' | 'walletOrganizationId' | 'workflow'
+    >,
   ): PanabotRun {
     const skills = this.all('skill').filter((skill) => skill.botIds.includes(bot.id));
     const instructions = [
@@ -800,10 +811,12 @@ export class PanabotRepository {
         });
       }
       for (const routine of this.all('routine')) {
+        let nextAt = routine.nextAt;
         if (routine.enabled && routine.nextAt <= grantedAt) {
-          const next = routineOccurrence(routine.time, routine.timezone, grantedAt, 'next');
-          this.put('routine', { ...routine, nextAt: next.at });
+          nextAt = routineOccurrence(routine.time, routine.timezone, grantedAt, 'next').at;
         }
+        if (routine.computerGrant || nextAt !== routine.nextAt)
+          this.put('routine', { ...routine, computerGrant: undefined, nextAt });
       }
     });
   }
@@ -822,7 +835,9 @@ export class PanabotRepository {
           )
           .run(routine.id, due.day);
         if (claimed.changes) {
-          const run = this.enqueue(this.bot(routine.botId), routine.prompt, [], null, null, 0);
+          const run = this.enqueue(this.bot(routine.botId), routine.prompt, [], null, null, 0, {
+            routine: { id: routine.id, revision: routine.revision },
+          });
           this.database
             .prepare(
               'UPDATE routine_occurrences SET run_id = ? WHERE routine_id = ? AND scheduled_for = ?',
@@ -839,6 +854,48 @@ export class PanabotRepository {
 
   getBot(id: string): PanabotBot | null {
     return this.entity('bot', id);
+  }
+
+  getRoutine(id: string): PanabotRoutine | null {
+    return this.entity('routine', id);
+  }
+
+  setRoutineComputer(id: string, revision: number, botRevision?: number) {
+    return this.transaction(() => {
+      const routine = this.getRoutine(id);
+      if (!routine || routine.revision !== revision) throw new Error('PANABOT_REVISION_CONFLICT');
+      if (
+        botRevision !== undefined &&
+        (!routine.enabled || this.bot(routine.botId).revision !== botRevision)
+      )
+        throw new Error('PANABOT_REVISION_CONFLICT');
+      this.put('routine', {
+        ...routine,
+        computerGrant:
+          botRevision === undefined ? undefined : { botRevision, grantedAt: Date.now() },
+      });
+      this.emit('routine.computer', id);
+    });
+  }
+
+  routineAllowsComputer(run: PanabotRun) {
+    if (!run.routine) return false;
+    const routine = this.getRoutine(run.routine.id);
+    const grant = routine?.computerGrant;
+    const bot = this.getBot(run.botId);
+    return !!(
+      grant &&
+      routine.enabled &&
+      routine.revision === run.routine.revision &&
+      run.botId === routine.botId &&
+      grant.grantedAt <= run.createdAt &&
+      bot &&
+      !bot.archived &&
+      bot.revision === grant.botRevision &&
+      this.database
+        .prepare('SELECT 1 FROM routine_occurrences WHERE run_id = ? AND routine_id = ?')
+        .get(run.id, routine.id)
+    );
   }
 
   getAttachment(id: string): PanabotAttachment | null {

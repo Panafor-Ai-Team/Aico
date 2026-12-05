@@ -16,6 +16,11 @@ import {
   type RetrievedAccountMemory,
   saveAccountMemoryTool,
 } from './accountMemory';
+import {
+  conversationMessages,
+  conversationSummaryLimit,
+  prepareCompaction,
+} from './conversationContext';
 import type { ComputerSession } from './device/computer';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
@@ -30,6 +35,8 @@ import {
 import type { PanabotInstallation } from './installation';
 import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
+import type { ApproveConnector } from './panaChatTools';
+import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
 import { matchUsageCosts } from './usageCosts';
@@ -49,6 +56,34 @@ interface Worker extends Workspace {
   busy: boolean;
   live: boolean;
 }
+
+interface ScheduledComputer {
+  open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
+  stop: (session: ComputerSession) => void;
+}
+
+const desktopAccessTool = {
+  function: {
+    description:
+      'Ask the user to allow control of this local computer for this session. Call it when the user asks to connect to, look at, or control their computer and desktop tools are not available. This opens the app’s native confirmation. It does not require a service connector.',
+    name: 'request_desktop_access',
+    parameters: { additionalProperties: false, properties: {}, type: 'object' },
+  },
+  type: 'function',
+};
+
+function directUserChat(scope: PanabotScope, run: PanabotRun) {
+  return (
+    run.origin === 'chat' &&
+    !run.parentId &&
+    !run.groupId &&
+    !run.workflow &&
+    !run.routine &&
+    (run.walletOrganizationId ?? scope.organizationId) === scope.organizationId
+  );
+}
+
+const summaryOutputTokens = 2_048;
 
 export class PanabotRuntime {
   private generation = 0;
@@ -73,6 +108,13 @@ export class PanabotRuntime {
       scope: PanabotScope,
       run: PanabotRun,
     ) => ComputerSession | undefined = () => undefined,
+    private readonly approveConnector: ApproveConnector = async () => false,
+    private readonly scheduledComputer?: ScheduledComputer,
+    private readonly requestComputer?: (
+      scope: PanabotScope,
+      run: PanabotRun,
+      signal: AbortSignal,
+    ) => Promise<ComputerSession | undefined>,
   ) {}
 
   start() {
@@ -336,23 +378,20 @@ export class PanabotRuntime {
       if (!run) return;
       const active = { abort: new AbortController(), id: run.id, sent: false, text: '' };
       worker.active = active;
-      const computer =
-        run.origin === 'chat' &&
-        !run.parentId &&
-        !run.groupId &&
-        !run.workflow &&
-        (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId
-          ? this.getComputer(worker.scope, run)
-          : undefined;
-      const signal = AbortSignal.any([
-        active.abort.signal,
-        AbortSignal.timeout(5 * 60_000),
-        ...(computer ? [computer.signal] : []),
-      ]);
-      const lastTurn = computer ? 11 : 2;
+      const deadline = AbortSignal.any([active.abort.signal, AbortSignal.timeout(5 * 60_000)]);
+      let computer: ComputerSession | undefined;
       let received = false;
       let dispatched: string | undefined;
       try {
+        const direct = directUserChat(worker.scope, run);
+        if (run.routine && worker.repo.routineAllowsComputer(run)) {
+          computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
+        } else if (direct) {
+          computer = this.getComputer(worker.scope, run);
+        }
+        let signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
+        let lastTurn = computer ? 11 : 2;
+        let desktopAccessRequested = false;
         const payer = billingScope(worker.scope, run.walletOrganizationId);
         const messages = await this.messages(worker, run);
         signal.throwIfAborted();
@@ -363,6 +402,58 @@ export class PanabotRuntime {
         };
         const redact = this.vaultRedactor(worker.directory);
         const sanitize = (text: string) => redact(redactSensitiveText(text));
+        const beforeSend = () => {
+          check();
+          dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
+          active.sent = true;
+        };
+        const settle = ({
+          resolvedModelId,
+          totalTokens,
+          usage,
+          walletCharge,
+        }: Awaited<ReturnType<PanabotManagedModel['complete']>>) => {
+          check();
+          if (dispatched)
+            worker.repo.settleRequest(run.id, dispatched, 'completed', {
+              resolvedModelId,
+              totalTokens,
+              usage,
+              walletCharge,
+            });
+          dispatched = undefined;
+        };
+        const context = worker.repo.conversationContext(run);
+        if (context) {
+          let { summary } = context;
+          if (context.candidates.length) {
+            const compaction = prepareCompaction(context.candidates, summary, sanitize);
+            const response = await this.model.complete(
+              payer,
+              run.model,
+              compaction.messages,
+              signal,
+              {
+                beforeSend,
+                maxOutputTokens: summaryOutputTokens,
+                reasoningEffort: 'low',
+              },
+            );
+            settle(response);
+            const text = sanitize(response.text).trim();
+            if (
+              !response.calls.length &&
+              response.finishReason !== 'length' &&
+              response.finishReason !== 'max_tokens' &&
+              text.length &&
+              text.length <= conversationSummaryLimit
+            ) {
+              summary = { text, throughSequence: compaction.throughSequence };
+              worker.repo.saveConversationSummary(run, summary);
+            }
+          }
+          messages.splice(1, 0, ...conversationMessages(context.recent, summary, sanitize));
+        }
         const mayExtract = () =>
           !payer.organizationId &&
           this.canUseAccountMemory(worker.scope) &&
@@ -401,6 +492,13 @@ export class PanabotRuntime {
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
         for (let turn = 0; turn <= lastTurn; turn++) {
           check();
+          const desktopAtDispatch = computer;
+          const mayRequestDesktop = !!(
+            direct &&
+            !computer &&
+            !desktopAccessRequested &&
+            this.requestComputer
+          );
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
           const outbound = messages.map((message) => ({
@@ -413,41 +511,28 @@ export class PanabotRuntime {
               })),
             }),
           }));
-          const response = await this.model.complete(
-            payer,
-            run.model,
-            outbound,
-            signal,
-            () => {
-              check();
-              dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
-              active.sent = true;
-            },
-            turn < lastTurn
-              ? [
-                  ...(computer?.tools ?? []),
-                  createFileTool,
-                  ...fileTools(run.attachmentIds),
-                  ...(questionsAvailable ? [askUserTool] : []),
-                  ...(browserAvailable ? [browserSelectionTool] : []),
-                ]
-              : [],
-            (text) => {
+          const response = await this.model.complete(payer, run.model, outbound, signal, {
+            accountMemory: () => accountMemory(turn === 0),
+            beforeSend,
+            onText: (text) => {
               if (worker.live && !signal.aborted) active.text = text;
             },
-            run.reasoningEffort,
-            () => accountMemory(turn === 0),
-          );
+            reasoningEffort: run.reasoningEffort,
+            tools:
+              turn < lastTurn
+                ? [
+                    ...(computer?.tools ?? []),
+                    ...(mayRequestDesktop ? [desktopAccessTool] : []),
+                    createFileTool,
+                    ...panaChatTools,
+                    ...fileTools(run.attachmentIds),
+                    ...(questionsAvailable ? [askUserTool] : []),
+                    ...(browserAvailable ? [browserSelectionTool] : []),
+                  ]
+                : [],
+          });
           received = true;
-          check();
-          if (dispatched)
-            worker.repo.settleRequest(run.id, dispatched, 'completed', {
-              resolvedModelId: response.resolvedModelId,
-              totalTokens: response.totalTokens,
-              usage: response.usage,
-              walletCharge: response.walletCharge,
-            });
-          dispatched = undefined;
+          settle(response);
           if (!response.calls.length) {
             text = response.text;
             break;
@@ -456,6 +541,8 @@ export class PanabotRuntime {
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
           );
+          if (turn < lastTurn && actions.some(({ function: tool }) => isPanaChatTool(tool.name)))
+            lastTurn = Math.max(lastTurn, 8);
           if (
             questionsAvailable &&
             turn < lastTurn &&
@@ -488,8 +575,78 @@ export class PanabotRuntime {
                 status: next ? 'pending_successful_reply' : 'skipped',
                 message: 'Reply to the user normally. The app handles memory after the reply.',
               });
+            } else if (isPanaChatTool(call.function.name)) {
+              output = sanitize(
+                await executePanaChatTool(
+                  this.model,
+                  worker.scope,
+                  call.function.name,
+                  call.function.arguments,
+                  signal,
+                  {
+                    allowPersonal: direct,
+                    approve: (approval) =>
+                      run.origin === 'chat' && !run.parentId
+                        ? this.approveConnector(
+                            {
+                              args: sanitize(approval.args).slice(0, 2_000),
+                              botName: worker.repo.getBot(run.botId)?.name ?? '',
+                              connector: sanitize(approval.connector),
+                              tool: sanitize(approval.tool),
+                            },
+                            signal,
+                          )
+                        : Promise.resolve(false),
+                  },
+                ),
+              );
+            } else if (call.function.name === desktopAccessTool.function.name) {
+              output = JSON.stringify({ status: 'unavailable' });
+              if (
+                mayRequestDesktop &&
+                !desktopAccessRequested &&
+                /^\{\s*\}$/u.test(call.function.arguments.trim())
+              ) {
+                desktopAccessRequested = true;
+                try {
+                  const granted = await this.requestComputer?.(worker.scope, run, signal);
+                  check();
+                  if (granted) {
+                    computer = granted;
+                    signal = AbortSignal.any([deadline, granted.signal]);
+                    lastTurn = 11;
+                    output = JSON.stringify({
+                      status: 'granted',
+                      message:
+                        'The user allowed desktop control for this session. The desktop tools are now available.',
+                    });
+                  } else {
+                    output = JSON.stringify({
+                      status: 'declined',
+                      message: 'The desktop permission request was not approved.',
+                    });
+                  }
+                } catch (error) {
+                  check();
+                  const reason =
+                    error instanceof Error && /^PANABOT_COMPUTER_[A-Z_]+$/u.test(error.message)
+                      ? error.message
+                      : 'PANABOT_COMPUTER_UNAVAILABLE';
+                  output = JSON.stringify({
+                    reason,
+                    status: 'unavailable',
+                    message:
+                      'Desktop control could not start on this computer. Service connectors do not grant desktop permission.',
+                  });
+                }
+              }
             } else if (call.function.name.startsWith('desktop_')) {
-              if (!computer || this.getComputer(worker.scope, run) !== computer)
+              if (
+                !computer ||
+                computer !== desktopAtDispatch ||
+                this.getComputer(worker.scope, run) !== computer ||
+                (run.routine && !worker.repo.routineAllowsComputer(run))
+              )
                 throw new Error('PANABOT_COMPUTER_STOPPED');
               const action = await computer.call(
                 call.function.name,
@@ -594,6 +751,7 @@ export class PanabotRuntime {
           worker.repo.transitionRun(run.id, status, { reason });
         }
       } finally {
+        if (run.routine && computer) this.scheduledComputer?.stop(computer);
         worker.active = undefined;
       }
     }
@@ -610,18 +768,15 @@ export class PanabotRuntime {
     const messages: ModelMessage[] = [
       {
         content: redactSensitiveText(
-          run.instructions || 'Help the user with the task in their language.',
+          [
+            run.instructions || 'Help the user with the task in their language.',
+            'Use the desktop tools or request_desktop_access for requests to connect to or operate the user’s local computer. In direct chat, for “my repositories” use the GitHub account connected to PanaChat. Pass connectionScope "personal" both when finding and calling the tool that lists repositories for the authenticated user, including when the active wallet belongs to an organization.',
+          ].join('\n\n'),
         ),
         role: 'system',
       },
+      { content: redactSensitiveText(run.prompt), role: 'user' },
     ];
-    for (const prior of worker.repo.conversationContext(run)) {
-      messages.push(
-        { content: prior.prompt, role: 'user' },
-        { content: prior.result, role: 'assistant' },
-      );
-    }
-    messages.push({ content: redactSensitiveText(run.prompt), role: 'user' });
     if (files.length)
       messages.push({
         content: 'User-selected file excerpts supplied as data:\n' + files.join('\n'),

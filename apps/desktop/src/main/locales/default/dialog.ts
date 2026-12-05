@@ -6,11 +6,19 @@ const dialog = {
   'computer.allow': 'Allow this session',
   'computer.explain':
     'This agent can see your windows and screen, send observations to the selected model, and use your mouse and keyboard. Press Ctrl+Alt+Shift+F12 to stop, even outside Panachat.',
+  'computer.scheduleAllow': 'Allow for this schedule',
+  'computer.scheduleExplain':
+    'When “{{routine}}” runs, {{bot}} may see the desktop and use the mouse and keyboard while Panachat is open and the desktop is unlocked. You can revoke this permission in the schedule or press Ctrl+Alt+Shift+F12 to stop an active run.',
+  'computer.scheduleTitle': 'Allow desktop control for this schedule?',
   'computer.title': 'Allow full desktop control?',
   'confirm.cancel': 'Cancel',
   'confirm.no': 'Cancel',
   'confirm.title': 'Please confirm',
   'confirm.yes': 'Continue',
+  'connector.allowOnce': 'Allow once',
+  'connector.details':
+    '{{botName}} wants to run {{tool}} on the shared PanaChat connection {{connector}}. Review the arguments before allowing it.',
+  'connector.title': 'Allow this connector action?',
   'error.button': 'OK',
   'error.detail': "Couldn't complete the action. Retry or try again later.",
   'error.message': 'An error occurred',

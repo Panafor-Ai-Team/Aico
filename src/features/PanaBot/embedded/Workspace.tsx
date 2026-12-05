@@ -325,6 +325,7 @@ export default function Workspace({
         accountMemoryEnabled,
         auxiliaryOpen: showingPanel,
         canOpenWallet: scope.organizationId === null,
+        computerControlSupported: computer.supported,
         dark: isDarkMode,
         focusWallet,
         locale,
@@ -341,6 +342,7 @@ export default function Workspace({
       },
     [
       accountMemoryEnabled,
+      computer.supported,
       focusWallet,
       isDarkMode,
       locale,
@@ -369,12 +371,12 @@ export default function Workspace({
       });
     switch (action.type) {
       case 'backToPanaChat': {
-        await bridge.stopComputer({ scope });
+        await bridge.stopComputer({ scope, sessionOnly: true });
         backToPanaChat();
         return null;
       }
       case 'openConnections': {
-        await bridge.stopComputer({ scope });
+        await bridge.stopComputer({ scope, sessionOnly: true });
         const target = scope.organizationId
           ? workspaces.find(
               ({ id, slug }) =>
@@ -382,6 +384,7 @@ export default function Workspace({
             )
           : undefined;
         onRemember(action.resume);
+        if (scope.organizationId && !target) throw new Error('PANABOT_SCOPE_DENIED');
         useElectronStore
           .getState()
           .addTab(target ? `/${target.slug}/settings/connector` : '/settings/connector');
@@ -411,6 +414,16 @@ export default function Workspace({
         const saved = await bridge.remember({ scope, text: action.text });
         if (saved) refreshAccountMemory();
         return saved;
+      }
+      case 'setRoutineComputer': {
+        const changed = await bridge.setRoutineComputer({
+          enabled: action.enabled,
+          revision: action.revision,
+          routineId: action.routineId,
+          scope,
+        });
+        if (changed) await refresh();
+        return changed;
       }
       case 'attach': {
         const attachment = await bridge.attachFile({ scope });
@@ -458,7 +471,7 @@ export default function Workspace({
       }
       case 'selectWallet': {
         if (action.organizationId !== scope.organizationId) {
-          await bridge.stopComputer({ scope });
+          await bridge.stopComputer({ scope, sessionOnly: true });
           onSelectWallet(action.organizationId, action.resume);
         }
         return null;

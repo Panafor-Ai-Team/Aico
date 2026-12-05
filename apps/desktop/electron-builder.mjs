@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
+import { Arch } from 'electron-builder';
 
 import { getExternalRuntimeModulesFilesConfig } from './external-runtime-deps.config.mjs';
 import { getAsarUnpackPatterns, getNativeModulesFilesConfig } from './native-deps.config.mjs';
@@ -80,7 +81,9 @@ const protocolScheme = channel === 'stable' ? branding.scheme : `${branding.sche
  */
 const config = {
   beforePack: async (context) => {
-    if (context.electronPlatformName === 'win32') await preparePanabotComputer(__dirname);
+    if (['win32', 'linux'].includes(context.electronPlatformName)) {
+      await preparePanabotComputer(__dirname, context.electronPlatformName, Arch[context.arch]);
+    }
     // agent-browser is no longer bundled in the installer — BinaryManager
     // lazily downloads it on first use into the per-user cache dir. See
     // apps/desktop/src/main/modules/binaries/agentBrowserBinaries.ts.
@@ -174,6 +177,14 @@ const config = {
   generateUpdatesFilesForAllChannels: true,
   linux: {
     category: 'Utility',
+    extraResources: [
+      {
+        from: 'build/panabot-computer/linux-${arch}',
+        to: 'panabot-computer',
+        filter: ['cua-driver'],
+      },
+      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
+    ],
     icon: 'build/icon.png',
     maintainer: 'Panafor AI Team',
     target: ['AppImage', 'snap', 'deb', 'rpm', 'tar.gz'],
