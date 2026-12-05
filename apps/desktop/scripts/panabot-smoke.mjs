@@ -641,15 +641,20 @@ async function start() {
       guestRemoteRequests.push(new URL(request.url()).origin);
     }
   });
-  assert.equal(await desktop.evaluate(({ app }) => app.getPath('userData')), profile);
+  let appState;
+  await expect(async () => {
+    appState = await desktop.evaluate(({ app }) => ({
+      packaged: app.isPackaged,
+      sandboxEnabled: !app.commandLine.hasSwitch('no-sandbox'),
+      userData: app.getPath('userData'),
+    }));
+  }).toPass({ timeout: 5_000 });
+  assert.equal(appState.userData, profile);
   assert(
-    !(await desktop.evaluate(({ app }) => app.commandLine.hasSwitch('no-sandbox'))),
+    appState.sandboxEnabled,
     'the packaged desktop smoke must run with the Chromium sandbox enabled',
   );
-  assert(
-    await desktop.evaluate(({ app }) => app.isPackaged),
-    'smoke must exercise a packaged Electron app',
-  );
+  assert(appState.packaged, 'smoke must exercise a packaged Electron app');
   const deadline = Date.now() + 45_000;
   do {
     for (const page of desktop.windows()) {
