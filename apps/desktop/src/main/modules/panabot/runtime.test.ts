@@ -9,11 +9,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PanabotScope } from '~common/panabot/contracts';
 
+import { authenticatedGitHubRepositories } from './connectorCompatibility';
+import type { ComputerSession } from './device/computer';
 import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
-import type { ApproveConnector } from './panaChatTools';
+import { type ApproveConnector, executePanaChatTool } from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
 import { PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
@@ -23,6 +25,16 @@ const frame = (event: string, data: unknown) =>
 const rpc = (json: unknown) => JSON.stringify({ result: { data: { json } } });
 const uuid = () => randomUUID();
 const connectorToolId = '6f01b042-de34-43dc-a6d0-2317fd0bea83';
+const githubToolId = 'c5b04415-0973-49aa-ab77-eca14d3af764';
+const toolReply = (name: string, args: Record<string, unknown>) =>
+  frame('tool_calls', [
+    {
+      function: { arguments: JSON.stringify(args), name },
+      id: name,
+      index: 0,
+      type: 'function',
+    },
+  ]) + frame('stop', 'tool_calls');
 const proposedMemory = (quote: string) =>
   frame('tool_calls', [
     {
@@ -49,6 +61,10 @@ describe('desktop device, account and model boundary', () => {
   let release: (() => void) | undefined, hold: boolean;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
   let approveConnector: ApproveConnector;
+  let connectorMode: 'modern' | 'legacy' | 'forbidden' | 'record-missing';
+  let githubPermission: 'auto' | 'needs_approval' | 'disabled';
+  let computer: ComputerSession | undefined;
+  let requestComputer: () => Promise<ComputerSession | undefined>;
   let closeHttp: () => Promise<void>;
   const token = () =>
     'header.' +
@@ -70,6 +86,10 @@ describe('desktop device, account and model boundary', () => {
     release = undefined;
     reply = undefined;
     approveConnector = async () => false;
+    connectorMode = 'modern';
+    githubPermission = 'auto';
+    computer = undefined;
+    requestComputer = async () => undefined;
     const server = createServer(async (req, res) => {
       const bytes: Buffer[] = [];
       for await (const chunk of req) bytes.push(chunk);
@@ -92,6 +112,71 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       const procedure = url.pathname.split('/').pop();
+      if (
+        connectorMode !== 'modern' &&
+        (procedure === 'connector.callForPanabot' || procedure === 'connector.searchForPanabot')
+      ) {
+        const forbidden = connectorMode === 'forbidden';
+        const message =
+          connectorMode === 'record-missing'
+            ? 'Connector not found'
+            : 'No procedure found on path "' + procedure + '"';
+        res.writeHead(forbidden ? 403 : 404, { 'content-type': 'application/json' }).end(
+          JSON.stringify({
+            error: { json: { data: { code: forbidden ? 'FORBIDDEN' : 'NOT_FOUND' }, message } },
+          }),
+        );
+        return;
+      }
+      if (procedure === 'connector.list') {
+        res.end(
+          rpc([
+            {
+              identifier: 'github',
+              isEnabled: true,
+              metadata: { composio: { connectedAccountId: 'fixture-account-must-stay-private' } },
+              name: 'GitHub',
+              status: 'connected',
+              tools: [
+                {
+                  crudType: 'read',
+                  id: githubToolId,
+                  permission: githubPermission,
+                  toolName: authenticatedGitHubRepositories,
+                },
+                {
+                  crudType: 'write',
+                  id: connectorToolId,
+                  permission: 'auto',
+                  toolName: 'GITHUB_CREATE_AN_ISSUE',
+                },
+              ],
+            },
+          ]),
+        );
+        return;
+      }
+      if (procedure === 'composio.executeAction') {
+        res.end(
+          rpc({
+            content: JSON.stringify({
+              data: {
+                response_data: [
+                  {
+                    full_name: 'fixture/private-project',
+                    html_url: 'https://github.com/fixture/private-project',
+                    private: true,
+                    extra: 'x'.repeat(20_000),
+                  },
+                ],
+              },
+            }),
+            state: { isError: false },
+            success: true,
+          }),
+        );
+        return;
+      }
       if (procedure === 'connector.callForPanabot') {
         res.setHeader('content-type', 'application/json');
         res.end(
@@ -182,8 +267,10 @@ describe('desktop device, account and model boundary', () => {
       root,
       undefined,
       undefined,
-      undefined,
+      () => computer,
       (request, signal) => approveConnector(request, signal),
+      undefined,
+      () => requestComputer(),
     );
   });
   afterEach(async () => {
@@ -209,6 +296,168 @@ describe('desktop device, account and model boundary', () => {
     return state.bots[0].id;
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it.each([null, 'acme'])(
+    'uses personal GitHub with the deployed PanaChat routes and wallet %s',
+    async (organizationId) => {
+      connectorMode = 'legacy';
+      runtime.setConsent(true);
+      const s = await scope(organizationId);
+      const botId = await bot(s);
+      reply = ({ messages }) => {
+        const last = messages.at(-1)!;
+        if (last.role === 'user')
+          return toolReply('find_panachat_connectors', {
+            connectionScope: 'personal',
+            query: 'github list repositories',
+          });
+        if (last.content.includes(githubToolId)) {
+          expect(last.content).not.toContain('fixture-account-must-stay-private');
+          return toolReply('use_panachat_connector', {
+            arguments: { page: 1 },
+            connectionScope: 'personal',
+            toolId: githubToolId,
+          });
+        }
+        expect(last.content.length).toBeLessThan(1000);
+        expect(last.content).toContain('fixture/private-project');
+        return frame('text', 'fixture/private-project') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'لیست ریپوهای منو بده',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      const actions = calls.filter(({ path }) => path === '/trpc/tools/composio.executeAction');
+      expect(actions).toHaveLength(1);
+      expect(actions[0].body.json).toEqual({
+        identifier: 'github',
+        toolArgs: { page: 1 },
+        toolSlug: authenticatedGitHubRepositories,
+      });
+      expect(actions[0].auth).toBe(token());
+      const models = calls.filter(({ path }) => path === '/webapi/chat/aico');
+      expect(models).toHaveLength(3);
+      for (const { body } of models)
+        expect(body.aicoBilling).toEqual(
+          organizationId ? { organizationId, source: 'organization' } : { source: 'personal' },
+        );
+      expect(
+        calls.find(({ path }) => path.endsWith('callForPanabot'))?.body.json.organizationId,
+      ).toBeNull();
+    },
+  );
+
+  it('rejects access to a personal connector from a background organization run', async () => {
+    const s = await scope('acme');
+    const signal = new AbortController().signal;
+    const options = { allowPersonal: false, approve: vi.fn() };
+    const outcome = await executePanaChatTool(
+      runtime.model,
+      s,
+      'use_panachat_connector',
+      JSON.stringify({ arguments: {}, connectionScope: 'personal', toolId: githubToolId }),
+      signal,
+      options,
+    );
+    expect(JSON.parse(outcome)).toEqual({ status: 'unavailable' });
+    expect(calls).toHaveLength(0);
+    expect(options.approve).not.toHaveBeenCalled();
+  });
+
+  it.each(['forbidden', 'record-missing'] as const)(
+    'does not bypass a %s result with an older API',
+    async (mode) => {
+      connectorMode = mode;
+      await expect(
+        runtime.model.findConnectorTools(await scope(), 'github', new AbortController().signal),
+      ).rejects.toThrow();
+      expect(calls.some(({ path }) => path.endsWith('connector.list'))).toBe(false);
+    },
+  );
+
+  it('rechecks the live connector permissions and omits legacy writes and team tools', async () => {
+    connectorMode = 'legacy';
+    githubPermission = 'needs_approval';
+    const s = await scope();
+    const signal = new AbortController().signal;
+    const args = { args: {}, toolId: githubToolId };
+    await expect(runtime.model.findConnectorTools(s, 'github', signal)).resolves.toEqual([
+      expect.objectContaining({ id: githubToolId, requiresApproval: true }),
+    ]);
+    await expect(
+      runtime.model.findConnectorTools(await scope('acme'), 'github', signal),
+    ).resolves.toEqual({ status: 'server_update_required' });
+    await expect(runtime.model.callConnectorTool(s, args, signal)).resolves.toMatchObject({
+      status: 'approval_required',
+    });
+    githubPermission = 'disabled';
+    await expect(
+      runtime.model.callConnectorTool(s, { ...args, approved: true }, signal),
+    ).resolves.toEqual({ status: 'unavailable' });
+    expect(calls.some(({ path }) => path.endsWith('composio.executeAction'))).toBe(false);
+  });
+
+  it.each([false, true])(
+    'requests local desktop consent from chat and exposes tools only on approval (%s)',
+    async (granted) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const desktopCall = vi
+        .fn<ComputerSession['call']>()
+        .mockResolvedValue({ text: 'A real window' });
+      requestComputer = vi.fn(async () => {
+        if (!granted) return;
+        computer = {
+          call: desktopCall,
+          signal: new AbortController().signal,
+          tools: [
+            {
+              function: {
+                name: 'desktop_list_windows',
+                description: 'List windows',
+                parameters: {},
+              },
+              type: 'function',
+            },
+          ],
+        };
+        return computer;
+      });
+      reply = ({ messages, tools }) => {
+        const last = messages.at(-1)!;
+        const names = tools?.map(({ function: tool }) => tool.name) ?? [];
+        if (last.role === 'user') {
+          expect(names).toContain('request_desktop_access');
+          expect(names).not.toContain('desktop_list_windows');
+          return toolReply('request_desktop_access', {});
+        }
+        expect(names).not.toContain('request_desktop_access');
+        if (last.content.includes('"status":"granted"')) {
+          expect(names).toContain('desktop_list_windows');
+          return toolReply('desktop_list_windows', {});
+        }
+        if (!granted) {
+          expect(last.content).toContain('"status":"declined"');
+          expect(names).not.toContain('desktop_list_windows');
+        } else expect(last.content).toBe('A real window');
+        return frame('text', granted ? 'Connected' : 'Declined') + frame('stop', 'stop');
+      };
+      await runtime.send(s, {
+        botId,
+        commandId: uuid(),
+        prompt: 'وصل شو به سیستمم',
+        type: 'startRun',
+      });
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      expect(requestComputer).toHaveBeenCalledOnce();
+      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
+      expect(calls.some(({ path }) => path.includes('/connector.'))).toBe(false);
+    },
+  );
 
   it.each([false, true])(
     'uses the shared connector only after an explicit decision (%s)',

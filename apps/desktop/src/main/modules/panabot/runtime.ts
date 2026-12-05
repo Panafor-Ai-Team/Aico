@@ -62,6 +62,27 @@ interface ScheduledComputer {
   stop: (session: ComputerSession) => void;
 }
 
+const desktopAccessTool = {
+  function: {
+    description:
+      'Ask the user to allow control of this local computer for this session. Call it when the user asks to connect to, look at, or control their computer and desktop tools are not available. This opens the app’s native confirmation. It does not require a service connector.',
+    name: 'request_desktop_access',
+    parameters: { additionalProperties: false, properties: {}, type: 'object' },
+  },
+  type: 'function',
+};
+
+function directUserChat(scope: PanabotScope, run: PanabotRun) {
+  return (
+    run.origin === 'chat' &&
+    !run.parentId &&
+    !run.groupId &&
+    !run.workflow &&
+    !run.routine &&
+    (run.walletOrganizationId ?? scope.organizationId) === scope.organizationId
+  );
+}
+
 const summaryOutputTokens = 2_048;
 
 export class PanabotRuntime {
@@ -89,6 +110,11 @@ export class PanabotRuntime {
     ) => ComputerSession | undefined = () => undefined,
     private readonly approveConnector: ApproveConnector = async () => false,
     private readonly scheduledComputer?: ScheduledComputer,
+    private readonly requestComputer?: (
+      scope: PanabotScope,
+      run: PanabotRun,
+      signal: AbortSignal,
+    ) => Promise<ComputerSession | undefined>,
   ) {}
 
   start() {
@@ -357,19 +383,15 @@ export class PanabotRuntime {
       let received = false;
       let dispatched: string | undefined;
       try {
+        const direct = directUserChat(worker.scope, run);
         if (run.routine && worker.repo.routineAllowsComputer(run)) {
           computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
-        } else if (
-          run.origin === 'chat' &&
-          !run.parentId &&
-          !run.groupId &&
-          !run.workflow &&
-          (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId
-        ) {
+        } else if (direct) {
           computer = this.getComputer(worker.scope, run);
         }
-        const signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
+        let signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
         let lastTurn = computer ? 11 : 2;
+        let desktopAccessRequested = false;
         const payer = billingScope(worker.scope, run.walletOrganizationId);
         const messages = await this.messages(worker, run);
         signal.throwIfAborted();
@@ -470,6 +492,13 @@ export class PanabotRuntime {
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
         for (let turn = 0; turn <= lastTurn; turn++) {
           check();
+          const desktopAtDispatch = computer;
+          const mayRequestDesktop = !!(
+            direct &&
+            !computer &&
+            !desktopAccessRequested &&
+            this.requestComputer
+          );
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
           const outbound = messages.map((message) => ({
@@ -493,6 +522,7 @@ export class PanabotRuntime {
               turn < lastTurn
                 ? [
                     ...(computer?.tools ?? []),
+                    ...(mayRequestDesktop ? [desktopAccessTool] : []),
                     createFileTool,
                     ...panaChatTools,
                     ...fileTools(run.attachmentIds),
@@ -553,23 +583,67 @@ export class PanabotRuntime {
                   call.function.name,
                   call.function.arguments,
                   signal,
-                  (approval) =>
-                    run.origin === 'chat' && !run.parentId
-                      ? this.approveConnector(
-                          {
-                            args: sanitize(approval.args).slice(0, 2_000),
-                            botName: worker.repo.getBot(run.botId)?.name ?? '',
-                            connector: sanitize(approval.connector),
-                            tool: sanitize(approval.tool),
-                          },
-                          signal,
-                        )
-                      : Promise.resolve(false),
+                  {
+                    allowPersonal: direct,
+                    approve: (approval) =>
+                      run.origin === 'chat' && !run.parentId
+                        ? this.approveConnector(
+                            {
+                              args: sanitize(approval.args).slice(0, 2_000),
+                              botName: worker.repo.getBot(run.botId)?.name ?? '',
+                              connector: sanitize(approval.connector),
+                              tool: sanitize(approval.tool),
+                            },
+                            signal,
+                          )
+                        : Promise.resolve(false),
+                  },
                 ),
               );
+            } else if (call.function.name === desktopAccessTool.function.name) {
+              output = JSON.stringify({ status: 'unavailable' });
+              if (
+                mayRequestDesktop &&
+                !desktopAccessRequested &&
+                /^\{\s*\}$/u.test(call.function.arguments.trim())
+              ) {
+                desktopAccessRequested = true;
+                try {
+                  const granted = await this.requestComputer?.(worker.scope, run, signal);
+                  check();
+                  if (granted) {
+                    computer = granted;
+                    signal = AbortSignal.any([deadline, granted.signal]);
+                    lastTurn = 11;
+                    output = JSON.stringify({
+                      status: 'granted',
+                      message:
+                        'The user allowed desktop control for this session. The desktop tools are now available.',
+                    });
+                  } else {
+                    output = JSON.stringify({
+                      status: 'declined',
+                      message: 'The desktop permission request was not approved.',
+                    });
+                  }
+                } catch (error) {
+                  check();
+                  const reason =
+                    error instanceof Error && /^PANABOT_COMPUTER_[A-Z_]+$/u.test(error.message)
+                      ? error.message
+                      : 'PANABOT_COMPUTER_UNAVAILABLE';
+                  output = JSON.stringify({
+                    reason,
+                    status: 'unavailable',
+                    message:
+                      'Desktop control could not start on this computer. Service connectors do not grant desktop permission.',
+                  });
+                }
+              }
             } else if (call.function.name.startsWith('desktop_')) {
               if (
                 !computer ||
+                computer !== desktopAtDispatch ||
                 this.getComputer(worker.scope, run) !== computer ||
                 (run.routine && !worker.repo.routineAllowsComputer(run))
               )
@@ -694,7 +768,10 @@ export class PanabotRuntime {
     const messages: ModelMessage[] = [
       {
         content: redactSensitiveText(
-          run.instructions || 'Help the user with the task in their language.',
+          [
+            run.instructions || 'Help the user with the task in their language.',
+            'Use the desktop tools or request_desktop_access for requests to connect to or operate the user’s local computer. In direct chat, for “my repositories” use the GitHub account connected to PanaChat. Pass connectionScope "personal" both when finding and calling the tool that lists repositories for the authenticated user, including when the active wallet belongs to an organization.',
+          ].join('\n\n'),
         ),
         role: 'system',
       },

@@ -15,7 +15,7 @@ let submitPoint;
 function call(send, name, args) {
   send('tool_calls', [
     {
-      function: { arguments: JSON.stringify(args), name: 'desktop_' + name },
+      function: { arguments: JSON.stringify(args), name },
       id: 'linux-' + name,
       index: 0,
       type: 'function',
@@ -34,20 +34,25 @@ export function linuxComputerReply(request, send) {
     send('text', 'Desktop control is off.');
     send('stop', 'stop');
   } else if (message.content === exercise) {
+    assert(request.tools.some(({ function: tool }) => tool.name === 'request_desktop_access'));
+    assert(!request.tools.some(({ function: tool }) => tool.name.startsWith('desktop_')));
+    call(send, 'request_desktop_access', {});
+  } else if (message.tool_call_id === 'linux-request_desktop_access') {
+    assert.equal(JSON.parse(message.content).status, 'granted');
     assert(request.tools.some(({ function: tool }) => tool.name === 'desktop_list_windows'));
-    call(send, 'list_windows', {});
-  } else if (message.tool_call_id === 'linux-list_windows') {
+    call(send, 'desktop_list_windows', {});
+  } else if (message.tool_call_id === 'linux-desktop_list_windows') {
     const result = JSON.parse(message.content);
     assert(result.ok, message.content);
     const window = result.data.windows.find((item) => item.title === 'PanaBot QA Pad');
     assert(window && window.pid === target.pid, 'the driver must see the external Linux window');
     target.window_id = window.window_id;
-    call(send, 'get_window_state', {
+    call(send, 'desktop_get_window_state', {
       ...target,
       include_accessibility_tree: false,
       include_screenshot: true,
     });
-  } else if (message.tool_call_id === 'linux-get_window_state') {
+  } else if (message.tool_call_id === 'linux-desktop_get_window_state') {
     assert(JSON.parse(message.content).ok, message.content);
     assert(image?.image_url.url.startsWith('data:image/png;base64,'));
     const png = Buffer.from(image.image_url.url.split(',')[1], 'base64');
@@ -55,11 +60,11 @@ export function linuxComputerReply(request, send) {
       x: Math.round(png.readUInt32BE(16) * 0.72),
       y: Math.round(png.readUInt32BE(20) * 0.83),
     };
-    call(send, 'type_text', { ...target, text: sample });
-  } else if (message.tool_call_id === 'linux-type_text') {
+    call(send, 'desktop_type_text', { ...target, text: sample });
+  } else if (message.tool_call_id === 'linux-desktop_type_text') {
     assert(JSON.parse(message.content).ok, message.content);
-    call(send, 'click', { ...target, ...submitPoint });
-  } else if (message.tool_call_id === 'linux-click') {
+    call(send, 'desktop_click', { ...target, ...submitPoint });
+  } else if (message.tool_call_id === 'linux-desktop_click') {
     assert(JSON.parse(message.content).ok, message.content);
     send('text', 'Finished the Linux pad.');
     send('stop', 'stop');
@@ -99,8 +104,6 @@ export async function verifyLinuxComputer({
   await allow.click();
   await expect(allow).toBeEnabled();
   await expect(stop).toHaveCount(0);
-  await allow.click();
-  await expect(stop).toBeVisible({ timeout: 20_000 });
   await page.getByRole('button', { exact: true, name: 'Close panel' }).click();
   await dialog.getByRole('button', { exact: true, name: 'Close' }).click();
 
@@ -121,13 +124,14 @@ export async function verifyLinuxComputer({
     await delay(1_000);
     await submitPrompt(guest, exercise);
     await terminalRun(page, scope, exercise);
+    await expect(stop).toBeVisible();
     await expect.poll(() => entered.trim()).toBe(sample);
     await stop.click();
     await expect(stop).toBeHidden();
     await submitPrompt(guest, checkStop);
     await terminalRun(page, scope, checkStop);
     console.info(
-      'LINUX CONTROL: captured, typed and clicked in a real external window, then stopped.',
+      'LINUX CONTROL: requested permission in chat, captured and operated a real external window, then stopped.',
     );
   } finally {
     pad.kill();
