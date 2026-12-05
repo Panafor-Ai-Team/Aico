@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 
@@ -63,6 +63,7 @@ describe('desktop device, account and model boundary', () => {
       }) => string)
     | undefined;
   let release: (() => void) | undefined, hold: boolean;
+  let modelStreams: ServerResponse[] | undefined;
   let calls: Array<{ auth?: string; body: any; method?: string; path: string }>;
   let approveConnector: ApproveConnector;
   let connectorMode: 'modern' | 'legacy' | 'forbidden' | 'record-missing';
@@ -88,6 +89,7 @@ describe('desktop device, account and model boundary', () => {
     calls = [];
     hold = false;
     release = undefined;
+    modelStreams = undefined;
     reply = undefined;
     approveConnector = async () => false;
     connectorMode = 'modern';
@@ -108,6 +110,10 @@ describe('desktop device, account and model boundary', () => {
       if (req.method === 'POST' && url.pathname === '/webapi/chat/aico') {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
         res.flushHeaders();
+        if (modelStreams) {
+          modelStreams.push(res);
+          return;
+        }
         if (hold)
           await new Promise<void>((resolve) => {
             release = resolve;
@@ -301,6 +307,45 @@ describe('desktop device, account and model boundary', () => {
     return state.bots[0].id;
   };
   const snapshot = (s: PanabotScope) => runtime.withWorkspace(s, ({ repo }) => repo.snapshot());
+
+  it('keeps the visible reply stable across two tool turns and saves the final reply', async () => {
+    runtime.setConsent(true);
+    approveConnector = async () => true;
+    const scopeWithWallet = await scope('acme');
+    const botId = await bot(scopeWithWallet);
+    const streams: ServerResponse[] = [];
+    modelStreams = streams;
+    const state = await runtime.send(scopeWithWallet, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Look up a task and report its status',
+      type: 'startRun',
+    });
+    const id = state.runs[0].id;
+    const firstText = 'I am checking the task.';
+    const progress = () => runtime.liveProgress(scopeWithWallet);
+    await vi.waitFor(() => expect(streams).toHaveLength(1));
+    streams[0].write(frame('text', firstText));
+    await vi.waitFor(() => expect(progress()).toEqual({ id, text: firstText }));
+
+    streams[0].end(toolReply('find_panachat_connectors', { query: 'tasks' }));
+    await vi.waitFor(() => expect(streams).toHaveLength(2));
+    expect(progress()).toEqual({ id, text: firstText });
+
+    streams[1].write(frame('text', 'This tool turn has another draft.'));
+    streams[1].end(toolReply('use_panachat_connector', { arguments: {}, toolId: connectorToolId }));
+    await vi.waitFor(() => expect(streams).toHaveLength(3));
+    expect(progress()).toEqual({ id, text: firstText });
+
+    const result = 'The task is ready.';
+    streams[2].end(frame('text', result) + frame('stop', 'stop'));
+    await vi.waitFor(async () =>
+      expect((await snapshot(scopeWithWallet)).runs[0]).toMatchObject({
+        result,
+        status: 'succeeded',
+      }),
+    );
+  });
 
   it.each([null, 'acme'])(
     'uses personal GitHub with the deployed PanaChat routes and wallet %s',

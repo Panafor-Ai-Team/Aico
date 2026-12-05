@@ -67,6 +67,9 @@ const githubRepositories = process.env.PANABOT_SMOKE_SCENARIO === 'github-reposi
 const githubTool = 'GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER';
 const githubRepository = 'fixture/private-project';
 let githubRequests = 0;
+const toolPreview = 'I will prepare the agenda.';
+const nextToolPreview = 'I am still working on the files.';
+const toolReplyPauses = [];
 // Optional directory containing a synthetic WAV plus the verified multilingual model.
 // Use an isolated package with whisper-cli installed for this additional voice check.
 const voiceFixture = process.env.PANABOT_VOICE_FIXTURE;
@@ -261,6 +264,14 @@ const gateway = createServer(async (req, res) => {
         return;
       }
       if (lastMessage === filePrompt) {
+        if (githubRepositories) {
+          sending('text', toolPreview);
+          await new Promise((resolve) => {
+            toolReplyPauses.push(resolve);
+            res.once('close', resolve);
+          });
+          if (res.destroyed) return;
+        }
         const names = (request.tools ?? []).map((tool) => tool.function.name);
         console.info('Tools advertised to this installed agent:', names.join(', '));
         if (names.includes('create_text_file')) {
@@ -284,6 +295,34 @@ const gateway = createServer(async (req, res) => {
         return;
       }
       if (request.messages.at(-1)?.tool_call_id === 'create-agenda') {
+        if (githubRepositories) {
+          sending('text', nextToolPreview);
+          await new Promise((resolve) => {
+            toolReplyPauses.push(resolve);
+            res.once('close', resolve);
+          });
+          if (res.destroyed) return;
+          sending('tool_calls', [
+            {
+              function: {
+                arguments: JSON.stringify({ content: 'Confirm the agenda', name: 'checklist.md' }),
+                name: 'create_text_file',
+              },
+              id: 'create-checklist',
+              index: 0,
+              type: 'function',
+            },
+          ]);
+          sending('stop', 'tool_calls');
+          res.end();
+          return;
+        }
+        sending('text', fileReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
+      if (githubRepositories && request.messages.at(-1)?.tool_call_id === 'create-checklist') {
         sending('text', fileReply);
         sending('stop', 'stop');
         res.end();
@@ -3106,6 +3145,18 @@ async function runChecks() {
       assert.equal(githubRequests, 1);
       assert.equal(calls.length, 0);
       log('the repository request used the connected GitHub account from the installed app');
+      await submitPrompt(guest, filePrompt);
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toBeVisible();
+      toolReplyPauses[0]();
+      await expect.poll(() => toolReplyPauses.length).toBe(2);
+      assert.equal((await invoke(page, 'progress', { scope }))?.text, toolPreview);
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toBeVisible();
+      await expect(messages(guest).getByText(nextToolPreview, { exact: true })).toHaveCount(0);
+      toolReplyPauses[1]();
+      await terminalRun(page, scope, filePrompt);
+      await expect(messages(guest).getByText(fileReply, { exact: true })).toBeVisible();
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toHaveCount(0);
+      log('the streamed preview remained visible through two tool turns until the final reply');
       return;
     }
     await verifyThreadMemory({

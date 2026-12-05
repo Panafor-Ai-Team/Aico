@@ -13,8 +13,10 @@ export function useLiveRun(scope: PanabotScope, active: boolean) {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const next = document.hidden ? null : await getPanabotBridge().progress({ scope });
-        if (!closed) setProgress(next);
+        if (document.hidden) return;
+        const next = await getPanabotBridge().progress({ scope });
+        // The final run snapshot can arrive after the progress stream ends.
+        if (!closed && next) setProgress(next);
       } catch {
         if (!closed) setProgress(null);
       } finally {

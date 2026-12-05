@@ -105,7 +105,7 @@ export function runMessages(run: PanabotRun, partial: string | undefined): Agent
     time: '',
     turnId: run.id,
   };
-  const text = run.result || partial;
+  const text = run.result || (run.status === 'running' ? partial : undefined);
   return text
     ? [
         prompt,

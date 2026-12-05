@@ -878,7 +878,7 @@ export async function readModelTurn(
       if (length > 2_000_000) return uncertain();
       const previousLength = output.length;
       lines(value);
-      if (output.length !== previousLength) onText?.(output.slice(0, 16_000));
+      if (!calls.length && output.length !== previousLength) onText?.(output.slice(0, 16_000));
     }
     signal.throwIfAborted();
     const reason = stop?.toLowerCase();

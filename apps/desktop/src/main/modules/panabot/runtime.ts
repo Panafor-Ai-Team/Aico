@@ -519,6 +519,7 @@ export class PanabotRuntime {
           };
         };
         const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
+        let sawToolTurn = false;
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
         for (let turn = 0; text === undefined && turn <= lastTurn; turn++) {
@@ -546,7 +547,7 @@ export class PanabotRuntime {
             accountMemory: () => accountMemory(turn === 0),
             beforeSend,
             onText: (text) => {
-              if (worker.live && !signal.aborted) active.text = text;
+              if (!sawToolTurn && worker.live && !signal.aborted) active.text = text;
             },
             reasoningEffort: run.reasoningEffort,
             tools:
@@ -568,7 +569,9 @@ export class PanabotRuntime {
             text = response.text;
             break;
           }
-          active.text = '';
+          // Keep the current preview while tools are running. A later turn can
+          // still call another tool, so its text waits for a completed reply.
+          sawToolTurn = true;
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
           );
