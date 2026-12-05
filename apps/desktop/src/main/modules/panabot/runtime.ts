@@ -22,6 +22,7 @@ import {
   prepareCompaction,
 } from './conversationContext';
 import type { ComputerSession } from './device/computer';
+import { downloadsTool, isDownloadsListRequest } from './device/downloads';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -416,6 +417,29 @@ export class PanabotRuntime {
             : Promise.resolve(false);
         let text: string | undefined;
         if (
+          direct &&
+          (computer || this.requestComputer) &&
+          !run.questions?.length &&
+          !run.attachmentIds.length &&
+          isDownloadsListRequest(run.prompt)
+        ) {
+          await this.model.authorize(worker.scope, true, signal);
+          check();
+          computer ??= await this.requestComputer?.(worker.scope, run, signal);
+          check();
+          if (!computer) throw new PanabotRunError('blocked', 'PANABOT_COMPUTER_DECLINED');
+          signal = AbortSignal.any([deadline, computer.signal]);
+          if (this.getComputer(worker.scope, run) !== computer)
+            throw new Error('PANABOT_COMPUTER_STOPPED');
+          const name = downloadsTool.function.name;
+          if (!computer.tools.some((tool) => tool.function.name === name))
+            throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+          check();
+          const result = await computer.call(name, '{}', signal);
+          check();
+          worker.repo.appendRunEvent(run.id, 'tool.' + name);
+          text = result.text;
+        } else if (
           directChat &&
           !run.questions?.length &&
           !run.attachmentIds.length &&
@@ -475,6 +499,7 @@ export class PanabotRuntime {
             const text = sanitize(response.text).trim();
             if (
               !response.calls.length &&
+              !response.hasRawToolCall &&
               response.finishReason !== 'length' &&
               response.finishReason !== 'max_tokens' &&
               text.length &&
@@ -543,6 +568,9 @@ export class PanabotRuntime {
               })),
             }),
           }));
+          if (turn === lastTurn)
+            outbound[0]!.content +=
+              '\n\nTool execution has ended for this request. Give the final answer using the completed tool results. Explain anything you could not verify.';
           const response = await this.model.complete(payer, run.model, outbound, signal, {
             accountMemory: () => accountMemory(turn === 0),
             beforeSend,
@@ -565,6 +593,8 @@ export class PanabotRuntime {
           });
           received = true;
           settle(response);
+          if (response.hasRawToolCall && !response.calls.length)
+            throw new Error(turn === lastTurn ? 'PANABOT_TOOL_LIMIT' : 'PANABOT_TOOL_INPUT');
           if (!response.calls.length) {
             text = response.text;
             break;
@@ -793,7 +823,8 @@ export class PanabotRuntime {
         content: redactSensitiveText(
           [
             run.instructions || 'Help the user with the task in their language.',
-            'Use the desktop tools or request_desktop_access for requests to connect to or operate the user’s local computer. In direct chat, for “my repositories” use the GitHub account connected to PanaChat. Pass connectionScope "personal" both when finding and calling the tool that lists repositories for the authenticated user, including when the active wallet belongs to an organization.',
+            'Use the desktop tools or request_desktop_access for requests to connect to or operate the user’s local computer. Use desktop_list_downloads to list the user’s Downloads folder.',
+            'In direct chat, for “my repositories” use the GitHub account connected to PanaChat. Pass connectionScope "personal" both when finding and calling the tool that lists repositories for the authenticated user, including when the active wallet belongs to an organization.',
           ].join('\n\n'),
         ),
         role: 'system',

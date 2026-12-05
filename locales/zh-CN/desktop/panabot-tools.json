@@ -1,4 +1,7 @@
 {
+  "reason.computerDeclined": "桌面访问请求已被拒绝。",
+  "reason.computerUnavailable": "无法为此请求启动桌面控制。",
+  "reason.downloadsUnreadable": "无法读取下载文件夹。",
   "reason.githubConnection": "请在 PanaChat 的连接器设置中启用 GitHub 连接及其仓库列表工具。",
   "reason.githubDeclined": "查看仓库列表的请求已被拒绝。",
   "reason.githubRead": "无法从 GitHub 获取你的仓库列表。请稍后重试。"

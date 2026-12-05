@@ -79,7 +79,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
     if (this.computer || this.computerPrompt || this.routineComputerPrompt)
       throw new Error('PANABOT_COMPUTER_BUSY');
-    const session = new DesktopComputerSession(scope, run.botId);
+    const session = new DesktopComputerSession(scope, run.botId, app.getPath('downloads'));
     const cancel = () => {
       if (this.computer === session) this.endControl();
     };
@@ -169,7 +169,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         check();
         turn?.signal.throwIfAborted();
         if (answer.response !== 1 || this.computerPrompt !== ticket) return;
-        started = new DesktopComputerSession(scope, botId);
+        started = new DesktopComputerSession(scope, botId, app.getPath('downloads'));
         const cancel = () => {
           if (this.computer === started) this.endControl();
         };

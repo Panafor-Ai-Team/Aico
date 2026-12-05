@@ -61,11 +61,15 @@ if (!existsSync(installMarker) || !existsSync(vite)) {
 
 rmSync(entry, { force: true, recursive: true });
 cpSync(path.join(desktop, 'panabot-openbot'), entry, { recursive: true });
-// The calendar preview and SQLite scheduler must agree on the same local time across DST changes.
-const scheduleModule = path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts');
-const scheduleTarget = path.join(source, scheduleModule);
-mkdirSync(path.dirname(scheduleTarget), { recursive: true });
-cpSync(path.join(desktop, scheduleModule), scheduleTarget);
+// Share the calendar calculations and reply parsing with the desktop runtime.
+for (const sharedModule of [
+  path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts'),
+  path.join('src', 'common', 'panabot', 'responseText.ts'),
+]) {
+  const target = path.join(source, sharedModule);
+  mkdirSync(path.dirname(target), { recursive: true });
+  cpSync(path.join(desktop, sharedModule), target);
+}
 cpSync(path.resolve(desktop, '../../public/fonts/vazirmatn'), path.join(entry, 'vazirmatn'), {
   recursive: true,
 });

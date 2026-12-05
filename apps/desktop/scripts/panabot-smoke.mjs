@@ -3142,6 +3142,9 @@ async function runChecks() {
       const run = await terminalRun(page, scope, prompt);
       assert(run.result.includes(githubRepository));
       await expect(messages(guest).getByRole('link', { name: githubRepository })).toBeVisible();
+      await expect(
+        messages(guest).getByText('Report-' + run.id.slice(0, 8) + '.txt', { exact: true }),
+      ).toHaveCount(0);
       assert.equal(githubRequests, 1);
       assert.equal(calls.length, 0);
       log('the repository request used the connected GitHub account from the installed app');
@@ -3155,6 +3158,8 @@ async function runChecks() {
       toolReplyPauses[1]();
       await terminalRun(page, scope, filePrompt);
       await expect(messages(guest).getByText(fileReply, { exact: true })).toBeVisible();
+      for (const name of ['agenda.md', 'checklist.md'])
+        await expect(messages(guest).getByText(name, { exact: true })).toBeVisible();
       await expect(messages(guest).getByText(toolPreview, { exact: true })).toHaveCount(0);
       log('the streamed preview remained visible through two tool turns until the final reply');
       return;

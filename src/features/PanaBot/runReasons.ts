@@ -1,7 +1,11 @@
 const problems = {
   PANABOT_ACCOUNT_CHANGED: 'reason.identity',
+  PANABOT_COMPUTER_BUSY: 'reason.computerUnavailable',
+  PANABOT_COMPUTER_DECLINED: 'reason.computerDeclined',
+  PANABOT_COMPUTER_UNAVAILABLE: 'reason.computerUnavailable',
   PANABOT_CONSENT_REQUIRED: 'reason.consent',
   PANABOT_DEVICE_LOCKED: 'reason.device',
+  PANABOT_DOWNLOADS_UNREADABLE: 'reason.downloadsUnreadable',
   PANABOT_FILE_CHANGED: 'reason.file',
   PANABOT_FILE_FORMAT: 'reason.file',
   PANABOT_FILE_MISSING: 'reason.file',

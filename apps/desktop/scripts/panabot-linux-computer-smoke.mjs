@@ -4,11 +4,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { expect } from '@playwright/test';
 
+import { prepareDownloadsFixture, verifyDownloadsListing } from './panabot-downloads-smoke.mjs';
 import { navigateSection } from './panabot-workspace-smoke.mjs';
 
 const exercise = 'Open the Linux test pad and enter the sample.';
 const sample = 'PanaBot Linux control';
 const checkStop = 'Check that the Linux desktop tools are off.';
+const malformedToolPrompt = 'Check for an open window again.';
 let target;
 let submitPoint;
 
@@ -32,6 +34,11 @@ export function linuxComputerReply(request, send) {
   if (message.content === checkStop) {
     assert(!(request.tools ?? []).some(({ function: tool }) => tool.name.startsWith('desktop_')));
     send('text', 'Desktop control is off.');
+    send('stop', 'stop');
+  } else if (message.content === malformedToolPrompt) {
+    assert(request.tools.some(({ function: tool }) => tool.name === 'desktop_list_windows'));
+    send('text', 'Checking again. <too');
+    send('text', 'l_call><function=desktop_list_windows></function></tool_call>');
     send('stop', 'stop');
   } else if (message.content === exercise) {
     assert(request.tools.some(({ function: tool }) => tool.name === 'request_desktop_access'));
@@ -75,12 +82,14 @@ export function linuxComputerReply(request, send) {
 export async function verifyLinuxComputer({
   botName,
   desktop,
+  dir,
   page,
   guest,
   submitPrompt,
   terminalRun,
   scope,
 }) {
+  await prepareDownloadsFixture(desktop, dir);
   await desktop.evaluate(({ dialog }) => {
     const show = dialog.showMessageBox.bind(dialog);
     let asked = false;
@@ -126,6 +135,11 @@ export async function verifyLinuxComputer({
     await terminalRun(page, scope, exercise);
     await expect(stop).toBeVisible();
     await expect.poll(() => entered.trim()).toBe(sample);
+    await verifyDownloadsListing({ guest, page, scope, submitPrompt, terminalRun });
+    await submitPrompt(guest, malformedToolPrompt);
+    const malformed = await terminalRun(page, scope, malformedToolPrompt, 'needs_review');
+    assert.equal(malformed.reason, 'PANABOT_TOOL_INPUT');
+    await expect(guest.getByText(/<tool_call>|<function=/u)).toHaveCount(0);
     await stop.click();
     await expect(stop).toBeHidden();
     await submitPrompt(guest, checkStop);

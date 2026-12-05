@@ -19,6 +19,7 @@ import type {
   PanabotWalletBalance,
   PanabotWalletCharge,
 } from '~common/panabot/contracts';
+import { readAssistantText } from '~common/panabot/responseText';
 
 import {
   accountMemoryInput,
@@ -222,6 +223,7 @@ export interface ModelMessage {
 interface ModelTurn {
   calls: ToolCalls;
   finishReason?: string;
+  hasRawToolCall?: boolean;
   resolvedModelId?: string;
   text: string;
   totalTokens?: number;
@@ -784,7 +786,7 @@ export async function readModelTurn(
     calls,
     ...(stop && { finishReason: stop.toLowerCase() }),
     ...(resolvedModelId && { resolvedModelId }),
-    text: output,
+    ...readAssistantText(output),
     totalTokens,
     ...(usage && { usage }),
   });
@@ -878,7 +880,8 @@ export async function readModelTurn(
       if (length > 2_000_000) return uncertain();
       const previousLength = output.length;
       lines(value);
-      if (!calls.length && output.length !== previousLength) onText?.(output.slice(0, 16_000));
+      if (!calls.length && output.length !== previousLength && onText)
+        onText(readAssistantText(output.slice(0, 16_000), true).text);
     }
     signal.throwIfAborted();
     const reason = stop?.toLowerCase();

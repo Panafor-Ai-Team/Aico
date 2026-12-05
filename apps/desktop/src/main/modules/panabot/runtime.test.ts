@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
@@ -11,6 +11,7 @@ import type { PanabotScope } from '~common/panabot/contracts';
 
 import { authenticatedGitHubRepositories } from './connectorCompatibility';
 import type { ComputerSession } from './device/computer';
+import { downloadsTool, isDownloadsListRequest, listDownloads } from './device/downloads';
 import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
@@ -572,6 +573,99 @@ describe('desktop device, account and model boundary', () => {
       expect(calls.some(({ path }) => path.includes('/connector.'))).toBe(false);
     },
   );
+
+  it.each([false, true])(
+    'lists Downloads locally only with desktop approval (%s)',
+    async (granted) => {
+      runtime.setConsent(true);
+      const s = await scope('acme');
+      const botId = await bot(s);
+      const directory = nodePath.join(root, 'Downloads');
+      await mkdir(nodePath.join(directory, 'Archive'), { recursive: true });
+      await writeFile(nodePath.join(directory, 'Plan [draft].pdf'), 'private contents');
+      const desktopCall = vi.fn<ComputerSession['call']>(async (_name, _args, signal) => ({
+        text: await listDownloads(directory, signal),
+      }));
+      requestComputer = vi.fn(async () => {
+        if (!granted) return;
+        computer = {
+          call: desktopCall,
+          signal: new AbortController().signal,
+          tools: [downloadsTool],
+        };
+        return computer;
+      });
+
+      const prompt = 'وصل شو به همین سیستم و ببین تو پوشه دانلودم چیا هست';
+      await runtime.send(s, { botId, commandId: uuid(), prompt, type: 'startRun' });
+      await vi.waitFor(async () => {
+        const { runs } = await snapshot(s);
+        expect(runs[0]).toMatchObject(
+          granted
+            ? {
+                result: 'Downloads (2)\n\n- Archive/\n\n- Plan \\[draft\\].pdf',
+                status: 'succeeded',
+              }
+            : { reason: 'PANABOT_COMPUTER_DECLINED', status: 'blocked' },
+        );
+      });
+      expect(requestComputer).toHaveBeenCalledOnce();
+      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
+      if (granted)
+        expect(desktopCall).toHaveBeenCalledWith(
+          'desktop_list_downloads',
+          '{}',
+          expect.any(Object),
+        );
+      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+      expect(isDownloadsListRequest('list my Downloads and delete the PDFs')).toBe(false);
+    },
+  );
+
+  it('keeps a textual desktop call from succeeding after the tool budget is exhausted', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const botId = await bot(s);
+    const desktopCall = vi.fn<ComputerSession['call']>().mockResolvedValue({ text: 'Fixture' });
+    computer = {
+      call: desktopCall,
+      signal: new AbortController().signal,
+      tools: [
+        {
+          function: {
+            name: 'desktop_list_windows',
+            description: 'List windows',
+            parameters: {},
+          },
+          type: 'function',
+        },
+      ],
+    };
+    reply = ({ tools }) =>
+      tools?.length
+        ? toolReply('desktop_list_windows', {})
+        : frame(
+            'text',
+            'Checking again <tool_call><function=desktop_list_windows></function></tool_call>',
+          ) + frame('stop', 'stop');
+
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Check which desktop windows are open.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => {
+      const { runs, artifacts } = await snapshot(s);
+      expect(runs[0]).toMatchObject({ reason: 'PANABOT_TOOL_LIMIT', status: 'needs_review' });
+      expect(runs[0].result).toBeFalsy();
+      expect(artifacts).toHaveLength(0);
+    });
+    const lastRequest = calls.findLast(({ path }) => path === '/webapi/chat/aico');
+    expect(lastRequest?.body.messages[0].content).toContain('Tool execution has ended');
+    expect(lastRequest?.body.tools ?? []).toHaveLength(0);
+    expect(desktopCall).toHaveBeenCalledTimes(11);
+  });
 
   it.each([false, true])(
     'uses the shared connector only after an explicit decision (%s)',
@@ -1274,6 +1368,38 @@ describe('desktop device, account and model boundary', () => {
       expect(artifacts).toHaveLength(1);
     });
     expect(calls.filter((call) => call.method === 'POST')).toHaveLength(1);
+  });
+
+  it('keeps split textual tool markup out of streamed replies and preserves fenced examples', async () => {
+    const prose = 'بگذارید وضعیت فعلی نما را کامل بخوانم:';
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (const chunk of [
+          frame('text', prose + '<too'),
+          frame('text', 'l_call><function=desktop_get_window_state>'),
+          frame('text', '</function></tool_call>'),
+          frame('stop', 'stop'),
+        ])
+          controller.enqueue(new TextEncoder().encode(chunk));
+        controller.close();
+      },
+    });
+    const signal = new AbortController().signal;
+    const preview = vi.fn();
+    await expect(readModelTurn(body, signal, preview)).resolves.toMatchObject({
+      calls: [],
+      hasRawToolCall: true,
+      text: prose,
+    });
+    expect(preview).toHaveBeenCalled();
+    expect(preview.mock.calls.every(([value]) => value === prose)).toBe(true);
+
+    const example = 'Example:\n\n```xml\n<tool_call><function=sample></function></tool_call>\n```';
+    const fenced = new Response(frame('text', example) + frame('stop', 'stop')).body!;
+    await expect(readModelTurn(fenced, signal)).resolves.toMatchObject({
+      hasRawToolCall: false,
+      text: example,
+    });
   });
 
   it('still requires a complete reply when the stream ends without a successful stop event', async () => {

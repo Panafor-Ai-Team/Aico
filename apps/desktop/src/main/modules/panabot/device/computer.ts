@@ -10,6 +10,8 @@ import { z } from 'zod';
 
 import type { PanabotScope } from '~common/panabot/contracts';
 
+import { downloadsTool, listDownloads } from './downloads';
+
 const guiTools = new Set([
   'list_windows',
   'get_window_state',
@@ -100,6 +102,7 @@ export class DesktopComputerSession implements ComputerSession {
   constructor(
     readonly scope: PanabotScope,
     readonly botId: string,
+    private readonly downloadsDirectory: string,
   ) {}
 
   matches(scope: PanabotScope, botId: string) {
@@ -184,7 +187,7 @@ export class DesktopComputerSession implements ComputerSession {
               this.foregroundTools.add('desktop_' + tool.data.name);
           }
         }
-        this.tools = desktopToolsFromDriver(list, foreground);
+        this.tools = [...desktopToolsFromDriver(list, foreground), downloadsTool];
         return;
       } catch (error) {
         if (
@@ -251,6 +254,10 @@ export class DesktopComputerSession implements ComputerSession {
       )
     )
       throw new Error('PANABOT_TOOL_INPUT');
+    if (name === downloadsTool.function.name) {
+      if (Object.keys(input).length) throw new Error('PANABOT_TOOL_INPUT');
+      return { text: await listDownloads(this.downloadsDirectory, signal) };
+    }
     const result = await this.request(
       {
         method: 'call',
