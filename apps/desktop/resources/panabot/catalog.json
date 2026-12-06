@@ -3705,6 +3705,36 @@
           "label": "OAuth access token"
         }
       ]
+    },
+    {
+      "id": "openpanel",
+      "name": "OpenPanel",
+      "category": "analytics",
+      "transport": "http",
+      "authentication": ["api_key"],
+      "endpoint": "https://mcp.openpanel.dev/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
+    },
+    {
+      "id": "bulkpublish",
+      "name": "BulkPublish",
+      "category": "marketing",
+      "transport": "http",
+      "authentication": ["api_key"],
+      "endpoint": "https://mcp.bulkpublish.com/mcp",
+      "fields": [
+        {
+          "header": "Authorization",
+          "prefix": "Bearer ",
+          "label": "API key"
+        }
+      ]
     }
   ],
   "revision": "8a5b117deb19c8424aa09a14c65c8ad071b84519"

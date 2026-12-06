@@ -28,6 +28,7 @@ export interface PanabotBootstrap {
 
 export interface PanabotBot {
   archived: boolean;
+  fallbackModel?: string;
   id: string;
   instructions: string;
   model: string;
@@ -249,6 +250,7 @@ interface PanabotEdit {
 
 export type PanabotCommand = { commandId: string } & (
   | (PanabotEdit & {
+      fallbackModel?: string;
       instructions: string;
       model: string;
       name: string;
