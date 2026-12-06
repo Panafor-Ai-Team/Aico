@@ -25,8 +25,10 @@ import type { ConversationSummary } from './conversationContext';
 import { conversationKey, readConversationContext } from './conversationContext';
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
+import { ScopedMemoryStore } from './scopedMemory';
 import { readWorkspaceUsage } from './usage';
 import { type BillingUsageStatement, type MatchedUsageCost, readUsageReceipts } from './usageCosts';
+import { RichOutputStore } from './visualsAndDashboards';
 
 interface Entities {
   artifact: PanabotArtifact;
@@ -86,10 +88,18 @@ function fingerprint(command: PanabotCommand): string {
 
 export class PanabotRepository {
   private readonly database: DatabaseSync;
+  readonly memory: ScopedMemoryStore;
+  readonly richOutputs: RichOutputStore;
   private closed = false;
 
   constructor(storageRoot: string, scope: PanabotScope) {
     this.database = openRepositoryDatabase(storageRoot, scope);
+    this.memory = new ScopedMemoryStore(this.database);
+    this.richOutputs = new RichOutputStore(this.database);
+  }
+
+  get db(): DatabaseSync {
+    return this.database;
   }
 
   close(): void {

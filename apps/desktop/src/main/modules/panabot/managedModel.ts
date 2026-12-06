@@ -36,6 +36,7 @@ import {
   summarizeCompatibleConnectors,
 } from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
+import type { AttachmentMediaPart } from './files';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -215,6 +216,7 @@ type ToolCalls = ReturnType<typeof parseToolCalls>;
 export interface ModelMessage {
   content: string;
   desktopImage?: string;
+  mediaParts?: AttachmentMediaPart[];
   role: 'assistant' | 'tool' | 'user' | 'system';
   tool_call_id?: string;
   tool_calls?: ToolCalls;
@@ -460,6 +462,55 @@ export class PanabotManagedModel {
       } catch {
         return [];
       }
+    }
+  }
+
+  async generateImage(
+    scope: PanabotScope,
+    prompt: string,
+    aspectRatio: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes?: Buffer; mimeType?: string; status: string; url?: string }> {
+    await this.authorize(scope, true, signal);
+    try {
+      const result = (await this.query(
+        scope.ownerKey,
+        'image.createImage',
+        { aspectRatio, params: { prompt }, prompt },
+        signal,
+        'POST',
+        60_000,
+      )) as { data?: { url?: string }; url?: string } | undefined;
+      const url = result?.url ?? result?.data?.url;
+      return url ? { status: 'completed', url } : { status: 'queued' };
+    } catch {
+      return { status: 'unavailable' };
+    }
+  }
+
+  async generateVideo(
+    scope: PanabotScope,
+    prompt: string,
+    durationSeconds: number,
+    signal: AbortSignal,
+  ): Promise<{ status: string; taskId?: string; url?: string }> {
+    await this.authorize(scope, true, signal);
+    try {
+      const result = (await this.query(
+        scope.ownerKey,
+        'video.createVideo',
+        { duration: durationSeconds, prompt },
+        signal,
+        'POST',
+        60_000,
+      )) as { id?: string; taskId?: string; url?: string } | undefined;
+      return {
+        status: result?.url ? 'completed' : 'queued',
+        ...(result?.taskId || result?.id ? { taskId: result.taskId ?? result.id } : {}),
+        ...(result?.url && { url: result.url }),
+      };
+    } catch {
+      return { status: 'unavailable' };
     }
   }
 
@@ -714,17 +765,20 @@ export class PanabotManagedModel {
         body: JSON.stringify({
           aicoBilling: payer,
           ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
-          messages: prepared.map(({ desktopImage, ...message }) =>
-            desktopImage
-              ? {
-                  ...message,
-                  content: [
-                    { type: 'text', text: message.content },
-                    { type: 'image_url', image_url: { url: desktopImage } },
-                  ],
-                }
-              : message,
-          ),
+          messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
+            const parts: Array<Record<string, unknown>> = [];
+            if (desktopImage || mediaParts?.length) {
+              parts.push({ text: message.content, type: 'text' });
+              if (desktopImage) {
+                parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
+              }
+              for (const part of mediaParts ?? []) {
+                parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
+              }
+              return { ...message, content: parts };
+            }
+            return message;
+          }),
           model: selectedModel.id,
           ...(reasoningEffort &&
             selectedModel.reasoningEfforts?.includes(reasoningEffort) && {

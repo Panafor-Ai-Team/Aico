@@ -41,7 +41,7 @@ import {
 } from './device/permissions';
 import type { PanabotShellManager } from './device/shell';
 import { isShellTool, shellTools } from './device/shell';
-import { PanabotFiles, redactSensitiveText } from './files';
+import { type AttachmentMediaPart, PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
   browserSelectionTool,
@@ -58,7 +58,13 @@ import type { ApproveConnector, ConnectorApproval } from './panaChatTools';
 import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
+import {
+  executeMemoryOrHistoryTool,
+  isMemoryOrHistoryTool,
+  memoryAndHistoryTools,
+} from './scopedMemory';
 import { matchUsageCosts } from './usageCosts';
+import { executeRichOutputTool, isRichOutputTool, richOutputTools } from './visualsAndDashboards';
 
 export interface Workspace {
   directory: string;
@@ -550,6 +556,7 @@ export class PanabotRuntime {
           };
         };
         const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
+        const generatedBinaries: Array<{ bytes: Buffer; name: string }> = [];
         const callSignatureCounts = new Map<string, number>();
         let sawToolTurn = false;
         let waiting = false;
@@ -600,6 +607,8 @@ export class PanabotRuntime {
                     ...(mayRequestDesktop ? [desktopAccessTool] : []),
                     createFileTool,
                     ...panaChatTools,
+                    ...memoryAndHistoryTools,
+                    ...richOutputTools,
                     ...fileTools(run.attachmentIds),
                     ...(questionsAvailable ? [askUserTool] : []),
                     ...(browserAvailable ? [browserSelectionTool] : []),
@@ -768,6 +777,41 @@ export class PanabotRuntime {
               check();
               output = sanitize(action.text);
               desktopImage = action.image ?? desktopImage;
+            } else if (isMemoryOrHistoryTool(call.function.name)) {
+              output = sanitize(
+                executeMemoryOrHistoryTool(
+                  worker.repo.memory,
+                  call.function.name,
+                  call.function.arguments,
+                  {
+                    botId: run.botId,
+                    groupId: run.groupId,
+                    threadId: run.threadId,
+                  },
+                ),
+              );
+            } else if (isRichOutputTool(call.function.name)) {
+              const rich = await executeRichOutputTool(
+                worker.repo.richOutputs,
+                call.function.name,
+                call.function.arguments,
+                { botId: run.botId, runId: run.id },
+                signal,
+                {
+                  generateImage: (prompt, aspectRatio, s) =>
+                    this.model.generateImage(payer, prompt, aspectRatio, s),
+                  generateVideo: (prompt, durationSeconds, s) =>
+                    this.model.generateVideo(payer, prompt, durationSeconds, s),
+                },
+              );
+              check();
+              output = sanitize(rich.text);
+              if (rich.generatedBinary) generatedBinaries.push(rich.generatedBinary);
+              if (rich.formPrompt) {
+                waiting = worker.repo.askUser(run.id, sanitize(rich.formPrompt));
+                worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                break;
+              }
             } else if (call.function.name === createFileTool.function.name) {
               try {
                 const file = requestedFile(call.function.arguments);
@@ -851,10 +895,15 @@ export class PanabotRuntime {
         const files: PanabotArtifact[] = [];
         let committed = false;
         try {
-          if (!requestedFiles.size) files.push(await worker.files.report(run.id, clean));
+          if (!requestedFiles.size && !generatedBinaries.length)
+            files.push(await worker.files.report(run.id, clean));
           for (const file of requestedFiles.values()) {
             check();
             files.push(await worker.files.report(run.id, file.content, file.name));
+          }
+          for (const bin of generatedBinaries) {
+            check();
+            files.push(await worker.files.binaryArtifact(run.id, bin.name, bin.bytes));
           }
           if (worker.live && !signal.aborted)
             committed = worker.repo.completeRun(run.id, clean, files);
@@ -926,6 +975,53 @@ export class PanabotRuntime {
     }
   }
 
+  /**
+   * Answer a side question using the current conversation context WITHOUT mutating
+   * the main conversation history or persisting a run in the thread timeline.
+   */
+  async askSideQuestion(
+    scope: PanabotScope,
+    botId: string,
+    question: string,
+    threadId?: string,
+  ): Promise<{ answer: string }> {
+    return this.withWorkspace(scope, async ({ directory, repo }, check) => {
+      const bot = repo.getBot(botId);
+      if (!bot || bot.archived) throw new Error('PANABOT_NOT_FOUND');
+      const redact = this.vaultRedactor(directory);
+      const sanitize = (text: string) => redact(redactSensitiveText(text));
+      const history = repo
+        .history(botId, undefined, threadId ?? null)
+        .runs.slice(0, 6)
+        .reverse();
+      const sideMessages: ModelMessage[] = [
+        {
+          content: sanitize(
+            `${bot.instructions || 'Help the user concisely.'}\n\nThis is a side question. Answer directly using the prior conversation context without modifying tasks or calling tools.`,
+          ),
+          role: 'system',
+        },
+      ];
+      for (const item of history) {
+        if (item.status !== 'succeeded') continue;
+        sideMessages.push(
+          { content: sanitize(item.prompt.slice(0, 1200)), role: 'user' },
+          { content: sanitize(item.result.slice(0, 1600)), role: 'assistant' },
+        );
+      }
+      sideMessages.push({ content: sanitize(question.trim().slice(0, 4000)), role: 'user' });
+      const response = await this.model.complete(
+        scope,
+        bot.model,
+        sideMessages,
+        AbortSignal.timeout(90_000),
+        { beforeSend: check, maxOutputTokens: 2048, reasoningEffort: 'low' },
+      );
+      check();
+      return { answer: sanitize(response.text) };
+    });
+  }
+
   private async messages(
     worker: Worker,
     run: PanabotRun,
@@ -933,12 +1029,19 @@ export class PanabotRuntime {
     workspaceDir?: string,
   ): Promise<ModelMessage[]> {
     const files: string[] = [];
+    const mediaParts: AttachmentMediaPart[] = [];
     for (const id of run.attachmentIds) {
       if (!worker.live) throw new Error('PANABOT_WORKSPACE_CLOSED');
       const file = worker.repo.getAttachment(id);
       if (!file) throw new Error('PANABOT_FILE_MISSING');
       files.push(await worker.files.excerpt(file));
+      const media = await worker.files.mediaPart(file);
+      if (media) mediaParts.push(media);
     }
+    const agentMemories = worker.repo.memory
+      .list('agent', run.botId)
+      .slice(0, 8)
+      .map((m) => `- ${m.content}`);
     const messages: ModelMessage[] = [
       {
         content: redactSensitiveText(
@@ -948,11 +1051,16 @@ export class PanabotRuntime {
             ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
             ...(connectedSummary ? [connectedSummary] : []),
+            ...(agentMemories.length ? ['Saved agent memories:\n' + agentMemories.join('\n')] : []),
           ].join('\n\n'),
         ),
         role: 'system',
       },
-      { content: redactSensitiveText(run.prompt), role: 'user' },
+      {
+        content: redactSensitiveText(run.prompt),
+        ...(mediaParts.length && { mediaParts }),
+        role: 'user',
+      },
     ];
     if (files.length)
       messages.push({

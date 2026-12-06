@@ -112,6 +112,7 @@ export interface PanabotRoutine {
 
 export interface PanabotAttachment {
   createdAt: number;
+  folder?: string;
   id: string;
   name: string;
   size: number;
