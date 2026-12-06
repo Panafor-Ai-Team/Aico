@@ -35,6 +35,7 @@ import {
   conversationSummaryLimit,
   prepareCompaction,
 } from './conversationContext';
+import { advancedCrmTools, isAdvancedCrmTool } from './crm/advancedCrm';
 import type { ComputerSession } from './device/computer';
 import {
   ensureBotWorkspace,
@@ -49,6 +50,7 @@ import {
 } from './device/permissions';
 import type { PanabotShellManager } from './device/shell';
 import { isShellTool, shellTools } from './device/shell';
+import { emailTools, isEmailTool } from './email/imapSmtp';
 import { eventWaitTools, isEventWaitTool } from './events/eventBridge';
 import { type AttachmentMediaPart, PanabotFiles, redactSensitiveText } from './files';
 import {
@@ -73,6 +75,7 @@ import {
   isMemoryOrHistoryTool,
   memoryAndHistoryTools,
 } from './scopedMemory';
+import { isSitePublishingTool, sitePublishingTools } from './sites/publisher';
 import { matchUsageCosts } from './usageCosts';
 import { executeRichOutputTool, isRichOutputTool, richOutputTools } from './visualsAndDashboards';
 
@@ -617,6 +620,9 @@ export class PanabotRuntime {
                   ...collaborationTools,
                   ...agentManagementTools,
                   ...eventWaitTools,
+                  ...advancedCrmTools,
+                  ...sitePublishingTools,
+                  ...(worker.repo.email.listAccounts().length ? emailTools : []),
                   ...(worker.repo.localMcp.listServers().some((s) => s.enabled)
                     ? localMcpTools
                     : []),
@@ -868,6 +874,29 @@ export class PanabotRuntime {
                   botId: run.botId,
                   runId: run.id,
                 }),
+              );
+            } else if (isAdvancedCrmTool(call.function.name)) {
+              output = sanitize(
+                worker.repo.crm.executeTool(call.function.name, call.function.arguments),
+              );
+            } else if (isSitePublishingTool(call.function.name)) {
+              output = sanitize(
+                await worker.repo.sites.executeTool(
+                  call.function.name,
+                  call.function.arguments,
+                  { botId: run.botId, workspaceDir: botWorkspaceDir },
+                  permissionGate,
+                  signal,
+                ),
+              );
+            } else if (isEmailTool(call.function.name)) {
+              output = sanitize(
+                await worker.repo.email.executeTool(
+                  call.function.name,
+                  call.function.arguments,
+                  permissionGate,
+                  signal,
+                ),
               );
             } else if (isLocalMcpTool(call.function.name)) {
               output = sanitize(
