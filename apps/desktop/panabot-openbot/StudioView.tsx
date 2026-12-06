@@ -282,9 +282,12 @@ export function StudioView(props: {
     }
   }
 
-  createEffect(() => {
-    void refresh();
-  });
+  createEffect(
+    () => props.agent?.id ?? '',
+    () => {
+      void refresh();
+    },
+  );
 
   const tabs: Array<{ id: StudioTab; label: () => string }> = [
     { id: 'dashboards', label: () => copy().dashboardsTab },
@@ -397,10 +400,10 @@ export function StudioView(props: {
                         class="panabot-visual-iframe"
                         sandbox="allow-scripts"
                         srcdoc={visual.html}
+                        title={visual.title}
                         style={{
                           height: `${Math.min(Math.max(visual.height ?? 320, 180), 640)}px`,
                         }}
-                        title={visual.title}
                       />
                     </article>
                   )}

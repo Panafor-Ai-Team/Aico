@@ -282,20 +282,23 @@ export function Conversation(props: {
       .then(({ dataUrl, text }) => setPreview({ dataUrl, name: file.name, text }))
       .catch(props.error);
   };
-  createEffect(() => {
-    const runIds = new Set(visibleRuns().map((r) => r.id));
-    if (!runIds.size) {
-      setThreadVisuals([]);
-      return;
-    }
-    void props.client
-      .request<PanabotParityState | null>({ botId: props.agent.id, type: 'parityState' })
-      .then((parity) => {
-        if (!parity) return;
-        setThreadVisuals(parity.htmlVisuals.filter((v) => runIds.has(v.runId)));
-      })
-      .catch(() => {});
-  });
+  createEffect(
+    () => ({ botId: props.agent.id, runIds: visibleRuns().map((r) => r.id) }),
+    ({ botId, runIds }) => {
+      if (!runIds.length) {
+        setThreadVisuals([]);
+        return;
+      }
+      const allowed = new Set(runIds);
+      void props.client
+        .request<PanabotParityState | null>({ botId, type: 'parityState' })
+        .then((parity) => {
+          if (!parity) return;
+          setThreadVisuals(parity.htmlVisuals.filter((v) => allowed.has(v.runId)));
+        })
+        .catch(() => {});
+    },
+  );
   const activeTool = () => {
     const progress = props.client.progress();
     const last = latest();
@@ -491,10 +494,10 @@ export function Conversation(props: {
                         class="panabot-visual-iframe"
                         sandbox="allow-scripts"
                         srcdoc={visual.html}
+                        title={visual.title}
                         style={{
                           height: `${Math.min(Math.max(visual.height ?? 260, 160), 520)}px`,
                         }}
-                        title={visual.title}
                       />
                     </article>
                   )}
