@@ -133,4 +133,40 @@ describe('ReactAutoDirectionPlugin', () => {
 
     expect(readRootAndBlock(lexicalEditor).root).toBeNull();
   });
+
+  it('re-reconciles an empty paragraph when document direction switches between LTR and RTL', async () => {
+    const lexicalEditor = createEditor({
+      nodes: [ParagraphNode, TextNode],
+      onError: (error) => {
+        throw error;
+      },
+    });
+    lexicalEditor.update(
+      () => {
+        const root = $getRoot();
+        root.clear();
+        root.append($createParagraphNode());
+      },
+      { discrete: true },
+    );
+    mockEditor.getLexicalEditor.mockImplementation(() => lexicalEditor);
+
+    const prevDir = document.documentElement.dir;
+    document.documentElement.dir = 'ltr';
+    try {
+      render(<ReactAutoDirectionPlugin />);
+      await act(async () => {
+        await flushUpdates();
+      });
+      expect(readRootAndBlock(lexicalEditor)).toEqual({ block: 'ltr', root: null });
+
+      await act(async () => {
+        document.documentElement.dir = 'rtl';
+        await flushUpdates();
+      });
+      expect(readRootAndBlock(lexicalEditor)).toEqual({ block: 'rtl', root: null });
+    } finally {
+      document.documentElement.dir = prevDir;
+    }
+  });
 });

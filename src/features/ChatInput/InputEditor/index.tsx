@@ -60,11 +60,19 @@ import { useMentionCategories } from './useMentionCategories';
 
 const className = cx(
   css`
-    /* Per-line first-strong direction for soft breaks; Lexical sets dir per paragraph. */
-    unicode-bidi: plaintext;
+    /*
+     * Lexical sets explicit dir="rtl" | "ltr" per block (falling back to the
+     * page direction for empty/neutral blocks). Do not put unicode-bidi: plaintext
+     * on the root or on empty/single-line blocks: UAX #9 P3 resolves empty and
+     * neutral-only blocks to LTR regardless of dir="rtl", pushing the empty caret
+     * to the left edge in RTL UIs (fa-IR). Scope plaintext strictly to blocks
+     * that contain a soft break followed by content.
+     */
+    :is(p, h1, h2, h3, h4, h5, h6, li, blockquote):has(br + :not(br)) {
+      unicode-bidi: plaintext;
+    }
 
     p {
-      unicode-bidi: plaintext;
       margin-block-end: 0;
     }
   `,

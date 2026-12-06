@@ -12,7 +12,9 @@ export const AUTO_DIR_TAG = 'chat-input-auto-direction';
  * Composer code runs client-side only.
  */
 export const getNeutralDirection = (): 'ltr' | 'rtl' =>
-  typeof document !== 'undefined' && document.dir === 'rtl' ? 'rtl' : 'ltr';
+  typeof document !== 'undefined' && (document.dir || document.documentElement?.dir) === 'rtl'
+    ? 'rtl'
+    : 'ltr';
 
 const getBlockDirection = (text: string): 'ltr' | 'rtl' =>
   getTextDirectionFromFirstStrong(text) ?? getNeutralDirection();

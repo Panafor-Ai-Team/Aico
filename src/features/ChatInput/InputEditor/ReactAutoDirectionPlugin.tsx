@@ -52,10 +52,22 @@ const ReactAutoDirectionPlugin: FC = () => {
     };
     editor.on('documentChange', handleDocumentChange);
 
+    // Re-reconcile neutral/empty blocks if the page switches between LTR and
+    // RTL while the composer is already mounted (e.g. changing language).
+    let dirObserver: MutationObserver | undefined;
+    if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+      dirObserver = new MutationObserver(handleDocumentChange);
+      dirObserver.observe(document.documentElement, {
+        attributeFilter: ['dir'],
+        attributes: true,
+      });
+    }
+
     return () => {
       // `once` auto-removes after firing; `off` is a no-op if it never did.
       editor.off('initialized', attach);
       editor.off('documentChange', handleDocumentChange);
+      dirObserver?.disconnect();
       detachUpdateListener?.();
     };
   }, [editor]);

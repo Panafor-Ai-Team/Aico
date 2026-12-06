@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -373,5 +376,17 @@ describe('ChatInput InputEditor', () => {
 
     await expect(olderCompletion).resolves.toBeNull();
     expect(mocks.chatInputState.inputCompletionError?.message).toBe('InsufficientBudgetForModel');
+  });
+
+  it('scopes unicode-bidi: plaintext to soft-break blocks so empty RTL carets stay on the right', () => {
+    const source = readFileSync(
+      path.resolve(process.cwd(), 'src/features/ChatInput/InputEditor/index.tsx'),
+      'utf8',
+    );
+
+    expect(source).toContain(':is(p, h1, h2, h3, h4, h5, h6, li, blockquote):has(br + :not(br))');
+    // Must not apply unicode-bidi: plaintext directly on the root or bare `p`,
+    // which causes Chromium UAX #9 P3 to push empty dir="rtl" carets to the left.
+    expect(source).not.toMatch(/p\s*\{\s*unicode-bidi:\s*plaintext/);
   });
 });

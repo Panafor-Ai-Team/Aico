@@ -1,5 +1,5 @@
 import { ActionIcon, Flexbox } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, cx } from 'antd-style';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import { type ChangeEventHandler, type CompositionEventHandler, memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import {
   HOME_INPUT_BOTTOM_PADDING,
   HOME_INPUT_FRAME_HEIGHT,
 } from './constants';
+import { resolveInputFallbackBidi } from './inputFallbackBidi';
 import ModeSelect from './ModeSelect';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -45,7 +46,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   textarea: css`
     resize: none;
 
-    unicode-bidi: plaintext;
     display: block;
     flex: 1;
 
@@ -67,6 +67,9 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     &::placeholder {
       color: ${cssVar.colorTextPlaceholder};
     }
+  `,
+  textareaMultilinePlaintext: css`
+    unicode-bidi: plaintext;
   `,
 }));
 
@@ -99,14 +102,16 @@ const InputFallback = memo<InputFallbackProps>(
       onValueChange(event.currentTarget.value);
     };
 
+    const { dir: textDir, multilinePlaintext } = resolveInputFallbackBidi(value);
+
     return (
       <div aria-busy className={styles.root} data-testid="home-input-fallback">
         <div className={styles.frame}>
           <textarea
             autoFocus
             aria-label={placeholder}
-            className={styles.textarea}
-            dir="auto"
+            className={cx(styles.textarea, multilinePlaintext && styles.textareaMultilinePlaintext)}
+            dir={textDir}
             placeholder={placeholder}
             value={value}
             onChange={handleChange}
