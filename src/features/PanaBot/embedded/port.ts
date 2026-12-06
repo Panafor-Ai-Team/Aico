@@ -5,6 +5,7 @@ import {
   type WorkspaceAction,
   type WorkspaceMessage,
 } from '../../../../apps/desktop/panabot-openbot/contract';
+import type { PanabotParityAction } from '../../../../apps/desktop/src/common/panabot/contracts';
 import type { PanabotCommand } from '../bridge';
 
 const id = z.string().uuid();
@@ -38,6 +39,47 @@ const panabotCommandSchema = z.custom<PanabotCommand>((value) => {
   if (value.type === 'startRun' && 'walletOrganizationId' in value) return false;
   return allowedCommands.has(value.type) && id.safeParse(value.commandId).success;
 });
+const allowedParityActions: ReadonlySet<unknown> = new Set([
+  'setPermission',
+  'killAll',
+  'diagnoseComputer',
+  'hostRemote',
+  'stopRemote',
+  'connectRemote',
+  'askSideQuestion',
+  'deleteDashboardCard',
+  'deleteHtmlVisual',
+  'queryDataTable',
+  'upsertMcpServer',
+  'removeMcpServer',
+  'listMcpTools',
+  'importSkillDir',
+  'exportAgentBundle',
+  'importAgentBundle',
+  'exportDiagnostics',
+  'exportScheduleIcs',
+  'addEmailAccount',
+  'removeEmailAccount',
+  'addEmailRule',
+  'removeEmailRule',
+  'previewSite',
+  'publishSite',
+  'deleteSite',
+  'stopSitePreviews',
+  'startLocalApi',
+  'stopLocalApi',
+  'closeEventWait',
+  'upsertCrmRecord',
+  'decideCrmProposal',
+  'importNordPassCsv',
+  'setLiveVoice',
+] satisfies PanabotParityAction['type'][]);
+
+const panabotParityActionSchema = z.custom<PanabotParityAction>((value) => {
+  if (!value || typeof value !== 'object' || 'scope' in value || !('type' in value)) return false;
+  return allowedParityActions.has(value.type);
+});
+
 const kind = z.enum(['attachment', 'report']);
 const panel = z.enum(['browser', 'device', 'groups', 'routines', 'skills', 'tools']);
 const resume = z
@@ -81,6 +123,14 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openPanel'), panel, botId: id.optional() }).strict(),
+  z.object({ type: z.literal('parityState'), botId: id.optional() }).strict(),
+  z
+    .object({
+      action: panabotParityActionSchema,
+      botId: id.optional(),
+      type: z.literal('parityAction'),
+    })
+    .strict(),
   z.object({ type: z.literal('openConnections'), resume }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
   z.object({ type: z.literal('refreshWalletBalances') }).strict(),

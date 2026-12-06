@@ -178,4 +178,15 @@ describe('Phase 6: IMAP/SMTP email, advanced CRM, static site publishing, live v
     expect(shouldNotifyEvent([], { kind: 'approval_needed' })).toBe(true);
     expect(settingsDeepLink('computer')).toBe('panabot://settings/computer');
   });
+
+  it('keeps user bubbles right and model bubbles left in PanaBot RTL layout', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const css = await readFile(path.resolve(process.cwd(), 'panabot-openbot', 'embed.css'), 'utf8');
+    expect(css).toContain(
+      ":root[dir='rtl'] .panabot-conversation :is(.message-entry, .virtual-chat-row-activity)",
+    );
+    expect(css).toContain('direction: ltr;');
+    expect(css).toContain('.message-entry .ui-bubble-content');
+    expect(css).toContain('direction: rtl;');
+  });
 });

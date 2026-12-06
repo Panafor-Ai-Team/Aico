@@ -1,4 +1,5 @@
 import { ArrowLeft, Button } from '@openbot/ui';
+import { Show } from 'solid-js';
 
 import type { PanabotBot } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
@@ -11,9 +12,11 @@ export function WorkspaceToolbar(props: {
   client: WorkspaceClient;
   defaultModel?: ModelSelection;
   error: () => void;
+  onToggleStudio?: () => void;
   selectWallet: (organizationId: string | null) => void;
   setDefaultModel: (value: ModelSelection) => void;
   state: EmbeddedWorkspace;
+  studioOpen?: boolean;
   switchingWallet: boolean;
 }) {
   const copy = () => labelsFor(props.state.locale);
@@ -53,25 +56,40 @@ export function WorkspaceToolbar(props: {
         <ArrowLeft aria-hidden="true" />
         <span>{copy().backToPanaChat}</span>
       </Button>
-      <ModelPicker
-        disabled={props.agent?.archived || props.switchingWallet || props.client.commandPending()}
-        loading={props.state.modelsLoading}
-        locale={props.state.locale}
-        models={props.state.models}
-        selection={selection()}
-        wallet={{
-          disabled: props.switchingWallet || props.client.commandPending(),
-          focusOnMount: props.state.focusWallet && props.client.active(),
-          loading: props.state.walletBalancesLoading,
-          options: props.state.wallets,
-          refresh: () => {
-            void props.client.request({ type: 'refreshWalletBalances' }).catch(() => {});
-          },
-          select: props.selectWallet,
-          selected: props.state.wallet,
-        }}
-        onChange={changeModel}
-      />
+      <div class="panabot-toolbar-controls">
+        <Show when={props.onToggleStudio}>
+          <Button
+            size="sm"
+            variant={props.studioOpen ? 'default' : 'outline'}
+            onClick={props.onToggleStudio}
+          >
+            {props.state.locale.startsWith('fa')
+              ? 'مرکز کنترل'
+              : props.state.locale.startsWith('fr')
+                ? 'Centre de contrôle'
+                : 'Control Center'}
+          </Button>
+        </Show>
+        <ModelPicker
+          disabled={props.agent?.archived || props.switchingWallet || props.client.commandPending()}
+          loading={props.state.modelsLoading}
+          locale={props.state.locale}
+          models={props.state.models}
+          selection={selection()}
+          wallet={{
+            disabled: props.switchingWallet || props.client.commandPending(),
+            focusOnMount: props.state.focusWallet && props.client.active(),
+            loading: props.state.walletBalancesLoading,
+            options: props.state.wallets,
+            refresh: () => {
+              void props.client.request({ type: 'refreshWalletBalances' }).catch(() => {});
+            },
+            select: props.selectWallet,
+            selected: props.state.wallet,
+          }}
+          onChange={changeModel}
+        />
+      </div>
     </header>
   );
 }

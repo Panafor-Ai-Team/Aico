@@ -146,6 +146,17 @@ export class SitePublisherStore {
     return rows.map((r) => this.mapRow(r));
   }
 
+  deleteSite(slug: string): boolean {
+    const active = this.previews.get(slug);
+    if (active) {
+      active.server.close();
+      this.previews.delete(slug);
+    }
+    return (
+      Number(this.db.prepare('DELETE FROM published_sites WHERE slug = ?').run(slug).changes) > 0
+    );
+  }
+
   markPublished(slug: string, publicUrl: string): PublishedSiteRecord | null {
     const existing = this.getBySlug(slug);
     if (!existing) return null;

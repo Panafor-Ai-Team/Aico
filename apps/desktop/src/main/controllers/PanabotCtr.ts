@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import nodePath from 'node:path';
 
@@ -11,12 +12,20 @@ import type {
 import type { SessionPermissionLevel } from '@/modules/panabot/device/permissions';
 import type { RemoteComputerSession } from '@/modules/panabot/device/remote';
 import { PanabotShellManager } from '@/modules/panabot/device/shell';
+import { PanabotLocalApi } from '@/modules/panabot/localApi';
+import {
+  collectParityState,
+  type ParityControllerDeps,
+  runParityAction,
+} from '@/modules/panabot/parityBridge';
 import type { BrowserReader, PanabotRuntime, Workspace } from '@/modules/panabot/runtime';
 import { getIpcContext } from '@/utils/ipc/base';
 import { netFetch } from '@/utils/net-fetch';
 import type {
   PanabotBootstrap,
   PanabotBridge,
+  PanabotParityAction,
+  PanabotParityState,
   PanabotRun,
   PanabotScope,
 } from '~common/panabot/contracts';
@@ -36,7 +45,10 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   static override readonly groupName = 'panabot';
   private computer?: DesktopComputerSession | RemoteComputerSession;
   private computerPermissionLevel: SessionPermissionLevel = 'none';
-  private remoteHost?: { code: string; signal: AbortSignal; stop: () => void };
+  private readonly sessionPermissions = new Map<string, SessionPermissionLevel>();
+  private remoteHost?: { addresses: string[]; code: string; signal: AbortSignal; stop: () => void };
+  private localApi?: { server: PanabotLocalApi; token: string; url: string };
+  private liveVoiceState: PanabotParityState['liveVoiceState'] = 'idle';
   private readonly shellManager = new PanabotShellManager();
   private computerChatRunId?: string;
   private computerPrompt?: { scope: PanabotScope };
@@ -44,11 +56,29 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   private routineComputerPrompt?: { id: string; scope: PanabotScope };
   private readonly stopShortcut = 'Control+Alt+Shift+F12';
 
+  private scopeKey(scope: PanabotScope) {
+    return `${scope.ownerKey}:${scope.organizationId ?? ''}`;
+  }
+
+  private effectivePermissionLevel(scope: PanabotScope): SessionPermissionLevel {
+    const stored = this.sessionPermissions.get(this.scopeKey(scope));
+    if (stored && stored !== 'none') return stored;
+    if (
+      this.computer &&
+      this.sameScope(this.computer.scope, scope) &&
+      !this.computer.signal.aborted
+    ) {
+      return this.computerPermissionLevel;
+    }
+    return 'none';
+  }
+
   private endControl() {
     this.computerPrompt = undefined;
     this.computerChatRunId = undefined;
     this.computerRoutine = undefined;
     this.computerPermissionLevel = 'none';
+    this.sessionPermissions.clear();
     void this.shellManager.killAll();
     const current = this.computer;
     this.computer = undefined;
@@ -119,7 +149,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     );
     return {
       botId: active ? current!.botId : null,
-      permissionLevel: active ? this.computerPermissionLevel : ('none' as SessionPermissionLevel),
+      permissionLevel: this.effectivePermissionLevel(scope),
       remote: active && 'remote' in current! ? true : false,
       supported: supportsDesktopControl(),
     };
@@ -137,15 +167,17 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     if (!['none', 'read_and_workspace', 'full_control'].includes(level)) {
       throw new Error('PANABOT_INVALID_INPUT');
     }
+    const key = this.scopeKey(scope);
     if (level === 'none') {
+      this.sessionPermissions.delete(key);
       await this.stopComputer({ scope });
       return 'none' as SessionPermissionLevel;
     }
-    if (!this.computer || !this.sameScope(this.computer.scope, scope)) {
-      throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+    this.sessionPermissions.set(key, level);
+    if (this.computer && this.sameScope(this.computer.scope, scope)) {
+      this.computerPermissionLevel = level;
     }
-    this.computerPermissionLevel = level;
-    return this.computerPermissionLevel;
+    return level;
   }
 
   @IpcMethod()
@@ -189,11 +221,11 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       await session.start();
       return session as ComputerSession & { stop: () => void };
     });
-    this.remoteHost = hosted;
+    this.remoteHost = { ...hosted, addresses };
     hosted.signal.addEventListener(
       'abort',
       () => {
-        if (this.remoteHost === hosted) this.remoteHost = undefined;
+        if (this.remoteHost?.code === hosted.code) this.remoteHost = undefined;
       },
       { once: true },
     );
@@ -459,6 +491,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
                 return !signal.aborted && result.response === 1;
               },
               getLevel: (scope, run) => {
+                const stored = this.sessionPermissions.get(this.scopeKey(scope));
+                if (stored && stored !== 'none') return stored;
                 if (
                   this.computer &&
                   this.computer.matches(scope, run.botId) &&
@@ -536,6 +570,10 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     app.once('before-quit', () => {
       this.stopped = true;
       this.endControl();
+      this.remoteHost?.stop();
+      this.remoteHost = undefined;
+      void this.localApi?.server.stop();
+      this.localApi = undefined;
       unsubscribe();
       this.runtime?.close();
       this.observers.clear();
@@ -713,15 +751,117 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     }
   }
 
+  private parityDeps(): ParityControllerDeps {
+    return {
+      connectRemote: (scope, botId, code) => this.connectRemoteComputer({ botId, code, scope }),
+      diagnoseComputer: () => this.diagnoseComputer(),
+      getComputerActive: (scope) =>
+        Boolean(
+          this.computer?.tools.length &&
+          !this.computer.signal.aborted &&
+          this.sameScope(this.computer.scope, scope),
+        ),
+      getLiveVoiceState: () => this.liveVoiceState,
+      getLocalApiState: () =>
+        this.localApi
+          ? { running: true, token: this.localApi.token, url: this.localApi.url }
+          : { running: false },
+      getMainWindow: () => this.app.browserManager.getMainWindow().browserWindow,
+      getPermissionLevel: (scope) => this.effectivePermissionLevel(scope),
+      getRemoteHost: () =>
+        this.remoteHost
+          ? { addresses: this.remoteHost.addresses, code: this.remoteHost.code }
+          : null,
+      getRuntime: () => this.load(),
+      hostRemote: (scope, address) => this.hostRemoteComputer({ address, scope }),
+      killAll: async (scope) => {
+        this.sessionPermissions.delete(this.scopeKey(scope));
+        this.endControl();
+      },
+      setLiveVoiceState: (state) => {
+        this.liveVoiceState = state;
+      },
+      setPermissionLevel: (scope, level) => this.setComputerPermissionLevel({ level, scope }),
+      startLocalApi: async (scope) => {
+        if (this.localApi) {
+          return { running: true, token: this.localApi.token, url: this.localApi.url };
+        }
+        const runtime = await this.load();
+        const server = new PanabotLocalApi({
+          getRun: async (id) =>
+            runtime.withWorkspace(scope, ({ repo }) =>
+              repo.snapshot().runs.find((r) => r.id === id),
+            ),
+          listBots: async () =>
+            runtime.withWorkspace(scope, ({ repo }) =>
+              repo.snapshot().bots.map((b) => ({ id: b.id, model: b.model, name: b.name })),
+            ),
+          startRun: async ({ botId, prompt }) => {
+            const before = new Set(
+              await runtime.withWorkspace(scope, ({ repo }) =>
+                repo.snapshot().runs.map((r) => r.id),
+              ),
+            );
+            const next = await runtime.send(scope, {
+              botId,
+              commandId: randomUUID(),
+              prompt,
+              type: 'startRun',
+            });
+            const created = next.runs.find((r) => !before.has(r.id));
+            if (!created) throw new Error('PANABOT_LOCAL_ERROR');
+            return { id: created.id };
+          },
+        });
+        const started = await server.start(0);
+        const url = `http://127.0.0.1:${started.port}`;
+        this.localApi = { server, token: started.token, url };
+        return { running: true, token: started.token, url };
+      },
+      stopLocalApi: async () => {
+        const current = this.localApi;
+        this.localApi = undefined;
+        await current?.server.stop();
+      },
+      stopRemote: () => {
+        this.remoteHost?.stop();
+        this.remoteHost = undefined;
+      },
+    };
+  }
+
+  @IpcMethod()
+  async parityState(input: { botId?: string; scope: PanabotScope }): Promise<PanabotParityState> {
+    return this.withWorkspace(input?.scope, (workspace) =>
+      collectParityState(workspace, this.parityDeps()),
+    );
+  }
+
+  @IpcMethod()
+  async parityAction(input: {
+    action: PanabotParityAction;
+    botId?: string;
+    scope: PanabotScope;
+  }): Promise<unknown> {
+    return this.withWorkspace(input?.scope, (workspace) =>
+      runParityAction(workspace, input.action, this.parityDeps()),
+    );
+  }
+
   @IpcMethod()
   async attachFile(input: Parameters<PanabotBridge['attachFile']>[0]) {
     return this.withWorkspace(input?.scope, async ({ files, repo }, check) => {
-      const { textExtensions } = await import('@/modules/panabot/files');
+      const { attachmentExtensions, textExtensions } = await import('@/modules/panabot/files');
       check();
       const selection = await dialog.showOpenDialog(
         this.app.browserManager.getMainWindow().browserWindow,
         {
-          filters: [{ extensions: textExtensions, name: 'Text' }],
+          filters: [
+            { extensions: attachmentExtensions, name: 'All Supported Files' },
+            { extensions: ['pdf', 'zip', ...textExtensions], name: 'Documents & Archives' },
+            { extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], name: 'Images' },
+            { extensions: ['mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm'], name: 'Audio & Video' },
+          ],
           properties: ['openFile'],
         },
       );
@@ -742,26 +882,44 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   @IpcMethod()
   async previewFile(input: Parameters<PanabotBridge['previewFile']>[0]) {
     return this.withWorkspace(input?.scope, async ({ repo, files }, check) => {
+      const { binaryType } = await import('@/modules/panabot/files');
       const { readId } = await import('@/modules/panabot/validation');
       const id = readId(input.id);
       check();
       const artifact = input.kind === 'report' ? repo.getArtifact(id) : null;
+      const attachment = input.kind === 'attachment' ? repo.getAttachment(id) : null;
+      const file = attachment ?? artifact;
+      if (!file) throw new Error('PANABOT_NOT_FOUND');
+      const mime = binaryType(file.name);
       let content: string;
-      if (input.kind === 'attachment' && repo.getAttachment(id)) {
+      let dataUrl: string | undefined;
+      if (mime) {
+        const bytes = attachment
+          ? await files.attachmentBytes(id)
+          : await files.reportBytes(artifact!);
+        content = await files.binaryPreview(file, bytes);
+        if (mime.startsWith('image/') && bytes.byteLength <= 8 * 1024 * 1024) {
+          dataUrl = `data:${mime};base64,${bytes.toString('base64')}`;
+        }
+      } else if (attachment) {
         content = await files.content(id);
-      } else if (artifact) {
-        content = (await files.reportBytes(artifact)).toString('utf8');
       } else {
-        throw new Error('PANABOT_NOT_FOUND');
+        content = (await files.reportBytes(artifact!)).toString('utf8');
       }
       check();
-      return { text: content.slice(0, 16_000), truncated: content.length > 16_000 };
+      return {
+        ...(dataUrl && { dataUrl }),
+        ...(mime && { mimeType: mime }),
+        text: content.slice(0, 16_000),
+        truncated: content.length > 16_000,
+      };
     });
   }
 
   @IpcMethod()
   async openArtifact(input: Parameters<PanabotBridge['openArtifact']>[0]) {
     return this.withWorkspace(input?.scope, async ({ repo, files }, check) => {
+      const { binaryType } = await import('@/modules/panabot/files');
       const { readId } = await import('@/modules/panabot/validation');
       check();
       const artifact = repo.getArtifact(readId(input.id));
@@ -769,7 +927,9 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
       const data = await files.reportBytes(artifact);
       check();
       if (data.byteLength !== artifact.size) throw new Error('PANABOT_FILE_CHANGED');
-      if (await shell.openPath(files.reportPath(artifact))) throw new Error('PANABOT_FILE_MISSING');
+      const allowBinary = Boolean(binaryType(artifact.name));
+      if (await shell.openPath(files.reportPath(artifact, allowBinary)))
+        throw new Error('PANABOT_FILE_MISSING');
     });
   }
 }

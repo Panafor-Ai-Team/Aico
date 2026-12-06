@@ -1,5 +1,5 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
-import { Button } from '@openbot/ui';
+import { Button, Input } from '@openbot/ui';
 import type { AgentProfile } from '@openbot/ui/data';
 import { AgentChatEmptyState } from '@openbot/ui/features/conversation/AgentChatEmptyState';
 import { ConversationHeader } from '@openbot/ui/features/conversation/ConversationHeader';
@@ -9,9 +9,14 @@ import {
   type ThreadItem,
 } from '@openbot/ui/features/conversation/threads/thread-types';
 import { ThreadHeader } from '@openbot/ui/features/conversation/threads/ThreadHeader';
-import { createEffect, createMemo, createSignal, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 
-import type { PanabotAttachment, PanabotBot, PanabotRun } from '../src/common/panabot/contracts';
+import type {
+  PanabotAttachment,
+  PanabotBot,
+  PanabotParityState,
+  PanabotRun,
+} from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
 import { labelsFor } from './labels';
@@ -62,10 +67,15 @@ export function Conversation(props: {
   const [historyFailed, setHistoryFailed] = createSignal(false);
   const [loading, setLoading] = createSignal(false);
   const [closedTabs, setClosedTabs] = createSignal(new Set<string>());
-  const [preview, setPreview] = createSignal<{ name: string; text: string }>();
+  const [preview, setPreview] = createSignal<{ dataUrl?: string; name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
   const [remembering, setRemembering] = createSignal(false);
   const [memoryNotice, setMemoryNotice] = createSignal<MemoryNotice>();
+  const [threadVisuals, setThreadVisuals] = createSignal<PanabotParityState['htmlVisuals']>([]);
+  const [sideOpen, setSideOpen] = createSignal(false);
+  const [sideInput, setSideInput] = createSignal('');
+  const [sideBusy, setSideBusy] = createSignal(false);
+  const [sideAnswer, setSideAnswer] = createSignal<string>();
   let generation = 0;
   const threadId = () => (props.threadId === MAIN_THREAD_ID ? null : props.threadId);
   const visibleRuns = createMemo(() => {
@@ -268,9 +278,54 @@ export function Conversation(props: {
       ? 'report'
       : 'attachment';
     void props.client
-      .request<{ text: string }>({ id: file.id, kind, type: 'previewFile' })
-      .then(({ text }) => setPreview({ name: file.name, text }))
+      .request<{ dataUrl?: string; text: string }>({ id: file.id, kind, type: 'previewFile' })
+      .then(({ dataUrl, text }) => setPreview({ dataUrl, name: file.name, text }))
       .catch(props.error);
+  };
+  createEffect(
+    () => ({ botId: props.agent.id, runIds: visibleRuns().map((r) => r.id) }),
+    ({ botId, runIds }) => {
+      if (!runIds.length) {
+        setThreadVisuals([]);
+        return;
+      }
+      const allowed = new Set(runIds);
+      void props.client
+        .request<PanabotParityState | null>({ botId, type: 'parityState' })
+        .then((parity) => {
+          if (!parity) return;
+          setThreadVisuals(parity.htmlVisuals.filter((v) => allowed.has(v.runId)));
+        })
+        .catch(() => {});
+    },
+  );
+  const activeTool = () => {
+    const progress = props.client.progress();
+    const last = latest();
+    return progress && last && progress.id === last.id ? progress.activeTool : undefined;
+  };
+  const askSide = async () => {
+    const question = sideInput().trim();
+    if (!question || sideBusy()) return;
+    setSideBusy(true);
+    try {
+      const res = await props.client.request<{ answer: string }>({
+        action: {
+          botId: props.agent.id,
+          question,
+          threadId: threadId(),
+          type: 'askSideQuestion',
+        },
+        botId: props.agent.id,
+        type: 'parityAction',
+      });
+      setSideAnswer(res?.answer || '');
+      setSideInput('');
+    } catch {
+      props.error();
+    } finally {
+      setSideBusy(false);
+    }
   };
   const activeTask = () => {
     const last = latest();
@@ -417,13 +472,94 @@ export function Conversation(props: {
           </>
         }
         composerStatus={
-          <Show when={remembering() || memoryNotice() || latest()?.memorySaved}>
-            <div class="composer-notice panabot-run-notice" role="status">
-              <span class="panabot-run-notice-message">
-                {remembering() ? copy().memorySaving : copy()[memoryNotice() ?? 'memorySaved']}
-              </span>
-            </div>
-          </Show>
+          <>
+            <Show when={activeTool()}>
+              {(tool) => (
+                <div class="composer-notice panabot-run-notice panabot-tool-badge" role="status">
+                  <span class="panabot-run-notice-message" dir="ltr">
+                    ⚙ {tool()}
+                  </span>
+                </div>
+              )}
+            </Show>
+            <Show when={threadVisuals().length > 0}>
+              <div class="panabot-chat-visuals">
+                <For each={threadVisuals().slice(0, 3)}>
+                  {(visual) => (
+                    <article class="panabot-studio-card">
+                      <header class="panabot-studio-card-head">
+                        <strong dir="auto">{visual.title}</strong>
+                      </header>
+                      <iframe
+                        class="panabot-visual-iframe"
+                        sandbox="allow-scripts"
+                        srcdoc={visual.html}
+                        title={visual.title}
+                        style={{
+                          height: `${Math.min(Math.max(visual.height ?? 260, 160), 520)}px`,
+                        }}
+                      />
+                    </article>
+                  )}
+                </For>
+              </div>
+            </Show>
+            <Show when={!props.agent.archived && visibleRuns().length > 0}>
+              <div class="panabot-side-question">
+                <Button
+                  size="sm"
+                  type="button"
+                  variant="ghost"
+                  onClick={() => setSideOpen((v) => !v)}
+                >
+                  {props.state.locale.startsWith('fa')
+                    ? sideOpen()
+                      ? 'بستن سوال جانبی'
+                      : 'سوال جانبی بدون تغییر گفتگو'
+                    : sideOpen()
+                      ? 'Hide side question'
+                      : 'Ask side question'}
+                </Button>
+                <Show when={sideOpen()}>
+                  <form
+                    class="panabot-studio-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void askSide();
+                    }}
+                  >
+                    <Input
+                      dir="auto"
+                      value={sideInput()}
+                      placeholder={
+                        props.state.locale.startsWith('fa')
+                          ? 'سوال سریع درباره همین گفتگو...'
+                          : 'Quick side question about this thread...'
+                      }
+                      onValueChange={setSideInput}
+                    />
+                    <Button disabled={sideBusy() || !sideInput().trim()} size="sm" type="submit">
+                      {copy().answer}
+                    </Button>
+                  </form>
+                  <Show when={sideAnswer()}>
+                    {(ans) => (
+                      <div class="panabot-side-answer" dir="auto">
+                        {ans()}
+                      </div>
+                    )}
+                  </Show>
+                </Show>
+              </div>
+            </Show>
+            <Show when={remembering() || memoryNotice() || latest()?.memorySaved}>
+              <div class="composer-notice panabot-run-notice" role="status">
+                <span class="panabot-run-notice-message">
+                  {remembering() ? copy().memorySaving : copy()[memoryNotice() ?? 'memorySaved']}
+                </span>
+              </div>
+            </Show>
+          </>
         }
         olderMessages={
           more() && history().length
@@ -487,6 +623,9 @@ export function Conversation(props: {
             <Button variant="ghost" onClick={() => setPreview(undefined)}>
               {copy().cancel}
             </Button>
+            <Show when={item().dataUrl}>
+              {(src) => <img alt={item().name} class="panabot-preview-image" src={src()} />}
+            </Show>
             <pre>{item().text}</pre>
           </section>
         )}

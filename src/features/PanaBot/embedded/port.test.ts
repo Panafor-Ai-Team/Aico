@@ -86,6 +86,9 @@ it('rejects extra scope, unknown actions, invalid command values and repeated re
     { type: 'usage', scope: { ownerKey: 'other' } },
     { type: 'selectWallet', organizationId: '' },
     { type: 'selectWallet', organizationId: null, scope: { ownerKey: 'other' } },
+    { type: 'parityState', scope: { ownerKey: 'other' } },
+    { type: 'parityAction', action: { type: 'unknownParityAction' } },
+    { type: 'parityAction', action: { type: 'killAll', scope: { ownerKey: 'other' } } },
   ].entries()) {
     const id = index + 1;
     await expect(request({ id, type: 'request', action })).resolves.toEqual({
@@ -108,6 +111,30 @@ it('forwards the explicit memory note with the host-owned scope', async () => {
     result: { sequence: 4 },
   });
   expect(run).toHaveBeenCalledExactlyOnceWith(action);
+});
+
+it('forwards valid parityState and parityAction requests to the host', async () => {
+  ready('app://panabot');
+  const botId = '0329572e-ddf3-4fcd-a1c7-7782ed11cc92';
+  const stateAction = { botId, type: 'parityState' };
+  await expect(request({ action: stateAction, id: 1, type: 'request' })).resolves.toEqual({
+    id: 1,
+    result: { sequence: 4 },
+    type: 'response',
+  });
+  expect(run).toHaveBeenNthCalledWith(1, stateAction);
+
+  const parityAction = {
+    action: { allowed: true, permission: 'terminal', type: 'setPermission' },
+    botId,
+    type: 'parityAction',
+  };
+  await expect(request({ action: parityAction, id: 2, type: 'request' })).resolves.toEqual({
+    id: 2,
+    result: { sequence: 4 },
+    type: 'response',
+  });
+  expect(run).toHaveBeenNthCalledWith(2, parityAction);
 });
 
 it('forwards personal and organization wallet selections to the host', async () => {

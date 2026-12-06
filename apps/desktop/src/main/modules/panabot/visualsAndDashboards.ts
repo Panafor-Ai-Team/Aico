@@ -329,6 +329,10 @@ export class RichOutputStore {
     return Number(this.db.prepare('DELETE FROM dashboard_cards WHERE id = ?').run(id).changes) > 0;
   }
 
+  deleteVisual(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM html_visuals WHERE id = ?').run(id).changes) > 0;
+  }
+
   upsertRow(tableName: string, data: Record<string, unknown>, id?: string): DataTableRow {
     const cleanTable = tableName
       .trim()
