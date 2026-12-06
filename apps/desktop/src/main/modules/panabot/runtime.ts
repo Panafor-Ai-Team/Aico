@@ -288,8 +288,11 @@ export class PanabotRuntime {
       await this.model.authorize(scope);
     } catch (error) {
       const existing = this.workspaces.get(directory);
-      if (existing && this.generation === generation)
-        this.release(existing, 'PANABOT_SCOPE_DENIED');
+      const revoked =
+        error instanceof PanabotRunError &&
+        (error.message === 'PANABOT_SCOPE_DENIED' || error.message === 'PANABOT_SIGN_IN');
+      if (existing && revoked && this.generation === generation)
+        this.release(existing, error.message);
       throw error;
     }
     this.ensureAvailable(generation);
@@ -449,9 +452,13 @@ export class PanabotRuntime {
             void this.pollEmailRules(scope).catch(() => {});
           }
         } catch (error) {
-          // Losing membership or the ability to verify it also closes auxiliary device/browser sessions.
+          // Only tear down an open workspace on confirmed identity/membership revocation;
+          // transient network blips (PANABOT_UNAVAILABLE) must not kill running tasks.
           const worker = this.workspaces.get(scopeDirectory(this.storageRoot, scope));
-          if (worker && error instanceof PanabotRunError) this.release(worker, error.message);
+          const revoked =
+            error instanceof PanabotRunError &&
+            (error.message === 'PANABOT_SCOPE_DENIED' || error.message === 'PANABOT_SIGN_IN');
+          if (worker && revoked) this.release(worker, error.message);
         }
       }
     } finally {
@@ -539,6 +546,7 @@ export class PanabotRuntime {
               return computer ? 'read_and_workspace' : 'none';
             }, this.systemTools.approveAction)
           : undefined;
+        if (permissionGate && permissionGate.level !== 'none') lastTurn = Math.max(lastTurn, 32);
         const messages = await this.messages(
           worker,
           run,
@@ -771,7 +779,8 @@ export class PanabotRuntime {
           } catch (error) {
             if (
               error instanceof PanabotRunError &&
-              ['PANABOT_RATE_LIMIT', 'PANABOT_UNAVAILABLE'].includes(error.message) &&
+              (['PANABOT_RATE_LIMIT', 'PANABOT_UNAVAILABLE'].includes(error.message) ||
+                (error.message === 'PANABOT_STREAM_TIMEOUT' && !active.text.trim())) &&
               runBot?.fallbackModel &&
               runBot.fallbackModel !== activeModelId
             ) {
@@ -809,7 +818,16 @@ export class PanabotRuntime {
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
           );
-          if (turn < lastTurn && actions.some(({ function: tool }) => isPanaChatTool(tool.name)))
+          if (
+            turn < lastTurn &&
+            actions.some(
+              ({ function: tool }) =>
+                isPanaChatTool(tool.name) ||
+                isBrowserAutomationTool(tool.name) ||
+                isFilesystemTool(tool.name) ||
+                isShellTool(tool.name),
+            )
+          )
             lastTurn = Math.max(lastTurn, 24);
           if (
             questionsAvailable &&
@@ -847,395 +865,340 @@ export class PanabotRuntime {
             const repeatCount = (callSignatureCounts.get(callSig) ?? 0) + 1;
             callSignatureCounts.set(callSig, repeatCount);
             let output: string;
-            if (repeatCount >= 3) {
-              output = JSON.stringify({
-                status: 'loop_detected',
-                message:
-                  'This exact tool call with identical arguments was already executed twice. Use the previous result or choose a different approach.',
-              });
-            } else if (call.function.name === saveAccountMemoryTool.function.name) {
-              const next =
-                sharedMemory &&
-                !proposed &&
-                mayExtract() &&
-                readAccountMemoryProposal(
-                  call.function.arguments,
-                  run.prompt,
-                  sharedMemory.known,
-                  sanitize,
-                );
-              if (next) proposed = next;
-              output = JSON.stringify({
-                status: next ? 'pending_successful_reply' : 'skipped',
-                message: 'Reply to the user normally. The app handles memory after the reply.',
-              });
-            } else if (isPanaChatTool(call.function.name)) {
-              output = sanitize(
-                await executePanaChatTool(
-                  this.model,
-                  worker.scope,
-                  call.function.name,
-                  call.function.arguments,
-                  signal,
-                  {
-                    allowPersonal: direct,
-                    approve,
-                  },
-                ),
-              );
-            } else if (call.function.name === desktopAccessTool.function.name) {
-              output = JSON.stringify({ status: 'unavailable' });
-              if (
-                mayRequestDesktop &&
-                !desktopAccessRequested &&
-                /^\{\s*\}$/u.test(call.function.arguments.trim())
-              ) {
-                desktopAccessRequested = true;
-                try {
-                  const granted = await this.requestComputer?.(worker.scope, run, signal);
-                  check();
-                  if (granted) {
-                    computer = granted;
-                    signal = AbortSignal.any([deadline, granted.signal]);
-                    lastTurn = Math.max(lastTurn, 32);
-                    output = JSON.stringify({
-                      message:
-                        'The user allowed desktop control for this session. The desktop, filesystem, and shell tools are now available.',
-                      status: 'granted',
-                      workspaceDir: botWorkspaceDir,
-                    });
-                  } else {
-                    output = JSON.stringify({
-                      status: 'declined',
-                      message: 'The desktop permission request was not approved.',
-                    });
-                  }
-                } catch (error) {
-                  check();
-                  const reason =
-                    error instanceof Error && /^PANABOT_COMPUTER_[A-Z_]+$/u.test(error.message)
-                      ? error.message
-                      : 'PANABOT_COMPUTER_UNAVAILABLE';
-                  output = JSON.stringify({
-                    reason,
-                    status: 'unavailable',
-                    message:
-                      'Desktop control could not start on this computer. Service connectors do not grant desktop permission.',
-                  });
-                }
-              }
-            } else if (isFilesystemTool(call.function.name)) {
-              if (!permissionGate || permissionGate.level === 'none') {
+            try {
+              if (repeatCount >= 3) {
                 output = JSON.stringify({
-                  message: 'Request desktop/system access first with request_desktop_access.',
-                  status: 'unavailable',
+                  status: 'loop_detected',
+                  message:
+                    'This exact tool call with identical arguments was already executed twice. Use the previous result or choose a different approach.',
                 });
-              } else {
+              } else if (call.function.name === saveAccountMemoryTool.function.name) {
+                const next =
+                  sharedMemory &&
+                  !proposed &&
+                  mayExtract() &&
+                  readAccountMemoryProposal(
+                    call.function.arguments,
+                    run.prompt,
+                    sharedMemory.known,
+                    sanitize,
+                  );
+                if (next) proposed = next;
+                output = JSON.stringify({
+                  status: next ? 'pending_successful_reply' : 'skipped',
+                  message: 'Reply to the user normally. The app handles memory after the reply.',
+                });
+              } else if (isPanaChatTool(call.function.name)) {
                 output = sanitize(
-                  await executeFilesystemTool(
+                  await executePanaChatTool(
+                    this.model,
+                    worker.scope,
                     call.function.name,
                     call.function.arguments,
-                    botWorkspaceDir,
-                    permissionGate,
                     signal,
+                    {
+                      allowPersonal: direct,
+                      approve,
+                    },
                   ),
                 );
-              }
-            } else if (isShellTool(call.function.name)) {
-              if (!permissionGate || !this.systemTools || permissionGate.level === 'none') {
-                output = JSON.stringify({
-                  message: 'Request desktop/system access first with request_desktop_access.',
-                  status: 'unavailable',
-                });
-              } else {
-                const shellMgr =
-                  this.systemTools.getShellManager?.(worker.scope) ?? this.systemTools.shellManager;
-                output = sanitize(
-                  await shellMgr.execute(
-                    call.function.name,
-                    call.function.arguments,
-                    botWorkspaceDir,
-                    permissionGate,
-                    signal,
-                  ),
-                );
-              }
-            } else if (call.function.name.startsWith('desktop_')) {
-              if (
-                !computer ||
-                computer !== desktopAtDispatch ||
-                this.getComputer(worker.scope, run) !== computer ||
-                (run.routine && !worker.repo.routineAllowsComputer(run))
-              )
-                throw new Error('PANABOT_COMPUTER_STOPPED');
-              const isGuiMutation =
-                call.function.name === 'desktop_click' ||
-                call.function.name === 'desktop_double_click' ||
-                call.function.name === 'desktop_drag' ||
-                call.function.name === 'desktop_type_text' ||
-                call.function.name === 'desktop_press_key' ||
-                call.function.name === 'desktop_scroll' ||
-                call.function.name === 'desktop_set_value';
-              if (isGuiMutation && permissionGate) {
-                const allowed = await permissionGate.authorize(
-                  {
-                    detail: call.function.arguments.slice(0, 1000),
-                    summary: `Desktop action: ${call.function.name}`,
-                    tier: 'gui_control',
-                    tool: call.function.name,
-                  },
-                  signal,
-                );
-                if (!allowed) {
-                  output = JSON.stringify({ status: 'declined' });
-                  check();
-                  worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
-                  messages.push({ content: output, role: 'tool', tool_call_id: call.id });
-                  continue;
-                }
-              }
-              const action = await computer.call(
-                call.function.name,
-                call.function.arguments,
-                signal,
-              );
-              check();
-              output = sanitize(action.text);
-              desktopImage = action.image ?? desktopImage;
-            } else if (isCollaborationTool(call.function.name)) {
-              output = sanitize(
-                executeCollaborationTool(
-                  worker.repo.collaboration,
-                  {
-                    enqueueAgentWork: ({ attachmentIds, botId: targetBot, prompt }) => {
-                      if (targetBot === run.botId) {
-                        throw new Error('PANABOT_SELF_DELEGATION');
-                      }
-                      if (delegationCount >= 4) {
-                        throw new Error('PANABOT_DELEGATION_LIMIT');
-                      }
-                      const target = worker.repo.getBot(targetBot);
-                      if (!target || target.archived) {
-                        throw new Error('PANABOT_NOT_FOUND');
-                      }
-                      delegationCount++;
-                      const before = new Set(worker.repo.snapshot().runs.map((r) => r.id));
-                      // Do NOT pass groupId: starting a run with groupId broadcasts to
-                      // every member of the group (including the delegating agent).
-                      const nextSnap = worker.repo.execute({
-                        ...(attachmentIds?.length ? { attachmentIds } : {}),
-                        botId: targetBot,
-                        commandId: randomUUID(),
-                        prompt,
-                        type: 'startRun',
-                      });
-                      const created = nextSnap.runs.find((r) => !before.has(r.id));
-                      return created?.id ?? '';
-                    },
-                    getBotName: (id) => {
-                      const bot = worker.repo.getBot(id);
-                      return bot && !bot.archived ? bot.name : undefined;
-                    },
-                  },
-                  call.function.name,
-                  call.function.arguments,
-                  {
-                    botId: run.botId,
-                    botName: runBot?.name ?? 'Agent',
-                    groupId: run.groupId,
-                  },
-                ),
-              );
-            } else if (isAgentManagementTool(call.function.name)) {
-              output = sanitize(
-                executeAgentManagementTool(
-                  worker.repo,
-                  call.function.name,
-                  call.function.arguments,
-                  run.model,
-                ),
-              );
-            } else if (isEventWaitTool(call.function.name)) {
-              output = sanitize(
-                worker.repo.eventWaits.executeTool(call.function.name, call.function.arguments, {
-                  botId: run.botId,
-                  runId: run.id,
-                }),
-              );
-            } else if (isAdvancedCrmTool(call.function.name)) {
-              output = sanitize(
-                worker.repo.crm.executeTool(call.function.name, call.function.arguments),
-              );
-            } else if (isSitePublishingTool(call.function.name)) {
-              output = sanitize(
-                await worker.repo.sites.executeTool(
-                  call.function.name,
-                  call.function.arguments,
-                  { botId: run.botId, workspaceDir: botWorkspaceDir },
-                  permissionGate,
-                  signal,
-                ),
-              );
-            } else if (isEmailTool(call.function.name)) {
-              const readAccountPassword = async (passwordCipher?: string) => {
-                if (!passwordCipher?.startsWith('vault:')) return '';
-                const alias = passwordCipher.slice('vault:'.length);
-                const { safeStorage } = await import('electron');
-                const { IntegrationVault } = await import('./integrations/vault');
-                const vault = new IntegrationVault(worker.directory, safeStorage);
-                return vault.readSecret(alias).value;
-              };
-              output = sanitize(
-                await worker.repo.email.executeTool(
-                  call.function.name,
-                  call.function.arguments,
-                  permissionGate,
-                  signal,
-                  async ({ account, body, subject, to }) => {
-                    const password = await readAccountPassword(account.config.passwordCipher);
-                    if (!password) {
-                      return {
-                        ok: false,
-                        status: 'missing_email_password_in_vault',
-                      };
-                    }
-                    return sendSmtpMessage({
-                      body,
-                      from: account.address,
-                      host: account.config.smtpHost,
-                      password,
-                      port: account.config.smtpPort,
-                      subject,
-                      tls: account.config.tls,
-                      to,
-                      username: account.config.username,
-                    });
-                  },
-                  this.systemTools?.approveAction,
-                  {
-                    listInbox: async (account, limit) => {
-                      const password = await readAccountPassword(account.config.passwordCipher);
-                      if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
-                      return fetchImapInbox({
-                        host: account.config.imapHost,
-                        limit,
-                        password,
-                        port: account.config.imapPort,
-                        username: account.config.username,
-                      });
-                    },
-                    readMessage: async (account, uid) => {
-                      const password = await readAccountPassword(account.config.passwordCipher);
-                      if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
-                      return fetchImapMessage({
-                        host: account.config.imapHost,
-                        password,
-                        port: account.config.imapPort,
-                        uid,
-                        username: account.config.username,
-                      });
-                    },
-                  },
-                ),
-              );
-            } else if (isLocalMcpTool(call.function.name)) {
-              output = sanitize(
-                await worker.repo.localMcp.executeAgentTool(
-                  call.function.name,
-                  call.function.arguments,
-                  permissionGate,
-                  signal,
-                ),
-              );
-            } else if (isMemoryOrHistoryTool(call.function.name)) {
-              output = sanitize(
-                executeMemoryOrHistoryTool(
-                  worker.repo.memory,
-                  call.function.name,
-                  call.function.arguments,
-                  {
-                    botId: run.botId,
-                    groupId: run.groupId,
-                    threadId: run.threadId,
-                  },
-                ),
-              );
-            } else if (isRichOutputTool(call.function.name)) {
-              const rich = await executeRichOutputTool(
-                worker.repo.richOutputs,
-                call.function.name,
-                call.function.arguments,
-                { botId: run.botId, runId: run.id },
-                signal,
-                {
-                  generateImage: (prompt, aspectRatio, s) =>
-                    this.model.generateImage(payer, prompt, aspectRatio, s),
-                  generateVideo: (prompt, durationSeconds, s) =>
-                    this.model.generateVideo(payer, prompt, durationSeconds, s),
-                },
-              );
-              check();
-              output = sanitize(rich.text);
-              if (rich.generatedBinary) generatedBinaries.push(rich.generatedBinary);
-              if (rich.formPrompt) {
-                waiting = worker.repo.askUser(run.id, sanitize(rich.formPrompt));
-                if (waiting) {
-                  worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
-                  messages.push({ content: output, role: 'tool', tool_call_id: call.id });
-                  for (const trailing of response.calls.slice(callIndex + 1)) {
-                    messages.push({
-                      content: JSON.stringify({ status: 'skipped_pending_user_input' }),
-                      role: 'tool',
-                      tool_call_id: trailing.id,
-                    });
-                  }
-                  persistCheckpoint(turn + 1);
-                  break;
-                }
-                output = JSON.stringify({ status: 'question_limit_reached' });
-              }
-            } else if (call.function.name === createFileTool.function.name) {
-              try {
-                const file = requestedFile(call.function.arguments);
-                requestedFiles.set(file.name.toLowerCase(), {
-                  ...file,
-                  content: sanitize(file.content),
-                });
-                output = JSON.stringify({ name: file.name, status: 'staged' });
-              } catch {
-                output = JSON.stringify({
-                  error:
-                    'Invalid filename or content. Use a supported text extension and a single filename.',
-                });
-              }
-            } else if (isBrowserAutomationTool(call.function.name)) {
-              if (!browserAutomationAvailable || !reader?.automation) {
+              } else if (call.function.name === desktopAccessTool.function.name) {
                 output = JSON.stringify({ status: 'unavailable' });
-              } else {
-                const handle = await reader.automation(worker.scope, run.botId);
-                const action = await executeBrowserAutomationTool(
+                if (
+                  mayRequestDesktop &&
+                  !desktopAccessRequested &&
+                  /^\{\s*\}$/u.test(call.function.arguments.trim())
+                ) {
+                  desktopAccessRequested = true;
+                  try {
+                    const granted = await this.requestComputer?.(worker.scope, run, signal);
+                    check();
+                    if (granted) {
+                      computer = granted;
+                      signal = AbortSignal.any([deadline, granted.signal]);
+                      lastTurn = Math.max(lastTurn, 32);
+                      output = JSON.stringify({
+                        message:
+                          'The user allowed desktop control for this session. The desktop, filesystem, and shell tools are now available.',
+                        status: 'granted',
+                        workspaceDir: botWorkspaceDir,
+                      });
+                    } else {
+                      output = JSON.stringify({
+                        status: 'declined',
+                        message: 'The desktop permission request was not approved.',
+                      });
+                    }
+                  } catch (error) {
+                    check();
+                    const reason =
+                      error instanceof Error && /^PANABOT_COMPUTER_[A-Z_]+$/u.test(error.message)
+                        ? error.message
+                        : 'PANABOT_COMPUTER_UNAVAILABLE';
+                    output = JSON.stringify({
+                      reason,
+                      status: 'unavailable',
+                      message:
+                        'Desktop control could not start on this computer. Service connectors do not grant desktop permission.',
+                    });
+                  }
+                }
+              } else if (isFilesystemTool(call.function.name)) {
+                if (!permissionGate || permissionGate.level === 'none') {
+                  output = JSON.stringify({
+                    message: 'Request desktop/system access first with request_desktop_access.',
+                    status: 'unavailable',
+                  });
+                } else {
+                  output = sanitize(
+                    await executeFilesystemTool(
+                      call.function.name,
+                      call.function.arguments,
+                      botWorkspaceDir,
+                      permissionGate,
+                      signal,
+                    ),
+                  );
+                }
+              } else if (isShellTool(call.function.name)) {
+                if (!permissionGate || !this.systemTools || permissionGate.level === 'none') {
+                  output = JSON.stringify({
+                    message: 'Request desktop/system access first with request_desktop_access.',
+                    status: 'unavailable',
+                  });
+                } else {
+                  const shellMgr =
+                    this.systemTools.getShellManager?.(worker.scope) ??
+                    this.systemTools.shellManager;
+                  output = sanitize(
+                    await shellMgr.execute(
+                      call.function.name,
+                      call.function.arguments,
+                      botWorkspaceDir,
+                      permissionGate,
+                      signal,
+                    ),
+                  );
+                }
+              } else if (call.function.name.startsWith('desktop_')) {
+                if (
+                  !computer ||
+                  computer !== desktopAtDispatch ||
+                  this.getComputer(worker.scope, run) !== computer ||
+                  (run.routine && !worker.repo.routineAllowsComputer(run))
+                )
+                  throw new Error('PANABOT_COMPUTER_STOPPED');
+                const isGuiMutation =
+                  call.function.name === 'desktop_click' ||
+                  call.function.name === 'desktop_double_click' ||
+                  call.function.name === 'desktop_drag' ||
+                  call.function.name === 'desktop_type_text' ||
+                  call.function.name === 'desktop_press_key' ||
+                  call.function.name === 'desktop_scroll' ||
+                  call.function.name === 'desktop_set_value';
+                if (isGuiMutation && permissionGate) {
+                  const allowed = await permissionGate.authorize(
+                    {
+                      detail: call.function.arguments.slice(0, 1000),
+                      summary: `Desktop action: ${call.function.name}`,
+                      tier: 'gui_control',
+                      tool: call.function.name,
+                    },
+                    signal,
+                  );
+                  if (!allowed) {
+                    output = JSON.stringify({ status: 'declined' });
+                    check();
+                    worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                    messages.push({ content: output, role: 'tool', tool_call_id: call.id });
+                    continue;
+                  }
+                }
+                const action = await computer.call(
                   call.function.name,
                   call.function.arguments,
-                  handle,
                   signal,
-                  {
-                    fillVaultSecret: async (credentialName) => {
-                      try {
-                        const { safeStorage } = await import('electron');
-                        const { IntegrationVault } = await import('./integrations/vault');
-                        const vault = new IntegrationVault(worker.directory, safeStorage);
-                        return vault.readSecret(credentialName).value;
-                      } catch {
-                        return null;
-                      }
-                    },
-                  },
                 );
                 check();
                 output = sanitize(action.text);
-                if (action.image) desktopImage = action.image;
-                if (action.handoffQuestion) {
-                  waiting = worker.repo.askUser(run.id, sanitize(action.handoffQuestion));
+                desktopImage = action.image ?? desktopImage;
+              } else if (isCollaborationTool(call.function.name)) {
+                output = sanitize(
+                  executeCollaborationTool(
+                    worker.repo.collaboration,
+                    {
+                      enqueueAgentWork: ({ attachmentIds, botId: targetBot, prompt }) => {
+                        if (targetBot === run.botId) {
+                          throw new Error('PANABOT_SELF_DELEGATION');
+                        }
+                        if (delegationCount >= 4) {
+                          throw new Error('PANABOT_DELEGATION_LIMIT');
+                        }
+                        const target = worker.repo.getBot(targetBot);
+                        if (!target || target.archived) {
+                          throw new Error('PANABOT_NOT_FOUND');
+                        }
+                        delegationCount++;
+                        const before = new Set(worker.repo.snapshot().runs.map((r) => r.id));
+                        // Do NOT pass groupId: starting a run with groupId broadcasts to
+                        // every member of the group (including the delegating agent).
+                        const nextSnap = worker.repo.execute({
+                          ...(attachmentIds?.length ? { attachmentIds } : {}),
+                          botId: targetBot,
+                          commandId: randomUUID(),
+                          prompt,
+                          type: 'startRun',
+                        });
+                        const created = nextSnap.runs.find((r) => !before.has(r.id));
+                        return created?.id ?? '';
+                      },
+                      getBotName: (id) => {
+                        const bot = worker.repo.getBot(id);
+                        return bot && !bot.archived ? bot.name : undefined;
+                      },
+                    },
+                    call.function.name,
+                    call.function.arguments,
+                    {
+                      botId: run.botId,
+                      botName: runBot?.name ?? 'Agent',
+                      groupId: run.groupId,
+                    },
+                  ),
+                );
+              } else if (isAgentManagementTool(call.function.name)) {
+                output = sanitize(
+                  executeAgentManagementTool(
+                    worker.repo,
+                    call.function.name,
+                    call.function.arguments,
+                    run.model,
+                  ),
+                );
+              } else if (isEventWaitTool(call.function.name)) {
+                output = sanitize(
+                  worker.repo.eventWaits.executeTool(call.function.name, call.function.arguments, {
+                    botId: run.botId,
+                    runId: run.id,
+                  }),
+                );
+              } else if (isAdvancedCrmTool(call.function.name)) {
+                output = sanitize(
+                  worker.repo.crm.executeTool(call.function.name, call.function.arguments),
+                );
+              } else if (isSitePublishingTool(call.function.name)) {
+                output = sanitize(
+                  await worker.repo.sites.executeTool(
+                    call.function.name,
+                    call.function.arguments,
+                    { botId: run.botId, workspaceDir: botWorkspaceDir },
+                    permissionGate,
+                    signal,
+                  ),
+                );
+              } else if (isEmailTool(call.function.name)) {
+                const readAccountPassword = async (passwordCipher?: string) => {
+                  if (!passwordCipher?.startsWith('vault:')) return '';
+                  const alias = passwordCipher.slice('vault:'.length);
+                  const { safeStorage } = await import('electron');
+                  const { IntegrationVault } = await import('./integrations/vault');
+                  const vault = new IntegrationVault(worker.directory, safeStorage);
+                  return vault.readSecret(alias).value;
+                };
+                output = sanitize(
+                  await worker.repo.email.executeTool(
+                    call.function.name,
+                    call.function.arguments,
+                    permissionGate,
+                    signal,
+                    async ({ account, body, subject, to }) => {
+                      const password = await readAccountPassword(account.config.passwordCipher);
+                      if (!password) {
+                        return {
+                          ok: false,
+                          status: 'missing_email_password_in_vault',
+                        };
+                      }
+                      return sendSmtpMessage({
+                        body,
+                        from: account.address,
+                        host: account.config.smtpHost,
+                        password,
+                        port: account.config.smtpPort,
+                        subject,
+                        tls: account.config.tls,
+                        to,
+                        username: account.config.username,
+                      });
+                    },
+                    this.systemTools?.approveAction,
+                    {
+                      listInbox: async (account, limit) => {
+                        const password = await readAccountPassword(account.config.passwordCipher);
+                        if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
+                        return fetchImapInbox({
+                          host: account.config.imapHost,
+                          limit,
+                          password,
+                          port: account.config.imapPort,
+                          username: account.config.username,
+                        });
+                      },
+                      readMessage: async (account, uid) => {
+                        const password = await readAccountPassword(account.config.passwordCipher);
+                        if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
+                        return fetchImapMessage({
+                          host: account.config.imapHost,
+                          password,
+                          port: account.config.imapPort,
+                          uid,
+                          username: account.config.username,
+                        });
+                      },
+                    },
+                  ),
+                );
+              } else if (isLocalMcpTool(call.function.name)) {
+                output = sanitize(
+                  await worker.repo.localMcp.executeAgentTool(
+                    call.function.name,
+                    call.function.arguments,
+                    permissionGate,
+                    signal,
+                  ),
+                );
+              } else if (isMemoryOrHistoryTool(call.function.name)) {
+                output = sanitize(
+                  executeMemoryOrHistoryTool(
+                    worker.repo.memory,
+                    call.function.name,
+                    call.function.arguments,
+                    {
+                      botId: run.botId,
+                      groupId: run.groupId,
+                      threadId: run.threadId,
+                    },
+                  ),
+                );
+              } else if (isRichOutputTool(call.function.name)) {
+                const rich = await executeRichOutputTool(
+                  worker.repo.richOutputs,
+                  call.function.name,
+                  call.function.arguments,
+                  { botId: run.botId, runId: run.id },
+                  signal,
+                  {
+                    generateImage: (prompt, aspectRatio, s) =>
+                      this.model.generateImage(payer, prompt, aspectRatio, s),
+                    generateVideo: (prompt, durationSeconds, s) =>
+                      this.model.generateVideo(payer, prompt, durationSeconds, s),
+                  },
+                );
+                check();
+                output = sanitize(rich.text);
+                if (rich.generatedBinary) generatedBinaries.push(rich.generatedBinary);
+                if (rich.formPrompt) {
+                  waiting = worker.repo.askUser(run.id, sanitize(rich.formPrompt));
                   if (waiting) {
                     worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
                     messages.push({ content: output, role: 'tool', tool_call_id: call.id });
@@ -1251,30 +1214,130 @@ export class PanabotRuntime {
                   }
                   output = JSON.stringify({ status: 'question_limit_reached' });
                 }
-              }
-            } else if (call.function.name === browserSelectionTool.function.name) {
-              if (
-                !browserAvailable ||
-                !reader ||
-                !/^\{\s*\}$/u.test(call.function.arguments.trim())
-              )
-                throw new Error('PANABOT_TOOL_INPUT');
-              try {
-                const selected = await reader.read(worker.scope, run.botId);
+              } else if (call.function.name === createFileTool.function.name) {
+                try {
+                  const file = requestedFile(call.function.arguments);
+                  requestedFiles.set(file.name.toLowerCase(), {
+                    ...file,
+                    content: sanitize(file.content),
+                  });
+                  output = JSON.stringify({ name: file.name, status: 'staged' });
+                } catch {
+                  output = JSON.stringify({
+                    error:
+                      'Invalid filename or content. Use a supported text extension and a single filename.',
+                  });
+                }
+              } else if (isBrowserAutomationTool(call.function.name)) {
+                if (!browserAutomationAvailable || !reader?.automation) {
+                  output = JSON.stringify({ status: 'unavailable' });
+                } else {
+                  const handle = await reader.automation(worker.scope, run.botId);
+                  const action = await executeBrowserAutomationTool(
+                    call.function.name,
+                    call.function.arguments,
+                    handle,
+                    signal,
+                    {
+                      fillVaultSecret: async (credentialName) => {
+                        try {
+                          const { safeStorage } = await import('electron');
+                          const { IntegrationVault } = await import('./integrations/vault');
+                          const vault = new IntegrationVault(worker.directory, safeStorage);
+                          return vault.readSecret(credentialName).value;
+                        } catch {
+                          return null;
+                        }
+                      },
+                    },
+                  );
+                  check();
+                  output = sanitize(action.text);
+                  if (action.image) desktopImage = action.image;
+                  if (action.handoffQuestion) {
+                    waiting = worker.repo.askUser(run.id, sanitize(action.handoffQuestion));
+                    if (waiting) {
+                      worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                      messages.push({ content: output, role: 'tool', tool_call_id: call.id });
+                      for (const trailing of response.calls.slice(callIndex + 1)) {
+                        messages.push({
+                          content: JSON.stringify({ status: 'skipped_pending_user_input' }),
+                          role: 'tool',
+                          tool_call_id: trailing.id,
+                        });
+                      }
+                      persistCheckpoint(turn + 1);
+                      break;
+                    }
+                    output = JSON.stringify({ status: 'question_limit_reached' });
+                  }
+                }
+              } else if (call.function.name === browserSelectionTool.function.name) {
+                if (
+                  !browserAvailable ||
+                  !reader ||
+                  !/^\{\s*\}$/u.test(call.function.arguments.trim())
+                )
+                  throw new Error('PANABOT_TOOL_INPUT');
+                try {
+                  const selected = await reader.read(worker.scope, run.botId);
+                  output = JSON.stringify({
+                    origin: selected.origin,
+                    selectedText: selected.text.slice(0, 8000),
+                  });
+                } catch {
+                  output = JSON.stringify({ selectionAvailable: false });
+                }
+              } else if (
+                call.function.name === 'search_selected_text' ||
+                call.function.name === 'read_selected_lines'
+              ) {
+                output = await executeFileTool(
+                  worker.files,
+                  run.attachmentIds,
+                  call.function.name,
+                  call.function.arguments,
+                );
+              } else {
                 output = JSON.stringify({
-                  origin: selected.origin,
-                  selectedText: selected.text.slice(0, 8000),
+                  error: `Tool "${call.function.name}" is not available in this session.`,
+                  status: 'unknown_tool',
                 });
-              } catch {
-                output = JSON.stringify({ selectionAvailable: false });
               }
-            } else {
-              output = await executeFileTool(
-                worker.files,
-                run.attachmentIds,
-                call.function.name,
-                call.function.arguments,
+            } catch (toolError) {
+              check();
+              const isFatalToolError =
+                toolError instanceof PanabotRunError ||
+                (toolError instanceof Error &&
+                  [
+                    'PANABOT_COMPUTER_STOPPED',
+                    'PANABOT_CONSENT_REQUIRED',
+                    'PANABOT_SCOPE_DENIED',
+                    'PANABOT_SIGN_IN',
+                    'PANABOT_TOOL_LIMIT',
+                    'PANABOT_WORKSPACE_CLOSED',
+                  ].includes(toolError.message)) ||
+                (call.function.name === browserSelectionTool.function.name &&
+                  toolError instanceof Error &&
+                  toolError.message === 'PANABOT_TOOL_INPUT');
+              if (isFatalToolError) throw toolError;
+              if (call.function.name.startsWith('desktop_') && computer?.signal.aborted) {
+                throw new Error('PANABOT_COMPUTER_STOPPED', { cause: toolError });
+              }
+              const errMsg = sanitize(
+                toolError instanceof Error ? toolError.message : String(toolError),
+              )
+                .replaceAll(/\p{Cc}/gu, ' ')
+                .trim()
+                .slice(0, 400);
+              console.warn(
+                `[panabot] tool=${call.function.name} run=${run.id} failed: ${errMsg || 'unknown'}`,
               );
+              output = JSON.stringify({
+                error: errMsg || 'Tool execution failed',
+                status: 'error',
+                tool: call.function.name,
+              });
             }
             check();
             worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
@@ -1347,10 +1410,30 @@ export class PanabotRuntime {
           const reason =
             timeLimit.aborted && deadline.reason === timeLimit.reason
               ? 'PANABOT_RUN_DEADLINE'
-              : error instanceof Error && /^PANABOT_[A-Z_]+$/.test(error.message)
-                ? error.message
-                : 'PANABOT_RUN_INTERRUPTED';
-          worker.repo.transitionRun(run.id, status, { reason });
+              : computer?.signal.aborted && !active.abort.signal.aborted
+                ? 'PANABOT_COMPUTER_STOPPED'
+                : error instanceof Error && /^PANABOT_[A-Z_]+$/.test(error.message)
+                  ? error.message
+                  : 'PANABOT_RUN_INTERRUPTED';
+          const rawDetail =
+            error instanceof PanabotRunError
+              ? error.detail
+              : error instanceof Error && !/^PANABOT_[A-Z_]+$/.test(error.message)
+                ? `${error.name}: ${error.message}`
+                : undefined;
+          const errorDetail = rawDetail
+            ? this.vaultRedactor(worker.directory)(redactSensitiveText(rawDetail))
+                .replaceAll(/\p{Cc}/gu, ' ')
+                .trim()
+                .slice(0, 220)
+            : undefined;
+          console.warn(
+            `[panabot] run=${run.id} bot=${run.botId} ended status=${status} reason=${reason}${errorDetail ? ` detail=${errorDetail}` : ''}`,
+          );
+          worker.repo.transitionRun(run.id, status, {
+            ...(errorDetail && { errorDetail }),
+            reason,
+          });
         }
       } finally {
         if (run.routine && computer) this.scheduledComputer?.stop(computer);

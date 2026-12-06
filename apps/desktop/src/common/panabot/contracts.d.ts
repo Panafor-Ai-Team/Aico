@@ -229,6 +229,7 @@ export interface PanabotRun {
   attachmentIds: string[];
   botId: string;
   createdAt: number;
+  errorDetail?: string;
   groupId?: string | null;
   id: string;
   instructions: string;

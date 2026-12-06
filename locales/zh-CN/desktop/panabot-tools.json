@@ -1,11 +1,17 @@
 {
+  "reason.browser": "浏览器操作未能完成，请检查页面后重试。",
+  "reason.computerAction": "桌面控制操作失败，请检查目标窗口后重试。",
   "reason.computerDeclined": "桌面访问请求已被拒绝。",
+  "reason.computerStopped": "桌面控制在任务完成前已停止。",
   "reason.computerUnavailable": "无法为此请求启动桌面控制。",
   "reason.documentsUnwritable": "无法将文件保存到文档文件夹。",
   "reason.downloadsUnreadable": "无法读取下载文件夹。",
   "reason.githubConnection": "请在 PanaChat 的连接器设置中启用 GitHub 连接及其仓库列表工具。",
   "reason.githubDeclined": "查看仓库列表的请求已被拒绝。",
   "reason.githubRead": "无法从 GitHub 获取你的仓库列表。请稍后重试。",
+  "reason.killed": "已通过紧急停止开关终止。",
+  "reason.localError": "本地工作区发生错误，导致任务未能完成。",
   "reason.outputExists": "已存在同名文件。",
-  "reason.runDeadline": "此任务已超时。请先检查已经完成的操作，再重试。"
+  "reason.runDeadline": "此任务已超时。请先检查已经完成的操作，再重试。",
+  "reason.streamTimeout": "模型响应超时，流式连接已中断。"
 }

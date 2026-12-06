@@ -794,9 +794,16 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
 
   @IpcMethod()
   async progress(input: Parameters<PanabotBridge['progress']>[0]) {
-    return this.withWorkspace(input?.scope, async ({ scope }) =>
-      (await this.load()).liveProgress(scope, input?.botId),
-    );
+    this.assertCaller();
+    try {
+      const { readScope } = await import('@/modules/panabot/validation');
+      const scope = readScope(input?.scope);
+      const runtime = await this.load();
+      if ((await runtime.model.identity())?.ownerKey !== scope.ownerKey) return null;
+      return runtime.liveProgress(scope, input?.botId);
+    } catch {
+      return null;
+    }
   }
 
   @IpcMethod()

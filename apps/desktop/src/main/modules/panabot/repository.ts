@@ -55,7 +55,7 @@ interface Entities {
 }
 
 type Editable = 'bot' | 'contact' | 'group' | 'routine' | 'skill' | 'thread' | 'workflow';
-type RunPatch = Partial<Pick<PanabotRun, 'reason' | 'result' | 'questions'>>;
+type RunPatch = Partial<Pick<PanabotRun, 'errorDetail' | 'reason' | 'result' | 'questions'>>;
 
 const terminal: ReadonlySet<PanabotRunStatus> = new Set(['succeeded', 'failed', 'cancelled']);
 const transitions: Record<PanabotRunStatus, readonly PanabotRunStatus[]> = {
@@ -767,6 +767,12 @@ export class PanabotRepository {
   private updateStatus(run: PanabotRun, status: PanabotRunStatus, patch: RunPatch): boolean {
     if (terminal.has(run.status) || !transitions[run.status].includes(status)) return false;
     const updated: PanabotRun = { ...run, reason: null, ...patch, status, updatedAt: Date.now() };
+    const cleanDetail = patch.errorDetail
+      ?.replaceAll(/\p{Cc}/gu, ' ')
+      .trim()
+      .slice(0, 220);
+    if (cleanDetail) updated.errorDetail = cleanDetail;
+    else delete updated.errorDetail;
     if (status !== 'running' && updated.requests)
       updated.requests = updated.requests.map((receipt) =>
         receipt.status === 'sent' ? { ...receipt, status: 'uncertain' } : receipt,

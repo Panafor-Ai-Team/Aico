@@ -128,18 +128,27 @@ export async function executePanaChatTool(
   const connection = scopeForConnection(scope, parsed.data.connectionScope, options.allowPersonal);
   if (!connection) return '{"status":"unavailable"}';
   const input = { args: parsed.data.arguments, toolId: parsed.data.toolId };
-  let result = toolResult.parse(await model.callConnectorTool(connection, input, signal));
-  if (result.status === 'approval_required') {
-    const allowed = await options.approve({
-      args: JSON.stringify(input.args, null, 2),
-      connector: result.connector,
-      tool: result.name,
-    });
+  try {
+    let result = toolResult.parse(await model.callConnectorTool(connection, input, signal));
+    if (result.status === 'approval_required') {
+      const allowed = await options.approve({
+        args: JSON.stringify(input.args, null, 2),
+        connector: result.connector,
+        tool: result.name,
+      });
+      signal.throwIfAborted();
+      if (!allowed) return '{"status":"declined"}';
+      result = toolResult.parse(
+        await model.callConnectorTool(connection, { ...input, approved: true }, signal),
+      );
+    }
+    return JSON.stringify(result);
+  } catch (error) {
     signal.throwIfAborted();
-    if (!allowed) return '{"status":"declined"}';
-    result = toolResult.parse(
-      await model.callConnectorTool(connection, { ...input, approved: true }, signal),
-    );
+    if (error instanceof Error && error.message === 'PANABOT_SIGN_IN') throw error;
+    return JSON.stringify({
+      error: error instanceof Error ? error.message.slice(0, 300) : 'Connector tool failed',
+      status: 'unavailable',
+    });
   }
-  return JSON.stringify(result);
 }

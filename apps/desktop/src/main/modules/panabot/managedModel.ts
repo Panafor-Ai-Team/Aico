@@ -55,8 +55,91 @@ export class PanabotRunError extends Error {
   constructor(
     public readonly status: 'blocked' | 'failed' | 'needs_review',
     code: string,
+    public readonly detail?: string,
   ) {
     super(code);
+  }
+}
+
+const TRANSIENT_HTTP_STATUSES = new Set([408, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const CRITICAL_RETRY_PROCEDURES = new Set([
+  'aicoBilling.getMyBillingSources',
+  'aiModel.getAiProviderModelList',
+  'generation.getGenerationStatus',
+  'organization.getMine',
+  'organization.getMyAllowedModels',
+]);
+const PRE_CONNECT_ERROR_CODES = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function sanitizeErrorDetail(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const clean = value
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
+  return clean ? clean.slice(0, 200) : undefined;
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === 'string') return direct;
+  const cause = (error as { cause?: { code?: unknown } }).cause?.code;
+  return typeof cause === 'string' ? cause : undefined;
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function readHttpErrorDetail(response: Response): Promise<string> {
+  const prefix = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+  try {
+    const raw = (await response.text()).slice(0, 4096).trim();
+    if (!raw) return prefix;
+    try {
+      const parsed = JSON.parse(raw) as {
+        body?: { error?: { message?: unknown }; message?: unknown };
+        error?: { message?: unknown } | string;
+        errorType?: unknown;
+        message?: unknown;
+      };
+      const message =
+        (typeof parsed.body?.message === 'string' && parsed.body.message) ||
+        (typeof parsed.body?.error?.message === 'string' && parsed.body.error.message) ||
+        (typeof parsed.error === 'string' && parsed.error) ||
+        (typeof parsed.error === 'object' &&
+          parsed.error &&
+          typeof parsed.error.message === 'string' &&
+          parsed.error.message) ||
+        (typeof parsed.message === 'string' && parsed.message) ||
+        (typeof parsed.errorType === 'string' && parsed.errorType) ||
+        '';
+      const detail = sanitizeErrorDetail(message);
+      return detail ? `${prefix}: ${detail}`.slice(0, 200) : prefix;
+    } catch {
+      const text = sanitizeErrorDetail(raw.replaceAll(/<[^>]+>/gu, ' '));
+      return text ? `${prefix}: ${text}`.slice(0, 200) : prefix;
+    }
+  } catch {
+    return prefix;
   }
 }
 
@@ -163,8 +246,8 @@ function walletCharge(
   return { beforePi, estimatedRemainingPi: Math.min(beforePi, afterPi) };
 }
 
-function blocked(code: string): never {
-  throw new PanabotRunError('blocked', code);
+function blocked(code: string, detail?: string): never {
+  throw new PanabotRunError('blocked', code, detail);
 }
 
 export function billingScope(scope: PanabotScope, organizationId?: string): PanabotScope {
@@ -175,8 +258,8 @@ export function billingScope(scope: PanabotScope, organizationId?: string): Pana
   return { ...scope, organizationId };
 }
 
-function uncertain(): never {
-  throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN');
+function uncertain(detail?: string): never {
+  throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN', detail);
 }
 
 function normalizeServer(value: string | null | undefined): string | null {
@@ -310,41 +393,67 @@ export class PanabotManagedModel {
     const { server, token } = await this.credential(owner);
     const payload = input ? JSON.stringify({ json: input }) : undefined;
     const suffix = method === 'GET' && payload ? '?input=' + encodeURIComponent(payload) : '';
-    try {
-      const response = await this.fetcher(server + '/trpc/' + endpoint + '/' + procedure + suffix, {
-        ...(method === 'POST' && { body: payload }),
-        credentials: 'omit',
-        headers: {
-          'Oidc-Auth': token,
-          ...(method === 'POST' && { 'Content-Type': 'application/json' }),
-        },
-        method,
-        redirect: 'error',
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
-      });
-      if (response.status === 401 || response.status === 403)
-        return blocked('PANABOT_SCOPE_DENIED');
-      if (
-        response.status === 404 &&
-        (procedure === 'connector.listConnectedForPanabot' ||
-          procedure === 'connector.searchForPanabot' ||
-          procedure === 'connector.callForPanabot') &&
-        missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
-      )
-        throw new ConnectorProcedureUnavailable();
-      if (!response.ok) return blocked('PANABOT_UNAVAILABLE');
-      const body = await response.json();
-      if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
-      if (!body.result?.data || !('json' in body.result.data))
-        return blocked('PANABOT_UNAVAILABLE');
-      return body.result.data.json;
-    } catch (error) {
-      if (error instanceof PanabotRunError || error instanceof ConnectorProcedureUnavailable)
-        throw error;
-      return blocked('PANABOT_UNAVAILABLE');
+    const maxRetries = method === 'GET' && CRITICAL_RETRY_PROCEDURES.has(procedure) ? 2 : 0;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await this.fetcher(
+          server + '/trpc/' + endpoint + '/' + procedure + suffix,
+          {
+            ...(method === 'POST' && { body: payload }),
+            credentials: 'omit',
+            headers: {
+              'Oidc-Auth': token,
+              ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+            },
+            method,
+            redirect: 'error',
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+              : AbortSignal.timeout(timeoutMs),
+          },
+        );
+        if (response.status === 401 || response.status === 403)
+          return blocked('PANABOT_SCOPE_DENIED');
+        if (
+          response.status === 404 &&
+          (procedure === 'connector.listConnectedForPanabot' ||
+            procedure === 'connector.searchForPanabot' ||
+            procedure === 'connector.callForPanabot') &&
+          missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
+        )
+          throw new ConnectorProcedureUnavailable();
+        if (
+          TRANSIENT_HTTP_STATUSES.has(response.status) &&
+          attempt < maxRetries &&
+          !signal?.aborted
+        ) {
+          void response.body?.cancel().catch(() => {});
+          await sleepWithAbort(attempt === 0 ? 250 : 600, signal);
+          continue;
+        }
+        if (!response.ok)
+          return blocked('PANABOT_UNAVAILABLE', `${procedure} HTTP ${response.status}`);
+        const body = await response.json();
+        if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
+        if (!body.result?.data || !('json' in body.result.data))
+          return blocked('PANABOT_UNAVAILABLE', `${procedure} malformed RPC body`);
+        return body.result.data.json;
+      } catch (error) {
+        if (error instanceof PanabotRunError || error instanceof ConnectorProcedureUnavailable)
+          throw error;
+        if (attempt < maxRetries && !signal?.aborted) {
+          await sleepWithAbort(attempt === 0 ? 250 : 600, signal).catch(() => {});
+          if (!signal?.aborted) continue;
+        }
+        return blocked(
+          'PANABOT_UNAVAILABLE',
+          sanitizeErrorDetail(
+            `${procedure}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+      }
     }
+    return blocked('PANABOT_UNAVAILABLE');
   }
 
   private async compatibleConnectorTools(scope: PanabotScope, signal: AbortSignal) {
@@ -1020,64 +1129,89 @@ export class PanabotManagedModel {
       : { source: 'personal' };
     signal.throwIfAborted();
     beforeSend();
-    try {
-      const response = await this.fetcher(server + '/webapi/chat/aico', {
-        body: JSON.stringify({
-          aicoBilling: payer,
-          ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
-          messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
-            const parts: Array<Record<string, unknown>> = [];
-            if (desktopImage || mediaParts?.length) {
-              parts.push({ text: message.content, type: 'text' });
-              if (desktopImage) {
-                parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
-              }
-              for (const part of mediaParts ?? []) {
-                parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
-              }
-              return { ...message, content: parts };
-            }
-            return message;
-          }),
-          model: selectedModel.id,
-          ...(reasoningEffort &&
-            selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
-              reasoning_effort: reasoningEffort,
-            }),
-          stream: true,
-          ...(list.length && { tools: list }),
+    const requestBody = JSON.stringify({
+      aicoBilling: payer,
+      ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
+      messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
+        const parts: Array<Record<string, unknown>> = [];
+        if (desktopImage || mediaParts?.length) {
+          parts.push({ text: message.content, type: 'text' });
+          if (desktopImage) {
+            parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
+          }
+          for (const part of mediaParts ?? []) {
+            parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
+          }
+          return { ...message, content: parts };
+        }
+        return message;
+      }),
+      model: selectedModel.id,
+      ...(reasoningEffort &&
+        selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
+          reasoning_effort: reasoningEffort,
         }),
-        credentials: 'omit',
-        headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
-        method: 'POST',
-        redirect: 'error',
-        signal,
-      });
-      if ([401, 403].includes(response.status)) return blocked('PANABOT_SCOPE_DENIED');
-      if (response.status === 402) return blocked('PANABOT_BILLING');
-      if (response.status === 429) return blocked('PANABOT_RATE_LIMIT');
-      if (response.status === 400 || response.status === 404)
-        throw new PanabotRunError('failed', 'PANABOT_MODEL_DENIED');
-      if (
-        !response.ok ||
-        !response.body ||
-        !response.headers.get('content-type')?.includes('text/event-stream')
-      )
-        return uncertain();
-      const result = await readModelTurn(
-        response.body,
-        signal,
-        onText,
-        list.map(({ function: { name } }) => name),
-      );
-      return {
-        ...result,
-        walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
-      };
-    } catch (error) {
-      if (error instanceof PanabotRunError) throw error;
-      return uncertain();
+      stream: true,
+      ...(list.length && { tools: list }),
+    });
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      try {
+        const response = await this.fetcher(server + '/webapi/chat/aico', {
+          body: requestBody,
+          credentials: 'omit',
+          headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
+          method: 'POST',
+          redirect: 'error',
+          signal,
+        });
+        if ([401, 403].includes(response.status)) return blocked('PANABOT_SCOPE_DENIED');
+        if (response.status === 402) return blocked('PANABOT_BILLING');
+        if (response.status === 429) return blocked('PANABOT_RATE_LIMIT');
+        if (response.status === 400 || response.status === 404) {
+          const detail = await readHttpErrorDetail(response);
+          throw new PanabotRunError('failed', 'PANABOT_MODEL_DENIED', detail);
+        }
+        if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
+          const detail = await readHttpErrorDetail(response);
+          if (attempt === 0 && !signal.aborted) {
+            await sleepWithAbort(600, signal);
+            continue;
+          }
+          throw new PanabotRunError('failed', 'PANABOT_UNAVAILABLE', detail);
+        }
+        if (
+          !response.ok ||
+          !response.body ||
+          !response.headers.get('content-type')?.includes('text/event-stream')
+        ) {
+          const detail = await readHttpErrorDetail(response);
+          return uncertain(detail);
+        }
+        const result = await readModelTurn(
+          response.body,
+          signal,
+          onText,
+          list.map(({ function: { name } }) => name),
+        );
+        return {
+          ...result,
+          walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
+        };
+      } catch (error) {
+        if (error instanceof PanabotRunError) throw error;
+        const code = errorCodeOf(error);
+        if (attempt === 0 && !signal.aborted && code && PRE_CONNECT_ERROR_CODES.has(code)) {
+          await sleepWithAbort(600, signal);
+          continue;
+        }
+        return uncertain(
+          sanitizeErrorDetail(
+            error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+          ),
+        );
+      }
     }
+    return uncertain();
   }
 }
 
@@ -1119,7 +1253,29 @@ export async function readModelTurn(
       () => {},
       ({ data, event }) => {
         if (!data) return;
-        if (event === 'error') return uncertain();
+        if (event === 'error') {
+          let detail = 'stream_error';
+          try {
+            const err = JSON.parse(data) as {
+              body?: { message?: unknown };
+              error?: { message?: unknown };
+              message?: unknown;
+              type?: unknown;
+            };
+            const msg =
+              (typeof err.body?.message === 'string' && err.body.message) ||
+              (typeof err.error?.message === 'string' && err.error.message) ||
+              (typeof err.message === 'string' && err.message) ||
+              (typeof err.type === 'string' && err.type) ||
+              '';
+            const clean = sanitizeErrorDetail(msg);
+            if (clean) detail = `stream_error: ${clean}`.slice(0, 200);
+          } catch {
+            const clean = sanitizeErrorDetail(data);
+            if (clean) detail = `stream_error: ${clean}`.slice(0, 200);
+          }
+          return uncertain(detail);
+        }
         if (
           [
             'base64_image',
@@ -1135,6 +1291,7 @@ export async function readModelTurn(
           !['text', 'content_part', 'resolved_model', 'stop', 'tool_calls', 'usage'].includes(event)
         )
           return;
+        if (data.trim() === '[DONE]') return;
         const value = JSON.parse(data);
         if (event === 'resolved_model' && typeof value === 'string' && /^\S{1,256}$/u.test(value))
           resolvedModelId ??= value;
@@ -1144,7 +1301,7 @@ export async function readModelTurn(
               ? amount
               : undefined;
           const input = count(value?.totalInputTokens);
-          const output = count(value?.totalOutputTokens);
+          const output = count(value?.totalOutputTokens) ?? count(value?.outputTextTokens);
           const cost = value?.cost;
           const cachedInput = count(value?.inputCachedTokens);
           const uncachedInput =
@@ -1203,7 +1360,13 @@ export async function readModelTurn(
       const idleAbort = new Promise<never>((_resolve, reject) => {
         idleTimer = setTimeout(() => {
           void reader.cancel().catch(() => {});
-          reject(new PanabotRunError('needs_review', 'PANABOT_STREAM_TIMEOUT'));
+          reject(
+            new PanabotRunError(
+              'needs_review',
+              'PANABOT_STREAM_TIMEOUT',
+              'no_stream_chunk_for_90s',
+            ),
+          );
         }, chunkIdleTimeoutMs);
         idleTimer.unref?.();
       });
@@ -1216,7 +1379,7 @@ export async function readModelTurn(
       const { done, value } = readResult;
       if (done) break;
       length += value.byteLength;
-      if (length > 2_000_000) return uncertain();
+      if (length > 2_000_000) return uncertain('stream_exceeded_2mb');
       const previousLength = output.length;
       lines(value);
       if (!calls.length && output.length !== previousLength && onText)
@@ -1227,7 +1390,17 @@ export async function readModelTurn(
     if (calls.length) {
       if (
         reason !== undefined &&
-        ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
+        [
+          'tool_calls',
+          'tool_use',
+          'function_call',
+          'stop',
+          'stop_sequence',
+          'message_stop',
+          'end_turn',
+          'finished',
+          'completed',
+        ].includes(reason)
       )
         return result();
       // A gateway can put usage in the tool turn's terminal frame as well.
@@ -1246,15 +1419,35 @@ export async function readModelTurn(
         })
       )
         return result();
-      return uncertain();
+      return uncertain(reason ? `unexpected_tool_stop:${reason}` : 'incomplete_tool_stream');
     }
     // The managed gateway can emit just usage from a provider's terminal
     // chunk. Require metered output and clean EOF after the last content event.
     const completed =
       reason === undefined
         ? finalUsage
-        : ['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason);
-    if (!output.trim() || !completed) return uncertain();
+        : [
+            'stop',
+            'stop_sequence',
+            'finished',
+            'completed',
+            'message_stop',
+            'end_turn',
+            'length',
+            'max_tokens',
+            'max_output_tokens',
+            'model_length',
+            'eos',
+          ].includes(reason);
+    if (!output.trim() || !completed) {
+      return uncertain(
+        !output.trim()
+          ? 'empty_model_output'
+          : reason
+            ? `unexpected_stop:${reason}`
+            : 'stream_ended_without_stop',
+      );
+    }
     return result();
   } finally {
     signal.removeEventListener('abort', cancel);

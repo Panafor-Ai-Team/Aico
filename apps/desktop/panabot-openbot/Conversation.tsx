@@ -445,7 +445,24 @@ export function Conversation(props: {
                     }
                   >
                     <div class="composer-notice panabot-run-notice" role="status">
-                      <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
+                      <span class="panabot-run-notice-message">
+                        {reasonLabel(run())}
+                        <Show
+                          when={
+                            run().errorDetail ||
+                            (!runReasonLabel(props.state, run()) && run().reason)
+                          }
+                        >
+                          <code class="panabot-run-notice-detail" dir="ltr">
+                            {[
+                              !runReasonLabel(props.state, run()) ? run().reason : undefined,
+                              run().errorDetail,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </code>
+                        </Show>
+                      </span>
                       <Show when={billing() && personalPayer(run())}>
                         <Button
                           type="button"

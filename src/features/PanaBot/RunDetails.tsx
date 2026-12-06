@@ -63,7 +63,12 @@ export function RunDetails({
           )}
         </div>
       ) : (
-        run.reason && <Text type="secondary">{t(reason)}</Text>
+        run.reason && (
+          <Text type="secondary">
+            {t(reason)}
+            {run.errorDetail ? ` (${run.errorDetail})` : ''}
+          </Text>
+        )
       )}
       {run.questions?.map((item, index) => (
         <div className={styles.panel} key={index}>
