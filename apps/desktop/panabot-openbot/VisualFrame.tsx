@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createSignal } from 'solid-js';
 
 /**
  * Renders LLM-generated HTML inside an opaque-origin sandboxed iframe served
@@ -7,11 +7,18 @@ import { createEffect, createSignal, onCleanup } from 'solid-js';
  */
 export function VisualFrame(props: { height?: number; html: string; title: string }) {
   const [frame, setFrame] = createSignal<HTMLIFrameElement>();
-  const [ready, setReady] = createSignal(false);
+  const [revision, setRevision] = createSignal(0);
 
   const sendHtml = (target: HTMLIFrameElement | undefined, html: string) => {
     target?.contentWindow?.postMessage({ html, type: 'panabot:visual' }, '*');
   };
+
+  createEffect(
+    () => props.html,
+    (_html, prev) => {
+      if (prev !== undefined) setRevision((r) => r + 1);
+    },
+  );
 
   createEffect(
     () => frame(),
@@ -19,19 +26,11 @@ export function VisualFrame(props: { height?: number; html: string; title: strin
       if (!el) return;
       const onMessage = (event: MessageEvent) => {
         if (event.source === el.contentWindow && event.data?.type === 'panabot:visual-ready') {
-          setReady(true);
           sendHtml(el, props.html);
         }
       };
       window.addEventListener('message', onMessage);
-      onCleanup(() => window.removeEventListener('message', onMessage));
-    },
-  );
-
-  createEffect(
-    () => [frame(), ready(), props.html] as const,
-    ([el, isReady, html]) => {
-      if (el && isReady) sendHtml(el, html);
+      return () => window.removeEventListener('message', onMessage);
     },
   );
 
@@ -40,9 +39,10 @@ export function VisualFrame(props: { height?: number; html: string; title: strin
       class="panabot-visual-iframe"
       ref={setFrame}
       sandbox="allow-scripts"
-      src="/visual-host.html"
+      src={`/visual-host.html#${revision()}`}
       style={{ height: `${props.height ?? 280}px` }}
       title={props.title}
+      onLoad={(e) => sendHtml(e.currentTarget, props.html)}
     />
   );
 }

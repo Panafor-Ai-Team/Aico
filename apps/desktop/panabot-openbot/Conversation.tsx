@@ -305,9 +305,6 @@ export function Conversation(props: {
       }
       const allowed = new Set(rawIds.split(','));
       let cancelled = false;
-      onCleanup(() => {
-        cancelled = true;
-      });
       void props.client
         .request<PanabotParityState | null>({ botId, type: 'parityState' })
         .then((parity) => {
@@ -315,6 +312,9 @@ export function Conversation(props: {
           setThreadVisuals(parity.htmlVisuals.filter((v) => allowed.has(v.runId)));
         })
         .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
     },
   );
   const activeTool = () => {
