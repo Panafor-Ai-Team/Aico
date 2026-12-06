@@ -227,6 +227,16 @@ body,
   ) {
   direction: rtl;
 }
+.panabot-conversation
+  .message-entry
+  .ui-bubble-content
+  :is(p, h1, h2, h3, h4, h5, h6, li, blockquote) {
+  text-align: start;
+}
+.panabot-conversation .message-entry .ui-bubble-content :is(pre, code) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
 .panabot-conversation > .conversation-header {
   min-block-size: 48px;
   padding-inline: clamp(8px, 2%, 24px);

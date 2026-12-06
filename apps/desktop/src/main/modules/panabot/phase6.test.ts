@@ -188,5 +188,21 @@ describe('Phase 6: IMAP/SMTP email, advanced CRM, static site publishing, live v
     expect(css).toContain('direction: ltr;');
     expect(css).toContain('.message-entry .ui-bubble-content');
     expect(css).toContain('direction: rtl;');
+    expect(css).toContain('text-align: start;');
+    expect(css).toContain('.message-entry .ui-bubble-content :is(pre, code)');
+
+    const patch = await readFile(
+      path.resolve(process.cwd(), 'panabot-openbot', 'openbot-host.patch'),
+      'utf8',
+    );
+    expect(patch).toContain('SMART_RTL_THRESHOLD = 0.3');
+    expect(patch).toContain('<p dir={tokensDirection(token.tokens)}>');
+
+    const buildScript = await readFile(
+      path.resolve(process.cwd(), 'scripts', 'build-panabot-openbot.mjs'),
+      'utf8',
+    );
+    expect(buildScript).toContain('packages/ui/src/content-direction.ts');
+    expect(buildScript).toContain('packages/ui/src/features/conversation/MarkdownMessageText.tsx');
   });
 });

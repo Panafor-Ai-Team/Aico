@@ -1,16 +1,26 @@
 import { type MarkdownProps } from '@lobehub/ui';
 import { Markdown } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
-import { extractTextFromReactNode, getTextDirectionFromFirstStrong } from '@/utils/textDirection';
+import {
+  extractTextFromReactNode,
+  getSmartTextDirection,
+  resolveAppDirection,
+} from '@/utils/textDirection';
+
+import { rehypeSmartDirection } from './plugins/rehypeSmartDirection';
+
+const DEFAULT_REHYPE_PLUGINS: NonNullable<MarkdownProps['rehypePlugins']> = [rehypeSmartDirection];
 
 const MarkdownMessage = memo<MarkdownProps>(
   ({
     children,
     componentProps,
     dir: dirProp,
+    rehypePlugins,
     streamAnimationGranularity,
     style,
     animated,
@@ -19,15 +29,22 @@ const MarkdownMessage = memo<MarkdownProps>(
     const { highlighterTheme, mermaidTheme, fontSize } = useUserStore(
       userGeneralSettingsSelectors.config,
     );
+    const { i18n } = useTranslation();
+    const appDir = resolveAppDirection(i18n.language);
 
-    // Match chat input: base direction from the first strong character so
-    // Persian replies align RTL even when the UI locale is English (and vice
-    // versa). Children can be span arrays mid-stream, so read the words out of
-    // the tree instead of only accepting a plain string — a missed direction
-    // here falls back to the page direction and the whole message jumps edge.
+    // Resolve smart message-level direction (stripping code/URLs and handling
+    // Persian prose that starts with English terms like "Docker بالا نمیاد"),
+    // falling back to the active app direction for neutral-only text so
+    // ChatItem's physical `direction: 'ltr'` never overrides Persian fallbacks.
     const autoDir = useMemo(
-      () => getTextDirectionFromFirstStrong(extractTextFromReactNode(children)),
+      () => getSmartTextDirection(extractTextFromReactNode(children)),
       [children],
+    );
+
+    const mergedRehypePlugins = useMemo(
+      () =>
+        rehypePlugins?.length ? [...rehypePlugins, rehypeSmartDirection] : DEFAULT_REHYPE_PLUGINS,
+      [rehypePlugins],
     );
 
     return (
@@ -45,7 +62,8 @@ const MarkdownMessage = memo<MarkdownProps>(
         }}
         {...rest}
         animated={animated}
-        dir={dirProp ?? autoDir ?? undefined}
+        dir={dirProp ?? autoDir ?? appDir}
+        rehypePlugins={mergedRehypePlugins}
         // Per-character stream spans break Arabic/Persian cursive joining.
         // Default to word granularity whenever fade-in animation is on.
         streamAnimationGranularity={streamAnimationGranularity ?? (animated ? 'word' : undefined)}
