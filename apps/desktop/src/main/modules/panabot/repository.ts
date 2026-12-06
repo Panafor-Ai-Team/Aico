@@ -21,12 +21,20 @@ import type {
   PanabotWorkflow,
 } from '~common/panabot/contracts';
 
+import { CollaborationStore } from './collaboration';
 import type { ConversationSummary } from './conversationContext';
 import { conversationKey, readConversationContext } from './conversationContext';
+import { AdvancedCrmStore } from './crm/advancedCrm';
+import { EmailStore } from './email/imapSmtp';
+import { EventWaitStore } from './events/eventBridge';
+import { LocalMcpRegistry } from './localMcp';
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
+import { ScopedMemoryStore } from './scopedMemory';
+import { SitePublisherStore } from './sites/publisher';
 import { readWorkspaceUsage } from './usage';
 import { type BillingUsageStatement, type MatchedUsageCost, readUsageReceipts } from './usageCosts';
+import { RichOutputStore } from './visualsAndDashboards';
 
 interface Entities {
   artifact: PanabotArtifact;
@@ -86,10 +94,30 @@ function fingerprint(command: PanabotCommand): string {
 
 export class PanabotRepository {
   private readonly database: DatabaseSync;
+  readonly collaboration: CollaborationStore;
+  readonly crm: AdvancedCrmStore;
+  readonly email: EmailStore;
+  readonly eventWaits: EventWaitStore;
+  readonly localMcp: LocalMcpRegistry;
+  readonly memory: ScopedMemoryStore;
+  readonly richOutputs: RichOutputStore;
+  readonly sites: SitePublisherStore;
   private closed = false;
 
   constructor(storageRoot: string, scope: PanabotScope) {
     this.database = openRepositoryDatabase(storageRoot, scope);
+    this.collaboration = new CollaborationStore(this.database);
+    this.crm = new AdvancedCrmStore(this.database);
+    this.email = new EmailStore(this.database);
+    this.eventWaits = new EventWaitStore(this.database);
+    this.localMcp = new LocalMcpRegistry(this.database);
+    this.memory = new ScopedMemoryStore(this.database);
+    this.richOutputs = new RichOutputStore(this.database);
+    this.sites = new SitePublisherStore(this.database);
+  }
+
+  get db(): DatabaseSync {
+    return this.database;
   }
 
   close(): void {
@@ -376,6 +404,7 @@ export class PanabotRepository {
         const portrait = command.portrait === undefined ? edit.current?.portrait : command.portrait;
         this.put('bot', {
           archived: edit.current?.archived ?? false,
+          ...(command.fallbackModel && { fallbackModel: command.fallbackModel }),
           id: edit.id,
           instructions: command.instructions,
           model: command.model,

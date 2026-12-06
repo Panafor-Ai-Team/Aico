@@ -18,7 +18,7 @@ export const panaChatTools = [
   {
     function: {
       description:
-        'Find tools on connected PanaChat accounts. For my GitHub repositories, search "github list repositories" with connectionScope personal and choose the tool for the authenticated user.',
+        'Find tools on connected PanaChat accounts (GitHub, Slack, Gmail, Linear, Notion, etc.). Pass an empty query "" to list available tools, or search by service/action name. Use connectionScope "personal" in direct chat for the user’s own accounts.',
       name: findName,
       parameters: {
         additionalProperties: false,

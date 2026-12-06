@@ -39,6 +39,13 @@ import {
 } from '@/server/services/connector/oauth';
 import { PanabotConnectors } from '@/server/services/connector/panabot';
 import {
+  configureHook,
+  endpointId,
+  hookConfig,
+  hookProvider,
+  pollHooks,
+} from '@/server/services/connector/panabotHooks';
+import {
   generateConnectorOAuthState,
   saveConnectorOAuthState,
 } from '@/server/services/connector/stateStore';
@@ -136,6 +143,48 @@ const createConnectorSchema = z.object({
 });
 
 export const connectorRouter = router({
+  configurePanabotEvents: panabotConnectorProcedure
+    .input(
+      z.object({
+        config: hookConfig.nullable(),
+        installation: z.string().uuid(),
+        organizationId: panabotOrganizationId,
+        provider: hookProvider,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await new PanabotConnectors(ctx.serverDB, ctx.userId).workspace(input.organizationId);
+      if (input.config && input.provider !== input.config.provider) {
+        throw new TRPCError({ code: 'BAD_REQUEST' });
+      }
+      const id = endpointId(ctx.userId, input.organizationId, input.installation, input.provider);
+      await configureHook(id, input.config ?? undefined);
+      return { id };
+    }),
+
+  pollPanabotEvents: panabotConnectorProcedure
+    .input(
+      z.object({
+        ack: z.array(z.string().min(1).max(100)).max(100),
+        installation: z.string().uuid(),
+        organizationId: panabotOrganizationId,
+        provider: hookProvider,
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      await new PanabotConnectors(ctx.serverDB, ctx.userId).workspace(input.organizationId);
+      return pollHooks(
+        endpointId(ctx.userId, input.organizationId, input.installation, input.provider),
+        input.ack,
+      );
+    }),
+
+  listConnectedForPanabot: panabotConnectorProcedure
+    .input(z.object({ organizationId: panabotOrganizationId }))
+    .query(({ ctx, input }) =>
+      new PanabotConnectors(ctx.serverDB, ctx.userId).listConnected(input.organizationId),
+    ),
+
   searchForPanabot: panabotConnectorProcedure
     .input(z.object({ organizationId: panabotOrganizationId, query: z.string().max(200) }))
     .query(({ ctx, input }) =>

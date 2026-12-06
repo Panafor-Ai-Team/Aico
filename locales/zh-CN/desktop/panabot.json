@@ -2,5 +2,16 @@
   "computer.active": "{{name}} 可以控制此桌面。按 Ctrl+Alt+Shift+F12 停止。",
   "computer.failed": "无法启用桌面控制。请检查 Ctrl+Alt+Shift+F12 是否可用，然后重试。",
   "computer.start": "允许控制桌面",
-  "computer.stop": "停止控制桌面"
+  "computer.stop": "停止控制桌面",
+  "parity.computer.fullControl": "完全会话控制",
+  "parity.computer.tiered": "读取与工作区（敏感操作前确认）",
+  "parity.crm.proposal": "待审批的财务方案",
+  "parity.dashboard.title": "智能体仪表板",
+  "parity.dock.toggle": "桌面边缘停靠栏",
+  "parity.email.title": "邮件 (IMAP / SMTP)",
+  "parity.events.title": "事件触发器与 Webhook",
+  "parity.gpu.windows": "硬件 GPU 加速 (Windows)",
+  "parity.mcp.local": "本地 MCP 服务器",
+  "parity.sites.title": "已发布站点",
+  "parity.voice.live": "实时语音对话"
 }

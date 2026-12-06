@@ -1,16 +1,17 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { promisify } from 'node:util';
 
 import { z } from 'zod';
 
 import type { PanabotScope } from '~common/panabot/contracts';
 
-const guiTools = new Set([
+export const guiTools = new Set([
   'list_windows',
   'get_window_state',
   'get_desktop_state',
@@ -43,6 +44,69 @@ export interface ComputerSession {
   ) => Promise<{ text: string; image?: string }>;
   signal: AbortSignal;
   tools: ComputerTool[];
+}
+
+export interface DesktopControlDiagnostics {
+  details: string;
+  displayServer: 'wayland' | 'wayland-xwayland' | 'windows' | 'x11' | 'unsupported';
+  ok: boolean;
+  supported: boolean;
+}
+
+export async function diagnoseDesktopControl(
+  resourcesPath = process.resourcesPath,
+): Promise<DesktopControlDiagnostics> {
+  const supported = supportsDesktopControl();
+  const windows = process.platform === 'win32';
+  const wayland = Boolean(process.env.WAYLAND_DISPLAY);
+  const x11 = Boolean(process.env.DISPLAY);
+  const displayServer: DesktopControlDiagnostics['displayServer'] = windows
+    ? 'windows'
+    : wayland && x11
+      ? 'wayland-xwayland'
+      : wayland
+        ? 'wayland'
+        : x11
+          ? 'x11'
+          : 'unsupported';
+  if (!supported) {
+    return {
+      details: 'Desktop control is not supported on this host.',
+      displayServer,
+      ok: false,
+      supported,
+    };
+  }
+  const bin = path.join(
+    resourcesPath,
+    'panabot-computer',
+    windows ? 'cua-driver.exe' : 'cua-driver',
+  );
+  try {
+    const { stdout, stderr } = await promisify(execFile)(bin, ['doctor'], {
+      env: {
+        ...process.env,
+        CUA_DRIVER_RS_ENABLE_WAYLAND: wayland ? '1' : '0',
+        CUA_DRIVER_RS_TELEMETRY_ENABLED: '0',
+        CUA_DRIVER_RS_UPDATE_CHECK: '0',
+      },
+      timeout: 8000,
+    });
+    const combined = `${stdout}\n${stderr}`.trim();
+    return {
+      details: combined.slice(0, 4000),
+      displayServer,
+      ok: !combined.includes('[fail]') && !combined.includes('[err'),
+      supported,
+    };
+  } catch (error) {
+    return {
+      details: error instanceof Error ? error.message : String(error),
+      displayServer,
+      ok: false,
+      supported,
+    };
+  }
 }
 
 export function supportsDesktopControl(

@@ -41,10 +41,10 @@ function protocolFixture() {
 }
 
 describe('pinned desktop catalog and tool metadata', () => {
-  it('ships stable public fields for 257 unique apps, with HTTP, local Figma, and inert process entries', () => {
-    expect(catalogApps).toHaveLength(257);
-    expect(new Set(catalogApps.map((app) => app.id)).size).toBe(257);
-    expect(catalogApps.filter((app) => app.discoverable)).toHaveLength(249);
+  it('ships stable public fields for 259 unique apps, with HTTP, local Figma, and inert process entries', () => {
+    expect(catalogApps).toHaveLength(259);
+    expect(new Set(catalogApps.map((app) => app.id)).size).toBe(259);
+    expect(catalogApps.filter((app) => app.discoverable)).toHaveLength(251);
     expect(
       catalogApps
         .filter((app) => app.transport === 'stdio')
@@ -55,7 +55,7 @@ describe('pinned desktop catalog and tool metadata', () => {
       fields: [],
     });
     expect(catalogApps.filter((app) => app.discoverable && app.fields.length > 0)).toHaveLength(
-      234,
+      236,
     );
     expect(catalogApps.every((app) => !('endpoint' in app))).toBe(true);
   });

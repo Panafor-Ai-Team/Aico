@@ -28,6 +28,7 @@ export interface PanabotBootstrap {
 
 export interface PanabotBot {
   archived: boolean;
+  fallbackModel?: string;
   id: string;
   instructions: string;
   model: string;
@@ -112,6 +113,7 @@ export interface PanabotRoutine {
 
 export interface PanabotAttachment {
   createdAt: number;
+  folder?: string;
   id: string;
   name: string;
   size: number;
@@ -248,6 +250,7 @@ interface PanabotEdit {
 
 export type PanabotCommand = { commandId: string } & (
   | (PanabotEdit & {
+      fallbackModel?: string;
       instructions: string;
       model: string;
       name: string;
@@ -300,14 +303,28 @@ export type PanabotCommand = { commandId: string } & (
 export interface PanabotBridge {
   attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
-  computerStatus: (params: {
-    scope: PanabotScope;
-  }) => Promise<{ supported: boolean; botId: string | null }>;
+  computerStatus: (params: { scope: PanabotScope }) => Promise<{
+    botId: string | null;
+    permissionLevel?: 'none' | 'read_and_workspace' | 'full_control';
+    remote?: boolean;
+    supported: boolean;
+  }>;
   configureAccountMemory: (params: {
     autoExtract?: boolean;
     enabled: boolean;
     ownerKey: string;
   }) => Promise<void>;
+  connectRemoteComputer?: (params: {
+    botId: string;
+    code: string;
+    scope: PanabotScope;
+  }) => Promise<boolean>;
+  diagnoseComputer?: () => Promise<{
+    details: string;
+    displayServer: 'wayland' | 'wayland-xwayland' | 'windows' | 'x11' | 'unsupported';
+    ok: boolean;
+    supported: boolean;
+  }>;
   events: (params: { afterSequence: number; scope: PanabotScope }) => Promise<PanabotEvent[]>;
   history: (params: {
     before?: string;
@@ -315,6 +332,10 @@ export interface PanabotBridge {
     scope: PanabotScope;
     threadId?: string | null;
   }) => Promise<{ more: boolean; runs: PanabotRun[] }>;
+  hostRemoteComputer?: (params: {
+    address?: string;
+    scope: PanabotScope;
+  }) => Promise<{ addresses: string[]; code: string }>;
   models: (params: {
     scope: PanabotScope;
     walletOrganizationId?: string;
@@ -325,9 +346,15 @@ export interface PanabotBridge {
     kind: 'attachment' | 'report';
     scope: PanabotScope;
   }) => Promise<{ text: string; truncated: boolean }>;
-  progress: (params: { scope: PanabotScope }) => Promise<{ id: string; text: string } | null>;
+  progress: (params: {
+    scope: PanabotScope;
+  }) => Promise<{ activeTool?: string; id: string; text: string } | null>;
   remember: (params: { scope: PanabotScope; text: string }) => Promise<boolean>;
   send: (params: { command: PanabotCommand; scope: PanabotScope }) => Promise<PanabotSnapshot>;
+  setComputerPermissionLevel?: (params: {
+    level: 'none' | 'read_and_workspace' | 'full_control';
+    scope: PanabotScope;
+  }) => Promise<'none' | 'read_and_workspace' | 'full_control'>;
   setConsent: (params: { enabled: boolean }) => Promise<boolean>;
   setRoutineComputer: (params: {
     enabled: boolean;
@@ -338,6 +365,7 @@ export interface PanabotBridge {
   snapshot: (params: { scope: PanabotScope }) => Promise<PanabotSnapshot>;
   startComputer: (params: { scope: PanabotScope; botId: string }) => Promise<boolean>;
   stopComputer: (params: { scope: PanabotScope; sessionOnly?: boolean }) => Promise<void>;
+  stopRemoteComputer?: () => Promise<void>;
   usage: (params: { range: PanabotUsageRange; scope: PanabotScope }) => Promise<PanabotUsageReport>;
   walletBalances: (params: {
     scope: PanabotScope;

@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 
 import type { PanabotRun } from '~common/panabot/contracts';
+import { readAssistantText } from '~common/panabot/responseText';
 
 import type { ModelMessage } from './managedModel';
 
@@ -123,7 +124,10 @@ export function conversationMessages(
     if (summary && turn.sequence <= summary.throughSequence) continue;
     messages.push(
       { content: historicalPrompt(turn, 2_000, sanitize), role: 'user' },
-      { content: compactExcerpt(sanitize(turn.result), 2_000), role: 'assistant' },
+      {
+        content: compactExcerpt(sanitize(readAssistantText(turn.result).text), 2_000),
+        role: 'assistant',
+      },
     );
   }
   return messages;
@@ -140,7 +144,7 @@ export function prepareCompaction(
   for (const turn of candidates) {
     const serialized = compactExcerpt(
       JSON.stringify({
-        assistant: compactExcerpt(sanitize(turn.result), 4_000),
+        assistant: compactExcerpt(sanitize(readAssistantText(turn.result).text), 4_000),
         user: historicalPrompt(turn, 4_000, sanitize),
       }),
       compactionInputLimit,

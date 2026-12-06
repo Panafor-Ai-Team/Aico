@@ -27,7 +27,7 @@ const legacyConnector = z.object({
   workspaceId: z.string().nullish(),
 });
 
-interface CompatibleConnectorTool {
+export interface CompatibleConnectorTool {
   connector: string;
   description: string;
   id: string;
@@ -78,26 +78,70 @@ export function readCompatibleConnectorTools(response: unknown): CompatibleConne
     });
 }
 
+export interface ConnectedConnectorSummary {
+  identifier: string;
+  name: string;
+  sampleTools: string[];
+  toolCount: number;
+}
+
+export function summarizeCompatibleConnectors(
+  tools: CompatibleConnectorTool[],
+): ConnectedConnectorSummary[] {
+  const byConnector = new Map<string, { identifier: string; name: string; tools: string[] }>();
+  for (const tool of tools) {
+    const key = tool.identifier.toLowerCase();
+    const existing = byConnector.get(key) ?? {
+      identifier: tool.identifier,
+      name: tool.connector,
+      tools: [],
+    };
+    existing.tools.push(tool.name);
+    byConnector.set(key, existing);
+  }
+  return [...byConnector.values()]
+    .map(({ identifier, name, tools: list }) => ({
+      identifier,
+      name,
+      sampleTools: list.slice(0, 6),
+      toolCount: list.length,
+    }))
+    .slice(0, 40);
+}
+
 export function findCompatibleConnectorTools(tools: CompatibleConnectorTool[], query: string) {
-  const terms = query
-    .toLowerCase()
-    .split(/[\s_]+/u)
-    .filter(Boolean);
-  return tools
-    .filter((tool) => {
-      const text = [tool.connector, tool.identifier, tool.name, tool.description]
-        .join(' ')
-        .toLowerCase()
-        .replaceAll('_', ' ');
-      return terms.every((term) => text.includes(term));
-    })
-    .sort(
-      (a, b) =>
-        Number(b.name === authenticatedGitHubRepositories) -
-        Number(a.name === authenticatedGitHubRepositories),
-    )
-    .slice(0, 8)
-    .map(({ identifier: _identifier, transport: _transport, ...tool }) => tool);
+  const normalizedQuery = query.toLowerCase().trim();
+  const terms = normalizedQuery.split(/[\s_,/-]+/u).filter(Boolean);
+  const scored = tools.flatMap((tool) => {
+    const nameText = `${tool.connector} ${tool.identifier} ${tool.name}`
+      .toLowerCase()
+      .replaceAll('_', ' ');
+    const fullText = `${nameText} ${tool.description}`.toLowerCase();
+    let score = 1;
+    if (terms.length > 0) {
+      let matched = 0;
+      let nameHits = 0;
+      for (const term of terms) {
+        if (nameText.includes(term)) {
+          matched++;
+          nameHits++;
+        } else if (fullText.includes(term)) {
+          matched++;
+        }
+      }
+      if (matched === 0) return [];
+      const allMatch = matched === terms.length;
+      if (!allMatch && terms.length <= 2) return [];
+      score = (allMatch ? 100 : 10 * matched) + nameHits * 15;
+      if (tool.name.toLowerCase() === normalizedQuery) score += 200;
+    }
+    if (tool.name === authenticatedGitHubRepositories) score += 10;
+    return [{ score, tool }];
+  });
+  return scored
+    .toSorted((a, b) => b.score - a.score || a.tool.name.localeCompare(b.tool.name))
+    .slice(0, 25)
+    .map(({ tool: { identifier: _identifier, transport: _transport, ...rest } }) => rest);
 }
 
 const processedResult = z.object({
@@ -122,7 +166,8 @@ function parseJson(content: string): unknown {
   }
 }
 
-function repositoryPage(content: string) {
+function readRepositoryRows(content: string) {
+  if (!content.trim()) return [];
   // Composio serializes top-level arrays as one JSON object per line.
   let value = parseJson(content) ?? content.trim().split('\n').map(parseJson);
   const envelope = z.record(z.string(), z.unknown());
@@ -130,18 +175,7 @@ function repositoryPage(content: string) {
     const rows = z.array(repository).safeParse(value);
     const single = repository.safeParse(value);
     const repositories = rows.success ? rows.data : single.success ? [single.data] : undefined;
-    if (repositories) {
-      const formatted = JSON.stringify({ repositories });
-      if (formatted.length <= connectorContentLimit) return formatted;
-      const names: string[] = [];
-      let length = '{"repositories":[],"truncated":false}'.length;
-      for (const { full_name } of repositories) {
-        length += JSON.stringify(full_name).length + 1;
-        if (length > connectorContentLimit) break;
-        names.push(full_name);
-      }
-      return JSON.stringify({ repositories: names, truncated: names.length < repositories.length });
-    }
+    if (repositories) return repositories;
     const wrapper = envelope.safeParse(value);
     if (!wrapper.success) break;
     value =
@@ -150,16 +184,42 @@ function repositoryPage(content: string) {
       wrapper.data.items ??
       wrapper.data.data;
   }
-  return content;
+}
+
+function repositoryPage(content: string) {
+  const repositories = readRepositoryRows(content);
+  if (!repositories) return content;
+  const formatted = JSON.stringify({ repositories });
+  if (formatted.length <= connectorContentLimit) return formatted;
+  const names: string[] = [];
+  let length = '{"repositories":[],"truncated":false}'.length;
+  for (const { full_name } of repositories) {
+    length += JSON.stringify(full_name).length + 1;
+    if (length > connectorContentLimit) break;
+    names.push(full_name);
+  }
+  return JSON.stringify({ repositories: names, truncated: names.length < repositories.length });
+}
+
+function readConnectorContent(result: unknown) {
+  const parsed = processedResult.safeParse(result);
+  if (!parsed.success || parsed.data.success === false || parsed.data.state?.isError) return;
+  return parsed.data.content;
+}
+
+export function readGitHubRepositoryNames(result: unknown) {
+  const content = readConnectorContent(result);
+  if (content === undefined) return;
+  const repositories = readRepositoryRows(content);
+  if (!repositories) return;
+  const names = repositories.map(({ full_name }) => full_name);
+  if (names.some((name) => !/^[\w.-]+\/[\w.-]+$/u.test(name))) return;
+  return [...new Set(names)];
 }
 
 export function readCompatibleConnectorResult(name: string, result: unknown) {
-  const parsed = processedResult.safeParse(result);
-  if (!parsed.success || parsed.data.success === false || parsed.data.state?.isError)
-    return { status: 'failed' } as const;
-  const content =
-    name === authenticatedGitHubRepositories
-      ? repositoryPage(parsed.data.content)
-      : parsed.data.content;
+  const raw = readConnectorContent(result);
+  if (raw === undefined) return { status: 'failed' } as const;
+  const content = name === authenticatedGitHubRepositories ? repositoryPage(raw) : raw;
   return { content: content.slice(0, connectorContentLimit), status: 'completed' } as const;
 }

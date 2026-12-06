@@ -38,7 +38,7 @@ export class PanabotConnectors {
     private readonly userId: string,
   ) {}
 
-  private async workspace(organizationId: string | null) {
+  async workspace(organizationId: string | null) {
     if (!organizationId) return undefined;
     const organizations = new OrganizationModel(this.db);
     const [org, membership] = await Promise.all([
@@ -63,27 +63,81 @@ export class PanabotConnectors {
     });
   }
 
+  async listConnected(organizationId: string | null) {
+    const workspaceId = await this.workspace(organizationId);
+    const model = new ConnectorModel(this.db, this.userId, workspaceId);
+    const connectors = (await model.resolveAll()).filter(connectorTransport);
+    if (!connectors.length) return [];
+    const tools = await new ConnectorToolModel(
+      this.db,
+      this.userId,
+      workspaceId,
+    ).queryByConnectorIds(connectors.map(({ id }) => id));
+    const grouped = new Map<string, string[]>();
+    for (const tool of tools) {
+      if (tool.permission === ConnectorToolPermission.disabled) continue;
+      const list = grouped.get(tool.userConnectorId) ?? [];
+      list.push(tool.toolName);
+      grouped.set(tool.userConnectorId, list);
+    }
+    return connectors
+      .flatMap((connector) => {
+        const names = grouped.get(connector.id) ?? [];
+        if (!names.length) return [];
+        return [
+          {
+            identifier: connector.identifier,
+            name: connector.name,
+            sampleTools: names.slice(0, 6),
+            toolCount: names.length,
+          },
+        ];
+      })
+      .slice(0, 40);
+  }
+
   async search(organizationId: string | null, query: string) {
     const workspaceId = await this.workspace(organizationId);
     const model = new ConnectorModel(this.db, this.userId, workspaceId);
     const connectors = (await model.resolveAll()).filter(connectorTransport);
+    if (!connectors.length) return [];
     const tools = await new ConnectorToolModel(
       this.db,
       this.userId,
       workspaceId,
     ).queryByConnectorIds(connectors.map(({ id }) => id));
     const byId = new Map(connectors.map((connector) => [connector.id, connector]));
-    const terms = query.toLowerCase().trim().split(/\s+/u).filter(Boolean);
-    return tools
-      .flatMap((tool) => {
-        const connector = byId.get(tool.userConnectorId);
-        if (!connector) return [];
-        const text = [connector.name, connector.identifier, tool.toolName, tool.description]
-          .join(' ')
-          .toLowerCase();
-        if (!terms.every((term) => text.includes(term))) return [];
-        return [
-          {
+    const normalizedQuery = query.toLowerCase().trim();
+    const terms = normalizedQuery.split(/[\s_,/-]+/u).filter(Boolean);
+    const scored = tools.flatMap((tool) => {
+      if (tool.permission === ConnectorToolPermission.disabled) return [];
+      const connector = byId.get(tool.userConnectorId);
+      if (!connector) return [];
+      const nameText = `${connector.name} ${connector.identifier} ${tool.toolName}`
+        .toLowerCase()
+        .replaceAll('_', ' ');
+      const fullText = `${nameText} ${tool.description ?? ''}`.toLowerCase();
+      let score = 1;
+      if (terms.length > 0) {
+        let matched = 0;
+        let nameHits = 0;
+        for (const term of terms) {
+          if (nameText.includes(term)) {
+            matched++;
+            nameHits++;
+          } else if (fullText.includes(term)) {
+            matched++;
+          }
+        }
+        if (matched === 0) return [];
+        const allMatch = matched === terms.length;
+        if (!allMatch && terms.length <= 2) return [];
+        score = (allMatch ? 100 : 10 * matched) + nameHits * 15;
+        if (tool.toolName.toLowerCase() === normalizedQuery) score += 200;
+      }
+      return [
+        {
+          item: {
             connector: connector.name,
             description: tool.description?.slice(0, 500) ?? '',
             id: tool.id,
@@ -91,9 +145,14 @@ export class PanabotConnectors {
             parameters: tool.inputSchema ?? {},
             requiresApproval: tool.permission === ConnectorToolPermission.needs_approval,
           },
-        ];
-      })
-      .slice(0, 8);
+          score,
+        },
+      ];
+    });
+    return scored
+      .toSorted((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name))
+      .slice(0, 25)
+      .map(({ item }) => item);
   }
 
   async call(input: {

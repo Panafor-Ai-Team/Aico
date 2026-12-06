@@ -19,6 +19,7 @@ export async function saveNativeOutput(
   extension: string,
   bytes: Buffer,
   check: () => void,
+  { overwrite = true }: { overwrite?: boolean } = {},
 ) {
   if (
     !(extension === '.png' || textExtensions.some((type) => extension === '.' + type)) ||
@@ -30,6 +31,7 @@ export async function saveNativeOutput(
   const name = nativePath.basename(selectedPath);
   const path = nativePath.join(directory, name);
   const before = await existing(path);
+  if (before && !overwrite) throw new Error('PANABOT_OUTPUT_EXISTS');
   if (before && !before.isFile()) throw new Error('PANABOT_OUTPUT_TYPE');
   const temp = nativePath.join(directory, '.panabot-' + randomUUID() + '.tmp');
   const handle = await open(temp, 'wx', 0o600);
@@ -41,6 +43,7 @@ export async function saveNativeOutput(
       await handle.close();
     }
     const current = await existing(path);
+    if (current && !overwrite) throw new Error('PANABOT_OUTPUT_EXISTS');
     if (
       current?.dev !== before?.dev ||
       current?.ino !== before?.ino ||

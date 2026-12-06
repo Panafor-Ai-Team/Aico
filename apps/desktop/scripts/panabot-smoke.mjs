@@ -63,6 +63,13 @@ const report = 'Review completed. Q2 reached 15, up from 10 in Q1.';
 const partialReply = 'Review completed.';
 const evidenceDir = process.env.PANABOT_EVIDENCE_DIR;
 const threadMemory = process.env.PANABOT_SMOKE_SCENARIO === 'thread-memory';
+const githubRepositories = process.env.PANABOT_SMOKE_SCENARIO === 'github-repositories';
+const githubTool = 'GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER';
+const githubRepository = 'fixture/private-project';
+let githubRequests = 0;
+const toolPreview = 'I will prepare the agenda.';
+const nextToolPreview = 'I am still working on the files.';
+const toolReplyPauses = [];
 // Optional directory containing a synthetic WAV plus the verified multilingual model.
 // Use an isolated package with whisper-cli installed for this additional voice check.
 const voiceFixture = process.env.PANABOT_VOICE_FIXTURE;
@@ -213,6 +220,28 @@ const gateway = createServer(async (req, res) => {
       res.end(JSON.stringify(result({ success: true })));
       return;
     }
+    if (githubRepositories && url.pathname === '/trpc/tools/composio.executeAction') {
+      assert.equal(req.method, 'POST');
+      assert.equal(req.headers['oidc-auth'], accessToken);
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      assert.deepEqual(JSON.parse(Buffer.concat(chunks).toString()).json, {
+        identifier: 'github',
+        toolArgs: { per_page: 100 },
+        toolSlug: githubTool,
+      });
+      githubRequests += 1;
+      res.end(
+        JSON.stringify(
+          result({
+            content: JSON.stringify({ response_data: [{ full_name: githubRepository }] }),
+            state: { isError: false },
+            success: true,
+          }),
+        ),
+      );
+      return;
+    }
     if (url.pathname === '/webapi/chat/aico') {
       assert.equal(req.headers['oidc-auth'], accessToken);
       const chunks = [];
@@ -235,6 +264,14 @@ const gateway = createServer(async (req, res) => {
         return;
       }
       if (lastMessage === filePrompt) {
+        if (githubRepositories) {
+          sending('text', toolPreview);
+          await new Promise((resolve) => {
+            toolReplyPauses.push(resolve);
+            res.once('close', resolve);
+          });
+          if (res.destroyed) return;
+        }
         const names = (request.tools ?? []).map((tool) => tool.function.name);
         console.info('Tools advertised to this installed agent:', names.join(', '));
         if (names.includes('create_text_file')) {
@@ -258,6 +295,34 @@ const gateway = createServer(async (req, res) => {
         return;
       }
       if (request.messages.at(-1)?.tool_call_id === 'create-agenda') {
+        if (githubRepositories) {
+          sending('text', nextToolPreview);
+          await new Promise((resolve) => {
+            toolReplyPauses.push(resolve);
+            res.once('close', resolve);
+          });
+          if (res.destroyed) return;
+          sending('tool_calls', [
+            {
+              function: {
+                arguments: JSON.stringify({ content: 'Confirm the agenda', name: 'checklist.md' }),
+                name: 'create_text_file',
+              },
+              id: 'create-checklist',
+              index: 0,
+              type: 'function',
+            },
+          ]);
+          sending('stop', 'tool_calls');
+          res.end();
+          return;
+        }
+        sending('text', fileReply);
+        sending('stop', 'stop');
+        res.end();
+        return;
+      }
+      if (githubRepositories && request.messages.at(-1)?.tool_call_id === 'create-checklist') {
         sending('text', fileReply);
         sending('stop', 'stop');
         res.end();
@@ -455,7 +520,26 @@ const gateway = createServer(async (req, res) => {
         { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
       ],
       'organization.getMyAllowedModels': { modelIds: [paidModel] },
-      'connector.list': [],
+      'connector.list': githubRepositories
+        ? [
+            {
+              identifier: 'github',
+              isEnabled: true,
+              metadata: { composio: { connectedAccountId: 'fixture-github-account' } },
+              name: 'GitHub',
+              status: 'connected',
+              tools: [
+                {
+                  crudType: 'read',
+                  id: 'ea0b034e-03be-4c29-875a-a0a0d40cb204',
+                  inputSchema: { properties: { per_page: { type: 'integer' } }, type: 'object' },
+                  permission: 'auto',
+                  toolName: githubTool,
+                },
+              ],
+            },
+          ]
+        : [],
       'connector.listAgentBound': [],
       'recent.getAll': [
         { ...knownTopic, icon: '', routePath: chatPath, status: null, type: 'topic' },
@@ -3047,11 +3131,39 @@ async function runChecks() {
   activeScope = scope;
   await assert.rejects(invoke(page, 'snapshot', { scope }));
   await assert.rejects(getDictationStatus(page, scope));
-  if (threadMemory) {
+  if (threadMemory || githubRepositories) {
     await page.locator('a[href="/me/panabot"]:visible').click();
     await page.getByRole('button', { name: 'Enable on this computer' }).click();
     const guest = await workspace(page);
     await createBot(guest);
+    if (githubRepositories) {
+      const prompt = 'لیست ریپو های منو بده';
+      await submitPrompt(guest, prompt);
+      const run = await terminalRun(page, scope, prompt);
+      assert(run.result.includes(githubRepository));
+      await expect(messages(guest).getByRole('link', { name: githubRepository })).toBeVisible();
+      await expect(
+        messages(guest).getByText('Report-' + run.id.slice(0, 8) + '.txt', { exact: true }),
+      ).toHaveCount(0);
+      assert.equal(githubRequests, 1);
+      assert.equal(calls.length, 0);
+      log('the repository request used the connected GitHub account from the installed app');
+      await submitPrompt(guest, filePrompt);
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toBeVisible();
+      toolReplyPauses[0]();
+      await expect.poll(() => toolReplyPauses.length).toBe(2);
+      assert.equal((await invoke(page, 'progress', { scope }))?.text, toolPreview);
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toBeVisible();
+      await expect(messages(guest).getByText(nextToolPreview, { exact: true })).toHaveCount(0);
+      toolReplyPauses[1]();
+      await terminalRun(page, scope, filePrompt);
+      await expect(messages(guest).getByText(fileReply, { exact: true })).toBeVisible();
+      for (const name of ['agenda.md', 'checklist.md'])
+        await expect(messages(guest).getByText(name, { exact: true })).toBeVisible();
+      await expect(messages(guest).getByText(toolPreview, { exact: true })).toHaveCount(0);
+      log('the streamed preview remained visible through two tool turns until the final reply');
+      return;
+    }
     await verifyThreadMemory({
       calls,
       close,

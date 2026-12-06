@@ -7,6 +7,12 @@ import { promisify } from 'node:util';
 
 import { expect } from '@playwright/test';
 
+import {
+  prepareDesktopFilesFixture,
+  verifyDocumentCreation,
+  verifyDownloadsListing,
+} from './panabot-desktop-files-smoke.mjs';
+
 const exercise = 'Use the Windows test pad to click the check button and type the sample.';
 const sample = 'PanaBot Windows 104';
 const checkStop = 'Check whether desktop controls are available now.';
@@ -191,6 +197,7 @@ export async function verifyComputer({
   terminalRun,
   scope,
 }) {
+  await prepareDesktopFilesFixture(desktop, dir);
   const external = spawn(ps, [...baseArgs, '-EncodedCommand', encoded(fixture)], {
     env: { ...process.env, PANABOT_CASE_DIR: dir },
     stdio: 'ignore',
@@ -248,6 +255,8 @@ export async function verifyComputer({
     console.info(
       'WINDOWS CONTROL: model discovered a real external HWND, read its UI, clicked its native button and typed into its text box',
     );
+    await verifyDownloadsListing({ guest, page, scope, submitPrompt, terminalRun });
+    await verifyDocumentCreation({ dir, guest, page, scope, submitPrompt, terminalRun });
     const hotkey = `
 Add-Type @'
 using System.Runtime.InteropServices;

@@ -99,7 +99,7 @@ export function Conversation(props: {
       const reply = entries[1];
       if (reply && run.result) {
         reply.attachments = props.state.snapshot.artifacts
-          .filter(({ runId }) => runId === run.id)
+          .filter(({ namedFile, runId }) => runId === run.id && namedFile)
           .map(attachment);
       }
       return entries;

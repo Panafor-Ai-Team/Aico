@@ -34,6 +34,53 @@ const loadPdfjs = (): Promise<PdfjsModule> => {
   return pdfjsPromise;
 };
 
+/** Extract a bounded text excerpt from a user-selected PDF without rendering or external resources. */
+export async function pdfTextPreview(bytes: Uint8Array) {
+  const { getDocument } = await loadPdfjs();
+  const task = getDocument({
+    data: Uint8Array.from(bytes),
+    isEvalSupported: false,
+    useSystemFonts: false,
+  });
+  try {
+    const document = await task.promise;
+    const chunks: string[] = [];
+    let remaining = 16_000;
+    let readPages = 0;
+    for (let n = 1; n <= Math.min(document.numPages, 32) && remaining > 0; n++) {
+      const page = await document.getPage(n);
+      try {
+        const stream = page.streamTextContent().getReader();
+        try {
+          while (remaining > 0) {
+            const { done, value } = await stream.read();
+            if (done) break;
+            for (const item of value.items) {
+              if (!('str' in item)) continue;
+              const text = (item.str + (item.hasEOL ? '\n' : ' ')).slice(0, remaining);
+              chunks.push(text);
+              remaining -= text.length;
+              if (!remaining) break;
+            }
+          }
+        } finally {
+          await stream.cancel();
+        }
+        readPages++;
+      } finally {
+        page.cleanup();
+      }
+    }
+    return {
+      pages: document.numPages,
+      text: chunks.join(''),
+      truncated: !remaining || readPages < document.numPages,
+    };
+  } finally {
+    await task.destroy();
+  }
+}
+
 /**
  * Loads PDF files page by page using the official pdfjs-dist library.
  */

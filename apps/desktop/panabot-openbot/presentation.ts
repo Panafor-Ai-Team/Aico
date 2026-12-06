@@ -12,6 +12,7 @@ import type {
   PanabotRun,
   PanabotThread,
 } from '../src/common/panabot/contracts';
+import { readAssistantText } from '../src/common/panabot/responseText';
 import type { EmbeddedWorkspace } from './contract';
 
 export function runReasonLabel(state: EmbeddedWorkspace, run: PanabotRun) {
@@ -105,7 +106,11 @@ export function runMessages(run: PanabotRun, partial: string | undefined): Agent
     time: '',
     turnId: run.id,
   };
-  const text = run.result || partial;
+  const text = run.result
+    ? readAssistantText(run.result).text
+    : run.status === 'running'
+      ? partial
+      : undefined;
   return text
     ? [
         prompt,

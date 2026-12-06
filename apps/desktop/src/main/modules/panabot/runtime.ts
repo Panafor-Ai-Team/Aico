@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import { isManagedAutoModelId, MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
 
 import type {
@@ -17,12 +19,40 @@ import {
   saveAccountMemoryTool,
 } from './accountMemory';
 import {
+  agentManagementTools,
+  executeAgentManagementTool,
+  isAgentManagementTool,
+} from './agentManagement';
+import {
+  type BrowserAutomationHandle,
+  browserAutomationTools,
+  executeBrowserAutomationTool,
+  isBrowserAutomationTool,
+} from './browser/tools';
+import { collaborationTools, executeCollaborationTool, isCollaborationTool } from './collaboration';
+import {
   conversationMessages,
   conversationSummaryLimit,
   prepareCompaction,
 } from './conversationContext';
+import { advancedCrmTools, isAdvancedCrmTool } from './crm/advancedCrm';
 import type { ComputerSession } from './device/computer';
-import { PanabotFiles, redactSensitiveText } from './files';
+import {
+  ensureBotWorkspace,
+  executeFilesystemTool,
+  filesystemTools,
+  isFilesystemTool,
+} from './device/filesystem';
+import {
+  type ApproveSystemAction,
+  type SessionPermissionLevel,
+  SystemPermissionGate,
+} from './device/permissions';
+import type { PanabotShellManager } from './device/shell';
+import { isShellTool, shellTools } from './device/shell';
+import { emailTools, isEmailTool } from './email/imapSmtp';
+import { eventWaitTools, isEventWaitTool } from './events/eventBridge';
+import { type AttachmentMediaPart, PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
   browserSelectionTool,
@@ -33,13 +63,21 @@ import {
   userQuestion,
 } from './fileTools';
 import type { PanabotInstallation } from './installation';
+import { isLocalMcpTool, localMcpTools } from './localMcp';
 import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
-import type { ApproveConnector } from './panaChatTools';
+import type { ApproveConnector, ConnectorApproval } from './panaChatTools';
 import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
 import { PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
+import {
+  executeMemoryOrHistoryTool,
+  isMemoryOrHistoryTool,
+  memoryAndHistoryTools,
+} from './scopedMemory';
+import { isSitePublishingTool, sitePublishingTools } from './sites/publisher';
 import { matchUsageCosts } from './usageCosts';
+import { executeRichOutputTool, isRichOutputTool, richOutputTools } from './visualsAndDashboards';
 
 export interface Workspace {
   directory: string;
@@ -48,11 +86,12 @@ export interface Workspace {
   scope: PanabotScope;
 }
 export interface BrowserReader {
+  automation?: (scope: PanabotScope, botId: string) => Promise<BrowserAutomationHandle>;
   available: (scope: PanabotScope, botId: string) => boolean;
   read: (scope: PanabotScope, botId: string) => Promise<{ origin: string; text: string }>;
 }
 interface Worker extends Workspace {
-  active?: { abort: AbortController; id: string; sent: boolean; text: string };
+  active?: { abort: AbortController; activeTool?: string; id: string; sent: boolean; text: string };
   busy: boolean;
   live: boolean;
 }
@@ -60,6 +99,12 @@ interface Worker extends Workspace {
 interface ScheduledComputer {
   open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
   stop: (session: ComputerSession) => void;
+}
+
+export interface SystemToolProvider {
+  approveAction: ApproveSystemAction;
+  getLevel: (scope: PanabotScope, run: PanabotRun) => SessionPermissionLevel;
+  shellManager: PanabotShellManager;
 }
 
 const desktopAccessTool = {
@@ -72,15 +117,8 @@ const desktopAccessTool = {
   type: 'function',
 };
 
-function directUserChat(scope: PanabotScope, run: PanabotRun) {
-  return (
-    run.origin === 'chat' &&
-    !run.parentId &&
-    !run.groupId &&
-    !run.workflow &&
-    !run.routine &&
-    (run.walletOrganizationId ?? scope.organizationId) === scope.organizationId
-  );
+function directUserChat(run: PanabotRun) {
+  return run.origin === 'chat' && !run.parentId && !run.groupId && !run.workflow && !run.routine;
 }
 
 const summaryOutputTokens = 2_048;
@@ -115,6 +153,7 @@ export class PanabotRuntime {
       run: PanabotRun,
       signal: AbortSignal,
     ) => Promise<ComputerSession | undefined>,
+    private readonly systemTools?: SystemToolProvider,
   ) {}
 
   start() {
@@ -329,10 +368,11 @@ export class PanabotRuntime {
   liveProgress(scope: PanabotScope) {
     const directory = scopeDirectory(this.storageRoot, scope);
     const active = this.workspaces.get(directory)?.active;
-    if (!active || active.abort.signal.aborted || !active.text) return null;
+    if (!active || active.abort.signal.aborted || (!active.text && !active.activeTool)) return null;
     return {
+      ...(active.activeTool && { activeTool: active.activeTool }),
       id: active.id,
-      text: this.vaultRedactor(directory)(redactSensitiveText(active.text)),
+      text: active.text ? this.vaultRedactor(directory)(redactSensitiveText(active.text)) : '',
     };
   }
 
@@ -376,24 +416,32 @@ export class PanabotRuntime {
     while (worker.live) {
       const run = worker.repo.nextQueuedRun();
       if (!run) return;
-      const active = { abort: new AbortController(), id: run.id, sent: false, text: '' };
+      const active: NonNullable<Worker['active']> = {
+        abort: new AbortController(),
+        id: run.id,
+        sent: false,
+        text: '',
+      };
       worker.active = active;
-      const deadline = AbortSignal.any([active.abort.signal, AbortSignal.timeout(5 * 60_000)]);
+      const timeLimit = AbortSignal.timeout(15 * 60_000);
+      const deadline = AbortSignal.any([active.abort.signal, timeLimit]);
       let computer: ComputerSession | undefined;
       let received = false;
       let dispatched: string | undefined;
       try {
-        const direct = directUserChat(worker.scope, run);
+        const directChat = directUserChat(run);
+        const direct =
+          directChat &&
+          (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId;
         if (run.routine && worker.repo.routineAllowsComputer(run)) {
           computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
         } else if (direct) {
           computer = this.getComputer(worker.scope, run);
         }
         let signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
-        let lastTurn = computer ? 11 : 2;
+        let lastTurn = computer ? 32 : 16;
         let desktopAccessRequested = false;
         const payer = billingScope(worker.scope, run.walletOrganizationId);
-        const messages = await this.messages(worker, run);
         signal.throwIfAborted();
         const check = () => {
           if (!worker.live || worker.repo.getRun(run.id)?.status !== 'running')
@@ -402,6 +450,39 @@ export class PanabotRuntime {
         };
         const redact = this.vaultRedactor(worker.directory);
         const sanitize = (text: string) => redact(redactSensitiveText(text));
+        const approve = (request: Omit<ConnectorApproval, 'botName'>) =>
+          run.origin === 'chat' && !run.parentId
+            ? this.approveConnector(
+                {
+                  args: sanitize(request.args).slice(0, 2_000),
+                  botName: worker.repo.getBot(run.botId)?.name ?? '',
+                  connector: sanitize(request.connector),
+                  tool: sanitize(request.tool),
+                },
+                signal,
+              )
+            : Promise.resolve(false);
+        let text: string | undefined;
+        const connectedSummary = await this.describeConnectedConnectors(
+          worker.scope,
+          direct,
+          signal,
+        );
+        const botWorkspaceDir = await ensureBotWorkspace(worker.directory, run.botId);
+        const permissionGate = this.systemTools
+          ? new SystemPermissionGate(() => {
+              if (run.routine && worker.repo.routineAllowsComputer(run)) return 'full_control';
+              const configured = this.systemTools!.getLevel(worker.scope, run);
+              if (configured !== 'none') return configured;
+              return computer ? 'read_and_workspace' : 'none';
+            }, this.systemTools.approveAction)
+          : undefined;
+        const messages = await this.messages(
+          worker,
+          run,
+          connectedSummary,
+          permissionGate && permissionGate.level !== 'none' ? botWorkspaceDir : undefined,
+        );
         const beforeSend = () => {
           check();
           dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
@@ -423,7 +504,7 @@ export class PanabotRuntime {
             });
           dispatched = undefined;
         };
-        const context = worker.repo.conversationContext(run);
+        const context = text === undefined ? worker.repo.conversationContext(run) : undefined;
         if (context) {
           let { summary } = context;
           if (context.candidates.length) {
@@ -443,6 +524,7 @@ export class PanabotRuntime {
             const text = sanitize(response.text).trim();
             if (
               !response.calls.length &&
+              !response.hasRawToolCall &&
               response.finishReason !== 'length' &&
               response.finishReason !== 'max_tokens' &&
               text.length &&
@@ -486,11 +568,15 @@ export class PanabotRuntime {
             prompt: sharedMemory.prompt,
           };
         };
-        let text: string | undefined;
         const requestedFiles = new Map<string, ReturnType<typeof requestedFile>>();
+        const generatedBinaries: Array<{ bytes: Buffer; name: string }> = [];
+        const callSignatureCounts = new Map<string, number>();
+        let sawToolTurn = false;
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
-        for (let turn = 0; turn <= lastTurn; turn++) {
+        const runBot = worker.repo.getBot(run.botId);
+        let activeModelId = run.model;
+        for (let turn = 0; text === undefined && turn <= lastTurn; turn++) {
           check();
           const desktopAtDispatch = computer;
           const mayRequestDesktop = !!(
@@ -501,6 +587,10 @@ export class PanabotRuntime {
           );
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
+          const browserAutomationAvailable = Boolean(
+            reader?.automation &&
+            (direct || (run.routine && worker.repo.routineAllowsComputer(run))),
+          );
           const outbound = messages.map((message) => ({
             ...message,
             content: redact(redactSensitiveText(message.content)),
@@ -511,38 +601,90 @@ export class PanabotRuntime {
               })),
             }),
           }));
-          const response = await this.model.complete(payer, run.model, outbound, signal, {
+          if (turn === lastTurn)
+            outbound[0]!.content +=
+              '\n\nTool execution has ended for this request. Give the final answer using the completed tool results. Explain anything you could not verify.';
+          const offeredTools =
+            turn < lastTurn
+              ? [
+                  ...(computer?.tools ?? []),
+                  ...(permissionGate && permissionGate.level !== 'none'
+                    ? [...filesystemTools, ...shellTools]
+                    : []),
+                  ...(browserAutomationAvailable ? browserAutomationTools : []),
+                  ...(mayRequestDesktop ? [desktopAccessTool] : []),
+                  createFileTool,
+                  ...panaChatTools,
+                  ...memoryAndHistoryTools,
+                  ...richOutputTools,
+                  ...collaborationTools,
+                  ...agentManagementTools,
+                  ...eventWaitTools,
+                  ...advancedCrmTools,
+                  ...sitePublishingTools,
+                  ...(worker.repo.email.listAccounts().length ? emailTools : []),
+                  ...(worker.repo.localMcp.listServers().some((s) => s.enabled)
+                    ? localMcpTools
+                    : []),
+                  ...fileTools(run.attachmentIds),
+                  ...(questionsAvailable ? [askUserTool] : []),
+                  ...(browserAvailable ? [browserSelectionTool] : []),
+                ]
+              : [];
+          const requestOpts = {
             accountMemory: () => accountMemory(turn === 0),
             beforeSend,
-            onText: (text) => {
-              if (worker.live && !signal.aborted) active.text = text;
+            onText: (chunk: string) => {
+              if (!sawToolTurn && worker.live && !signal.aborted) active.text = chunk;
             },
             reasoningEffort: run.reasoningEffort,
-            tools:
-              turn < lastTurn
-                ? [
-                    ...(computer?.tools ?? []),
-                    ...(mayRequestDesktop ? [desktopAccessTool] : []),
-                    createFileTool,
-                    ...panaChatTools,
-                    ...fileTools(run.attachmentIds),
-                    ...(questionsAvailable ? [askUserTool] : []),
-                    ...(browserAvailable ? [browserSelectionTool] : []),
-                  ]
-                : [],
-          });
+            tools: offeredTools,
+          };
+          let response: Awaited<ReturnType<PanabotManagedModel['complete']>>;
+          try {
+            response = await this.model.complete(
+              payer,
+              activeModelId,
+              outbound,
+              signal,
+              requestOpts,
+            );
+          } catch (error) {
+            if (
+              error instanceof PanabotRunError &&
+              ['PANABOT_RATE_LIMIT', 'PANABOT_UNAVAILABLE'].includes(error.message) &&
+              runBot?.fallbackModel &&
+              runBot.fallbackModel !== activeModelId
+            ) {
+              activeModelId = runBot.fallbackModel;
+              worker.repo.appendRunEvent(run.id, 'model.fallback');
+              response = await this.model.complete(
+                payer,
+                activeModelId,
+                outbound,
+                signal,
+                requestOpts,
+              );
+            } else {
+              throw error;
+            }
+          }
           received = true;
           settle(response);
+          if (response.hasRawToolCall && !response.calls.length)
+            throw new Error(turn === lastTurn ? 'PANABOT_TOOL_LIMIT' : 'PANABOT_TOOL_INPUT');
           if (!response.calls.length) {
             text = response.text;
             break;
           }
-          active.text = '';
+          // Keep the current preview while tools are running. A later turn can
+          // still call another tool, so its text waits for a completed reply.
+          sawToolTurn = true;
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
           );
           if (turn < lastTurn && actions.some(({ function: tool }) => isPanaChatTool(tool.name)))
-            lastTurn = Math.max(lastTurn, 8);
+            lastTurn = Math.max(lastTurn, 24);
           if (
             questionsAvailable &&
             turn < lastTurn &&
@@ -558,8 +700,18 @@ export class PanabotRuntime {
           let desktopImage: string | undefined;
           for (const call of response.calls) {
             check();
+            active.activeTool = call.function.name;
+            const callSig = `${call.function.name}:${call.function.arguments}`;
+            const repeatCount = (callSignatureCounts.get(callSig) ?? 0) + 1;
+            callSignatureCounts.set(callSig, repeatCount);
             let output: string;
-            if (call.function.name === saveAccountMemoryTool.function.name) {
+            if (repeatCount >= 3) {
+              output = JSON.stringify({
+                status: 'loop_detected',
+                message:
+                  'This exact tool call with identical arguments was already executed twice. Use the previous result or choose a different approach.',
+              });
+            } else if (call.function.name === saveAccountMemoryTool.function.name) {
               const next =
                 sharedMemory &&
                 !proposed &&
@@ -585,18 +737,7 @@ export class PanabotRuntime {
                   signal,
                   {
                     allowPersonal: direct,
-                    approve: (approval) =>
-                      run.origin === 'chat' && !run.parentId
-                        ? this.approveConnector(
-                            {
-                              args: sanitize(approval.args).slice(0, 2_000),
-                              botName: worker.repo.getBot(run.botId)?.name ?? '',
-                              connector: sanitize(approval.connector),
-                              tool: sanitize(approval.tool),
-                            },
-                            signal,
-                          )
-                        : Promise.resolve(false),
+                    approve,
                   },
                 ),
               );
@@ -614,7 +755,7 @@ export class PanabotRuntime {
                   if (granted) {
                     computer = granted;
                     signal = AbortSignal.any([deadline, granted.signal]);
-                    lastTurn = 11;
+                    lastTurn = Math.max(lastTurn, 32);
                     output = JSON.stringify({
                       status: 'granted',
                       message:
@@ -640,6 +781,40 @@ export class PanabotRuntime {
                   });
                 }
               }
+            } else if (isFilesystemTool(call.function.name)) {
+              if (!permissionGate || permissionGate.level === 'none') {
+                output = JSON.stringify({
+                  message: 'Request desktop/system access first with request_desktop_access.',
+                  status: 'unavailable',
+                });
+              } else {
+                output = sanitize(
+                  await executeFilesystemTool(
+                    call.function.name,
+                    call.function.arguments,
+                    botWorkspaceDir,
+                    permissionGate,
+                    signal,
+                  ),
+                );
+              }
+            } else if (isShellTool(call.function.name)) {
+              if (!permissionGate || !this.systemTools || permissionGate.level === 'none') {
+                output = JSON.stringify({
+                  message: 'Request desktop/system access first with request_desktop_access.',
+                  status: 'unavailable',
+                });
+              } else {
+                output = sanitize(
+                  await this.systemTools.shellManager.execute(
+                    call.function.name,
+                    call.function.arguments,
+                    botWorkspaceDir,
+                    permissionGate,
+                    signal,
+                  ),
+                );
+              }
             } else if (call.function.name.startsWith('desktop_')) {
               if (
                 !computer ||
@@ -656,6 +831,117 @@ export class PanabotRuntime {
               check();
               output = sanitize(action.text);
               desktopImage = action.image ?? desktopImage;
+            } else if (isCollaborationTool(call.function.name)) {
+              output = sanitize(
+                executeCollaborationTool(
+                  worker.repo.collaboration,
+                  {
+                    enqueueAgentWork: ({ botId: targetBot, groupId, prompt }) => {
+                      const before = new Set(worker.repo.snapshot().runs.map((r) => r.id));
+                      const nextSnap = worker.repo.execute({
+                        botId: targetBot,
+                        commandId: randomUUID(),
+                        ...(groupId && { groupId }),
+                        prompt,
+                        type: 'startRun',
+                      });
+                      const created = nextSnap.runs.find((r) => !before.has(r.id));
+                      return created?.id ?? '';
+                    },
+                    getBotName: (id) => worker.repo.getBot(id)?.name,
+                  },
+                  call.function.name,
+                  call.function.arguments,
+                  {
+                    botId: run.botId,
+                    botName: runBot?.name ?? 'Agent',
+                    groupId: run.groupId,
+                  },
+                ),
+              );
+            } else if (isAgentManagementTool(call.function.name)) {
+              output = sanitize(
+                executeAgentManagementTool(
+                  worker.repo,
+                  call.function.name,
+                  call.function.arguments,
+                  run.model,
+                ),
+              );
+            } else if (isEventWaitTool(call.function.name)) {
+              output = sanitize(
+                worker.repo.eventWaits.executeTool(call.function.name, call.function.arguments, {
+                  botId: run.botId,
+                  runId: run.id,
+                }),
+              );
+            } else if (isAdvancedCrmTool(call.function.name)) {
+              output = sanitize(
+                worker.repo.crm.executeTool(call.function.name, call.function.arguments),
+              );
+            } else if (isSitePublishingTool(call.function.name)) {
+              output = sanitize(
+                await worker.repo.sites.executeTool(
+                  call.function.name,
+                  call.function.arguments,
+                  { botId: run.botId, workspaceDir: botWorkspaceDir },
+                  permissionGate,
+                  signal,
+                ),
+              );
+            } else if (isEmailTool(call.function.name)) {
+              output = sanitize(
+                await worker.repo.email.executeTool(
+                  call.function.name,
+                  call.function.arguments,
+                  permissionGate,
+                  signal,
+                ),
+              );
+            } else if (isLocalMcpTool(call.function.name)) {
+              output = sanitize(
+                await worker.repo.localMcp.executeAgentTool(
+                  call.function.name,
+                  call.function.arguments,
+                  permissionGate,
+                  signal,
+                ),
+              );
+            } else if (isMemoryOrHistoryTool(call.function.name)) {
+              output = sanitize(
+                executeMemoryOrHistoryTool(
+                  worker.repo.memory,
+                  call.function.name,
+                  call.function.arguments,
+                  {
+                    botId: run.botId,
+                    groupId: run.groupId,
+                    threadId: run.threadId,
+                  },
+                ),
+              );
+            } else if (isRichOutputTool(call.function.name)) {
+              const rich = await executeRichOutputTool(
+                worker.repo.richOutputs,
+                call.function.name,
+                call.function.arguments,
+                { botId: run.botId, runId: run.id },
+                signal,
+                {
+                  generateImage: (prompt, aspectRatio, s) =>
+                    this.model.generateImage(payer, prompt, aspectRatio, s),
+                  generateVideo: (prompt, durationSeconds, s) =>
+                    this.model.generateVideo(payer, prompt, durationSeconds, s),
+                },
+              );
+              check();
+              output = sanitize(rich.text);
+              if (rich.generatedBinary) generatedBinaries.push(rich.generatedBinary);
+              if (rich.formPrompt) {
+                waiting = worker.repo.askUser(run.id, sanitize(rich.formPrompt));
+                worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                break;
+              }
             } else if (call.function.name === createFileTool.function.name) {
               try {
                 const file = requestedFile(call.function.arguments);
@@ -669,6 +955,26 @@ export class PanabotRuntime {
                   error:
                     'Invalid filename or content. Use a supported text extension and a single filename.',
                 });
+              }
+            } else if (isBrowserAutomationTool(call.function.name)) {
+              if (!browserAutomationAvailable || !reader?.automation) {
+                output = JSON.stringify({ status: 'unavailable' });
+              } else {
+                const handle = await reader.automation(worker.scope, run.botId);
+                const action = await executeBrowserAutomationTool(
+                  call.function.name,
+                  call.function.arguments,
+                  handle,
+                  signal,
+                );
+                check();
+                output = sanitize(action.text);
+                if (action.image) desktopImage = action.image;
+                if (action.handoffQuestion) {
+                  waiting = worker.repo.askUser(run.id, sanitize(action.handoffQuestion));
+                  worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                  break;
+                }
               }
             } else if (call.function.name === browserSelectionTool.function.name) {
               if (
@@ -698,6 +1004,8 @@ export class PanabotRuntime {
             worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
             messages.push({ content: output, role: 'tool', tool_call_id: call.id });
           }
+          active.activeTool = undefined;
+          if (waiting) break;
           if (desktopImage) {
             // Keep only the most recent screen image in this run's transient model context.
             for (const message of messages) delete message.desktopImage;
@@ -717,13 +1025,29 @@ export class PanabotRuntime {
         const files: PanabotArtifact[] = [];
         let committed = false;
         try {
-          if (!requestedFiles.size) files.push(await worker.files.report(run.id, clean));
+          if (!requestedFiles.size && !generatedBinaries.length)
+            files.push(await worker.files.report(run.id, clean));
           for (const file of requestedFiles.values()) {
             check();
             files.push(await worker.files.report(run.id, file.content, file.name));
           }
-          if (worker.live && !signal.aborted)
+          for (const bin of generatedBinaries) {
+            check();
+            files.push(await worker.files.binaryArtifact(run.id, bin.name, bin.bytes));
+          }
+          if (worker.live && !signal.aborted) {
             committed = worker.repo.completeRun(run.id, clean, files);
+            if (committed && run.groupId) {
+              worker.repo.collaboration.postChannelMessage({
+                artifactIds: files.map((f) => f.id),
+                content: clean,
+                groupId: run.groupId,
+                senderId: run.botId,
+                senderKind: 'agent',
+                senderName: runBot?.name ?? 'Agent',
+              });
+            }
+          }
         } finally {
           if (!committed) await Promise.all(files.map((file) => worker.files.discardReport(file)));
         }
@@ -745,9 +1069,11 @@ export class PanabotRuntime {
                 ? 'needs_review'
                 : 'failed';
           const reason =
-            error instanceof Error && /^PANABOT_[A-Z_]+$/.test(error.message)
-              ? error.message
-              : 'PANABOT_RUN_INTERRUPTED';
+            timeLimit.aborted && deadline.reason === timeLimit.reason
+              ? 'PANABOT_RUN_DEADLINE'
+              : error instanceof Error && /^PANABOT_[A-Z_]+$/.test(error.message)
+                ? error.message
+                : 'PANABOT_RUN_INTERRUPTED';
           worker.repo.transitionRun(run.id, status, { reason });
         }
       } finally {
@@ -757,25 +1083,133 @@ export class PanabotRuntime {
     }
   }
 
-  private async messages(worker: Worker, run: PanabotRun): Promise<ModelMessage[]> {
+  private async describeConnectedConnectors(
+    scope: PanabotScope,
+    allowPersonal: boolean,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    try {
+      const current = await this.model.listConnectedConnectors(scope, signal);
+      const personal =
+        scope.organizationId && allowPersonal
+          ? await this.model.listConnectedConnectors(
+              { organizationId: null, ownerKey: scope.ownerKey },
+              signal,
+            )
+          : [];
+      const lines: string[] = [];
+      if (current.length) {
+        lines.push(
+          'Connected workspace PanaChat accounts (use connectionScope "current"): ' +
+            current.map((c) => `${c.name} [${c.identifier}] (${c.toolCount} tools)`).join(', '),
+        );
+      }
+      if (personal.length) {
+        lines.push(
+          'Connected personal PanaChat accounts (use connectionScope "personal"): ' +
+            personal.map((c) => `${c.name} [${c.identifier}] (${c.toolCount} tools)`).join(', '),
+        );
+      }
+      return lines.length ? lines.join('\n') : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Answer a side question using the current conversation context WITHOUT mutating
+   * the main conversation history or persisting a run in the thread timeline.
+   */
+  async askSideQuestion(
+    scope: PanabotScope,
+    botId: string,
+    question: string,
+    threadId?: string,
+  ): Promise<{ answer: string }> {
+    return this.withWorkspace(scope, async ({ directory, repo }, check) => {
+      const bot = repo.getBot(botId);
+      if (!bot || bot.archived) throw new Error('PANABOT_NOT_FOUND');
+      const redact = this.vaultRedactor(directory);
+      const sanitize = (text: string) => redact(redactSensitiveText(text));
+      const history = repo
+        .history(botId, undefined, threadId ?? null)
+        .runs.slice(0, 6)
+        .reverse();
+      const sideMessages: ModelMessage[] = [
+        {
+          content: sanitize(
+            `${bot.instructions || 'Help the user concisely.'}\n\nThis is a side question. Answer directly using the prior conversation context without modifying tasks or calling tools.`,
+          ),
+          role: 'system',
+        },
+      ];
+      for (const item of history) {
+        if (item.status !== 'succeeded') continue;
+        sideMessages.push(
+          { content: sanitize(item.prompt.slice(0, 1200)), role: 'user' },
+          { content: sanitize(item.result.slice(0, 1600)), role: 'assistant' },
+        );
+      }
+      sideMessages.push({ content: sanitize(question.trim().slice(0, 4000)), role: 'user' });
+      const response = await this.model.complete(
+        scope,
+        bot.model,
+        sideMessages,
+        AbortSignal.timeout(90_000),
+        { beforeSend: check, maxOutputTokens: 2048, reasoningEffort: 'low' },
+      );
+      check();
+      return { answer: sanitize(response.text) };
+    });
+  }
+
+  private async messages(
+    worker: Worker,
+    run: PanabotRun,
+    connectedSummary?: string,
+    workspaceDir?: string,
+  ): Promise<ModelMessage[]> {
     const files: string[] = [];
+    const mediaParts: AttachmentMediaPart[] = [];
     for (const id of run.attachmentIds) {
       if (!worker.live) throw new Error('PANABOT_WORKSPACE_CLOSED');
       const file = worker.repo.getAttachment(id);
       if (!file) throw new Error('PANABOT_FILE_MISSING');
       files.push(await worker.files.excerpt(file));
+      const media = await worker.files.mediaPart(file);
+      if (media) mediaParts.push(media);
     }
+    const agentMemories = worker.repo.memory
+      .list('agent', run.botId)
+      .slice(0, 8)
+      .map((m) => `- ${m.content}`);
+    const channelHistory = run.groupId
+      ? worker.repo.collaboration
+          .listChannelMessages(run.groupId, 12)
+          .map((m) => `[${m.senderName}]: ${m.content.slice(0, 600)}`)
+      : [];
     const messages: ModelMessage[] = [
       {
         content: redactSensitiveText(
           [
             run.instructions || 'Help the user with the task in their language.',
-            'Use the desktop tools or request_desktop_access for requests to connect to or operate the user’s local computer. In direct chat, for “my repositories” use the GitHub account connected to PanaChat. Pass connectionScope "personal" both when finding and calling the tool that lists repositories for the authenticated user, including when the active wallet belongs to an organization.',
+            'Use local filesystem tools (fs_list_dir, fs_read_file, fs_write_file, fs_edit_file, fs_glob, fs_grep) and shell tools (shell_run) for file and command tasks instead of clicking GUI windows. Call request_desktop_access first if system/computer tools are not yet enabled.',
+            ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
+            'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
+            ...(connectedSummary ? [connectedSummary] : []),
+            ...(agentMemories.length ? ['Saved agent memories:\n' + agentMemories.join('\n')] : []),
+            ...(channelHistory.length
+              ? ['Shared team channel history:\n' + channelHistory.join('\n')]
+              : []),
           ].join('\n\n'),
         ),
         role: 'system',
       },
-      { content: redactSensitiveText(run.prompt), role: 'user' },
+      {
+        content: redactSensitiveText(run.prompt),
+        ...(mediaParts.length && { mediaParts }),
+        role: 'user',
+      },
     ];
     if (files.length)
       messages.push({

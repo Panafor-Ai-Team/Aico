@@ -19,6 +19,7 @@ import type {
   PanabotWalletBalance,
   PanabotWalletCharge,
 } from '~common/panabot/contracts';
+import { extractRawToolCalls, readAssistantText } from '~common/panabot/responseText';
 
 import {
   accountMemoryInput,
@@ -27,11 +28,15 @@ import {
   saveAccountMemoryTool,
 } from './accountMemory';
 import {
+  type CompatibleConnectorTool,
+  type ConnectedConnectorSummary,
   findCompatibleConnectorTools,
   readCompatibleConnectorResult,
   readCompatibleConnectorTools,
+  summarizeCompatibleConnectors,
 } from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
+import type { AttachmentMediaPart } from './files';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -211,6 +216,7 @@ type ToolCalls = ReturnType<typeof parseToolCalls>;
 export interface ModelMessage {
   content: string;
   desktopImage?: string;
+  mediaParts?: AttachmentMediaPart[];
   role: 'assistant' | 'tool' | 'user' | 'system';
   tool_call_id?: string;
   tool_calls?: ToolCalls;
@@ -218,6 +224,7 @@ export interface ModelMessage {
 interface ModelTurn {
   calls: ToolCalls;
   finishReason?: string;
+  hasRawToolCall?: boolean;
   resolvedModelId?: string;
   text: string;
   totalTokens?: number;
@@ -321,7 +328,9 @@ export class PanabotManagedModel {
         return blocked('PANABOT_SCOPE_DENIED');
       if (
         response.status === 404 &&
-        (procedure === 'connector.searchForPanabot' || procedure === 'connector.callForPanabot') &&
+        (procedure === 'connector.listConnectedForPanabot' ||
+          procedure === 'connector.searchForPanabot' ||
+          procedure === 'connector.callForPanabot') &&
         missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
       )
         throw new ConnectorProcedureUnavailable();
@@ -390,30 +399,118 @@ export class PanabotManagedModel {
       if (!tool) return { status: 'unavailable' };
       if (tool.requiresApproval && input.approved !== true)
         return { connector: tool.connector, name: tool.name, status: 'approval_required' };
-      const result =
-        tool.transport === 'composio'
-          ? await this.query(
-              scope.ownerKey,
-              'composio.executeAction',
-              { identifier: tool.identifier, toolArgs: input.args, toolSlug: tool.name },
-              signal,
-              'POST',
-              60_000,
-              'tools',
-            )
-          : await this.query(
-              scope.ownerKey,
-              'connector.callTool',
-              {
-                args: JSON.stringify(input.args),
-                identifier: tool.identifier,
-                toolName: tool.name,
-              },
-              signal,
-              'POST',
-              60_000,
-            );
+      const result = await this.executeCompatibleTool(scope.ownerKey, tool, input.args, signal);
       return readCompatibleConnectorResult(tool.name, result);
+    }
+  }
+
+  private executeCompatibleTool(
+    ownerKey: string,
+    tool: CompatibleConnectorTool,
+    args: Record<string, unknown>,
+    signal: AbortSignal,
+  ) {
+    if (tool.transport === 'composio')
+      return this.query(
+        ownerKey,
+        'composio.executeAction',
+        { identifier: tool.identifier, toolArgs: args, toolSlug: tool.name },
+        signal,
+        'POST',
+        60_000,
+        'tools',
+      );
+    return this.query(
+      ownerKey,
+      'connector.callTool',
+      { args: JSON.stringify(args), identifier: tool.identifier, toolName: tool.name },
+      signal,
+      'POST',
+      60_000,
+    );
+  }
+
+  async listConnectedConnectors(
+    scope: PanabotScope,
+    signal: AbortSignal,
+  ): Promise<ConnectedConnectorSummary[]> {
+    const schema = z.array(
+      z.object({
+        identifier: z.string(),
+        name: z.string(),
+        sampleTools: z.array(z.string()),
+        toolCount: z.number().int().nonnegative(),
+      }),
+    );
+    try {
+      const result = await this.query(
+        scope.ownerKey,
+        'connector.listConnectedForPanabot',
+        { organizationId: scope.organizationId },
+        signal,
+        'GET',
+        4_000,
+      );
+      const parsed = schema.safeParse(result);
+      return parsed.success ? parsed.data : [];
+    } catch (error) {
+      if (!(error instanceof ConnectorProcedureUnavailable)) return [];
+      signal.throwIfAborted();
+      if (scope.organizationId) return [];
+      try {
+        return summarizeCompatibleConnectors(await this.compatibleConnectorTools(scope, signal));
+      } catch {
+        return [];
+      }
+    }
+  }
+
+  async generateImage(
+    scope: PanabotScope,
+    prompt: string,
+    aspectRatio: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes?: Buffer; mimeType?: string; status: string; url?: string }> {
+    await this.authorize(scope, true, signal);
+    try {
+      const result = (await this.query(
+        scope.ownerKey,
+        'image.createImage',
+        { aspectRatio, params: { prompt }, prompt },
+        signal,
+        'POST',
+        60_000,
+      )) as { data?: { url?: string }; url?: string } | undefined;
+      const url = result?.url ?? result?.data?.url;
+      return url ? { status: 'completed', url } : { status: 'queued' };
+    } catch {
+      return { status: 'unavailable' };
+    }
+  }
+
+  async generateVideo(
+    scope: PanabotScope,
+    prompt: string,
+    durationSeconds: number,
+    signal: AbortSignal,
+  ): Promise<{ status: string; taskId?: string; url?: string }> {
+    await this.authorize(scope, true, signal);
+    try {
+      const result = (await this.query(
+        scope.ownerKey,
+        'video.createVideo',
+        { duration: durationSeconds, prompt },
+        signal,
+        'POST',
+        60_000,
+      )) as { id?: string; taskId?: string; url?: string } | undefined;
+      return {
+        status: result?.url ? 'completed' : 'queued',
+        ...(result?.taskId || result?.id ? { taskId: result.taskId ?? result.id } : {}),
+        ...(result?.url && { url: result.url }),
+      };
+    } catch {
+      return { status: 'unavailable' };
     }
   }
 
@@ -668,17 +765,20 @@ export class PanabotManagedModel {
         body: JSON.stringify({
           aicoBilling: payer,
           ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
-          messages: prepared.map(({ desktopImage, ...message }) =>
-            desktopImage
-              ? {
-                  ...message,
-                  content: [
-                    { type: 'text', text: message.content },
-                    { type: 'image_url', image_url: { url: desktopImage } },
-                  ],
-                }
-              : message,
-          ),
+          messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
+            const parts: Array<Record<string, unknown>> = [];
+            if (desktopImage || mediaParts?.length) {
+              parts.push({ text: message.content, type: 'text' });
+              if (desktopImage) {
+                parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
+              }
+              for (const part of mediaParts ?? []) {
+                parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
+              }
+              return { ...message, content: parts };
+            }
+            return message;
+          }),
           model: selectedModel.id,
           ...(reasoningEffort &&
             selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
@@ -736,14 +836,24 @@ export async function readModelTurn(
   let resolvedModelId: string | undefined;
   let totalTokens: number | undefined;
   let usage: PanabotModelReceipt['usage'];
-  const result = () => ({
-    calls,
-    ...(stop && { finishReason: stop.toLowerCase() }),
-    ...(resolvedModelId && { resolvedModelId }),
-    text: output,
-    totalTokens,
-    ...(usage && { usage }),
-  });
+  const result = () => {
+    const parsedText = readAssistantText(output);
+    const effectiveCalls =
+      calls.length > 0
+        ? calls
+        : parsedText.hasRawToolCall
+          ? extractRawToolCalls(output, offeredTools)
+          : [];
+    return {
+      calls: effectiveCalls,
+      ...(stop && { finishReason: stop.toLowerCase() }),
+      ...(resolvedModelId && { resolvedModelId }),
+      hasRawToolCall: parsedText.hasRawToolCall && effectiveCalls.length === 0,
+      text: parsedText.text,
+      totalTokens,
+      ...(usage && { usage }),
+    };
+  };
   const lines = getLines(
     getMessages(
       () => {},
@@ -825,16 +935,32 @@ export async function readModelTurn(
     void reader.cancel().catch(() => {});
   };
   signal.addEventListener('abort', cancel, { once: true });
+  const chunkIdleTimeoutMs = 90_000;
   try {
     while (true) {
       signal.throwIfAborted();
-      const { done, value } = await reader.read();
+      let idleTimer: NodeJS.Timeout | undefined;
+      const idleAbort = new Promise<never>((_resolve, reject) => {
+        idleTimer = setTimeout(() => {
+          void reader.cancel().catch(() => {});
+          reject(new PanabotRunError('needs_review', 'PANABOT_STREAM_TIMEOUT'));
+        }, chunkIdleTimeoutMs);
+        idleTimer.unref?.();
+      });
+      let readResult: ReadableStreamReadResult<Uint8Array>;
+      try {
+        readResult = await Promise.race([reader.read(), idleAbort]);
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer);
+      }
+      const { done, value } = readResult;
       if (done) break;
       length += value.byteLength;
       if (length > 2_000_000) return uncertain();
       const previousLength = output.length;
       lines(value);
-      if (output.length !== previousLength) onText?.(output.slice(0, 16_000));
+      if (!calls.length && output.length !== previousLength && onText)
+        onText(readAssistantText(output.slice(0, 16_000), true).text);
     }
     signal.throwIfAborted();
     const reason = stop?.toLowerCase();
