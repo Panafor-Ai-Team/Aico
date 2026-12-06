@@ -88,6 +88,24 @@ export class AdvancedCrmStore {
     return record;
   }
 
+  listAllRecords(kind?: CrmRecord['kind']): CrmRecord[] {
+    const rows = (
+      kind
+        ? this.db
+            .prepare('SELECT * FROM crm_records WHERE kind = ? ORDER BY updated_at DESC LIMIT 200')
+            .all(kind)
+        : this.db.prepare('SELECT * FROM crm_records ORDER BY updated_at DESC LIMIT 200').all()
+    ) as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      contactId: String(r.contact_id),
+      id: String(r.id),
+      kind: String(r.kind) as CrmRecord['kind'],
+      payload: JSON.parse(String(r.payload)) as Record<string, unknown>,
+      status: String(r.status),
+      updatedAt: Number(r.updated_at),
+    }));
+  }
+
   listRecords(contactId: string, kind?: CrmRecord['kind']): CrmRecord[] {
     const rows = (
       kind

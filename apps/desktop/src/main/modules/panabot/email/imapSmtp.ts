@@ -157,6 +157,32 @@ export class EmailStore {
     }));
   }
 
+  removeAccount(id: string): boolean {
+    this.db.prepare('DELETE FROM email_rules WHERE account_id = ?').run(id);
+    return Number(this.db.prepare('DELETE FROM email_accounts WHERE id = ?').run(id).changes) > 0;
+  }
+
+  removeRule(id: string): boolean {
+    return Number(this.db.prepare('DELETE FROM email_rules WHERE id = ?').run(id).changes) > 0;
+  }
+
+  listAllRules(): EmailRuleRecord[] {
+    const rows = this.db
+      .prepare(
+        'SELECT id, account_id, name, condition, action, enabled, updated_at FROM email_rules ORDER BY updated_at DESC',
+      )
+      .all() as Array<Record<string, unknown>>;
+    return rows.map((r) => ({
+      accountId: String(r.account_id),
+      action: JSON.parse(String(r.action)) as EmailRuleRecord['action'],
+      condition: JSON.parse(String(r.condition)) as EmailRuleRecord['condition'],
+      enabled: Number(r.enabled) === 1,
+      id: String(r.id),
+      name: String(r.name),
+      updatedAt: Number(r.updated_at),
+    }));
+  }
+
   saveRule(input: Omit<EmailRuleRecord, 'id' | 'updatedAt'> & { id?: string }): EmailRuleRecord {
     const record: EmailRuleRecord = {
       ...input,

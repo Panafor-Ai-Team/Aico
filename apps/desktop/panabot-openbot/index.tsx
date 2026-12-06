@@ -41,6 +41,7 @@ import type { ModelSelection } from './ModelPicker';
 import { agentProfile, isRunning, threadItem } from './presentation';
 import { ScheduleView } from './ScheduleView';
 import { sectionUpstreamText } from './sectionLabels';
+import { StudioView } from './StudioView';
 import { TasksView } from './TasksView';
 import { WorkflowView } from './WorkflowView';
 import { Editor, type EditorSubmission, WorkspaceDialog } from './WorkspaceEditors';
@@ -68,6 +69,7 @@ type WorkspaceDialogName = 'settings' | 'search' | 'new-agent' | 'edit-agent' | 
 function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient }) {
   const copy = () => labelsFor(props.state.locale);
   const [page, setPage] = createSignal<WorkspaceView>('agents');
+  const [studioOpen, setStudioOpen] = createSignal(false);
   const [dialog, setDialog] = createSignal<WorkspaceDialogName>();
   const [search, setSearch] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -206,7 +208,14 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
       .catch(failed);
   }
 
-  async function save({ name, instructions, portrait, selection, target }: EditorSubmission) {
+  async function save({
+    fallbackModel,
+    instructions,
+    name,
+    portrait,
+    selection,
+    target,
+  }: EditorSubmission) {
     if (busy()) return;
     const action = dialog();
     const bot = selected();
@@ -223,6 +232,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         const old = new Set(allAgents().map(({ id }) => id));
         const snapshot = await props.client.command({
           ...(target && { expectedRevision: target.revision, id: target.id, portrait }),
+          ...(fallbackModel !== undefined && { fallbackModel }),
           instructions,
           model: selection.model,
           name,
@@ -343,7 +353,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         selectWallet={selectWallet}
         setDefaultModel={setDefaultModel}
         state={props.state}
+        studioOpen={studioOpen()}
         switchingWallet={switchingWallet()}
+        onToggleStudio={() => setStudioOpen((v) => !v)}
       />
       <PageRail
         revealLabels
@@ -371,15 +383,36 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             </Button>
           </Show>
         }
-        onAgents={() => setPage('agents')}
-        onCrm={() => setPage('crm')}
-        onLibrary={() => setPage('library')}
         onMarketplace={openConnections}
-        onSchedule={() => setPage('schedule')}
         onSettings={() => showDialog('settings')}
-        onTasks={() => setPage('tasks')}
-        onUsage={() => setPage('usage')}
-        onWorkflows={() => setPage('workflows')}
+        onAgents={() => {
+          setStudioOpen(false);
+          setPage('agents');
+        }}
+        onCrm={() => {
+          setStudioOpen(false);
+          setPage('crm');
+        }}
+        onLibrary={() => {
+          setStudioOpen(false);
+          setPage('library');
+        }}
+        onSchedule={() => {
+          setStudioOpen(false);
+          setPage('schedule');
+        }}
+        onTasks={() => {
+          setStudioOpen(false);
+          setPage('tasks');
+        }}
+        onUsage={() => {
+          setStudioOpen(false);
+          setPage('usage');
+        }}
+        onWorkflows={() => {
+          setStudioOpen(false);
+          setPage('workflows');
+        }}
       />
       <Show fallback={roster()} when={drawerMode()}>
         <Show when={drawerOpen()}>
@@ -411,16 +444,24 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         </Show>
       </Show>
       <main class="panabot-workspace-content">
-        <Show when={page() === 'tasks'}>
+        <Show when={studioOpen()}>
+          <StudioView
+            agent={selected()}
+            client={props.client}
+            close={() => setStudioOpen(false)}
+            state={props.state}
+          />
+        </Show>
+        <Show when={!studioOpen() && page() === 'tasks'}>
           <TasksView openRun={openRun} request={props.client.request} state={props.state} />
         </Show>
-        <Show when={page() === 'library'}>
+        <Show when={!studioOpen() && page() === 'library'}>
           <FilesView request={props.client.request} state={props.state} />
         </Show>
-        <Show when={page() === 'crm'}>
+        <Show when={!studioOpen() && page() === 'crm'}>
           <CrmView request={props.client.request} state={props.state} />
         </Show>
-        <Show when={page() === 'schedule'}>
+        <Show when={!studioOpen() && page() === 'schedule'}>
           <ScheduleView
             client={props.client}
             error={failed}
@@ -428,10 +469,10 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             state={props.state}
           />
         </Show>
-        <Show when={page() === 'workflows'}>
+        <Show when={!studioOpen() && page() === 'workflows'}>
           <WorkflowView client={props.client} openRun={openRun} state={props.state} />
         </Show>
-        <Show when={page() === 'usage'}>
+        <Show when={!studioOpen() && page() === 'usage'}>
           <Loading
             fallback={
               <p class="panabot-start" role="status">
@@ -442,7 +483,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             <UsageView client={props.client} state={props.state} />
           </Loading>
         </Show>
-        <Show when={page() === 'agents'}>
+        <Show when={!studioOpen() && page() === 'agents'}>
           <Show
             when={selected()}
             fallback={
@@ -501,6 +542,17 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
                 </Button>
               )}
             </For>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setDialog(undefined);
+                setStudioOpen(true);
+              }}
+            >
+              {props.state.locale.startsWith('fa')
+                ? 'مرکز کنترل (داشبورد، MCP، ایمیل، API، ریموت)'
+                : 'Control Center (Dashboards, MCP, Email, API, Remote)'}
+            </Button>
             <Button variant="ghost" onClick={openConnections}>
               {copy().connections}
             </Button>

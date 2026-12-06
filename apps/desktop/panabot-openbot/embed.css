@@ -606,6 +606,169 @@ body,
   }
 }
 
+.panabot-toolbar-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.panabot-studio {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-block-size: 100%;
+  padding: clamp(16px, 3%, 28px);
+  max-inline-size: 64rem;
+  margin-inline: auto;
+}
+
+.panabot-studio-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panabot-studio-header h2 {
+  margin: 0;
+  font-size: var(--openbot-text-xl, 1.15rem);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.panabot-studio-actions,
+.panabot-studio-tabs,
+.panabot-studio-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.panabot-studio-tabs {
+  padding-block-end: 8px;
+  border-block-end: 1px solid var(--openbot-border);
+}
+
+.panabot-studio-body,
+.panabot-studio-section,
+.panabot-studio-list,
+.panabot-studio-form,
+.panabot-chat-visuals {
+  display: grid;
+  gap: 12px;
+}
+
+.panabot-studio-section h3 {
+  margin: 0;
+  font-size: var(--openbot-text-base, 0.95rem);
+  font-weight: var(--openbot-weight-semibold);
+}
+
+.panabot-studio-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 12px;
+}
+
+.panabot-studio-card {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--openbot-border);
+  border-radius: var(--openbot-radius-card, 12px);
+  background: var(--openbot-bg-surface);
+}
+
+.panabot-studio-card-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.panabot-studio-muted,
+.panabot-studio-empty {
+  margin: 0;
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+
+.panabot-studio-status {
+  margin: 4px 0 0;
+  color: var(--openbot-accent-text);
+  font-size: var(--openbot-text-sm);
+}
+
+.panabot-studio-pre {
+  margin: 0;
+  padding: 10px;
+  border-radius: 8px;
+  background: var(--openbot-bg-sidebar);
+  font-size: 12px;
+  max-block-size: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.panabot-studio-code {
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--openbot-bg-sidebar);
+  font-size: 12px;
+}
+
+.panabot-studio-select {
+  min-block-size: 32px;
+  padding: 4px 8px;
+  border: 1px solid var(--openbot-border);
+  border-radius: 8px;
+  background: var(--openbot-bg-surface);
+  color: var(--openbot-text-primary);
+  font: inherit;
+}
+
+.panabot-visual-iframe {
+  inline-size: 100%;
+  block-size: 300px;
+  border: 1px solid var(--openbot-border);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.panabot-side-question {
+  display: grid;
+  gap: 8px;
+  padding: 6px 0;
+}
+
+.panabot-side-answer {
+  padding: 10px 12px;
+  border: 1px solid var(--openbot-border);
+  border-radius: 10px;
+  background: var(--openbot-bg-surface);
+  font-size: var(--openbot-text-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.panabot-structured-form .panabot-form-field {
+  display: grid;
+  gap: 4px;
+}
+
+.panabot-preview-image {
+  display: block;
+  max-inline-size: 100%;
+  max-block-size: 320px;
+  object-fit: contain;
+  margin-block: 8px;
+  border-radius: 8px;
+}
+
 @keyframes panabot-portrait-warmup-blink {
   0%, 38%, 49%, 100% {
     opacity: 0;

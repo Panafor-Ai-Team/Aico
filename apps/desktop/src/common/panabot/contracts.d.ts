@@ -300,6 +300,171 @@ export type PanabotCommand = { commandId: string } & (
     })
 );
 
+export interface PanabotParityState {
+  computerActive: boolean;
+  computerSupported: boolean;
+  crmRecords: Array<{
+    amount?: number;
+    contactId: string;
+    currency?: string;
+    id: string;
+    kind: 'metadata' | 'payment_plan' | 'proposal';
+    payload: Record<string, unknown>;
+    status: string;
+    updatedAt: number;
+  }>;
+  dashboardCards: Array<{
+    botId?: string;
+    data: Record<string, unknown>;
+    id: string;
+    kind: 'chart' | 'html' | 'kpi' | 'markdown' | 'table';
+    title: string;
+    updatedAt: number;
+  }>;
+  dataTables: Array<{ count: number; tableName: string }>;
+  emailAccounts: Array<{
+    address: string;
+    id: string;
+    imapHost: string;
+    label: string;
+    smtpHost: string;
+    updatedAt: number;
+  }>;
+  emailRules: Array<{
+    accountId: string;
+    action: Record<string, unknown>;
+    condition: Record<string, unknown>;
+    enabled: boolean;
+    id: string;
+    name: string;
+    updatedAt: number;
+  }>;
+  eventWaits: Array<{
+    botId: string;
+    createdAt: number;
+    description: string;
+    id: string;
+    matchPattern: string;
+    provider: string;
+    runId: string;
+    status: string;
+  }>;
+  htmlVisuals: Array<{
+    createdAt: number;
+    height?: number;
+    html: string;
+    id: string;
+    runId: string;
+    title: string;
+  }>;
+  liveVoiceState: 'idle' | 'listening' | 'speaking' | 'thinking';
+  localApi: {
+    running: boolean;
+    token?: string;
+    url?: string;
+  };
+  mcpServers: Array<{
+    args?: string[];
+    command?: string;
+    enabled: boolean;
+    id: string;
+    name: string;
+    transport: 'http' | 'stdio';
+    updatedAt: number;
+    url?: string;
+  }>;
+  permissionLevel: 'full_control' | 'none' | 'read_and_workspace';
+  remoteHost: {
+    addresses: string[];
+    code: string;
+  } | null;
+  sites: Array<{
+    id: string;
+    previewUrl?: string;
+    publicUrl?: string;
+    slug: string;
+    sourceDir: string;
+    status: 'draft' | 'published';
+    title: string;
+    updatedAt: number;
+  }>;
+}
+
+export type PanabotParityAction =
+  | {
+      botId?: string;
+      level: 'full_control' | 'none' | 'read_and_workspace';
+      type: 'setPermission';
+    }
+  | { type: 'killAll' }
+  | { type: 'diagnoseComputer' }
+  | { address?: string; type: 'hostRemote' }
+  | { type: 'stopRemote' }
+  | { botId: string; code: string; type: 'connectRemote' }
+  | { botId: string; question: string; threadId?: string | null; type: 'askSideQuestion' }
+  | { id: string; type: 'deleteDashboardCard' }
+  | { id: string; type: 'deleteHtmlVisual' }
+  | { tableName: string; type: 'queryDataTable' }
+  | {
+      args?: string[];
+      command?: string;
+      enabled?: boolean;
+      id?: string;
+      name: string;
+      transport: 'http' | 'stdio';
+      type: 'upsertMcpServer';
+      url?: string;
+    }
+  | { id: string; type: 'removeMcpServer' }
+  | { id: string; type: 'listMcpTools' }
+  | { botId?: string; type: 'importSkillDir' }
+  | { botId: string; type: 'exportAgentBundle' }
+  | { type: 'importAgentBundle' }
+  | { type: 'exportDiagnostics' }
+  | { type: 'exportScheduleIcs' }
+  | {
+      address: string;
+      imapHost: string;
+      imapPort?: number;
+      label: string;
+      passwordRef?: string;
+      smtpHost: string;
+      smtpPort?: number;
+      type: 'addEmailAccount';
+      username: string;
+    }
+  | { id: string; type: 'removeEmailAccount' }
+  | {
+      accountId: string;
+      actionType: 'auto_label' | 'forward_to_agent' | 'notify';
+      fromIncludes?: string;
+      name: string;
+      subjectIncludes?: string;
+      target?: string;
+      type: 'addEmailRule';
+    }
+  | { id: string; type: 'removeEmailRule' }
+  | { slug: string; type: 'previewSite' }
+  | { publicUrl?: string; slug: string; type: 'publishSite' }
+  | { slug: string; type: 'deleteSite' }
+  | { type: 'stopSitePreviews' }
+  | { type: 'startLocalApi' }
+  | { type: 'stopLocalApi' }
+  | { id: string; type: 'closeEventWait' }
+  | {
+      amount?: number;
+      contactId: string;
+      currency?: string;
+      kind: 'metadata' | 'payment_plan' | 'proposal';
+      notes?: string;
+      status?: string;
+      title?: string;
+      type: 'upsertCrmRecord';
+    }
+  | { approved: boolean; id: string; type: 'decideCrmProposal' }
+  | { type: 'importNordPassCsv' }
+  | { state: 'idle' | 'listening'; type: 'setLiveVoice' };
+
 export interface PanabotBridge {
   attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
@@ -341,11 +506,17 @@ export interface PanabotBridge {
     walletOrganizationId?: string;
   }) => Promise<PanabotModel[]>;
   openArtifact: (params: { id: string; scope: PanabotScope }) => Promise<void>;
+  parityAction?: (params: {
+    action: PanabotParityAction;
+    botId?: string;
+    scope: PanabotScope;
+  }) => Promise<unknown>;
+  parityState?: (params: { botId?: string; scope: PanabotScope }) => Promise<PanabotParityState>;
   previewFile: (params: {
     id: string;
     kind: 'attachment' | 'report';
     scope: PanabotScope;
-  }) => Promise<{ text: string; truncated: boolean }>;
+  }) => Promise<{ dataUrl?: string; mimeType?: string; text: string; truncated: boolean }>;
   progress: (params: {
     scope: PanabotScope;
   }) => Promise<{ activeTool?: string; id: string; text: string } | null>;

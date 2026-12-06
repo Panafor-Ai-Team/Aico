@@ -465,6 +465,26 @@ export default function Workspace({
         setPanel(action.panel);
         return null;
       }
+      case 'parityState': {
+        if (!bridge.parityState) return null;
+        return bridge.parityState({ botId: action.botId, scope });
+      }
+      case 'parityAction': {
+        if (!bridge.parityAction) return null;
+        const result = await bridge.parityAction({
+          action: action.action,
+          botId: action.botId,
+          scope,
+        });
+        if (
+          ['importAgentBundle', 'importSkillDir', 'killAll', 'setPermission'].includes(
+            action.action.type,
+          )
+        ) {
+          void refresh();
+        }
+        return result;
+      }
       case 'refreshWalletBalances': {
         await refreshWallets();
         return null;

@@ -2,7 +2,7 @@ import { Button, IconButton, Input, Textarea, X } from '@openbot/ui';
 import { Dialog } from '@openbot/ui/complex';
 import { useText } from '@openbot/ui/text';
 import type { JSX } from '@solidjs/web';
-import { createSignal, type ParentProps, Show } from 'solid-js';
+import { createSignal, For, type ParentProps, Show } from 'solid-js';
 
 import type { PanabotBot, PanabotModel, PanabotPortrait } from '../src/common/panabot/contracts';
 import { ModelPicker, type ModelSelection } from './ModelPicker';
@@ -39,6 +39,7 @@ export function WorkspaceDialog(
 }
 
 export interface EditorSubmission {
+  fallbackModel?: string;
   instructions: string;
   name: string;
   portrait?: PanabotPortrait | null;
@@ -88,8 +89,10 @@ export function Editor(props: {
           if (props.busy || !canSave()) return;
           const data = new FormData(event.currentTarget);
           const name = String(data.get('name') ?? '').trim();
+          const fallbackModel = String(data.get('fallbackModel') ?? '').trim() || undefined;
           if (name)
             props.onSave({
+              fallbackModel,
               instructions: String(data.get('instructions') ?? ''),
               name,
               portrait: profile ? portrait() : undefined,
@@ -140,6 +143,22 @@ export function Editor(props: {
                     onChange={setSelected}
                   />
                 </div>
+                <label>
+                  {props.locale.startsWith('fa') ? 'مدل پشتیبان (Failover)' : 'Fallback Model'}
+                  <select
+                    class="panabot-studio-select"
+                    disabled={props.busy}
+                    name="fallbackModel"
+                    value={profile?.fallbackModel ?? ''}
+                  >
+                    <option value="">
+                      {props.locale.startsWith('fa') ? '— بدون مدل پشتیبان —' : '— None —'}
+                    </option>
+                    <For each={models()}>
+                      {(m) => <option value={m.id}>{m.name || m.id}</option>}
+                    </For>
+                  </select>
+                </label>
               </>
             )}
           </Show>
