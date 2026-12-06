@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 
 import type { BrowserWindow } from 'electron';
-import { dialog, safeStorage } from 'electron';
+import { dialog, safeStorage, shell } from 'electron';
 import { z } from 'zod';
 
 import type {
@@ -141,6 +141,28 @@ const parityActionSchema = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('importNordPassCsv') }).strict(),
+  z
+    .object({
+      name: z.string().trim().min(1).max(64),
+      type: z.literal('saveVaultSecret'),
+      value: z.string().min(1).max(8192),
+    })
+    .strict(),
+  z
+    .object({ name: z.string().trim().min(1).max(64), type: z.literal('deleteVaultSecret') })
+    .strict(),
+  z.object({ id: z.string().min(1).max(128), type: z.literal('deleteMemory') }).strict(),
+  z.object({ slug: z.string().trim().min(1).max(64), type: z.literal('openSitePreview') }).strict(),
+  z.object({ type: z.literal('openWhatsApp') }).strict(),
+  z
+    .object({
+      contactId: z.string().uuid().optional(),
+      prompt: z.string().trim().min(1).max(32_000),
+      type: z.literal('runWorkflowGraph'),
+      workflowId: z.string().uuid(),
+    })
+    .strict(),
+  z.object({ type: z.literal('pollEmailRules') }).strict(),
   z.object({ state: z.enum(['idle', 'listening']), type: z.literal('setLiveVoice') }).strict(),
 ]);
 
@@ -160,6 +182,7 @@ export interface ParityControllerDeps {
     address?: string,
   ) => Promise<{ addresses: string[]; code: string }>;
   killAll: (scope: PanabotScope) => Promise<void>;
+  openWhatsApp?: (scope: PanabotScope) => Promise<void>;
   setLiveVoiceState: (state: 'idle' | 'listening') => void;
   setPermissionLevel: (
     scope: PanabotScope,
@@ -186,7 +209,28 @@ export function collectParityState(
   deps: ParityControllerDeps,
 ): PanabotParityState {
   const { repo, scope } = workspace;
+  let vaultAvailable: boolean;
+  let vaultSecrets: string[] = [];
+  try {
+    const vault = new IntegrationVault(workspace.directory, safeStorage);
+    vaultAvailable = vault.available();
+    if (vaultAvailable) {
+      vaultSecrets = vault.list().credentials;
+    }
+  } catch {
+    vaultAvailable = false;
+    vaultSecrets = [];
+  }
   return {
+    channelMessages: repo.collaboration.listRecentAllGroups(120).map((m) => ({
+      content: m.content,
+      createdAt: m.createdAt,
+      groupId: m.groupId,
+      id: m.id,
+      senderId: m.senderId,
+      senderKind: m.senderKind,
+      senderName: m.senderName,
+    })),
     computerActive: deps.getComputerActive(scope),
     computerSupported: supportsDesktopControl(),
     crmRecords: repo.crm.listAllRecords().map((r) => ({
@@ -250,9 +294,19 @@ export function collectParityState(
       updatedAt: s.updatedAt,
       url: s.config.transport === 'http' ? s.config.url : undefined,
     })),
+    memories: repo.memory.listAll(200).map((m) => ({
+      content: m.content,
+      createdAt: m.createdAt,
+      id: m.id,
+      scopeId: m.scopeId,
+      scopeKind: m.scopeKind,
+      tags: m.tags,
+    })),
     permissionLevel: deps.getPermissionLevel(scope),
     remoteHost: deps.getRemoteHost(scope),
     sites: repo.sites.listSites(),
+    vaultAvailable,
+    vaultSecrets,
   };
 }
 
@@ -522,6 +576,44 @@ export async function runParityAction(
         }
       }
       return { count: savedNames.length, names: savedNames.slice(0, 20), skipped };
+    }
+    case 'saveVaultSecret': {
+      const vault = new IntegrationVault(workspace.directory, safeStorage);
+      if (!vault.available()) throw new Error('PANABOT_KEYCHAIN_UNAVAILABLE');
+      vault.put(action.name, action.value);
+      return { name: action.name.trim(), saved: true };
+    }
+    case 'deleteVaultSecret': {
+      const vault = new IntegrationVault(workspace.directory, safeStorage);
+      if (!vault.available()) throw new Error('PANABOT_KEYCHAIN_UNAVAILABLE');
+      vault.remove(action.name);
+      return { deleted: true, name: action.name.trim() };
+    }
+    case 'deleteMemory': {
+      return { deleted: repo.memory.delete(action.id) };
+    }
+    case 'openSitePreview': {
+      const preview = await repo.sites.startLocalPreview(action.slug);
+      check();
+      const parsedUrl = new URL(preview.url);
+      if (parsedUrl.protocol !== 'http:' || parsedUrl.hostname !== '127.0.0.1') {
+        throw new Error('PANABOT_INVALID_INPUT');
+      }
+      await shell.openExternal(preview.url);
+      return preview;
+    }
+    case 'openWhatsApp': {
+      if (!deps.openWhatsApp) throw new Error('PANABOT_UNAVAILABLE');
+      await deps.openWhatsApp(scope);
+      return { ok: true };
+    }
+    case 'runWorkflowGraph': {
+      const runtime = await deps.getRuntime();
+      return runtime.runWorkflowGraph(scope, action.workflowId, action.prompt, action.contactId);
+    }
+    case 'pollEmailRules': {
+      const runtime = await deps.getRuntime();
+      return runtime.pollEmailRules(scope);
     }
     case 'setLiveVoice': {
       deps.setLiveVoiceState(action.state);

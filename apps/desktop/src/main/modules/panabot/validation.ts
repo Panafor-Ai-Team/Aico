@@ -3,6 +3,47 @@ import { z } from 'zod';
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
 import { portraitOptions } from '~common/panabot/portrait';
 
+import { workflowGraphSchema } from './workflows/graphEngine';
+
+const scheduleRuleSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('daily'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      kind: z.literal('weekly'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      dayOfMonth: z.number().int().min(1).max(31),
+      kind: z.literal('monthly'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      everyMinutes: z.number().int().min(1).max(10_080),
+      kind: z.literal('interval'),
+    })
+    .strict(),
+  z
+    .object({
+      expression: z.string().trim().min(5).max(120),
+      kind: z.literal('cron'),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+]);
+
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(180);
 const organizationId = z.string().trim().min(1).max(180);
@@ -65,7 +106,7 @@ const command = z.discriminatedUnion('type', [
   z
     .object({
       commandId: id,
-      expectedStatus: z.enum(['paused', 'blocked', 'needs_review']),
+      expectedStatus: z.enum(['paused', 'blocked', 'failed', 'needs_review']),
       id,
       reviewConfirmed: z.literal(true).optional(),
       type: z.literal('retryRun'),
@@ -89,6 +130,7 @@ const command = z.discriminatedUnion('type', [
   z
     .object({
       ...create,
+      graph: workflowGraphSchema.optional(),
       steps: z
         .array(
           z
@@ -120,6 +162,7 @@ const command = z.discriminatedUnion('type', [
       botId: id,
       enabled: z.boolean(),
       prompt,
+      scheduleRule: scheduleRuleSchema.optional(),
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       timezone: z.string().min(1).max(80),
       type: z.literal('saveRoutine'),

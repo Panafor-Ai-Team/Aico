@@ -23,6 +23,7 @@ import {
   executeAgentManagementTool,
   isAgentManagementTool,
 } from './agentManagement';
+import { browserAddress } from './browser/policy';
 import {
   type BrowserAutomationHandle,
   browserAutomationTools,
@@ -50,7 +51,13 @@ import {
 } from './device/permissions';
 import type { PanabotShellManager } from './device/shell';
 import { isShellTool, shellTools } from './device/shell';
-import { emailTools, isEmailTool, sendSmtpMessage } from './email/imapSmtp';
+import {
+  emailTools,
+  fetchImapInbox,
+  fetchImapMessage,
+  isEmailTool,
+  sendSmtpMessage,
+} from './email/imapSmtp';
 import { eventWaitTools, isEventWaitTool } from './events/eventBridge';
 import { type AttachmentMediaPart, PanabotFiles, redactSensitiveText } from './files';
 import {
@@ -78,6 +85,11 @@ import {
 import { isSitePublishingTool, sitePublishingTools } from './sites/publisher';
 import { matchUsageCosts } from './usageCosts';
 import { executeRichOutputTool, isRichOutputTool, richOutputTools } from './visualsAndDashboards';
+import {
+  executeWorkflowGraph,
+  type GraphExecutionResult,
+  linearToWorkflowGraph,
+} from './workflows/graphEngine';
 
 export interface Workspace {
   directory: string;
@@ -90,12 +102,22 @@ export interface BrowserReader {
   available: (scope: PanabotScope, botId: string) => boolean;
   read: (scope: PanabotScope, botId: string) => Promise<{ origin: string; text: string }>;
 }
+interface ActiveRun {
+  abort: AbortController;
+  activeTool?: string;
+  botId: string;
+  id: string;
+  sent: boolean;
+  text: string;
+}
 interface Worker extends Workspace {
-  active?: { abort: AbortController; activeTool?: string; id: string; sent: boolean; text: string };
-  busy: boolean;
+  activeRuns: Map<string, ActiveRun>;
+  busyBots: Set<string>;
   live: boolean;
   sideAborts: Set<AbortController>;
 }
+
+const maxConcurrentRunsPerWorkspace = 4;
 
 interface ScheduledComputer {
   open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
@@ -105,6 +127,7 @@ interface ScheduledComputer {
 export interface SystemToolProvider {
   approveAction: ApproveSystemAction;
   getLevel: (scope: PanabotScope, run: PanabotRun) => SessionPermissionLevel;
+  getShellManager?: (scope: PanabotScope) => PanabotShellManager;
   shellManager: PanabotShellManager;
 }
 
@@ -134,6 +157,7 @@ export class PanabotRuntime {
   private listeners = new Set<(scope: PanabotScope) => void>();
   private memoryConfiguration = 0;
   private accountMemory?: { autoExtract: boolean; enabled: boolean; ownerKey: string };
+  private readonly lastEmailPollAt = new Map<string, number>();
 
   constructor(
     readonly installation: PanabotInstallation,
@@ -208,16 +232,16 @@ export class PanabotRuntime {
   private release(worker: Worker, reason: string) {
     if (!worker.live) return;
     worker.live = false;
-    worker.active?.abort.abort();
+    const runs = [...worker.activeRuns.values()];
+    worker.activeRuns.clear();
+    worker.busyBots.clear();
+    for (const active of runs) active.abort.abort();
     for (const side of worker.sideAborts) side.abort();
     worker.sideAborts.clear();
     try {
-      if (worker.active)
-        worker.repo.transitionRun(
-          worker.active.id,
-          worker.active.sent ? 'needs_review' : 'paused',
-          { reason },
-        );
+      for (const active of runs) {
+        worker.repo.transitionRun(active.id, active.sent ? 'needs_review' : 'paused', { reason });
+      }
     } finally {
       for (const listener of this.listeners) {
         try {
@@ -276,7 +300,8 @@ export class PanabotRuntime {
       repo.recoverInterrupted();
       this.installation.applyPendingReset(scope, (grantTime) => repo.pauseRevokedWork(grantTime));
       const worker: Worker = {
-        busy: false,
+        activeRuns: new Map(),
+        busyBots: new Set(),
         directory,
         files: new PanabotFiles(directory),
         live: true,
@@ -319,8 +344,9 @@ export class PanabotRuntime {
           ? { ...command, model: MANAGED_AUTO_MODEL_ID }
           : command,
       );
-      const active = worker.active;
-      if (active && worker.repo.getRun(active.id)?.status === 'cancelled') active.abort.abort();
+      for (const active of worker.activeRuns.values()) {
+        if (worker.repo.getRun(active.id)?.status === 'cancelled') active.abort.abort();
+      }
       this.pump(worker);
       return snapshot;
     });
@@ -380,10 +406,18 @@ export class PanabotRuntime {
     });
   }
 
-  liveProgress(scope: PanabotScope) {
+  liveProgress(scope: PanabotScope, botId?: string) {
     const directory = scopeDirectory(this.storageRoot, scope);
-    const active = this.workspaces.get(directory)?.active;
-    if (!active || active.abort.signal.aborted || (!active.text && !active.activeTool)) return null;
+    const worker = this.workspaces.get(directory);
+    if (!worker) return null;
+    const candidates = [...worker.activeRuns.values()].reverse();
+    const active = botId
+      ? candidates.find(
+          (item) =>
+            item.botId === botId && !item.abort.signal.aborted && (item.text || item.activeTool),
+        )
+      : candidates.find((item) => !item.abort.signal.aborted && (item.text || item.activeTool));
+    if (!active) return null;
     return {
       ...(active.activeTool && { activeTool: active.activeTool }),
       id: active.id,
@@ -406,6 +440,14 @@ export class PanabotRuntime {
           const worker = await this.workspace(scope, generation);
           worker.repo.claimDueRoutines();
           this.pump(worker);
+          const lastPoll = this.lastEmailPollAt.get(worker.directory) ?? 0;
+          if (
+            Date.now() - lastPoll >= 5 * 60_000 &&
+            worker.repo.email.listAllRules().some((r) => r.enabled)
+          ) {
+            this.lastEmailPollAt.set(worker.directory, Date.now());
+            void this.pollEmailRules(scope).catch(() => {});
+          }
         } catch (error) {
           // Losing membership or the ability to verify it also closes auxiliary device/browser sessions.
           const worker = this.workspaces.get(scopeDirectory(this.storageRoot, scope));
@@ -418,26 +460,31 @@ export class PanabotRuntime {
   }
 
   private pump(worker: Worker) {
-    if (worker.busy || !worker.live) return;
-    worker.busy = true;
-    void this.drain(worker)
-      .catch(() => {})
-      .finally(() => {
-        worker.busy = false;
-      });
-  }
-
-  private async drain(worker: Worker) {
-    while (worker.live) {
-      const run = worker.repo.nextQueuedRun();
+    if (!worker.live) return;
+    while (worker.live && worker.busyBots.size < maxConcurrentRunsPerWorkspace) {
+      const run = worker.repo.nextQueuedRun(worker.busyBots);
       if (!run) return;
-      const active: NonNullable<Worker['active']> = {
+      const active: ActiveRun = {
         abort: new AbortController(),
+        botId: run.botId,
         id: run.id,
         sent: false,
         text: '',
       };
-      worker.active = active;
+      worker.busyBots.add(run.botId);
+      worker.activeRuns.set(run.id, active);
+      void this.executeRun(worker, run, active)
+        .catch(() => {})
+        .finally(() => {
+          worker.activeRuns.delete(run.id);
+          worker.busyBots.delete(run.botId);
+          if (worker.live) this.pump(worker);
+        });
+    }
+  }
+
+  private async executeRun(worker: Worker, run: PanabotRun, active: ActiveRun) {
+    {
       const timeLimit = AbortSignal.timeout(15 * 60_000);
       const deadline = AbortSignal.any([active.abort.signal, timeLimit]);
       let computer: ComputerSession | undefined;
@@ -498,9 +545,10 @@ export class PanabotRuntime {
           connectedSummary,
           permissionGate && permissionGate.level !== 'none' ? botWorkspaceDir : undefined,
         );
+        let activeModelId = run.model;
         const beforeSend = () => {
           check();
-          dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
+          dispatched = worker.repo.recordDispatch(run.id, payer.organizationId, activeModelId);
           active.sent = true;
         };
         const settle = ({
@@ -519,7 +567,11 @@ export class PanabotRuntime {
             });
           dispatched = undefined;
         };
-        const context = text === undefined ? worker.repo.conversationContext(run) : undefined;
+        const checkpoint = worker.repo.loadRunCheckpoint(run.id);
+        const latestAnswer = run.questions?.at(-1)?.answer;
+        const hasCheckpoint = Boolean(checkpoint && latestAnswer != null);
+        const context =
+          !hasCheckpoint && text === undefined ? worker.repo.conversationContext(run) : undefined;
         if (context) {
           let { summary } = context;
           if (context.candidates.length) {
@@ -588,11 +640,51 @@ export class PanabotRuntime {
         const callSignatureCounts = new Map<string, number>();
         let delegationCount = 0;
         let sawToolTurn = false;
+        let frozenPreview = false;
         let waiting = false;
         const questionsAvailable = (run.questions?.length ?? 0) < 6;
         const runBot = worker.repo.getBot(run.botId);
-        let activeModelId = run.model;
-        for (let turn = 0; text === undefined && turn <= lastTurn; turn++) {
+        let startTurn = 0;
+        if (checkpoint && latestAnswer != null) {
+          try {
+            const restoredMessages = JSON.parse(checkpoint.messagesJson) as ModelMessage[];
+            const restoredFiles = JSON.parse(checkpoint.requestedFilesJson) as Array<
+              [string, ReturnType<typeof requestedFile>]
+            >;
+            if (Array.isArray(restoredMessages) && restoredMessages.length > 0) {
+              messages.length = 0;
+              messages.push(...restoredMessages, {
+                content: sanitize(latestAnswer),
+                role: 'user',
+              });
+              for (const [k, v] of restoredFiles) requestedFiles.set(k, v);
+              if (checkpoint.activeModelId) activeModelId = checkpoint.activeModelId;
+              startTurn = Math.min(Math.max(0, checkpoint.turn), Math.max(0, lastTurn - 1));
+            }
+          } catch {
+            /* Fall back to fresh prompt replay if checkpoint JSON is unreadable. */
+          }
+          worker.repo.clearRunCheckpoint(run.id);
+        }
+        const persistCheckpoint = (nextTurn: number) => {
+          const safeMessages = messages.map(({ desktopImage: _d, mediaParts: _m, ...msg }) => ({
+            ...msg,
+            content: sanitize(msg.content),
+            ...(msg.tool_calls && {
+              tool_calls: msg.tool_calls.map((c) => ({
+                ...c,
+                function: { ...c.function, arguments: redact(c.function.arguments) },
+              })),
+            }),
+          }));
+          worker.repo.saveRunCheckpoint(run.id, {
+            activeModelId,
+            messagesJson: JSON.stringify(safeMessages),
+            requestedFilesJson: JSON.stringify([...requestedFiles.entries()]),
+            turn: nextTurn,
+          });
+        };
+        for (let turn = startTurn; text === undefined && turn <= lastTurn; turn++) {
           check();
           const desktopAtDispatch = computer;
           const mayRequestDesktop = !!(
@@ -661,7 +753,8 @@ export class PanabotRuntime {
             accountMemory: () => accountMemory(turn === 0),
             beforeSend,
             onText: (chunk: string) => {
-              if (!sawToolTurn && worker.live && !signal.aborted) active.text = chunk;
+              if ((!sawToolTurn || !frozenPreview) && worker.live && !signal.aborted)
+                active.text = chunk;
             },
             reasoningEffort: run.reasoningEffort,
             tools: offeredTools,
@@ -682,6 +775,10 @@ export class PanabotRuntime {
               runBot?.fallbackModel &&
               runBot.fallbackModel !== activeModelId
             ) {
+              if (dispatched) {
+                worker.repo.settleRequest(run.id, dispatched, 'declined');
+                dispatched = undefined;
+              }
               activeModelId = runBot.fallbackModel;
               worker.repo.appendRunEvent(run.id, 'model.fallback');
               response = await this.model.complete(
@@ -703,8 +800,11 @@ export class PanabotRuntime {
             text = response.text;
             break;
           }
-          // Keep the current preview while tools are running. A later turn can
-          // still call another tool, so its text waits for a completed reply.
+          // Preserve an initial user-facing preamble across intermediate tool turns;
+          // if the model went straight to tools without a preamble, allow the final answer
+          // turn to stream live instead of staying silent.
+          if (!sawToolTurn && active.text.trim().length > 0) frozenPreview = true;
+          else if (!frozenPreview) active.text = '';
           sawToolTurn = true;
           const actions = response.calls.filter(
             ({ function: tool }) => tool.name !== saveAccountMemoryTool.function.name,
@@ -719,12 +819,28 @@ export class PanabotRuntime {
           ) {
             const question = userQuestion(actions[0].function.arguments);
             waiting = worker.repo.askUser(run.id, redact(redactSensitiveText(question)));
+            if (waiting) {
+              messages.push({
+                content: response.text,
+                role: 'assistant',
+                tool_calls: response.calls,
+              });
+              for (const call of response.calls) {
+                messages.push({
+                  content: JSON.stringify({ status: 'awaiting_user_answer' }),
+                  role: 'tool',
+                  tool_call_id: call.id,
+                });
+              }
+              persistCheckpoint(turn + 1);
+            }
             break;
           }
           if (turn === lastTurn) throw new Error('PANABOT_TOOL_LIMIT');
           messages.push({ content: response.text, role: 'assistant', tool_calls: response.calls });
           let desktopImage: string | undefined;
-          for (const call of response.calls) {
+          for (let callIndex = 0; callIndex < response.calls.length; callIndex++) {
+            const call = response.calls[callIndex]!;
             check();
             active.activeTool = call.function.name;
             const callSig = `${call.function.name}:${call.function.arguments}`;
@@ -783,9 +899,10 @@ export class PanabotRuntime {
                     signal = AbortSignal.any([deadline, granted.signal]);
                     lastTurn = Math.max(lastTurn, 32);
                     output = JSON.stringify({
-                      status: 'granted',
                       message:
-                        'The user allowed desktop control for this session. The desktop tools are now available.',
+                        'The user allowed desktop control for this session. The desktop, filesystem, and shell tools are now available.',
+                      status: 'granted',
+                      workspaceDir: botWorkspaceDir,
                     });
                   } else {
                     output = JSON.stringify({
@@ -831,8 +948,10 @@ export class PanabotRuntime {
                   status: 'unavailable',
                 });
               } else {
+                const shellMgr =
+                  this.systemTools.getShellManager?.(worker.scope) ?? this.systemTools.shellManager;
                 output = sanitize(
-                  await this.systemTools.shellManager.execute(
+                  await shellMgr.execute(
                     call.function.name,
                     call.function.arguments,
                     botWorkspaceDir,
@@ -958,6 +1077,14 @@ export class PanabotRuntime {
                 ),
               );
             } else if (isEmailTool(call.function.name)) {
+              const readAccountPassword = async (passwordCipher?: string) => {
+                if (!passwordCipher?.startsWith('vault:')) return '';
+                const alias = passwordCipher.slice('vault:'.length);
+                const { safeStorage } = await import('electron');
+                const { IntegrationVault } = await import('./integrations/vault');
+                const vault = new IntegrationVault(worker.directory, safeStorage);
+                return vault.readSecret(alias).value;
+              };
               output = sanitize(
                 await worker.repo.email.executeTool(
                   call.function.name,
@@ -965,14 +1092,7 @@ export class PanabotRuntime {
                   permissionGate,
                   signal,
                   async ({ account, body, subject, to }) => {
-                    let password = '';
-                    if (account.config.passwordCipher?.startsWith('vault:')) {
-                      const alias = account.config.passwordCipher.slice('vault:'.length);
-                      const { safeStorage } = await import('electron');
-                      const { IntegrationVault } = await import('./integrations/vault');
-                      const vault = new IntegrationVault(worker.directory, safeStorage);
-                      password = vault.readSecret(alias).value;
-                    }
+                    const password = await readAccountPassword(account.config.passwordCipher);
                     if (!password) {
                       return {
                         ok: false,
@@ -990,6 +1110,31 @@ export class PanabotRuntime {
                       to,
                       username: account.config.username,
                     });
+                  },
+                  this.systemTools?.approveAction,
+                  {
+                    listInbox: async (account, limit) => {
+                      const password = await readAccountPassword(account.config.passwordCipher);
+                      if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
+                      return fetchImapInbox({
+                        host: account.config.imapHost,
+                        limit,
+                        password,
+                        port: account.config.imapPort,
+                        username: account.config.username,
+                      });
+                    },
+                    readMessage: async (account, uid) => {
+                      const password = await readAccountPassword(account.config.passwordCipher);
+                      if (!password) throw new Error('MISSING_EMAIL_PASSWORD_IN_VAULT');
+                      return fetchImapMessage({
+                        host: account.config.imapHost,
+                        password,
+                        port: account.config.imapPort,
+                        uid,
+                        username: account.config.username,
+                      });
+                    },
                   },
                 ),
               );
@@ -1036,6 +1181,15 @@ export class PanabotRuntime {
                 waiting = worker.repo.askUser(run.id, sanitize(rich.formPrompt));
                 if (waiting) {
                   worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                  messages.push({ content: output, role: 'tool', tool_call_id: call.id });
+                  for (const trailing of response.calls.slice(callIndex + 1)) {
+                    messages.push({
+                      content: JSON.stringify({ status: 'skipped_pending_user_input' }),
+                      role: 'tool',
+                      tool_call_id: trailing.id,
+                    });
+                  }
+                  persistCheckpoint(turn + 1);
                   break;
                 }
                 output = JSON.stringify({ status: 'question_limit_reached' });
@@ -1084,6 +1238,15 @@ export class PanabotRuntime {
                   waiting = worker.repo.askUser(run.id, sanitize(action.handoffQuestion));
                   if (waiting) {
                     worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                    messages.push({ content: output, role: 'tool', tool_call_id: call.id });
+                    for (const trailing of response.calls.slice(callIndex + 1)) {
+                      messages.push({
+                        content: JSON.stringify({ status: 'skipped_pending_user_input' }),
+                        role: 'tool',
+                        tool_call_id: trailing.id,
+                      });
+                    }
+                    persistCheckpoint(turn + 1);
                     break;
                   }
                   output = JSON.stringify({ status: 'question_limit_reached' });
@@ -1129,11 +1292,11 @@ export class PanabotRuntime {
             });
           }
         }
-        if (waiting) continue;
+        if (waiting) return;
         if (text === undefined) throw new Error('PANABOT_TOOL_LIMIT');
         if (!worker.live || signal.aborted) throw new Error('PANABOT_WORKSPACE_CLOSED');
         await this.model.authorize(worker.scope, true, signal);
-        if (!worker.live || worker.repo.getRun(run.id)?.status !== 'running') continue;
+        if (!worker.live || worker.repo.getRun(run.id)?.status !== 'running') return;
         const clean = this.vaultRedactor(worker.directory)(redactSensitiveText(text));
         const files: PanabotArtifact[] = [];
         let committed = false;
@@ -1191,7 +1354,6 @@ export class PanabotRuntime {
         }
       } finally {
         if (run.routine && computer) this.scheduledComputer?.stop(computer);
-        worker.active = undefined;
       }
     }
   }
@@ -1227,6 +1389,204 @@ export class PanabotRuntime {
     } catch {
       return undefined;
     }
+  }
+
+  /**
+   * Execute a workflow using the DAG WorkflowGraphEngine (supports branching,
+   * parallel fan-out, human approval gates, and delivery nodes).
+   */
+  async runWorkflowGraph(
+    scope: PanabotScope,
+    workflowId: string,
+    prompt: string,
+    contactId?: string,
+  ): Promise<GraphExecutionResult> {
+    const { graph, initialPrompt, worker } = await this.withWorkspace(
+      scope,
+      ({ directory, repo }) => {
+        const wf = repo.snapshot().workflows.find((w) => w.id === workflowId);
+        if (!wf) throw new Error('PANABOT_NOT_FOUND');
+        const contact = contactId
+          ? repo.snapshot().contacts.find((c) => c.id === contactId)
+          : undefined;
+        if (contactId && !contact) throw new Error('PANABOT_NOT_FOUND');
+        const context = contact
+          ? '\nSelected contact:\n' +
+            JSON.stringify({
+              company: contact.company,
+              email: contact.email,
+              name: contact.name,
+              notes: contact.notes,
+              phone: contact.phone,
+              stage: contact.stage,
+            })
+          : '';
+        return {
+          graph: wf.graph ?? linearToWorkflowGraph(wf),
+          initialPrompt: prompt + context,
+          worker: this.workspaces.get(directory)!,
+        };
+      },
+    );
+
+    const abort = new AbortController();
+    worker.sideAborts.add(abort);
+    try {
+      const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(10 * 60_000)]);
+      return await executeWorkflowGraph(
+        graph,
+        initialPrompt,
+        {
+          approveHumanGate: async ({ draft, label, nodeId }) => {
+            if (!this.systemTools?.approveAction) return { approved: false };
+            const approved = await this.systemTools.approveAction(
+              {
+                detail: draft.slice(0, 1000),
+                summary: `Workflow approval: ${label}`,
+                tier: 'sensitive_write',
+                tool: `workflow_gate:${nodeId}`,
+              },
+              signal,
+            );
+            return { approved };
+          },
+          deliverOutput: async ({ content, destination, target }) => {
+            if (destination === 'dashboard') {
+              await this.withWorkspace(scope, ({ repo }) => {
+                repo.richOutputs.upsertCard('workflow', {
+                  config: { markdown: content.slice(0, 8000) },
+                  kind: 'markdown',
+                  title: target || graph.name,
+                });
+              });
+              return 'delivered:dashboard';
+            }
+            if (destination === 'webhook' && target) {
+              // Enforce the strict HTTPS public-host policy (blocks IP literals, loopback, .local, .internal).
+              const safeUrl = browserAddress(target);
+              await fetch(safeUrl.href, {
+                body: JSON.stringify({ content, workflowId: graph.id, workflowName: graph.name }),
+                headers: { 'Content-Type': 'application/json' },
+                method: 'POST',
+                redirect: 'error',
+                signal,
+              });
+              return 'delivered:webhook';
+            }
+            return `delivered:${destination}`;
+          },
+          runAgentNode: async ({ botId, prompt: nodePrompt }) => {
+            const before = new Set(
+              (await this.withWorkspace(scope, ({ repo }) => repo.snapshot().runs)).map(
+                (r) => r.id,
+              ),
+            );
+            const snap = await this.send(scope, {
+              botId,
+              commandId: randomUUID(),
+              prompt: nodePrompt,
+              type: 'startRun',
+            });
+            const created =
+              snap.runs.findLast(
+                (r) => r.botId === botId && r.prompt === nodePrompt && !before.has(r.id),
+              ) ?? snap.runs.findLast((r) => r.botId === botId && !before.has(r.id));
+            if (!created) throw new Error('PANABOT_LOCAL_ERROR');
+            while (!signal.aborted) {
+              const current = await this.withWorkspace(scope, ({ repo }) =>
+                repo.getRun(created.id),
+              );
+              if (!current) throw new Error('PANABOT_NOT_FOUND');
+              if (current.status === 'succeeded') return current.result;
+              if (['cancelled', 'failed', 'needs_review', 'blocked'].includes(current.status)) {
+                throw new Error(current.reason ?? 'PANABOT_WORKFLOW_STEP_FAILED');
+              }
+              await new Promise((r) => setTimeout(r, 80));
+            }
+            throw new Error('PANABOT_WORKSPACE_CLOSED');
+          },
+        },
+        signal,
+      );
+    } finally {
+      worker.sideAborts.delete(abort);
+    }
+  }
+
+  /**
+   * Poll configured IMAP accounts that have enabled inbox rules and enqueue
+   * agent runs for matching new messages (deduplicated via lastSeenUid).
+   */
+  async pollEmailRules(
+    scope: PanabotScope,
+    fetcher: typeof fetchImapInbox = fetchImapInbox,
+  ): Promise<{ checkedAccounts: number; triggeredRuns: number }> {
+    const snapshot = await this.withWorkspace(scope, ({ directory, repo }) => ({
+      accounts: repo.email.listAccounts(),
+      directory,
+      rules: repo.email.listAllRules().filter((r) => r.enabled),
+    }));
+    let checkedAccounts = 0;
+    let triggeredRuns = 0;
+    for (const account of snapshot.accounts) {
+      const accountRules = snapshot.rules.filter((r) => r.accountId === account.id);
+      if (!accountRules.length || !account.config.passwordCipher?.startsWith('vault:')) continue;
+      let password: string;
+      try {
+        const alias = account.config.passwordCipher.slice('vault:'.length);
+        const { safeStorage } = await import('electron');
+        const { IntegrationVault } = await import('./integrations/vault');
+        const vault = new IntegrationVault(snapshot.directory, safeStorage);
+        password = vault.readSecret(alias).value;
+      } catch {
+        continue;
+      }
+      if (!password) continue;
+      checkedAccounts++;
+      let messages: Awaited<ReturnType<typeof fetchImapInbox>>;
+      try {
+        messages = await fetcher({
+          host: account.config.imapHost,
+          limit: 15,
+          password,
+          port: account.config.imapPort,
+          username: account.config.username,
+        });
+      } catch {
+        continue;
+      }
+      const lastUid = account.config.lastSeenUid ?? 0;
+      let maxUid = lastUid;
+      for (const msg of messages) {
+        const numericUid = Number(msg.uid);
+        if (!Number.isSafeInteger(numericUid) || numericUid <= lastUid) continue;
+        if (numericUid > maxUid) maxUid = numericUid;
+        const matched = await this.withWorkspace(scope, ({ repo }) =>
+          repo.email.matchRules(account.id, msg),
+        );
+        for (const rule of matched) {
+          if (rule.action.type === 'forward_to_agent' && rule.action.botId) {
+            const bot = await this.withWorkspace(scope, ({ repo }) =>
+              repo.getBot(rule.action.botId!),
+            );
+            if (!bot || bot.archived) continue;
+            await this.send(scope, {
+              botId: rule.action.botId,
+              commandId: randomUUID(),
+              prompt: `[Email rule matched: ${rule.name}]\nAccount: ${account.address}\nFrom: ${msg.from}\nSubject: ${msg.subject}\nUID: ${msg.uid}`,
+              type: 'startRun',
+            });
+            triggeredRuns++;
+          }
+        }
+      }
+      if (maxUid > lastUid) {
+        await this.withWorkspace(scope, ({ repo }) =>
+          repo.email.updateLastSeenUid(account.id, maxUid),
+        );
+      }
+    }
+    return { checkedAccounts, triggeredRuns };
   }
 
   /**
@@ -1303,6 +1663,17 @@ export class PanabotRuntime {
       .list('agent', run.botId)
       .slice(0, 8)
       .map((m) => `- ${m.content}`);
+    const channelScopeId = run.threadId ?? run.botId;
+    const channelMemories = worker.repo.memory
+      .list('channel', channelScopeId)
+      .slice(0, 6)
+      .map((m) => `- ${m.content}`);
+    const groupMemories = run.groupId
+      ? worker.repo.memory
+          .list('group', run.groupId)
+          .slice(0, 6)
+          .map((m) => `- ${m.content}`)
+      : [];
     const channelHistory = run.groupId
       ? worker.repo.collaboration
           .listChannelMessages(run.groupId, 12)
@@ -1318,6 +1689,10 @@ export class PanabotRuntime {
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
             ...(connectedSummary ? [connectedSummary] : []),
             ...(agentMemories.length ? ['Saved agent memories:\n' + agentMemories.join('\n')] : []),
+            ...(channelMemories.length
+              ? ['Saved channel/thread memories:\n' + channelMemories.join('\n')]
+              : []),
+            ...(groupMemories.length ? ['Saved group memories:\n' + groupMemories.join('\n')] : []),
             ...(channelHistory.length
               ? ['Shared team channel history:\n' + channelHistory.join('\n')]
               : []),

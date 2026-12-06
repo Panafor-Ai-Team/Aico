@@ -56,7 +56,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   private remoteHostStarting = false;
   private localApi?: { scopeKey: string; server: PanabotLocalApi; token: string; url: string };
   private liveVoiceState: PanabotParityState['liveVoiceState'] = 'idle';
-  private readonly shellManager = new PanabotShellManager();
+  private readonly shellManagers = new Map<string, PanabotShellManager>();
   private computerChatRunId?: string;
   private computerPrompt?: { scope: PanabotScope };
   private computerRoutine?: { id: string; runId: string };
@@ -65,6 +65,29 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
 
   private scopeKey(scope: PanabotScope) {
     return `${scope.ownerKey}:${scope.organizationId ?? ''}`;
+  }
+
+  private shellManagerFor(scope: PanabotScope): PanabotShellManager {
+    const key = this.scopeKey(scope);
+    let manager = this.shellManagers.get(key);
+    if (!manager) {
+      manager = new PanabotShellManager();
+      this.shellManagers.set(key, manager);
+    }
+    return manager;
+  }
+
+  private async killShells(scope?: PanabotScope): Promise<void> {
+    if (scope) {
+      const key = this.scopeKey(scope);
+      const manager = this.shellManagers.get(key);
+      this.shellManagers.delete(key);
+      if (manager) await manager.killAll();
+      return;
+    }
+    const managers = [...this.shellManagers.values()];
+    this.shellManagers.clear();
+    await Promise.all(managers.map((m) => m.killAll()));
   }
 
   private effectivePermissionLevel(scope: PanabotScope): SessionPermissionLevel {
@@ -98,7 +121,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         this.remoteHost.stop();
         this.remoteHost = undefined;
       }
-      void this.shellManager.killAll();
+      void this.killShells(scope);
       return;
     }
     this.computerPrompt = undefined;
@@ -106,7 +129,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     this.computerRoutine = undefined;
     this.computerPermissionLevel = 'none';
     this.sessionPermissions.clear();
-    void this.shellManager.killAll();
+    void this.killShells();
     const current = this.computer;
     this.computer = undefined;
     if (current) {
@@ -590,7 +613,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
                 }
                 return 'none';
               },
-              shellManager: this.shellManager,
+              getShellManager: (scope) => this.shellManagerFor(scope),
+              shellManager: new PanabotShellManager(),
             },
           );
           this.runtime = runtime;
@@ -771,7 +795,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   @IpcMethod()
   async progress(input: Parameters<PanabotBridge['progress']>[0]) {
     return this.withWorkspace(input?.scope, async ({ scope }) =>
-      (await this.load()).liveProgress(scope),
+      (await this.load()).liveProgress(scope, input?.botId),
     );
   }
 
@@ -899,6 +923,11 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
           runtime.abortScope(scope, 'PANABOT_KILLED');
         }
       },
+      openWhatsApp: async (scope) => {
+        const { default: PanabotIntegrationsCtr } = await import('./PanabotIntegrationsCtr');
+        const integrations = this.app.getController(PanabotIntegrationsCtr);
+        await integrations.openWhatsApp({ scope });
+      },
       setLiveVoiceState: (state) => {
         this.liveVoiceState = state;
       },
@@ -916,6 +945,25 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         const runtime = await this.load();
         const server = new PanabotLocalApi({
           getRun: async (id) => runtime.withWorkspace(scope, ({ repo }) => repo.getRun(id) ?? null),
+          ingestEvent: async (provider, payloadText) => {
+            const matched = await runtime.withWorkspace(scope, ({ repo }) =>
+              repo.eventWaits.matchAndResolve(provider, payloadText),
+            );
+            const runIds: string[] = [];
+            for (const wait of matched) {
+              const bot = await runtime.withWorkspace(scope, ({ repo }) => repo.getBot(wait.botId));
+              if (!bot || bot.archived) continue;
+              const next = await runtime.send(scope, {
+                botId: wait.botId,
+                commandId: randomUUID(),
+                prompt: `[Event received: ${provider}]\nFilter matched: ${JSON.stringify(wait.eventFilter)}\nPayload:\n${payloadText.slice(0, 8000)}`,
+                type: 'startRun',
+              });
+              const created = next.runs.findLast((r) => r.botId === wait.botId);
+              if (created) runIds.push(created.id);
+            }
+            return { matched: matched.length, runIds };
+          },
           listBots: async () =>
             runtime.withWorkspace(scope, ({ repo }) =>
               repo.snapshot().bots.map((b) => ({ id: b.id, model: b.model, name: b.name })),
@@ -971,6 +1019,19 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     botId?: string;
     scope: PanabotScope;
   }): Promise<unknown> {
+    if (input?.action?.type === 'killAll') {
+      this.assertCaller();
+      try {
+        const { readScope } = await import('@/modules/panabot/validation');
+        const verifiedScope = readScope(input.scope);
+        const runtime = await this.load();
+        await runtime.model.authorize(verifiedScope);
+        await this.parityDeps().killAll(verifiedScope);
+        return { ok: true };
+      } catch (error) {
+        return safeFailure(error);
+      }
+    }
     return this.withWorkspace(input?.scope, (workspace, check) =>
       runParityAction(workspace, input.action, this.parityDeps(), check),
     );

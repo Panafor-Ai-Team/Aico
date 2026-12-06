@@ -11,6 +11,17 @@ import { collectParityState, type ParityControllerDeps, runParityAction } from '
 import { PanabotRepository } from './repository';
 import type { Workspace } from './runtime';
 
+vi.mock('electron', () => ({
+  dialog: { showOpenDialog: vi.fn(), showSaveDialog: vi.fn() },
+  safeStorage: {
+    decryptString: (buf: Buffer) => buf.toString('utf8').replace(/^enc:/u, ''),
+    encryptString: (str: string) => Buffer.from(`enc:${str}`, 'utf8'),
+    getSelectedStorageBackend: () => 'gnome_libsecret',
+    isEncryptionAvailable: () => true,
+  },
+  shell: { openExternal: vi.fn(async () => {}) },
+}));
+
 const tempDirs: string[] = [];
 const makeTempDir = () => {
   const dir = mkdtempSync(path.join(tmpdir(), 'panabot-parity-bridge-'));
@@ -172,6 +183,33 @@ describe('parityBridge', () => {
           deps,
         ),
       ).rejects.toThrow();
+
+      // Phase 3: Vault secrets list names only (never values), and Memory Inspector deletes scoped memories
+      const savedMem = repo.memory.save('agent', 'bot-1', 'Remember Persian format', ['locale']);
+      repo.collaboration.postChannelMessage({
+        content: 'Hello team',
+        groupId: 'group-1',
+        senderId: 'user',
+        senderKind: 'user',
+        senderName: 'User',
+      });
+      await runParityAction(
+        workspace,
+        { name: 'github-pat', type: 'saveVaultSecret', value: 'ghp_supersecret123' },
+        deps,
+      );
+      const withVault = collectParityState(workspace, deps);
+      expect(withVault.vaultAvailable).toBe(true);
+      expect(withVault.vaultSecrets).toContain('github-pat');
+      expect(JSON.stringify(withVault)).not.toContain('ghp_supersecret123');
+      expect(withVault.memories?.some((m) => m.id === savedMem.id)).toBe(true);
+      expect(withVault.channelMessages?.some((m) => m.content === 'Hello team')).toBe(true);
+
+      await runParityAction(workspace, { id: savedMem.id, type: 'deleteMemory' }, deps);
+      await runParityAction(workspace, { name: 'github-pat', type: 'deleteVaultSecret' }, deps);
+      const cleaned = collectParityState(workspace, deps);
+      expect(cleaned.vaultSecrets).not.toContain('github-pat');
+      expect(cleaned.memories?.some((m) => m.id === savedMem.id)).toBe(false);
     } finally {
       repo.close();
     }

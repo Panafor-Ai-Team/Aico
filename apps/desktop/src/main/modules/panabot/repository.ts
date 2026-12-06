@@ -29,12 +29,17 @@ import { EmailStore } from './email/imapSmtp';
 import { EventWaitStore } from './events/eventBridge';
 import { LocalMcpRegistry } from './localMcp';
 import { openRepositoryDatabase } from './repositoryDatabase';
-import { routineOccurrence } from './repositorySchedule';
+import {
+  extendedOccurrenceSlot,
+  nextExtendedOccurrence,
+  routineOccurrence,
+} from './repositorySchedule';
 import { ScopedMemoryStore } from './scopedMemory';
 import { SitePublisherStore } from './sites/publisher';
 import { readWorkspaceUsage } from './usage';
 import { type BillingUsageStatement, type MatchedUsageCost, readUsageReceipts } from './usageCosts';
 import { RichOutputStore } from './visualsAndDashboards';
+import { validateWorkflowGraph } from './workflows/graphEngine';
 
 interface Entities {
   artifact: PanabotArtifact;
@@ -91,6 +96,16 @@ function fingerprint(command: PanabotCommand): string {
     )
     .digest('hex');
 }
+
+export interface PanabotRunCheckpoint {
+  activeModelId: string;
+  messagesJson: string;
+  requestedFilesJson: string;
+  turn: number;
+  updatedAt: number;
+}
+
+const maxCheckpointBytes = 512_000;
 
 export class PanabotRepository {
   private readonly database: DatabaseSync;
@@ -350,8 +365,20 @@ export class PanabotRepository {
       case 'saveWorkflow': {
         if (command.steps[0]?.ifPreviousIncludes) throw new Error('PANABOT_INVALID_INPUT');
         for (const step of command.steps) this.bot(step.botId);
+        if (command.graph) {
+          validateWorkflowGraph(command.graph);
+          for (const node of command.graph.nodes) {
+            if (node.kind === 'agent' && node.botId) this.bot(node.botId);
+          }
+        }
         const { id, revision } = this.edit('workflow', command);
-        this.put('workflow', { id, name: command.name, revision, steps: command.steps });
+        this.put('workflow', {
+          ...(command.graph && { graph: command.graph }),
+          id,
+          name: command.name,
+          revision,
+          steps: command.steps,
+        });
         return;
       }
       case 'startWorkflow': {
@@ -450,20 +477,26 @@ export class PanabotRepository {
       case 'saveRoutine': {
         this.bot(command.botId);
         const { current, id, revision } = this.edit('routine', command);
-        const next = routineOccurrence(command.time, command.timezone, Date.now(), 'next');
+        const now = Date.now();
+        const nextAt = command.scheduleRule
+          ? nextExtendedOccurrence(command.scheduleRule, now)
+          : routineOccurrence(command.time, command.timezone, now, 'next').at;
         const sameActiveSchedule =
           current?.enabled &&
           command.enabled &&
           current.time === command.time &&
-          current.timezone === command.timezone;
+          current.timezone === command.timezone &&
+          JSON.stringify(current.scheduleRule ?? null) ===
+            JSON.stringify(command.scheduleRule ?? null);
         this.put('routine', {
           botId: command.botId,
           enabled: command.enabled,
           id,
           name: command.name,
-          nextAt: sameActiveSchedule ? current.nextAt : next.at,
+          nextAt: sameActiveSchedule ? current.nextAt : nextAt,
           prompt: command.prompt,
           revision,
+          ...(command.scheduleRule && { scheduleRule: command.scheduleRule }),
           time: command.time,
           timezone: command.timezone,
         });
@@ -499,6 +532,14 @@ export class PanabotRepository {
           walletOrganizationId,
         });
         if (group) {
+          this.collaboration.postChannelMessage({
+            artifactIds: attachmentIds,
+            content: command.prompt,
+            groupId: group.id,
+            senderId: 'user',
+            senderKind: 'user',
+            senderName: 'User',
+          });
           let ordinal = 0;
           for (const memberId of group.botIds) {
             if (memberId === bot.id) continue;
@@ -548,8 +589,8 @@ export class PanabotRepository {
         if (!run) throw new Error('PANABOT_NOT_FOUND');
         if (run.status !== command.expectedStatus) throw new Error('PANABOT_STATUS_CONFLICT');
         this.bot(run.botId);
-        if (run.status === 'needs_review') {
-          if (run.workflow && command.reviewConfirmed) {
+        if (run.status === 'needs_review' || run.status === 'failed') {
+          if (run.status === 'needs_review' && run.workflow && command.reviewConfirmed) {
             // Retry the same logical step after explicit review. Keep its
             // previous receipts and the downstream steps' dependency intact.
             this.updateStatus(run, 'queued', { result: '' });
@@ -653,12 +694,17 @@ export class PanabotRepository {
   }
 
   /** The returned run is already claimed. A second worker cannot start the same turn. */
-  nextQueuedRun(): PanabotRun | null {
+  nextQueuedRun(excludeBotIds?: ReadonlySet<string>): PanabotRun | null {
     return this.transaction(() => {
+      const excluded = excludeBotIds?.size ? [...excludeBotIds] : [];
+      const excludeClause = excluded.length
+        ? `AND json_extract(r.data, '$.botId') NOT IN (${excluded.map(() => '?').join(', ')})`
+        : '';
       while (true) {
         const row = this.database
           .prepare(
             `SELECT r.data FROM runs r WHERE r.status = 'queued'
+        ${excludeClause}
         AND (r.predecessor_id IS NULL OR EXISTS (SELECT 1 FROM runs p WHERE p.id = r.predecessor_id
           AND (p.status = 'succeeded' OR (
             p.status = 'cancelled' AND json_extract(p.data, '$.reason') = 'PANABOT_WORKFLOW_CONDITION'
@@ -670,7 +716,7 @@ export class PanabotRepository {
             AND sibling.ordinal < r.ordinal AND sibling.status NOT IN ('succeeded', 'failed', 'cancelled'))
         )) ORDER BY r.created_at, r.rowid LIMIT 1`,
           )
-          .get();
+          .get(...excluded);
         if (!row) return null;
         const run = decode<PanabotRun>(row);
         let previous: string | undefined;
@@ -728,6 +774,9 @@ export class PanabotRepository {
     this.database
       .prepare('UPDATE runs SET status = ?, data = ? WHERE id = ? AND status = ?')
       .run(status, JSON.stringify(updated), run.id, run.status);
+    if (terminal.has(status)) {
+      this.database.prepare('DELETE FROM run_checkpoints WHERE run_id = ?').run(run.id);
+    }
     this.emit(`run.${status}`, run.id);
     if (
       run.workflow &&
@@ -752,6 +801,59 @@ export class PanabotRepository {
     });
   }
 
+  saveRunCheckpoint(runId: string, checkpoint: Omit<PanabotRunCheckpoint, 'updatedAt'>): boolean {
+    if (
+      Buffer.byteLength(checkpoint.messagesJson, 'utf8') +
+        Buffer.byteLength(checkpoint.requestedFilesJson, 'utf8') >
+      maxCheckpointBytes
+    ) {
+      return false;
+    }
+    return this.transaction(() => {
+      if (!this.getRun(runId)) return false;
+      this.database
+        .prepare(
+          `INSERT INTO run_checkpoints(run_id, turn, active_model_id, messages_json, requested_files_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(run_id) DO UPDATE SET
+             turn = excluded.turn,
+             active_model_id = excluded.active_model_id,
+             messages_json = excluded.messages_json,
+             requested_files_json = excluded.requested_files_json,
+             updated_at = excluded.updated_at`,
+        )
+        .run(
+          runId,
+          checkpoint.turn,
+          checkpoint.activeModelId,
+          checkpoint.messagesJson,
+          checkpoint.requestedFilesJson,
+          Date.now(),
+        );
+      return true;
+    });
+  }
+
+  loadRunCheckpoint(runId: string): PanabotRunCheckpoint | null {
+    const row = this.database
+      .prepare(
+        'SELECT turn, active_model_id, messages_json, requested_files_json, updated_at FROM run_checkpoints WHERE run_id = ?',
+      )
+      .get(runId) as Record<string, unknown> | undefined;
+    if (!row) return null;
+    return {
+      activeModelId: String(row.active_model_id),
+      messagesJson: String(row.messages_json),
+      requestedFilesJson: String(row.requested_files_json),
+      turn: Number(row.turn),
+      updatedAt: Number(row.updated_at),
+    };
+  }
+
+  clearRunCheckpoint(runId: string): void {
+    this.database.prepare('DELETE FROM run_checkpoints WHERE run_id = ?').run(runId);
+  }
+
   askUser(id: string, question: string): boolean {
     return this.transaction(() => {
       const run = this.getRun(id);
@@ -762,14 +864,14 @@ export class PanabotRepository {
     });
   }
 
-  recordDispatch(id: string, organizationId: string | null): string {
+  recordDispatch(id: string, organizationId: string | null, model?: string): string {
     return this.transaction(() => {
       const run = this.getRun(id);
       if (run?.status !== 'running') throw new Error('PANABOT_STATUS_CONFLICT');
       const receipt: PanabotModelReceipt = {
         dispatchedAt: Date.now(),
         id: randomUUID(),
-        model: run.model,
+        model: model ?? run.model,
         organizationId,
         status: 'sent',
       };
@@ -847,7 +949,9 @@ export class PanabotRepository {
       for (const routine of this.all('routine')) {
         let nextAt = routine.nextAt;
         if (routine.enabled && routine.nextAt <= grantedAt) {
-          nextAt = routineOccurrence(routine.time, routine.timezone, grantedAt, 'next').at;
+          nextAt = routine.scheduleRule
+            ? nextExtendedOccurrence(routine.scheduleRule, grantedAt)
+            : routineOccurrence(routine.time, routine.timezone, grantedAt, 'next').at;
         }
         if (routine.computerGrant || nextAt !== routine.nextAt)
           this.put('routine', { ...routine, computerGrant: undefined, nextAt });
@@ -860,14 +964,18 @@ export class PanabotRepository {
       let count = 0;
       for (const routine of this.all('routine')) {
         if (!routine.enabled || routine.nextAt > now) continue;
-        const due = routineOccurrence(routine.time, routine.timezone, now, 'previous');
-        const next = routineOccurrence(routine.time, routine.timezone, now, 'next');
+        const slotKey = routine.scheduleRule
+          ? extendedOccurrenceSlot(routine.scheduleRule, routine.nextAt)
+          : routineOccurrence(routine.time, routine.timezone, now, 'previous').day;
+        const nextAt = routine.scheduleRule
+          ? nextExtendedOccurrence(routine.scheduleRule, now)
+          : routineOccurrence(routine.time, routine.timezone, now, 'next').at;
         const claimed = this.database
           .prepare(
             `INSERT INTO routine_occurrences(routine_id, scheduled_for) VALUES (?, ?)
           ON CONFLICT(routine_id, scheduled_for) DO NOTHING`,
           )
-          .run(routine.id, due.day);
+          .run(routine.id, slotKey);
         if (claimed.changes) {
           const run = this.enqueue(this.bot(routine.botId), routine.prompt, [], null, null, 0, {
             routine: { id: routine.id, revision: routine.revision },
@@ -876,11 +984,11 @@ export class PanabotRepository {
             .prepare(
               'UPDATE routine_occurrences SET run_id = ? WHERE routine_id = ? AND scheduled_for = ?',
             )
-            .run(run.id, routine.id, due.day);
+            .run(run.id, routine.id, slotKey);
           this.emit('routine.fired', routine.id);
           count++;
         }
-        this.put('routine', { ...routine, nextAt: next.at });
+        this.put('routine', { ...routine, nextAt });
       }
       return count;
     });

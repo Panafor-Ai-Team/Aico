@@ -44,6 +44,7 @@ function parseFormSpec(raw: string): StructuredFormSpec | null {
 export function RunAnswer(props: {
   locale: string;
   onAnswer: (answer: string) => Promise<boolean>;
+  onOpenBrowser?: () => void;
   pending?: boolean;
   question: string;
 }) {
@@ -53,6 +54,15 @@ export function RunAnswer(props: {
   const [sending, setSending] = createSignal(false);
   const pending = () => props.pending || sending();
   const formSpec = createMemo(() => parseFormSpec(props.question));
+  const isBrowserHandoff = createMemo(() =>
+    /browser handoff|captcha|2fa|sign in|login|مرورگر/iu.test(props.question),
+  );
+  const openBrowserLabel = () =>
+    props.locale.startsWith('fa')
+      ? 'باز کردن مرورگر'
+      : props.locale.startsWith('fr')
+        ? 'Ouvrir le navigateur'
+        : 'Open Browser';
 
   createEffect(
     () => props.question,
@@ -94,9 +104,21 @@ export function RunAnswer(props: {
               onValueChange={setAnswer}
             />
           </label>
-          <Button disabled={pending() || !answer().trim()} type="submit">
-            {copy().answer}
-          </Button>
+          <div class="panabot-studio-row">
+            <Show when={isBrowserHandoff() && props.onOpenBrowser}>
+              <Button
+                size="sm"
+                type="button"
+                variant="outline"
+                onClick={() => props.onOpenBrowser?.()}
+              >
+                {openBrowserLabel()}
+              </Button>
+            </Show>
+            <Button disabled={pending() || !answer().trim()} type="submit">
+              {copy().answer}
+            </Button>
+          </div>
         </form>
       }
     >

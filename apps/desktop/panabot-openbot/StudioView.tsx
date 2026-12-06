@@ -10,7 +10,8 @@ import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { VisualFrame } from './VisualFrame';
 
-type StudioTab = 'crm' | 'dashboards' | 'email_sites' | 'local_api' | 'mcp' | 'system';
+type StudioTab =
+  'crm' | 'dashboards' | 'email_sites' | 'local_api' | 'mcp' | 'system' | 'vault_memory';
 
 interface StudioCopy {
   actionFailed: string;
@@ -349,6 +350,11 @@ export function StudioView(props: {
   const [crmAmount, setCrmAmount] = createSignal('');
   const [crmCurrency, setCrmCurrency] = createSignal('USD');
 
+  // Vault & Memory state
+  const [vaultName, setVaultName] = createSignal('');
+  const [vaultValue, setVaultValue] = createSignal('');
+  const [memorySearch, setMemorySearch] = createSignal('');
+
   let generation = 0;
   let alive = true;
   onCleanup(() => {
@@ -416,6 +422,15 @@ export function StudioView(props: {
     { id: 'email_sites', label: () => copy().emailSitesTab },
     { id: 'local_api', label: () => copy().localApiTab },
     { id: 'crm', label: () => copy().crmTab },
+    {
+      id: 'vault_memory',
+      label: () =>
+        props.state.locale.startsWith('fa')
+          ? 'خزانه و حافظه'
+          : props.state.locale.startsWith('fr')
+            ? 'Coffre & Mémoire'
+            : 'Vault & Memory',
+    },
   ];
 
   return (
@@ -1012,7 +1027,7 @@ export function StudioView(props: {
                         onClick={async () => {
                           const res = await run<{ url: string }>({
                             slug: site.slug,
-                            type: 'previewSite',
+                            type: 'openSitePreview',
                           });
                           if (res.ok && res.value?.url) {
                             setStatus(`${copy().previewPrefix} ${res.value.url}`);
@@ -1280,6 +1295,163 @@ export function StudioView(props: {
                         </Button>
                       </div>
                     </Show>
+                  </div>
+                )}
+              </For>
+            </div>
+          </div>
+        </Show>
+
+        <Show when={tab() === 'vault_memory'}>
+          <div class="panabot-studio-section">
+            <h3>
+              {props.state.locale.startsWith('fa')
+                ? 'خزانه امن رمزها (Integration Vault)'
+                : props.state.locale.startsWith('fr')
+                  ? 'Coffre-fort de secrets (Vault)'
+                  : 'Secure Secret Vault'}
+            </h3>
+            <Show
+              when={data()?.vaultAvailable !== false}
+              fallback={
+                <p class="panabot-studio-muted">
+                  {props.state.locale.startsWith('fa')
+                    ? 'ذخیره‌سازی امن سیستم‌عامل (Keychain / DPAPI) در دسترس نیست.'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Le stockage sécurisé du système est indisponible.'
+                      : 'OS secure storage (Keychain / DPAPI) is unavailable on this host.'}
+                </p>
+              }
+            >
+              <div class="panabot-studio-row">
+                <Input
+                  dir="ltr"
+                  value={vaultName()}
+                  placeholder={
+                    props.state.locale.startsWith('fa')
+                      ? 'نام کلید (مثلاً github-login)'
+                      : 'Secret alias (e.g. github-login)'
+                  }
+                  onValueChange={setVaultName}
+                />
+                <Input
+                  dir="ltr"
+                  type="password"
+                  value={vaultValue()}
+                  placeholder={
+                    props.state.locale.startsWith('fa')
+                      ? 'مقدار رمز / توکن'
+                      : 'Secret value / token'
+                  }
+                  onValueChange={setVaultValue}
+                />
+                <Button
+                  disabled={busy() || !vaultName().trim() || !vaultValue()}
+                  size="sm"
+                  onClick={async () => {
+                    const res = await run({
+                      name: vaultName().trim(),
+                      type: 'saveVaultSecret',
+                      value: vaultValue(),
+                    });
+                    if (res.ok) {
+                      setVaultName('');
+                      setVaultValue('');
+                    }
+                  }}
+                >
+                  {props.state.locale.startsWith('fa')
+                    ? 'ذخیره در خزانه'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Enregistrer'
+                      : 'Save Secret'}
+                </Button>
+              </div>
+              <div class="panabot-studio-row">
+                <Button
+                  disabled={busy()}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void run({ type: 'openWhatsApp' })}
+                >
+                  {props.state.locale.startsWith('fa')
+                    ? 'باز کردن WhatsApp Web'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Ouvrir WhatsApp Web'
+                      : 'Open WhatsApp Web'}
+                </Button>
+              </div>
+              <div class="panabot-studio-list">
+                <For each={data()?.vaultSecrets ?? []}>
+                  {(secretName) => (
+                    <div class="panabot-studio-item">
+                      <span dir="ltr">{secretName}</span>
+                      <Button
+                        disabled={busy()}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void run({ name: secretName, type: 'deleteVaultSecret' })}
+                      >
+                        {copy().delete}
+                      </Button>
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </div>
+
+          <div class="panabot-studio-section">
+            <h3>
+              {props.state.locale.startsWith('fa')
+                ? 'حافظه‌های ذخیره‌شده ایجنت‌ها و کانال‌ها'
+                : props.state.locale.startsWith('fr')
+                  ? 'Mémoires enregistrées'
+                  : 'Saved Scoped Memories'}
+            </h3>
+            <div class="panabot-studio-row">
+              <Input
+                dir="auto"
+                value={memorySearch()}
+                placeholder={
+                  props.state.locale.startsWith('fa')
+                    ? 'جستجو در حافظه‌ها...'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Rechercher dans les mémoires...'
+                      : 'Search memories...'
+                }
+                onValueChange={setMemorySearch}
+              />
+            </div>
+            <div class="panabot-studio-list">
+              <For
+                each={(data()?.memories ?? []).filter((m) => {
+                  const q = memorySearch().trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    m.content.toLowerCase().includes(q) ||
+                    m.scopeKind.toLowerCase().includes(q) ||
+                    m.tags.some((t) => t.toLowerCase().includes(q))
+                  );
+                })}
+              >
+                {(mem) => (
+                  <div class="panabot-studio-item">
+                    <div>
+                      <strong dir="ltr">[{mem.scopeKind}]</strong>{' '}
+                      <span dir="auto">{mem.content}</span>
+                      <Show when={mem.tags.length > 0}>
+                        <span class="panabot-studio-muted"> · {mem.tags.join(', ')}</span>
+                      </Show>
+                    </div>
+                    <Button
+                      disabled={busy()}
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void run({ id: mem.id, type: 'deleteMemory' })}
+                    >
+                      {copy().delete}
+                    </Button>
                   </div>
                 )}
               </For>

@@ -412,12 +412,18 @@ export interface MediaGenerator {
     prompt: string,
     aspectRatio: string,
     signal: AbortSignal,
-  ) => Promise<{ bytes?: Buffer; mimeType?: string; status: string; url?: string }>;
+  ) => Promise<{
+    bytes?: Buffer;
+    error?: string;
+    mimeType?: string;
+    status: string;
+    url?: string;
+  }>;
   generateVideo: (
     prompt: string,
     durationSeconds: number,
     signal: AbortSignal,
-  ) => Promise<{ status: string; taskId?: string; url?: string }>;
+  ) => Promise<{ error?: string; status: string; taskId?: string; url?: string }>;
 }
 
 export async function executeRichOutputTool(
@@ -552,7 +558,8 @@ export async function executeRichOutputTool(
         parsed.data.aspectRatio ?? '1:1',
         signal,
       );
-      const ext = res.mimeType === 'image/jpeg' ? 'jpg' : 'png';
+      const ext =
+        res.mimeType === 'image/jpeg' ? 'jpg' : res.mimeType === 'image/webp' ? 'webp' : 'png';
       return {
         ...(res.bytes && {
           generatedBinary: {
@@ -560,7 +567,11 @@ export async function executeRichOutputTool(
             name: `generated-${context.runId.slice(0, 8)}-${Date.now()}.${ext}`,
           },
         }),
-        text: JSON.stringify({ status: res.status, url: res.url }),
+        text: JSON.stringify({
+          ...(res.error && { error: res.error }),
+          status: res.status,
+          ...(res.url && { url: res.url }),
+        }),
       };
     }
 

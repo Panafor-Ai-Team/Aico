@@ -182,6 +182,27 @@ export class CollaborationStore {
       .reverse();
   }
 
+  listRecentAllGroups(limit = 120): ChannelMessage[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, group_id, sender_kind, sender_id, sender_name, content, artifact_ids, created_at
+         FROM channel_messages ORDER BY created_at DESC LIMIT ?`,
+      )
+      .all(Math.min(limit, 300)) as Array<Record<string, unknown>>;
+    return rows
+      .map((r) => ({
+        artifactIds: JSON.parse(String(r.artifact_ids)) as string[],
+        content: String(r.content),
+        createdAt: Number(r.created_at),
+        groupId: String(r.group_id),
+        id: String(r.id),
+        senderId: String(r.sender_id),
+        senderKind: String(r.sender_kind) as 'agent' | 'user',
+        senderName: String(r.sender_name),
+      }))
+      .reverse();
+  }
+
   createTask(input: {
     artifactIds?: string[];
     createdByBotId: string;

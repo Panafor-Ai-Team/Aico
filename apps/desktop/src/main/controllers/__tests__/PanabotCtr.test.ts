@@ -41,4 +41,26 @@ describe('PanaBot trusted IPC caller', () => {
       Object.assign(frame, { url: original });
     }
   });
+
+  it('killAll parityAction succeeds without throwing PANABOT_WORKSPACE_CLOSED after abortScope', async () => {
+    const scope = { organizationId: null, ownerKey: 'a'.repeat(64) };
+    const abortScope = vi.fn();
+    const authorize = vi.fn(async () => {});
+    const fakeRuntime = {
+      abortScope,
+      model: { authorize },
+    };
+    const ctr = new PanabotCtr({
+      browserManager: { getMainWindow: () => ({ webContents: main }) },
+    } as App);
+    Object.assign(ctr, { loading: Promise.resolve(fakeRuntime), runtime: fakeRuntime });
+
+    const res = await runWithIpcContext(
+      { event: { senderFrame: frame } as IpcMainInvokeEvent, sender: main },
+      () => ctr.parityAction({ action: { type: 'killAll' }, scope }),
+    );
+    expect(res).toEqual({ ok: true });
+    expect(authorize).toHaveBeenCalledWith(scope);
+    expect(abortScope).toHaveBeenCalledWith(scope, 'PANABOT_KILLED');
+  });
 });

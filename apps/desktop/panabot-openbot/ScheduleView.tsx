@@ -2,8 +2,11 @@ import { Button, CalendarClock, Input, Plus, Textarea } from '@openbot/ui';
 import { RoutineCalendar } from '@openbot/ui/features/conversation/RoutineCalendar';
 import { createMemo, createSignal, For, onSettled, Show } from 'solid-js';
 
-import type { PanabotRoutine } from '../src/common/panabot/contracts';
-import { routineOccurrence } from '../src/main/modules/panabot/repositorySchedule';
+import type { PanabotRoutine, PanabotScheduleRule } from '../src/common/panabot/contracts';
+import {
+  nextExtendedOccurrence,
+  routineOccurrence,
+} from '../src/main/modules/panabot/repositorySchedule';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
@@ -129,13 +132,48 @@ export function ScheduleView(props: {
       return;
     }
     const routine = editor.routine;
+    const scheduleKind = (value('scheduleKind') || 'daily') as PanabotScheduleRule['kind'];
+    let scheduleRule: PanabotScheduleRule | undefined;
+    if (scheduleKind === 'weekly') {
+      const days = data
+        .getAll('daysOfWeek')
+        .map((v) => Number(v))
+        .filter((d) => Number.isInteger(d) && d >= 0 && d <= 6);
+      if (!days.length) {
+        setError('scheduleFailed');
+        return;
+      }
+      scheduleRule = { daysOfWeek: days, kind: 'weekly', time: value('time'), timezone };
+    } else if (scheduleKind === 'monthly') {
+      const dayOfMonth = Number(value('dayOfMonth'));
+      if (!Number.isInteger(dayOfMonth) || dayOfMonth < 1 || dayOfMonth > 31) {
+        setError('scheduleFailed');
+        return;
+      }
+      scheduleRule = { dayOfMonth, kind: 'monthly', time: value('time'), timezone };
+    } else if (scheduleKind === 'interval') {
+      const everyMinutes = Number(value('everyMinutes'));
+      if (!Number.isInteger(everyMinutes) || everyMinutes < 1 || everyMinutes > 10_080) {
+        setError('scheduleFailed');
+        return;
+      }
+      scheduleRule = { everyMinutes, kind: 'interval' };
+    } else if (scheduleKind === 'cron') {
+      const expression = value('cronExpression');
+      if (!expression) {
+        setError('scheduleFailed');
+        return;
+      }
+      scheduleRule = { expression, kind: 'cron', timezone };
+    }
     const command = {
       ...(routine && { expectedRevision: routine.revision, id: routine.id }),
       botId: value('agent'),
       enabled: data.has('enabled'),
       name: value('name'),
       prompt: value('instructions'),
-      time: value('time'),
+      ...(scheduleRule && { scheduleRule }),
+      time: value('time') || '09:00',
       timezone,
       type: 'saveRoutine' as const,
     };
@@ -244,14 +282,67 @@ export function ScheduleView(props: {
           const [dailyTime, setDailyTime] = createSignal(editor.routine?.time ?? '09:00');
           const [draftZone, setDraftZone] = createSignal(editor.routine?.timezone ?? zone);
           const [enabled, setEnabled] = createSignal(editor.routine?.enabled ?? false);
+          const [scheduleKind, setScheduleKind] = createSignal<PanabotScheduleRule['kind']>(
+            editor.routine?.scheduleRule?.kind ?? 'daily',
+          );
+          const [cronExpr, setCronExpr] = createSignal(
+            editor.routine?.scheduleRule?.kind === 'cron'
+              ? editor.routine.scheduleRule.expression
+              : '0 9 * * 1-5',
+          );
+          const [intervalMins, setIntervalMins] = createSignal(
+            editor.routine?.scheduleRule?.kind === 'interval'
+              ? String(editor.routine.scheduleRule.everyMinutes)
+              : '60',
+          );
+          const [monthDay, setMonthDay] = createSignal(
+            editor.routine?.scheduleRule?.kind === 'monthly'
+              ? String(editor.routine.scheduleRule.dayOfMonth)
+              : '1',
+          );
+          const [weekDays, setWeekDays] = createSignal<number[]>(
+            editor.routine?.scheduleRule?.kind === 'weekly'
+              ? editor.routine.scheduleRule.daysOfWeek
+              : [1, 3, 5],
+          );
           const next = createMemo(() => {
             if (!enabled()) return;
             const routine = editor.routine;
             const timezone = draftZone().trim();
-            if (routine?.enabled && timezone === routine.timezone && dailyTime() === routine.time)
-              return routine.nextAt;
             try {
-              return routineOccurrence(dailyTime(), timezone, now().getTime(), 'next').at;
+              const kind = scheduleKind();
+              if (kind === 'daily') {
+                if (
+                  routine?.enabled &&
+                  !routine.scheduleRule &&
+                  timezone === routine.timezone &&
+                  dailyTime() === routine.time
+                )
+                  return routine.nextAt;
+                return routineOccurrence(dailyTime(), timezone, now().getTime(), 'next').at;
+              }
+              if (kind === 'weekly') {
+                return nextExtendedOccurrence(
+                  { daysOfWeek: weekDays(), kind: 'weekly', time: dailyTime(), timezone },
+                  now().getTime(),
+                );
+              }
+              if (kind === 'monthly') {
+                return nextExtendedOccurrence(
+                  { dayOfMonth: Number(monthDay()), kind: 'monthly', time: dailyTime(), timezone },
+                  now().getTime(),
+                );
+              }
+              if (kind === 'interval') {
+                return nextExtendedOccurrence(
+                  { everyMinutes: Number(intervalMins()), kind: 'interval' },
+                  now().getTime(),
+                );
+              }
+              return nextExtendedOccurrence(
+                { expression: cronExpr().trim(), kind: 'cron', timezone },
+                now().getTime(),
+              );
             } catch {
               return undefined;
             }
@@ -303,6 +394,111 @@ export function ScheduleView(props: {
                     value={editor.routine?.prompt ?? ''}
                   />
                 </label>
+                <label>
+                  {props.state.locale.startsWith('fa')
+                    ? 'نوع تکرار'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Fréquence'
+                      : 'Recurrence'}
+                  <select
+                    class="ui-select-trigger"
+                    name="scheduleKind"
+                    value={scheduleKind()}
+                    onChange={(e) =>
+                      setScheduleKind(e.currentTarget.value as PanabotScheduleRule['kind'])
+                    }
+                  >
+                    <option selected={scheduleKind() === 'daily'} value="daily">
+                      {props.state.locale.startsWith('fa') ? 'روزانه' : 'Daily'}
+                    </option>
+                    <option selected={scheduleKind() === 'weekly'} value="weekly">
+                      {props.state.locale.startsWith('fa') ? 'هفتگی' : 'Weekly'}
+                    </option>
+                    <option selected={scheduleKind() === 'monthly'} value="monthly">
+                      {props.state.locale.startsWith('fa') ? 'ماهانه' : 'Monthly'}
+                    </option>
+                    <option selected={scheduleKind() === 'interval'} value="interval">
+                      {props.state.locale.startsWith('fa') ? 'بازه‌ای (دقیقه)' : 'Interval (min)'}
+                    </option>
+                    <option selected={scheduleKind() === 'cron'} value="cron">
+                      Cron
+                    </option>
+                  </select>
+                </label>
+                <Show when={scheduleKind() === 'weekly'}>
+                  <div class="panabot-studio-row">
+                    <For
+                      each={[
+                        { d: 6, en: 'Sat', fa: 'ش' },
+                        { d: 0, en: 'Sun', fa: 'ی' },
+                        { d: 1, en: 'Mon', fa: 'د' },
+                        { d: 2, en: 'Tue', fa: 'س' },
+                        { d: 3, en: 'Wed', fa: 'چ' },
+                        { d: 4, en: 'Thu', fa: 'پ' },
+                        { d: 5, en: 'Fri', fa: 'ج' },
+                      ]}
+                    >
+                      {(item) => (
+                        <label class="panabot-schedule-check">
+                          <input
+                            checked={weekDays().includes(item.d)}
+                            name="daysOfWeek"
+                            type="checkbox"
+                            value={String(item.d)}
+                            onChange={(e) => {
+                              const checked = e.currentTarget.checked;
+                              setWeekDays((cur) =>
+                                checked
+                                  ? [...new Set([...cur, item.d])]
+                                  : cur.filter((x) => x !== item.d),
+                              );
+                            }}
+                          />
+                          {props.state.locale.startsWith('fa') ? item.fa : item.en}
+                        </label>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+                <Show when={scheduleKind() === 'monthly'}>
+                  <label>
+                    {props.state.locale.startsWith('fa')
+                      ? 'روز ماه (۱ تا ۳۱)'
+                      : 'Day of month (1-31)'}
+                    <Input
+                      max={31}
+                      min={1}
+                      name="dayOfMonth"
+                      type="number"
+                      value={monthDay()}
+                      onValueChange={setMonthDay}
+                    />
+                  </label>
+                </Show>
+                <Show when={scheduleKind() === 'interval'}>
+                  <label>
+                    {props.state.locale.startsWith('fa') ? 'هر چند دقیقه' : 'Every N minutes'}
+                    <Input
+                      max={10080}
+                      min={1}
+                      name="everyMinutes"
+                      type="number"
+                      value={intervalMins()}
+                      onValueChange={setIntervalMins}
+                    />
+                  </label>
+                </Show>
+                <Show when={scheduleKind() === 'cron'}>
+                  <label>
+                    Cron (min hr dom mon dow)
+                    <Input
+                      dir="ltr"
+                      name="cronExpression"
+                      value={cronExpr()}
+                      onValueChange={setCronExpr}
+                    />
+                  </label>
+                </Show>
                 <label>
                   {terms().dailyTime}
                   <Input

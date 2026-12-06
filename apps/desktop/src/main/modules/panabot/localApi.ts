@@ -3,13 +3,27 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 
 import { z } from 'zod';
 
+export type LocalApiEventProvider = 'discord' | 'github' | 'slack' | 'telegram' | 'webhook';
+
 export interface LocalApiHandlers {
   getRun: (
     runId: string,
   ) => Promise<{ id: string; reason: string | null; result: string; status: string } | null>;
+  ingestEvent?: (
+    provider: LocalApiEventProvider,
+    payloadText: string,
+  ) => Promise<{ matched: number; runIds: string[] }>;
   listBots: () => Promise<Array<{ id: string; model: string; name: string }>>;
   startRun: (input: { botId: string; prompt: string }) => Promise<{ id: string }>;
 }
+
+const allowedEventProviders = new Set<LocalApiEventProvider>([
+  'discord',
+  'github',
+  'slack',
+  'telegram',
+  'webhook',
+]);
 
 const runRequestSchema = z
   .object({
@@ -105,6 +119,18 @@ export class PanabotLocalApi {
             return;
           }
           sendJson(res, 200, { run });
+          return;
+        }
+        if (req.method === 'POST' && url.pathname.startsWith('/v1/events/')) {
+          const provider = url.pathname.slice('/v1/events/'.length) as LocalApiEventProvider;
+          if (!allowedEventProviders.has(provider) || !this.handlers.ingestEvent) {
+            sendJson(res, 404, { error: 'Unknown event provider' });
+            return;
+          }
+          const body = await readJsonBody(req);
+          const payloadText = typeof body === 'string' ? body : JSON.stringify(body);
+          const result = await this.handlers.ingestEvent(provider, payloadText.slice(0, 32_000));
+          sendJson(res, 200, result);
           return;
         }
         if (req.method === 'POST' && url.pathname === '/v1/runs') {

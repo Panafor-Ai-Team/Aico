@@ -293,17 +293,17 @@ export function Conversation(props: {
   createEffect(
     () =>
       `${props.agent.id}:${visibleRuns()
-        .map((r) => r.id)
+        .map((r) => `${r.id}:${r.status}`)
         .join(',')}`,
     (key) => {
       const sep = key.indexOf(':');
       const botId = key.slice(0, sep);
-      const rawIds = key.slice(sep + 1);
-      if (!rawIds) {
+      const rawEntries = key.slice(sep + 1);
+      if (!rawEntries) {
         setThreadVisuals([]);
         return;
       }
-      const allowed = new Set(rawIds.split(','));
+      const allowed = new Set(rawEntries.split(',').map((item) => item.split(':')[0]!));
       let cancelled = false;
       void props.client
         .request<PanabotParityState | null>({ botId, type: 'parityState' })
@@ -439,12 +439,13 @@ export function Conversation(props: {
               {(run) => (
                 <>
                   <Show
-                    when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
+                    when={
+                      billing() ||
+                      ['blocked', 'failed', 'paused', 'needs_review'].includes(run().status)
+                    }
                   >
                     <div class="composer-notice panabot-run-notice" role="status">
-                      <Show when={run().status !== 'failed'}>
-                        <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
-                      </Show>
+                      <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
                       <Show when={billing() && personalPayer(run())}>
                         <Button
                           type="button"
@@ -454,14 +455,33 @@ export function Conversation(props: {
                           {copy().openWallet}
                         </Button>
                       </Show>
-                      <Show when={run().status === 'blocked' || run().status === 'paused'}>
+                      <Show
+                        when={
+                          run().status === 'blocked' ||
+                          run().status === 'failed' ||
+                          run().status === 'paused' ||
+                          (run().status === 'needs_review' && !run().groupId && !run().parentId)
+                        }
+                      >
                         <Button
                           type="button"
                           variant="ghost"
                           onClick={() => {
                             const status = run().status;
-                            if (status === 'blocked' || status === 'paused')
-                              command({ expectedStatus: status, id: run().id, type: 'retryRun' });
+                            if (
+                              status === 'blocked' ||
+                              status === 'failed' ||
+                              status === 'paused' ||
+                              status === 'needs_review'
+                            )
+                              command({
+                                expectedStatus: status,
+                                id: run().id,
+                                ...(status === 'needs_review' && run().workflow
+                                  ? { reviewConfirmed: true }
+                                  : {}),
+                                type: 'retryRun',
+                              });
                           }}
                         >
                           {copy().retry}
@@ -483,6 +503,9 @@ export function Conversation(props: {
                             return false;
                           }
                         }}
+                        onOpenBrowser={() =>
+                          request({ botId: props.agent.id, panel: 'browser', type: 'openPanel' })
+                        }
                       />
                     )}
                   </Show>

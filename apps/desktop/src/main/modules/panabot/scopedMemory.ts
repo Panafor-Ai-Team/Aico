@@ -184,6 +184,24 @@ export class ScopedMemoryStore {
       .slice(0, 100);
   }
 
+  listAll(limit = 200): ScopedMemoryEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, scope_kind, scope_id, content, tags, created_at, updated_at
+         FROM scoped_memories ORDER BY updated_at DESC LIMIT ?`,
+      )
+      .all(Math.min(limit, 500)) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      content: String(row.content),
+      createdAt: Number(row.created_at),
+      id: String(row.id),
+      scopeId: String(row.scope_id),
+      scopeKind: String(row.scope_kind) as MemoryScopeKind,
+      tags: JSON.parse(String(row.tags)) as string[],
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
   delete(
     id: string,
     allowedScopes?: Array<{ scopeId: string; scopeKind: MemoryScopeKind }>,

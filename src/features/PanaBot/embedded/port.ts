@@ -72,6 +72,13 @@ const allowedParityActions: ReadonlySet<unknown> = new Set([
   'upsertCrmRecord',
   'decideCrmProposal',
   'importNordPassCsv',
+  'saveVaultSecret',
+  'deleteVaultSecret',
+  'deleteMemory',
+  'openSitePreview',
+  'openWhatsApp',
+  'runWorkflowGraph',
+  'pollEmailRules',
   'setLiveVoice',
 ] satisfies PanabotParityAction['type'][]);
 

@@ -66,12 +66,11 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
       const { PanabotBrowserSession } = await import('@/modules/panabot/browser/session');
       const window = this.app.browserManager.getMainWindow().browserWindow;
-      const downloadsDir = path.join(
-        app.getPath('userData'),
-        'panabot',
-        'browser-downloads',
-        botId,
-      );
+      const baseDir =
+        typeof app.getPath === 'function'
+          ? app.getPath('userData')
+          : (this.app.appStoragePath ?? '');
+      const downloadsDir = baseDir ? path.join(baseDir, 'panabot', 'browser-downloads', botId) : '';
       entry = {
         session: new PanabotBrowserSession(window, target, { downloadsDir }),
         target,
@@ -138,12 +137,13 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       if (!entry) {
         if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
         const window = this.app.browserManager.getMainWindow().browserWindow;
-        const downloadsDir = path.join(
-          app.getPath('userData'),
-          'panabot',
-          'browser-downloads',
-          target.botId,
-        );
+        const baseDir =
+          typeof app.getPath === 'function'
+            ? app.getPath('userData')
+            : (this.app.appStoragePath ?? '');
+        const downloadsDir = baseDir
+          ? path.join(baseDir, 'panabot', 'browser-downloads', target.botId)
+          : '';
         entry = {
           session: new PanabotBrowserSession(window, target, { downloadsDir }),
           target,

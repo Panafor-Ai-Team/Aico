@@ -91,7 +91,42 @@ export interface PanabotContact {
   stage: ContactStage;
 }
 
+export type PanabotScheduleRule =
+  | { kind: 'daily'; time: string; timezone: string }
+  | { daysOfWeek: number[]; kind: 'weekly'; time: string; timezone: string }
+  | { dayOfMonth: number; kind: 'monthly'; time: string; timezone: string }
+  | { everyMinutes: number; kind: 'interval' }
+  | { expression: string; kind: 'cron'; timezone: string };
+
+export interface PanabotWorkflowGraphNode {
+  botId?: string;
+  branch?: {
+    falseNext?: string[];
+    operator: 'equals' | 'includes' | 'not_includes';
+    sourceNodeId: string;
+    trueNext?: string[];
+    value: string;
+  };
+  deliver?: {
+    destination: 'artifact' | 'dashboard' | 'email' | 'slack' | 'telegram' | 'webhook';
+    target?: string;
+  };
+  id: string;
+  instruction?: string;
+  kind: 'agent' | 'branch' | 'deliver' | 'human_approval' | 'parallel';
+  label: string;
+  next?: string[];
+}
+
+export interface PanabotWorkflowGraph {
+  entryNodeId: string;
+  id: string;
+  name: string;
+  nodes: PanabotWorkflowGraphNode[];
+}
+
 export interface PanabotWorkflow {
+  graph?: PanabotWorkflowGraph;
   id: string;
   name: string;
   revision: number;
@@ -107,6 +142,7 @@ export interface PanabotRoutine {
   nextAt: number;
   prompt: string;
   revision: number;
+  scheduleRule?: PanabotScheduleRule;
   time: string;
   timezone: string;
 }
@@ -273,7 +309,7 @@ export type PanabotCommand = { commandId: string } & (
   | { executionId: string; type: 'cancelWorkflow' }
   | { answer: string; id: string; type: 'answerRun' }
   | {
-      expectedStatus: 'blocked' | 'needs_review' | 'paused';
+      expectedStatus: 'blocked' | 'failed' | 'needs_review' | 'paused';
       id: string;
       reviewConfirmed?: true;
       type: 'retryRun';
@@ -281,7 +317,7 @@ export type PanabotCommand = { commandId: string } & (
   | (PanabotEdit & { botIds: string[]; name: string; type: 'saveGroup' })
   | (PanabotEdit & { botIds: string[]; content: string; name: string; type: 'saveSkill' })
   | (PanabotEdit & Omit<PanabotContact, 'id' | 'revision'> & { type: 'saveContact' })
-  | (PanabotEdit & Pick<PanabotWorkflow, 'name' | 'steps'> & { type: 'saveWorkflow' })
+  | (PanabotEdit & Pick<PanabotWorkflow, 'graph' | 'name' | 'steps'> & { type: 'saveWorkflow' })
   | {
       contactId?: string;
       expectedRevision: number;
@@ -294,6 +330,7 @@ export type PanabotCommand = { commandId: string } & (
       enabled: boolean;
       name: string;
       prompt: string;
+      scheduleRule?: PanabotScheduleRule;
       time: string;
       timezone: string;
       type: 'saveRoutine';
@@ -301,6 +338,15 @@ export type PanabotCommand = { commandId: string } & (
 );
 
 export interface PanabotParityState {
+  channelMessages?: Array<{
+    content: string;
+    createdAt: number;
+    groupId: string;
+    id: string;
+    senderId: string;
+    senderKind: 'agent' | 'user';
+    senderName: string;
+  }>;
   computerActive: boolean;
   computerSupported: boolean;
   crmRecords: Array<{
@@ -373,6 +419,14 @@ export interface PanabotParityState {
     updatedAt: number;
     url?: string;
   }>;
+  memories?: Array<{
+    content: string;
+    createdAt: number;
+    id: string;
+    scopeId: string;
+    scopeKind: 'agent' | 'channel' | 'group';
+    tags: string[];
+  }>;
   permissionLevel: 'full_control' | 'none' | 'read_and_workspace';
   remoteHost: {
     addresses: string[];
@@ -388,6 +442,8 @@ export interface PanabotParityState {
     title: string;
     updatedAt: number;
   }>;
+  vaultAvailable?: boolean;
+  vaultSecrets?: string[];
 }
 
 export type PanabotParityAction =
@@ -465,6 +521,13 @@ export type PanabotParityAction =
     }
   | { approved: boolean; id: string; type: 'decideCrmProposal' }
   | { type: 'importNordPassCsv' }
+  | { name: string; type: 'saveVaultSecret'; value: string }
+  | { name: string; type: 'deleteVaultSecret' }
+  | { id: string; type: 'deleteMemory' }
+  | { slug: string; type: 'openSitePreview' }
+  | { type: 'openWhatsApp' }
+  | { contactId?: string; prompt: string; type: 'runWorkflowGraph'; workflowId: string }
+  | { type: 'pollEmailRules' }
   | { state: 'idle' | 'listening'; type: 'setLiveVoice' };
 
 export interface PanabotBridge {
@@ -520,6 +583,7 @@ export interface PanabotBridge {
     scope: PanabotScope;
   }) => Promise<{ dataUrl?: string; mimeType?: string; text: string; truncated: boolean }>;
   progress: (params: {
+    botId?: string;
     scope: PanabotScope;
   }) => Promise<{ activeTool?: string; id: string; text: string } | null>;
   remember: (params: { scope: PanabotScope; text: string }) => Promise<boolean>;

@@ -172,6 +172,21 @@ export function nextExtendedOccurrence(rule: ExtendedScheduleRule, now: number):
   throw new Error('PANABOT_INVALID_SCHEDULE');
 }
 
+export function extendedOccurrenceSlot(rule: ExtendedScheduleRule, at: number): string {
+  if (rule.kind === 'interval') {
+    const bucket = Math.floor(at / (rule.everyMinutes * MINUTE));
+    return `interval:${rule.everyMinutes}:${bucket}`;
+  }
+  if (rule.kind === 'cron') {
+    const formatter = calendarFormatter(rule.timezone);
+    const localMs = localMinuteAsUtc(formatter, at);
+    return `cron:${new Date(localMs).toISOString().slice(0, 16)}`;
+  }
+  const formatter = calendarFormatter(rule.timezone);
+  const localMs = localMinuteAsUtc(formatter, at);
+  return `${rule.kind}:${new Date(localMs).toISOString().slice(0, 10)}`;
+}
+
 export function exportRoutinesToIcs(
   routines: ReadonlyArray<{
     enabled: boolean;
