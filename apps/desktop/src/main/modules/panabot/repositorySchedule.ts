@@ -68,3 +68,139 @@ export function routineOccurrence(
   }
   throw new Error('PANABOT_INVALID_SCHEDULE');
 }
+
+export type ExtendedScheduleRule =
+  | { kind: 'daily'; time: string; timezone: string }
+  | { daysOfWeek: number[]; kind: 'weekly'; time: string; timezone: string }
+  | { dayOfMonth: number; kind: 'monthly'; time: string; timezone: string }
+  | { everyMinutes: number; kind: 'interval' }
+  | { expression: string; kind: 'cron'; timezone: string };
+
+function matchesCronField(field: string, value: number, min: number, max: number): boolean {
+  if (field === '*') return true;
+  for (const part of field.split(',')) {
+    if (part.startsWith('*/')) {
+      const step = Number(part.slice(2));
+      if (Number.isInteger(step) && step > 0 && (value - min) % step === 0) return true;
+      continue;
+    }
+    if (part.includes('-')) {
+      const [start, end] = part.split('-').map(Number);
+      if (
+        Number.isInteger(start) &&
+        Number.isInteger(end) &&
+        start >= min &&
+        end <= max &&
+        value >= start &&
+        value <= end
+      )
+        return true;
+      continue;
+    }
+    const exact = Number(part);
+    if (Number.isInteger(exact) && exact === value) return true;
+  }
+  return false;
+}
+
+export function nextExtendedOccurrence(rule: ExtendedScheduleRule, now: number): number {
+  if (rule.kind === 'daily') return routineOccurrence(rule.time, rule.timezone, now, 'next').at;
+  if (rule.kind === 'interval') {
+    if (
+      !Number.isInteger(rule.everyMinutes) ||
+      rule.everyMinutes < 1 ||
+      rule.everyMinutes > 10_080
+    ) {
+      throw new Error('PANABOT_INVALID_SCHEDULE');
+    }
+    return now + rule.everyMinutes * MINUTE;
+  }
+  if (rule.kind === 'weekly') {
+    if (
+      !rule.daysOfWeek.length ||
+      rule.daysOfWeek.some((d) => !Number.isInteger(d) || d < 0 || d > 6)
+    ) {
+      throw new Error('PANABOT_INVALID_SCHEDULE');
+    }
+    let cursor = now;
+    for (let i = 0; i < 14; i++) {
+      const slot = routineOccurrence(rule.time, rule.timezone, cursor, 'next');
+      const dayOfWeek = new Date(slot.day + 'T12:00:00Z').getUTCDay();
+      if (rule.daysOfWeek.includes(dayOfWeek)) return slot.at;
+      cursor = slot.at + MINUTE;
+    }
+    throw new Error('PANABOT_INVALID_SCHEDULE');
+  }
+  if (rule.kind === 'monthly') {
+    if (!Number.isInteger(rule.dayOfMonth) || rule.dayOfMonth < 1 || rule.dayOfMonth > 31) {
+      throw new Error('PANABOT_INVALID_SCHEDULE');
+    }
+    let cursor = now;
+    for (let i = 0; i < 65; i++) {
+      const slot = routineOccurrence(rule.time, rule.timezone, cursor, 'next');
+      const dayNum = Number(slot.day.slice(8, 10));
+      if (dayNum === rule.dayOfMonth) return slot.at;
+      cursor = slot.at + MINUTE;
+    }
+    throw new Error('PANABOT_INVALID_SCHEDULE');
+  }
+
+  // 5-field cron: minute hour dayOfMonth month dayOfWeek
+  const parts = rule.expression.trim().split(/\s+/u);
+  if (parts.length !== 5) throw new Error('PANABOT_INVALID_SCHEDULE');
+  const [minF, hourF, domF, monF, dowF] = parts;
+  const formatter = calendarFormatter(rule.timezone);
+  const startMinute = Math.floor(now / MINUTE) * MINUTE + MINUTE;
+  for (let i = 0; i < 60 * 24 * 32; i++) {
+    const candidate = startMinute + i * MINUTE;
+    const localDate = new Date(localMinuteAsUtc(formatter, candidate));
+    if (
+      matchesCronField(minF!, localDate.getUTCMinutes(), 0, 59) &&
+      matchesCronField(hourF!, localDate.getUTCHours(), 0, 23) &&
+      matchesCronField(domF!, localDate.getUTCDate(), 1, 31) &&
+      matchesCronField(monF!, localDate.getUTCMonth() + 1, 1, 12) &&
+      matchesCronField(dowF!, localDate.getUTCDay(), 0, 6)
+    ) {
+      return candidate;
+    }
+  }
+  throw new Error('PANABOT_INVALID_SCHEDULE');
+}
+
+export function exportRoutinesToIcs(
+  routines: ReadonlyArray<{
+    enabled: boolean;
+    id: string;
+    name: string;
+    nextAt: number;
+    prompt: string;
+  }>,
+): string {
+  const formatUtc = (ms: number) =>
+    new Date(ms)
+      .toISOString()
+      .replaceAll(/[-:]/gu, '')
+      .replace(/\.\d{3}Z$/u, 'Z');
+  const escape = (text: string) =>
+    text
+      .replaceAll('\\', '\\\\')
+      .replaceAll('\n', '\\n')
+      .replaceAll(',', '\\,')
+      .replaceAll(';', '\\;');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PanaChat//PanaBot Routines//EN'];
+  for (const r of routines) {
+    if (!r.enabled) continue;
+    lines.push(
+      'BEGIN:VEVENT',
+      `UID:${r.id}@panabot.local`,
+      `DTSTAMP:${formatUtc(Date.now())}`,
+      `DTSTART:${formatUtc(r.nextAt)}`,
+      `DTEND:${formatUtc(r.nextAt + 15 * MINUTE)}`,
+      `SUMMARY:${escape(r.name)}`,
+      `DESCRIPTION:${escape(r.prompt.slice(0, 500))}`,
+      'END:VEVENT',
+    );
+  }
+  lines.push('END:VCALENDAR');
+  return lines.join('\r\n') + '\r\n';
+}

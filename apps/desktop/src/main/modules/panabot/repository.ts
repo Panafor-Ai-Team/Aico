@@ -24,6 +24,7 @@ import type {
 import { CollaborationStore } from './collaboration';
 import type { ConversationSummary } from './conversationContext';
 import { conversationKey, readConversationContext } from './conversationContext';
+import { EventWaitStore } from './events/eventBridge';
 import { LocalMcpRegistry } from './localMcp';
 import { openRepositoryDatabase } from './repositoryDatabase';
 import { routineOccurrence } from './repositorySchedule';
@@ -91,6 +92,7 @@ function fingerprint(command: PanabotCommand): string {
 export class PanabotRepository {
   private readonly database: DatabaseSync;
   readonly collaboration: CollaborationStore;
+  readonly eventWaits: EventWaitStore;
   readonly localMcp: LocalMcpRegistry;
   readonly memory: ScopedMemoryStore;
   readonly richOutputs: RichOutputStore;
@@ -99,6 +101,7 @@ export class PanabotRepository {
   constructor(storageRoot: string, scope: PanabotScope) {
     this.database = openRepositoryDatabase(storageRoot, scope);
     this.collaboration = new CollaborationStore(this.database);
+    this.eventWaits = new EventWaitStore(this.database);
     this.localMcp = new LocalMcpRegistry(this.database);
     this.memory = new ScopedMemoryStore(this.database);
     this.richOutputs = new RichOutputStore(this.database);

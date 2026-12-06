@@ -49,6 +49,7 @@ import {
 } from './device/permissions';
 import type { PanabotShellManager } from './device/shell';
 import { isShellTool, shellTools } from './device/shell';
+import { eventWaitTools, isEventWaitTool } from './events/eventBridge';
 import { type AttachmentMediaPart, PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -615,6 +616,7 @@ export class PanabotRuntime {
                   ...richOutputTools,
                   ...collaborationTools,
                   ...agentManagementTools,
+                  ...eventWaitTools,
                   ...(worker.repo.localMcp.listServers().some((s) => s.enabled)
                     ? localMcpTools
                     : []),
@@ -859,6 +861,13 @@ export class PanabotRuntime {
                   call.function.arguments,
                   run.model,
                 ),
+              );
+            } else if (isEventWaitTool(call.function.name)) {
+              output = sanitize(
+                worker.repo.eventWaits.executeTool(call.function.name, call.function.arguments, {
+                  botId: run.botId,
+                  runId: run.id,
+                }),
               );
             } else if (isLocalMcpTool(call.function.name)) {
               output = sanitize(

@@ -85,6 +85,11 @@ app.get('/messenger/:platform/install', messengerInstall);
 // GET /api/agent/messenger/:platform/oauth/callback — OAuth redirect target
 app.get('/messenger/:platform/oauth/callback', messengerOAuthCallback);
 
+app.post('/panabot/events/:id', async (c) => {
+  const { receiveHook } = await import('@/server/services/connector/panabotHooks');
+  return receiveHook(c.req.param('id'), c.req.raw);
+});
+
 // POST /api/agent/messenger/webhooks/:platform — shared Messenger bot webhook
 app.post('/messenger/webhooks/:platform', messengerWebhook);
 
