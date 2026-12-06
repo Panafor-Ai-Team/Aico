@@ -17,6 +17,12 @@ import {
   saveAccountMemoryTool,
 } from './accountMemory';
 import {
+  type BrowserAutomationHandle,
+  browserAutomationTools,
+  executeBrowserAutomationTool,
+  isBrowserAutomationTool,
+} from './browser/tools';
+import {
   conversationMessages,
   conversationSummaryLimit,
   prepareCompaction,
@@ -61,6 +67,7 @@ export interface Workspace {
   scope: PanabotScope;
 }
 export interface BrowserReader {
+  automation?: (scope: PanabotScope, botId: string) => Promise<BrowserAutomationHandle>;
   available: (scope: PanabotScope, botId: string) => boolean;
   read: (scope: PanabotScope, botId: string) => Promise<{ origin: string; text: string }>;
 }
@@ -558,6 +565,10 @@ export class PanabotRuntime {
           );
           const reader = this.getBrowserReader();
           const browserAvailable = reader?.available(worker.scope, run.botId);
+          const browserAutomationAvailable = Boolean(
+            reader?.automation &&
+            (direct || (run.routine && worker.repo.routineAllowsComputer(run))),
+          );
           const outbound = messages.map((message) => ({
             ...message,
             content: redact(redactSensitiveText(message.content)),
@@ -585,6 +596,7 @@ export class PanabotRuntime {
                     ...(permissionGate && permissionGate.level !== 'none'
                       ? [...filesystemTools, ...shellTools]
                       : []),
+                    ...(browserAutomationAvailable ? browserAutomationTools : []),
                     ...(mayRequestDesktop ? [desktopAccessTool] : []),
                     createFileTool,
                     ...panaChatTools,
@@ -770,6 +782,26 @@ export class PanabotRuntime {
                     'Invalid filename or content. Use a supported text extension and a single filename.',
                 });
               }
+            } else if (isBrowserAutomationTool(call.function.name)) {
+              if (!browserAutomationAvailable || !reader?.automation) {
+                output = JSON.stringify({ status: 'unavailable' });
+              } else {
+                const handle = await reader.automation(worker.scope, run.botId);
+                const action = await executeBrowserAutomationTool(
+                  call.function.name,
+                  call.function.arguments,
+                  handle,
+                  signal,
+                );
+                check();
+                output = sanitize(action.text);
+                if (action.image) desktopImage = action.image;
+                if (action.handoffQuestion) {
+                  waiting = worker.repo.askUser(run.id, sanitize(action.handoffQuestion));
+                  worker.repo.appendRunEvent(run.id, 'tool.' + call.function.name);
+                  break;
+                }
+              }
             } else if (call.function.name === browserSelectionTool.function.name) {
               if (
                 !browserAvailable ||
@@ -799,6 +831,7 @@ export class PanabotRuntime {
             messages.push({ content: output, role: 'tool', tool_call_id: call.id });
           }
           active.activeTool = undefined;
+          if (waiting) break;
           if (desktopImage) {
             // Keep only the most recent screen image in this run's transient model context.
             for (const message of messages) delete message.desktopImage;

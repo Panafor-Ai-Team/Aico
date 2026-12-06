@@ -1,6 +1,9 @@
+import path from 'node:path';
+
 import { app } from 'electron';
 
 import type { PanabotBrowserSession } from '@/modules/panabot/browser/session';
+import type { BrowserAutomationHandle } from '@/modules/panabot/browser/tools';
 import type { Workspace } from '@/modules/panabot/runtime';
 import type {
   PanabotBrowserBridge,
@@ -37,6 +40,7 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
   afterAppReady() {
     const unregisterReader = this.guard.registerBrowserReader({
       available: (scope, botId) => this.hasReadableSelectionFor(scope, botId),
+      automation: (scope, botId) => this.ensureAutomationFor(scope, botId),
       read: (scope, botId) => this.readSelectedFor(scope, botId),
     });
     const unsubscribe = this.guard.onWorkspaceInterrupted((scope) => {
@@ -53,6 +57,27 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       unsubscribe();
       for (const entry of this.entries.values()) this.remove(entry);
     });
+  }
+
+  async ensureAutomationFor(scope: PanabotScope, botId: string): Promise<BrowserAutomationHandle> {
+    const target = { botId, scope };
+    let entry = this.entries.get(key(target));
+    if (!entry) {
+      const { PanabotBrowserSession } = await import('@/modules/panabot/browser/session');
+      const window = this.app.browserManager.getMainWindow().browserWindow;
+      const downloadsDir = path.join(
+        app.getPath('userData'),
+        'panabot',
+        'browser-downloads',
+        botId,
+      );
+      entry = {
+        session: new PanabotBrowserSession(window, target, { downloadsDir }),
+        target,
+      };
+      this.entries.set(key(target), entry);
+    }
+    return entry.session;
   }
 
   hasReadableSelectionFor(scope: PanabotScope, botId: string) {
@@ -112,7 +137,16 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       if (!entry) {
         if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
         const window = this.app.browserManager.getMainWindow().browserWindow;
-        entry = { session: new PanabotBrowserSession(window, target), target };
+        const downloadsDir = path.join(
+          app.getPath('userData'),
+          'panabot',
+          'browser-downloads',
+          target.botId,
+        );
+        entry = {
+          session: new PanabotBrowserSession(window, target, { downloadsDir }),
+          target,
+        };
         this.entries.set(key(target), entry);
       }
       try {
