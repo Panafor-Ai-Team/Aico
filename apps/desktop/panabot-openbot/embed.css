@@ -207,6 +207,26 @@ body,
 .panabot-conversation {
   --conversation-column-width: 52rem;
 }
+
+/*
+ * Match PanaChat ChatItem physical L/R bubble placement under RTL (fa-IR):
+ * keep user messages on the right and agent/activity rows on the left even
+ * when switching between English and Persian, while preserving RTL reading
+ * direction inside bubble content, action rows, and author labels.
+ */
+:root[dir='rtl'] .panabot-conversation :is(.message-entry, .virtual-chat-row-activity) {
+  direction: ltr;
+}
+:root[dir='rtl']
+  .panabot-conversation
+  :is(
+    .message-entry .ui-bubble-content,
+    .message-entry .message-action-row,
+    .message-entry .message-author-name,
+    .virtual-chat-row-activity .agent-activity-entry
+  ) {
+  direction: rtl;
+}
 .panabot-conversation > .conversation-header {
   min-block-size: 48px;
   padding-inline: clamp(8px, 2%, 24px);
