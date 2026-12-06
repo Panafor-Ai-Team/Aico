@@ -5,7 +5,6 @@ import nativePath from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { PanabotFiles } from '../files';
-import { createTextDocument } from './documents';
 import { SelectedFolder } from './folder';
 import { saveNativeOutput } from './output';
 
@@ -53,27 +52,6 @@ describe('native device files', () => {
     expect(folder.publicFolder.truncated).toBe(true);
     expect(folder.publicFolder.files).toHaveLength(150);
     await expect(folder.resolve(folder.publicFolder.id, '../external.csv')).rejects.toThrow();
-  });
-
-  it('creates text documents without traversing folders or replacing files', async () => {
-    const signal = new AbortController().signal;
-    const args = (name: string, content = 'نامۀ آزمایشی') => JSON.stringify({ content, name });
-    const first = args('sample.txt');
-    await expect(createTextDocument(directory, first, signal)).resolves.toBe('sample.txt');
-    await expect(
-      createTextDocument(directory, args('sample.txt', 'different'), signal),
-    ).rejects.toThrow('PANABOT_OUTPUT_EXISTS');
-    await expect(createTextDocument(directory, args('../outside.txt'), signal)).rejects.toThrow(
-      'PANABOT_TOOL_INPUT',
-    );
-    await expect(createTextDocument(directory, args('sample.md'), signal)).rejects.toThrow(
-      'PANABOT_TOOL_INPUT',
-    );
-    await expect(
-      createTextDocument(directory, args('stopped.txt'), AbortSignal.abort(new Error('revoked'))),
-    ).rejects.toThrow('revoked');
-    expect(await readFile(nativePath.join(directory, 'sample.txt'), 'utf8')).toBe('نامۀ آزمایشی');
-    expect(await readdir(directory)).toEqual(['sample.txt']);
   });
 
   it('publishes complete approved output and preserves existing files on interrupted consent', async () => {

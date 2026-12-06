@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
@@ -11,18 +11,11 @@ import type { PanabotScope } from '~common/panabot/contracts';
 
 import { authenticatedGitHubRepositories } from './connectorCompatibility';
 import type { ComputerSession } from './device/computer';
-import { createDocumentTool, createTextDocument } from './device/documents';
-import { downloadsTool, listDownloads } from './device/downloads';
-import { isDownloadsListRequest } from './device/requests';
 import { PanabotFiles } from './files';
 import { requestedFile } from './fileTools';
 import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
-import {
-  type ApproveConnector,
-  executePanaChatTool,
-  isPersonalGitHubRepositoryRequest,
-} from './panaChatTools';
+import { type ApproveConnector, executePanaChatTool } from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
 import { PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
@@ -403,11 +396,15 @@ describe('desktop device, account and model boundary', () => {
     },
   );
 
-  it('lists repositories by the exact Persian request even when the managed model emits no tools', async () => {
+  it('injects connected PanaChat connector summaries into system context so the model discovers accounts without prompt regex hacks', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
     const botId = await bot(s);
-    modelText = frame('text', 'Which platform?') + frame('stop', 'stop');
+    let capturedSystem = '';
+    reply = ({ messages }) => {
+      capturedSystem = messages[0]?.content ?? '';
+      return frame('text', 'Seen connected GitHub') + frame('stop', 'stop');
+    };
     await runtime.send(s, {
       botId,
       commandId: uuid(),
@@ -416,55 +413,85 @@ describe('desktop device, account and model boundary', () => {
     });
 
     await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
-    expect((await snapshot(s)).runs[0].result).toContain(
-      '[fixture/private-project](https://github.com/fixture/private-project)',
-    );
-    const actions = calls.filter(({ path }) => path === '/trpc/tools/composio.executeAction');
-    expect(actions).toHaveLength(1);
-    expect(actions[0].body.json).toEqual({
-      identifier: 'github',
-      toolArgs: { per_page: 100 },
-      toolSlug: authenticatedGitHubRepositories,
-    });
-    expect(actions[0].auth).toBe(token());
-    expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+    expect(capturedSystem).toContain('GitHub');
+    expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(true);
   });
 
-  it.each([
-    ['disabled', 'PANABOT_GITHUB_CONNECTION'],
-    ['needs_approval', 'PANABOT_GITHUB_DECLINED'],
-  ] as const)(
-    'preserves %s when handling an explicit repository list',
-    async (permission, reason) => {
-      runtime.setConsent(true);
-      githubPermission = permission;
-      const s = await scope('acme');
-      const botId = await bot(s);
-      await runtime.send(s, {
-        botId,
-        commandId: uuid(),
-        prompt: 'List my GitHub repositories',
-        type: 'startRun',
-      });
+  it('recovers valid XML raw <tool_call> blocks for offered tools instead of failing', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const botId = await bot(s);
+    let turnCount = 0;
+    reply = ({ messages }) => {
+      turnCount++;
+      if (turnCount === 1) {
+        return (
+          frame(
+            'text',
+            'Let me create the file: <tool_call><function=create_text_file><parameter=name>notes.md</parameter><parameter=content># Recovered</parameter></function></tool_call>',
+          ) + frame('stop', 'stop')
+        );
+      }
+      expect(messages.at(-1)?.content).toContain('"status":"staged"');
+      return frame('text', 'Created notes.md') + frame('stop', 'stop');
+    };
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Create notes.md',
+      type: 'startRun',
+    });
 
-      await vi.waitFor(async () =>
-        expect((await snapshot(s)).runs[0]).toMatchObject({ reason, status: 'blocked' }),
-      );
-      expect(calls.some(({ path }) => path.endsWith('composio.executeAction'))).toBe(false);
-      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
-    },
-  );
+    await vi.waitFor(async () => {
+      const state = await snapshot(s);
+      expect(state.runs[0]).toMatchObject({ result: 'Created notes.md', status: 'succeeded' });
+      expect(state.artifacts.some((a) => a.name === 'notes.md')).toBe(true);
+    });
+  });
 
-  it('keeps other providers, local repositories and compound requests in the managed model', () => {
-    for (const prompt of [
-      'List my GitLab repositories',
-      'List my local repositories',
-      'List my repositories and delete the archived ones',
-      'لیست ریپوهای گیت‌لب منو بده',
-      'مثال: «لیست ریپو های منو بده»',
-    ]) {
-      expect(isPersonalGitHubRepositoryRequest(prompt)).toBe(false);
-    }
+  it('guards against repeated identical tool calls with loop_detected feedback', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const botId = await bot(s);
+    const desktopCall = vi.fn<ComputerSession['call']>().mockResolvedValue({ text: 'Same window' });
+    computer = {
+      call: desktopCall,
+      signal: new AbortController().signal,
+      tools: [
+        {
+          function: {
+            description: 'List windows',
+            name: 'desktop_list_windows',
+            parameters: {},
+          },
+          type: 'function',
+        },
+      ],
+    };
+    let sawLoopNotice = false;
+    reply = ({ messages }) => {
+      const last = messages.at(-1)!;
+      if (last.role === 'tool' && last.content.includes('loop_detected')) {
+        sawLoopNotice = true;
+        return frame('text', 'Done after loop guard') + frame('stop', 'stop');
+      }
+      return toolReply('desktop_list_windows', {});
+    };
+
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Inspect desktop',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect((await snapshot(s)).runs[0]).toMatchObject({
+        result: 'Done after loop guard',
+        status: 'succeeded',
+      }),
+    );
+    expect(sawLoopNotice).toBe(true);
+    expect(desktopCall).toHaveBeenCalledTimes(2);
   });
 
   it('rejects access to a personal connector from a background organization run', async () => {
@@ -572,100 +599,13 @@ describe('desktop device, account and model boundary', () => {
       await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
       expect(requestComputer).toHaveBeenCalledOnce();
       expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
-      expect(calls.some(({ path }) => path.includes('/connector.'))).toBe(false);
-    },
-  );
-
-  it.each([false, true])(
-    'lists Downloads locally only with desktop approval (%s)',
-    async (granted) => {
-      runtime.setConsent(true);
-      const s = await scope('acme');
-      const botId = await bot(s);
-      const directory = nodePath.join(root, 'Downloads');
-      await mkdir(nodePath.join(directory, 'Archive'), { recursive: true });
-      await writeFile(nodePath.join(directory, 'Plan [draft].pdf'), 'private contents');
-      const desktopCall = vi.fn<ComputerSession['call']>(async (_name, _args, signal) => ({
-        text: await listDownloads(directory, signal),
-      }));
-      requestComputer = vi.fn(async () => {
-        if (!granted) return;
-        computer = {
-          call: desktopCall,
-          signal: new AbortController().signal,
-          tools: [downloadsTool],
-        };
-        return computer;
-      });
-
-      const prompt = 'وصل شو به همین سیستم و ببین تو پوشه دانلودم چیا هست';
-      await runtime.send(s, { botId, commandId: uuid(), prompt, type: 'startRun' });
-      await vi.waitFor(async () => {
-        const { runs } = await snapshot(s);
-        expect(runs[0]).toMatchObject(
-          granted
-            ? {
-                result: 'Downloads (2)\n\n- Archive/\n\n- Plan \\[draft\\].pdf',
-                status: 'succeeded',
-              }
-            : { reason: 'PANABOT_COMPUTER_DECLINED', status: 'blocked' },
-        );
-      });
-      expect(requestComputer).toHaveBeenCalledOnce();
-      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
-      if (granted)
-        expect(desktopCall).toHaveBeenCalledWith(
-          'desktop_list_downloads',
-          '{}',
-          expect.any(Object),
-        );
-      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
-      expect(isDownloadsListRequest('list my Downloads and delete the PDFs')).toBe(false);
-    },
-  );
-
-  it.each([false, true])(
-    'creates a test file in Documents without a model turn only when desktop access is approved (%s)',
-    async (granted) => {
-      runtime.setConsent(true);
-      const s = await scope('acme');
-      const botId = await bot(s);
-      const directory = nodePath.join(root, 'Documents');
-      await mkdir(directory);
-      const desktopCall = vi.fn<ComputerSession['call']>(async (_name, args, signal) => ({
-        text: await createTextDocument(directory, args, signal),
-      }));
-      requestComputer = vi.fn(async () => {
-        if (!granted) return;
-        computer = {
-          call: desktopCall,
-          signal: new AbortController().signal,
-          tools: [createDocumentTool],
-        };
-        return computer;
-      });
-      const prompt = 'توی پوشه داکیومنتم رو همین سیستم یه فایل تستی متن بساز';
-      const queued = await runtime.send(s, { botId, commandId: uuid(), prompt, type: 'startRun' });
-      const filename = 'PanaBot-test-' + queued.runs[0].id.slice(0, 8) + '.txt';
-
-      await vi.waitFor(async () => {
-        const { artifacts, runs } = await snapshot(s);
-        expect(runs[0]).toMatchObject(
-          granted
-            ? {
-                result: 'فایل متنی در پوشهٔ Documents ساخته شد\n\n' + '`' + filename + '`',
-                status: 'succeeded',
-              }
-            : { reason: 'PANABOT_COMPUTER_DECLINED', status: 'blocked' },
-        );
-        expect(artifacts).toHaveLength(0);
-      });
-      expect(requestComputer).toHaveBeenCalledOnce();
-      expect(desktopCall).toHaveBeenCalledTimes(granted ? 1 : 0);
-      const read = readFile(nodePath.join(directory, filename), 'utf8');
-      if (granted) await expect(read).resolves.toBe('این یک فایل متنی آزمایشی است.\n');
-      else await expect(read).rejects.toMatchObject({ code: 'ENOENT' });
-      expect(calls.some(({ path }) => path === '/webapi/chat/aico')).toBe(false);
+      expect(
+        calls.some(
+          ({ path }) =>
+            path.includes('connector.searchForPanabot') ||
+            path.includes('connector.callForPanabot'),
+        ),
+      ).toBe(false);
     },
   );
 
@@ -679,7 +619,7 @@ describe('desktop device, account and model boundary', () => {
     const nativeTimeout = AbortSignal.timeout.bind(AbortSignal);
     const mocked = vi
       .spyOn(AbortSignal, 'timeout')
-      .mockImplementation((ms) => (ms === 5 * 60_000 ? timer.signal : nativeTimeout(ms)));
+      .mockImplementation((ms) => (ms === 15 * 60_000 ? timer.signal : nativeTimeout(ms)));
     try {
       await runtime.send(s, {
         botId,
@@ -722,9 +662,10 @@ describe('desktop device, account and model boundary', () => {
         },
       ],
     };
+    let step = 0;
     reply = ({ tools }) =>
       tools?.length
-        ? toolReply('desktop_list_windows', {})
+        ? toolReply('desktop_list_windows', { step: ++step })
         : frame(
             'text',
             'Checking again <tool_call><function=desktop_list_windows></function></tool_call>',
@@ -745,7 +686,7 @@ describe('desktop device, account and model boundary', () => {
     const lastRequest = calls.findLast(({ path }) => path === '/webapi/chat/aico');
     expect(lastRequest?.body.messages[0].content).toContain('Tool execution has ended');
     expect(lastRequest?.body.tools ?? []).toHaveLength(0);
-    expect(desktopCall).toHaveBeenCalledTimes(11);
+    expect(desktopCall).toHaveBeenCalledTimes(32);
   });
 
   it.each([false, true])(

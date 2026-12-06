@@ -10,10 +10,7 @@ import { z } from 'zod';
 
 import type { PanabotScope } from '~common/panabot/contracts';
 
-import { createDocumentTool, createTextDocument } from './documents';
-import { downloadsTool, listDownloads } from './downloads';
-
-const guiTools = new Set([
+export const guiTools = new Set([
   'list_windows',
   'get_window_state',
   'get_desktop_state',
@@ -103,7 +100,6 @@ export class DesktopComputerSession implements ComputerSession {
   constructor(
     readonly scope: PanabotScope,
     readonly botId: string,
-    private readonly folders: { documents: string; downloads: string },
   ) {}
 
   matches(scope: PanabotScope, botId: string) {
@@ -188,11 +184,7 @@ export class DesktopComputerSession implements ComputerSession {
               this.foregroundTools.add('desktop_' + tool.data.name);
           }
         }
-        this.tools = [
-          ...desktopToolsFromDriver(list, foreground),
-          downloadsTool,
-          createDocumentTool,
-        ];
+        this.tools = desktopToolsFromDriver(list, foreground);
         return;
       } catch (error) {
         if (
@@ -252,10 +244,6 @@ export class DesktopComputerSession implements ComputerSession {
     if (!this.tools.some((tool) => tool.function.name === name) || args.length > 16000)
       throw new Error('PANABOT_TOOL_INPUT');
     const signal = AbortSignal.any([this.signal, caller, AbortSignal.timeout(20000)]);
-    if (name === createDocumentTool.function.name) {
-      const created = await createTextDocument(this.folders.documents, args, signal);
-      return { text: JSON.stringify({ folder: 'Documents', name: created, status: 'created' }) };
-    }
     const input = z.record(z.string(), z.unknown()).parse(JSON.parse(args));
     if (
       Object.keys(input).some(
@@ -263,10 +251,6 @@ export class DesktopComputerSession implements ComputerSession {
       )
     )
       throw new Error('PANABOT_TOOL_INPUT');
-    if (name === downloadsTool.function.name) {
-      if (Object.keys(input).length) throw new Error('PANABOT_TOOL_INPUT');
-      return { text: await listDownloads(this.folders.downloads, signal) };
-    }
     const result = await this.request(
       {
         method: 'call',

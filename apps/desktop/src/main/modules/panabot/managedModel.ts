@@ -19,7 +19,7 @@ import type {
   PanabotWalletBalance,
   PanabotWalletCharge,
 } from '~common/panabot/contracts';
-import { readAssistantText } from '~common/panabot/responseText';
+import { extractRawToolCalls, readAssistantText } from '~common/panabot/responseText';
 
 import {
   accountMemoryInput,
@@ -28,15 +28,14 @@ import {
   saveAccountMemoryTool,
 } from './accountMemory';
 import {
-  authenticatedGitHubRepositories,
   type CompatibleConnectorTool,
+  type ConnectedConnectorSummary,
   findCompatibleConnectorTools,
   readCompatibleConnectorResult,
   readCompatibleConnectorTools,
-  readGitHubRepositoryNames,
+  summarizeCompatibleConnectors,
 } from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
-import type { ConnectorApproval } from './panaChatTools';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -327,7 +326,9 @@ export class PanabotManagedModel {
         return blocked('PANABOT_SCOPE_DENIED');
       if (
         response.status === 404 &&
-        (procedure === 'connector.searchForPanabot' || procedure === 'connector.callForPanabot') &&
+        (procedure === 'connector.listConnectedForPanabot' ||
+          procedure === 'connector.searchForPanabot' ||
+          procedure === 'connector.callForPanabot') &&
         missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
       )
         throw new ConnectorProcedureUnavailable();
@@ -427,40 +428,39 @@ export class PanabotManagedModel {
     );
   }
 
-  async readPersonalGitHubRepositories(
+  async listConnectedConnectors(
     scope: PanabotScope,
     signal: AbortSignal,
-    approve: (request: Omit<ConnectorApproval, 'botName'>) => Promise<boolean>,
-  ) {
-    await this.authorize(scope, true, signal);
-    const personal = { ownerKey: scope.ownerKey, organizationId: null };
-    const find = async (id?: string) =>
-      (await this.compatibleConnectorTools(personal, signal)).find(
-        (item) =>
-          item.name === authenticatedGitHubRepositories &&
-          item.identifier.toLowerCase() === 'github' &&
-          (!id || item.id === id),
+  ): Promise<ConnectedConnectorSummary[]> {
+    const schema = z.array(
+      z.object({
+        identifier: z.string(),
+        name: z.string(),
+        sampleTools: z.array(z.string()),
+        toolCount: z.number().int().nonnegative(),
+      }),
+    );
+    try {
+      const result = await this.query(
+        scope.ownerKey,
+        'connector.listConnectedForPanabot',
+        { organizationId: scope.organizationId },
+        signal,
+        'GET',
+        4_000,
       );
-    let tool = await find();
-    if (!tool) return blocked('PANABOT_GITHUB_CONNECTION');
-    const properties = z.record(z.string(), z.unknown()).safeParse(tool.parameters.properties);
-    const pageSize = properties.success && 'per_page' in properties.data ? 100 : 30;
-    const args = pageSize === 100 ? { per_page: pageSize } : {};
-    if (tool.requiresApproval) {
-      const allowed = await approve({
-        args: JSON.stringify(args),
-        connector: tool.connector,
-        tool: tool.name,
-      });
+      const parsed = schema.safeParse(result);
+      return parsed.success ? parsed.data : [];
+    } catch (error) {
+      if (!(error instanceof ConnectorProcedureUnavailable)) return [];
       signal.throwIfAborted();
-      if (!allowed) return blocked('PANABOT_GITHUB_DECLINED');
-      tool = await find(tool.id);
-      if (!tool) return blocked('PANABOT_GITHUB_CONNECTION');
+      if (scope.organizationId) return [];
+      try {
+        return summarizeCompatibleConnectors(await this.compatibleConnectorTools(scope, signal));
+      } catch {
+        return [];
+      }
     }
-    const result = await this.executeCompatibleTool(scope.ownerKey, tool, args, signal);
-    const names = readGitHubRepositoryNames(result);
-    if (!names) return blocked('PANABOT_GITHUB_READ');
-    return { more: names.length >= pageSize, names: names.slice(0, pageSize) };
   }
 
   async readAccountMemory(
@@ -782,14 +782,24 @@ export async function readModelTurn(
   let resolvedModelId: string | undefined;
   let totalTokens: number | undefined;
   let usage: PanabotModelReceipt['usage'];
-  const result = () => ({
-    calls,
-    ...(stop && { finishReason: stop.toLowerCase() }),
-    ...(resolvedModelId && { resolvedModelId }),
-    ...readAssistantText(output),
-    totalTokens,
-    ...(usage && { usage }),
-  });
+  const result = () => {
+    const parsedText = readAssistantText(output);
+    const effectiveCalls =
+      calls.length > 0
+        ? calls
+        : parsedText.hasRawToolCall
+          ? extractRawToolCalls(output, offeredTools)
+          : [];
+    return {
+      calls: effectiveCalls,
+      ...(stop && { finishReason: stop.toLowerCase() }),
+      ...(resolvedModelId && { resolvedModelId }),
+      hasRawToolCall: parsedText.hasRawToolCall && effectiveCalls.length === 0,
+      text: parsedText.text,
+      totalTokens,
+      ...(usage && { usage }),
+    };
+  };
   const lines = getLines(
     getMessages(
       () => {},
@@ -871,10 +881,25 @@ export async function readModelTurn(
     void reader.cancel().catch(() => {});
   };
   signal.addEventListener('abort', cancel, { once: true });
+  const chunkIdleTimeoutMs = 90_000;
   try {
     while (true) {
       signal.throwIfAborted();
-      const { done, value } = await reader.read();
+      let idleTimer: NodeJS.Timeout | undefined;
+      const idleAbort = new Promise<never>((_resolve, reject) => {
+        idleTimer = setTimeout(() => {
+          void reader.cancel().catch(() => {});
+          reject(new PanabotRunError('needs_review', 'PANABOT_STREAM_TIMEOUT'));
+        }, chunkIdleTimeoutMs);
+        idleTimer.unref?.();
+      });
+      let readResult: ReadableStreamReadResult<Uint8Array>;
+      try {
+        readResult = await Promise.race([reader.read(), idleAbort]);
+      } finally {
+        if (idleTimer) clearTimeout(idleTimer);
+      }
+      const { done, value } = readResult;
       if (done) break;
       length += value.byteLength;
       if (length > 2_000_000) return uncertain();

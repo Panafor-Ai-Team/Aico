@@ -136,6 +136,12 @@ const createConnectorSchema = z.object({
 });
 
 export const connectorRouter = router({
+  listConnectedForPanabot: panabotConnectorProcedure
+    .input(z.object({ organizationId: panabotOrganizationId }))
+    .query(({ ctx, input }) =>
+      new PanabotConnectors(ctx.serverDB, ctx.userId).listConnected(input.organizationId),
+    ),
+
   searchForPanabot: panabotConnectorProcedure
     .input(z.object({ organizationId: panabotOrganizationId, query: z.string().max(200) }))
     .query(({ ctx, input }) =>

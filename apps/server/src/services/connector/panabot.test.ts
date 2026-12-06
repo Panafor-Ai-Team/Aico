@@ -54,6 +54,16 @@ it('uses the PanaChat connector, enforces approval changes and isolates the acco
       },
     ]);
     const shared = new PanabotConnectors(db, userId);
+    const connected = await shared.listConnected(null);
+    expect(connected).toEqual([
+      {
+        identifier: 'panabot-shared-demo',
+        name: 'Shared tasks',
+        sampleTools: ['create_task'],
+        toolCount: 1,
+      },
+    ]);
+    expect(JSON.stringify(connected)).not.toContain('private-fixture-token');
     const [tool] = await shared.search(null, 'shared create_task');
     expect(tool).toMatchObject({ connector: 'Shared tasks', requiresApproval: true });
     expect(JSON.stringify(tool)).not.toContain('private-fixture-token');

@@ -72,6 +72,6 @@ export type WorkspaceRequest = { action: WorkspaceAction; id: number; type: 'req
 export type WorkspaceMessage =
   | { type: 'activate' }
   | { state: EmbeddedWorkspace; type: 'state' }
-  | { progress: { id: string; text: string } | null; type: 'progress' }
+  | { progress: { activeTool?: string; id: string; text: string } | null; type: 'progress' }
   | { id: number; result: unknown; type: 'response' }
   | { error: string; id: number; type: 'response' };
