@@ -221,6 +221,8 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
     return (this.tabs.find((t) => t.id === this.activeTabId) ?? this.tabs[0]!).view;
   }
 
+  private sendingSyntheticInput = false;
+
   private createTab(): TabEntry {
     const view = new WebContentsView({
       webPreferences: {
@@ -259,11 +261,16 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
       if (main && code !== -3) this.failed = true;
     });
     guest.on('before-input-event', (event) => {
-      if (this.owner === 'assistant') event.preventDefault();
+      if (this.owner === 'assistant' && !this.sendingSyntheticInput) event.preventDefault();
     });
     guest.on('before-mouse-event', (event) => {
-      if (this.owner === 'assistant') event.preventDefault();
+      if (this.owner === 'assistant' && !this.sendingSyntheticInput) event.preventDefault();
     });
+    if (typeof view.setBounds === 'function') {
+      // Give unmounted headless automation tabs a non-zero viewport so
+      // browser_snapshot and browser_screenshot work before the UI mounts them.
+      view.setBounds(this.lastBounds ?? { height: 800, width: 1280, x: 0, y: 0 });
+    }
     const entry = { id: randomUUID(), view };
     this.tabs.push(entry);
     return entry;
@@ -385,8 +392,13 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
     const guest = this.view.webContents;
     if (guest.isDestroyed()) throw new Error('PANABOT_BROWSER_CLOSED');
     if (typeof guest.sendInputEvent === 'function') {
-      guest.sendInputEvent({ keyCode: key, type: 'keyDown' });
-      guest.sendInputEvent({ keyCode: key, type: 'keyUp' });
+      this.sendingSyntheticInput = true;
+      try {
+        guest.sendInputEvent({ keyCode: key, type: 'keyDown' });
+        guest.sendInputEvent({ keyCode: key, type: 'keyUp' });
+      } finally {
+        this.sendingSyntheticInput = false;
+      }
     }
     return { ok: true };
   }

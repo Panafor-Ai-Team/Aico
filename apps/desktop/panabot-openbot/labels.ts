@@ -293,7 +293,7 @@ const faUpstream: Readonly<Record<string, string>> = {
   'conversation.threads.name': 'نام گفت‌وگو',
   'conversation.threads.closeTab': 'بستن زبانه',
   'conversation.threads.closeOthers': 'بستن زبانه‌های دیگر',
-  'conversation.threads.closeRight': 'بستن زبانه‌های سمت راست',
+  'conversation.threads.closeRight': 'بستن زبانه‌های سمت چپ',
   'conversation.threads.archived': 'بایگانی‌شده',
   'conversation.threads.restore': 'بازگرداندن',
   'conversation.threads.state.queued': 'در صف',

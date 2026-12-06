@@ -39,7 +39,7 @@ export function WorkspaceDialog(
 }
 
 export interface EditorSubmission {
-  fallbackModel?: string;
+  fallbackModel?: string | null;
   instructions: string;
   name: string;
   portrait?: PanabotPortrait | null;
@@ -89,7 +89,7 @@ export function Editor(props: {
           if (props.busy || !canSave()) return;
           const data = new FormData(event.currentTarget);
           const name = String(data.get('name') ?? '').trim();
-          const fallbackModel = String(data.get('fallbackModel') ?? '').trim() || undefined;
+          const fallbackModel = String(data.get('fallbackModel') ?? '').trim() || null;
           if (name)
             props.onSave({
               fallbackModel,
@@ -144,18 +144,30 @@ export function Editor(props: {
                   />
                 </div>
                 <label>
-                  {props.locale.startsWith('fa') ? 'مدل پشتیبان (Failover)' : 'Fallback Model'}
+                  {props.locale.startsWith('fa')
+                    ? 'مدل پشتیبان (Failover)'
+                    : props.locale.startsWith('fr')
+                      ? 'Modèle de secours'
+                      : 'Fallback Model'}
                   <select
                     class="panabot-studio-select"
                     disabled={props.busy}
                     name="fallbackModel"
                     value={profile?.fallbackModel ?? ''}
                   >
-                    <option value="">
-                      {props.locale.startsWith('fa') ? '— بدون مدل پشتیبان —' : '— None —'}
+                    <option selected={!profile?.fallbackModel} value="">
+                      {props.locale.startsWith('fa')
+                        ? '— بدون مدل پشتیبان —'
+                        : props.locale.startsWith('fr')
+                          ? '— Aucun —'
+                          : '— None —'}
                     </option>
                     <For each={models()}>
-                      {(m) => <option value={m.id}>{m.name || m.id}</option>}
+                      {(m) => (
+                        <option selected={m.id === (profile?.fallbackModel ?? '')} value={m.id}>
+                          {m.label || m.id}
+                        </option>
+                      )}
                     </For>
                   </select>
                 </label>

@@ -158,14 +158,14 @@ export class ScopedMemoryStore {
   }
 
   list(scopeKind: MemoryScopeKind, scopeId: string, query?: string): ScopedMemoryEntry[] {
+    const terms = (query ?? '').toLowerCase().trim().split(/\s+/u).filter(Boolean);
     const rows = this.db
       .prepare(
         `SELECT id, scope_kind, scope_id, content, tags, created_at, updated_at
          FROM scoped_memories WHERE scope_kind = ? AND scope_id = ?
-         ORDER BY updated_at DESC LIMIT 100`,
+         ORDER BY updated_at DESC LIMIT ?`,
       )
-      .all(scopeKind, scopeId) as Array<Record<string, unknown>>;
-    const terms = (query ?? '').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+      .all(scopeKind, scopeId, terms.length ? 2000 : 100) as Array<Record<string, unknown>>;
     return rows
       .map((row) => ({
         content: String(row.content),
@@ -180,10 +180,24 @@ export class ScopedMemoryStore {
         if (!terms.length) return true;
         const haystack = `${entry.content} ${entry.tags.join(' ')}`.toLowerCase();
         return terms.every((term) => haystack.includes(term));
-      });
+      })
+      .slice(0, 100);
   }
 
-  delete(id: string): boolean {
+  delete(
+    id: string,
+    allowedScopes?: Array<{ scopeId: string; scopeKind: MemoryScopeKind }>,
+  ): boolean {
+    if (allowedScopes?.length) {
+      const existing = this.db
+        .prepare('SELECT scope_kind, scope_id FROM scoped_memories WHERE id = ?')
+        .get(id) as { scope_id?: string; scope_kind?: string } | undefined;
+      if (!existing) return false;
+      const permitted = allowedScopes.some(
+        (s) => s.scopeKind === existing.scope_kind && s.scopeId === existing.scope_id,
+      );
+      if (!permitted) return false;
+    }
     const res = this.db.prepare('DELETE FROM scoped_memories WHERE id = ?').run(id);
     return Number(res.changes) > 0;
   }
@@ -362,7 +376,12 @@ export function executeMemoryOrHistoryTool(
   if (name === 'memory_delete') {
     const parsed = z.object({ id: z.string().uuid() }).strict().safeParse(raw);
     if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
-    return JSON.stringify({ deleted: store.delete(parsed.data.id) });
+    const allowedScopes: Array<{ scopeId: string; scopeKind: MemoryScopeKind }> = [
+      { scopeId: context.botId, scopeKind: 'agent' },
+      ...(context.groupId ? [{ scopeId: context.groupId, scopeKind: 'group' as const }] : []),
+      ...(context.threadId ? [{ scopeId: context.threadId, scopeKind: 'channel' as const }] : []),
+    ];
+    return JSON.stringify({ deleted: store.delete(parsed.data.id, allowedScopes) });
   }
 
   if (name === 'history_search') {

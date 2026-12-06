@@ -205,4 +205,71 @@ describe('Phase 6: IMAP/SMTP email, advanced CRM, static site publishing, live v
     expect(buildScript).toContain('packages/ui/src/content-direction.ts');
     expect(buildScript).toContain('packages/ui/src/features/conversation/MarkdownMessageText.tsx');
   });
+
+  it('enforces security boundaries for fs_delete_file, site_stage, local_mcp_list_tools, and cross-table upserts', async () => {
+    const os = await import('node:os');
+    const { executeFilesystemTool } = await import('./device/filesystem');
+    const { isPathInside, SystemPermissionGate } = await import('./device/permissions');
+    const repo = new PanabotRepository(root, scope);
+    const fullGate = new SystemPermissionGate(
+      () => 'full_control',
+      async () => true,
+    );
+    const noneGate = new SystemPermissionGate(
+      () => 'none',
+      async () => false,
+    );
+    try {
+      // isPathInside allows legitimate `..env` filenames inside workspace while blocking `../` escape.
+      expect(isPathInside(path.join(root, '..env'), root)).toBe(true);
+      expect(isPathInside(path.join(root, '..', 'escape'), root)).toBe(false);
+
+      // fs_delete_file refuses deleting home directory even under full_control.
+      const homeDelete = JSON.parse(
+        await executeFilesystemTool(
+          'fs_delete_file',
+          JSON.stringify({ path: os.homedir(), recursive: true }),
+          root,
+          fullGate,
+          new AbortController().signal,
+        ),
+      );
+      expect(homeDelete.status).toBe('declined');
+
+      // site_stage refuses paths outside workspace and fails closed without permission.
+      const escapedStage = JSON.parse(
+        await repo.sites.executeTool(
+          'site_stage',
+          JSON.stringify({ slug: 'escape', sourceDir: '../outside', title: 'Escape' }),
+          { botId: 'bot-1', workspaceDir: root },
+          fullGate,
+          new AbortController().signal,
+        ),
+      );
+      expect(escapedStage.status).toBe('declined');
+
+      // local_mcp_list_tools refuses when permission level is none.
+      const server = repo.localMcp.upsertServer({
+        config: { command: 'echo', transport: 'stdio' },
+        name: 'Test MCP',
+      });
+      const mcpListDenied = JSON.parse(
+        await repo.localMcp.executeAgentTool(
+          'local_mcp_list_tools',
+          JSON.stringify({ serverId: server.id }),
+          noneGate,
+          new AbortController().signal,
+        ),
+      );
+      expect(mcpListDenied.status).toBe('declined');
+
+      // RichOutputStore prevents cross-table row overwrite by reusing an ID from another table.
+      const row = repo.richOutputs.upsertRow('table_a', { value: 1 });
+      expect(() => repo.richOutputs.upsertRow('table_b', { value: 2 }, row.id)).toThrow(
+        'PANABOT_CONFLICT',
+      );
+    } finally {
+      repo.close();
+    }
+  });
 });

@@ -312,18 +312,17 @@ export class EmailStore {
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const account = this.listAccounts().find((a) => a.id === parsed.data.accountId);
       if (!account) return JSON.stringify({ status: 'not_found' });
-      if (gate) {
-        const approved = await gate.authorize(
-          {
-            detail: `To: ${parsed.data.to}\nSubject: ${parsed.data.subject}\n\n${parsed.data.body.slice(0, 1000)}`,
-            summary: `Send email to ${parsed.data.to}`,
-            tier: 'sensitive_write',
-            tool: name,
-          },
-          signal,
-        );
-        if (!approved) return JSON.stringify({ status: 'declined' });
-      }
+      if (!gate) return JSON.stringify({ status: 'declined' });
+      const approved = await gate.authorize(
+        {
+          detail: `To: ${parsed.data.to}\nSubject: ${parsed.data.subject}\n\n${parsed.data.body.slice(0, 1000)}`,
+          summary: `Send email to ${parsed.data.to}`,
+          tier: 'sensitive_write',
+          tool: name,
+        },
+        signal,
+      );
+      if (!approved) return JSON.stringify({ status: 'declined' });
       if (!sendViaSmtp) return JSON.stringify({ status: 'draft_saved_awaiting_transport' });
       const result = await sendViaSmtp({
         account,
@@ -338,9 +337,12 @@ export class EmailStore {
   }
 }
 
+const SAFE_EMAIL_ADDRESS = /^[^\s"(),:;<>[\\\]][^\s"(),:;<>@[\\\]]*@[^\s"(),:;<>[\\\]]+$/u;
+
 /**
- * Lightweight RFC 5321 SMTP submission over TLS (port 465) or plain/STARTTLS
- * with zero external dependencies.
+ * Lightweight RFC 5321 SMTP submission over implicit TLS (port 465) or STARTTLS
+ * (port 587) with zero external dependencies. Never transmits AUTH credentials
+ * over plaintext TCP.
  */
 export async function sendSmtpMessage(options: {
   body: string;
@@ -354,7 +356,15 @@ export async function sendSmtpMessage(options: {
   username: string;
 }): Promise<{ ok: boolean; status: string }> {
   const cleanHeader = (v: string) => v.replaceAll(/[\r\n]/gu, ' ').trim();
-  const socket: TLSSocket | ReturnType<typeof netConnect> =
+  const cleanEnvelope = (addr: string) => {
+    const trimmed = addr.trim();
+    if (!SAFE_EMAIL_ADDRESS.test(trimmed)) throw new Error('SMTP_INVALID_ADDRESS');
+    return trimmed;
+  };
+  const fromAddr = cleanEnvelope(options.from);
+  const toAddr = cleanEnvelope(options.to);
+
+  let socket: TLSSocket | ReturnType<typeof netConnect> =
     options.tls !== false
       ? tlsConnect({ host: options.host, port: options.port, servername: options.host })
       : netConnect({ host: options.host, port: options.port });
@@ -362,8 +372,10 @@ export async function sendSmtpMessage(options: {
   const readLine = () =>
     new Promise<string>((resolve, reject) => {
       let buf = '';
+      const activeSocket = socket;
       const onData = (chunk: Buffer) => {
         buf += chunk.toString('utf8');
+        if (!buf.endsWith('\r\n')) return;
         const lines = buf.split('\r\n').filter(Boolean);
         const last = lines.at(-1);
         if (last && /^\d{3} /u.test(last)) {
@@ -375,17 +387,25 @@ export async function sendSmtpMessage(options: {
         cleanup();
         reject(err);
       };
+      const onClose = () => {
+        cleanup();
+        reject(new Error('SMTP_DISCONNECTED'));
+      };
       const timer = setTimeout(() => {
         cleanup();
         reject(new Error('SMTP_TIMEOUT'));
       }, 15_000);
       const cleanup = () => {
         clearTimeout(timer);
-        socket.off('data', onData);
-        socket.off('error', onErr);
+        activeSocket.off('data', onData);
+        activeSocket.off('error', onErr);
+        activeSocket.off('close', onClose);
+        activeSocket.off('end', onClose);
       };
-      socket.on('data', onData);
-      socket.once('error', onErr);
+      activeSocket.on('data', onData);
+      activeSocket.once('error', onErr);
+      activeSocket.once('close', onClose);
+      activeSocket.once('end', onClose);
     });
 
   const cmd = async (line: string, expectedPrefix: string) => {
@@ -399,16 +419,30 @@ export async function sendSmtpMessage(options: {
     const greeting = await readLine();
     if (!greeting.startsWith('220')) throw new Error(`SMTP_GREETING:${greeting}`);
     await cmd('EHLO panabot.local', '250');
+    if (options.tls === false) {
+      await cmd('STARTTLS', '220');
+      const upgraded = await new Promise<TLSSocket>((resolve, reject) => {
+        const tlsSock = tlsConnect({
+          servername: options.host,
+          socket,
+        });
+        tlsSock.once('secureConnect', () => resolve(tlsSock));
+        tlsSock.once('error', reject);
+      });
+      socket = upgraded;
+      await cmd('EHLO panabot.local', '250');
+    }
     await cmd('AUTH LOGIN', '334');
     await cmd(Buffer.from(options.username).toString('base64'), '334');
     await cmd(Buffer.from(options.password).toString('base64'), '235');
-    await cmd(`MAIL FROM:<${cleanHeader(options.from)}>`, '250');
-    await cmd(`RCPT TO:<${cleanHeader(options.to)}>`, '250');
+    await cmd(`MAIL FROM:<${fromAddr}>`, '250');
+    await cmd(`RCPT TO:<${toAddr}>`, '250');
     await cmd('DATA', '354');
-    const safeBody = options.body.replaceAll(/^\./gmu, '..');
+    const normalizedBody = options.body.replaceAll(/\r?\n/gu, '\r\n');
+    const safeBody = normalizedBody.replaceAll(/^\./gmu, '..');
     const mime = [
-      `From: <${cleanHeader(options.from)}>`,
-      `To: <${cleanHeader(options.to)}>`,
+      `From: <${fromAddr}>`,
+      `To: <${toAddr}>`,
       `Subject: ${cleanHeader(options.subject)}`,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8',

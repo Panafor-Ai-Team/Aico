@@ -250,7 +250,7 @@ interface PanabotEdit {
 
 export type PanabotCommand = { commandId: string } & (
   | (PanabotEdit & {
-      fallbackModel?: string;
+      fallbackModel?: string | null;
       instructions: string;
       model: string;
       name: string;
@@ -427,9 +427,11 @@ export type PanabotParityAction =
       imapHost: string;
       imapPort?: number;
       label: string;
+      password?: string;
       passwordRef?: string;
       smtpHost: string;
       smtpPort?: number;
+      tls?: boolean;
       type: 'addEmailAccount';
       username: string;
     }

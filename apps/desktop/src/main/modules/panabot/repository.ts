@@ -122,6 +122,7 @@ export class PanabotRepository {
 
   close(): void {
     if (this.closed) return;
+    void this.sites.stopPreviews();
     this.database.close();
     this.closed = true;
   }
@@ -402,9 +403,13 @@ export class PanabotRepository {
       case 'saveBot': {
         const edit = this.edit('bot', command);
         const portrait = command.portrait === undefined ? edit.current?.portrait : command.portrait;
+        const fallbackModel =
+          command.fallbackModel === undefined
+            ? edit.current?.fallbackModel
+            : command.fallbackModel || undefined;
         this.put('bot', {
           archived: edit.current?.archived ?? false,
-          ...(command.fallbackModel && { fallbackModel: command.fallbackModel }),
+          ...(fallbackModel && { fallbackModel }),
           id: edit.id,
           instructions: command.instructions,
           model: command.model,

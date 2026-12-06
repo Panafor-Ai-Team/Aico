@@ -128,6 +128,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   function openPanel(panel: WorkspacePanel) {
     panelTrigger =
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    setDialog(undefined);
     setDrawerOpen(false);
     request({ botId: selected()?.id, panel, type: 'openPanel' });
   }
@@ -159,6 +160,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     setSwitchingWallet(true);
     void props.client
       .request({ organizationId, resume: resume(), type: 'selectWallet' })
+      .then((res) => {
+        if (res === null) setSwitchingWallet(false);
+      })
       .catch(() => {
         setSwitchingWallet(false);
         failed();
@@ -551,7 +555,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             >
               {props.state.locale.startsWith('fa')
                 ? 'مرکز کنترل (داشبورد، MCP، ایمیل، API، ریموت)'
-                : 'Control Center (Dashboards, MCP, Email, API, Remote)'}
+                : props.state.locale.startsWith('fr')
+                  ? 'Centre de contrôle (Tableaux, MCP, E-mail, API, Distant)'
+                  : 'Control Center (Dashboards, MCP, Email, API, Remote)'}
             </Button>
             <Button variant="ghost" onClick={openConnections}>
               {copy().connections}
@@ -568,7 +574,13 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
               {copy().archived}
             </Button>
             <Show when={props.state.canOpenWallet}>
-              <Button variant="ghost" onClick={() => request({ type: 'openWallet' })}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setDialog(undefined);
+                  request({ type: 'openWallet' });
+                }}
+              >
                 {copy().openWallet}
               </Button>
             </Show>

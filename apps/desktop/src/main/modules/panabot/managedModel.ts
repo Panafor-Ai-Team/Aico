@@ -473,15 +473,43 @@ export class PanabotManagedModel {
   ): Promise<{ bytes?: Buffer; mimeType?: string; status: string; url?: string }> {
     await this.authorize(scope, true, signal);
     try {
+      const topic = (await this.query(
+        scope.ownerKey,
+        'generationTopic.createTopic',
+        { type: 'image' },
+        signal,
+        'POST',
+        30_000,
+      )) as { id?: string } | string | undefined;
+      const generationTopicId = typeof topic === 'string' ? topic : topic?.id;
+      if (!generationTopicId) return { status: 'unavailable' };
+      const aicoBilling = scope.organizationId
+        ? { organizationId: scope.organizationId, source: 'organization' as const }
+        : { source: 'personal' as const };
       const result = (await this.query(
         scope.ownerKey,
         'image.createImage',
-        { aspectRatio, params: { prompt }, prompt },
+        {
+          aicoBilling,
+          generationTopicId,
+          imageNum: 1,
+          model: 'google/gemini-2.5-flash-image-preview',
+          params: { aspectRatio, prompt },
+          provider: DEFAULT_PROVIDER,
+        },
         signal,
         'POST',
         60_000,
-      )) as { data?: { url?: string }; url?: string } | undefined;
-      const url = result?.url ?? result?.data?.url;
+      )) as
+        | {
+            data?: { generations?: Array<{ asset?: { url?: string } }>; url?: string };
+            url?: string;
+          }
+        | undefined;
+      const url =
+        result?.url ??
+        result?.data?.url ??
+        result?.data?.generations?.find((g) => g.asset?.url)?.asset?.url;
       return url ? { status: 'completed', url } : { status: 'queued' };
     } catch {
       return { status: 'unavailable' };
@@ -496,17 +524,39 @@ export class PanabotManagedModel {
   ): Promise<{ status: string; taskId?: string; url?: string }> {
     await this.authorize(scope, true, signal);
     try {
+      const topic = (await this.query(
+        scope.ownerKey,
+        'generationTopic.createTopic',
+        { type: 'video' },
+        signal,
+        'POST',
+        30_000,
+      )) as { id?: string } | string | undefined;
+      const generationTopicId = typeof topic === 'string' ? topic : topic?.id;
+      if (!generationTopicId) return { status: 'unavailable' };
+      const aicoBilling = scope.organizationId
+        ? { organizationId: scope.organizationId, source: 'organization' as const }
+        : { source: 'personal' as const };
       const result = (await this.query(
         scope.ownerKey,
         'video.createVideo',
-        { duration: durationSeconds, prompt },
+        {
+          aicoBilling,
+          generationTopicId,
+          model: 'google/veo-2.0-generate-001',
+          params: { duration: durationSeconds, prompt },
+          provider: DEFAULT_PROVIDER,
+        },
         signal,
         'POST',
         60_000,
-      )) as { id?: string; taskId?: string; url?: string } | undefined;
+      )) as
+        | { data?: { batch?: { id?: string } }; id?: string; taskId?: string; url?: string }
+        | undefined;
+      const taskId = result?.taskId ?? result?.id ?? result?.data?.batch?.id;
       return {
         status: result?.url ? 'completed' : 'queued',
-        ...(result?.taskId || result?.id ? { taskId: result.taskId ?? result.id } : {}),
+        ...(taskId ? { taskId } : {}),
         ...(result?.url && { url: result.url }),
       };
     } catch {

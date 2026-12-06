@@ -3,7 +3,7 @@ import { constants } from 'node:fs';
 import { copyFile, link, lstat, open, realpath, rename, unlink } from 'node:fs/promises';
 import nativePath from 'node:path';
 
-import { textExtensions } from '../files';
+import { attachmentExtensions } from '../files';
 
 async function existing(path: string) {
   try {
@@ -22,7 +22,7 @@ export async function saveNativeOutput(
   { overwrite = true }: { overwrite?: boolean } = {},
 ) {
   if (
-    !(extension === '.png' || textExtensions.some((type) => extension === '.' + type)) ||
+    !attachmentExtensions.some((type) => extension === '.' + type) ||
     nativePath.extname(selectedPath).toLowerCase() !== extension ||
     /^(?:\\\\|\/\/)/u.test(selectedPath)
   )

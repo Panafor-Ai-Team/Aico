@@ -18,7 +18,7 @@ export type ApproveSystemAction = (
   signal: AbortSignal,
 ) => Promise<boolean>;
 
-function resolveRealAncestor(targetPath: string): string {
+export function resolveRealAncestor(targetPath: string): string {
   const absolute = path.resolve(targetPath);
   const trailing: string[] = [];
   let cursor = absolute;
@@ -40,7 +40,10 @@ export function isPathInside(targetPath: string, rootDir: string): boolean {
   const realRoot = resolveRealAncestor(rootDir);
   const realTarget = resolveRealAncestor(targetPath);
   const relative = path.relative(realRoot, realTarget);
-  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+  return (
+    relative === '' ||
+    (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
+  );
 }
 
 export class SystemPermissionGate {

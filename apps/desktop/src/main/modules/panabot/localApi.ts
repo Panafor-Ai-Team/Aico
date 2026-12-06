@@ -45,6 +45,7 @@ function readJsonBody(req: IncomingMessage, maxBytes = 64_000): Promise<unknown>
 }
 
 function sendJson(res: ServerResponse, status: number, payload: unknown) {
+  if (res.writableEnded || res.destroyed) return;
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify(payload));
 }
@@ -57,6 +58,7 @@ export class PanabotLocalApi {
   readonly token = randomBytes(24).toString('hex');
   private server?: Server;
   private boundPort = 0;
+  private stopped = false;
 
   constructor(private readonly handlers: LocalApiHandlers) {}
 
@@ -77,13 +79,20 @@ export class PanabotLocalApi {
 
   async start(port = 0): Promise<{ port: number; token: string }> {
     if (this.server) return { port: this.boundPort, token: this.token };
+    this.stopped = false;
     this.server = createServer(async (req, res) => {
       if (!this.authorized(req)) {
         sendJson(res, 401, { error: 'Unauthorized' });
         return;
       }
-      const url = new URL(req.url ?? '/', 'http://127.0.0.1');
       try {
+        let url: URL;
+        try {
+          url = new URL(req.url ?? '/', 'http://127.0.0.1');
+        } catch {
+          sendJson(res, 400, { error: 'Malformed URL' });
+          return;
+        }
         if (req.method === 'GET' && url.pathname === '/v1/bots') {
           sendJson(res, 200, { bots: await this.handlers.listBots() });
           return;
@@ -112,20 +121,44 @@ export class PanabotLocalApi {
             sendJson(res, 202, { id: created.id, status: 'queued' });
             return;
           }
-          const deadline = Date.now() + (parsed.data.timeoutMs ?? 60_000);
-          while (Date.now() < deadline) {
-            const run = await this.handlers.getRun(created.id);
-            if (run && ['cancelled', 'failed', 'needs_review', 'succeeded'].includes(run.status)) {
-              sendJson(res, 200, { run });
-              return;
+          let disconnected = false;
+          const onClose = () => {
+            disconnected = true;
+          };
+          req.once('close', onClose);
+          res.once('close', onClose);
+          try {
+            const deadline = Date.now() + (parsed.data.timeoutMs ?? 60_000);
+            while (Date.now() < deadline && !disconnected && !this.stopped) {
+              const run = await this.handlers.getRun(created.id);
+              if (
+                run &&
+                ['cancelled', 'failed', 'needs_review', 'succeeded'].includes(run.status)
+              ) {
+                sendJson(res, 200, { run });
+                return;
+              }
+              await new Promise((r) => setTimeout(r, 150));
             }
-            await new Promise((r) => setTimeout(r, 150));
+            if (!disconnected && !this.stopped) {
+              sendJson(res, 202, { id: created.id, status: 'timeout_pending' });
+            }
+          } finally {
+            req.off('close', onClose);
+            res.off('close', onClose);
           }
-          sendJson(res, 202, { id: created.id, status: 'timeout_pending' });
           return;
         }
         sendJson(res, 404, { error: 'Not found' });
       } catch (error) {
+        if (error instanceof Error && error.message === 'PAYLOAD_TOO_LARGE') {
+          sendJson(res, 413, { error: 'Payload too large' });
+          return;
+        }
+        if (error instanceof Error && error.message === 'INVALID_JSON') {
+          sendJson(res, 400, { error: 'Invalid JSON' });
+          return;
+        }
         sendJson(res, 500, { error: error instanceof Error ? error.message : 'Internal error' });
       }
     });
@@ -140,10 +173,12 @@ export class PanabotLocalApi {
   }
 
   async stop(): Promise<void> {
+    this.stopped = true;
     if (!this.server) return;
     const s = this.server;
     this.server = undefined;
     this.boundPort = 0;
+    s.closeAllConnections?.();
     await new Promise<void>((resolve) => s.close(() => resolve()));
   }
 }

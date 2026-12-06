@@ -342,6 +342,14 @@ export class RichOutputStore {
     if (!cleanTable) throw new Error('PANABOT_INVALID_INPUT');
     const now = Date.now();
     const rowId = id || randomUUID();
+    if (id) {
+      const existing = this.db
+        .prepare('SELECT table_name FROM data_table_rows WHERE id = ?')
+        .get(id) as { table_name?: string } | undefined;
+      if (existing && String(existing.table_name) !== cleanTable) {
+        throw new Error('PANABOT_CONFLICT');
+      }
+    }
     this.db
       .prepare(
         `INSERT INTO data_table_rows(id, table_name, data, created_at, updated_at)
@@ -358,12 +366,21 @@ export class RichOutputStore {
       .toLowerCase()
       .replaceAll(/[^a-z0-9_-]/gu, '_')
       .slice(0, 64);
-    const rows = this.db
-      .prepare(
-        'SELECT id, table_name, data, created_at, updated_at FROM data_table_rows WHERE table_name = ? ORDER BY updated_at DESC LIMIT ?',
-      )
-      .all(cleanTable, Math.min(limit, 200)) as Array<Record<string, unknown>>;
+    const maxRows = Math.min(Math.max(limit, 1), 200);
     const needle = filter?.toLowerCase().trim();
+    const rows = (
+      needle
+        ? this.db
+            .prepare(
+              'SELECT id, table_name, data, created_at, updated_at FROM data_table_rows WHERE table_name = ? ORDER BY updated_at DESC LIMIT 2000',
+            )
+            .all(cleanTable)
+        : this.db
+            .prepare(
+              'SELECT id, table_name, data, created_at, updated_at FROM data_table_rows WHERE table_name = ? ORDER BY updated_at DESC LIMIT ?',
+            )
+            .all(cleanTable, maxRows)
+    ) as Array<Record<string, unknown>>;
     return rows
       .map((r) => ({
         createdAt: Number(r.created_at),
@@ -372,7 +389,8 @@ export class RichOutputStore {
         tableName: String(r.table_name),
         updatedAt: Number(r.updated_at),
       }))
-      .filter((r) => !needle || JSON.stringify(r.data).toLowerCase().includes(needle));
+      .filter((r) => !needle || JSON.stringify(r.data).toLowerCase().includes(needle))
+      .slice(0, maxRows);
   }
 
   listTables(): Array<{ count: number; tableName: string }> {

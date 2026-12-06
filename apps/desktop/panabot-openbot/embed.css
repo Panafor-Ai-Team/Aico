@@ -746,7 +746,7 @@ body,
   block-size: 300px;
   border: 1px solid var(--openbot-border);
   border-radius: 8px;
-  background: #fff;
+  background: var(--openbot-bg-surface, transparent);
 }
 
 .panabot-side-question {

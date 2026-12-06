@@ -19,12 +19,38 @@ interface Props {
 }
 const mimeByExtension: Record<string, string> = {
   csv: 'text/csv',
+  gif: 'image/gif',
+  jpeg: 'image/jpeg',
+  jpg: 'image/jpeg',
   json: 'application/json',
   log: 'text/plain',
+  m4a: 'audio/mp4',
   md: 'text/markdown',
+  mp3: 'audio/mpeg',
+  mp4: 'video/mp4',
+  ogg: 'audio/ogg',
+  pdf: 'application/pdf',
+  png: 'image/png',
   tsv: 'text/tab-separated-values',
   txt: 'text/plain',
+  wav: 'audio/wav',
+  webm: 'video/webm',
+  webp: 'image/webp',
+  zip: 'application/zip',
 };
+
+function dataUrlToBytes(dataUrl: string): Uint8Array | null {
+  const idx = dataUrl.indexOf(',');
+  if (idx < 0) return null;
+  try {
+    const raw = atob(dataUrl.slice(idx + 1));
+    const bytes = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return bytes;
+  } catch {
+    return null;
+  }
+}
 function fileRow(file: PanabotAttachment, kind: FileKind, botId: string | null): StoredFileRow {
   return {
     ...attachment(file),
@@ -119,12 +145,17 @@ export function FilesView(props: Props) {
         typeof value.truncated !== 'boolean'
       )
         throw new Error('PANABOT_INVALID_PREVIEW');
+      const dataUrl =
+        'dataUrl' in value && typeof value.dataUrl === 'string' ? value.dataUrl : undefined;
+      const mimeType =
+        'mimeType' in value && typeof value.mimeType === 'string' ? value.mimeType : row.mimeType;
+      const imageBytes = dataUrl && mimeType.startsWith('image/') ? dataUrlToBytes(dataUrl) : null;
       const preview: FilePreview = {
+        bytes: imageBytes ?? new TextEncoder().encode(value.text),
+        mimeType,
         name: row.name,
+        previewKind: imageBytes ? 'image' : mimeType === 'text/markdown' ? 'markdown' : 'text',
         size: row.size,
-        mimeType: row.mimeType,
-        previewKind: row.mimeType === 'text/markdown' ? 'markdown' : 'text',
-        bytes: new TextEncoder().encode(value.text),
       };
       setSelection({ preview, row, truncatedAt: value.truncated ? value.text.length : null });
       focus.detail();

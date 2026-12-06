@@ -22,13 +22,18 @@ export default class PanabotDeviceCtr extends ControllerModule implements Panabo
   private dictating?: { abort: AbortController; id: string; key: string };
 
   private getVoice() {
-    this.voice ??= import('@/modules/panabot/device/speech').then(
-      ({ engineCandidates, NativeDictation }) =>
-        new NativeDictation(
-          engineCandidates(process.resourcesPath),
-          path.join(app.getPath('userData'), 'panabot', 'voice'),
-        ),
-    );
+    this.voice ??= import('@/modules/panabot/device/speech')
+      .then(
+        ({ engineCandidates, NativeDictation }) =>
+          new NativeDictation(
+            engineCandidates(process.resourcesPath),
+            path.join(app.getPath('userData'), 'panabot', 'voice'),
+          ),
+      )
+      .catch((error) => {
+        this.voice = undefined;
+        throw error;
+      });
     return this.voice;
   }
 

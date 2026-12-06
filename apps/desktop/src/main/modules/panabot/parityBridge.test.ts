@@ -156,6 +156,22 @@ describe('parityBridge', () => {
       expect(after.htmlVisuals).toHaveLength(0);
       expect(after.crmRecords[0]!.status).toBe('approved');
       expect(after.localApi.running).toBe(false);
+
+      // Strict Zod validation rejects malformed parityAction payloads and unsafe publish URLs.
+      await expect(
+        runParityAction(
+          workspace,
+          { allowed: true, permission: 'terminal', type: 'setPermission' } as never,
+          deps,
+        ),
+      ).rejects.toThrow('PANABOT_REQUEST');
+      await expect(
+        runParityAction(
+          workspace,
+          { publicUrl: 'javascript:alert(1)', slug: 'demo', type: 'publishSite' },
+          deps,
+        ),
+      ).rejects.toThrow();
     } finally {
       repo.close();
     }

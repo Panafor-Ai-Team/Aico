@@ -85,14 +85,19 @@ function matchesCronField(field: string, value: number, min: number, max: number
       continue;
     }
     if (part.includes('-')) {
-      const [start, end] = part.split('-').map(Number);
+      const [rangePart, stepPart] = part.split('/');
+      const [start, end] = rangePart!.split('-').map(Number);
+      const step = stepPart === undefined ? 1 : Number(stepPart);
       if (
         Number.isInteger(start) &&
         Number.isInteger(end) &&
+        Number.isInteger(step) &&
+        step > 0 &&
         start >= min &&
         end <= max &&
         value >= start &&
-        value <= end
+        value <= end &&
+        (value - start) % step === 0
       )
         return true;
       continue;
@@ -184,7 +189,7 @@ export function exportRoutinesToIcs(
   const escape = (text: string) =>
     text
       .replaceAll('\\', '\\\\')
-      .replaceAll('\n', '\\n')
+      .replaceAll(/\r\n|\r|\n/gu, '\\n')
       .replaceAll(',', '\\,')
       .replaceAll(';', '\\;');
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//PanaChat//PanaBot Routines//EN'];

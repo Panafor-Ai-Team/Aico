@@ -12,6 +12,7 @@ import { isPathInside, type SystemPermissionGate } from '../device/permissions';
 export interface PublishedSiteRecord {
   botId: string;
   id: string;
+  previewUrl?: string;
   publicUrl: string | null;
   slug: string;
   sourceDir: string;
@@ -81,7 +82,7 @@ const mimeByExt: Record<string, string> = {
 };
 
 export class SitePublisherStore {
-  private readonly previews = new Map<string, { server: Server; url: string }>();
+  private readonly previews = new Map<string, { server: Server; sourceDir: string; url: string }>();
 
   constructor(private readonly db: DatabaseSync) {}
 
@@ -130,7 +131,12 @@ export class SitePublisherStore {
         record.status,
         record.updatedAt,
       );
-    return record;
+    const activePreview = this.previews.get(cleanSlug);
+    if (activePreview && activePreview.sourceDir !== resolvedDir) {
+      activePreview.server.close();
+      this.previews.delete(cleanSlug);
+    }
+    return { ...record, previewUrl: this.previews.get(cleanSlug)?.url };
   }
 
   getBySlug(slug: string): PublishedSiteRecord | null {
@@ -158,6 +164,20 @@ export class SitePublisherStore {
   }
 
   markPublished(slug: string, publicUrl: string): PublishedSiteRecord | null {
+    const trimmedUrl = publicUrl.trim();
+    let parsedUrl: URL;
+    try {
+      parsedUrl = new URL(trimmedUrl);
+    } catch {
+      throw new Error('PANABOT_INVALID_INPUT');
+    }
+    const isSafePublic =
+      parsedUrl.protocol === 'https:' ||
+      (parsedUrl.protocol === 'http:' &&
+        (parsedUrl.hostname === '127.0.0.1' || parsedUrl.hostname === 'localhost'));
+    if (!isSafePublic || parsedUrl.username || parsedUrl.password) {
+      throw new Error('PANABOT_INVALID_INPUT');
+    }
     const existing = this.getBySlug(slug);
     if (!existing) return null;
     const updatedAt = Date.now();
@@ -165,19 +185,30 @@ export class SitePublisherStore {
       .prepare(
         "UPDATE published_sites SET status = 'published', public_url = ?, updated_at = ? WHERE slug = ?",
       )
-      .run(publicUrl, updatedAt, slug);
-    return { ...existing, publicUrl, status: 'published', updatedAt };
+      .run(trimmedUrl, updatedAt, slug);
+    return { ...existing, publicUrl: trimmedUrl, status: 'published', updatedAt };
   }
 
   async startLocalPreview(slug: string): Promise<{ url: string }> {
     const site = this.getBySlug(slug);
     if (!site) throw new Error('PANABOT_NOT_FOUND');
     const existing = this.previews.get(slug);
-    if (existing) return { url: existing.url };
+    if (existing && existing.sourceDir === site.sourceDir) return { url: existing.url };
+    if (existing) {
+      existing.server.close();
+      this.previews.delete(slug);
+    }
 
     const server = createServer(async (req, res) => {
-      const reqPath = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
-      const rel = reqPath === '/' ? 'index.html' : reqPath.replace(/^\/+/u, '');
+      let decodedPath: string;
+      try {
+        const reqPath = new URL(req.url ?? '/', 'http://127.0.0.1').pathname;
+        decodedPath = decodeURIComponent(reqPath);
+      } catch {
+        res.writeHead(400).end('Bad Request');
+        return;
+      }
+      const rel = decodedPath === '/' ? 'index.html' : decodedPath.replace(/^\/+/u, '');
       const filePath = path.resolve(site.sourceDir, rel);
       if (!isPathInside(filePath, site.sourceDir)) {
         res.writeHead(403).end('Forbidden');
@@ -203,7 +234,7 @@ export class SitePublisherStore {
     const addr = server.address();
     const port = typeof addr === 'object' && addr ? addr.port : 0;
     const url = `http://127.0.0.1:${port}/`;
-    this.previews.set(slug, { server, url });
+    this.previews.set(slug, { server, sourceDir: site.sourceDir, url });
     return { url };
   }
 
@@ -244,6 +275,23 @@ export class SitePublisherStore {
         .safeParse(raw);
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const resolved = path.resolve(context.workspaceDir, parsed.data.sourceDir);
+      if (!isPathInside(resolved, context.workspaceDir)) {
+        return JSON.stringify({
+          error: 'Source directory must remain inside the agent workspace',
+          status: 'declined',
+        });
+      }
+      if (!gate) return JSON.stringify({ status: 'declined' });
+      const allowed = await gate.authorize(
+        {
+          detail: `Slug: ${parsed.data.slug}\nSource: ${resolved}`,
+          summary: `Stage static site "${parsed.data.title}"`,
+          tier: 'workspace_write',
+          tool: name,
+        },
+        signal,
+      );
+      if (!allowed) return JSON.stringify({ status: 'declined' });
       const site = await this.stageSite({
         botId: context.botId,
         slug: parsed.data.slug,
@@ -251,7 +299,11 @@ export class SitePublisherStore {
         title: parsed.data.title,
       });
       const preview = await this.startLocalPreview(site.slug);
-      return JSON.stringify({ previewUrl: preview.url, site, status: 'staged' });
+      return JSON.stringify({
+        previewUrl: preview.url,
+        site: { ...site, previewUrl: preview.url },
+        status: 'staged',
+      });
     }
     if (name === 'site_publish') {
       const parsed = z
@@ -261,18 +313,17 @@ export class SitePublisherStore {
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const site = this.getBySlug(parsed.data.slug);
       if (!site) return JSON.stringify({ status: 'not_found' });
-      if (gate) {
-        const approved = await gate.authorize(
-          {
-            detail: `Site: ${site.title} (${site.slug})\nSource: ${site.sourceDir}`,
-            summary: `Publish static site "${site.title}"`,
-            tier: 'sensitive_write',
-            tool: name,
-          },
-          signal,
-        );
-        if (!approved) return JSON.stringify({ status: 'declined' });
-      }
+      if (!gate) return JSON.stringify({ status: 'declined' });
+      const approved = await gate.authorize(
+        {
+          detail: `Site: ${site.title} (${site.slug})\nSource: ${site.sourceDir}`,
+          summary: `Publish static site "${site.title}"`,
+          tier: 'sensitive_write',
+          tool: name,
+        },
+        signal,
+      );
+      if (!approved) return JSON.stringify({ status: 'declined' });
       const preview = await this.startLocalPreview(site.slug);
       const published = this.markPublished(site.slug, preview.url);
       return JSON.stringify({ site: published, status: 'published' });
@@ -281,11 +332,13 @@ export class SitePublisherStore {
   }
 
   private mapRow(row: Record<string, unknown>): PublishedSiteRecord {
+    const slug = String(row.slug);
     return {
       botId: String(row.bot_id),
       id: String(row.id),
+      previewUrl: this.previews.get(slug)?.url,
       publicUrl: row.public_url == null ? null : String(row.public_url),
-      slug: String(row.slug),
+      slug,
       sourceDir: String(row.source_dir),
       status: String(row.status) as 'draft' | 'published',
       title: String(row.title),

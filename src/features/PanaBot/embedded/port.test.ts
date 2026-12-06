@@ -125,7 +125,7 @@ it('forwards valid parityState and parityAction requests to the host', async () 
   expect(run).toHaveBeenNthCalledWith(1, stateAction);
 
   const parityAction = {
-    action: { allowed: true, permission: 'terminal', type: 'setPermission' },
+    action: { level: 'read_and_workspace', type: 'setPermission' },
     botId,
     type: 'parityAction',
   };

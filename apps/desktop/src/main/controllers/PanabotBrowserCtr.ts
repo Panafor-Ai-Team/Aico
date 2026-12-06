@@ -63,6 +63,7 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
     const target = { botId, scope };
     let entry = this.entries.get(key(target));
     if (!entry) {
+      if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
       const { PanabotBrowserSession } = await import('@/modules/panabot/browser/session');
       const window = this.app.browserManager.getMainWindow().browserWindow;
       const downloadsDir = path.join(

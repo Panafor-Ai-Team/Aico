@@ -20,7 +20,7 @@ const command = z.discriminatedUnion('type', [
   z
     .object({
       ...create,
-      fallbackModel: z.string().trim().min(1).max(250).optional(),
+      fallbackModel: z.string().trim().min(1).max(250).nullable().optional(),
       instructions: z.string().max(32_000),
       model: z.string().trim().min(1).max(250),
       portrait: z

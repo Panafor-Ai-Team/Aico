@@ -93,17 +93,24 @@ const localAdapters = {
 } as const;
 
 function installedProgram(program: string) {
-  const name = process.platform === 'win32' ? program + '.exe' : program;
-  const dirs = (process.env.PATH ?? '').split(path.delimiter);
+  const candidates =
+    process.platform === 'win32'
+      ? [program + '.exe', program + '.cmd', program + '.bat']
+      : [program];
+  const dirs = (process.env.PATH ?? '')
+    .split(path.delimiter)
+    .map((entry) => entry.trim().replaceAll(/^"|"$/gu, ''));
   if (process.platform === 'darwin') dirs.push('/opt/homebrew/bin', '/usr/local/bin');
   for (const directory of dirs) {
     if (!path.isAbsolute(directory)) continue;
-    const candidate = path.join(directory, name);
-    try {
-      accessSync(candidate, constants.X_OK);
-      return candidate;
-    } catch {
-      /* Try the next absolute search directory. */
+    for (const name of candidates) {
+      const candidate = path.join(directory, name);
+      try {
+        accessSync(candidate, constants.X_OK);
+        return candidate;
+      } catch {
+        /* Try the next candidate or search directory. */
+      }
     }
   }
   throw new Error('PANABOT_PROVIDER_INSTALL');

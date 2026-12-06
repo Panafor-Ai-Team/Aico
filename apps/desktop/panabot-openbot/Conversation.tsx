@@ -9,7 +9,7 @@ import {
   type ThreadItem,
 } from '@openbot/ui/features/conversation/threads/thread-types';
 import { ThreadHeader } from '@openbot/ui/features/conversation/threads/ThreadHeader';
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type {
   PanabotAttachment,
@@ -29,6 +29,7 @@ import {
   runTask,
 } from './presentation';
 import { RunAnswer } from './RunAnswer';
+import { VisualFrame } from './VisualFrame';
 
 const rememberCommand =
   /^(?:\/remember(?=$|[\s:：])|(?:remember|mémorise)\s*[:：]|(?:این را )?به[\s\u200C]+خاطر بسپار(?=$|[\s:：]))/iu;
@@ -155,6 +156,10 @@ export function Conversation(props: {
     }
   }
 
+  onCleanup(() => {
+    generation++;
+  });
+
   createEffect(
     // Theme, wallet and model updates deliver fresh agent objects for the same
     // conversation. Only switching agents or threads should reset its history.
@@ -167,6 +172,9 @@ export function Conversation(props: {
       setMore(true);
       setPreview(undefined);
       setMemoryNotice(undefined);
+      setSideOpen(false);
+      setSideInput('');
+      setSideAnswer(undefined);
       void loadHistory();
     },
   );
@@ -283,17 +291,27 @@ export function Conversation(props: {
       .catch(props.error);
   };
   createEffect(
-    () => ({ botId: props.agent.id, runIds: visibleRuns().map((r) => r.id) }),
-    ({ botId, runIds }) => {
-      if (!runIds.length) {
+    () =>
+      `${props.agent.id}:${visibleRuns()
+        .map((r) => r.id)
+        .join(',')}`,
+    (key) => {
+      const sep = key.indexOf(':');
+      const botId = key.slice(0, sep);
+      const rawIds = key.slice(sep + 1);
+      if (!rawIds) {
         setThreadVisuals([]);
         return;
       }
-      const allowed = new Set(runIds);
+      const allowed = new Set(rawIds.split(','));
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
       void props.client
         .request<PanabotParityState | null>({ botId, type: 'parityState' })
         .then((parity) => {
-          if (!parity) return;
+          if (cancelled || !parity) return;
           setThreadVisuals(parity.htmlVisuals.filter((v) => allowed.has(v.runId)));
         })
         .catch(() => {});
@@ -307,6 +325,7 @@ export function Conversation(props: {
   const askSide = async () => {
     const question = sideInput().trim();
     if (!question || sideBusy()) return;
+    const key = props.draftKey;
     setSideBusy(true);
     try {
       const res = await props.client.request<{ answer: string }>({
@@ -319,10 +338,11 @@ export function Conversation(props: {
         botId: props.agent.id,
         type: 'parityAction',
       });
+      if (key !== props.draftKey) return;
       setSideAnswer(res?.answer || '');
       setSideInput('');
     } catch {
-      props.error();
+      if (key === props.draftKey) props.error();
     } finally {
       setSideBusy(false);
     }
@@ -490,14 +510,10 @@ export function Conversation(props: {
                       <header class="panabot-studio-card-head">
                         <strong dir="auto">{visual.title}</strong>
                       </header>
-                      <iframe
-                        class="panabot-visual-iframe"
-                        sandbox="allow-scripts"
-                        srcdoc={visual.html}
+                      <VisualFrame
+                        height={Math.min(Math.max(visual.height ?? 260, 160), 520)}
+                        html={visual.html}
                         title={visual.title}
-                        style={{
-                          height: `${Math.min(Math.max(visual.height ?? 260, 160), 520)}px`,
-                        }}
                       />
                     </article>
                   )}
@@ -516,9 +532,13 @@ export function Conversation(props: {
                     ? sideOpen()
                       ? 'بستن سوال جانبی'
                       : 'سوال جانبی بدون تغییر گفتگو'
-                    : sideOpen()
-                      ? 'Hide side question'
-                      : 'Ask side question'}
+                    : props.state.locale.startsWith('fr')
+                      ? sideOpen()
+                        ? 'Masquer la question annexe'
+                        : 'Question annexe sans modifier le fil'
+                      : sideOpen()
+                        ? 'Hide side question'
+                        : 'Ask side question'}
                 </Button>
                 <Show when={sideOpen()}>
                   <form
@@ -534,7 +554,9 @@ export function Conversation(props: {
                       placeholder={
                         props.state.locale.startsWith('fa')
                           ? 'سوال سریع درباره همین گفتگو...'
-                          : 'Quick side question about this thread...'
+                          : props.state.locale.startsWith('fr')
+                            ? 'Question rapide sur cette conversation...'
+                            : 'Quick side question about this thread...'
                       }
                       onValueChange={setSideInput}
                     />

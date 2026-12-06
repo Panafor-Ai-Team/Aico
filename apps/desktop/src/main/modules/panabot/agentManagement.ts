@@ -150,27 +150,38 @@ export function executeAgentManagementTool(
   return JSON.stringify({ status: 'unknown_tool' });
 }
 
+const MAX_BUNDLE_ZIP_BYTES = 5 * 1024 * 1024;
+const MAX_BUNDLE_UNZIPPED_BYTES = 8 * 1024 * 1024;
+const MAX_BUNDLE_ENTRIES = 64;
+
 const agentBundleSchema = z.object({
   bot: z.object({
-    fallbackModel: z.string().optional(),
-    instructions: z.string(),
-    model: z.string(),
-    name: z.string(),
+    fallbackModel: z.string().max(160).optional(),
+    instructions: z.string().max(32_000),
+    model: z.string().max(160),
+    name: z.string().min(1).max(120),
     reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
   }),
-  memories: z.array(z.object({ content: z.string(), tags: z.array(z.string()) })).default([]),
+  memories: z
+    .array(z.object({ content: z.string().max(8000), tags: z.array(z.string().max(64)).max(24) }))
+    .max(500)
+    .default([]),
   routines: z
     .array(
       z.object({
         enabled: z.boolean(),
-        name: z.string(),
-        prompt: z.string(),
-        time: z.string(),
-        timezone: z.string(),
+        name: z.string().max(120),
+        prompt: z.string().max(16_000),
+        time: z.string().max(16),
+        timezone: z.string().max(100),
       }),
     )
+    .max(100)
     .default([]),
-  skills: z.array(z.object({ content: z.string(), name: z.string() })).default([]),
+  skills: z
+    .array(z.object({ content: z.string().max(32_000), name: z.string().max(120) }))
+    .max(100)
+    .default([]),
   version: z.literal(1),
 });
 
@@ -215,9 +226,27 @@ export function importAgentBundle(
   zipBytes: Buffer,
   fallbackDefaultModel: string,
 ): PanabotBot {
-  const files = unzipSync(zipBytes);
+  if (zipBytes.length === 0 || zipBytes.length > MAX_BUNDLE_ZIP_BYTES) {
+    throw new Error('PANABOT_FILE_TOO_LARGE');
+  }
+  let entryCount = 0;
+  let totalUnzipped = 0;
+  const files = unzipSync(zipBytes, {
+    filter: (file) => {
+      entryCount++;
+      totalUnzipped += file.originalSize;
+      if (
+        entryCount > MAX_BUNDLE_ENTRIES ||
+        totalUnzipped > MAX_BUNDLE_UNZIPPED_BYTES ||
+        file.originalSize > MAX_BUNDLE_UNZIPPED_BYTES
+      ) {
+        throw new Error('PANABOT_FILE_TOO_LARGE');
+      }
+      return file.name === 'agent-bundle.json';
+    },
+  });
   const raw = files['agent-bundle.json'];
-  if (!raw) throw new Error('PANABOT_FILE_FORMAT');
+  if (!raw || raw.byteLength > MAX_BUNDLE_UNZIPPED_BYTES) throw new Error('PANABOT_FILE_FORMAT');
   const parsed = agentBundleSchema.parse(JSON.parse(strFromU8(raw)));
   const beforeIds = new Set(repo.snapshot().bots.map((b) => b.id));
   const after = repo.execute({

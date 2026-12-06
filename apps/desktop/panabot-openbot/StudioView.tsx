@@ -1,5 +1,5 @@
 import { Button, Input } from '@openbot/ui';
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type {
   PanabotBot,
@@ -8,46 +8,70 @@ import type {
 } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
+import { VisualFrame } from './VisualFrame';
 
 type StudioTab = 'crm' | 'dashboards' | 'email_sites' | 'local_api' | 'mcp' | 'system';
 
 interface StudioCopy {
+  actionFailed: string;
   addAccount: string;
   addCardEmpty: string;
-  addRule: string;
   addServer: string;
+  amountPlaceholder: string;
   approve: string;
+  argsPlaceholder: string;
   back: string;
   calendarExport: string;
   closeWait: string;
+  commandPlaceholder: string;
   connect: string;
   connectCode: string;
+  contactGeneral: string;
   crmTab: string;
   dashboardsTab: string;
   delete: string;
   diagnose: string;
   diagnosticsReport: string;
+  emailAddrPlaceholder: string;
+  emailLabelPlaceholder: string;
+  emailPasswordPlaceholder: string;
   emailSitesTab: string;
-  enabled: string;
+  emailUserPlaceholder: string;
   exportAgent: string;
+  exportedPrefix: string;
   fullControl: string;
+  hideToken: string;
   hostRemote: string;
+  imapPlaceholder: string;
   importAgent: string;
+  importedAgentPrefix: string;
+  importedNordPassPrefix: string;
+  importedSkillPrefix: string;
   importNordPass: string;
   importSkill: string;
   killSwitch: string;
+  kindMetadata: string;
+  kindPaymentPlan: string;
+  kindProposal: string;
   listTools: string;
-  liveVoice: string;
+  loading: string;
   localApiTab: string;
+  mcpNamePlaceholder: string;
   mcpTab: string;
   none: string;
   openPreview: string;
+  patternLabel: string;
   permissionsTitle: string;
+  previewPrefix: string;
   publish: string;
   readWorkspace: string;
   refresh: string;
   reject: string;
   remoteTitle: string;
+  revealToken: string;
+  savedIcsPrefix: string;
+  sitesTitle: string;
+  smtpPlaceholder: string;
   startApi: string;
   stopApi: string;
   stopPreviews: string;
@@ -55,6 +79,7 @@ interface StudioCopy {
   systemTab: string;
   tablesTitle: string;
   title: string;
+  titlePlaceholder: string;
   visualsTitle: string;
   waitsTitle: string;
 }
@@ -62,42 +87,65 @@ interface StudioCopy {
 function studioCopy(locale: string): StudioCopy {
   if (locale.startsWith('fa')) {
     return {
+      actionFailed: 'عملیات ناموفق بود. لطفاً ورودی‌ها را بررسی کنید.',
       addAccount: 'افزودن اکانت ایمیل',
       addCardEmpty: 'هنوز کارتی ساخته نشده است. از ایجنت بخواهید داشبورد یا نمودار بسازد.',
-      addRule: 'افزودن قانون',
       addServer: 'افزودن سرور MCP',
+      amountPlaceholder: 'مبلغ',
       approve: 'تأیید',
+      argsPlaceholder: 'آرگومان‌ها (مثلاً -y @modelcontextprotocol/server-filesystem /tmp)',
       back: 'بازگشت به گفتگو',
       calendarExport: 'خروجی تقویم (.ics)',
       closeWait: 'بستن انتظار',
+      commandPlaceholder: 'دستور (مثلاً npx)',
       connect: 'اتصال',
       connectCode: 'کد جفت‌سازی میزبان',
+      contactGeneral: 'عمومی',
       crmTab: 'CRM پیشرفته',
       dashboardsTab: 'داشبورد و ویژوال',
       delete: 'حذف',
       diagnose: 'تست سلامت کنترل دسکتاپ',
       diagnosticsReport: 'گزارش عیب‌یابی (حذف اطلاعات حساس)',
+      emailAddrPlaceholder: 'ایمیل (you@domain.com)',
+      emailLabelPlaceholder: 'برچسب اکانت',
+      emailPasswordPlaceholder: 'رمز عبور / App Password (اختیاری)',
       emailSitesTab: 'ایمیل و سایت‌ها',
-      enabled: 'فعال',
+      emailUserPlaceholder: 'نام کاربری',
       exportAgent: 'خروجی بسته ایجنت (.zip)',
+      exportedPrefix: 'ذخیره شد:',
       fullControl: 'کنترل کامل',
+      hideToken: 'مخفی کردن توکن',
       hostRemote: 'میزبانی این سیستم (LAN)',
+      imapPlaceholder: 'سرور IMAP (imap.domain.com)',
       importAgent: 'ورود بسته ایجنت (.zip)',
-      importNordPass: 'ورود CSV از NordPass',
+      importNordPass: 'ورود CSV از NordPass به Vault',
       importSkill: 'ورود پوشه مهارت (SKILL.md)',
+      importedAgentPrefix: 'ایجنت وارد شد:',
+      importedNordPassPrefix: 'تعداد رمزهای ذخیره‌شده در Vault:',
+      importedSkillPrefix: 'مهارت وارد شد:',
       killSwitch: 'توقف فوری همه دسترسی‌ها (Ctrl+Alt+Shift+F12)',
+      kindMetadata: 'یادداشت / متادیتا',
+      kindPaymentPlan: 'برنامه پرداخت',
+      kindProposal: 'پیشنهاد مالی',
       listTools: 'ابزارها',
-      liveVoice: 'حالت صوتی زنده',
+      loading: 'در حال بارگذاری...',
       localApiTab: 'API محلی و رویدادها',
+      mcpNamePlaceholder: 'نام سرور',
       mcpTab: 'MCP محلی و مهارت‌ها',
       none: 'غیرفعال',
       openPreview: 'پیش‌نمایش محلی',
+      patternLabel: 'الگو:',
       permissionsTitle: 'سطح دسترسی سشن به سیستم و شل',
+      previewPrefix: 'پیش‌نمایش:',
       publish: 'انتشار',
       readWorkspace: 'خواندن + پوشه کاری',
       refresh: 'بروزرسانی',
       reject: 'رد',
       remoteTitle: 'کنترل دسکتاپ ریموت روی شبکه محلی (TLS-PSK)',
+      revealToken: 'نمایش توکن',
+      savedIcsPrefix: 'فایل تقویم ذخیره شد:',
+      sitesTitle: 'سایت‌های استاتیک',
+      smtpPlaceholder: 'سرور SMTP (smtp.domain.com)',
       startApi: 'شروع API محلی',
       stopApi: 'توقف API محلی',
       stopPreviews: 'توقف همه پیش‌نمایش‌ها',
@@ -105,48 +153,72 @@ function studioCopy(locale: string): StudioCopy {
       systemTab: 'دسترسی و سیستم',
       tablesTitle: 'جدول‌های داده',
       title: 'مرکز کنترل و ابزارهای پیشرفته PanaBot',
+      titlePlaceholder: 'عنوان',
       visualsTitle: 'ویژوال‌های HTML اخیر',
       waitsTitle: 'رویدادهای در حال انتظار (Webhook)',
     };
   }
   if (locale.startsWith('fr')) {
     return {
+      actionFailed: 'Échec de l’opération. Vérifiez les champs saisis.',
       addAccount: 'Ajouter un compte e-mail',
       addCardEmpty: 'Aucune carte pour le moment. Demandez à un agent de créer un tableau de bord.',
-      addRule: 'Ajouter une règle',
       addServer: 'Ajouter un serveur MCP',
+      amountPlaceholder: 'Montant',
       approve: 'Approuver',
+      argsPlaceholder: 'Arguments (ex. -y @modelcontextprotocol/server-filesystem /tmp)',
       back: 'Retour au chat',
       calendarExport: 'Exporter le calendrier (.ics)',
       closeWait: 'Fermer',
+      commandPlaceholder: 'Commande (ex. npx)',
       connect: 'Connecter',
       connectCode: 'Code de jumelage',
+      contactGeneral: 'Général',
       crmTab: 'CRM avancé',
       dashboardsTab: 'Tableaux & Visuels',
       delete: 'Supprimer',
       diagnose: 'Diagnostiquer le contrôle bureau',
       diagnosticsReport: 'Rapport de diagnostic anonymisé',
+      emailAddrPlaceholder: 'Adresse (vous@domaine.com)',
+      emailLabelPlaceholder: 'Libellé du compte',
+      emailPasswordPlaceholder: 'Mot de passe / App Password (optionnel)',
       emailSitesTab: 'E-mail & Sites',
-      enabled: 'Actif',
+      emailUserPlaceholder: 'Nom d’utilisateur',
       exportAgent: 'Exporter l’agent (.zip)',
+      exportedPrefix: 'Exporté :',
       fullControl: 'Contrôle total',
+      hideToken: 'Masquer le jeton',
       hostRemote: 'Héberger ce PC (LAN)',
+      imapPlaceholder: 'Hôte IMAP (imap.domaine.com)',
       importAgent: 'Importer un agent (.zip)',
-      importNordPass: 'Importer CSV NordPass',
+      importNordPass: 'Importer CSV NordPass dans le coffre',
       importSkill: 'Importer dossier SKILL.md',
+      importedAgentPrefix: 'Agent importé :',
+      importedNordPassPrefix: 'Identifiants enregistrés dans le coffre :',
+      importedSkillPrefix: 'Compétence importée :',
       killSwitch: 'Arrêt d’urgence (Ctrl+Alt+Shift+F12)',
+      kindMetadata: 'Métadonnées',
+      kindPaymentPlan: 'Plan de paiement',
+      kindProposal: 'Proposition',
       listTools: 'Outils',
-      liveVoice: 'Voix en direct',
+      loading: 'Chargement...',
       localApiTab: 'API locale & Événements',
+      mcpNamePlaceholder: 'Nom du serveur',
       mcpTab: 'MCP local & Compétences',
       none: 'Désactivé',
       openPreview: 'Aperçu local',
+      patternLabel: 'Motif :',
       permissionsTitle: 'Permissions système & shell de la session',
+      previewPrefix: 'Aperçu :',
       publish: 'Publier',
       readWorkspace: 'Lecture + espace',
       refresh: 'Actualiser',
       reject: 'Refuser',
       remoteTitle: 'Contrôle bureau à distance LAN (TLS-PSK)',
+      revealToken: 'Afficher le jeton',
+      savedIcsPrefix: 'Calendrier enregistré :',
+      sitesTitle: 'Sites statiques',
+      smtpPlaceholder: 'Hôte SMTP (smtp.domaine.com)',
       startApi: 'Démarrer API locale',
       stopApi: 'Arrêter API locale',
       stopPreviews: 'Arrêter les aperçus',
@@ -154,47 +226,71 @@ function studioCopy(locale: string): StudioCopy {
       systemTab: 'Système & Accès',
       tablesTitle: 'Tables de données',
       title: 'Centre de contrôle PanaBot',
+      titlePlaceholder: 'Titre',
       visualsTitle: 'Visuels HTML récents',
       waitsTitle: 'Événements en attente (Webhooks)',
     };
   }
   return {
+    actionFailed: 'Operation failed. Please check your inputs and try again.',
     addAccount: 'Add Email Account',
     addCardEmpty: 'No dashboard cards yet. Ask an agent to create a chart, metric, or visual.',
-    addRule: 'Add Rule',
     addServer: 'Add MCP Server',
+    amountPlaceholder: 'Amount',
     approve: 'Approve',
+    argsPlaceholder: 'Args (e.g. -y @modelcontextprotocol/server-filesystem /tmp)',
     back: 'Back to Chat',
     calendarExport: 'Export Schedule (.ics)',
     closeWait: 'Close Wait',
+    commandPlaceholder: 'Command (e.g. npx)',
     connect: 'Connect',
     connectCode: 'Host Pairing Code',
+    contactGeneral: 'General',
     crmTab: 'Advanced CRM',
     dashboardsTab: 'Dashboards & Visuals',
     delete: 'Delete',
     diagnose: 'Run Desktop Control Diagnostics',
     diagnosticsReport: 'Build Redacted Diagnostics',
+    emailAddrPlaceholder: 'you@domain.com',
+    emailLabelPlaceholder: 'Label',
+    emailPasswordPlaceholder: 'Password / App Password (optional)',
     emailSitesTab: 'Email & Sites',
-    enabled: 'Enabled',
+    emailUserPlaceholder: 'Username',
     exportAgent: 'Export Agent (.zip)',
+    exportedPrefix: 'Exported:',
     fullControl: 'Full Control',
+    hideToken: 'Hide Token',
     hostRemote: 'Host This PC (LAN)',
+    imapPlaceholder: 'IMAP host (imap.domain.com)',
     importAgent: 'Import Agent (.zip)',
-    importNordPass: 'Import NordPass CSV',
+    importNordPass: 'Import NordPass CSV to Vault',
     importSkill: 'Import Skill Folder (SKILL.md)',
+    importedAgentPrefix: 'Imported agent:',
+    importedNordPassPrefix: 'Saved credentials to Vault:',
+    importedSkillPrefix: 'Imported skill:',
     killSwitch: 'Kill Switch (Ctrl+Alt+Shift+F12)',
+    kindMetadata: 'Metadata',
+    kindPaymentPlan: 'Payment Plan',
+    kindProposal: 'Proposal',
     listTools: 'Inspect Tools',
-    liveVoice: 'Live Voice',
+    loading: 'Loading...',
     localApiTab: 'Local API & Events',
+    mcpNamePlaceholder: 'Server name',
     mcpTab: 'Local MCP & Skills',
     none: 'Off',
     openPreview: 'Preview Local',
+    patternLabel: 'Pattern:',
     permissionsTitle: 'Session System & Shell Permissions',
+    previewPrefix: 'Preview:',
     publish: 'Publish',
     readWorkspace: 'Read & Workspace',
     refresh: 'Refresh',
     reject: 'Reject',
     remoteTitle: 'Encrypted LAN Remote Desktop Control (TLS-PSK)',
+    revealToken: 'Reveal Token',
+    savedIcsPrefix: 'Saved ICS:',
+    sitesTitle: 'Static Sites',
+    smtpPlaceholder: 'SMTP host (smtp.domain.com)',
     startApi: 'Start Local API',
     stopApi: 'Stop Local API',
     stopPreviews: 'Stop All Previews',
@@ -202,6 +298,7 @@ function studioCopy(locale: string): StudioCopy {
     systemTab: 'System & Access',
     tablesTitle: 'Data Tables',
     title: 'PanaBot Control Center',
+    titlePlaceholder: 'Title',
     visualsTitle: 'Recent HTML Visuals',
     waitsTitle: 'Active Event Waits (Webhooks)',
   };
@@ -218,7 +315,9 @@ export function StudioView(props: {
   const [data, setData] = createSignal<PanabotParityState | null>(null);
   const [busy, setBusy] = createSignal(false);
   const [status, setStatus] = createSignal<string>();
-  const [diagText, setDiagText] = createSignal<string>();
+  const [computerDiag, setComputerDiag] = createSignal<string>();
+  const [reportText, setReportText] = createSignal<string>();
+  const [showApiToken, setShowApiToken] = createSignal(false);
   const [remoteCode, setRemoteCode] = createSignal('');
   const [selectedTable, setSelectedTable] = createSignal<{
     name: string;
@@ -241,44 +340,57 @@ export function StudioView(props: {
   const [imapHost, setImapHost] = createSignal('');
   const [smtpHost, setSmtpHost] = createSignal('');
   const [emailUser, setEmailUser] = createSignal('');
+  const [emailPassword, setEmailPassword] = createSignal('');
 
   // CRM form
+  const [crmContactId, setCrmContactId] = createSignal('');
   const [crmTitle, setCrmTitle] = createSignal('');
   const [crmKind, setCrmKind] = createSignal<'metadata' | 'payment_plan' | 'proposal'>('proposal');
   const [crmAmount, setCrmAmount] = createSignal('');
   const [crmCurrency, setCrmCurrency] = createSignal('USD');
 
+  let generation = 0;
+  let alive = true;
+  onCleanup(() => {
+    alive = false;
+    generation++;
+  });
+
   async function refresh() {
+    const req = ++generation;
     setBusy(true);
     try {
       const next = await props.client.request<PanabotParityState | null>({
         botId: props.agent?.id,
         type: 'parityState',
       });
+      if (!alive || req !== generation) return;
       setData(next);
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Error');
+    } catch {
+      if (alive && req === generation) setStatus(copy().actionFailed);
     } finally {
-      setBusy(false);
+      if (alive && req === generation) setBusy(false);
     }
   }
 
-  async function run<T = unknown>(action: PanabotParityAction): Promise<T | undefined> {
+  async function run<T = unknown>(
+    action: PanabotParityAction,
+  ): Promise<{ ok: false } | { ok: true; value: T }> {
     setBusy(true);
     setStatus(undefined);
     try {
-      const result = await props.client.request<T>({
+      const value = await props.client.request<T>({
         action,
         botId: props.agent?.id,
         type: 'parityAction',
       });
       await refresh();
-      return result;
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Error');
-      return undefined;
+      return { ok: true, value };
+    } catch {
+      if (alive) setStatus(copy().actionFailed);
+      return { ok: false };
     } finally {
-      setBusy(false);
+      if (alive) setBusy(false);
     }
   }
 
@@ -288,6 +400,14 @@ export function StudioView(props: {
       void refresh();
     },
   );
+
+  const canConnectRemote = () =>
+    Boolean(remoteCode().trim() && (props.agent?.id || props.state.snapshot.bots[0]?.id));
+  const canAddMcp = () =>
+    Boolean(
+      mcpName().trim() && (mcpTransport() === 'stdio' ? mcpCommand().trim() : mcpUrl().trim()),
+    );
+  const canAddEmail = () => Boolean(emailAddr().trim() && imapHost().trim() && smtpHost().trim());
 
   const tabs: Array<{ id: StudioTab; label: () => string }> = [
     { id: 'dashboards', label: () => copy().dashboardsTab },
@@ -340,42 +460,43 @@ export function StudioView(props: {
           <div class="panabot-studio-section">
             <h3>{copy().dashboardsTab}</h3>
             <Show
-              fallback={<p class="panabot-studio-empty">{copy().addCardEmpty}</p>}
-              when={(data()?.dashboardCards.length ?? 0) > 0}
+              fallback={<p class="panabot-studio-empty">{copy().loading}</p>}
+              when={!busy() || data() !== null}
             >
-              <div class="panabot-studio-grid">
-                <For each={data()?.dashboardCards ?? []}>
-                  {(card) => (
-                    <article class="panabot-studio-card">
-                      <header class="panabot-studio-card-head">
-                        <strong dir="auto">{card.title}</strong>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => void run({ id: card.id, type: 'deleteDashboardCard' })}
+              <Show
+                fallback={<p class="panabot-studio-empty">{copy().addCardEmpty}</p>}
+                when={(data()?.dashboardCards.length ?? 0) > 0}
+              >
+                <div class="panabot-studio-grid">
+                  <For each={data()?.dashboardCards ?? []}>
+                    {(card) => (
+                      <article class="panabot-studio-card">
+                        <header class="panabot-studio-card-head">
+                          <strong dir="auto">{card.title}</strong>
+                          <Button
+                            disabled={busy()}
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => void run({ id: card.id, type: 'deleteDashboardCard' })}
+                          >
+                            {copy().delete}
+                          </Button>
+                        </header>
+                        <Show
+                          when={card.kind === 'html' && typeof card.data.html === 'string'}
+                          fallback={
+                            <pre class="panabot-studio-pre" dir="ltr">
+                              {JSON.stringify(card.data, null, 2)}
+                            </pre>
+                          }
                         >
-                          {copy().delete}
-                        </Button>
-                      </header>
-                      <Show
-                        when={card.kind === 'html' && typeof card.data.html === 'string'}
-                        fallback={
-                          <pre class="panabot-studio-pre" dir="ltr">
-                            {JSON.stringify(card.data, null, 2)}
-                          </pre>
-                        }
-                      >
-                        <iframe
-                          class="panabot-visual-iframe"
-                          sandbox="allow-scripts"
-                          srcdoc={String(card.data.html)}
-                          title={card.title}
-                        />
-                      </Show>
-                    </article>
-                  )}
-                </For>
-              </div>
+                          <VisualFrame html={String(card.data.html)} title={card.title} />
+                        </Show>
+                      </article>
+                    )}
+                  </For>
+                </div>
+              </Show>
             </Show>
           </div>
 
@@ -389,6 +510,7 @@ export function StudioView(props: {
                       <header class="panabot-studio-card-head">
                         <strong dir="auto">{visual.title}</strong>
                         <Button
+                          disabled={busy()}
                           size="sm"
                           variant="ghost"
                           onClick={() => void run({ id: visual.id, type: 'deleteHtmlVisual' })}
@@ -396,14 +518,10 @@ export function StudioView(props: {
                           {copy().delete}
                         </Button>
                       </header>
-                      <iframe
-                        class="panabot-visual-iframe"
-                        sandbox="allow-scripts"
-                        srcdoc={visual.html}
+                      <VisualFrame
+                        height={Math.min(Math.max(visual.height ?? 320, 180), 640)}
+                        html={visual.html}
                         title={visual.title}
-                        style={{
-                          height: `${Math.min(Math.max(visual.height ?? 320, 180), 640)}px`,
-                        }}
                       />
                     </article>
                   )}
@@ -419,16 +537,17 @@ export function StudioView(props: {
                 <For each={data()?.dataTables ?? []}>
                   {(tbl) => (
                     <Button
+                      disabled={busy()}
                       size="sm"
                       variant="outline"
                       onClick={async () => {
                         const res = await run<{
                           rows: Array<{ data: Record<string, unknown>; id: string }>;
                         }>({ tableName: tbl.tableName, type: 'queryDataTable' });
-                        if (res) setSelectedTable({ name: tbl.tableName, rows: res.rows });
+                        if (res.ok) setSelectedTable({ name: tbl.tableName, rows: res.value.rows });
                       }}
                     >
-                      {tbl.tableName} ({tbl.count})
+                      <bdi>{tbl.tableName}</bdi> ({tbl.count})
                     </Button>
                   )}
                 </For>
@@ -454,9 +573,7 @@ export function StudioView(props: {
                     disabled={busy()}
                     size="sm"
                     variant={data()?.permissionLevel === level ? 'default' : 'outline'}
-                    onClick={() =>
-                      void run({ botId: props.agent?.id, level, type: 'setPermission' })
-                    }
+                    onClick={() => void run({ level, type: 'setPermission' })}
                   >
                     {level === 'none'
                       ? copy().none
@@ -486,32 +603,19 @@ export function StudioView(props: {
                     displayServer: string;
                     ok: boolean;
                   }>({ type: 'diagnoseComputer' });
-                  if (res) {
-                    setDiagText(
-                      `status: ${res.ok ? 'OK' : 'NEEDS SETUP'}\ndisplayServer: ${res.displayServer}\n${res.details}`,
+                  if (res.ok) {
+                    setComputerDiag(
+                      `status: ${res.value.ok ? 'OK' : 'NEEDS SETUP'}\ndisplayServer: ${res.value.displayServer}\n${res.value.details}`,
                     );
                   }
                 }}
               >
                 {copy().diagnose}
               </Button>
-              <Button
-                disabled={busy()}
-                size="sm"
-                variant={data()?.liveVoiceState === 'listening' ? 'default' : 'outline'}
-                onClick={() =>
-                  void run({
-                    state: data()?.liveVoiceState === 'listening' ? 'idle' : 'listening',
-                    type: 'setLiveVoice',
-                  })
-                }
-              >
-                {copy().liveVoice}: {data()?.liveVoiceState ?? 'idle'}
-              </Button>
             </div>
-            <Show when={diagText()}>
+            <Show when={computerDiag()}>
               <pre class="panabot-studio-pre" dir="ltr">
-                {diagText()}
+                {computerDiag()}
               </pre>
             </Show>
           </div>
@@ -539,6 +643,7 @@ export function StudioView(props: {
                     </code>
                     <span dir="ltr">{host().addresses.join(', ')}</span>
                     <Button
+                      disabled={busy()}
                       size="sm"
                       variant="outline"
                       onClick={() => void run({ type: 'stopRemote' })}
@@ -551,12 +656,13 @@ export function StudioView(props: {
             </div>
             <form
               class="panabot-studio-row"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
                 const code = remoteCode().trim();
                 const botId = props.agent?.id || props.state.snapshot.bots[0]?.id;
                 if (!code || !botId) return;
-                void run({ botId, code, type: 'connectRemote' }).then(() => setRemoteCode(''));
+                const res = await run({ botId, code, type: 'connectRemote' });
+                if (res.ok) setRemoteCode('');
               }}
             >
               <Input
@@ -565,7 +671,7 @@ export function StudioView(props: {
                 value={remoteCode()}
                 onValueChange={setRemoteCode}
               />
-              <Button disabled={busy() || !remoteCode().trim()} size="sm" type="submit">
+              <Button disabled={busy() || !canConnectRemote()} size="sm" type="submit">
                 {copy().connect}
               </Button>
             </form>
@@ -577,10 +683,10 @@ export function StudioView(props: {
             <h3>{copy().mcpTab}</h3>
             <form
               class="panabot-studio-form"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (!mcpName().trim()) return;
-                void run({
+                if (!canAddMcp()) return;
+                const res = await run({
                   ...(mcpTransport() === 'stdio'
                     ? {
                         args: mcpArgs()
@@ -594,23 +700,32 @@ export function StudioView(props: {
                   name: mcpName().trim(),
                   transport: mcpTransport(),
                   type: 'upsertMcpServer',
-                }).then(() => {
+                });
+                if (res.ok) {
                   setMcpName('');
                   setMcpCommand('');
                   setMcpArgs('');
                   setMcpUrl('');
-                });
+                }
               }}
             >
               <div class="panabot-studio-row">
-                <Input placeholder="Server name" value={mcpName()} onValueChange={setMcpName} />
+                <Input
+                  placeholder={copy().mcpNamePlaceholder}
+                  value={mcpName()}
+                  onValueChange={setMcpName}
+                />
                 <select
                   class="panabot-studio-select"
                   value={mcpTransport()}
                   onChange={(e) => setMcpTransport(e.currentTarget.value as 'http' | 'stdio')}
                 >
-                  <option value="stdio">stdio</option>
-                  <option value="http">Streamable HTTP</option>
+                  <option selected={mcpTransport() === 'stdio'} value="stdio">
+                    stdio
+                  </option>
+                  <option selected={mcpTransport() === 'http'} value="http">
+                    Streamable HTTP
+                  </option>
                 </select>
               </div>
               <Show
@@ -627,19 +742,19 @@ export function StudioView(props: {
                 <div class="panabot-studio-row">
                   <Input
                     dir="ltr"
-                    placeholder="Command (e.g. npx)"
+                    placeholder={copy().commandPlaceholder}
                     value={mcpCommand()}
                     onValueChange={setMcpCommand}
                   />
                   <Input
                     dir="ltr"
-                    placeholder="Args (e.g. -y @modelcontextprotocol/server-filesystem /tmp)"
+                    placeholder={copy().argsPlaceholder}
                     value={mcpArgs()}
                     onValueChange={setMcpArgs}
                   />
                 </div>
               </Show>
-              <Button disabled={busy() || !mcpName().trim()} size="sm" type="submit">
+              <Button disabled={busy() || !canAddMcp()} size="sm" type="submit">
                 {copy().addServer}
               </Button>
             </form>
@@ -650,8 +765,10 @@ export function StudioView(props: {
                   <div class="panabot-studio-card">
                     <div class="panabot-studio-card-head">
                       <div>
-                        <strong>{srv.name}</strong>{' '}
-                        <span class="panabot-studio-muted">({srv.transport})</span>
+                        <strong dir="auto">{srv.name}</strong>{' '}
+                        <span class="panabot-studio-muted">
+                          (<bdi>{srv.transport}</bdi>)
+                        </span>
                         <div class="panabot-studio-muted" dir="ltr">
                           {srv.transport === 'stdio'
                             ? `${srv.command ?? ''} ${(srv.args ?? []).join(' ')}`
@@ -660,18 +777,21 @@ export function StudioView(props: {
                       </div>
                       <div class="panabot-studio-row">
                         <Button
+                          disabled={busy()}
                           size="sm"
                           variant="ghost"
                           onClick={async () => {
                             const res = await run<{
                               tools: Array<{ description?: string; name: string }>;
                             }>({ id: srv.id, type: 'listMcpTools' });
-                            if (res) setMcpTools((cur) => ({ ...cur, [srv.id]: res.tools }));
+                            if (res.ok)
+                              setMcpTools((cur) => ({ ...cur, [srv.id]: res.value.tools }));
                           }}
                         >
                           {copy().listTools}
                         </Button>
                         <Button
+                          disabled={busy()}
                           size="sm"
                           variant="ghost"
                           onClick={() => void run({ id: srv.id, type: 'removeMcpServer' })}
@@ -704,7 +824,9 @@ export function StudioView(props: {
                     botId: props.agent?.id,
                     type: 'importSkillDir',
                   });
-                  if (res?.name) setStatus(`Imported skill: ${res.name}`);
+                  if (res.ok && res.value?.name) {
+                    setStatus(`${copy().importedSkillPrefix} ${res.value.name}`);
+                  }
                 }}
               >
                 {copy().importSkill}
@@ -720,7 +842,9 @@ export function StudioView(props: {
                         botId: agent().id,
                         type: 'exportAgentBundle',
                       });
-                      if (res?.saved) setStatus(`Exported: ${res.path}`);
+                      if (res.ok && res.value?.saved) {
+                        setStatus(`${copy().exportedPrefix} ${res.value.path}`);
+                      }
                     }}
                   >
                     {copy().exportAgent}
@@ -733,7 +857,9 @@ export function StudioView(props: {
                 variant="outline"
                 onClick={async () => {
                   const res = await run<{ bot: PanabotBot } | null>({ type: 'importAgentBundle' });
-                  if (res?.bot) setStatus(`Imported agent: ${res.bot.name}`);
+                  if (res.ok && res.value?.bot) {
+                    setStatus(`${copy().importedAgentPrefix} ${res.value.bot.name}`);
+                  }
                 }}
               >
                 {copy().importAgent}
@@ -744,15 +870,15 @@ export function StudioView(props: {
                 variant="outline"
                 onClick={async () => {
                   const res = await run<{ report: string }>({ type: 'exportDiagnostics' });
-                  if (res?.report) setDiagText(res.report);
+                  if (res.ok && res.value?.report) setReportText(res.value.report);
                 }}
               >
                 {copy().diagnosticsReport}
               </Button>
             </div>
-            <Show when={diagText()}>
+            <Show when={reportText()}>
               <pre class="panabot-studio-pre" dir="ltr">
-                {diagText()}
+                {reportText()}
               </pre>
             </Show>
           </div>
@@ -763,36 +889,43 @@ export function StudioView(props: {
             <h3>{copy().addAccount}</h3>
             <form
               class="panabot-studio-form"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                if (!emailAddr().trim() || !imapHost().trim() || !smtpHost().trim()) return;
-                void run({
+                if (!canAddEmail()) return;
+                const res = await run({
                   address: emailAddr().trim(),
                   imapHost: imapHost().trim(),
                   label: emailLabel().trim() || emailAddr().trim(),
+                  ...(emailPassword() ? { password: emailPassword() } : {}),
                   smtpHost: smtpHost().trim(),
                   type: 'addEmailAccount',
                   username: emailUser().trim() || emailAddr().trim(),
-                }).then(() => {
+                });
+                if (res.ok) {
                   setEmailLabel('');
                   setEmailAddr('');
                   setImapHost('');
                   setSmtpHost('');
                   setEmailUser('');
-                });
+                  setEmailPassword('');
+                }
               }}
             >
               <div class="panabot-studio-row">
-                <Input placeholder="Label" value={emailLabel()} onValueChange={setEmailLabel} />
+                <Input
+                  placeholder={copy().emailLabelPlaceholder}
+                  value={emailLabel()}
+                  onValueChange={setEmailLabel}
+                />
                 <Input
                   dir="ltr"
-                  placeholder="you@domain.com"
+                  placeholder={copy().emailAddrPlaceholder}
                   value={emailAddr()}
                   onValueChange={setEmailAddr}
                 />
                 <Input
                   dir="ltr"
-                  placeholder="Username"
+                  placeholder={copy().emailUserPlaceholder}
                   value={emailUser()}
                   onValueChange={setEmailUser}
                 />
@@ -800,17 +933,24 @@ export function StudioView(props: {
               <div class="panabot-studio-row">
                 <Input
                   dir="ltr"
-                  placeholder="IMAP host (imap.domain.com)"
+                  placeholder={copy().imapPlaceholder}
                   value={imapHost()}
                   onValueChange={setImapHost}
                 />
                 <Input
                   dir="ltr"
-                  placeholder="SMTP host (smtp.domain.com)"
+                  placeholder={copy().smtpPlaceholder}
                   value={smtpHost()}
                   onValueChange={setSmtpHost}
                 />
-                <Button disabled={busy() || !emailAddr().trim()} size="sm" type="submit">
+                <Input
+                  dir="ltr"
+                  placeholder={copy().emailPasswordPlaceholder}
+                  type="password"
+                  value={emailPassword()}
+                  onValueChange={setEmailPassword}
+                />
+                <Button disabled={busy() || !canAddEmail()} size="sm" type="submit">
                   {copy().addAccount}
                 </Button>
               </div>
@@ -820,12 +960,13 @@ export function StudioView(props: {
                 {(acct) => (
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
-                      <strong>{acct.label}</strong> ({acct.address})
+                      <strong dir="auto">{acct.label}</strong> (<bdi>{acct.address}</bdi>)
                       <div class="panabot-studio-muted" dir="ltr">
                         IMAP: {acct.imapHost} · SMTP: {acct.smtpHost}
                       </div>
                     </div>
                     <Button
+                      disabled={busy()}
                       size="sm"
                       variant="ghost"
                       onClick={() => void run({ id: acct.id, type: 'removeEmailAccount' })}
@@ -840,7 +981,7 @@ export function StudioView(props: {
 
           <div class="panabot-studio-section">
             <div class="panabot-studio-card-head">
-              <h3>Sites</h3>
+              <h3>{copy().sitesTitle}</h3>
               <Button
                 disabled={busy()}
                 size="sm"
@@ -855,7 +996,8 @@ export function StudioView(props: {
                 {(site) => (
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
-                      <strong dir="auto">{site.title}</strong> ({site.slug}) — {site.status}
+                      <strong dir="auto">{site.title}</strong> (<bdi>{site.slug}</bdi>) —{' '}
+                      <bdi>{site.status}</bdi>
                       <Show when={site.publicUrl || site.previewUrl}>
                         <div class="panabot-studio-muted" dir="ltr">
                           {site.publicUrl || site.previewUrl}
@@ -864,6 +1006,7 @@ export function StudioView(props: {
                     </div>
                     <div class="panabot-studio-row">
                       <Button
+                        disabled={busy()}
                         size="sm"
                         variant="outline"
                         onClick={async () => {
@@ -871,12 +1014,15 @@ export function StudioView(props: {
                             slug: site.slug,
                             type: 'previewSite',
                           });
-                          if (res?.url) setStatus(`Preview: ${res.url}`);
+                          if (res.ok && res.value?.url) {
+                            setStatus(`${copy().previewPrefix} ${res.value.url}`);
+                          }
                         }}
                       >
                         {copy().openPreview}
                       </Button>
                       <Button
+                        disabled={busy()}
                         size="sm"
                         variant="outline"
                         onClick={() => void run({ slug: site.slug, type: 'publishSite' })}
@@ -884,6 +1030,7 @@ export function StudioView(props: {
                         {copy().publish}
                       </Button>
                       <Button
+                        disabled={busy()}
                         size="sm"
                         variant="ghost"
                         onClick={() => void run({ slug: site.slug, type: 'deleteSite' })}
@@ -918,9 +1065,15 @@ export function StudioView(props: {
                   disabled={busy()}
                   size="sm"
                   variant="outline"
-                  onClick={() => void run({ type: 'stopLocalApi' })}
+                  onClick={() => {
+                    setShowApiToken(false);
+                    void run({ type: 'stopLocalApi' });
+                  }}
                 >
                   {copy().stopApi}
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setShowApiToken((v) => !v)}>
+                  {showApiToken() ? copy().hideToken : copy().revealToken}
                 </Button>
               </Show>
               <Button
@@ -931,7 +1084,9 @@ export function StudioView(props: {
                   const res = await run<{ path?: string; saved: boolean }>({
                     type: 'exportScheduleIcs',
                   });
-                  if (res?.saved) setStatus(`Saved ICS: ${res.path}`);
+                  if (res.ok && res.value?.saved) {
+                    setStatus(`${copy().savedIcsPrefix} ${res.value.path}`);
+                  }
                 }}
               >
                 {copy().calendarExport}
@@ -939,7 +1094,9 @@ export function StudioView(props: {
             </div>
             <Show when={data()?.localApi.running && data()?.localApi.url}>
               <pre class="panabot-studio-pre" dir="ltr">
-                {`URL: ${data()?.localApi.url}\nBearer Token: ${data()?.localApi.token}\n\ncurl -H "Authorization: Bearer ${data()?.localApi.token}" ${data()?.localApi.url}/v1/bots`}
+                {showApiToken()
+                  ? `URL: ${data()?.localApi.url}\nBearer Token: ${data()?.localApi.token}\n\ncurl -H "Authorization: Bearer ${data()?.localApi.token}" ${data()?.localApi.url}/v1/bots`
+                  : `URL: ${data()?.localApi.url}\nBearer Token: ••••••••••••••••••••••••`}
               </pre>
             </Show>
           </div>
@@ -951,12 +1108,14 @@ export function StudioView(props: {
                 {(wait) => (
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
-                      <strong>{wait.provider}</strong> — <span dir="auto">{wait.description}</span>
-                      <div class="panabot-studio-muted" dir="ltr">
-                        pattern: {wait.matchPattern}
+                      <strong dir="ltr">{wait.provider}</strong> —{' '}
+                      <span dir="auto">{wait.description}</span>
+                      <div class="panabot-studio-muted">
+                        {copy().patternLabel} <bdi>{wait.matchPattern}</bdi>
                       </div>
                     </div>
                     <Button
+                      disabled={busy()}
                       size="sm"
                       variant="ghost"
                       onClick={() => void run({ id: wait.id, type: 'closeEventWait' })}
@@ -980,7 +1139,9 @@ export function StudioView(props: {
                 variant="outline"
                 onClick={async () => {
                   const res = await run<{ count: number } | null>({ type: 'importNordPassCsv' });
-                  if (res) setStatus(`Parsed ${res.count} NordPass entries`);
+                  if (res.ok && res.value) {
+                    setStatus(`${copy().importedNordPassPrefix} ${res.value.count}`);
+                  }
                 }}
               >
                 {copy().importNordPass}
@@ -988,24 +1149,54 @@ export function StudioView(props: {
             </div>
             <form
               class="panabot-studio-form"
-              onSubmit={(e) => {
+              onSubmit={async (e) => {
                 e.preventDefault();
-                const contactId = props.state.snapshot.contacts[0]?.id || 'general';
                 if (!crmTitle().trim()) return;
-                void run({
-                  amount: crmAmount() ? Number(crmAmount()) : undefined,
+                const contactId =
+                  crmContactId() || props.state.snapshot.contacts[0]?.id || 'general';
+                const parsedAmount = crmAmount().trim() ? Number(crmAmount().trim()) : undefined;
+                if (parsedAmount !== undefined && !Number.isFinite(parsedAmount)) {
+                  setStatus(copy().actionFailed);
+                  return;
+                }
+                const res = await run({
+                  amount: parsedAmount,
                   contactId,
                   currency: crmCurrency().trim() || 'USD',
                   kind: crmKind(),
                   title: crmTitle().trim(),
                   type: 'upsertCrmRecord',
-                }).then(() => {
+                });
+                if (res.ok) {
                   setCrmTitle('');
                   setCrmAmount('');
-                });
+                }
               }}
             >
               <div class="panabot-studio-row">
+                <select
+                  class="panabot-studio-select"
+                  value={crmContactId() || props.state.snapshot.contacts[0]?.id || 'general'}
+                  onChange={(e) => setCrmContactId(e.currentTarget.value)}
+                >
+                  <Show
+                    fallback={<option value="general">{copy().contactGeneral}</option>}
+                    when={props.state.snapshot.contacts.length > 0}
+                  >
+                    <For each={props.state.snapshot.contacts}>
+                      {(contact) => (
+                        <option
+                          value={contact.id}
+                          selected={
+                            contact.id === (crmContactId() || props.state.snapshot.contacts[0]?.id)
+                          }
+                        >
+                          {contact.name}
+                        </option>
+                      )}
+                    </For>
+                  </Show>
+                </select>
                 <select
                   class="panabot-studio-select"
                   value={crmKind()}
@@ -1013,14 +1204,25 @@ export function StudioView(props: {
                     setCrmKind(e.currentTarget.value as 'metadata' | 'payment_plan' | 'proposal')
                   }
                 >
-                  <option value="proposal">Proposal</option>
-                  <option value="payment_plan">Payment Plan</option>
-                  <option value="metadata">Metadata</option>
+                  <option selected={crmKind() === 'proposal'} value="proposal">
+                    {copy().kindProposal}
+                  </option>
+                  <option selected={crmKind() === 'payment_plan'} value="payment_plan">
+                    {copy().kindPaymentPlan}
+                  </option>
+                  <option selected={crmKind() === 'metadata'} value="metadata">
+                    {copy().kindMetadata}
+                  </option>
                 </select>
-                <Input placeholder="Title" value={crmTitle()} onValueChange={setCrmTitle} />
+                <Input
+                  placeholder={copy().titlePlaceholder}
+                  value={crmTitle()}
+                  onValueChange={setCrmTitle}
+                />
                 <Input
                   dir="ltr"
-                  placeholder="Amount"
+                  placeholder={copy().amountPlaceholder}
+                  type="number"
                   value={crmAmount()}
                   onValueChange={setCrmAmount}
                 />
@@ -1040,8 +1242,8 @@ export function StudioView(props: {
                 {(rec) => (
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
-                      <strong>
-                        {String(rec.payload.title || rec.kind)} ({rec.status})
+                      <strong dir="auto">
+                        {String(rec.payload.title || rec.kind)} (<bdi>{rec.status}</bdi>)
                       </strong>
                       <Show when={rec.amount !== undefined}>
                         <span class="panabot-studio-muted" dir="ltr">
@@ -1050,9 +1252,15 @@ export function StudioView(props: {
                         </span>
                       </Show>
                     </div>
-                    <Show when={rec.kind === 'proposal' && rec.status === 'draft'}>
+                    <Show
+                      when={
+                        rec.kind === 'proposal' &&
+                        (rec.status === 'pending_approval' || rec.status === 'draft')
+                      }
+                    >
                       <div class="panabot-studio-row">
                         <Button
+                          disabled={busy()}
                           size="sm"
                           onClick={() =>
                             void run({ approved: true, id: rec.id, type: 'decideCrmProposal' })
@@ -1061,6 +1269,7 @@ export function StudioView(props: {
                           {copy().approve}
                         </Button>
                         <Button
+                          disabled={busy()}
                           size="sm"
                           variant="ghost"
                           onClick={() =>

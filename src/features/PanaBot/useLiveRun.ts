@@ -3,7 +3,11 @@ import { useEffect, useState } from 'react';
 import { getPanabotBridge, type PanabotScope } from './bridge';
 
 export function useLiveRun(scope: PanabotScope, active: boolean) {
-  const [progress, setProgress] = useState<{ id: string; text: string } | null>(null);
+  const [progress, setProgress] = useState<{
+    activeTool?: string;
+    id: string;
+    text: string;
+  } | null>(null);
   useEffect(() => {
     if (!active) {
       setProgress(null);

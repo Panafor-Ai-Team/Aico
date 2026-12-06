@@ -1,7 +1,7 @@
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
 import { useThemeMode } from 'antd-style';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
@@ -64,11 +64,17 @@ const accountMemoryKeys = [
 ];
 
 function WorkspaceHeader() {
-  const { t } = useTranslation('panabot');
+  const { i18n, t } = useTranslation('panabot');
   const { backToPanaChat } = use(PanabotNavigationContext);
+  const isRtl = i18n.dir(i18n.language) === 'rtl';
   return (
     <header className={styles.toolbar}>
-      <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
+      <Button
+        icon={isRtl ? ArrowRight : ArrowLeft}
+        size="small"
+        type="text"
+        onClick={backToPanaChat}
+      >
         {t('navigation.backToPanaChat')}
       </Button>
       <h1 className={styles.toolbarTitle}>{t('title')}</h1>
@@ -109,7 +115,7 @@ function Frame({
   perform,
 }: {
   state: EmbeddedWorkspace;
-  progress: { id: string; text: string } | null;
+  progress: { activeTool?: string; id: string; text: string } | null;
   perform: (action: WorkspaceAction) => Promise<unknown>;
 }) {
   const [generation, setGeneration] = useState(0);

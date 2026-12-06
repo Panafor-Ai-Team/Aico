@@ -85,7 +85,11 @@ export const workflowGraphSchema = z.object({
 
 export function validateWorkflowGraph(graph: WorkflowGraph): void {
   workflowGraphSchema.parse(graph);
-  const byId = new Map(graph.nodes.map((n) => [n.id, n]));
+  const byId = new Map<string, WorkflowGraphNode>();
+  for (const node of graph.nodes) {
+    if (byId.has(node.id)) throw new Error('PANABOT_WORKFLOW_DUPLICATE_NODE');
+    byId.set(node.id, node);
+  }
   if (!byId.has(graph.entryNodeId)) throw new Error('PANABOT_WORKFLOW_INVALID_ENTRY');
 
   const visiting = new Set<string>();
@@ -174,12 +178,14 @@ export async function executeWorkflowGraph(
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   const outputs: Record<string, string> = {};
   const completedNodes: string[] = [];
+  const startedNodes = new Set<string>();
   const skippedNodes: string[] = [];
   let cancelled = false;
 
   const runNode = async (nodeId: string, previousOutput: string): Promise<void> => {
     signal.throwIfAborted();
-    if (cancelled || completedNodes.includes(nodeId)) return;
+    if (cancelled || completedNodes.includes(nodeId) || startedNodes.has(nodeId)) return;
+    startedNodes.add(nodeId);
     const node = byId.get(nodeId);
     if (!node) return;
 

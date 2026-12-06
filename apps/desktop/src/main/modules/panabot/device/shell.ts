@@ -256,5 +256,12 @@ export class PanabotShellManager {
         }
       }),
     );
+    // Terminate any in-flight foreground commands registered in ShellProcessManager
+    // that have not yet been returned to `this.tracked`.
+    try {
+      this.manager.cleanupAll();
+    } catch {
+      // Ignore cleanup errors on already-terminated children.
+    }
   }
 }
