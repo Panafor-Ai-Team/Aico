@@ -22,6 +22,19 @@ import {
   prepareCompaction,
 } from './conversationContext';
 import type { ComputerSession } from './device/computer';
+import {
+  ensureBotWorkspace,
+  executeFilesystemTool,
+  filesystemTools,
+  isFilesystemTool,
+} from './device/filesystem';
+import {
+  type ApproveSystemAction,
+  type SessionPermissionLevel,
+  SystemPermissionGate,
+} from './device/permissions';
+import type { PanabotShellManager } from './device/shell';
+import { isShellTool, shellTools } from './device/shell';
 import { PanabotFiles, redactSensitiveText } from './files';
 import {
   askUserTool,
@@ -60,6 +73,12 @@ interface Worker extends Workspace {
 interface ScheduledComputer {
   open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
   stop: (session: ComputerSession) => void;
+}
+
+export interface SystemToolProvider {
+  approveAction: ApproveSystemAction;
+  getLevel: (scope: PanabotScope, run: PanabotRun) => SessionPermissionLevel;
+  shellManager: PanabotShellManager;
 }
 
 const desktopAccessTool = {
@@ -108,6 +127,7 @@ export class PanabotRuntime {
       run: PanabotRun,
       signal: AbortSignal,
     ) => Promise<ComputerSession | undefined>,
+    private readonly systemTools?: SystemToolProvider,
   ) {}
 
   start() {
@@ -422,7 +442,21 @@ export class PanabotRuntime {
           direct,
           signal,
         );
-        const messages = await this.messages(worker, run, connectedSummary);
+        const botWorkspaceDir = await ensureBotWorkspace(worker.directory, run.botId);
+        const permissionGate = this.systemTools
+          ? new SystemPermissionGate(() => {
+              if (run.routine && worker.repo.routineAllowsComputer(run)) return 'full_control';
+              const configured = this.systemTools!.getLevel(worker.scope, run);
+              if (configured !== 'none') return configured;
+              return computer ? 'read_and_workspace' : 'none';
+            }, this.systemTools.approveAction)
+          : undefined;
+        const messages = await this.messages(
+          worker,
+          run,
+          connectedSummary,
+          permissionGate && permissionGate.level !== 'none' ? botWorkspaceDir : undefined,
+        );
         const beforeSend = () => {
           check();
           dispatched = worker.repo.recordDispatch(run.id, payer.organizationId);
@@ -548,6 +582,9 @@ export class PanabotRuntime {
               turn < lastTurn
                 ? [
                     ...(computer?.tools ?? []),
+                    ...(permissionGate && permissionGate.level !== 'none'
+                      ? [...filesystemTools, ...shellTools]
+                      : []),
                     ...(mayRequestDesktop ? [desktopAccessTool] : []),
                     createFileTool,
                     ...panaChatTools,
@@ -668,6 +705,40 @@ export class PanabotRuntime {
                       'Desktop control could not start on this computer. Service connectors do not grant desktop permission.',
                   });
                 }
+              }
+            } else if (isFilesystemTool(call.function.name)) {
+              if (!permissionGate || permissionGate.level === 'none') {
+                output = JSON.stringify({
+                  message: 'Request desktop/system access first with request_desktop_access.',
+                  status: 'unavailable',
+                });
+              } else {
+                output = sanitize(
+                  await executeFilesystemTool(
+                    call.function.name,
+                    call.function.arguments,
+                    botWorkspaceDir,
+                    permissionGate,
+                    signal,
+                  ),
+                );
+              }
+            } else if (isShellTool(call.function.name)) {
+              if (!permissionGate || !this.systemTools || permissionGate.level === 'none') {
+                output = JSON.stringify({
+                  message: 'Request desktop/system access first with request_desktop_access.',
+                  status: 'unavailable',
+                });
+              } else {
+                output = sanitize(
+                  await this.systemTools.shellManager.execute(
+                    call.function.name,
+                    call.function.arguments,
+                    botWorkspaceDir,
+                    permissionGate,
+                    signal,
+                  ),
+                );
               }
             } else if (call.function.name.startsWith('desktop_')) {
               if (
@@ -826,6 +897,7 @@ export class PanabotRuntime {
     worker: Worker,
     run: PanabotRun,
     connectedSummary?: string,
+    workspaceDir?: string,
   ): Promise<ModelMessage[]> {
     const files: string[] = [];
     for (const id of run.attachmentIds) {
@@ -839,7 +911,8 @@ export class PanabotRuntime {
         content: redactSensitiveText(
           [
             run.instructions || 'Help the user with the task in their language.',
-            'Use local system/filesystem/shell/browser/desktop tools or request_desktop_access when the user asks to inspect files, run commands, browse the web, or control their computer.',
+            'Use local filesystem tools (fs_list_dir, fs_read_file, fs_write_file, fs_edit_file, fs_glob, fs_grep) and shell tools (shell_run) for file and command tasks instead of clicking GUI windows. Call request_desktop_access first if system/computer tools are not yet enabled.',
+            ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
             ...(connectedSummary ? [connectedSummary] : []),
           ].join('\n\n'),

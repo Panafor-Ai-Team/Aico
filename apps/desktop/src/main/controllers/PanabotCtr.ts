@@ -3,7 +3,14 @@ import nodePath from 'node:path';
 
 import { app, dialog, globalShortcut, powerMonitor, safeStorage, shell } from 'electron';
 
-import type { DesktopComputerSession } from '@/modules/panabot/device/computer';
+import type {
+  ComputerSession,
+  DesktopComputerSession,
+  DesktopControlDiagnostics,
+} from '@/modules/panabot/device/computer';
+import type { SessionPermissionLevel } from '@/modules/panabot/device/permissions';
+import type { RemoteComputerSession } from '@/modules/panabot/device/remote';
+import { PanabotShellManager } from '@/modules/panabot/device/shell';
 import type { BrowserReader, PanabotRuntime, Workspace } from '@/modules/panabot/runtime';
 import { getIpcContext } from '@/utils/ipc/base';
 import { netFetch } from '@/utils/net-fetch';
@@ -27,7 +34,10 @@ function safeFailure(error: unknown): never {
 
 export default class PanabotCtr extends ControllerModule implements PanabotBridge {
   static override readonly groupName = 'panabot';
-  private computer?: DesktopComputerSession;
+  private computer?: DesktopComputerSession | RemoteComputerSession;
+  private computerPermissionLevel: SessionPermissionLevel = 'none';
+  private remoteHost?: { code: string; signal: AbortSignal; stop: () => void };
+  private readonly shellManager = new PanabotShellManager();
   private computerChatRunId?: string;
   private computerPrompt?: { scope: PanabotScope };
   private computerRoutine?: { id: string; runId: string };
@@ -38,6 +48,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     this.computerPrompt = undefined;
     this.computerChatRunId = undefined;
     this.computerRoutine = undefined;
+    this.computerPermissionLevel = 'none';
+    void this.shellManager.killAll();
     const current = this.computer;
     this.computer = undefined;
     if (current) {
@@ -47,13 +59,14 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   private async openComputer(
-    session: DesktopComputerSession,
+    session: DesktopComputerSession | RemoteComputerSession,
     routine?: typeof this.computerRoutine,
   ) {
     if (!globalShortcut.register(this.stopShortcut, () => this.endControl()))
       throw new Error('PANABOT_COMPUTER_SHORTCUT');
     this.computer = session;
     this.computerRoutine = routine;
+    this.computerPermissionLevel = routine ? 'full_control' : 'read_and_workspace';
     session.signal.addEventListener(
       'abort',
       () => {
@@ -101,13 +114,124 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     this.assertCaller();
     const { supportsDesktopControl } = await import('@/modules/panabot/device/computer');
     const current = this.computer;
+    const active = Boolean(
+      current?.tools.length && !current.signal.aborted && this.sameScope(current.scope, scope),
+    );
     return {
+      botId: active ? current!.botId : null,
+      permissionLevel: active ? this.computerPermissionLevel : ('none' as SessionPermissionLevel),
+      remote: active && 'remote' in current! ? true : false,
       supported: supportsDesktopControl(),
-      botId:
-        current?.tools.length && !current.signal.aborted && this.sameScope(current.scope, scope)
-          ? current.botId
-          : null,
     };
+  }
+
+  @IpcMethod()
+  async setComputerPermissionLevel({
+    level,
+    scope,
+  }: {
+    level: SessionPermissionLevel;
+    scope: PanabotScope;
+  }) {
+    this.assertCaller();
+    if (!['none', 'read_and_workspace', 'full_control'].includes(level)) {
+      throw new Error('PANABOT_INVALID_INPUT');
+    }
+    if (level === 'none') {
+      await this.stopComputer({ scope });
+      return 'none' as SessionPermissionLevel;
+    }
+    if (!this.computer || !this.sameScope(this.computer.scope, scope)) {
+      throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+    }
+    this.computerPermissionLevel = level;
+    return this.computerPermissionLevel;
+  }
+
+  @IpcMethod()
+  async diagnoseComputer(): Promise<DesktopControlDiagnostics> {
+    this.assertCaller();
+    const { diagnoseDesktopControl } = await import('@/modules/panabot/device/computer');
+    return diagnoseDesktopControl(process.resourcesPath);
+  }
+
+  @IpcMethod()
+  async hostRemoteComputer({
+    address,
+    scope,
+  }: {
+    address?: string;
+    scope: PanabotScope;
+  }): Promise<{ addresses: string[]; code: string }> {
+    this.assertCaller();
+    const { readScope } = await import('@/modules/panabot/validation');
+    const verified = readScope(scope);
+    const { hostAddresses, hostRemote } = await import('@/modules/panabot/device/remote');
+    const { DesktopComputerSession } = await import('@/modules/panabot/device/computer');
+    const addresses = hostAddresses();
+    const target = address || addresses[0] || '127.0.0.1';
+    this.remoteHost?.stop();
+    const hosted = await hostRemote(target, async (peer, signal) => {
+      const t = this.app.i18n.ns('dialog');
+      const window = this.app.browserManager.getMainWindow().browserWindow;
+      const answer = await dialog.showMessageBox(window, {
+        buttons: [t('confirm.cancel'), t('computer.allow')],
+        cancelId: 0,
+        defaultId: 0,
+        detail: `${t('computer.explain')}\n\nPeer: ${peer}`,
+        message: t('computer.title'),
+        signal,
+        title: t('computer.title'),
+        type: 'warning',
+      });
+      if (answer.response !== 1 || signal.aborted) return undefined;
+      const session = new DesktopComputerSession(verified, 'remote-host');
+      await session.start();
+      return session as ComputerSession & { stop: () => void };
+    });
+    this.remoteHost = hosted;
+    hosted.signal.addEventListener(
+      'abort',
+      () => {
+        if (this.remoteHost === hosted) this.remoteHost = undefined;
+      },
+      { once: true },
+    );
+    return { addresses, code: hosted.code };
+  }
+
+  @IpcMethod()
+  async stopRemoteComputer() {
+    this.assertCaller();
+    this.remoteHost?.stop();
+    this.remoteHost = undefined;
+  }
+
+  @IpcMethod()
+  async connectRemoteComputer({
+    botId,
+    code,
+    scope,
+  }: {
+    botId: string;
+    code: string;
+    scope: PanabotScope;
+  }): Promise<boolean> {
+    this.assertCaller();
+    try {
+      const { readId, readScope } = await import('@/modules/panabot/validation');
+      const verified = readScope(scope);
+      const validBotId = readId(botId);
+      const { RemoteComputerSession } = await import('@/modules/panabot/device/remote');
+      if (this.computer || this.computerPrompt || this.routineComputerPrompt) {
+        throw new Error('PANABOT_COMPUTER_BUSY');
+      }
+      const session = new RemoteComputerSession(verified, validBotId, code);
+      await this.openComputer(session);
+      return true;
+    } catch (error) {
+      return safeFailure(error);
+    }
   }
 
   @IpcMethod()
@@ -317,6 +441,35 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
             },
             (scope, run, signal) =>
               this.requestSessionComputer(scope, run.botId, { id: run.id, signal }),
+            {
+              approveAction: async (request, signal) => {
+                signal.throwIfAborted();
+                const t = this.app.i18n.ns('dialog');
+                const window = this.app.browserManager.getMainWindow().browserWindow;
+                const result = await dialog.showMessageBox(window, {
+                  buttons: [t('confirm.cancel'), t('computer.allow')],
+                  cancelId: 0,
+                  defaultId: 0,
+                  detail: `${request.summary}\n\n${request.detail}`,
+                  message: `${t('computer.title')} (${request.tool})`,
+                  signal,
+                  title: t('computer.title'),
+                  type: 'warning',
+                });
+                return !signal.aborted && result.response === 1;
+              },
+              getLevel: (scope, run) => {
+                if (
+                  this.computer &&
+                  this.computer.matches(scope, run.botId) &&
+                  !this.computer.signal.aborted
+                ) {
+                  return this.computerPermissionLevel;
+                }
+                return 'none';
+              },
+              shellManager: this.shellManager,
+            },
           );
           this.runtime = runtime;
           runtime.onWorkspaceInterrupted((scope) => {
