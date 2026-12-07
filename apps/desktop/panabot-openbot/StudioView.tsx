@@ -389,18 +389,56 @@ export function StudioView(props: {
     generation++;
   });
 
-  async function refresh() {
+  const actionErrorMessage = (error: unknown) => {
+    const raw = error instanceof Error ? error.message : String(error ?? '');
+    const isFa = props.state.locale.startsWith('fa');
+    const isFr = props.state.locale.startsWith('fr');
+    if (raw.includes('PANABOT_MEMORY_DISABLED')) {
+      return isFa
+        ? 'حافظه در تنظیمات پاناچت غیرفعال است. ابتدا از تنظیمات آن را فعال کنید.'
+        : isFr
+          ? 'La mémoire est désactivée dans les paramètres PanaChat.'
+          : 'Memory is disabled in PanaChat settings. Enable it first to save shared notes.';
+    }
+    if (raw.includes('PANABOT_MEMORY_SENSITIVE')) {
+      return isFa
+        ? 'امکان ذخیره رمز، توکن یا اطلاعات محرمانه در حافظه مشترک وجود ندارد. از خزانه امن رمزها استفاده کنید.'
+        : isFr
+          ? 'Impossible d’enregistrer des secrets ou mots de passe dans la mémoire partagée.'
+          : 'Secrets or credentials cannot be stored in shared memory. Use the Secure Vault instead.';
+    }
+    if (raw.includes('PANABOT_MEMORY_SAVE_FAILED')) {
+      return isFa
+        ? 'ذخیره در سرور حافظه پاناچت ناموفق بود. اتصال اینترنت را بررسی کنید.'
+        : isFr
+          ? 'Échec de l’enregistrement sur le serveur de mémoire PanaChat.'
+          : 'Could not save to PanaChat memory server. Check your connection and try again.';
+    }
+    if (raw.includes('PANABOT_KEYCHAIN_UNAVAILABLE')) {
+      return isFa
+        ? 'ذخیره‌سازی امن سیستم‌عامل (Keychain / DPAPI) در دسترس نیست.'
+        : isFr
+          ? 'Le stockage sécurisé du système est indisponible.'
+          : 'OS secure storage (Keychain / DPAPI) is unavailable on this host.';
+    }
+    return copy().actionFailed;
+  };
+
+  async function refresh(options?: { freshMemories?: boolean; includeMemories?: boolean }) {
     const req = ++generation;
+    const wantMemories = options?.includeMemories ?? tab() === 'vault_memory';
     setBusy(true);
     try {
       const next = await props.client.request<PanabotParityState | null>({
         botId: props.agent?.id,
+        freshMemories: options?.freshMemories === true,
+        includeMemories: wantMemories,
         type: 'parityState',
       });
       if (!alive || req !== generation) return;
       setData(next);
-    } catch {
-      if (alive && req === generation) setStatus(copy().actionFailed);
+    } catch (error) {
+      if (alive && req === generation) setStatus(actionErrorMessage(error));
     } finally {
       if (alive && req === generation) setBusy(false);
     }
@@ -417,10 +455,14 @@ export function StudioView(props: {
         botId: props.agent?.id,
         type: 'parityAction',
       });
-      await refresh();
+      const touchesMemory = action.type === 'saveMemory' || action.type === 'deleteMemory';
+      await refresh({
+        freshMemories: touchesMemory,
+        includeMemories: touchesMemory || tab() === 'vault_memory',
+      });
       return { ok: true, value };
-    } catch {
-      if (alive) setStatus(copy().actionFailed);
+    } catch (error) {
+      if (alive) setStatus(actionErrorMessage(error));
       return { ok: false };
     } finally {
       if (alive) setBusy(false);
@@ -428,9 +470,9 @@ export function StudioView(props: {
   }
 
   createEffect(
-    () => props.agent?.id ?? '',
+    () => `${props.agent?.id ?? ''}:${tab() === 'vault_memory' ? 'mem' : 'other'}`,
     () => {
-      void refresh();
+      void refresh({ includeMemories: tab() === 'vault_memory' });
     },
   );
 
@@ -472,7 +514,14 @@ export function StudioView(props: {
           </Show>
         </div>
         <div class="panabot-studio-actions">
-          <Button disabled={busy()} size="sm" variant="ghost" onClick={() => void refresh()}>
+          <Button
+            disabled={busy()}
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              void refresh({ freshMemories: true, includeMemories: tab() === 'vault_memory' })
+            }
+          >
             {copy().refresh}
           </Button>
           <Button size="sm" variant="outline" onClick={props.close}>

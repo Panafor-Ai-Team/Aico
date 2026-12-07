@@ -28,7 +28,7 @@ export interface PanabotBootstrap {
 
 export interface PanabotBot {
   archived: boolean;
-  fallbackModel?: string;
+  fallbackModel?: string | null;
   id: string;
   instructions: string;
   model: string;
@@ -591,7 +591,12 @@ export interface PanabotBridge {
     botId?: string;
     scope: PanabotScope;
   }) => Promise<unknown>;
-  parityState?: (params: { botId?: string; scope: PanabotScope }) => Promise<PanabotParityState>;
+  parityState?: (params: {
+    botId?: string;
+    freshMemories?: boolean;
+    includeMemories?: boolean;
+    scope: PanabotScope;
+  }) => Promise<PanabotParityState>;
   previewFile: (params: {
     id: string;
     kind: 'attachment' | 'report';

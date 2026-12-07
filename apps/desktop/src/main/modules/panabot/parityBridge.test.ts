@@ -296,6 +296,14 @@ describe('parityBridge', () => {
           (m) => m.content === 'Unified note from Control Center' && m.source === 'panachat',
         ),
       ).toBe(true);
+
+      // Skipping memories avoids network calls on non-memory views (e.g. Group Chat)
+      const listMock = unifiedDeps.listAccountMemories as ReturnType<typeof vi.fn>;
+      const callsBeforeSkip = listMock.mock.calls.length;
+      await collectParityState(orgWorkspace, unifiedDeps, { includeMemories: false });
+      expect(listMock.mock.calls.length).toBe(callsBeforeSkip);
+      await collectParityState(orgWorkspace, unifiedDeps, { freshMemories: true });
+      expect(listMock).toHaveBeenLastCalledWith(orgWorkspace.scope, true);
     } finally {
       repo.close();
     }

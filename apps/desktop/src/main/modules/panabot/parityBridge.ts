@@ -202,7 +202,10 @@ export interface ParityControllerDeps {
     address?: string,
   ) => Promise<{ addresses: string[]; code: string }>;
   killAll: (scope: PanabotScope) => Promise<void>;
-  listAccountMemories?: (scope: PanabotScope) => Promise<{
+  listAccountMemories?: (
+    scope: PanabotScope,
+    fresh?: boolean,
+  ) => Promise<{
     enabled: boolean;
     items: SharedAccountMemoryItem[];
     synced: boolean;
@@ -237,8 +240,10 @@ function makeVaultAlias(prefix: string, raw: string): string {
 export async function collectParityState(
   workspace: Workspace,
   deps: ParityControllerDeps,
+  options: { freshMemories?: boolean; includeMemories?: boolean } = {},
 ): Promise<PanabotParityState> {
   const { repo, scope } = workspace;
+  const includeMemories = options.includeMemories !== false;
   let vaultAvailable: boolean;
   let vaultSecrets: string[] = [];
   try {
@@ -251,11 +256,12 @@ export async function collectParityState(
     vaultAvailable = false;
     vaultSecrets = [];
   }
-  const sharedMemoryResult = deps.listAccountMemories
-    ? await deps
-        .listAccountMemories(scope)
-        .catch(() => ({ enabled: false, items: [] as SharedAccountMemoryItem[], synced: false }))
-    : { enabled: false, items: [] as SharedAccountMemoryItem[], synced: false };
+  const sharedMemoryResult =
+    includeMemories && deps.listAccountMemories
+      ? await deps
+          .listAccountMemories(scope, options.freshMemories === true)
+          .catch(() => ({ enabled: false, items: [] as SharedAccountMemoryItem[], synced: false }))
+      : { enabled: false, items: [] as SharedAccountMemoryItem[], synced: false };
   const sharedMemories: NonNullable<PanabotParityState['memories']> = sharedMemoryResult.items.map(
     (item) => ({
       content: item.content,

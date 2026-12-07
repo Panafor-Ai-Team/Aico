@@ -395,9 +395,10 @@ export class PanabotRuntime {
   async listAccountMemories(
     scope: PanabotScope,
     query?: string,
+    fresh = false,
   ): Promise<{ enabled: boolean; items: SharedAccountMemoryItem[]; synced: boolean }> {
     try {
-      const items = await this.model.listAccountMemories(scope, query);
+      const items = await this.model.listAccountMemories(scope, query, undefined, fresh);
       return {
         enabled: this.canUseAccountMemory(scope),
         items,
@@ -813,7 +814,10 @@ export class PanabotRuntime {
               requestOpts,
             );
           } catch (error) {
-            const failoverModel = runBot?.fallbackModel ?? DEFAULT_FALLBACK_MODEL_ID;
+            const failoverModel =
+              runBot?.fallbackModel === null
+                ? null
+                : (runBot?.fallbackModel ?? DEFAULT_FALLBACK_MODEL_ID);
             if (
               error instanceof PanabotRunError &&
               (['PANABOT_RATE_LIMIT', 'PANABOT_UNAVAILABLE'].includes(error.message) ||

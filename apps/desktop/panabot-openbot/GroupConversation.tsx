@@ -2,6 +2,7 @@ import { Button, Textarea } from '@openbot/ui';
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type { PanabotParityState } from '../src/common/panabot/contracts';
+import { AgentPortrait } from './AgentPortrait';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { runReasonLabel } from './presentation';
@@ -12,11 +13,13 @@ interface GroupCopy {
   emptyMessages: string;
   manageGroups: string;
   membersPrefix: string;
+  noActiveMembers: string;
   placeholder: string;
   queued: string;
   retry: string;
   running: string;
   send: string;
+  sendFailed: string;
   stop: string;
   thinking: string;
   title: string;
@@ -32,11 +35,14 @@ function groupCopy(locale: string): GroupCopy {
       emptyMessages: 'هنوز پیامی در این گروه ارسال نشده است.',
       manageGroups: 'مدیریت گروه‌ها',
       membersPrefix: 'اعضا:',
+      noActiveMembers:
+        'هیچ ایجنت فعالی در این گروه وجود ندارد. از «مدیریت گروه‌ها» اعضا را بررسی کنید.',
       placeholder: 'پیام برای همه اعضای گروه...',
       queued: 'در صف انتظار...',
       retry: 'تلاش مجدد',
       running: 'در حال اجرا...',
       send: 'ارسال به گروه',
+      sendFailed: 'ارسال پیام به گروه ناموفق بود. لطفاً دوباره تلاش کنید.',
       stop: 'توقف',
       thinking: 'در حال تحلیل و آماده‌سازی پاسخ...',
       title: 'گفتگوی گروهی چندایجنتی',
@@ -51,11 +57,13 @@ function groupCopy(locale: string): GroupCopy {
       emptyMessages: 'Aucun message dans ce groupe pour le moment.',
       manageGroups: 'Gérer les groupes',
       membersPrefix: 'Membres :',
+      noActiveMembers: 'Aucun agent actif dans ce groupe.',
       placeholder: 'Message pour tous les membres du groupe...',
       queued: 'En attente...',
       retry: 'Réessayer',
       running: 'En cours...',
       send: 'Envoyer au groupe',
+      sendFailed: 'Impossible d’envoyer le message au groupe. Réessayez.',
       stop: 'Arrêter',
       thinking: 'Réflexion et préparation de la réponse...',
       title: 'Discussion de groupe multi-agents',
@@ -69,11 +77,13 @@ function groupCopy(locale: string): GroupCopy {
     emptyMessages: 'No messages in this group yet.',
     manageGroups: 'Manage Groups',
     membersPrefix: 'Members:',
+    noActiveMembers: 'No active agents in this group. Update members in Manage Groups.',
     placeholder: 'Send a prompt to all agents in this group...',
     queued: 'Queued...',
     retry: 'Retry',
     running: 'Running...',
     send: 'Send to Group',
+    sendFailed: 'Could not send prompt to the group. Please try again.',
     stop: 'Stop',
     thinking: 'Thinking and preparing response...',
     title: 'Multi-Agent Group Chat',
@@ -100,6 +110,7 @@ export function GroupConversation(props: {
   const [selectedId, setSelectedId] = createSignal<string>();
   const [draft, setDraft] = createSignal('');
   const [sending, setSending] = createSignal(false);
+  const [sendError, setSendError] = createSignal<string>();
   const [messages, setMessages] = createSignal<NonNullable<PanabotParityState['channelMessages']>>(
     [],
   );
@@ -163,7 +174,7 @@ export function GroupConversation(props: {
     const groupId = sig.split('|')[0]!;
     let cancelled = false;
     void props.client
-      .request<PanabotParityState | null>({ type: 'parityState' })
+      .request<PanabotParityState | null>({ includeMemories: false, type: 'parityState' })
       .then((parity) => {
         if (cancelled || !alive || !parity) return;
         setMessages((parity.channelMessages ?? []).filter((m) => m.groupId === groupId));
@@ -189,27 +200,44 @@ export function GroupConversation(props: {
     },
   );
 
-  async function sendToGroup() {
+  async function dispatchGroupPrompt(prompt: string, clearDraft: boolean) {
     const group = activeGroup();
-    const prompt = draft().trim();
-    if (!group || !prompt || sending()) return;
+    const cleaned = prompt.trim();
+    if (!group || !cleaned || sending()) return;
     const leadBotId = group.botIds.find((id) => {
       const bot = botsById().get(id);
       return bot && !bot.archived;
     });
-    if (!leadBotId) return;
+    if (!leadBotId) {
+      setSendError(copy().noActiveMembers);
+      return;
+    }
     setSending(true);
+    setSendError(undefined);
     try {
       await props.client.command({
         botId: leadBotId,
         groupId: group.id,
-        prompt,
+        prompt: cleaned,
         type: 'startRun',
       });
-      setDraft('');
+      if (clearDraft) setDraft('');
+    } catch (error) {
+      if (alive) {
+        const code = error instanceof Error ? error.message : '';
+        const mapped =
+          (props.state.wallet.organizationId
+            ? props.state.organizationReasonLabels[code]
+            : undefined) ?? props.state.reasonLabels[code];
+        setSendError(mapped || copy().sendFailed);
+      }
     } finally {
       if (alive) setSending(false);
     }
+  }
+
+  async function sendToGroup() {
+    await dispatchGroupPrompt(draft(), true);
   }
 
   return (
@@ -264,18 +292,27 @@ export function GroupConversation(props: {
               <div class="panabot-group-members">
                 <span class="panabot-studio-muted">{copy().membersPrefix}</span>
                 <For each={group().botIds}>
-                  {(id) => (
-                    <span
-                      class="panabot-group-chip"
-                      data-busy={activeBotIds().has(id) ? '' : undefined}
-                      dir="auto"
-                    >
-                      <Show when={activeBotIds().has(id)}>
-                        <span aria-hidden="true" class="panabot-group-dot" />
-                      </Show>
-                      {botsById().get(id)?.name ?? id}
-                    </span>
-                  )}
+                  {(id) => {
+                    const memberBot = () => botsById().get(id);
+                    return (
+                      <span
+                        class="panabot-group-chip"
+                        data-busy={activeBotIds().has(id) ? '' : undefined}
+                        dir="auto"
+                      >
+                        <Show when={activeBotIds().has(id)}>
+                          <span aria-hidden="true" class="panabot-group-dot" />
+                        </Show>
+                        <AgentPortrait
+                          class="panabot-group-avatar"
+                          mood={activeBotIds().has(id) ? 'working' : 'idle'}
+                          portrait={memberBot()?.portrait}
+                          seed={id}
+                        />
+                        {memberBot()?.name ?? id}
+                      </span>
+                    );
+                  }}
                 </For>
                 <Show when={activeRuns().length > 0}>
                   <span class="panabot-group-live">
@@ -304,9 +341,19 @@ export function GroupConversation(props: {
                         data-sender={msg.senderKind === 'user' ? 'user' : 'agent'}
                       >
                         <header class="panabot-studio-card-head">
-                          <strong dir="auto">
-                            {msg.senderKind === 'user' ? copy().userLabel : msg.senderName}
-                          </strong>
+                          <div class="panabot-group-live-head">
+                            <Show when={msg.senderKind === 'agent'}>
+                              <AgentPortrait
+                                class="panabot-group-avatar"
+                                mood="idle"
+                                portrait={botsById().get(msg.senderId)?.portrait}
+                                seed={msg.senderId}
+                              />
+                            </Show>
+                            <strong dir="auto">
+                              {msg.senderKind === 'user' ? copy().userLabel : msg.senderName}
+                            </strong>
+                          </div>
                           <span class="panabot-studio-muted">
                             <bdi dir="ltr">{new Date(msg.createdAt).toLocaleTimeString()}</bdi>
                           </span>
@@ -334,6 +381,12 @@ export function GroupConversation(props: {
                           <header class="panabot-studio-card-head">
                             <div class="panabot-group-live-head">
                               <span aria-hidden="true" class="panabot-group-dot" />
+                              <AgentPortrait
+                                class="panabot-group-avatar"
+                                mood="working"
+                                portrait={botsById().get(run.botId)?.portrait}
+                                seed={run.botId}
+                              />
                               <strong dir="auto">{agentName()}</strong>
                               <span class="panabot-studio-muted">
                                 {run.status === 'queued' ? copy().queued : copy().running}
@@ -394,6 +447,16 @@ export function GroupConversation(props: {
                 </Show>
               </div>
 
+              <Show when={sendError()}>
+                {(err) => (
+                  <div class="composer-notice panabot-run-notice" role="alert">
+                    <div class="panabot-run-notice-message">
+                      <span>{err()}</span>
+                    </div>
+                  </div>
+                )}
+              </Show>
+
               <Show when={failedRun()}>
                 {(run) => (
                   <div class="composer-notice panabot-run-notice" role="status">
@@ -404,24 +467,11 @@ export function GroupConversation(props: {
                     </div>
                     <div class="panabot-run-notice-actions">
                       <Button
+                        disabled={sending()}
                         size="sm"
                         type="button"
                         variant="ghost"
-                        onClick={() => {
-                          const status = run().status;
-                          if (
-                            status === 'blocked' ||
-                            status === 'failed' ||
-                            status === 'paused' ||
-                            status === 'needs_review'
-                          ) {
-                            void props.client.command({
-                              expectedStatus: status,
-                              id: run().id,
-                              type: 'retryRun',
-                            });
-                          }
-                        }}
+                        onClick={() => void dispatchGroupPrompt(run().prompt, false)}
                       >
                         {copy().retry}
                       </Button>

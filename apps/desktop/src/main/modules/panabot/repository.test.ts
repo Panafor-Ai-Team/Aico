@@ -1013,4 +1013,23 @@ describe('PanabotRepository with a real private SQLite database', () => {
     expect(() => routineOccurrence('24:31', 'UTC', Date.now(), 'next')).toThrow();
     expect(() => routineOccurrence('12:30', 'Mars/Crater', Date.now(), 'next')).toThrow();
   });
+
+  it('defaults new bots to deepseek-v4-pro failover and persists explicit null opt-out', () => {
+    const repo = open();
+    const created = newBot(repo, 'Failover Bot');
+    expect(created.fallbackModel).toBe('deepseek-v4-pro');
+
+    repo.execute({
+      commandId: randomUUID(),
+      expectedRevision: created.revision,
+      fallbackModel: null,
+      id: created.id,
+      instructions: created.instructions,
+      model: created.model,
+      name: created.name,
+      type: 'saveBot',
+    });
+    const reopened = open();
+    expect(reopened.getBot(created.id)?.fallbackModel).toBeNull();
+  });
 });

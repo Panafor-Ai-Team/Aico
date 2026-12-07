@@ -351,6 +351,11 @@ export function modelProvider(id: string) {
 
 export class PanabotManagedModel {
   private members?: { expires: number; list: Member[]; ownerKey: string };
+  private memoriesCache?: {
+    expires: number;
+    items: SharedAccountMemoryItem[];
+    ownerKey: string;
+  };
   private pendingStatement?: { ownerKey: string; request: Promise<BillingUsageStatement> };
   constructor(
     private readonly account: DesktopAccount,
@@ -933,7 +938,10 @@ export class PanabotManagedModel {
       signal,
       'POST',
     );
-    if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
+    if (z.object({ success: z.literal(true) }).safeParse(result).success) {
+      if (this.memoriesCache?.ownerKey === scope.ownerKey) this.memoriesCache = undefined;
+      return true;
+    }
     throw new Error('PANABOT_MEMORY_SAVE_FAILED');
   }
 
@@ -941,10 +949,19 @@ export class PanabotManagedModel {
     scope: PanabotScope,
     query?: string,
     signal?: AbortSignal,
+    fresh = false,
   ): Promise<SharedAccountMemoryItem[]> {
+    const trimmedQuery = query?.trim() || undefined;
+    if (
+      !trimmedQuery &&
+      !fresh &&
+      this.memoriesCache?.ownerKey === scope.ownerKey &&
+      this.memoriesCache.expires > Date.now()
+    ) {
+      return this.memoriesCache.items;
+    }
     const timeout = AbortSignal.timeout(5000);
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    const trimmedQuery = query?.trim() || undefined;
     const settled = await Promise.allSettled(
       ACCOUNT_MEMORY_LAYERS.map(async (layer) => {
         const raw = await this.query(
@@ -963,10 +980,28 @@ export class PanabotManagedModel {
       }),
     );
     const items: SharedAccountMemoryItem[] = [];
+    let fulfilledCount = 0;
+    let firstError: unknown;
     for (const entry of settled) {
-      if (entry.status === 'fulfilled') items.push(...entry.value);
+      if (entry.status === 'fulfilled') {
+        fulfilledCount++;
+        items.push(...entry.value);
+      } else if (firstError === undefined) {
+        firstError = entry.reason;
+      }
     }
-    return items.sort((a, b) => b.createdAt - a.createdAt);
+    if (fulfilledCount === 0 && firstError !== undefined) {
+      throw firstError;
+    }
+    const sorted = items.sort((a, b) => b.createdAt - a.createdAt);
+    if (!trimmedQuery) {
+      this.memoriesCache = {
+        expires: Date.now() + 15_000,
+        items: sorted,
+        ownerKey: scope.ownerKey,
+      };
+    }
+    return sorted;
   }
 
   async deleteAccountMemory(
@@ -989,8 +1024,12 @@ export class PanabotManagedModel {
       signal,
       'POST',
     );
-    if (result === true) return true;
-    return z.object({ success: z.literal(true) }).safeParse(result).success;
+    const deleted =
+      result === true || z.object({ success: z.literal(true) }).safeParse(result).success;
+    if (deleted && this.memoriesCache?.ownerKey === scope.ownerKey) {
+      this.memoriesCache = undefined;
+    }
+    return deleted;
   }
 
   async organizations(owner: string, fresh = false, signal?: AbortSignal): Promise<Member[]> {
@@ -1009,6 +1048,7 @@ export class PanabotManagedModel {
 
   invalidate() {
     this.members = undefined;
+    this.memoriesCache = undefined;
     this.pendingStatement = undefined;
   }
 

@@ -82,7 +82,10 @@ export function Editor(props: {
   const profile = props.initialProfile;
   const [portrait, setPortrait] = createSignal<PanabotPortrait | null>(profile?.portrait ?? null);
   const defaultFallbackId = () => resolveDefaultFallbackModel(props.models);
-  const initialFallback = () => profile?.fallbackModel ?? defaultFallbackId();
+  const initialFallback = () =>
+    profile && profile.fallbackModel === null
+      ? ''
+      : (profile?.fallbackModel ?? defaultFallbackId());
   const selection = () =>
     selected() ?? profile ?? props.initialSelection ?? { model: props.models?.[0]?.id ?? '' };
   const canSave = () =>

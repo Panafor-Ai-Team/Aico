@@ -474,7 +474,12 @@ export default function Workspace({
       }
       case 'parityState': {
         if (!bridge.parityState) return null;
-        return bridge.parityState({ botId: action.botId, scope });
+        return bridge.parityState({
+          botId: action.botId,
+          freshMemories: action.freshMemories,
+          includeMemories: action.includeMemories,
+          scope,
+        });
       }
       case 'parityAction': {
         if (!bridge.parityAction) return null;

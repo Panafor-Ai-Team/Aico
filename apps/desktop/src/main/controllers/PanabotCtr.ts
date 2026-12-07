@@ -1012,7 +1012,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
           runtime.abortScope(scope, 'PANABOT_KILLED');
         }
       },
-      listAccountMemories: async (scope) => (await this.load()).listAccountMemories(scope),
+      listAccountMemories: async (scope, fresh) =>
+        (await this.load()).listAccountMemories(scope, undefined, fresh),
       openWhatsApp: async (scope) => {
         const { default: PanabotIntegrationsCtr } = await import('./PanabotIntegrationsCtr');
         const integrations = this.app.getController(PanabotIntegrationsCtr);
@@ -1099,9 +1100,17 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   }
 
   @IpcMethod()
-  async parityState(input: { botId?: string; scope: PanabotScope }): Promise<PanabotParityState> {
+  async parityState(input: {
+    botId?: string;
+    freshMemories?: boolean;
+    includeMemories?: boolean;
+    scope: PanabotScope;
+  }): Promise<PanabotParityState> {
     return this.withWorkspace(input?.scope, (workspace) =>
-      collectParityState(workspace, this.parityDeps()),
+      collectParityState(workspace, this.parityDeps(), {
+        freshMemories: input?.freshMemories === true,
+        includeMemories: input?.includeMemories !== false,
+      }),
     );
   }
 

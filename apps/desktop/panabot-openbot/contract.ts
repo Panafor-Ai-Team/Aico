@@ -62,7 +62,7 @@ export type WorkspaceAction =
   | { type: 'openConnections'; resume: WorkspaceResume }
   | { botId?: string; panel: WorkspacePanel; type: 'openPanel' }
   | { action: PanabotParityAction; botId?: string; type: 'parityAction' }
-  | { botId?: string; type: 'parityState' }
+  | { botId?: string; freshMemories?: boolean; includeMemories?: boolean; type: 'parityState' }
   | { type: 'refreshWalletBalances' }
   | { text: string; type: 'remember' }
   | { enabled: boolean; revision: number; routineId: string; type: 'setRoutineComputer' }

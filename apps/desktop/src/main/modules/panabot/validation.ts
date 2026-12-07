@@ -62,6 +62,17 @@ const scope = z
     ownerKey: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+export const portraitSchema = z
+  .object({
+    color: z.string().regex(PORTRAIT_COLOR_PATTERN).optional(),
+    customImage: z.string().max(PORTRAIT_IMAGE_MAX_LENGTH).regex(PORTRAIT_IMAGE_PATTERN).optional(),
+    face: z.enum(portraitOptions.face).optional(),
+    glasses: z.enum(portraitOptions.glasses).optional(),
+    hat: z.enum(portraitOptions.hat).optional(),
+    type: z.enum(portraitOptions.type).optional(),
+  })
+  .strict();
+
 const command = z.discriminatedUnion('type', [
   z
     .object({
@@ -69,22 +80,7 @@ const command = z.discriminatedUnion('type', [
       fallbackModel: z.string().trim().min(1).max(250).nullable().optional(),
       instructions: z.string().max(32_000),
       model: z.string().trim().min(1).max(250),
-      portrait: z
-        .object({
-          color: z.string().regex(PORTRAIT_COLOR_PATTERN).optional(),
-          customImage: z
-            .string()
-            .max(PORTRAIT_IMAGE_MAX_LENGTH)
-            .regex(PORTRAIT_IMAGE_PATTERN)
-            .optional(),
-          face: z.enum(portraitOptions.face).optional(),
-          glasses: z.enum(portraitOptions.glasses).optional(),
-          hat: z.enum(portraitOptions.hat).optional(),
-          type: z.enum(portraitOptions.type).optional(),
-        })
-        .strict()
-        .nullable()
-        .optional(),
+      portrait: portraitSchema.nullable().optional(),
       reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
       type: z.literal('saveBot'),
     })

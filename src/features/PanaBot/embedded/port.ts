@@ -131,7 +131,14 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openPanel'), panel, botId: id.optional() }).strict(),
-  z.object({ type: z.literal('parityState'), botId: id.optional() }).strict(),
+  z
+    .object({
+      botId: id.optional(),
+      freshMemories: z.boolean().optional(),
+      includeMemories: z.boolean().optional(),
+      type: z.literal('parityState'),
+    })
+    .strict(),
   z
     .object({
       action: panabotParityActionSchema,

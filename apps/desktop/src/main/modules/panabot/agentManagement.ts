@@ -8,6 +8,7 @@ import type { PanabotBot } from '~common/panabot/contracts';
 import type { ComputerTool } from './device/computer';
 import { redactSensitiveText } from './files';
 import type { PanabotRepository } from './repository';
+import { portraitSchema } from './validation';
 
 export const agentManagementTools: ComputerTool[] = [
   {
@@ -156,10 +157,11 @@ const MAX_BUNDLE_ENTRIES = 64;
 
 const agentBundleSchema = z.object({
   bot: z.object({
-    fallbackModel: z.string().max(160).optional(),
+    fallbackModel: z.string().max(160).nullable().optional(),
     instructions: z.string().max(32_000),
     model: z.string().max(160),
     name: z.string().min(1).max(120),
+    portrait: portraitSchema.nullable().optional(),
     reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
   }),
   memories: z
@@ -207,10 +209,11 @@ export function exportAgentBundle(repo: PanabotRepository, botId: string): Buffe
 
   const manifest = {
     bot: {
-      ...(bot.fallbackModel && { fallbackModel: bot.fallbackModel }),
+      ...(bot.fallbackModel !== undefined && { fallbackModel: bot.fallbackModel }),
       instructions: bot.instructions,
       model: bot.model,
       name: bot.name,
+      ...(bot.portrait && { portrait: bot.portrait }),
       ...(bot.reasoningEffort && { reasoningEffort: bot.reasoningEffort }),
     },
     memories,
@@ -251,10 +254,11 @@ export function importAgentBundle(
   const beforeIds = new Set(repo.snapshot().bots.map((b) => b.id));
   const after = repo.execute({
     commandId: randomUUID(),
-    ...(parsed.bot.fallbackModel && { fallbackModel: parsed.bot.fallbackModel }),
+    ...(parsed.bot.fallbackModel !== undefined && { fallbackModel: parsed.bot.fallbackModel }),
     instructions: parsed.bot.instructions,
     model: parsed.bot.model || fallbackDefaultModel,
     name: parsed.bot.name,
+    ...(parsed.bot.portrait && { portrait: parsed.bot.portrait }),
     ...(parsed.bot.reasoningEffort && { reasoningEffort: parsed.bot.reasoningEffort }),
     type: 'saveBot',
   });

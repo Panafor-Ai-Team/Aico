@@ -437,10 +437,10 @@ export class PanabotRepository {
             ? edit.current
               ? edit.current.fallbackModel
               : DEFAULT_FALLBACK_MODEL_ID
-            : command.fallbackModel || undefined;
+            : command.fallbackModel;
         this.put('bot', {
           archived: edit.current?.archived ?? false,
-          ...(fallbackModel && { fallbackModel }),
+          ...(fallbackModel !== undefined && { fallbackModel }),
           id: edit.id,
           instructions: command.instructions,
           model: command.model,

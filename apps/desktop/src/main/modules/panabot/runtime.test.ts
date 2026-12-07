@@ -220,6 +220,10 @@ describe('desktop device, account and model boundary', () => {
         return;
       }
       if (procedure === 'userMemories.queryMemories') {
+        if (!memoryAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
         const rawInput = url.searchParams.get('input');
         const parsedInput = rawInput ? JSON.parse(rawInput)?.json : {};
         const layer = parsedInput?.layer ?? 'context';
@@ -1134,11 +1138,27 @@ describe('desktop device, account and model boundary', () => {
     expect((await snapshot(personal)).runs[0]?.memorySaved).toBeTruthy();
 
     await runtime.remember(team, 'Shared across org and personal');
+    const queryCountBeforeCache = calls.filter(({ path }) => path.endsWith('queryMemories')).length;
     const teamListed = await runtime.listAccountMemories(team);
     expect(teamListed.synced).toBe(true);
     expect(teamListed.items.some((item) => item.content === 'Shared across org and personal')).toBe(
       true,
     );
+    const queryCountAfterFirst = calls.filter(({ path }) => path.endsWith('queryMemories')).length;
+    expect(queryCountAfterFirst).toBeGreaterThan(queryCountBeforeCache);
+
+    // Second read within TTL uses cache without redundant network calls
+    const cachedListed = await runtime.listAccountMemories(team);
+    expect(cachedListed.synced).toBe(true);
+    expect(calls.filter(({ path }) => path.endsWith('queryMemories')).length).toBe(
+      queryCountAfterFirst,
+    );
+
+    // Offline / 503 on fresh read accurately reports synced: false
+    memoryAvailable = false;
+    const offlineListed = await runtime.listAccountMemories(team, undefined, true);
+    expect(offlineListed.synced).toBe(false);
+    expect(offlineListed.items).toEqual([]);
   });
 
   it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {

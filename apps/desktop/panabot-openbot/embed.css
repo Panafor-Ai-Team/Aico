@@ -1299,6 +1299,14 @@ body,
   gap: 8px;
 }
 
+.panabot-group-avatar {
+  flex: none;
+  inline-size: 20px;
+  block-size: 20px;
+  border-radius: 999px;
+  overflow: hidden;
+}
+
 .panabot-group-tool-pill {
   margin-block: 2px;
   padding: 5px 10px;

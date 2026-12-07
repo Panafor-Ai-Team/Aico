@@ -128,6 +128,23 @@ describe('Phase 4: Multi-agent collaboration, agent authoring, portability, loca
       expect(created.status).toBe('created');
       expect(created.agent.fallbackModel).toBe('anthropic/claude-3.5-sonnet');
 
+      const portrait = {
+        color: '#2563eb',
+        customImage: 'data:image/png;base64,iVBORw0KGgo=',
+        hat: 'crown' as const,
+      };
+      repo.execute({
+        commandId: randomUUID(),
+        expectedRevision: created.agent.revision,
+        fallbackModel: created.agent.fallbackModel,
+        id: created.agent.id,
+        instructions: created.agent.instructions,
+        model: created.agent.model,
+        name: created.agent.name,
+        portrait,
+        type: 'saveBot',
+      });
+
       repo.memory.save('agent', created.agent.id, 'Fiscal year starts in April', ['finance']);
       repo.execute({
         botIds: [created.agent.id],
@@ -142,6 +159,7 @@ describe('Phase 4: Multi-agent collaboration, agent authoring, portability, loca
       expect(imported.id).not.toBe(created.agent.id);
       expect(imported.name).toBe('Finance Analyst');
       expect(imported.fallbackModel).toBe('anthropic/claude-3.5-sonnet');
+      expect(imported.portrait).toEqual(portrait);
       expect(repo.memory.list('agent', imported.id)).toHaveLength(1);
 
       const diag = buildRedactedDiagnosticReport(repo, {
