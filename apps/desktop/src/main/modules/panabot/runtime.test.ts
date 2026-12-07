@@ -209,6 +209,53 @@ describe('desktop device, account and model boundary', () => {
         res.end(rpc({ success: true }));
         return;
       }
+      if (procedure === 'userMemories.toolAddPreferenceMemory') {
+        if (!memoryWriteAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
+        accountNotes.push(JSON.parse(body).json.withPreference.conclusionDirectives);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: true }));
+        return;
+      }
+      if (procedure === 'userMemories.queryMemories') {
+        const rawInput = url.searchParams.get('input');
+        const parsedInput = rawInput ? JSON.parse(rawInput)?.json : {};
+        const layer = parsedInput?.layer ?? 'context';
+        const q = String(parsedInput?.q ?? '')
+          .trim()
+          .toLowerCase();
+        const items =
+          layer === 'context'
+            ? accountNotes
+                .map((description, idx) => ({
+                  context: {
+                    createdAt: 1_700_000_000_000 + idx,
+                    description,
+                    id: `ctx-${idx + 1}`,
+                    tags: ['shared'],
+                    title: description.slice(0, 40),
+                  },
+                  layer: 'context',
+                  memory: { id: `mem-${idx + 1}`, tags: ['shared'], title: description },
+                }))
+                .filter((row) => !q || row.context.description.toLowerCase().includes(q))
+            : [];
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ items, page: 1, pageSize: 40, total: items.length }));
+        return;
+      }
+      if (procedure === 'userMemory.deleteContext') {
+        const deleteId = JSON.parse(body)?.json?.id as string | undefined;
+        const match = /^ctx-(\d+)$/u.exec(deleteId ?? '');
+        const idx = match ? Number(match[1]) - 1 : -1;
+        const deleted = idx >= 0 && idx < accountNotes.length;
+        if (deleted) accountNotes.splice(idx, 1);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: deleted }));
+        return;
+      }
       const results: Record<string, unknown> = {
         'aicoBilling.getMyBillingSources': {
           sources: [
@@ -1029,6 +1076,54 @@ describe('desktop device, account and model boundary', () => {
     await runtime.configureAccountMemory(personal.ownerKey, false);
     await send(personal, personalBot, 'Memory disabled in settings');
     expect(searchCalls()).toHaveLength(1);
+  });
+
+  it('unifies memory_save, memory_search, and memory_delete tools with shared PanaChat memory', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const team = await scope('acme');
+    const botId = await bot(personal);
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+
+    let step = 0;
+    reply = ({ messages }) => {
+      step++;
+      if (step === 1) {
+        return toolReply('memory_save', {
+          content: 'Shared release branch is canary',
+          kind: 'context',
+          tags: ['git'],
+        });
+      }
+      if (step === 2) {
+        return toolReply('memory_search', { query: 'canary' });
+      }
+      if (step === 3) {
+        const searchToolOutput = messages.at(-1)?.content ?? '';
+        expect(searchToolOutput).toContain('Shared release branch is canary');
+        expect(searchToolOutput).toContain('"source":"panachat"');
+        return toolReply('memory_delete', { id: 'ctx-1', layer: 'context' });
+      }
+      return modelText;
+    };
+
+    const started = await runtime.send(personal, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Save, find, and clean up a shared memory.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect(
+        (await snapshot(personal)).runs.find((r) => r.id === started.runs[0]!.id)?.status,
+      ).toBe('succeeded'),
+    );
+    expect(calls.some(({ path }) => path.endsWith('toolAddContextMemory'))).toBe(true);
+    expect(calls.some(({ path }) => path.endsWith('queryMemories'))).toBe(true);
+    expect(calls.some(({ path }) => path.endsWith('deleteContext'))).toBe(true);
+    expect(accountNotes).toEqual([]);
+    expect((await snapshot(personal)).runs[0]?.memorySaved).toBeTruthy();
+    expect((await runtime.listAccountMemories(team)).items).toEqual([]);
   });
 
   it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {

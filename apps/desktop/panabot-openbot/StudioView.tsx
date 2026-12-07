@@ -354,6 +354,33 @@ export function StudioView(props: {
   const [vaultName, setVaultName] = createSignal('');
   const [vaultValue, setVaultValue] = createSignal('');
   const [memorySearch, setMemorySearch] = createSignal('');
+  const [newMemoryContent, setNewMemoryContent] = createSignal('');
+  const [newMemoryKind, setNewMemoryKind] = createSignal<'context' | 'preference'>('context');
+
+  const memoryBadgeLabel = (mem: NonNullable<PanabotParityState['memories']>[number]) => {
+    const isFa = props.state.locale.startsWith('fa');
+    const isFr = props.state.locale.startsWith('fr');
+    if (mem.source === 'panachat') {
+      switch (mem.layer) {
+        case 'preference': {
+          return isFa ? 'ترجیح' : isFr ? 'Préférence' : 'Preference';
+        }
+        case 'identity': {
+          return isFa ? 'هویت' : isFr ? 'Identité' : 'Identity';
+        }
+        case 'experience': {
+          return isFa ? 'تجربه' : isFr ? 'Expérience' : 'Experience';
+        }
+        case 'activity': {
+          return isFa ? 'فعالیت' : isFr ? 'Activité' : 'Activity';
+        }
+        default: {
+          return isFa ? 'زمینه' : isFr ? 'Contexte' : 'Context';
+        }
+      }
+    }
+    return isFa ? 'محلی' : isFr ? 'Local' : 'Local';
+  };
 
   let generation = 0;
   let alive = true;
@@ -1430,61 +1457,196 @@ export function StudioView(props: {
           </div>
 
           <div class="panabot-studio-section">
-            <h3>
-              {props.state.locale.startsWith('fa')
-                ? 'حافظه‌های ذخیره‌شده ایجنت‌ها و کانال‌ها'
-                : props.state.locale.startsWith('fr')
-                  ? 'Mémoires enregistrées'
-                  : 'Saved Scoped Memories'}
-            </h3>
+            <div class="panabot-studio-card-head">
+              <h3>
+                {props.state.locale.startsWith('fa')
+                  ? 'حافظه مشترک پاناچت و پانابات'
+                  : props.state.locale.startsWith('fr')
+                    ? 'Mémoire partagée PanaChat & PanaBot'
+                    : 'Unified PanaChat & PanaBot Memory'}
+              </h3>
+              <div class="panabot-studio-actions">
+                <span
+                  class="panabot-memory-sync-pill"
+                  data-synced={data()?.memorySync?.synced ? 'true' : 'false'}
+                >
+                  {data()?.memorySync?.mode === 'organization_local'
+                    ? props.state.locale.startsWith('fa')
+                      ? 'حافظه محلی تیمی'
+                      : props.state.locale.startsWith('fr')
+                        ? 'Mémoire locale d’équipe'
+                        : 'Team Local Memory'
+                    : data()?.memorySync?.synced
+                      ? props.state.locale.startsWith('fa')
+                        ? 'همگام با پاناچت'
+                        : props.state.locale.startsWith('fr')
+                          ? 'Synchronisé avec PanaChat'
+                          : 'Synced with PanaChat'
+                      : props.state.locale.startsWith('fa')
+                        ? 'حالت محلی'
+                        : props.state.locale.startsWith('fr')
+                          ? 'Mode local'
+                          : 'Local Mode'}
+                </span>
+                <Show when={props.state.wallet.organizationId === null}>
+                  <Button
+                    disabled={busy()}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void props.client.request({ type: 'openMemory' })}
+                  >
+                    {props.state.locale.startsWith('fa')
+                      ? 'باز کردن صفحه حافظه پاناچت'
+                      : props.state.locale.startsWith('fr')
+                        ? 'Ouvrir Mémoire PanaChat'
+                        : 'Open PanaChat Memory'}
+                  </Button>
+                </Show>
+              </div>
+            </div>
+            <p class="panabot-studio-muted">
+              {data()?.memorySync?.mode === 'organization_local'
+                ? props.state.locale.startsWith('fa')
+                  ? 'در فضای کاری تیمی، حافظه شخصی پاناچت جدا نگه داشته می‌شود و فقط حافظه‌های محلی این فضا نمایش داده می‌شوند.'
+                  : props.state.locale.startsWith('fr')
+                    ? 'Dans un espace d’équipe, votre mémoire personnelle PanaChat reste isolée.'
+                    : 'In team workspaces, your personal PanaChat memory stays isolated; only workspace notes are shown here.'
+                : props.state.locale.startsWith('fa')
+                  ? 'همه حافظه‌های پاناچت و پانابات یکپارچه هستند؛ هر موردی که اینجا یا در گفتگوها ذخیره یا حذف شود در هر دو بخش همگام می‌شود.'
+                  : props.state.locale.startsWith('fr')
+                    ? 'Les mémoires PanaChat et PanaBot sont unifiées et synchronisées dans les deux sens.'
+                    : 'PanaChat and PanaBot share one unified memory. Anything saved or removed here syncs immediately across both.'}
+            </p>
+            <div class="panabot-studio-form-grid" data-cols="2">
+              <Input
+                dir="auto"
+                value={newMemoryContent()}
+                placeholder={
+                  props.state.locale.startsWith('fa')
+                    ? 'افزودن یادداشت به حافظه مشترک (مثلاً: پاسخ‌ها همیشه خلاصه و فارسی باشد)...'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Ajouter une note à la mémoire partagée...'
+                      : 'Add a note to shared memory...'
+                }
+                onValueChange={setNewMemoryContent}
+              />
+              <select
+                class="panabot-studio-select"
+                value={newMemoryKind()}
+                onChange={(e) =>
+                  setNewMemoryKind(e.currentTarget.value as 'context' | 'preference')
+                }
+              >
+                <option value="context">
+                  {props.state.locale.startsWith('fa')
+                    ? 'زمینه و اطلاعات (Context)'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Contexte'
+                      : 'Context'}
+                </option>
+                <option value="preference">
+                  {props.state.locale.startsWith('fa')
+                    ? 'ترجیح و سبک پاسخ (Preference)'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Préférence'
+                      : 'Preference'}
+                </option>
+              </select>
+            </div>
+            <div class="panabot-studio-form-actions">
+              <Button
+                disabled={busy() || !newMemoryContent().trim()}
+                size="sm"
+                onClick={async () => {
+                  const res = await run({
+                    content: newMemoryContent().trim(),
+                    kind: newMemoryKind(),
+                    type: 'saveMemory',
+                  });
+                  if (res.ok) setNewMemoryContent('');
+                }}
+              >
+                {props.state.locale.startsWith('fa')
+                  ? 'ذخیره در حافظه مشترک'
+                  : props.state.locale.startsWith('fr')
+                    ? 'Enregistrer dans la mémoire'
+                    : 'Save to Shared Memory'}
+              </Button>
+            </div>
             <div class="panabot-studio-inline-form">
               <Input
                 dir="auto"
                 value={memorySearch()}
                 placeholder={
                   props.state.locale.startsWith('fa')
-                    ? 'جستجو در حافظه‌ها...'
+                    ? 'جستجو در حافظه‌های مشترک...'
                     : props.state.locale.startsWith('fr')
                       ? 'Rechercher dans les mémoires...'
-                      : 'Search memories...'
+                      : 'Search shared memories...'
                 }
                 onValueChange={setMemorySearch}
               />
             </div>
             <div class="panabot-studio-list">
-              <For
-                each={(data()?.memories ?? []).filter((m) => {
-                  const q = memorySearch().trim().toLowerCase();
-                  if (!q) return true;
-                  return (
-                    m.content.toLowerCase().includes(q) ||
-                    m.scopeKind.toLowerCase().includes(q) ||
-                    m.tags.some((t) => t.toLowerCase().includes(q))
-                  );
-                })}
+              <Show
+                when={(data()?.memories ?? []).length > 0}
+                fallback={
+                  <p class="panabot-studio-empty">
+                    {props.state.locale.startsWith('fa')
+                      ? 'هنوز حافظه‌ای ثبت نشده است. از فرم بالا یا گفتگوهای پاناچت/پانابات حافظه اضافه کنید.'
+                      : props.state.locale.startsWith('fr')
+                        ? 'Aucune mémoire enregistrée pour le moment.'
+                        : 'No memories saved yet. Add one above or mention a preference in chat.'}
+                  </p>
+                }
               >
-                {(mem) => (
-                  <div class="panabot-studio-item">
-                    <div>
-                      <strong>
-                        <bdi dir="ltr">[{mem.scopeKind}]</bdi>
-                      </strong>{' '}
-                      <span dir="auto">{mem.content}</span>
-                      <Show when={mem.tags.length > 0}>
-                        <span class="panabot-studio-muted"> · {mem.tags.join(', ')}</span>
-                      </Show>
+                <For
+                  each={(data()?.memories ?? []).filter((m) => {
+                    const q = memorySearch().trim().toLowerCase();
+                    if (!q) return true;
+                    return (
+                      m.content.toLowerCase().includes(q) ||
+                      (m.title?.toLowerCase().includes(q) ?? false) ||
+                      (m.layer?.toLowerCase().includes(q) ?? false) ||
+                      m.scopeKind.toLowerCase().includes(q) ||
+                      m.tags.some((t) => t.toLowerCase().includes(q))
+                    );
+                  })}
+                >
+                  {(mem) => (
+                    <div class="panabot-studio-item">
+                      <div>
+                        <span class="panabot-memory-badge" data-source={mem.source ?? 'local'}>
+                          {memoryBadgeLabel(mem)}
+                        </span>{' '}
+                        <Show when={mem.title && mem.title !== mem.content}>
+                          <strong dir="auto">{mem.title}</strong>
+                          {' — '}
+                        </Show>
+                        <span dir="auto">{mem.content}</span>
+                        <Show when={mem.tags.length > 0}>
+                          <span class="panabot-studio-muted"> · {mem.tags.join(', ')}</span>
+                        </Show>
+                      </div>
+                      <Button
+                        disabled={busy()}
+                        size="sm"
+                        variant="ghost"
+                        onClick={() =>
+                          void run({
+                            id: mem.id,
+                            ...(mem.layer ? { layer: mem.layer } : {}),
+                            ...(mem.source ? { source: mem.source } : {}),
+                            type: 'deleteMemory',
+                          })
+                        }
+                      >
+                        {copy().delete}
+                      </Button>
                     </div>
-                    <Button
-                      disabled={busy()}
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void run({ id: mem.id, type: 'deleteMemory' })}
-                    >
-                      {copy().delete}
-                    </Button>
-                  </div>
-                )}
-              </For>
+                  )}
+                </For>
+              </Show>
             </div>
           </div>
         </Show>

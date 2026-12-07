@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  accountMemoryInput,
   canExtractFromPrompt,
   formatAccountMemory,
+  parseAccountMemoryList,
   readAccountMemoryProposal,
 } from './accountMemory';
 import { redactSensitiveText } from './files';
@@ -53,5 +55,73 @@ describe('shared account memory extraction', () => {
     'password=fixturecredential',
   ])('respects explicit no-memory directions or sensitive input in %s', (input) => {
     expect(canExtractFromPrompt(input, redactSensitiveText)).toBe(false);
+  });
+
+  it('normalizes PanaChat queryMemories items across all layers and preserves tags on write', () => {
+    const contextItems = parseAccountMemoryList('context', {
+      items: [
+        {
+          context: {
+            createdAt: '2026-12-01T10:00:00.000Z',
+            description: 'Building PanaChat desktop',
+            id: 'ctx-1',
+            tags: ['project'],
+            title: 'PanaChat',
+          },
+          memory: { id: 'mem-1', tags: ['base'], title: 'PanaChat' },
+        },
+      ],
+    });
+    expect(contextItems).toEqual([
+      {
+        content: 'Building PanaChat desktop',
+        createdAt: Date.parse('2026-12-01T10:00:00.000Z'),
+        id: 'ctx-1',
+        layer: 'context',
+        tags: ['project'],
+        title: 'PanaChat',
+      },
+    ]);
+
+    const prefItems = parseAccountMemoryList('preference', {
+      items: [
+        {
+          memory: { createdAt: 1700000000000, tags: ['style'] },
+          preference: {
+            conclusionDirectives: 'Always answer in Persian',
+            id: 'pref-1',
+            tags: [],
+          },
+        },
+      ],
+    });
+    expect(prefItems).toEqual([
+      {
+        content: 'Always answer in Persian',
+        createdAt: 1700000000000,
+        id: 'pref-1',
+        layer: 'preference',
+        tags: ['style'],
+      },
+    ]);
+
+    const identityItems = parseAccountMemoryList('identity', {
+      items: [
+        {
+          identity: { description: 'Leads AI engineering', id: 'id-1', role: 'CTO' },
+        },
+      ],
+    });
+    expect(identityItems[0]?.content).toBe('CTO — Leads AI engineering');
+
+    const input = accountMemoryInput('Prefer concise Persian answers', 'preference', [
+      'locale',
+      'style',
+    ]);
+    expect(input.tags).toEqual(['locale', 'style']);
+    expect('withPreference' in input && input.withPreference.extractedLabels).toEqual([
+      'locale',
+      'style',
+    ]);
   });
 });

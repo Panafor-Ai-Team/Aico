@@ -68,6 +68,7 @@ export type WorkspaceAction =
   | { enabled: boolean; revision: number; routineId: string; type: 'setRoutineComputer' }
   | { range: PanabotUsageRange; type: 'usage' }
   | { organizationId: string | null; resume: WorkspaceResume; type: 'selectWallet' }
+  | { type: 'openMemory' }
   | { type: 'openWallet' };
 
 export type WorkspaceRequest = { action: WorkspaceAction; id: number; type: 'request' };

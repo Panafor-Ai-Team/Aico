@@ -50,12 +50,13 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   {
     function: {
       description:
-        'Save a durable memory note scoped to this agent or channel/group so future sessions remember preferences, decisions, or facts.',
+        'Save a durable memory note into the unified PanaChat & PanaBot shared memory (or workspace memory in organization mode) so future sessions across PanaChat and PanaBot remember user preferences, decisions, or facts.',
       name: 'memory_save',
       parameters: {
         additionalProperties: false,
         properties: {
           content: { type: 'string' },
+          kind: { enum: ['context', 'preference'], type: 'string' },
           scope: { enum: ['agent', 'channel', 'group'], type: 'string' },
           tags: { items: { type: 'string' }, type: 'array' },
         },
@@ -67,7 +68,8 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   },
   {
     function: {
-      description: 'Search or list saved memories for this agent or channel/group.',
+      description:
+        'Search or list saved memories across the unified PanaChat & PanaBot shared memory and local workspace notes.',
       name: 'memory_search',
       parameters: {
         additionalProperties: false,
@@ -82,11 +84,18 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   },
   {
     function: {
-      description: 'Delete a saved scoped memory note by id.',
+      description:
+        'Delete a saved memory note by id (pass layer when deleting a shared PanaChat memory).',
       name: 'memory_delete',
       parameters: {
         additionalProperties: false,
-        properties: { id: { type: 'string' } },
+        properties: {
+          id: { type: 'string' },
+          layer: {
+            enum: ['activity', 'context', 'experience', 'identity', 'preference'],
+            type: 'string',
+          },
+        },
         required: ['id'],
         type: 'object',
       },
@@ -355,6 +364,7 @@ export function executeMemoryOrHistoryTool(
     const parsed = z
       .object({
         content: z.string().trim().min(1).max(4000),
+        kind: z.enum(['context', 'preference']).optional(),
         scope: z.enum(['agent', 'channel', 'group']).optional(),
         tags: z.array(z.string().max(64)).max(12).optional(),
       })
@@ -392,7 +402,13 @@ export function executeMemoryOrHistoryTool(
   }
 
   if (name === 'memory_delete') {
-    const parsed = z.object({ id: z.string().uuid() }).strict().safeParse(raw);
+    const parsed = z
+      .object({
+        id: z.string().uuid(),
+        layer: z.enum(['activity', 'context', 'experience', 'identity', 'preference']).optional(),
+      })
+      .strict()
+      .safeParse(raw);
     if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
     const allowedScopes: Array<{ scopeId: string; scopeKind: MemoryScopeKind }> = [
       { scopeId: context.botId, scopeKind: 'agent' },

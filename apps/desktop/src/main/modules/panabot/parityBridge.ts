@@ -11,6 +11,7 @@ import type {
   PanabotScope,
 } from '~common/panabot/contracts';
 
+import type { AccountMemoryLayer, SharedAccountMemoryItem } from './accountMemory';
 import {
   buildRedactedDiagnosticReport,
   exportAgentBundle,
@@ -151,7 +152,21 @@ const parityActionSchema = z.discriminatedUnion('type', [
   z
     .object({ name: z.string().trim().min(1).max(64), type: z.literal('deleteVaultSecret') })
     .strict(),
-  z.object({ id: z.string().min(1).max(128), type: z.literal('deleteMemory') }).strict(),
+  z
+    .object({
+      id: z.string().min(1).max(128),
+      layer: z.enum(['activity', 'context', 'experience', 'identity', 'preference']).optional(),
+      source: z.enum(['local', 'panachat']).optional(),
+      type: z.literal('deleteMemory'),
+    })
+    .strict(),
+  z
+    .object({
+      content: z.string().trim().min(1).max(2000),
+      kind: z.enum(['context', 'preference']).optional(),
+      type: z.literal('saveMemory'),
+    })
+    .strict(),
   z.object({ slug: z.string().trim().min(1).max(64), type: z.literal('openSitePreview') }).strict(),
   z.object({ type: z.literal('openWhatsApp') }).strict(),
   z
@@ -169,6 +184,11 @@ const parityActionSchema = z.discriminatedUnion('type', [
 export interface ParityControllerDeps {
   confirmStdioMcp?: (command: string, args: string[]) => Promise<boolean>;
   connectRemote: (scope: PanabotScope, botId: string, code: string) => Promise<boolean>;
+  deleteAccountMemory?: (
+    scope: PanabotScope,
+    id: string,
+    layer: AccountMemoryLayer,
+  ) => Promise<boolean>;
   diagnoseComputer: () => Promise<DesktopControlDiagnostics>;
   getComputerActive: (scope: PanabotScope) => boolean;
   getLiveVoiceState: () => PanabotParityState['liveVoiceState'];
@@ -182,7 +202,17 @@ export interface ParityControllerDeps {
     address?: string,
   ) => Promise<{ addresses: string[]; code: string }>;
   killAll: (scope: PanabotScope) => Promise<void>;
+  listAccountMemories?: (scope: PanabotScope) => Promise<{
+    enabled: boolean;
+    items: SharedAccountMemoryItem[];
+    synced: boolean;
+  }>;
   openWhatsApp?: (scope: PanabotScope) => Promise<void>;
+  saveAccountMemory?: (
+    scope: PanabotScope,
+    text: string,
+    kind: 'context' | 'preference',
+  ) => Promise<boolean>;
   setLiveVoiceState: (state: 'idle' | 'listening') => void;
   setPermissionLevel: (
     scope: PanabotScope,
@@ -204,10 +234,10 @@ function makeVaultAlias(prefix: string, raw: string): string {
   return `${prefix}-${cleaned || randomUUID().slice(0, 8)}`.slice(0, 64);
 }
 
-export function collectParityState(
+export async function collectParityState(
   workspace: Workspace,
   deps: ParityControllerDeps,
-): PanabotParityState {
+): Promise<PanabotParityState> {
   const { repo, scope } = workspace;
   let vaultAvailable: boolean;
   let vaultSecrets: string[] = [];
@@ -221,6 +251,39 @@ export function collectParityState(
     vaultAvailable = false;
     vaultSecrets = [];
   }
+  const sharedMemoryResult =
+    scope.organizationId === null && deps.listAccountMemories
+      ? await deps
+          .listAccountMemories(scope)
+          .catch(() => ({ enabled: false, items: [] as SharedAccountMemoryItem[], synced: false }))
+      : { enabled: false, items: [] as SharedAccountMemoryItem[], synced: false };
+  const sharedMemories: NonNullable<PanabotParityState['memories']> = sharedMemoryResult.items.map(
+    (item) => ({
+      content: item.content,
+      createdAt: item.createdAt,
+      id: item.id,
+      layer: item.layer,
+      scopeId: scope.ownerKey,
+      scopeKind: 'account',
+      source: 'panachat',
+      tags: item.tags,
+      ...(item.title ? { title: item.title } : {}),
+    }),
+  );
+  const localMemories: NonNullable<PanabotParityState['memories']> = repo.memory
+    .listAll(200)
+    .map((m) => ({
+      content: m.content,
+      createdAt: m.createdAt,
+      id: m.id,
+      scopeId: m.scopeId,
+      scopeKind: m.scopeKind,
+      source: 'local',
+      tags: m.tags,
+    }));
+  const mergedMemories = [...sharedMemories, ...localMemories].sort(
+    (a, b) => b.createdAt - a.createdAt,
+  );
   return {
     channelMessages: repo.collaboration.listRecentAllGroups(120).map((m) => ({
       content: m.content,
@@ -294,14 +357,12 @@ export function collectParityState(
       updatedAt: s.updatedAt,
       url: s.config.transport === 'http' ? s.config.url : undefined,
     })),
-    memories: repo.memory.listAll(200).map((m) => ({
-      content: m.content,
-      createdAt: m.createdAt,
-      id: m.id,
-      scopeId: m.scopeId,
-      scopeKind: m.scopeKind,
-      tags: m.tags,
-    })),
+    memories: mergedMemories,
+    memorySync: {
+      accountEnabled: sharedMemoryResult.enabled,
+      mode: scope.organizationId === null ? 'unified_shared' : 'organization_local',
+      synced: sharedMemoryResult.synced,
+    },
     permissionLevel: deps.getPermissionLevel(scope),
     remoteHost: deps.getRemoteHost(scope),
     sites: repo.sites.listSites(),
@@ -589,8 +650,21 @@ export async function runParityAction(
       vault.remove(action.name);
       return { deleted: true, name: action.name.trim() };
     }
+    case 'saveMemory': {
+      const kind = action.kind ?? 'context';
+      if (scope.organizationId === null && deps.saveAccountMemory) {
+        const saved = await deps.saveAccountMemory(scope, action.content, kind);
+        return { saved, source: 'panachat' };
+      }
+      const entry = repo.memory.save('agent', 'workspace', action.content, [kind]);
+      return { entry, saved: true, source: 'local' };
+    }
     case 'deleteMemory': {
-      return { deleted: repo.memory.delete(action.id) };
+      if (action.source === 'panachat' && action.layer && deps.deleteAccountMemory) {
+        const deleted = await deps.deleteAccountMemory(scope, action.id, action.layer);
+        return { deleted, source: 'panachat' };
+      }
+      return { deleted: repo.memory.delete(action.id), source: 'local' };
     }
     case 'openSitePreview': {
       const preview = await repo.sites.startLocalPreview(action.slug);

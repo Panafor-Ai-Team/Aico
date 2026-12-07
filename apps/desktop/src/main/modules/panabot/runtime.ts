@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { isManagedAutoModelId, MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
+import { z } from 'zod';
 
 import type {
   PanabotArtifact,
@@ -12,12 +13,14 @@ import type {
 import { resolveInvokedSkills } from '~common/panabot/defaultSkills';
 
 import {
+  type AccountMemoryLayer,
   accountMemoryNoteSchema,
   type AccountMemoryProposal,
   canExtractFromPrompt,
   readAccountMemoryProposal,
   type RetrievedAccountMemory,
   saveAccountMemoryTool,
+  type SharedAccountMemoryItem,
 } from './accountMemory';
 import {
   agentManagementTools,
@@ -373,7 +376,15 @@ export class PanabotRuntime {
     );
   }
 
-  async remember(scope: PanabotScope, input: unknown) {
+  isAccountMemoryEnabled(scope: PanabotScope) {
+    return this.canUseAccountMemory(scope);
+  }
+
+  async remember(
+    scope: PanabotScope,
+    input: unknown,
+    kind: AccountMemoryProposal['kind'] = 'context',
+  ) {
     if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const note = accountMemoryNoteSchema.safeParse(input);
     if (!note.success) throw new Error('PANABOT_INVALID_INPUT');
@@ -382,8 +393,34 @@ export class PanabotRuntime {
       if (this.vaultRedactor(directory)(redactSensitiveText(note.data)) !== note.data)
         throw new Error('PANABOT_MEMORY_SENSITIVE');
       check();
-      return this.model.saveAccountMemory(scope, note.data);
+      return this.model.saveAccountMemory(scope, note.data, kind);
     });
+  }
+
+  async listAccountMemories(
+    scope: PanabotScope,
+    query?: string,
+  ): Promise<{ enabled: boolean; items: SharedAccountMemoryItem[]; synced: boolean }> {
+    if (scope.organizationId) return { enabled: false, items: [], synced: false };
+    try {
+      const items = await this.model.listAccountMemories(scope, query);
+      return {
+        enabled: this.canUseAccountMemory(scope),
+        items,
+        synced: true,
+      };
+    } catch {
+      return {
+        enabled: this.canUseAccountMemory(scope),
+        items: [],
+        synced: false,
+      };
+    }
+  }
+
+  async deleteAccountMemory(scope: PanabotScope, id: string, layer: AccountMemoryLayer) {
+    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+    return this.model.deleteAccountMemory(scope, id, layer);
   }
 
   async usage(scope: PanabotScope, range: PanabotUsageRange) {
@@ -621,6 +658,7 @@ export class PanabotRuntime {
           !run.questions?.length &&
           canExtractFromPrompt(run.prompt, sanitize);
         let proposed: AccountMemoryProposal | undefined;
+        let sharedMemoryMutated = false;
         let sharedMemory: RetrievedAccountMemory | null | undefined;
         const accountMemory = async (firstTurn: boolean) => {
           if (payer.organizationId || !this.canUseAccountMemory(worker.scope)) return;
@@ -1209,18 +1247,39 @@ export class PanabotRuntime {
                   ),
                 );
               } else if (isMemoryOrHistoryTool(call.function.name)) {
-                output = sanitize(
-                  executeMemoryOrHistoryTool(
-                    worker.repo.memory,
-                    call.function.name,
-                    call.function.arguments,
-                    {
+                const useSharedMemory =
+                  !payer.organizationId && this.canUseAccountMemory(worker.scope);
+                if (useSharedMemory && call.function.name !== 'history_search') {
+                  output = sanitize(
+                    await this.executeUnifiedMemoryTool({
+                      args: call.function.arguments,
                       botId: run.botId,
                       groupId: run.groupId,
+                      name: call.function.name,
+                      onSharedMutation: () => {
+                        sharedMemoryMutated = true;
+                      },
+                      payer,
+                      sanitize,
+                      signal,
+                      store: worker.repo.memory,
                       threadId: run.threadId,
-                    },
-                  ),
-                );
+                    }),
+                  );
+                } else {
+                  output = sanitize(
+                    executeMemoryOrHistoryTool(
+                      worker.repo.memory,
+                      call.function.name,
+                      call.function.arguments,
+                      {
+                        botId: run.botId,
+                        groupId: run.groupId,
+                        threadId: run.threadId,
+                      },
+                    ),
+                  );
+                }
               } else if (isRichOutputTool(call.function.name)) {
                 const rich = await executeRichOutputTool(
                   worker.repo.richOutputs,
@@ -1438,11 +1497,20 @@ export class PanabotRuntime {
         } finally {
           if (!committed) await Promise.all(files.map((file) => worker.files.discardReport(file)));
         }
-        if (committed && proposed && mayExtract() && worker.live && !signal.aborted) {
-          const saved = await this.model
-            .saveAccountMemory(payer, proposed.text, proposed.kind, signal)
-            .catch(() => false);
-          if (saved && worker.live && !signal.aborted) worker.repo.recordAccountMemorySaved(run.id);
+        if (committed && worker.live && !signal.aborted) {
+          let didRecordMemorySave = false;
+          if (proposed && mayExtract()) {
+            const saved = await this.model
+              .saveAccountMemory(payer, proposed.text, proposed.kind, signal)
+              .catch(() => false);
+            if (saved && worker.live && !signal.aborted) {
+              worker.repo.recordAccountMemorySaved(run.id);
+              didRecordMemorySave = true;
+            }
+          }
+          if (!didRecordMemorySave && sharedMemoryMutated && worker.live && !signal.aborted) {
+            worker.repo.recordAccountMemorySaved(run.id);
+          }
         }
       } catch (error) {
         if (worker.live && worker.repo.getRun(run.id)?.status === 'running') {
@@ -1783,6 +1851,163 @@ export class PanabotRuntime {
       } finally {
         worker?.sideAborts.delete(sideAbort);
       }
+    });
+  }
+
+  private async executeUnifiedMemoryTool(params: {
+    args: string;
+    botId: string;
+    groupId?: string | null;
+    name: string;
+    onSharedMutation: () => void;
+    payer: PanabotScope;
+    sanitize: (text: string) => string;
+    signal: AbortSignal;
+    store: Workspace['repo']['memory'];
+    threadId?: string;
+  }): Promise<string> {
+    let raw: unknown;
+    try {
+      raw = params.args.trim() ? JSON.parse(params.args) : {};
+    } catch {
+      return JSON.stringify({ status: 'invalid_arguments' });
+    }
+
+    if (params.name === 'memory_save') {
+      const parsed = z
+        .object({
+          content: z.string().trim().min(1).max(2000),
+          kind: z.enum(['context', 'preference']).optional(),
+          scope: z.enum(['agent', 'channel', 'group']).optional(),
+          tags: z.array(z.string().max(64)).max(12).optional(),
+        })
+        .strict()
+        .safeParse(raw);
+      if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
+      const { content, kind = 'context', scope: scopePref, tags = [] } = parsed.data;
+      if (params.sanitize(content) !== content) {
+        return JSON.stringify({
+          message: 'Sensitive credentials or secrets cannot be stored in shared memory.',
+          status: 'blocked_sensitive',
+        });
+      }
+      try {
+        const saved = await this.model.saveAccountMemory(
+          params.payer,
+          content,
+          kind,
+          params.signal,
+          tags,
+        );
+        if (saved) {
+          params.onSharedMutation();
+          return JSON.stringify({ content, kind, source: 'panachat', status: 'saved', tags });
+        }
+      } catch (error) {
+        if (params.signal.aborted) throw error;
+      }
+      const fallbackKind = scopePref ?? (params.groupId ? 'group' : 'agent');
+      const fallbackId =
+        fallbackKind === 'group' && params.groupId
+          ? params.groupId
+          : fallbackKind === 'channel' && params.threadId
+            ? params.threadId
+            : params.botId;
+      const entry = params.store.save(fallbackKind, fallbackId, content, tags);
+      return JSON.stringify({ entry, source: 'local_fallback', status: 'saved' });
+    }
+
+    if (params.name === 'memory_search') {
+      const parsed = z
+        .object({
+          query: z.string().max(400).optional(),
+          scope: z.enum(['agent', 'channel', 'group']).optional(),
+        })
+        .strict()
+        .safeParse(raw);
+      if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
+      const query = parsed.data.query?.trim() || undefined;
+      const sharedItems = await this.model
+        .listAccountMemories(params.payer, query, params.signal)
+        .catch(() => []);
+      const localScopeKind = parsed.data.scope ?? (params.groupId ? 'group' : 'agent');
+      const localScopeId =
+        localScopeKind === 'group' && params.groupId
+          ? params.groupId
+          : localScopeKind === 'channel' && params.threadId
+            ? params.threadId
+            : params.botId;
+      const localItems = params.store.list(localScopeKind, localScopeId, query);
+      return JSON.stringify({
+        memories: [
+          ...sharedItems.map((item) => ({
+            content: item.content,
+            createdAt: item.createdAt,
+            id: item.id,
+            layer: item.layer,
+            source: 'panachat',
+            tags: item.tags,
+            ...(item.title ? { title: item.title } : {}),
+          })),
+          ...localItems.map((item) => ({
+            content: item.content,
+            createdAt: item.createdAt,
+            id: item.id,
+            scopeKind: item.scopeKind,
+            source: 'local',
+            tags: item.tags,
+          })),
+        ],
+      });
+    }
+
+    if (params.name === 'memory_delete') {
+      const parsed = z
+        .object({
+          id: z.string().trim().min(1).max(128),
+          layer: z.enum(['activity', 'context', 'experience', 'identity', 'preference']).optional(),
+        })
+        .strict()
+        .safeParse(raw);
+      if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
+      const allowedScopes: Array<{
+        scopeId: string;
+        scopeKind: 'agent' | 'channel' | 'group';
+      }> = [
+        { scopeId: params.botId, scopeKind: 'agent' },
+        ...(params.groupId ? [{ scopeId: params.groupId, scopeKind: 'group' as const }] : []),
+        ...(params.threadId ? [{ scopeId: params.threadId, scopeKind: 'channel' as const }] : []),
+      ];
+      if (!parsed.data.layer && params.store.delete(parsed.data.id, allowedScopes)) {
+        return JSON.stringify({ deleted: true, source: 'local' });
+      }
+      let targetLayer: AccountMemoryLayer | undefined = parsed.data.layer;
+      if (!targetLayer) {
+        const items = await this.model
+          .listAccountMemories(params.payer, undefined, params.signal)
+          .catch(() => []);
+        targetLayer = items.find((item) => item.id === parsed.data.id)?.layer;
+      }
+      if (!targetLayer) return JSON.stringify({ deleted: false });
+      try {
+        const deleted = await this.model.deleteAccountMemory(
+          params.payer,
+          parsed.data.id,
+          targetLayer,
+          params.signal,
+        );
+        if (deleted) params.onSharedMutation();
+        return JSON.stringify({ deleted, layer: targetLayer, source: 'panachat' });
+      } catch (error) {
+        if (params.signal.aborted) throw error;
+        return JSON.stringify({ deleted: false, source: 'panachat' });
+      }
+    }
+
+    return executeMemoryOrHistoryTool(params.store, params.name, params.args, {
+      botId: params.botId,
+      groupId: params.groupId,
+      threadId: params.threadId,
     });
   }
 

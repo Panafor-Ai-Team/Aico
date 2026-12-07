@@ -424,10 +424,18 @@ export interface PanabotParityState {
     content: string;
     createdAt: number;
     id: string;
+    layer?: 'activity' | 'context' | 'experience' | 'identity' | 'preference';
     scopeId: string;
-    scopeKind: 'agent' | 'channel' | 'group';
+    scopeKind: 'account' | 'agent' | 'channel' | 'group';
+    source?: 'local' | 'panachat';
     tags: string[];
+    title?: string;
   }>;
+  memorySync?: {
+    accountEnabled: boolean;
+    mode: 'organization_local' | 'unified_shared';
+    synced: boolean;
+  };
   permissionLevel: 'full_control' | 'none' | 'read_and_workspace';
   remoteHost: {
     addresses: string[];
@@ -524,7 +532,13 @@ export type PanabotParityAction =
   | { type: 'importNordPassCsv' }
   | { name: string; type: 'saveVaultSecret'; value: string }
   | { name: string; type: 'deleteVaultSecret' }
-  | { id: string; type: 'deleteMemory' }
+  | {
+      id: string;
+      layer?: 'activity' | 'context' | 'experience' | 'identity' | 'preference';
+      source?: 'local' | 'panachat';
+      type: 'deleteMemory';
+    }
+  | { content: string; kind?: 'context' | 'preference'; type: 'saveMemory' }
   | { slug: string; type: 'openSitePreview' }
   | { type: 'openWhatsApp' }
   | { contactId?: string; prompt: string; type: 'runWorkflowGraph'; workflowId: string }

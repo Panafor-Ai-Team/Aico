@@ -57,9 +57,14 @@ interface ModelCatalog {
 
 const emptyModels: EmbeddedWorkspace['models'] = [];
 const accountMemoryKeys = [
+  userMemoryKeys.activities.root,
   userMemoryKeys.contexts.root,
+  userMemoryKeys.experiences.root,
+  userMemoryKeys.identities.root,
+  userMemoryKeys.identityList.root,
   userMemoryKeys.preferences.root,
   userMemoryKeys.retrieve.root,
+  userMemoryKeys.tags.root,
   userMemoryKeys.topicMemories.root,
 ];
 
@@ -477,6 +482,12 @@ export default function Workspace({
       }
       case 'parityAction': {
         if (!bridge.parityAction) return null;
+        if (
+          scope.organizationId === null &&
+          (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory')
+        ) {
+          await configureMemory();
+        }
         const result = await bridge.parityAction({
           action: action.action,
           botId: action.botId,
@@ -489,6 +500,9 @@ export default function Workspace({
         ) {
           void refresh();
         }
+        if (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory') {
+          refreshAccountMemory();
+        }
         return result;
       }
       case 'refreshWalletBalances': {
@@ -500,6 +514,11 @@ export default function Workspace({
           await bridge.stopComputer({ scope, sessionOnly: true });
           onSelectWallet(action.organizationId, action.resume);
         }
+        return null;
+      }
+      case 'openMemory': {
+        await bridge.stopComputer({ scope, sessionOnly: true });
+        useElectronStore.getState().addTab('/memory');
         return null;
       }
       case 'openWallet': {

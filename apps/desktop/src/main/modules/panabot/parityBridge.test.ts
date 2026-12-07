@@ -132,7 +132,7 @@ describe('parityBridge', () => {
       await runParityAction(workspace, { type: 'startLocalApi' }, deps);
       await runParityAction(workspace, { state: 'listening', type: 'setLiveVoice' }, deps);
 
-      const state = collectParityState(workspace, deps);
+      const state = await collectParityState(workspace, deps);
       expect(state.permissionLevel).toBe('read_and_workspace');
       expect(state.mcpServers).toHaveLength(1);
       expect(state.emailAccounts).toHaveLength(1);
@@ -160,7 +160,7 @@ describe('parityBridge', () => {
       await runParityAction(workspace, { type: 'killAll' }, deps);
       await runParityAction(workspace, { type: 'stopLocalApi' }, deps);
 
-      const after = collectParityState(workspace, deps);
+      const after = await collectParityState(workspace, deps);
       expect(after.permissionLevel).toBe('none');
       expect(after.mcpServers).toHaveLength(0);
       expect(after.emailAccounts).toHaveLength(0);
@@ -198,7 +198,7 @@ describe('parityBridge', () => {
         { name: 'github-pat', type: 'saveVaultSecret', value: 'ghp_supersecret123' },
         deps,
       );
-      const withVault = collectParityState(workspace, deps);
+      const withVault = await collectParityState(workspace, deps);
       expect(withVault.vaultAvailable).toBe(true);
       expect(withVault.vaultSecrets).toContain('github-pat');
       expect(JSON.stringify(withVault)).not.toContain('ghp_supersecret123');
@@ -207,9 +207,78 @@ describe('parityBridge', () => {
 
       await runParityAction(workspace, { id: savedMem.id, type: 'deleteMemory' }, deps);
       await runParityAction(workspace, { name: 'github-pat', type: 'deleteVaultSecret' }, deps);
-      const cleaned = collectParityState(workspace, deps);
+      const cleaned = await collectParityState(workspace, deps);
       expect(cleaned.vaultSecrets).not.toContain('github-pat');
       expect(cleaned.memories?.some((m) => m.id === savedMem.id)).toBe(false);
+
+      // Unified PanaChat memory sync: list, save, and delete shared memories
+      const sharedStore: Array<{
+        content: string;
+        createdAt: number;
+        id: string;
+        layer: 'context' | 'preference';
+        tags: string[];
+      }> = [
+        {
+          content: 'PanaChat shared preference',
+          createdAt: Date.now() + 1000,
+          id: 'pref-shared-1',
+          layer: 'preference',
+          tags: ['panachat'],
+        },
+      ];
+      const unifiedDeps: ParityControllerDeps = {
+        ...deps,
+        deleteAccountMemory: vi.fn(async (_scope, id) => {
+          const idx = sharedStore.findIndex((item) => item.id === id);
+          if (idx === -1) return false;
+          sharedStore.splice(idx, 1);
+          return true;
+        }),
+        listAccountMemories: vi.fn(async () => ({
+          enabled: true,
+          items: [...sharedStore],
+          synced: true,
+        })),
+        saveAccountMemory: vi.fn(async (_scope, text, kind) => {
+          sharedStore.push({
+            content: text,
+            createdAt: Date.now() + 2000,
+            id: `shared-${sharedStore.length + 1}`,
+            layer: kind,
+            tags: [],
+          });
+          return true;
+        }),
+      };
+      await runParityAction(
+        workspace,
+        { content: 'Unified note from Control Center', kind: 'context', type: 'saveMemory' },
+        unifiedDeps,
+      );
+      const unifiedState = await collectParityState(workspace, unifiedDeps);
+      expect(unifiedState.memorySync).toEqual({
+        accountEnabled: true,
+        mode: 'unified_shared',
+        synced: true,
+      });
+      expect(
+        unifiedState.memories?.some(
+          (m) => m.content === 'Unified note from Control Center' && m.source === 'panachat',
+        ),
+      ).toBe(true);
+      await runParityAction(
+        workspace,
+        {
+          id: 'pref-shared-1',
+          layer: 'preference',
+          source: 'panachat',
+          type: 'deleteMemory',
+        },
+        unifiedDeps,
+      );
+      const afterDelete = await collectParityState(workspace, unifiedDeps);
+      expect(afterDelete.memories?.some((m) => m.id === 'pref-shared-1')).toBe(false);
     } finally {
       repo.close();
     }

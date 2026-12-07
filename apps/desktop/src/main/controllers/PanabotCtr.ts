@@ -977,6 +977,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         return answer.response === 1;
       },
       connectRemote: (scope, botId, code) => this.connectRemoteComputer({ botId, code, scope }),
+      deleteAccountMemory: async (scope, id, layer) =>
+        (await this.load()).deleteAccountMemory(scope, id, layer),
       diagnoseComputer: () => this.diagnoseComputer(),
       getComputerActive: (scope) =>
         Boolean(
@@ -1010,11 +1012,14 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
           runtime.abortScope(scope, 'PANABOT_KILLED');
         }
       },
+      listAccountMemories: async (scope) => (await this.load()).listAccountMemories(scope),
       openWhatsApp: async (scope) => {
         const { default: PanabotIntegrationsCtr } = await import('./PanabotIntegrationsCtr');
         const integrations = this.app.getController(PanabotIntegrationsCtr);
         await integrations.openWhatsApp({ scope });
       },
+      saveAccountMemory: async (scope, text, kind) =>
+        (await this.load()).remember(scope, text, kind),
       setLiveVoiceState: (state) => {
         this.liveVoiceState = state;
       },

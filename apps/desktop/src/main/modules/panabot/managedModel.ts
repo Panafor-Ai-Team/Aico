@@ -22,10 +22,14 @@ import type {
 import { extractRawToolCalls, readAssistantText } from '~common/panabot/responseText';
 
 import {
+  ACCOUNT_MEMORY_LAYERS,
   accountMemoryInput,
+  type AccountMemoryLayer,
   type AccountMemoryProposal,
   formatAccountMemory,
+  parseAccountMemoryList,
   saveAccountMemoryTool,
+  type SharedAccountMemoryItem,
 } from './accountMemory';
 import {
   type CompatibleConnectorTool,
@@ -918,6 +922,7 @@ export class PanabotManagedModel {
     text: string,
     kind: AccountMemoryProposal['kind'] = 'context',
     signal?: AbortSignal,
+    tags: string[] = [],
   ) {
     if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const result = await this.query(
@@ -925,12 +930,70 @@ export class PanabotManagedModel {
       kind === 'context'
         ? 'userMemories.toolAddContextMemory'
         : 'userMemories.toolAddPreferenceMemory',
-      accountMemoryInput(text, kind),
+      accountMemoryInput(text, kind, tags),
       signal,
       'POST',
     );
     if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
     throw new Error('PANABOT_MEMORY_SAVE_FAILED');
+  }
+
+  async listAccountMemories(
+    scope: PanabotScope,
+    query?: string,
+    signal?: AbortSignal,
+  ): Promise<SharedAccountMemoryItem[]> {
+    if (scope.organizationId) return [];
+    const timeout = AbortSignal.timeout(5000);
+    const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const trimmedQuery = query?.trim() || undefined;
+    const settled = await Promise.allSettled(
+      ACCOUNT_MEMORY_LAYERS.map(async (layer) => {
+        const raw = await this.query(
+          scope.ownerKey,
+          'userMemories.queryMemories',
+          {
+            layer,
+            order: 'desc',
+            page: 1,
+            pageSize: 40,
+            ...(trimmedQuery ? { q: trimmedQuery } : {}),
+          },
+          bounded,
+        );
+        return parseAccountMemoryList(layer, raw);
+      }),
+    );
+    const items: SharedAccountMemoryItem[] = [];
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') items.push(...entry.value);
+    }
+    return items.sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  async deleteAccountMemory(
+    scope: PanabotScope,
+    id: string,
+    layer: AccountMemoryLayer,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
+    const procedureByLayer: Record<AccountMemoryLayer, string> = {
+      activity: 'userMemory.deleteActivity',
+      context: 'userMemory.deleteContext',
+      experience: 'userMemory.deleteExperience',
+      identity: 'userMemory.deleteIdentity',
+      preference: 'userMemory.deletePreference',
+    };
+    const result = await this.query(
+      scope.ownerKey,
+      procedureByLayer[layer],
+      { id },
+      signal,
+      'POST',
+    );
+    if (result === true) return true;
+    return z.object({ success: z.literal(true) }).safeParse(result).success;
   }
 
   async organizations(owner: string, fresh = false, signal?: AbortSignal): Promise<Member[]> {
