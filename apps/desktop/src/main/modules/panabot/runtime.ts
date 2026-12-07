@@ -149,6 +149,10 @@ function directUserChat(run: PanabotRun) {
   return run.origin === 'chat' && !run.parentId && !run.groupId && !run.workflow && !run.routine;
 }
 
+function interactiveUserRun(run: PanabotRun) {
+  return !run.routine;
+}
+
 const summaryOutputTokens = 2_048;
 
 export class PanabotRuntime {
@@ -531,12 +535,13 @@ export class PanabotRuntime {
       let dispatched: string | undefined;
       try {
         const directChat = directUserChat(run);
+        const interactive = interactiveUserRun(run);
         const direct =
           directChat &&
           (run.walletOrganizationId ?? worker.scope.organizationId) === worker.scope.organizationId;
         if (run.routine && worker.repo.routineAllowsComputer(run)) {
           computer = await this.scheduledComputer?.open(worker.scope, run, deadline);
-        } else if (direct) {
+        } else if (interactive) {
           computer = this.getComputer(worker.scope, run);
         }
         let signal = computer ? AbortSignal.any([deadline, computer.signal]) : deadline;
@@ -552,7 +557,7 @@ export class PanabotRuntime {
         const redact = this.vaultRedactor(worker.directory);
         const sanitize = (text: string) => redact(redactSensitiveText(text));
         const approve = (request: Omit<ConnectorApproval, 'botName'>) =>
-          run.origin === 'chat' && !run.parentId
+          interactive
             ? this.approveConnector(
                 {
                   args: sanitize(request.args).slice(0, 2_000),
@@ -727,7 +732,7 @@ export class PanabotRuntime {
           check();
           const desktopAtDispatch = computer;
           const mayRequestDesktop = !!(
-            direct &&
+            interactive &&
             !computer &&
             !desktopAccessRequested &&
             this.requestComputer
@@ -736,8 +741,9 @@ export class PanabotRuntime {
           const browserAvailable = reader?.available(worker.scope, run.botId);
           const browserAutomationAvailable = Boolean(
             reader?.automation &&
-            (direct || (run.routine && worker.repo.routineAllowsComputer(run))),
+            (interactive || (run.routine && worker.repo.routineAllowsComputer(run))),
           );
+          if (browserAutomationAvailable) lastTurn = Math.max(lastTurn, 32);
           const outbound: ModelMessage[] = messages.map((message) => ({
             ...message,
             content: redact(redactSensitiveText(message.content)),
@@ -1326,7 +1332,12 @@ export class PanabotRuntime {
                 if (!browserAutomationAvailable || !reader?.automation) {
                   output = JSON.stringify({ status: 'unavailable' });
                 } else {
-                  const handle = await reader.automation(worker.scope, run.botId);
+                  const browserSessionKey = run.workflow
+                    ? `workflow-${run.workflow.executionId}`
+                    : run.groupId
+                      ? `group-${run.groupId}`
+                      : run.botId;
+                  const handle = await reader.automation(worker.scope, browserSessionKey);
                   const action = await executeBrowserAutomationTool(
                     call.function.name,
                     call.function.arguments,
@@ -2054,7 +2065,12 @@ export class PanabotRuntime {
             ...invokedSkills.map(
               (skill) => `Invoked skill ${skill.name} ($${skill.slug}):\n${skill.content}`,
             ),
-            'Use local filesystem tools (fs_list_dir, fs_read_file, fs_write_file, fs_edit_file, fs_glob, fs_grep) and shell tools (shell_run) for file and command tasks instead of clicking GUI windows. Call request_desktop_access first if system/computer tools are not yet enabled.',
+            'Use built-in browser tools (browser_navigate, browser_snapshot, browser_read_page, browser_click, browser_fill, browser_screenshot) to open and inspect websites. Use local filesystem tools (fs_list_dir, fs_read_file, fs_write_file, fs_edit_file, fs_glob, fs_grep), shell tools (shell_run), and desktop tools for local computer tasks. Call request_desktop_access first whenever full local system, file, shell, or OS desktop control is needed.',
+            ...(run.workflow
+              ? [
+                  'All steps in this workflow share the same open browser session and approved system/desktop access.',
+                ]
+              : []),
             ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
             ...(connectedSummary ? [connectedSummary] : []),

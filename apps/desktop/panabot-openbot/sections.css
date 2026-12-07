@@ -447,8 +447,127 @@
 }
 .panabot-workflow .panabot-run-steps > li {
   border-block-start: 1px solid var(--openbot-border);
-  padding: 8px 4px;
+  padding: 10px 8px;
   overflow-wrap: anywhere;
+}
+.panabot-wf-exec-card {
+  position: relative;
+  overflow: hidden;
+}
+.panabot-wf-exec-card[data-tone='running'] {
+  border-color: color-mix(in srgb, var(--openbot-warning) 42%, var(--openbot-border));
+}
+.panabot-wf-progress-bar {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: 2.5px;
+  background: color-mix(in srgb, var(--openbot-warning) 18%, transparent);
+  overflow: hidden;
+}
+.panabot-wf-progress-fill {
+  inline-size: 40%;
+  block-size: 100%;
+  background: var(--openbot-warning);
+  animation: panabot-wf-indeterminate 1.4s ease-in-out infinite;
+}
+@keyframes panabot-wf-indeterminate {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+.panabot-wf-exec-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.panabot-wf-exec-summary-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+}
+.panabot-wf-exec-summary-meta {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-xs, 12px);
+}
+.panabot-wf-step-counter {
+  padding: 1px 7px;
+  border: 1px solid var(--openbot-border);
+  border-radius: 999px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--openbot-text-secondary);
+}
+.panabot-wf-status-dot {
+  flex: none;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 999px;
+  background: var(--openbot-text-muted);
+}
+.panabot-wf-status-dot[data-tone='running'] {
+  background: var(--openbot-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--openbot-warning) 24%, transparent);
+  animation: panabot-live-pulse 1.2s ease-in-out infinite;
+}
+.panabot-wf-status-dot[data-tone='succeeded'] {
+  background: var(--openbot-success, #22c55e);
+}
+.panabot-wf-status-dot[data-tone='error'] {
+  background: var(--openbot-danger, #ef4444);
+}
+.panabot-wf-step-item {
+  display: grid;
+  gap: 6px;
+  border-radius: 10px;
+  transition: background-color 140ms ease, border-color 140ms ease;
+}
+.panabot-wf-step-item[data-tone='running'] {
+  border: 1px solid color-mix(in srgb, var(--openbot-warning) 35%, var(--openbot-border));
+  background: color-mix(in srgb, var(--openbot-bg-surface) 92%, var(--openbot-warning-soft));
+  padding: 10px 12px;
+}
+.panabot-wf-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.panabot-wf-step-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.panabot-wf-step-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  border: 1px solid var(--openbot-border);
+  color: var(--openbot-text-secondary);
+}
+.panabot-wf-step-badge[data-tone='running'] {
+  border-color: color-mix(in srgb, var(--openbot-warning) 45%, transparent);
+  background: color-mix(in srgb, var(--openbot-warning) 14%, transparent);
+  color: var(--openbot-warning);
+}
+.panabot-wf-step-badge[data-tone='succeeded'] {
+  border-color: color-mix(in srgb, var(--openbot-success, #22c55e) 40%, transparent);
+  color: var(--openbot-success, #22c55e);
+}
+.panabot-wf-step-badge[data-tone='error'] {
+  border-color: color-mix(in srgb, var(--openbot-danger, #ef4444) 40%, transparent);
+  color: var(--openbot-danger, #ef4444);
+}
+.panabot-wf-step-output {
+  margin-block-start: 2px;
 }
 .panabot-workflow .panabot-run-reason {
   margin-block: 4px;

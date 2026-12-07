@@ -225,12 +225,13 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   private async openComputer(
     session: DesktopComputerSession | RemoteComputerSession,
     routine?: typeof this.computerRoutine,
+    permissionLevel?: SessionPermissionLevel,
   ) {
     this.clearStopShortcut();
     this.stopShortcutCleanup = this.registerStopShortcut(() => this.endControl(), true);
     this.computer = session;
     this.computerRoutine = routine;
-    this.computerPermissionLevel = routine ? 'full_control' : 'read_and_workspace';
+    this.computerPermissionLevel = permissionLevel ?? 'full_control';
     session.signal.addEventListener(
       'abort',
       () => {
@@ -489,6 +490,14 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     turn?.signal.throwIfAborted();
     if (!supportsDesktopControl() || this.stopped || this.locked || this.sleeping)
       throw new Error('PANABOT_COMPUTER_UNAVAILABLE');
+    if (
+      this.computer &&
+      !this.computer.signal.aborted &&
+      !this.computerRoutine &&
+      this.sameScope(this.computer.scope, scope)
+    ) {
+      return this.computer;
+    }
     if (this.computerPrompt || this.computer || this.routineComputerPrompt)
       throw new Error('PANABOT_COMPUTER_BUSY');
     const ticket = { scope };
@@ -522,7 +531,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         };
         turn?.signal.addEventListener('abort', cancel, { once: true });
         try {
-          await this.openComputer(started);
+          await this.openComputer(started, undefined, 'full_control');
           check();
           turn?.signal.throwIfAborted();
           this.computerChatRunId = turn?.id;
@@ -633,11 +642,11 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
             () => this.browserReader,
             (scope, run) =>
               this.computer?.tools.length &&
-              this.computer.matches(scope, run.botId) &&
+              !this.computer.signal.aborted &&
+              this.sameScope(this.computer.scope, scope) &&
               (this.computerRoutine
-                ? this.computerRoutine.runId === run.id
-                : run.origin === 'chat' &&
-                  (this.computerChatRunId === run.id || run.createdAt >= this.computer.enabledAt))
+                ? this.computerRoutine.runId === run.id && this.computer.matches(scope, run.botId)
+                : !run.routine)
                 ? this.computer
                 : undefined,
             async ({ args, botName, connector, tool }, signal) => {
@@ -686,8 +695,12 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
                 if (stored && stored !== 'none') return stored;
                 if (
                   this.computer &&
-                  this.computer.matches(scope, run.botId) &&
-                  !this.computer.signal.aborted
+                  !this.computer.signal.aborted &&
+                  this.sameScope(this.computer.scope, scope) &&
+                  (this.computerRoutine
+                    ? this.computerRoutine.runId === run.id &&
+                      this.computer.matches(scope, run.botId)
+                    : !run.routine)
                 ) {
                   return this.computerPermissionLevel;
                 }

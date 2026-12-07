@@ -660,6 +660,91 @@ describe('desktop device, account and model boundary', () => {
     },
   );
 
+  it('allows multi-step workflows to request system/desktop access and share one browser session across agents', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const firstBot = await bot(s);
+    const secondBot = (
+      await runtime.send(s, {
+        commandId: uuid(),
+        instructions: 'Read open page and summarize',
+        model: 'managed/test',
+        name: 'Analyst',
+        type: 'saveBot',
+      })
+    ).bots.find((b) => b.id !== firstBot)!.id;
+
+    const wfState = await runtime.send(s, {
+      commandId: uuid(),
+      name: 'Web + System Flow',
+      steps: [
+        { botId: firstBot, instruction: 'Open time.ir and request desktop access' },
+        { botId: secondBot, instruction: 'Read the open page and verify desktop tools' },
+      ],
+      type: 'saveWorkflow',
+    });
+    const [workflow] = wfState.workflows;
+
+    const desktopCall = vi
+      .fn<ComputerSession['call']>()
+      .mockResolvedValue({ text: 'Desktop window OK' });
+    requestComputer = vi.fn(async () => {
+      computer = {
+        call: desktopCall,
+        signal: new AbortController().signal,
+        tools: [
+          {
+            function: {
+              description: 'List windows',
+              name: 'desktop_list_windows',
+              parameters: {},
+            },
+            type: 'function',
+          },
+        ],
+      };
+      return computer;
+    });
+
+    reply = ({ messages, tools }) => {
+      const names = tools?.map(({ function: tool }) => tool.name) ?? [];
+      const userPrompt = messages.find((m) => m.role === 'user')?.content ?? '';
+      const last = messages.at(-1)!;
+      if (userPrompt.includes('Open time.ir')) {
+        if (last.role === 'user') {
+          expect(names).toContain('request_desktop_access');
+          return toolReply('request_desktop_access', {});
+        }
+        if (last.content.includes('"status":"granted"')) {
+          expect(names).toContain('desktop_list_windows');
+          return toolReply('desktop_list_windows', {});
+        }
+        return frame('text', 'Opened time.ir') + frame('stop', 'stop');
+      }
+      // Step 2 (different agent) automatically inherits the approved desktop session
+      if (last.role === 'user') {
+        expect(names).toContain('desktop_list_windows');
+        return toolReply('desktop_list_windows', {});
+      }
+      return frame('text', 'Step 2 complete') + frame('stop', 'stop');
+    };
+
+    await runtime.send(s, {
+      commandId: uuid(),
+      expectedRevision: workflow.revision,
+      id: workflow.id,
+      prompt: 'Run workflow',
+      type: 'startWorkflow',
+    });
+    await vi.waitFor(async () => {
+      const runs = (await snapshot(s)).runs;
+      expect(runs).toHaveLength(2);
+      expect(runs.every((r) => r.status === 'succeeded')).toBe(true);
+    });
+    expect(requestComputer).toHaveBeenCalledOnce();
+    expect(desktopCall).toHaveBeenCalledTimes(2);
+  });
+
   it('reports an expired run separately and keeps the outstanding request uncertain', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
