@@ -279,6 +279,23 @@ describe('parityBridge', () => {
       );
       const afterDelete = await collectParityState(workspace, unifiedDeps);
       expect(afterDelete.memories?.some((m) => m.id === 'pref-shared-1')).toBe(false);
+
+      // Organization workspace also stays unified with PanaChat shared memory
+      const orgWorkspace: Workspace = {
+        ...workspace,
+        scope: { organizationId: 'org-test', ownerKey: 'owner-1' },
+      };
+      const orgState = await collectParityState(orgWorkspace, unifiedDeps);
+      expect(orgState.memorySync).toEqual({
+        accountEnabled: true,
+        mode: 'unified_shared',
+        synced: true,
+      });
+      expect(
+        orgState.memories?.some(
+          (m) => m.content === 'Unified note from Control Center' && m.source === 'panachat',
+        ),
+      ).toBe(true);
     } finally {
       repo.close();
     }

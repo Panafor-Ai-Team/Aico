@@ -233,7 +233,7 @@ export default function Workspace({
   }, [latestMemorySave, refreshAccountMemory]);
   const workspaceReady = !!snapshot;
   useEffect(() => {
-    if (!workspaceReady || !accountMemoryEnabled || scope.organizationId !== null) return;
+    if (!workspaceReady || !accountMemoryEnabled) return;
     const bridge = getPanabotBridge();
     const configure = (enabled: boolean) => {
       void bridge
@@ -246,7 +246,7 @@ export default function Workspace({
     };
     configure(true);
     return () => configure(false);
-  }, [accountMemoryEnabled, autoExtract, scope.organizationId, scope.ownerKey, workspaceReady]);
+  }, [accountMemoryEnabled, autoExtract, scope.ownerKey, workspaceReady]);
   const {
     balances,
     isLoading: walletBalancesLoading,
@@ -402,10 +402,7 @@ export default function Workspace({
         return null;
       }
       case 'command': {
-        if (
-          scope.organizationId === null &&
-          ['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type)
-        )
+        if (['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type))
           await configureMemory();
         // Preserve the child's journal key when a saved request is retried.
         try {
@@ -419,7 +416,6 @@ export default function Workspace({
         }
       }
       case 'remember': {
-        if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
         if (!accountMemoryEnabled) throw new Error('PANABOT_MEMORY_DISABLED');
         await configureMemory();
         const saved = await bridge.remember({ scope, text: action.text });
@@ -482,10 +478,7 @@ export default function Workspace({
       }
       case 'parityAction': {
         if (!bridge.parityAction) return null;
-        if (
-          scope.organizationId === null &&
-          (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory')
-        ) {
+        if (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory') {
           await configureMemory();
         }
         const result = await bridge.parityAction({
@@ -518,7 +511,13 @@ export default function Workspace({
       }
       case 'openMemory': {
         await bridge.stopComputer({ scope, sessionOnly: true });
-        useElectronStore.getState().addTab('/memory');
+        const target = scope.organizationId
+          ? workspaces.find(
+              ({ id, slug }) =>
+                id === scope.organizationId || (organizationSlug && slug === organizationSlug),
+            )
+          : undefined;
+        useElectronStore.getState().addTab(target ? `/${target.slug}/memory` : '/memory');
         return null;
       }
       case 'openWallet': {

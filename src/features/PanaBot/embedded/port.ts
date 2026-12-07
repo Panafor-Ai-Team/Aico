@@ -75,6 +75,7 @@ const allowedParityActions: ReadonlySet<unknown> = new Set([
   'saveVaultSecret',
   'deleteVaultSecret',
   'deleteMemory',
+  'saveMemory',
   'openSitePreview',
   'openWhatsApp',
   'runWorkflowGraph',
@@ -139,6 +140,7 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openConnections'), resume }).strict(),
+  z.object({ type: z.literal('openMemory') }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
   z.object({ type: z.literal('refreshWalletBalances') }).strict(),
   z.object({ text: z.string().trim().min(1).max(2000), type: z.literal('remember') }).strict(),

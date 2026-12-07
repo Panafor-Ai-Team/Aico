@@ -369,11 +369,7 @@ export class PanabotRuntime {
   }
 
   private canUseAccountMemory(scope: PanabotScope) {
-    return (
-      scope.organizationId === null &&
-      this.accountMemory?.ownerKey === scope.ownerKey &&
-      this.accountMemory.enabled
-    );
+    return this.accountMemory?.ownerKey === scope.ownerKey && this.accountMemory.enabled;
   }
 
   isAccountMemoryEnabled(scope: PanabotScope) {
@@ -385,7 +381,6 @@ export class PanabotRuntime {
     input: unknown,
     kind: AccountMemoryProposal['kind'] = 'context',
   ) {
-    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const note = accountMemoryNoteSchema.safeParse(input);
     if (!note.success) throw new Error('PANABOT_INVALID_INPUT');
     return this.withWorkspace(scope, ({ directory }, check) => {
@@ -401,7 +396,6 @@ export class PanabotRuntime {
     scope: PanabotScope,
     query?: string,
   ): Promise<{ enabled: boolean; items: SharedAccountMemoryItem[]; synced: boolean }> {
-    if (scope.organizationId) return { enabled: false, items: [], synced: false };
     try {
       const items = await this.model.listAccountMemories(scope, query);
       return {
@@ -419,7 +413,6 @@ export class PanabotRuntime {
   }
 
   async deleteAccountMemory(scope: PanabotScope, id: string, layer: AccountMemoryLayer) {
-    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     return this.model.deleteAccountMemory(scope, id, layer);
   }
 
@@ -650,9 +643,7 @@ export class PanabotRuntime {
           messages.splice(1, 0, ...conversationMessages(context.recent, summary, sanitize));
         }
         const mayExtract = () =>
-          !payer.organizationId &&
-          this.canUseAccountMemory(worker.scope) &&
-          this.accountMemory?.autoExtract === true;
+          this.canUseAccountMemory(worker.scope) && this.accountMemory?.autoExtract === true;
         const extractionCandidate =
           run.origin === 'chat' &&
           !run.questions?.length &&
@@ -661,7 +652,7 @@ export class PanabotRuntime {
         let sharedMemoryMutated = false;
         let sharedMemory: RetrievedAccountMemory | null | undefined;
         const accountMemory = async (firstTurn: boolean) => {
-          if (payer.organizationId || !this.canUseAccountMemory(worker.scope)) return;
+          if (!this.canUseAccountMemory(worker.scope)) return;
           if (sharedMemory === undefined) {
             // Workflow prompts append contact data and predecessor output. Use
             // the starting request as the search query.
@@ -1247,8 +1238,7 @@ export class PanabotRuntime {
                   ),
                 );
               } else if (isMemoryOrHistoryTool(call.function.name)) {
-                const useSharedMemory =
-                  !payer.organizationId && this.canUseAccountMemory(worker.scope);
+                const useSharedMemory = this.canUseAccountMemory(worker.scope);
                 if (useSharedMemory && call.function.name !== 'history_search') {
                   output = sanitize(
                     await this.executeUnifiedMemoryTool({

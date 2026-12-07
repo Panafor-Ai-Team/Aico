@@ -1470,52 +1470,38 @@ export function StudioView(props: {
                   class="panabot-memory-sync-pill"
                   data-synced={data()?.memorySync?.synced ? 'true' : 'false'}
                 >
-                  {data()?.memorySync?.mode === 'organization_local'
+                  {data()?.memorySync?.synced
                     ? props.state.locale.startsWith('fa')
-                      ? 'حافظه محلی تیمی'
+                      ? 'همگام با پاناچت'
                       : props.state.locale.startsWith('fr')
-                        ? 'Mémoire locale d’équipe'
-                        : 'Team Local Memory'
-                    : data()?.memorySync?.synced
-                      ? props.state.locale.startsWith('fa')
-                        ? 'همگام با پاناچت'
-                        : props.state.locale.startsWith('fr')
-                          ? 'Synchronisé avec PanaChat'
-                          : 'Synced with PanaChat'
-                      : props.state.locale.startsWith('fa')
-                        ? 'حالت محلی'
-                        : props.state.locale.startsWith('fr')
-                          ? 'Mode local'
-                          : 'Local Mode'}
+                        ? 'Synchronisé avec PanaChat'
+                        : 'Synced with PanaChat'
+                    : props.state.locale.startsWith('fa')
+                      ? 'حالت محلی (آفلاین)'
+                      : props.state.locale.startsWith('fr')
+                        ? 'Mode local (hors ligne)'
+                        : 'Local Mode (Offline)'}
                 </span>
-                <Show when={props.state.wallet.organizationId === null}>
-                  <Button
-                    disabled={busy()}
-                    size="sm"
-                    variant="outline"
-                    onClick={() => void props.client.request({ type: 'openMemory' })}
-                  >
-                    {props.state.locale.startsWith('fa')
-                      ? 'باز کردن صفحه حافظه پاناچت'
-                      : props.state.locale.startsWith('fr')
-                        ? 'Ouvrir Mémoire PanaChat'
-                        : 'Open PanaChat Memory'}
-                  </Button>
-                </Show>
+                <Button
+                  disabled={busy()}
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void props.client.request({ type: 'openMemory' })}
+                >
+                  {props.state.locale.startsWith('fa')
+                    ? 'باز کردن صفحه حافظه پاناچت'
+                    : props.state.locale.startsWith('fr')
+                      ? 'Ouvrir Mémoire PanaChat'
+                      : 'Open PanaChat Memory'}
+                </Button>
               </div>
             </div>
             <p class="panabot-studio-muted">
-              {data()?.memorySync?.mode === 'organization_local'
-                ? props.state.locale.startsWith('fa')
-                  ? 'در فضای کاری تیمی، حافظه شخصی پاناچت جدا نگه داشته می‌شود و فقط حافظه‌های محلی این فضا نمایش داده می‌شوند.'
-                  : props.state.locale.startsWith('fr')
-                    ? 'Dans un espace d’équipe, votre mémoire personnelle PanaChat reste isolée.'
-                    : 'In team workspaces, your personal PanaChat memory stays isolated; only workspace notes are shown here.'
-                : props.state.locale.startsWith('fa')
-                  ? 'همه حافظه‌های پاناچت و پانابات یکپارچه هستند؛ هر موردی که اینجا یا در گفتگوها ذخیره یا حذف شود در هر دو بخش همگام می‌شود.'
-                  : props.state.locale.startsWith('fr')
-                    ? 'Les mémoires PanaChat et PanaBot sont unifiées et synchronisées dans les deux sens.'
-                    : 'PanaChat and PanaBot share one unified memory. Anything saved or removed here syncs immediately across both.'}
+              {props.state.locale.startsWith('fa')
+                ? 'همه حافظه‌های پاناچت و پانابات در فضای شخصی و سازمانی یکپارچه هستند؛ هر موردی که اینجا یا در گفتگوها ذخیره یا حذف شود در هر دو بخش همگام می‌شود.'
+                : props.state.locale.startsWith('fr')
+                  ? 'Les mémoires PanaChat et PanaBot sont unifiées et synchronisées dans tous vos espaces.'
+                  : 'PanaChat and PanaBot share one unified memory across personal and organization workspaces. Anything saved or removed here syncs immediately across both.'}
             </p>
             <div class="panabot-studio-form-grid" data-cols="2">
               <Input

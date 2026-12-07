@@ -893,7 +893,7 @@ export class PanabotManagedModel {
     signal: AbortSignal,
     sanitize: (text: string) => string,
   ) {
-    if (scope.organizationId || !query) return;
+    if (!query) return;
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
     try {
       const notes = await this.query(
@@ -924,7 +924,6 @@ export class PanabotManagedModel {
     signal?: AbortSignal,
     tags: string[] = [],
   ) {
-    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const result = await this.query(
       scope.ownerKey,
       kind === 'context'
@@ -943,7 +942,6 @@ export class PanabotManagedModel {
     query?: string,
     signal?: AbortSignal,
   ): Promise<SharedAccountMemoryItem[]> {
-    if (scope.organizationId) return [];
     const timeout = AbortSignal.timeout(5000);
     const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
     const trimmedQuery = query?.trim() || undefined;
@@ -977,7 +975,6 @@ export class PanabotManagedModel {
     layer: AccountMemoryLayer,
     signal?: AbortSignal,
   ): Promise<boolean> {
-    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const procedureByLayer: Record<AccountMemoryLayer, string> = {
       activity: 'userMemory.deleteActivity',
       context: 'userMemory.deleteContext',
@@ -1174,7 +1171,7 @@ export class PanabotManagedModel {
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
     if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
-    const memory = scope.organizationId ? undefined : await accountMemory?.();
+    const memory = await accountMemory?.();
     const memoryPrompt = memory?.prompt;
     const list = memory?.extract ? [...tools, saveAccountMemoryTool] : tools;
     const firstUser = memoryPrompt ? messages.findIndex(({ role }) => role === 'user') : -1;

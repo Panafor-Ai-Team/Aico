@@ -135,6 +135,26 @@ it('forwards valid parityState and parityAction requests to the host', async () 
     type: 'response',
   });
   expect(run).toHaveBeenNthCalledWith(2, parityAction);
+
+  const saveMemoryAction = {
+    action: { content: 'Unified memory note', kind: 'context', type: 'saveMemory' },
+    botId,
+    type: 'parityAction',
+  };
+  await expect(request({ action: saveMemoryAction, id: 3, type: 'request' })).resolves.toEqual({
+    id: 3,
+    result: { sequence: 4 },
+    type: 'response',
+  });
+  expect(run).toHaveBeenNthCalledWith(3, saveMemoryAction);
+
+  const openMemoryAction = { type: 'openMemory' };
+  await expect(request({ action: openMemoryAction, id: 4, type: 'request' })).resolves.toEqual({
+    id: 4,
+    result: { sequence: 4 },
+    type: 'response',
+  });
+  expect(run).toHaveBeenNthCalledWith(4, openMemoryAction);
 });
 
 it('forwards personal and organization wallet selections to the host', async () => {

@@ -250,10 +250,6 @@ export function Conversation(props: {
         .slice(remember[0].length)
         .replace(/^\s*[:：]\s*/u, '')
         .trim();
-      if (props.state.wallet.organizationId) {
-        setMemoryNotice('memoryPersonal');
-        return false;
-      }
       if (!props.state.accountMemoryEnabled) {
         setMemoryNotice('memoryDisabled');
         return false;

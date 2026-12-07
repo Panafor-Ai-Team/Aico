@@ -1018,7 +1018,7 @@ describe('desktop device, account and model boundary', () => {
     expect((await snapshot(personal)).runs[0]?.prompt).toBe('What is the project called?');
   });
 
-  it('keeps personal memory out of organizations and continues chat when memory is off or unavailable', async () => {
+  it('shares unified PanaChat memory across personal and organization workspaces and continues chat when memory is off or unavailable', async () => {
     runtime.setConsent(true);
     const personal = await scope();
     const team = await scope('acme');
@@ -1049,7 +1049,8 @@ describe('desktop device, account and model boundary', () => {
     await expect(runtime.remember(personal, 'A note')).rejects.toThrow('PANABOT_MEMORY_DISABLED');
     await send(personal, personalBot, 'Local mode');
     await runtime.configureAccountMemory(personal.ownerKey, true);
-    await expect(runtime.remember(team, 'A note')).rejects.toThrow('PANABOT_MEMORY_PERSONAL_ONLY');
+    await expect(runtime.remember(team, 'Team shared note')).resolves.toBe(true);
+    expect(accountNotes).toEqual(['Team shared note']);
     await expect(runtime.remember(personal, 'password=fixturecredential')).rejects.toThrow(
       'PANABOT_MEMORY_SENSITIVE',
     );
@@ -1057,25 +1058,33 @@ describe('desktop device, account and model boundary', () => {
       'PANABOT_INVALID_INPUT',
     );
     await send(team, teamBot, 'Organization mode');
+    expect(post().messages.at(-1).content).toContain('<account_memory>');
+    expect(post().messages.at(-1).content).toContain('Team shared note');
     await send(personal, personalBot, 'Run paid by organization', 'acme');
-    expect(searchCalls()).toHaveLength(0);
-    expect(post().messages.at(-1).content).not.toContain('<account_memory>');
-    expect(accountNotes).toEqual([]);
+    expect(searchCalls()).toHaveLength(2);
+    expect(
+      post().messages.some(({ content }: { content: string }) =>
+        content.includes('<account_memory>'),
+      ),
+    ).toBe(true);
 
     await runtime.configureAccountMemory(personal.ownerKey, true, true);
     memoryAvailable = false;
+    const personaBeforeOutage = calls.filter(({ path }) => path.endsWith('getPersona')).length;
     await send(personal, personalBot, 'Memory service is unreachable');
-    expect(searchCalls()).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(3);
     expect(post().messages.at(-1).content).toBe('Memory service is unreachable');
     expect(
       post().tools?.some(
         ({ function: tool }: { function: { name: string } }) => tool.name === 'save_account_memory',
       ),
     ).toBe(false);
-    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(0);
+    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(
+      personaBeforeOutage,
+    );
     await runtime.configureAccountMemory(personal.ownerKey, false);
     await send(personal, personalBot, 'Memory disabled in settings');
-    expect(searchCalls()).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(3);
   });
 
   it('unifies memory_save, memory_search, and memory_delete tools with shared PanaChat memory', async () => {
@@ -1123,7 +1132,13 @@ describe('desktop device, account and model boundary', () => {
     expect(calls.some(({ path }) => path.endsWith('deleteContext'))).toBe(true);
     expect(accountNotes).toEqual([]);
     expect((await snapshot(personal)).runs[0]?.memorySaved).toBeTruthy();
-    expect((await runtime.listAccountMemories(team)).items).toEqual([]);
+
+    await runtime.remember(team, 'Shared across org and personal');
+    const teamListed = await runtime.listAccountMemories(team);
+    expect(teamListed.synced).toBe(true);
+    expect(teamListed.items.some((item) => item.content === 'Shared across org and personal')).toBe(
+      true,
+    );
   });
 
   it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {

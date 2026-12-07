@@ -251,12 +251,11 @@ export async function collectParityState(
     vaultAvailable = false;
     vaultSecrets = [];
   }
-  const sharedMemoryResult =
-    scope.organizationId === null && deps.listAccountMemories
-      ? await deps
-          .listAccountMemories(scope)
-          .catch(() => ({ enabled: false, items: [] as SharedAccountMemoryItem[], synced: false }))
-      : { enabled: false, items: [] as SharedAccountMemoryItem[], synced: false };
+  const sharedMemoryResult = deps.listAccountMemories
+    ? await deps
+        .listAccountMemories(scope)
+        .catch(() => ({ enabled: false, items: [] as SharedAccountMemoryItem[], synced: false }))
+    : { enabled: false, items: [] as SharedAccountMemoryItem[], synced: false };
   const sharedMemories: NonNullable<PanabotParityState['memories']> = sharedMemoryResult.items.map(
     (item) => ({
       content: item.content,
@@ -360,7 +359,7 @@ export async function collectParityState(
     memories: mergedMemories,
     memorySync: {
       accountEnabled: sharedMemoryResult.enabled,
-      mode: scope.organizationId === null ? 'unified_shared' : 'organization_local',
+      mode: 'unified_shared',
       synced: sharedMemoryResult.synced,
     },
     permissionLevel: deps.getPermissionLevel(scope),
@@ -652,7 +651,7 @@ export async function runParityAction(
     }
     case 'saveMemory': {
       const kind = action.kind ?? 'context';
-      if (scope.organizationId === null && deps.saveAccountMemory) {
+      if (deps.saveAccountMemory) {
         const saved = await deps.saveAccountMemory(scope, action.content, kind);
         return { saved, source: 'panachat' };
       }
