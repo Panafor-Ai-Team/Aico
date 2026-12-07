@@ -708,7 +708,7 @@ export class PanabotRuntime {
             reader?.automation &&
             (direct || (run.routine && worker.repo.routineAllowsComputer(run))),
           );
-          const outbound = messages.map((message) => ({
+          const outbound: ModelMessage[] = messages.map((message) => ({
             ...message,
             content: redact(redactSensitiveText(message.content)),
             ...(message.tool_calls && {
@@ -718,9 +718,15 @@ export class PanabotRuntime {
               })),
             }),
           }));
-          if (turn === lastTurn)
+          if (turn === lastTurn) {
             outbound[0]!.content +=
               '\n\nTool execution has ended for this request. Give the final answer using the completed tool results. Explain anything you could not verify.';
+            outbound.push({
+              content:
+                'Tool execution has ended for this request and no tools are available. Do NOT call any tools or output tool tags. Write your complete final answer for the user now based on the results gathered so far, and clearly note anything you could not verify.',
+              role: 'user',
+            });
+          }
           const activeRichOutputTools = questionsAvailable
             ? richOutputTools
             : richOutputTools.filter((t) => t.function.name !== 'ask_user_form');
@@ -804,6 +810,26 @@ export class PanabotRuntime {
           }
           received = true;
           settle(response);
+          if (turn === lastTurn && (response.hasRawToolCall || response.calls.length > 0)) {
+            const recoveryOutbound = [
+              ...outbound,
+              {
+                content:
+                  'Your previous output attempted a tool call, but tool execution is finished and no tools exist. Reply directly to the user in plain text or markdown with your complete final answer now. Do not output <tool_call> or JSON tool syntax.',
+                role: 'user' as const,
+              },
+            ];
+            active.text = '';
+            const recovery = await this.model.complete(
+              payer,
+              activeModelId,
+              recoveryOutbound,
+              signal,
+              { ...requestOpts, tools: [] },
+            );
+            settle(recovery);
+            response = recovery;
+          }
           if (response.hasRawToolCall && !response.calls.length)
             throw new Error(turn === lastTurn ? 'PANABOT_TOOL_LIMIT' : 'PANABOT_TOOL_INPUT');
           if (!response.calls.length) {
@@ -829,7 +855,7 @@ export class PanabotRuntime {
                 isShellTool(tool.name),
             )
           )
-            lastTurn = Math.max(lastTurn, 24);
+            lastTurn = Math.max(lastTurn, 32);
           if (
             questionsAvailable &&
             turn < lastTurn &&
@@ -1346,6 +1372,13 @@ export class PanabotRuntime {
           }
           active.activeTool = undefined;
           if (waiting) break;
+          const remainingToolTurns = lastTurn - 1 - turn;
+          if (remainingToolTurns === 3 || remainingToolTurns === 1) {
+            const lastToolMessage = messages.at(-1);
+            if (lastToolMessage && lastToolMessage.role === 'tool') {
+              lastToolMessage.content += `\n\n[System budget notice: ${remainingToolTurns} tool turn${remainingToolTurns === 1 ? '' : 's'} left before tool execution ends. Wrap up remaining reads now and prepare a complete final answer for the user.]`;
+            }
+          }
           if (desktopImage) {
             // Keep only the most recent screen image in this run's transient model context.
             for (const message of messages) delete message.desktopImage;

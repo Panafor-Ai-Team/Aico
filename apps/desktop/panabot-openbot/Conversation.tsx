@@ -574,12 +574,9 @@ export function Conversation(props: {
           <>
             <Show when={activeTool()}>
               {(tool) => (
-                <div class="composer-notice panabot-run-notice panabot-tool-badge" role="status">
-                  <span class="panabot-run-notice-message">
-                    <span>
-                      ⚙ <bdi dir="ltr">{tool()}</bdi>
-                    </span>
-                  </span>
+                <div class="panabot-tool-badge" dir="ltr" role="status">
+                  <span aria-hidden="true" class="panabot-tool-badge-dot" />
+                  <code class="panabot-tool-badge-name">{tool()}</code>
                 </div>
               )}
             </Show>

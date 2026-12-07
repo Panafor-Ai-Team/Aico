@@ -689,6 +689,58 @@ describe('desktop device, account and model boundary', () => {
     expect(desktopCall).toHaveBeenCalledTimes(32);
   });
 
+  it('recovers with a plain-text final synthesis turn if the model emits a raw tool call on lastTurn', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const botId = await bot(s);
+    const desktopCall = vi.fn<ComputerSession['call']>().mockResolvedValue({ text: 'Page facts' });
+    computer = {
+      call: desktopCall,
+      signal: new AbortController().signal,
+      tools: [
+        {
+          function: {
+            name: 'desktop_list_windows',
+            description: 'List windows',
+            parameters: {},
+          },
+          type: 'function',
+        },
+      ],
+    };
+    let step = 0;
+    let noToolCalls = 0;
+    reply = ({ tools }) => {
+      if (tools?.length) return toolReply('desktop_list_windows', { step: ++step });
+      noToolCalls += 1;
+      if (noToolCalls === 1) {
+        return (
+          frame('text', '<tool_call><function=desktop_list_windows></function></tool_call>') +
+          frame('stop', 'stop')
+        );
+      }
+      return (
+        frame('text', 'Final comparison summary from gathered results.') + frame('stop', 'stop')
+      );
+    };
+
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Compare three pages.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => {
+      const { runs } = await snapshot(s);
+      expect(runs[0]).toMatchObject({
+        result: 'Final comparison summary from gathered results.',
+        status: 'succeeded',
+      });
+    });
+    expect(noToolCalls).toBe(2);
+    expect(desktopCall).toHaveBeenCalledTimes(32);
+  });
+
   it.each([false, true])(
     'uses the shared connector only after an explicit decision (%s)',
     async (allowed) => {
