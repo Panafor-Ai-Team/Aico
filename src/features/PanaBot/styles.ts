@@ -56,6 +56,73 @@ export const styles = createStaticStyles(({ css }) => ({
     flex: 1;
     min-block-size: 0;
   `,
+  computerBanner: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+
+    min-block-size: 38px;
+    padding-block: 6px;
+    padding-inline: 16px;
+    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+
+    background: ${cssVar.colorBgLayout};
+  `,
+  computerBannerInfo: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+
+    min-inline-size: 0;
+
+    font-size: ${cssVar.fontSizeSM};
+    color: ${cssVar.colorText};
+  `,
+  computerLiveDot: css`
+    flex: none;
+
+    inline-size: 7px;
+    block-size: 7px;
+    border-radius: 999px;
+
+    background: ${cssVar.colorError};
+    box-shadow: 0 0 8px color-mix(in srgb, ${cssVar.colorError} 65%, transparent);
+  `,
+  computerLabel: css`
+    font-weight: 500;
+  `,
+  computerSeparator: css`
+    user-select: none;
+    color: ${cssVar.colorTextQuaternary};
+  `,
+  computerAgentName: css`
+    font-weight: 600;
+    color: ${cssVar.colorText};
+  `,
+  computerShortcut: css`
+    margin-inline-start: 4px;
+
+    font-family: ${cssVar.fontFamilyCode};
+    font-size: 11px;
+    line-height: 1;
+    color: ${cssVar.colorTextTertiary};
+  `,
+  alertBanner: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    align-items: center;
+    justify-content: space-between;
+
+    padding-block: 8px;
+    padding-inline: 16px;
+    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
+
+    background: ${cssVar.colorErrorBg};
+  `,
   workspaceStack: css`
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);

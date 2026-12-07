@@ -61,7 +61,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   private computerPrompt?: { scope: PanabotScope };
   private computerRoutine?: { id: string; runId: string };
   private routineComputerPrompt?: { id: string; scope: PanabotScope };
-  private readonly stopShortcut = 'Control+Alt+Shift+F12';
+  private readonly stopShortcut = 'Shift+Escape';
 
   private scopeKey(scope: PanabotScope) {
     return `${scope.ownerKey}:${scope.organizationId ?? ''}`;

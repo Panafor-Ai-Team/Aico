@@ -528,23 +528,43 @@ export default function Workspace({
   if (!snapshot || !state)
     return <WorkspaceStatus workspace={workspace} onRetry={error ? retryWorkspace : undefined} />;
 
+  const activeComputerBotName = computer.botId
+    ? snapshot.bots.find((bot) => bot.id === computer.botId)?.name
+    : undefined;
+
   return (
-    <Flexbox className={styles.embeddedLayout} gap={8}>
+    <Flexbox className={styles.embeddedLayout}>
       {showingPanel && <WorkspaceHeader />}
       {computer.botId && (
-        <div className={styles.row} role="status">
-          <Text>
-            {t('computer.active', {
-              name: snapshot.bots.find((bot) => bot.id === computer.botId)?.name,
-            })}
-          </Text>
-          <Button danger onClick={() => void computer.change()}>
+        <div
+          aria-label={t('computer.active', { name: activeComputerBotName })}
+          className={styles.computerBanner}
+          role="status"
+        >
+          <div className={styles.computerBannerInfo}>
+            <span aria-hidden className={styles.computerLiveDot} />
+            <span className={styles.computerLabel}>{t('computer.activeLabel')}</span>
+            {activeComputerBotName && (
+              <>
+                <span aria-hidden className={styles.computerSeparator}>
+                  ·
+                </span>
+                <span className={styles.computerAgentName} dir="auto">
+                  {activeComputerBotName}
+                </span>
+              </>
+            )}
+            <kbd className={styles.computerShortcut} dir="ltr">
+              Shift+Esc
+            </kbd>
+          </div>
+          <Button danger size="small" onClick={() => void computer.change()}>
             {t('computer.stop')}
           </Button>
         </div>
       )}
       {(error || catalog?.failed) && (
-        <div className={styles.row} role="alert">
+        <div className={styles.alertBanner} role="alert">
           <Text type="danger">{t(error ?? 'error.load')}</Text>
           <Button size="small" onClick={retryWorkspace}>
             {t('refresh')}
