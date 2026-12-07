@@ -68,7 +68,7 @@ export const styles = createStaticStyles(({ css }) => ({
     padding-inline: 16px;
     border-block-end: 1px solid ${cssVar.colorBorderSecondary};
 
-    background: ${cssVar.colorBgLayout};
+    background: ${cssVar.colorBgElevated};
   `,
   computerBannerInfo: css`
     display: flex;
@@ -104,11 +104,17 @@ export const styles = createStaticStyles(({ css }) => ({
   `,
   computerShortcut: css`
     margin-inline-start: 4px;
+    padding-block: 2px;
+    padding-inline: 6px;
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: 4px;
 
     font-family: ${cssVar.fontFamilyCode};
     font-size: 11px;
-    line-height: 1;
-    color: ${cssVar.colorTextTertiary};
+    line-height: 1.2;
+    color: ${cssVar.colorTextSecondary};
+
+    background: ${cssVar.colorFillQuaternary};
   `,
   alertBanner: css`
     display: flex;

@@ -2,7 +2,18 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import nodePath from 'node:path';
 
-import { app, dialog, globalShortcut, powerMonitor, safeStorage, shell } from 'electron';
+import {
+  app,
+  dialog,
+  type Event as ElectronEvent,
+  globalShortcut,
+  type Input,
+  powerMonitor,
+  safeStorage,
+  shell,
+  type WebContents,
+  webContents,
+} from 'electron';
 
 import type {
   ComputerSession,
@@ -41,6 +52,23 @@ function safeFailure(error: unknown): never {
   );
 }
 
+export function isStopShortcutInput(
+  input: Pick<
+    Input,
+    'alt' | 'code' | 'control' | 'isAutoRepeat' | 'key' | 'meta' | 'shift' | 'type'
+  >,
+): boolean {
+  return (
+    input.type === 'keyDown' &&
+    !input.isAutoRepeat &&
+    (input.key === 'Escape' || input.code === 'Escape') &&
+    input.shift &&
+    !input.control &&
+    !input.alt &&
+    !input.meta
+  );
+}
+
 export default class PanabotCtr extends ControllerModule implements PanabotBridge {
   static override readonly groupName = 'panabot';
   private computer?: DesktopComputerSession | RemoteComputerSession;
@@ -62,6 +90,58 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   private computerRoutine?: { id: string; runId: string };
   private routineComputerPrompt?: { id: string; scope: PanabotScope };
   private readonly stopShortcut = 'Shift+Escape';
+  private stopShortcutCleanup?: () => void;
+
+  private registerStopShortcut(onStop: () => void, requireGlobal = true): () => void {
+    const trigger = () => setImmediate(onStop);
+    const registeredGlobal = globalShortcut.register(this.stopShortcut, trigger);
+    if (requireGlobal && !registeredGlobal) {
+      throw new Error('PANABOT_COMPUTER_SHORTCUT');
+    }
+
+    const attached = new Set<WebContents>();
+    const onBeforeInput = (event: ElectronEvent, input: Input) => {
+      if (!isStopShortcutInput(input)) return;
+      event.preventDefault();
+      trigger();
+    };
+    const attach = (contents: WebContents) => {
+      if (!contents || contents.isDestroyed?.() || attached.has(contents)) return;
+      attached.add(contents);
+      contents.on('before-input-event', onBeforeInput);
+      contents.once?.('destroyed', () => attached.delete(contents));
+    };
+    const onWebContentsCreated = (_event: ElectronEvent, contents: WebContents) => {
+      attach(contents);
+    };
+
+    for (const contents of webContents?.getAllWebContents?.() ?? []) {
+      attach(contents);
+    }
+    app.on?.('web-contents-created', onWebContentsCreated);
+
+    let cleaned = false;
+    return () => {
+      if (cleaned) return;
+      cleaned = true;
+      app.off?.('web-contents-created', onWebContentsCreated);
+      for (const contents of attached) {
+        if (!contents.isDestroyed?.()) {
+          contents.off?.('before-input-event', onBeforeInput);
+        }
+      }
+      attached.clear();
+      if (registeredGlobal) {
+        globalShortcut.unregister(this.stopShortcut);
+      }
+    };
+  }
+
+  private clearStopShortcut() {
+    const cleanup = this.stopShortcutCleanup;
+    this.stopShortcutCleanup = undefined;
+    cleanup?.();
+  }
 
   private scopeKey(scope: PanabotScope) {
     return `${scope.ownerKey}:${scope.organizationId ?? ''}`;
@@ -115,7 +195,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
         const current = this.computer;
         this.computer = undefined;
         current.stop();
-        globalShortcut.unregister(this.stopShortcut);
+        this.clearStopShortcut();
       }
       if (this.remoteHost?.scopeKey === key) {
         this.remoteHost.stop();
@@ -134,7 +214,7 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     this.computer = undefined;
     if (current) {
       current.stop();
-      globalShortcut.unregister(this.stopShortcut);
+      this.clearStopShortcut();
     }
     if (this.remoteHost) {
       this.remoteHost.stop();
@@ -146,8 +226,8 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
     session: DesktopComputerSession | RemoteComputerSession,
     routine?: typeof this.computerRoutine,
   ) {
-    if (!globalShortcut.register(this.stopShortcut, () => this.endControl()))
-      throw new Error('PANABOT_COMPUTER_SHORTCUT');
+    this.clearStopShortcut();
+    this.stopShortcutCleanup = this.registerStopShortcut(() => this.endControl(), true);
     this.computer = session;
     this.computerRoutine = routine;
     this.computerPermissionLevel = routine ? 'full_control' : 'read_and_workspace';
@@ -309,14 +389,14 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
             return undefined;
           }
           const session = new DesktopComputerSession(verified, 'remote-host');
-          globalShortcut.register(this.stopShortcut, () => {
+          const unregisterShortcut = this.registerStopShortcut(() => {
             session.stop();
             this.endControl();
-          });
+          }, false);
           session.signal.addEventListener(
             'abort',
             () => {
-              if (!this.computer) globalShortcut.unregister(this.stopShortcut);
+              unregisterShortcut();
             },
             { once: true },
           );

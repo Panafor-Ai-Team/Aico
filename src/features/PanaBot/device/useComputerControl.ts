@@ -29,24 +29,29 @@ export function useComputerControl(scope: PanabotScope) {
     };
   }, [organizationId, ownerKey]);
 
+  const active = Boolean(status.botId);
   useEffect(() => {
     if (!status.supported) return;
-    const timer = setInterval(() => void refresh().catch(() => {}), 750);
+    const timer = setInterval(() => void refresh().catch(() => {}), active ? 250 : 750);
     return () => clearInterval(timer);
-  }, [refresh, status.supported]);
+  }, [active, refresh, status.supported]);
 
-  const change = async (botId?: string) => {
-    setBusy(true);
-    setFailed(false);
-    try {
-      if (botId) await getPanabotBridge().startComputer({ scope, botId });
-      else await getPanabotBridge().stopComputer({ scope });
-      await refresh();
-    } catch {
-      setFailed(true);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const change = useCallback(
+    async (botId?: string) => {
+      setBusy(true);
+      setFailed(false);
+      try {
+        const currentScope = { organizationId, ownerKey };
+        if (botId) await getPanabotBridge().startComputer({ scope: currentScope, botId });
+        else await getPanabotBridge().stopComputer({ scope: currentScope });
+        await refresh();
+      } catch {
+        setFailed(true);
+      } finally {
+        setBusy(false);
+      }
+    },
+    [organizationId, ownerKey, refresh],
+  );
   return { ...status, busy, failed, change };
 }

@@ -298,6 +298,13 @@ body,
   direction: ltr;
   unicode-bidi: isolate;
 }
+.panabot-conversation
+  > .composer-wrap
+  .mention-picker
+  [data-option-key^='skill:builtin:']
+  .mention-picker-badge {
+  display: none;
+}
 .sidebar-search-wrap {
   gap: 8px;
 }

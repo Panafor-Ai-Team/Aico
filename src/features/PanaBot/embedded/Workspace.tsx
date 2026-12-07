@@ -520,6 +520,26 @@ export default function Workspace({
     }
   };
 
+  const { botId: computerBotId, change: changeComputer } = computer;
+  useEffect(() => {
+    if (!computerBotId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event.repeat &&
+        (event.key === 'Escape' || event.code === 'Escape') &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        event.preventDefault();
+        void changeComputer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [changeComputer, computerBotId]);
+
   const retryWorkspace = () => {
     void refresh();
     setCatalog(undefined);
