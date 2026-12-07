@@ -249,7 +249,7 @@ export function GroupConversation(props: {
                   dir="auto"
                   maxlength={32_000}
                   placeholder={copy().placeholder}
-                  rows={2}
+                  rows={1}
                   value={draft()}
                   onValueChange={setDraft}
                   onKeyDown={(e: KeyboardEvent) => {

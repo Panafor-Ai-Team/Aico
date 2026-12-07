@@ -19,6 +19,17 @@ body,
   --panabot-number-variant: proportional-nums;
 }
 
+:root[dir='rtl'] :is(input, textarea):not([dir='ltr']):placeholder-shown {
+  direction: rtl;
+  text-align: right;
+}
+
+:root[dir='rtl'] :is(input, textarea):not([dir='ltr'])::placeholder {
+  direction: rtl;
+  unicode-bidi: plaintext;
+  text-align: right;
+}
+
 .panabot-workspace-toolbar {
   grid-area: 1 / 1 / 2 / -1;
   position: relative;
@@ -910,6 +921,15 @@ body,
   flex: 1 1 220px;
   inline-size: auto;
   min-inline-size: 0;
+  min-block-size: 36px;
+}
+
+.panabot-studio-inline-form > .ui-button,
+.panabot-studio-form-actions > .ui-button {
+  flex: none;
+  min-block-size: 36px;
+  padding-inline: 14px;
+  white-space: nowrap;
 }
 
 .panabot-studio-form-actions {
@@ -1117,20 +1137,45 @@ body,
 
 .panabot-group-composer {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 10px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--openbot-border);
+  margin-block-start: 4px;
+  padding: 6px 8px;
+  border: 1px solid var(--openbot-border-strong, var(--openbot-border));
+  border-radius: 14px;
+  background: var(--openbot-bg-control, var(--openbot-bg-surface));
+  transition: border-color 140ms ease;
+}
+
+.panabot-group-composer:focus-within {
+  border-color: var(--openbot-text-muted);
 }
 
 .panabot-group-composer > :is(textarea, .ui-textarea) {
   flex: 1;
   width: auto;
   min-inline-size: 0;
+  min-block-size: 36px;
+  max-block-size: 140px;
+  padding: 7px 6px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  resize: none;
+  line-height: 1.5;
+}
+
+.panabot-group-composer > :is(textarea, .ui-textarea):focus,
+.panabot-group-composer > :is(textarea, .ui-textarea):focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .panabot-group-composer > .ui-button {
   flex: none;
+  min-block-size: 36px;
+  padding-inline: 16px;
+  border-radius: 10px;
   white-space: nowrap;
 }
 
