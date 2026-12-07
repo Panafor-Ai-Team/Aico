@@ -64,6 +64,7 @@ cpSync(path.join(desktop, 'panabot-openbot'), entry, { recursive: true });
 // Share the calendar calculations and reply parsing with the desktop runtime.
 for (const sharedModule of [
   path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts'),
+  path.join('src', 'common', 'panabot', 'defaultSkills.ts'),
   path.join('src', 'common', 'panabot', 'responseText.ts'),
 ]) {
   const target = path.join(source, sharedModule);

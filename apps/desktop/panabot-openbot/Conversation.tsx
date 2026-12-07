@@ -17,6 +17,7 @@ import type {
   PanabotParityState,
   PanabotRun,
 } from '../src/common/panabot/contracts';
+import { DEFAULT_PANABOT_SKILLS, skillSlug } from '../src/common/panabot/defaultSkills';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
 import { labelsFor } from './labels';
@@ -63,6 +64,48 @@ export function Conversation(props: {
 }) {
   const copy = () => labelsFor(props.state.locale);
   const agent = createMemo(() => agentProfile(props.agent));
+  const agentSkills = createMemo(() => {
+    const lang = props.state.locale.startsWith('fa')
+      ? 'fa'
+      : props.state.locale.startsWith('fr')
+        ? 'fr'
+        : 'en';
+    const custom = props.state.snapshot.skills
+      .filter((skill) => skill.botIds.includes(props.agent.id))
+      .map((skill) => {
+        const slug = skillSlug(skill.name);
+        const firstLine = skill.content
+          .split(/\r?\n/u)
+          .map((line) => line.replace(/^#+\s*/u, '').trim())
+          .find(Boolean);
+        return {
+          availableVersion: skill.revision,
+          description: firstLine?.slice(0, 120),
+          enabled: true,
+          installedVersion: skill.revision,
+          name: skill.name,
+          origin: 'workspace' as const,
+          skillId: skill.id,
+          slug,
+          state: 'installed' as const,
+        };
+      });
+    const customSlugs = new Set(custom.map((item) => item.slug));
+    const defaults = DEFAULT_PANABOT_SKILLS.filter((skill) => !customSlugs.has(skill.slug)).map(
+      (skill) => ({
+        availableVersion: 1,
+        description: skill.description[lang],
+        enabled: true,
+        installedVersion: 1,
+        name: skill.name[lang],
+        origin: 'managed' as const,
+        skillId: `builtin:${skill.slug}`,
+        slug: skill.slug,
+        state: 'installed' as const,
+      }),
+    );
+    return [...custom, ...defaults];
+  });
   const [history, setHistory] = createSignal<PanabotRun[]>([]);
   const [more, setMore] = createSignal(true);
   const [historyFailed, setHistoryFailed] = createSignal(false);
@@ -426,6 +469,7 @@ export function Conversation(props: {
         messages={messages()}
         rowAttachments={files()}
         sendShortcut="enter"
+        skills={agentSkills()}
         task={activeTask()}
         waitsForAnswer={attentionRun()?.status === 'waiting_user'}
         attention={

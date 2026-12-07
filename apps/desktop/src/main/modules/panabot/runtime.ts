@@ -9,6 +9,7 @@ import type {
   PanabotScope,
   PanabotUsageRange,
 } from '~common/panabot/contracts';
+import { resolveInvokedSkills } from '~common/panabot/defaultSkills';
 
 import {
   accountMemoryNoteSchema,
@@ -1762,11 +1763,19 @@ export class PanabotRuntime {
           .listChannelMessages(run.groupId, 12)
           .map((m) => `[${m.senderName}]: ${m.content.slice(0, 600)}`)
       : [];
+    const workspaceSkills = worker.repo.snapshot().skills;
+    const assignedSkillIds = new Set(
+      workspaceSkills.filter((skill) => skill.botIds.includes(run.botId)).map((skill) => skill.id),
+    );
+    const invokedSkills = resolveInvokedSkills(run.prompt, workspaceSkills, assignedSkillIds);
     const messages: ModelMessage[] = [
       {
         content: redactSensitiveText(
           [
             run.instructions || 'Help the user with the task in their language.',
+            ...invokedSkills.map(
+              (skill) => `Invoked skill ${skill.name} ($${skill.slug}):\n${skill.content}`,
+            ),
             'Use local filesystem tools (fs_list_dir, fs_read_file, fs_write_file, fs_edit_file, fs_glob, fs_grep) and shell tools (shell_run) for file and command tasks instead of clicking GUI windows. Call request_desktop_access first if system/computer tools are not yet enabled.',
             ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
