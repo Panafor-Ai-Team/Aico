@@ -61,8 +61,11 @@ export function WorkspaceToolbar(props: {
       <div class="panabot-toolbar-controls">
         <Show when={props.onToggleGroups}>
           <Button
+            aria-pressed={Boolean(props.groupsOpen)}
+            class="panabot-toolbar-toggle"
+            data-active={props.groupsOpen ? '' : undefined}
             size="sm"
-            variant={props.groupsOpen ? 'default' : 'outline'}
+            variant="outline"
             onClick={props.onToggleGroups}
           >
             {copy().groups}
@@ -70,8 +73,11 @@ export function WorkspaceToolbar(props: {
         </Show>
         <Show when={props.onToggleStudio}>
           <Button
+            aria-pressed={Boolean(props.studioOpen)}
+            class="panabot-toolbar-toggle"
+            data-active={props.studioOpen ? '' : undefined}
             size="sm"
-            variant={props.studioOpen ? 'default' : 'outline'}
+            variant="outline"
             onClick={props.onToggleStudio}
           >
             {props.state.locale.startsWith('fa')

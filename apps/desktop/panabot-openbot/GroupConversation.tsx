@@ -162,19 +162,26 @@ export function GroupConversation(props: {
       <Show
         when={activeGroup()}
         fallback={
-          <div class="panabot-studio-section">
+          <div class="panabot-studio-section panabot-group-empty-state">
             <p class="panabot-studio-muted">{copy().emptyGroups}</p>
+            <div>
+              <Button size="sm" variant="outline" onClick={props.openManageGroups}>
+                {copy().manageGroups}
+              </Button>
+            </div>
           </div>
         }
       >
         {(group) => (
           <>
-            <nav class="panabot-studio-tabs">
+            <nav class="panabot-studio-tabs" role="tablist">
               <For each={groups()}>
                 {(g) => (
                   <button
+                    aria-selected={g.id === group().id}
                     class="panabot-studio-tab"
                     data-active={g.id === group().id ? '' : undefined}
+                    role="tab"
                     type="button"
                     onClick={() => setSelectedId(g.id)}
                   >
@@ -184,42 +191,55 @@ export function GroupConversation(props: {
               </For>
             </nav>
 
-            <div class="panabot-studio-section">
-              <p class="panabot-studio-muted">
-                {copy().membersPrefix}{' '}
-                {group()
-                  .botIds.map((id) => botsById().get(id)?.name ?? id)
-                  .join(', ')}
-                <Show when={activeRuns().length > 0}> — {copy().running}</Show>
-              </p>
+            <div class="panabot-studio-section panabot-group-stage">
+              <div class="panabot-group-members">
+                <span class="panabot-studio-muted">{copy().membersPrefix}</span>
+                <For each={group().botIds}>
+                  {(id) => (
+                    <span class="panabot-group-chip" dir="auto">
+                      {botsById().get(id)?.name ?? id}
+                    </span>
+                  )}
+                </For>
+                <Show when={activeRuns().length > 0}>
+                  <span class="panabot-group-live">{copy().running}</span>
+                </Show>
+              </div>
 
-              <div class="panabot-studio-list">
+              <div class="panabot-group-feed">
                 <Show
-                  fallback={<p class="panabot-studio-muted">{copy().emptyMessages}</p>}
                   when={messages().length > 0}
+                  fallback={
+                    <div class="panabot-group-feed-empty">
+                      <p class="panabot-studio-muted">{copy().emptyMessages}</p>
+                    </div>
+                  }
                 >
                   <For each={messages()}>
                     {(msg) => (
-                      <div class="panabot-studio-card">
+                      <article
+                        class="panabot-group-message"
+                        data-sender={msg.senderKind === 'user' ? 'user' : 'agent'}
+                      >
                         <header class="panabot-studio-card-head">
-                          <strong>
+                          <strong dir="auto">
                             {msg.senderKind === 'user' ? copy().userLabel : msg.senderName}
                           </strong>
                           <span class="panabot-studio-muted">
-                            {new Date(msg.createdAt).toLocaleTimeString()}
+                            <bdi dir="ltr">{new Date(msg.createdAt).toLocaleTimeString()}</bdi>
                           </span>
                         </header>
-                        <div dir="auto" style={{ 'white-space': 'pre-wrap' }}>
+                        <div class="panabot-group-message-body" dir="auto">
                           {msg.content}
                         </div>
-                      </div>
+                      </article>
                     )}
                   </For>
                 </Show>
               </div>
 
               <form
-                class="panabot-studio-row"
+                class="panabot-group-composer"
                 onSubmit={(e) => {
                   e.preventDefault();
                   void sendToGroup();
@@ -229,8 +249,15 @@ export function GroupConversation(props: {
                   dir="auto"
                   maxlength={32_000}
                   placeholder={copy().placeholder}
+                  rows={2}
                   value={draft()}
                   onValueChange={setDraft}
+                  onKeyDown={(e: KeyboardEvent) => {
+                    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+                      e.preventDefault();
+                      void sendToGroup();
+                    }
+                  }}
                 />
                 <Button
                   size="sm"

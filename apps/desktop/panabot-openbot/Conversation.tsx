@@ -623,7 +623,7 @@ export function Conversation(props: {
                 </Button>
                 <Show when={sideOpen()}>
                   <form
-                    class="panabot-studio-row"
+                    class="panabot-studio-inline-form"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void askSide();

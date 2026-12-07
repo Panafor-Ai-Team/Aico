@@ -457,15 +457,16 @@ export function StudioView(props: {
       <nav class="panabot-studio-tabs" role="tablist">
         <For each={tabs}>
           {(item) => (
-            <Button
+            <button
               aria-selected={tab() === item.id}
+              class="panabot-studio-tab"
+              data-active={tab() === item.id ? '' : undefined}
               role="tab"
-              size="sm"
-              variant={tab() === item.id ? 'default' : 'ghost'}
+              type="button"
               onClick={() => setTab(item.id)}
             >
               {item.label()}
-            </Button>
+            </button>
           )}
         </For>
       </nav>
@@ -670,7 +671,7 @@ export function StudioView(props: {
               </Show>
             </div>
             <form
-              class="panabot-studio-row"
+              class="panabot-studio-inline-form"
               onSubmit={async (e) => {
                 e.preventDefault();
                 const code = remoteCode().trim();
@@ -681,7 +682,7 @@ export function StudioView(props: {
               }}
             >
               <Input
-                dir="ltr"
+                dir="auto"
                 placeholder={copy().connectCode}
                 value={remoteCode()}
                 onValueChange={setRemoteCode}
@@ -724,8 +725,9 @@ export function StudioView(props: {
                 }
               }}
             >
-              <div class="panabot-studio-row">
+              <div class="panabot-studio-form-grid" data-cols="2">
                 <Input
+                  dir="auto"
                   placeholder={copy().mcpNamePlaceholder}
                   value={mcpName()}
                   onValueChange={setMcpName}
@@ -747,31 +749,33 @@ export function StudioView(props: {
                 when={mcpTransport() === 'stdio'}
                 fallback={
                   <Input
-                    dir="ltr"
+                    dir="auto"
                     placeholder="https://mcp.example.com/mcp"
                     value={mcpUrl()}
                     onValueChange={setMcpUrl}
                   />
                 }
               >
-                <div class="panabot-studio-row">
+                <div class="panabot-studio-form-grid" data-cols="2">
                   <Input
-                    dir="ltr"
+                    dir="auto"
                     placeholder={copy().commandPlaceholder}
                     value={mcpCommand()}
                     onValueChange={setMcpCommand}
                   />
                   <Input
-                    dir="ltr"
+                    dir="auto"
                     placeholder={copy().argsPlaceholder}
                     value={mcpArgs()}
                     onValueChange={setMcpArgs}
                   />
                 </div>
               </Show>
-              <Button disabled={busy() || !canAddMcp()} size="sm" type="submit">
-                {copy().addServer}
-              </Button>
+              <div class="panabot-studio-form-actions">
+                <Button disabled={busy() || !canAddMcp()} size="sm" type="submit">
+                  {copy().addServer}
+                </Button>
+              </div>
             </form>
 
             <div class="panabot-studio-list">
@@ -831,6 +835,13 @@ export function StudioView(props: {
           </div>
 
           <div class="panabot-studio-section">
+            <h3>
+              {props.state.locale.startsWith('fa')
+                ? 'مهارت‌ها، بسته‌های ایجنت و عیب‌یابی'
+                : props.state.locale.startsWith('fr')
+                  ? 'Compétences, bundles et diagnostic'
+                  : 'Skills, Agent Bundles & Diagnostics'}
+            </h3>
             <div class="panabot-studio-row">
               <Button
                 disabled={busy()}
@@ -928,45 +939,46 @@ export function StudioView(props: {
                 }
               }}
             >
-              <div class="panabot-studio-row">
+              <div class="panabot-studio-form-grid" data-cols="3">
                 <Input
+                  dir="auto"
                   placeholder={copy().emailLabelPlaceholder}
                   value={emailLabel()}
                   onValueChange={setEmailLabel}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().emailAddrPlaceholder}
                   value={emailAddr()}
                   onValueChange={setEmailAddr}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().emailUserPlaceholder}
                   value={emailUser()}
                   onValueChange={setEmailUser}
                 />
-              </div>
-              <div class="panabot-studio-row">
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().imapPlaceholder}
                   value={imapHost()}
                   onValueChange={setImapHost}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().smtpPlaceholder}
                   value={smtpHost()}
                   onValueChange={setSmtpHost}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().emailPasswordPlaceholder}
                   type="password"
                   value={emailPassword()}
                   onValueChange={setEmailPassword}
                 />
+              </div>
+              <div class="panabot-studio-form-actions">
                 <Button disabled={busy() || !canAddEmail()} size="sm" type="submit">
                   {copy().addAccount}
                 </Button>
@@ -1127,8 +1139,10 @@ export function StudioView(props: {
                 {(wait) => (
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
-                      <strong dir="ltr">{wait.provider}</strong> —{' '}
-                      <span dir="auto">{wait.description}</span>
+                      <strong>
+                        <bdi dir="ltr">{wait.provider}</bdi>
+                      </strong>{' '}
+                      — <span dir="auto">{wait.description}</span>
                       <div class="panabot-studio-muted">
                         {copy().patternLabel} <bdi>{wait.matchPattern}</bdi>
                       </div>
@@ -1192,7 +1206,7 @@ export function StudioView(props: {
                 }
               }}
             >
-              <div class="panabot-studio-row">
+              <div class="panabot-studio-form-grid" data-cols="3">
                 <select
                   class="panabot-studio-select"
                   value={crmContactId() || props.state.snapshot.contacts[0]?.id || 'general'}
@@ -1234,26 +1248,33 @@ export function StudioView(props: {
                   </option>
                 </select>
                 <Input
+                  dir="auto"
                   placeholder={copy().titlePlaceholder}
                   value={crmTitle()}
                   onValueChange={setCrmTitle}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder={copy().amountPlaceholder}
                   type="number"
                   value={crmAmount()}
                   onValueChange={setCrmAmount}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   placeholder="USD"
                   value={crmCurrency()}
                   onValueChange={setCrmCurrency}
                 />
-                <Button disabled={busy() || !crmTitle().trim()} size="sm" type="submit">
-                  +
-                </Button>
+                <div class="panabot-studio-form-actions">
+                  <Button disabled={busy() || !crmTitle().trim()} size="sm" type="submit">
+                    {props.state.locale.startsWith('fa')
+                      ? 'افزودن رکورد'
+                      : props.state.locale.startsWith('fr')
+                        ? 'Ajouter'
+                        : 'Add Record'}
+                  </Button>
+                </div>
               </div>
             </form>
             <div class="panabot-studio-list">
@@ -1330,9 +1351,9 @@ export function StudioView(props: {
                 </p>
               }
             >
-              <div class="panabot-studio-row">
+              <div class="panabot-studio-form-grid" data-cols="2">
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   value={vaultName()}
                   placeholder={
                     props.state.locale.startsWith('fa')
@@ -1342,7 +1363,7 @@ export function StudioView(props: {
                   onValueChange={setVaultName}
                 />
                 <Input
-                  dir="ltr"
+                  dir="auto"
                   type="password"
                   value={vaultValue()}
                   placeholder={
@@ -1352,6 +1373,8 @@ export function StudioView(props: {
                   }
                   onValueChange={setVaultValue}
                 />
+              </div>
+              <div class="panabot-studio-form-actions">
                 <Button
                   disabled={busy() || !vaultName().trim() || !vaultValue()}
                   size="sm"
@@ -1373,8 +1396,6 @@ export function StudioView(props: {
                       ? 'Enregistrer'
                       : 'Save Secret'}
                 </Button>
-              </div>
-              <div class="panabot-studio-row">
                 <Button
                   disabled={busy()}
                   size="sm"
@@ -1392,7 +1413,7 @@ export function StudioView(props: {
                 <For each={data()?.vaultSecrets ?? []}>
                   {(secretName) => (
                     <div class="panabot-studio-item">
-                      <span dir="ltr">{secretName}</span>
+                      <bdi dir="ltr">{secretName}</bdi>
                       <Button
                         disabled={busy()}
                         size="sm"
@@ -1416,7 +1437,7 @@ export function StudioView(props: {
                   ? 'Mémoires enregistrées'
                   : 'Saved Scoped Memories'}
             </h3>
-            <div class="panabot-studio-row">
+            <div class="panabot-studio-inline-form">
               <Input
                 dir="auto"
                 value={memorySearch()}
@@ -1445,7 +1466,9 @@ export function StudioView(props: {
                 {(mem) => (
                   <div class="panabot-studio-item">
                     <div>
-                      <strong dir="ltr">[{mem.scopeKind}]</strong>{' '}
+                      <strong>
+                        <bdi dir="ltr">[{mem.scopeKind}]</bdi>
+                      </strong>{' '}
                       <span dir="auto">{mem.content}</span>
                       <Show when={mem.tags.length > 0}>
                         <span class="panabot-studio-muted"> · {mem.tags.join(', ')}</span>
