@@ -515,46 +515,152 @@ body,
 .panabot-avatar-editor {
   min-inline-size: 0;
   border: 1px solid var(--openbot-border);
-  border-radius: var(--openbot-radius-card);
+  border-radius: var(--openbot-radius-card, 12px);
+  background: var(--openbot-bg-sidebar);
 }
-.panabot-avatar-editor > summary {
+.panabot-avatar-header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-block-size: 56px;
-  padding: 8px 12px;
-  border-radius: inherit;
-  cursor: pointer;
+  gap: 14px;
+  padding: 12px 14px;
 }
-.panabot-avatar-editor > summary:hover {
-  background: var(--openbot-bg-control-hover);
+.panabot-avatar-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-inline-size: 0;
+  flex: 1;
 }
-.panabot-avatar-editor > summary::-webkit-details-marker {
-  display: none;
+.panabot-avatar-title {
+  font-size: var(--openbot-text-sm);
+  font-weight: 600;
+  color: var(--openbot-text-primary);
 }
-.panabot-avatar-editor > summary > svg {
-  inline-size: 16px;
-  block-size: 16px;
-  margin-inline-start: auto;
-  color: var(--openbot-text-muted);
+.panabot-avatar-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  padding: 3px;
+  border: 1px solid var(--openbot-border);
+  border-radius: 10px;
+  background: var(--openbot-bg-surface);
 }
-.panabot-avatar-editor[open] > summary > svg {
-  rotate: 180deg;
+.panabot-avatar-mode-tabs .panabot-studio-tab {
+  min-block-size: 28px;
+  padding: 4px 10px;
+  font-size: 12px;
 }
 .panabot-avatar-preview {
   position: relative;
   display: grid;
   place-items: center;
   flex: none;
-  inline-size: 36px;
-  block-size: 36px;
+  inline-size: 56px;
+  block-size: 56px;
+}
+.panabot-portrait-custom {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 999px;
+  object-fit: cover;
+  border: 1px solid var(--openbot-border);
 }
 .panabot-avatar-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
-  padding: 12px;
+  padding: 12px 14px 14px;
   border-block-start: 1px solid var(--openbot-border);
+}
+.panabot-avatar-color-section {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: 8px;
+}
+.panabot-avatar-field-label {
+  color: var(--openbot-text-secondary);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-avatar-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.panabot-avatar-swatch {
+  appearance: none;
+  inline-size: 24px;
+  block-size: 24px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: var(--swatch);
+  cursor: pointer;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+.panabot-avatar-swatch:hover {
+  transform: scale(1.1);
+}
+.panabot-avatar-swatch[data-active] {
+  border-color: var(--openbot-text-primary);
+  box-shadow: 0 0 0 2px var(--openbot-bg-sidebar);
+}
+.panabot-avatar-swatch-auto {
+  inline-size: auto;
+  block-size: 26px;
+  padding-inline: 10px;
+  border: 1px solid var(--openbot-border);
+  background: var(--openbot-bg-surface);
+  color: var(--openbot-text-secondary);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+}
+.panabot-avatar-swatch-auto[data-active] {
+  color: var(--openbot-text-primary);
+  border-color: var(--openbot-text-primary);
+}
+.panabot-avatar-color-picker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 26px;
+  block-size: 26px;
+  border: 1px dashed var(--openbot-border);
+  border-radius: 999px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.panabot-avatar-color-picker > input[type='color'] {
+  inline-size: 34px;
+  block-size: 34px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.panabot-avatar-photo-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-block-start: 1px solid var(--openbot-border);
+}
+.panabot-avatar-error {
+  margin: 0;
+  color: var(--openbot-danger-text, #f87171);
+  font-size: var(--openbot-text-sm);
+}
+.panabot-sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 .panabot-avatar-field {
   display: grid;

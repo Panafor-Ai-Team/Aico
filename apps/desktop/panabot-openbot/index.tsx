@@ -237,7 +237,8 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         if (action === 'edit-agent' && !target) return;
         const old = new Set(allAgents().map(({ id }) => id));
         const snapshot = await props.client.command({
-          ...(target && { expectedRevision: target.revision, id: target.id, portrait }),
+          ...(target && { expectedRevision: target.revision, id: target.id }),
+          ...(target || portrait ? { portrait } : {}),
           ...(fallbackModel !== undefined && { fallbackModel }),
           instructions,
           model: selection.model,

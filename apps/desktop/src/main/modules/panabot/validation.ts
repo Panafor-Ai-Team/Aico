@@ -1,7 +1,12 @@
 import { z } from 'zod';
 
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
-import { portraitOptions } from '~common/panabot/portrait';
+import {
+  PORTRAIT_COLOR_PATTERN,
+  PORTRAIT_IMAGE_MAX_LENGTH,
+  PORTRAIT_IMAGE_PATTERN,
+  portraitOptions,
+} from '~common/panabot/portrait';
 
 import { workflowGraphSchema } from './workflows/graphEngine';
 
@@ -66,6 +71,12 @@ const command = z.discriminatedUnion('type', [
       model: z.string().trim().min(1).max(250),
       portrait: z
         .object({
+          color: z.string().regex(PORTRAIT_COLOR_PATTERN).optional(),
+          customImage: z
+            .string()
+            .max(PORTRAIT_IMAGE_MAX_LENGTH)
+            .regex(PORTRAIT_IMAGE_PATTERN)
+            .optional(),
           face: z.enum(portraitOptions.face).optional(),
           glasses: z.enum(portraitOptions.glasses).optional(),
           hat: z.enum(portraitOptions.hat).optional(),

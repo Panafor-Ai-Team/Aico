@@ -12,6 +12,7 @@ import { PanabotRepository } from './repository';
 import { routineOccurrence } from './repositorySchedule';
 import { readUsageRange } from './usage';
 import { matchUsageCosts, readBillingUsageStatement } from './usageCosts';
+import { readCommand } from './validation';
 
 describe('PanabotRepository with a real private SQLite database', () => {
   let directory: string;
@@ -220,6 +221,50 @@ describe('PanabotRepository with a real private SQLite database', () => {
     }).bots;
     expect(reset.portrait).toBeUndefined();
     expect(reset.id).toBe(bot.id);
+  });
+
+  it('persists custom avatar color and safe raster customImage while rejecting SVG or invalid hex colors', () => {
+    const repo = open();
+    const bot = newBot(repo);
+    const customImage =
+      'data:image/webp;base64,UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAfQ//73v/+BiOh/AAA=';
+    const [updated] = repo.execute({
+      commandId: randomUUID(),
+      expectedRevision: bot.revision,
+      id: bot.id,
+      instructions: bot.instructions,
+      model: bot.model,
+      name: bot.name,
+      portrait: { color: '#8b5cf6', customImage, type: 'cat' },
+      type: 'saveBot',
+    }).bots;
+    expect(updated.portrait).toEqual({ color: '#8b5cf6', customImage, type: 'cat' });
+
+    expect(() =>
+      readCommand({
+        commandId: randomUUID(),
+        expectedRevision: updated.revision,
+        id: bot.id,
+        instructions: bot.instructions,
+        model: bot.model,
+        name: bot.name,
+        portrait: { customImage: 'data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=' },
+        type: 'saveBot',
+      }),
+    ).toThrow('PANABOT_INVALID_INPUT');
+
+    expect(() =>
+      readCommand({
+        commandId: randomUUID(),
+        expectedRevision: updated.revision,
+        id: bot.id,
+        instructions: bot.instructions,
+        model: bot.model,
+        name: bot.name,
+        portrait: { color: 'red' },
+        type: 'saveBot',
+      }),
+    ).toThrow('PANABOT_INVALID_INPUT');
   });
 
   it('runs an ordered workflow against a frozen contact, and never dispatches its dependent step first', () => {

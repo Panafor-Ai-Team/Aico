@@ -11,6 +11,7 @@ import { type ExtraId, ExtrasLayer } from './extras';
 import type { avatarLook } from './look';
 
 export interface BotProps extends BotAvatarProps {
+  color?: string;
   extras?: ExtraId[];
 }
 
@@ -37,7 +38,7 @@ export function Bot({
   const overscan = (BOT_AVATAR_OVERSCAN - 1) / 2;
   const layer = {
     extras: look.extras,
-    color: preset.color,
+    color: look.color ?? preset.color,
     name: preset.label,
     paused,
     hat: look.hat,

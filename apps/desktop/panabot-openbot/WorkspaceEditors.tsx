@@ -95,7 +95,7 @@ export function Editor(props: {
               fallbackModel,
               instructions: String(data.get('instructions') ?? ''),
               name,
-              portrait: profile ? portrait() : undefined,
+              portrait: props.models ? portrait() : undefined,
               selection: selection(),
               target: profile,
             });
@@ -106,17 +106,15 @@ export function Editor(props: {
             {props.nameLabel}
             <Input required maxlength={180} name="name" value={profile?.name ?? ''} />
           </label>
-          <Show when={profile}>
-            {(agent) => (
-              <PortraitEditor
-                busy={props.busy}
-                locale={props.locale}
-                mount={form()}
-                portrait={portrait()}
-                seed={agent().id}
-                onChange={setPortrait}
-              />
-            )}
+          <Show when={props.models}>
+            <PortraitEditor
+              busy={props.busy}
+              locale={props.locale}
+              mount={form()}
+              portrait={portrait()}
+              seed={profile?.id ?? 'new-agent'}
+              onChange={setPortrait}
+            />
           </Show>
           <Show when={props.models}>
             {(models) => (

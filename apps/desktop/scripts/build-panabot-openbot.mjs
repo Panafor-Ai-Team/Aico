@@ -65,6 +65,7 @@ cpSync(path.join(desktop, 'panabot-openbot'), entry, { recursive: true });
 for (const sharedModule of [
   path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts'),
   path.join('src', 'common', 'panabot', 'defaultSkills.ts'),
+  path.join('src', 'common', 'panabot', 'portrait.ts'),
   path.join('src', 'common', 'panabot', 'responseText.ts'),
 ]) {
   const target = path.join(source, sharedModule);
