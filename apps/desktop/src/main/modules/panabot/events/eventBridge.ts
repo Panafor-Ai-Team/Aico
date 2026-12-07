@@ -243,32 +243,46 @@ export async function deliverChannelReply(
   }
 
   if (input.provider === 'telegram') {
-    const res = await fetcher(`https://api.telegram.org/bot${input.token}/sendMessage`, {
-      body: JSON.stringify({
-        chat_id: input.chatId,
-        ...(input.replyToMessageId && { reply_to_message_id: Number(input.replyToMessageId) }),
-        text: input.text.slice(0, 4000),
-      }),
-      headers: { 'Content-Type': 'application/json' },
-      method: 'POST',
-      signal,
-    });
+    const res = await fetcher(
+      `https://api.telegram.org/bot${encodeURIComponent(input.token)}/sendMessage`,
+      {
+        body: JSON.stringify({
+          chat_id: input.chatId,
+          ...(input.replyToMessageId && { reply_to_message_id: Number(input.replyToMessageId) }),
+          text: input.text.slice(0, 4000),
+        }),
+        headers: { 'Content-Type': 'application/json' },
+        method: 'POST',
+        signal,
+      },
+    );
     const body = (await res.json().catch(() => ({}))) as { ok?: boolean };
     return { ok: res.ok && body.ok === true, status: res.status };
   }
 
   if (input.provider === 'discord') {
-    const res = await fetcher(`https://discord.com/api/v10/channels/${input.channelId}/messages`, {
-      body: JSON.stringify({ content: input.text.slice(0, 2000) }),
-      headers: { 'Authorization': `Bot ${input.token}`, 'Content-Type': 'application/json' },
-      method: 'POST',
-      signal,
-    });
+    const res = await fetcher(
+      `https://discord.com/api/v10/channels/${encodeURIComponent(input.channelId)}/messages`,
+      {
+        body: JSON.stringify({ content: input.text.slice(0, 2000) }),
+        headers: { 'Authorization': `Bot ${input.token}`, 'Content-Type': 'application/json' },
+        method: 'POST',
+        signal,
+      },
+    );
     return { ok: res.ok, status: res.status };
   }
 
+  const [owner, repoName] = input.repo.split('/');
+  if (!owner || !repoName || input.repo.split('/').length !== 2) {
+    throw new Error('PANABOT_INVALID_INPUT');
+  }
+  const issueNum = Math.trunc(input.issueNumber);
+  if (!Number.isInteger(issueNum) || issueNum <= 0) {
+    throw new Error('PANABOT_INVALID_INPUT');
+  }
   const res = await fetcher(
-    `https://api.github.com/repos/${input.repo}/issues/${input.issueNumber}/comments`,
+    `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repoName)}/issues/${issueNum}/comments`,
     {
       body: JSON.stringify({ body: input.text.slice(0, 12_000) }),
       headers: {

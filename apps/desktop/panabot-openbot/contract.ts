@@ -62,12 +62,13 @@ export type WorkspaceAction =
   | { type: 'openConnections'; resume: WorkspaceResume }
   | { botId?: string; panel: WorkspacePanel; type: 'openPanel' }
   | { action: PanabotParityAction; botId?: string; type: 'parityAction' }
-  | { botId?: string; type: 'parityState' }
+  | { botId?: string; freshMemories?: boolean; includeMemories?: boolean; type: 'parityState' }
   | { type: 'refreshWalletBalances' }
   | { text: string; type: 'remember' }
   | { enabled: boolean; revision: number; routineId: string; type: 'setRoutineComputer' }
   | { range: PanabotUsageRange; type: 'usage' }
   | { organizationId: string | null; resume: WorkspaceResume; type: 'selectWallet' }
+  | { type: 'openMemory' }
   | { type: 'openWallet' };
 
 export type WorkspaceRequest = { action: WorkspaceAction; id: number; type: 'request' };

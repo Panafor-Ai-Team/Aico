@@ -41,9 +41,8 @@ export function useLocalWorkspace(scope: PanabotScope) {
     (error: unknown) => {
       if (!live.current) return;
       if (
-        scope.organizationId ||
-        (error instanceof Error &&
-          /PANABOT_(?:SIGN_IN|SCOPE_DENIED|WORKSPACE_CLOSED|CONSENT_REQUIRED)/u.test(error.message))
+        error instanceof Error &&
+        /PANABOT_(?:SIGN_IN|SCOPE_DENIED|WORKSPACE_CLOSED|CONSENT_REQUIRED)/u.test(error.message)
       ) {
         epoch.current++;
         latest.current = undefined;
@@ -52,7 +51,7 @@ export function useLocalWorkspace(scope: PanabotScope) {
       }
       setError('error.load');
     },
-    [retries, scope.organizationId],
+    [retries],
   );
 
   const refresh = useCallback(async () => {

@@ -9,8 +9,24 @@ describe('PanaBot agent portraits', () => {
     expect(new Set(portraitOptions.type)).toEqual(new Set(botAvatarTypes));
     const seed = 'existing-agent-profile';
     const original = avatarLook(seed);
-    const portrait = { face: 'mouth', glasses: 'round', hat: 'beret', type: 'ghost' } as const;
-    expect(avatarLook(seed, portrait)).toMatchObject({ ...portrait, headphones: false });
+    const portrait = {
+      color: '#3b82f6',
+      customImage: 'data:image/png;base64,iVBORw0KGgo=',
+      face: 'mouth',
+      glasses: 'round',
+      hat: 'beret',
+      type: 'ghost',
+    } as const;
+    const resolved = avatarLook(seed, portrait);
+    expect(resolved).toMatchObject({
+      color: '#3b82f6',
+      face: 'mouth',
+      glasses: 'round',
+      hat: 'beret',
+      headphones: false,
+      type: 'ghost',
+    });
+    expect('customImage' in resolved).toBe(false);
     expect(avatarLook(seed, null)).toEqual(original);
   });
   it('keeps the appearance of an existing agent across releases', () => {

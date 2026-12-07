@@ -50,12 +50,13 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   {
     function: {
       description:
-        'Save a durable memory note scoped to this agent or channel/group so future sessions remember preferences, decisions, or facts.',
+        'Save a durable memory note into the unified PanaChat & PanaBot shared memory (or workspace memory in organization mode) so future sessions across PanaChat and PanaBot remember user preferences, decisions, or facts.',
       name: 'memory_save',
       parameters: {
         additionalProperties: false,
         properties: {
           content: { type: 'string' },
+          kind: { enum: ['context', 'preference'], type: 'string' },
           scope: { enum: ['agent', 'channel', 'group'], type: 'string' },
           tags: { items: { type: 'string' }, type: 'array' },
         },
@@ -67,7 +68,8 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   },
   {
     function: {
-      description: 'Search or list saved memories for this agent or channel/group.',
+      description:
+        'Search or list saved memories across the unified PanaChat & PanaBot shared memory and local workspace notes.',
       name: 'memory_search',
       parameters: {
         additionalProperties: false,
@@ -82,11 +84,18 @@ export const memoryAndHistoryTools: ComputerTool[] = [
   },
   {
     function: {
-      description: 'Delete a saved scoped memory note by id.',
+      description:
+        'Delete a saved memory note by id (pass layer when deleting a shared PanaChat memory).',
       name: 'memory_delete',
       parameters: {
         additionalProperties: false,
-        properties: { id: { type: 'string' } },
+        properties: {
+          id: { type: 'string' },
+          layer: {
+            enum: ['activity', 'context', 'experience', 'identity', 'preference'],
+            type: 'string',
+          },
+        },
         required: ['id'],
         type: 'object',
       },
@@ -158,14 +167,14 @@ export class ScopedMemoryStore {
   }
 
   list(scopeKind: MemoryScopeKind, scopeId: string, query?: string): ScopedMemoryEntry[] {
+    const terms = (query ?? '').toLowerCase().trim().split(/\s+/u).filter(Boolean);
     const rows = this.db
       .prepare(
         `SELECT id, scope_kind, scope_id, content, tags, created_at, updated_at
          FROM scoped_memories WHERE scope_kind = ? AND scope_id = ?
-         ORDER BY updated_at DESC LIMIT 100`,
+         ORDER BY updated_at DESC LIMIT ?`,
       )
-      .all(scopeKind, scopeId) as Array<Record<string, unknown>>;
-    const terms = (query ?? '').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+      .all(scopeKind, scopeId, terms.length ? 2000 : 100) as Array<Record<string, unknown>>;
     return rows
       .map((row) => ({
         content: String(row.content),
@@ -180,10 +189,42 @@ export class ScopedMemoryStore {
         if (!terms.length) return true;
         const haystack = `${entry.content} ${entry.tags.join(' ')}`.toLowerCase();
         return terms.every((term) => haystack.includes(term));
-      });
+      })
+      .slice(0, 100);
   }
 
-  delete(id: string): boolean {
+  listAll(limit = 200): ScopedMemoryEntry[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, scope_kind, scope_id, content, tags, created_at, updated_at
+         FROM scoped_memories ORDER BY updated_at DESC LIMIT ?`,
+      )
+      .all(Math.min(limit, 500)) as Array<Record<string, unknown>>;
+    return rows.map((row) => ({
+      content: String(row.content),
+      createdAt: Number(row.created_at),
+      id: String(row.id),
+      scopeId: String(row.scope_id),
+      scopeKind: String(row.scope_kind) as MemoryScopeKind,
+      tags: JSON.parse(String(row.tags)) as string[],
+      updatedAt: Number(row.updated_at),
+    }));
+  }
+
+  delete(
+    id: string,
+    allowedScopes?: Array<{ scopeId: string; scopeKind: MemoryScopeKind }>,
+  ): boolean {
+    if (allowedScopes?.length) {
+      const existing = this.db
+        .prepare('SELECT scope_kind, scope_id FROM scoped_memories WHERE id = ?')
+        .get(id) as { scope_id?: string; scope_kind?: string } | undefined;
+      if (!existing) return false;
+      const permitted = allowedScopes.some(
+        (s) => s.scopeKind === existing.scope_kind && s.scopeId === existing.scope_id,
+      );
+      if (!permitted) return false;
+    }
     const res = this.db.prepare('DELETE FROM scoped_memories WHERE id = ?').run(id);
     return Number(res.changes) > 0;
   }
@@ -323,6 +364,7 @@ export function executeMemoryOrHistoryTool(
     const parsed = z
       .object({
         content: z.string().trim().min(1).max(4000),
+        kind: z.enum(['context', 'preference']).optional(),
         scope: z.enum(['agent', 'channel', 'group']).optional(),
         tags: z.array(z.string().max(64)).max(12).optional(),
       })
@@ -360,9 +402,20 @@ export function executeMemoryOrHistoryTool(
   }
 
   if (name === 'memory_delete') {
-    const parsed = z.object({ id: z.string().uuid() }).strict().safeParse(raw);
+    const parsed = z
+      .object({
+        id: z.string().uuid(),
+        layer: z.enum(['activity', 'context', 'experience', 'identity', 'preference']).optional(),
+      })
+      .strict()
+      .safeParse(raw);
     if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
-    return JSON.stringify({ deleted: store.delete(parsed.data.id) });
+    const allowedScopes: Array<{ scopeId: string; scopeKind: MemoryScopeKind }> = [
+      { scopeId: context.botId, scopeKind: 'agent' },
+      ...(context.groupId ? [{ scopeId: context.groupId, scopeKind: 'group' as const }] : []),
+      ...(context.threadId ? [{ scopeId: context.threadId, scopeKind: 'channel' as const }] : []),
+    ];
+    return JSON.stringify({ deleted: store.delete(parsed.data.id, allowedScopes) });
   }
 
   if (name === 'history_search') {

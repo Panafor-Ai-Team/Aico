@@ -72,6 +72,14 @@ const allowedParityActions: ReadonlySet<unknown> = new Set([
   'upsertCrmRecord',
   'decideCrmProposal',
   'importNordPassCsv',
+  'saveVaultSecret',
+  'deleteVaultSecret',
+  'deleteMemory',
+  'saveMemory',
+  'openSitePreview',
+  'openWhatsApp',
+  'runWorkflowGraph',
+  'pollEmailRules',
   'setLiveVoice',
 ] satisfies PanabotParityAction['type'][]);
 
@@ -123,7 +131,14 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openPanel'), panel, botId: id.optional() }).strict(),
-  z.object({ type: z.literal('parityState'), botId: id.optional() }).strict(),
+  z
+    .object({
+      botId: id.optional(),
+      freshMemories: z.boolean().optional(),
+      includeMemories: z.boolean().optional(),
+      type: z.literal('parityState'),
+    })
+    .strict(),
   z
     .object({
       action: panabotParityActionSchema,
@@ -132,6 +147,7 @@ const action = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('openConnections'), resume }).strict(),
+  z.object({ type: z.literal('openMemory') }).strict(),
   z.object({ type: z.literal('openWallet') }).strict(),
   z.object({ type: z.literal('refreshWalletBalances') }).strict(),
   z.object({ text: z.string().trim().min(1).max(2000), type: z.literal('remember') }).strict(),

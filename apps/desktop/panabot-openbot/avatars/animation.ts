@@ -76,11 +76,13 @@ function pruneClips() {
 
 function configFor(look: Look, theme: Theme): BotAvatarDrawConfig {
   const preset = botAvatarPresets[look.type];
-  const color = shade(
-    preset.color,
-    ((preset.brightness ?? 1) - 1) * 0.35,
-    (Math.min(1.5, preset.saturation ?? 1.5) - 1) * 0.5,
-  );
+  const color =
+    look.color ??
+    shade(
+      preset.color,
+      ((preset.brightness ?? 1) - 1) * 0.35,
+      (Math.min(1.5, preset.saturation ?? 1.5) - 1) * 0.5,
+    );
   return {
     color,
     dpr: 1,

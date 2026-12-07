@@ -1,7 +1,53 @@
 import { z } from 'zod';
 
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
-import { portraitOptions } from '~common/panabot/portrait';
+import {
+  PORTRAIT_COLOR_PATTERN,
+  PORTRAIT_IMAGE_MAX_LENGTH,
+  PORTRAIT_IMAGE_PATTERN,
+  portraitOptions,
+} from '~common/panabot/portrait';
+
+import { workflowGraphSchema } from './workflows/graphEngine';
+
+const scheduleRuleSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('daily'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      daysOfWeek: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+      kind: z.literal('weekly'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      dayOfMonth: z.number().int().min(1).max(31),
+      kind: z.literal('monthly'),
+      time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+  z
+    .object({
+      everyMinutes: z.number().int().min(1).max(10_080),
+      kind: z.literal('interval'),
+    })
+    .strict(),
+  z
+    .object({
+      expression: z.string().trim().min(5).max(120),
+      kind: z.literal('cron'),
+      timezone: z.string().min(1).max(80),
+    })
+    .strict(),
+]);
 
 const id = z.string().uuid();
 const name = z.string().trim().min(1).max(180);
@@ -16,23 +62,25 @@ const scope = z
     ownerKey: z.string().regex(/^[a-f0-9]{64}$/),
   })
   .strict();
+export const portraitSchema = z
+  .object({
+    color: z.string().regex(PORTRAIT_COLOR_PATTERN).optional(),
+    customImage: z.string().max(PORTRAIT_IMAGE_MAX_LENGTH).regex(PORTRAIT_IMAGE_PATTERN).optional(),
+    face: z.enum(portraitOptions.face).optional(),
+    glasses: z.enum(portraitOptions.glasses).optional(),
+    hat: z.enum(portraitOptions.hat).optional(),
+    type: z.enum(portraitOptions.type).optional(),
+  })
+  .strict();
+
 const command = z.discriminatedUnion('type', [
   z
     .object({
       ...create,
-      fallbackModel: z.string().trim().min(1).max(250).optional(),
+      fallbackModel: z.string().trim().min(1).max(250).nullable().optional(),
       instructions: z.string().max(32_000),
       model: z.string().trim().min(1).max(250),
-      portrait: z
-        .object({
-          face: z.enum(portraitOptions.face).optional(),
-          glasses: z.enum(portraitOptions.glasses).optional(),
-          hat: z.enum(portraitOptions.hat).optional(),
-          type: z.enum(portraitOptions.type).optional(),
-        })
-        .strict()
-        .nullable()
-        .optional(),
+      portrait: portraitSchema.nullable().optional(),
       reasoningEffort: z.enum(['low', 'medium', 'high']).optional(),
       type: z.literal('saveBot'),
     })
@@ -65,7 +113,7 @@ const command = z.discriminatedUnion('type', [
   z
     .object({
       commandId: id,
-      expectedStatus: z.enum(['paused', 'blocked', 'needs_review']),
+      expectedStatus: z.enum(['paused', 'blocked', 'failed', 'needs_review']),
       id,
       reviewConfirmed: z.literal(true).optional(),
       type: z.literal('retryRun'),
@@ -89,6 +137,7 @@ const command = z.discriminatedUnion('type', [
   z
     .object({
       ...create,
+      graph: workflowGraphSchema.optional(),
       steps: z
         .array(
           z
@@ -120,6 +169,7 @@ const command = z.discriminatedUnion('type', [
       botId: id,
       enabled: z.boolean(),
       prompt,
+      scheduleRule: scheduleRuleSchema.optional(),
       time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       timezone: z.string().min(1).max(80),
       type: z.literal('saveRoutine'),

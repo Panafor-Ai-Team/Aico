@@ -1,4 +1,5 @@
 import { mkdir, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 
 import {
@@ -15,7 +16,7 @@ import {
 import { z } from 'zod';
 
 import type { ComputerTool } from './computer';
-import { isPathInside, type SystemPermissionGate } from './permissions';
+import { isPathInside, resolveRealAncestor, type SystemPermissionGate } from './permissions';
 
 const MAX_OUTPUT_CHARS = 24_000;
 const MAX_WRITE_BYTES = 1_000_000;
@@ -247,7 +248,10 @@ function resolvePath(raw: string | undefined, workspaceRoot: string): string {
 function boundedJson(value: unknown): string {
   const text = JSON.stringify(value);
   if (text.length <= MAX_OUTPUT_CHARS) return text;
-  return text.slice(0, MAX_OUTPUT_CHARS - 24) + '...[truncated]"}';
+  return JSON.stringify({
+    preview: text.slice(0, MAX_OUTPUT_CHARS - 64),
+    truncated: true,
+  });
 }
 
 export async function ensureBotWorkspace(scopeDir: string, botId: string): Promise<string> {
@@ -469,9 +473,14 @@ export async function executeFilesystemTool(
       const parsed = deleteInput.safeParse(parsedRaw);
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const target = resolvePath(parsed.data.path, workspaceRoot);
+      const realTarget = resolveRealAncestor(target);
+      const realHome = resolveRealAncestor(os.homedir());
       // Never allow deleting filesystem root or home directory itself.
-      if (path.dirname(target) === target) {
-        return JSON.stringify({ error: 'Refused to delete filesystem root', status: 'declined' });
+      if (path.dirname(realTarget) === realTarget || realTarget === realHome) {
+        return JSON.stringify({
+          error: 'Refused to delete filesystem root or home directory',
+          status: 'declined',
+        });
       }
       const inside = isPathInside(target, workspaceRoot);
       const allowed = await gate.authorize(

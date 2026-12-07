@@ -1,7 +1,7 @@
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
 import { useThemeMode } from 'antd-style';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
@@ -57,18 +57,29 @@ interface ModelCatalog {
 
 const emptyModels: EmbeddedWorkspace['models'] = [];
 const accountMemoryKeys = [
+  userMemoryKeys.activities.root,
   userMemoryKeys.contexts.root,
+  userMemoryKeys.experiences.root,
+  userMemoryKeys.identities.root,
+  userMemoryKeys.identityList.root,
   userMemoryKeys.preferences.root,
   userMemoryKeys.retrieve.root,
+  userMemoryKeys.tags.root,
   userMemoryKeys.topicMemories.root,
 ];
 
 function WorkspaceHeader() {
-  const { t } = useTranslation('panabot');
+  const { i18n, t } = useTranslation('panabot');
   const { backToPanaChat } = use(PanabotNavigationContext);
+  const isRtl = i18n.dir(i18n.language) === 'rtl';
   return (
     <header className={styles.toolbar}>
-      <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
+      <Button
+        icon={isRtl ? ArrowRight : ArrowLeft}
+        size="small"
+        type="text"
+        onClick={backToPanaChat}
+      >
         {t('navigation.backToPanaChat')}
       </Button>
       <h1 className={styles.toolbarTitle}>{t('title')}</h1>
@@ -109,7 +120,7 @@ function Frame({
   perform,
 }: {
   state: EmbeddedWorkspace;
-  progress: { id: string; text: string } | null;
+  progress: { activeTool?: string; id: string; text: string } | null;
   perform: (action: WorkspaceAction) => Promise<unknown>;
 }) {
   const [generation, setGeneration] = useState(0);
@@ -222,7 +233,7 @@ export default function Workspace({
   }, [latestMemorySave, refreshAccountMemory]);
   const workspaceReady = !!snapshot;
   useEffect(() => {
-    if (!workspaceReady || !accountMemoryEnabled || scope.organizationId !== null) return;
+    if (!workspaceReady || !accountMemoryEnabled) return;
     const bridge = getPanabotBridge();
     const configure = (enabled: boolean) => {
       void bridge
@@ -235,7 +246,7 @@ export default function Workspace({
     };
     configure(true);
     return () => configure(false);
-  }, [accountMemoryEnabled, autoExtract, scope.organizationId, scope.ownerKey, workspaceReady]);
+  }, [accountMemoryEnabled, autoExtract, scope.ownerKey, workspaceReady]);
   const {
     balances,
     isLoading: walletBalancesLoading,
@@ -391,10 +402,7 @@ export default function Workspace({
         return null;
       }
       case 'command': {
-        if (
-          scope.organizationId === null &&
-          ['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type)
-        )
+        if (['answerRun', 'retryRun', 'startRun', 'startWorkflow'].includes(action.command.type))
           await configureMemory();
         // Preserve the child's journal key when a saved request is retried.
         try {
@@ -408,7 +416,6 @@ export default function Workspace({
         }
       }
       case 'remember': {
-        if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
         if (!accountMemoryEnabled) throw new Error('PANABOT_MEMORY_DISABLED');
         await configureMemory();
         const saved = await bridge.remember({ scope, text: action.text });
@@ -467,10 +474,18 @@ export default function Workspace({
       }
       case 'parityState': {
         if (!bridge.parityState) return null;
-        return bridge.parityState({ botId: action.botId, scope });
+        return bridge.parityState({
+          botId: action.botId,
+          freshMemories: action.freshMemories,
+          includeMemories: action.includeMemories,
+          scope,
+        });
       }
       case 'parityAction': {
         if (!bridge.parityAction) return null;
+        if (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory') {
+          await configureMemory();
+        }
         const result = await bridge.parityAction({
           action: action.action,
           botId: action.botId,
@@ -483,6 +498,9 @@ export default function Workspace({
         ) {
           void refresh();
         }
+        if (action.action.type === 'saveMemory' || action.action.type === 'deleteMemory') {
+          refreshAccountMemory();
+        }
         return result;
       }
       case 'refreshWalletBalances': {
@@ -494,6 +512,17 @@ export default function Workspace({
           await bridge.stopComputer({ scope, sessionOnly: true });
           onSelectWallet(action.organizationId, action.resume);
         }
+        return null;
+      }
+      case 'openMemory': {
+        await bridge.stopComputer({ scope, sessionOnly: true });
+        const target = scope.organizationId
+          ? workspaces.find(
+              ({ id, slug }) =>
+                id === scope.organizationId || (organizationSlug && slug === organizationSlug),
+            )
+          : undefined;
+        useElectronStore.getState().addTab(target ? `/${target.slug}/memory` : '/memory');
         return null;
       }
       case 'openWallet': {
@@ -514,6 +543,26 @@ export default function Workspace({
     }
   };
 
+  const { botId: computerBotId, change: changeComputer } = computer;
+  useEffect(() => {
+    if (!computerBotId) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        !event.repeat &&
+        (event.key === 'Escape' || event.code === 'Escape') &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.altKey &&
+        !event.metaKey
+      ) {
+        event.preventDefault();
+        void changeComputer();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [changeComputer, computerBotId]);
+
   const retryWorkspace = () => {
     void refresh();
     setCatalog(undefined);
@@ -522,23 +571,43 @@ export default function Workspace({
   if (!snapshot || !state)
     return <WorkspaceStatus workspace={workspace} onRetry={error ? retryWorkspace : undefined} />;
 
+  const activeComputerBotName = computer.botId
+    ? snapshot.bots.find((bot) => bot.id === computer.botId)?.name
+    : undefined;
+
   return (
-    <Flexbox className={styles.embeddedLayout} gap={8}>
+    <Flexbox className={styles.embeddedLayout}>
       {showingPanel && <WorkspaceHeader />}
       {computer.botId && (
-        <div className={styles.row} role="status">
-          <Text>
-            {t('computer.active', {
-              name: snapshot.bots.find((bot) => bot.id === computer.botId)?.name,
-            })}
-          </Text>
-          <Button danger onClick={() => void computer.change()}>
+        <div
+          aria-label={t('computer.active', { name: activeComputerBotName })}
+          className={styles.computerBanner}
+          role="status"
+        >
+          <div className={styles.computerBannerInfo}>
+            <span aria-hidden className={styles.computerLiveDot} />
+            <span className={styles.computerLabel}>{t('computer.activeLabel')}</span>
+            {activeComputerBotName && (
+              <>
+                <span aria-hidden className={styles.computerSeparator}>
+                  ·
+                </span>
+                <span className={styles.computerAgentName} dir="auto">
+                  {activeComputerBotName}
+                </span>
+              </>
+            )}
+            <kbd className={styles.computerShortcut} dir="ltr">
+              Shift+Esc
+            </kbd>
+          </div>
+          <Button danger size="small" onClick={() => void computer.change()}>
             {t('computer.stop')}
           </Button>
         </div>
       )}
       {(error || catalog?.failed) && (
-        <div className={styles.row} role="alert">
+        <div className={styles.alertBanner} role="alert">
           <Text type="danger">{t(error ?? 'error.load')}</Text>
           <Button size="small" onClick={retryWorkspace}>
             {t('refresh')}

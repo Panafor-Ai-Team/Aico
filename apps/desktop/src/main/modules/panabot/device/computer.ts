@@ -203,6 +203,7 @@ export class DesktopComputerSession implements ComputerSession {
       windowsHide: true,
       stdio: ['pipe', 'ignore', 'ignore'],
       env: {
+        PATH: process.env.PATH,
         SystemRoot: process.env.SystemRoot,
         WINDIR: process.env.WINDIR,
         USERPROFILE: process.env.USERPROFILE,
@@ -214,7 +215,6 @@ export class DesktopComputerSession implements ComputerSession {
           DBUS_SESSION_BUS_ADDRESS: process.env.DBUS_SESSION_BUS_ADDRESS,
           DISPLAY: process.env.DISPLAY,
           HOME: process.env.HOME,
-          PATH: process.env.PATH,
           WAYLAND_DISPLAY: process.env.WAYLAND_DISPLAY,
           XAUTHORITY: process.env.XAUTHORITY,
           XDG_CURRENT_DESKTOP: process.env.XDG_CURRENT_DESKTOP,
@@ -228,7 +228,10 @@ export class DesktopComputerSession implements ComputerSession {
         CUA_DRIVER_RS_UPDATE_CHECK: '0',
       },
     });
-    this.child.once('error', () => this.stop());
+    this.child.once('error', () => {
+      this.stop();
+      cleanup();
+    });
     this.child.once('close', () => {
       this.stop();
       cleanup();

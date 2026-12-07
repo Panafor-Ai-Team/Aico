@@ -14,7 +14,11 @@ export type CommandInput = WithoutCommandId<PanabotCommand>;
 
 export function connectWorkspace() {
   const [state, setState] = createSignal<EmbeddedWorkspace>();
-  const [progress, setProgress] = createSignal<{ id: string; text: string } | null>(null);
+  const [progress, setProgress] = createSignal<{
+    activeTool?: string;
+    id: string;
+    text: string;
+  } | null>(null);
   const [commands, setCommands] = createSignal(0);
   const [active, setActive] = createSignal(false);
   let port: MessagePort | undefined;

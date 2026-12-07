@@ -6,11 +6,12 @@ import { connect as tlsConnect, type TLSSocket } from 'node:tls';
 import { z } from 'zod';
 
 import type { ComputerTool } from '../device/computer';
-import type { SystemPermissionGate } from '../device/permissions';
+import type { ApproveSystemAction, SystemPermissionGate } from '../device/permissions';
 
 export interface EmailAccountConfig {
   imapHost: string;
   imapPort: number;
+  lastSeenUid?: number;
   passwordCipher?: string;
   smtpHost: string;
   smtpPort: number;
@@ -74,6 +75,38 @@ export const emailTools: ComputerTool[] = [
   },
   {
     function: {
+      description: 'List recent messages from an IMAP email account INBOX.',
+      name: 'email_list_inbox',
+      parameters: {
+        additionalProperties: false,
+        properties: {
+          accountId: { type: 'string' },
+          limit: { maximum: 25, minimum: 1, type: 'integer' },
+        },
+        required: ['accountId'],
+        type: 'object',
+      },
+    },
+    type: 'function',
+  },
+  {
+    function: {
+      description: 'Read a specific email message by UID from an IMAP account INBOX.',
+      name: 'email_read_message',
+      parameters: {
+        additionalProperties: false,
+        properties: {
+          accountId: { type: 'string' },
+          uid: { type: 'string' },
+        },
+        required: ['accountId', 'uid'],
+        type: 'object',
+      },
+    },
+    type: 'function',
+  },
+  {
+    function: {
       description: 'Create or list automated inbox rules for an email account.',
       name: 'email_rules_manage',
       parameters: {
@@ -103,6 +136,7 @@ export function isEmailTool(name: string): boolean {
 const accountConfigSchema = z.object({
   imapHost: z.string().trim().min(1).max(255),
   imapPort: z.number().int().min(1).max(65_535).default(993),
+  lastSeenUid: z.number().int().nonnegative().optional(),
   passwordCipher: z.string().optional(),
   smtpHost: z.string().trim().min(1).max(255),
   smtpPort: z.number().int().min(1).max(65_535).default(465),
@@ -244,6 +278,15 @@ export class EmailStore {
     });
   }
 
+  updateLastSeenUid(accountId: string, uid: number): void {
+    const account = this.listAccounts().find((a) => a.id === accountId);
+    if (!account) return;
+    const nextConfig: EmailAccountConfig = { ...account.config, lastSeenUid: uid };
+    this.db
+      .prepare('UPDATE email_accounts SET config = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(nextConfig), Date.now(), accountId);
+  }
+
   async executeTool(
     name: string,
     rawArgs: string,
@@ -255,6 +298,14 @@ export class EmailStore {
       subject: string;
       to: string;
     }) => Promise<{ ok: boolean; status: string }>,
+    approveSend?: ApproveSystemAction,
+    imapTransport?: {
+      listInbox: (account: EmailAccountRecord, limit: number) => Promise<EmailMessageSummary[]>;
+      readMessage: (
+        account: EmailAccountRecord,
+        uid: string,
+      ) => Promise<{ body: string; from: string; subject: string; uid: string } | null>;
+    },
   ): Promise<string> {
     signal.throwIfAborted();
     let raw: unknown;
@@ -268,6 +319,48 @@ export class EmailStore {
       return JSON.stringify({
         accounts: this.listAccounts().map(({ address, id, label }) => ({ address, id, label })),
       });
+    }
+
+    if (name === 'email_list_inbox') {
+      const parsed = z
+        .object({
+          accountId: z.string().uuid(),
+          limit: z.number().int().min(1).max(25).optional(),
+        })
+        .strict()
+        .safeParse(raw);
+      if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
+      const account = this.listAccounts().find((a) => a.id === parsed.data.accountId);
+      if (!account) return JSON.stringify({ status: 'not_found' });
+      if (!imapTransport) return JSON.stringify({ status: 'imap_unavailable' });
+      try {
+        const messages = await imapTransport.listInbox(account, parsed.data.limit ?? 10);
+        return JSON.stringify({ messages, status: 'ok' });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.slice(0, 160) : 'IMAP_ERROR';
+        return JSON.stringify({ error: detail, status: 'imap_error' });
+      }
+    }
+
+    if (name === 'email_read_message') {
+      const parsed = z
+        .object({
+          accountId: z.string().uuid(),
+          uid: z.string().regex(/^\d{1,20}$/u),
+        })
+        .strict()
+        .safeParse(raw);
+      if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
+      const account = this.listAccounts().find((a) => a.id === parsed.data.accountId);
+      if (!account) return JSON.stringify({ status: 'not_found' });
+      if (!imapTransport) return JSON.stringify({ status: 'imap_unavailable' });
+      try {
+        const message = await imapTransport.readMessage(account, parsed.data.uid);
+        return JSON.stringify(message ? { message, status: 'ok' } : { status: 'not_found' });
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.slice(0, 160) : 'IMAP_ERROR';
+        return JSON.stringify({ error: detail, status: 'imap_error' });
+      }
     }
 
     if (name === 'email_rules_manage') {
@@ -312,35 +405,44 @@ export class EmailStore {
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const account = this.listAccounts().find((a) => a.id === parsed.data.accountId);
       if (!account) return JSON.stringify({ status: 'not_found' });
-      if (gate) {
-        const approved = await gate.authorize(
-          {
-            detail: `To: ${parsed.data.to}\nSubject: ${parsed.data.subject}\n\n${parsed.data.body.slice(0, 1000)}`,
-            summary: `Send email to ${parsed.data.to}`,
-            tier: 'sensitive_write',
-            tool: name,
-          },
-          signal,
-        );
-        if (!approved) return JSON.stringify({ status: 'declined' });
+      const approvalRequest = {
+        detail: `To: ${parsed.data.to}\nSubject: ${parsed.data.subject}\n\n${parsed.data.body.slice(0, 1000)}`,
+        summary: `Send email to ${parsed.data.to}`,
+        tier: 'sensitive_write' as const,
+        tool: name,
+      };
+      let approved = false;
+      if (gate && gate.level !== 'none') {
+        approved = await gate.authorize(approvalRequest, signal);
+      } else if (approveSend) {
+        approved = await approveSend(approvalRequest, signal);
       }
+      if (!approved) return JSON.stringify({ status: 'declined' });
       if (!sendViaSmtp) return JSON.stringify({ status: 'draft_saved_awaiting_transport' });
-      const result = await sendViaSmtp({
-        account,
-        body: parsed.data.body,
-        subject: parsed.data.subject,
-        to: parsed.data.to,
-      });
-      return JSON.stringify(result);
+      try {
+        const result = await sendViaSmtp({
+          account,
+          body: parsed.data.body,
+          subject: parsed.data.subject,
+          to: parsed.data.to,
+        });
+        return JSON.stringify(result);
+      } catch (error) {
+        const detail = error instanceof Error ? error.message.slice(0, 160) : 'SMTP_SEND_FAILED';
+        return JSON.stringify({ error: detail, ok: false, status: 'smtp_error' });
+      }
     }
 
     return JSON.stringify({ status: 'unknown_tool' });
   }
 }
 
+const SAFE_EMAIL_ADDRESS = /^[^\s"(),:;<>[\\\]][^\s"(),:;<>@[\\\]]*@[^\s"(),:;<>[\\\]]+$/u;
+
 /**
- * Lightweight RFC 5321 SMTP submission over TLS (port 465) or plain/STARTTLS
- * with zero external dependencies.
+ * Lightweight RFC 5321 SMTP submission over implicit TLS (port 465) or STARTTLS
+ * (port 587) with zero external dependencies. Never transmits AUTH credentials
+ * over plaintext TCP.
  */
 export async function sendSmtpMessage(options: {
   body: string;
@@ -354,7 +456,21 @@ export async function sendSmtpMessage(options: {
   username: string;
 }): Promise<{ ok: boolean; status: string }> {
   const cleanHeader = (v: string) => v.replaceAll(/[\r\n]/gu, ' ').trim();
-  const socket: TLSSocket | ReturnType<typeof netConnect> =
+  const encodeHeaderValue = (v: string) => {
+    const cleaned = cleanHeader(v);
+    // RFC 2047 UTF-8 Base64 encoding for non-ASCII headers (e.g., Persian/French subjects).
+    if (/^[\t\x20-\x7E]*$/u.test(cleaned)) return cleaned;
+    return `=?UTF-8?B?${Buffer.from(cleaned, 'utf8').toString('base64')}?=`;
+  };
+  const cleanEnvelope = (addr: string) => {
+    const trimmed = addr.trim();
+    if (!SAFE_EMAIL_ADDRESS.test(trimmed)) throw new Error('SMTP_INVALID_ADDRESS');
+    return trimmed;
+  };
+  const fromAddr = cleanEnvelope(options.from);
+  const toAddr = cleanEnvelope(options.to);
+
+  let socket: TLSSocket | ReturnType<typeof netConnect> =
     options.tls !== false
       ? tlsConnect({ host: options.host, port: options.port, servername: options.host })
       : netConnect({ host: options.host, port: options.port });
@@ -362,8 +478,10 @@ export async function sendSmtpMessage(options: {
   const readLine = () =>
     new Promise<string>((resolve, reject) => {
       let buf = '';
+      const activeSocket = socket;
       const onData = (chunk: Buffer) => {
         buf += chunk.toString('utf8');
+        if (!buf.endsWith('\r\n')) return;
         const lines = buf.split('\r\n').filter(Boolean);
         const last = lines.at(-1);
         if (last && /^\d{3} /u.test(last)) {
@@ -375,17 +493,25 @@ export async function sendSmtpMessage(options: {
         cleanup();
         reject(err);
       };
+      const onClose = () => {
+        cleanup();
+        reject(new Error('SMTP_DISCONNECTED'));
+      };
       const timer = setTimeout(() => {
         cleanup();
         reject(new Error('SMTP_TIMEOUT'));
       }, 15_000);
       const cleanup = () => {
         clearTimeout(timer);
-        socket.off('data', onData);
-        socket.off('error', onErr);
+        activeSocket.off('data', onData);
+        activeSocket.off('error', onErr);
+        activeSocket.off('close', onClose);
+        activeSocket.off('end', onClose);
       };
-      socket.on('data', onData);
-      socket.once('error', onErr);
+      activeSocket.on('data', onData);
+      activeSocket.once('error', onErr);
+      activeSocket.once('close', onClose);
+      activeSocket.once('end', onClose);
     });
 
   const cmd = async (line: string, expectedPrefix: string) => {
@@ -399,17 +525,31 @@ export async function sendSmtpMessage(options: {
     const greeting = await readLine();
     if (!greeting.startsWith('220')) throw new Error(`SMTP_GREETING:${greeting}`);
     await cmd('EHLO panabot.local', '250');
+    if (options.tls === false) {
+      await cmd('STARTTLS', '220');
+      const upgraded = await new Promise<TLSSocket>((resolve, reject) => {
+        const tlsSock = tlsConnect({
+          servername: options.host,
+          socket,
+        });
+        tlsSock.once('secureConnect', () => resolve(tlsSock));
+        tlsSock.once('error', reject);
+      });
+      socket = upgraded;
+      await cmd('EHLO panabot.local', '250');
+    }
     await cmd('AUTH LOGIN', '334');
     await cmd(Buffer.from(options.username).toString('base64'), '334');
     await cmd(Buffer.from(options.password).toString('base64'), '235');
-    await cmd(`MAIL FROM:<${cleanHeader(options.from)}>`, '250');
-    await cmd(`RCPT TO:<${cleanHeader(options.to)}>`, '250');
+    await cmd(`MAIL FROM:<${fromAddr}>`, '250');
+    await cmd(`RCPT TO:<${toAddr}>`, '250');
     await cmd('DATA', '354');
-    const safeBody = options.body.replaceAll(/^\./gmu, '..');
+    const normalizedBody = options.body.replaceAll(/\r?\n/gu, '\r\n');
+    const safeBody = normalizedBody.replaceAll(/^\./gmu, '..');
     const mime = [
-      `From: <${cleanHeader(options.from)}>`,
-      `To: <${cleanHeader(options.to)}>`,
-      `Subject: ${cleanHeader(options.subject)}`,
+      `From: <${fromAddr}>`,
+      `To: <${toAddr}>`,
+      `Subject: ${encodeHeaderValue(options.subject)}`,
       'MIME-Version: 1.0',
       'Content-Type: text/plain; charset=utf-8',
       '',
@@ -422,4 +562,166 @@ export async function sendSmtpMessage(options: {
   } finally {
     socket.destroy();
   }
+}
+
+function escapeImapString(value: string): string {
+  return `"${value.replaceAll(/["\\\r\n]/gu, (ch) => (ch === '"' || ch === '\\' ? `\\${ch}` : ' '))}"`;
+}
+
+function extractHeaderField(raw: string, field: string): string {
+  const match = new RegExp(`^${field}:\\s*(.+)$`, 'imu').exec(raw);
+  return match?.[1]?.trim().slice(0, 240) ?? '';
+}
+
+async function runImapSession<T>(
+  options: { host: string; password: string; port: number; tls?: boolean; username: string },
+  work: (sendCommand: (command: string) => Promise<string>) => Promise<T>,
+): Promise<T> {
+  const socket: TLSSocket | ReturnType<typeof netConnect> =
+    options.tls !== false
+      ? tlsConnect({ host: options.host, port: options.port, servername: options.host })
+      : netConnect({ host: options.host, port: options.port });
+
+  let tagSeq = 0;
+  let buffer = '';
+  const maxBytes = 256_000;
+
+  const waitForTag = (tag: string | null) =>
+    new Promise<string>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        cleanup();
+        reject(new Error('IMAP_TIMEOUT'));
+      }, 15_000);
+      const checkBuffer = () => {
+        if (buffer.length > maxBytes) {
+          cleanup();
+          reject(new Error('IMAP_RESPONSE_TOO_LARGE'));
+          return;
+        }
+        if (tag === null) {
+          const idx = buffer.indexOf('\r\n');
+          if (idx >= 0) {
+            const line = buffer.slice(0, idx);
+            buffer = buffer.slice(idx + 2);
+            cleanup();
+            resolve(line);
+          }
+          return;
+        }
+        const re = new RegExp(`(?:^|\\r\\n)${tag} (OK|NO|BAD)[^\\r\\n]*\\r\\n`, 'u');
+        const match = re.exec(buffer);
+        if (match) {
+          const endIdx = match.index + match[0].length;
+          const response = buffer.slice(0, endIdx);
+          buffer = buffer.slice(endIdx);
+          cleanup();
+          if (match[1] !== 'OK') reject(new Error(`IMAP_ERROR:${match[0].trim()}`));
+          else resolve(response);
+        }
+      };
+      const onData = (chunk: Buffer) => {
+        buffer += chunk.toString('utf8');
+        checkBuffer();
+      };
+      const onErr = (err: Error) => {
+        cleanup();
+        reject(err);
+      };
+      const onClose = () => {
+        cleanup();
+        reject(new Error('IMAP_DISCONNECTED'));
+      };
+      const cleanup = () => {
+        clearTimeout(timer);
+        socket.off('data', onData);
+        socket.off('error', onErr);
+        socket.off('close', onClose);
+        socket.off('end', onClose);
+      };
+      socket.on('data', onData);
+      socket.once('error', onErr);
+      socket.once('close', onClose);
+      socket.once('end', onClose);
+      checkBuffer();
+    });
+
+  const sendCommand = async (command: string) => {
+    const tag = `A${++tagSeq}`;
+    socket.write(`${tag} ${command}\r\n`);
+    return waitForTag(tag);
+  };
+
+  try {
+    const greeting = await waitForTag(null);
+    if (!greeting.startsWith('* OK')) throw new Error(`IMAP_GREETING:${greeting}`);
+    await sendCommand(
+      `LOGIN ${escapeImapString(options.username)} ${escapeImapString(options.password)}`,
+    );
+    await sendCommand('SELECT INBOX');
+    const result = await work(sendCommand);
+    await sendCommand('LOGOUT').catch(() => {});
+    return result;
+  } finally {
+    socket.destroy();
+  }
+}
+
+/**
+ * Lightweight zero-dependency IMAP4rev1 INBOX reader over TLS.
+ */
+export async function fetchImapInbox(options: {
+  host: string;
+  limit?: number;
+  password: string;
+  port: number;
+  tls?: boolean;
+  username: string;
+}): Promise<EmailMessageSummary[]> {
+  const limit = Math.min(Math.max(1, options.limit ?? 10), 25);
+  return runImapSession(options, async (cmd) => {
+    const searchRes = await cmd('UID SEARCH ALL');
+    const searchLine = searchRes.split('\r\n').find((line) => line.startsWith('* SEARCH'));
+    const uids = (searchLine ?? '')
+      .replace('* SEARCH', '')
+      .trim()
+      .split(/\s+/u)
+      .filter((u) => /^\d+$/u.test(u));
+    const recentUids = uids.slice(-limit).reverse();
+    const results: EmailMessageSummary[] = [];
+    for (const uid of recentUids) {
+      const raw = await cmd(`UID FETCH ${uid} (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)])`);
+      results.push({
+        date: extractHeaderField(raw, 'Date'),
+        from: extractHeaderField(raw, 'From'),
+        snippet: '',
+        subject: extractHeaderField(raw, 'Subject'),
+        uid,
+      });
+    }
+    return results;
+  });
+}
+
+export async function fetchImapMessage(options: {
+  host: string;
+  password: string;
+  port: number;
+  tls?: boolean;
+  uid: string;
+  username: string;
+}): Promise<{ body: string; from: string; subject: string; uid: string } | null> {
+  if (!/^\d{1,20}$/u.test(options.uid)) throw new Error('IMAP_INVALID_UID');
+  return runImapSession(options, async (cmd) => {
+    const raw = await cmd(
+      `UID FETCH ${options.uid} (BODY.PEEK[HEADER.FIELDS (FROM SUBJECT DATE)] BODY.PEEK[TEXT]<0.12000>)`,
+    );
+    if (!raw.includes('FETCH')) return null;
+    const from = extractHeaderField(raw, 'From');
+    const subject = extractHeaderField(raw, 'Subject');
+    const bodyMatch = /BODY\[TEXT\](?:<\d+>)?\s*\{\d+\}\r\n([\s\S]*?)(?:\r\n\)|\r\nA\d+ OK)/u.exec(
+      raw,
+    );
+    const body = (bodyMatch?.[1] ?? raw).trim().slice(0, 12_000);
+    return { body, from, subject, uid: options.uid };
+  });
 }

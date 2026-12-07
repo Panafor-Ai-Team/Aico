@@ -110,9 +110,10 @@ export interface ManagedShellEntry {
 
 export class PanabotShellManager {
   private readonly manager: ShellProcessManager;
+  private readonly activeForegrounds = new Set<ShellProcessManager>();
   private readonly tracked = new Map<string, ManagedShellEntry>();
 
-  constructor(outputRoot?: string) {
+  constructor(private readonly outputRoot?: string) {
     this.manager = new ShellProcessManager(outputRoot);
   }
 
@@ -152,8 +153,19 @@ export class PanabotShellManager {
         );
         if (!allowed) return JSON.stringify({ status: 'declined' });
 
+        // Foreground commands use an isolated ShellProcessManager so aborting one
+        // command terminates ONLY that command without killing unrelated background shells.
+        const isBackground = parsed.data.background === true;
+        const cmdManager = isBackground ? this.manager : new ShellProcessManager(this.outputRoot);
+        if (!isBackground) this.activeForegrounds.add(cmdManager);
         const onAbort = () => {
-          void this.killAll();
+          if (!isBackground) {
+            try {
+              cmdManager.cleanupAll();
+            } catch {
+              // Ignore cleanup errors on already-terminated children.
+            }
+          }
         };
         signal.addEventListener('abort', onAbort, { once: true });
         try {
@@ -162,12 +174,12 @@ export class PanabotShellManager {
               command: parsed.data.command,
               cwd,
               description: parsed.data.description,
-              run_in_background: parsed.data.background,
+              run_in_background: isBackground,
               timeout: parsed.data.timeoutMs ?? 30_000,
             },
-            { processManager: this.manager },
+            { processManager: cmdManager },
           );
-          if (result.shell_id && result.exit_code === undefined) {
+          if (isBackground && result.shell_id && result.exit_code === undefined) {
             this.tracked.set(result.shell_id, {
               command: parsed.data.command.slice(0, 200),
               cwd,
@@ -187,6 +199,14 @@ export class PanabotShellManager {
           });
         } finally {
           signal.removeEventListener('abort', onAbort);
+          if (!isBackground) {
+            this.activeForegrounds.delete(cmdManager);
+            try {
+              cmdManager.cleanupAll();
+            } catch {
+              // Ignore cleanup errors on completed foreground commands.
+            }
+          }
         }
       }
 
@@ -256,5 +276,19 @@ export class PanabotShellManager {
         }
       }),
     );
+    // Terminate any in-flight foreground commands and background processes in this manager.
+    for (const fg of this.activeForegrounds) {
+      try {
+        fg.cleanupAll();
+      } catch {
+        // Ignore cleanup errors on already-terminated children.
+      }
+    }
+    this.activeForegrounds.clear();
+    try {
+      this.manager.cleanupAll();
+    } catch {
+      // Ignore cleanup errors on already-terminated children.
+    }
   }
 }

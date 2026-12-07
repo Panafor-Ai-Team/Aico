@@ -13,13 +13,30 @@ const policy = [
   "img-src 'self' data: blob:",
   "media-src 'self' blob:",
   "connect-src 'self'",
-  "frame-src 'none'",
+  "frame-src 'self'",
   'frame-ancestors app://renderer',
   "base-uri 'none'",
   "form-action 'none'",
   "object-src 'none'",
   "worker-src 'none'",
 ].join('; ');
+
+const visualHostPolicy = [
+  "default-src 'none'",
+  "script-src 'unsafe-inline'",
+  "style-src 'unsafe-inline'",
+  'img-src data: blob:',
+  'font-src data:',
+  "connect-src 'none'",
+  "frame-src 'none'",
+  'frame-ancestors app://panabot',
+  "base-uri 'none'",
+  "form-action 'none'",
+  "object-src 'none'",
+  "worker-src 'none'",
+].join('; ');
+
+const VISUAL_HOST_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;padding:0;background:transparent;color:#e5e7eb;font-family:system-ui,sans-serif}</style></head><body><script>window.addEventListener('message',function(e){if(!e.data||e.data.type!=='panabot:visual'||typeof e.data.html!=='string')return;document.open();document.write(e.data.html);document.close();});window.parent.postMessage({type:'panabot:visual-ready'},'*');</script></body></html>`;
 
 export function isPanabotRendererUrl(value?: string) {
   if (!value) return false;
@@ -45,6 +62,13 @@ export class PanabotRendererFiles implements RendererFallbackStrategy {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       headers.set('Allow', 'GET, HEAD');
       return new Response(null, { headers, status: 405 });
+    }
+    if (url.pathname === '/visual-host.html') {
+      headers.set('Content-Security-Policy', visualHostPolicy);
+      headers.set('Content-Type', 'text/html; charset=utf-8');
+      const body = Buffer.from(VISUAL_HOST_HTML, 'utf8');
+      headers.set('Content-Length', String(body.byteLength));
+      return new Response(request.method === 'HEAD' ? null : body, { headers });
     }
     const file =
       url.pathname === '/' || url.pathname === '/index.html' ? 'index.html' : url.pathname.slice(1);

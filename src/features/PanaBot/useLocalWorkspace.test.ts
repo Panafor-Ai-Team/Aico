@@ -65,4 +65,25 @@ describe('local workspace delivery', () => {
     await stale(input);
     expect(bridge.send).toHaveBeenCalledTimes(1);
   });
+
+  it('keeps org workspace snapshot visible on transient network errors but clears it on PANABOT_SCOPE_DENIED', async () => {
+    const orgScope: PanabotScope = { organizationId: 'acme', ownerKey: 'owner' };
+    bridge.snapshot.mockResolvedValueOnce(empty);
+    bridge.events.mockRejectedValueOnce(new Error('PANABOT_UNAVAILABLE'));
+    const { result } = renderHook(() => useLocalWorkspace(orgScope));
+    await waitFor(() => expect(result.current.snapshot).toEqual(empty));
+
+    bridge.snapshot.mockRejectedValueOnce(new Error('PANABOT_UNAVAILABLE'));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.snapshot).toEqual(empty);
+    expect(result.current.error).toBe('error.load');
+
+    bridge.snapshot.mockRejectedValueOnce(new Error('PANABOT_SCOPE_DENIED'));
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(result.current.snapshot).toBeUndefined();
+  });
 });

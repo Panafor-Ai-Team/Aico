@@ -39,12 +39,24 @@ export function WorkspaceDialog(
 }
 
 export interface EditorSubmission {
-  fallbackModel?: string;
+  fallbackModel?: string | null;
   instructions: string;
   name: string;
   portrait?: PanabotPortrait | null;
   selection: ModelSelection;
   target?: PanabotBot;
+}
+
+const DEFAULT_FALLBACK_MODEL_ID = 'deepseek-v4-pro';
+
+function resolveDefaultFallbackModel(models?: readonly PanabotModel[]): string {
+  const match = models?.find(
+    (m) =>
+      m.id.toLowerCase() === DEFAULT_FALLBACK_MODEL_ID ||
+      m.id.toLowerCase().endsWith('/' + DEFAULT_FALLBACK_MODEL_ID) ||
+      /deepseek[\s-]*v4[\s-]*pro/iu.test(m.label || ''),
+  );
+  return match?.id ?? DEFAULT_FALLBACK_MODEL_ID;
 }
 
 export function Editor(props: {
@@ -69,6 +81,11 @@ export function Editor(props: {
   // Lock the revision displayed by the editor until it is closed.
   const profile = props.initialProfile;
   const [portrait, setPortrait] = createSignal<PanabotPortrait | null>(profile?.portrait ?? null);
+  const defaultFallbackId = () => resolveDefaultFallbackModel(props.models);
+  const initialFallback = () =>
+    profile && profile.fallbackModel === null
+      ? ''
+      : (profile?.fallbackModel ?? defaultFallbackId());
   const selection = () =>
     selected() ?? profile ?? props.initialSelection ?? { model: props.models?.[0]?.id ?? '' };
   const canSave = () =>
@@ -89,13 +106,13 @@ export function Editor(props: {
           if (props.busy || !canSave()) return;
           const data = new FormData(event.currentTarget);
           const name = String(data.get('name') ?? '').trim();
-          const fallbackModel = String(data.get('fallbackModel') ?? '').trim() || undefined;
+          const fallbackModel = String(data.get('fallbackModel') ?? '').trim() || null;
           if (name)
             props.onSave({
               fallbackModel,
               instructions: String(data.get('instructions') ?? ''),
               name,
-              portrait: profile ? portrait() : undefined,
+              portrait: props.models ? portrait() : undefined,
               selection: selection(),
               target: profile,
             });
@@ -106,17 +123,15 @@ export function Editor(props: {
             {props.nameLabel}
             <Input required maxlength={180} name="name" value={profile?.name ?? ''} />
           </label>
-          <Show when={profile}>
-            {(agent) => (
-              <PortraitEditor
-                busy={props.busy}
-                locale={props.locale}
-                mount={form()}
-                portrait={portrait()}
-                seed={agent().id}
-                onChange={setPortrait}
-              />
-            )}
+          <Show when={props.models}>
+            <PortraitEditor
+              busy={props.busy}
+              locale={props.locale}
+              mount={form()}
+              portrait={portrait()}
+              seed={profile?.id ?? 'new-agent'}
+              onChange={setPortrait}
+            />
           </Show>
           <Show when={props.models}>
             {(models) => (
@@ -144,18 +159,38 @@ export function Editor(props: {
                   />
                 </div>
                 <label>
-                  {props.locale.startsWith('fa') ? 'مدل پشتیبان (Failover)' : 'Fallback Model'}
+                  {props.locale.startsWith('fa')
+                    ? 'مدل پشتیبان (Failover)'
+                    : props.locale.startsWith('fr')
+                      ? 'Modèle de secours'
+                      : 'Fallback Model'}
                   <select
                     class="panabot-studio-select"
                     disabled={props.busy}
                     name="fallbackModel"
-                    value={profile?.fallbackModel ?? ''}
+                    value={initialFallback()}
                   >
-                    <option value="">
-                      {props.locale.startsWith('fa') ? '— بدون مدل پشتیبان —' : '— None —'}
+                    <option selected={!initialFallback()} value="">
+                      {props.locale.startsWith('fa')
+                        ? '— بدون مدل پشتیبان —'
+                        : props.locale.startsWith('fr')
+                          ? '— Aucun —'
+                          : '— None —'}
                     </option>
+                    <Show when={!models().some((m) => m.id === defaultFallbackId())}>
+                      <option
+                        selected={initialFallback() === defaultFallbackId()}
+                        value={defaultFallbackId()}
+                      >
+                        DeepSeek V4 Pro
+                      </option>
+                    </Show>
                     <For each={models()}>
-                      {(m) => <option value={m.id}>{m.name || m.id}</option>}
+                      {(m) => (
+                        <option selected={m.id === initialFallback()} value={m.id}>
+                          {m.label || m.id}
+                        </option>
+                      )}
                     </For>
                   </select>
                 </label>

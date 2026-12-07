@@ -21,7 +21,11 @@ export default {
   'reason.billingKey':
     'This wallet could not obtain access to the managed model. Try again in a moment.',
   'reason.billingOrganization': 'Ask your workspace administrator to check your model credit.',
+  'reason.browser': 'The browser action could not be completed. Check the page and try again.',
+  'reason.computerAction':
+    'A desktop control action failed. Check the target window and try again.',
   'reason.computerDeclined': 'Desktop access was declined.',
+  'reason.computerStopped': 'Desktop control stopped before the task finished.',
   'reason.computerUnavailable': 'Desktop control could not start for this request.',
   'reason.consent': 'Device access was revoked.',
   'reason.device': 'The device was locked or suspended.',
@@ -34,6 +38,8 @@ export default {
   'reason.githubRead': 'Could not read your repositories from GitHub. Try again in a moment.',
   'reason.identity': 'Check the signed-in account and workspace membership.',
   'reason.interrupted': 'Execution was interrupted.',
+  'reason.killed': 'Stopped by emergency Kill Switch.',
+  'reason.localError': 'A local workspace error prevented the task from finishing.',
   'reason.membership': 'Organization access could not be verified.',
   'reason.model': 'The selected model is unavailable for this workspace.',
   'reason.network': 'Could not reach the model.',
@@ -41,6 +47,7 @@ export default {
   'reason.previous': 'A previous workflow step stopped.',
   'reason.rate': 'The model temporarily limited requests.',
   'reason.runDeadline': 'The run reached its time limit. Check what was completed before retrying.',
+  'reason.streamTimeout': 'The model took too long to respond and the stream timed out.',
   'reason.tool': 'The requested action exceeded the available local tools or their limits.',
   'reason.uncertain': 'The model request was sent. Its final outcome is unknown.',
   'reason.vault': 'Unlock the system keychain to use this workspace.',

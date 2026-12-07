@@ -14,9 +14,10 @@ export async function capturePrimaryDisplay(check: () => void): Promise<Buffer> 
       throw new Error('PANABOT_SCREEN_PERMISSION');
     });
   check();
+  const allEmptyIds = sources.length > 0 && sources.every((item) => !item.display_id);
   const target =
     sources.find((item) => item.display_id === String(display.id)) ??
-    (sources.length === 1 && !sources[0].display_id ? sources[0] : undefined);
+    (allEmptyIds ? sources[0] : undefined);
   if (!target || target.thumbnail.isEmpty()) throw new Error('PANABOT_SCREEN_UNAVAILABLE');
   return target.thumbnail.toPNG();
 }

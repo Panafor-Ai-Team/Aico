@@ -72,16 +72,20 @@ export default class PanabotIntegrationsCtr
     }
   }
 
-  private whatsappManager?: ScopedWhatsApp;
+  private whatsappLoading?: Promise<ScopedWhatsApp>;
 
-  private async whatsapp() {
-    const { ScopedWhatsApp } = await import('@/modules/panabot/integrations/whatsapp');
-    if (!this.whatsappManager) {
-      const manager = new ScopedWhatsApp();
-      this.guard.onWorkspaceInterrupted((scope) => manager.close(scope));
-      this.whatsappManager = manager;
-    }
-    return this.whatsappManager;
+  private whatsapp() {
+    this.whatsappLoading ??= import('@/modules/panabot/integrations/whatsapp')
+      .then(({ ScopedWhatsApp }) => {
+        const manager = new ScopedWhatsApp();
+        this.guard.onWorkspaceInterrupted((scope) => manager.close(scope));
+        return manager;
+      })
+      .catch((error) => {
+        this.whatsappLoading = undefined;
+        throw error;
+      });
+    return this.whatsappLoading;
   }
 
   private get guard() {

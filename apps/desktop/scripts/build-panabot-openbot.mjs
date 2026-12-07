@@ -64,6 +64,8 @@ cpSync(path.join(desktop, 'panabot-openbot'), entry, { recursive: true });
 // Share the calendar calculations and reply parsing with the desktop runtime.
 for (const sharedModule of [
   path.join('src', 'main', 'modules', 'panabot', 'repositorySchedule.ts'),
+  path.join('src', 'common', 'panabot', 'defaultSkills.ts'),
+  path.join('src', 'common', 'panabot', 'portrait.ts'),
   path.join('src', 'common', 'panabot', 'responseText.ts'),
 ]) {
   const target = path.join(source, sharedModule);
@@ -80,9 +82,11 @@ run('git', [
   '--source=HEAD',
   '--worktree',
   '--',
+  'packages/ui/src/content-direction.ts',
   'packages/ui/src/features/agents/AgentAvatar.tsx',
   'packages/ui/src/features/conversation/AgentChatEmptyState.tsx',
   'packages/ui/src/features/conversation/ConversationHeader.tsx',
+  'packages/ui/src/features/conversation/MarkdownMessageText.tsx',
   'packages/ui/src/features/conversation/threads/AgentThreadView.tsx',
   'packages/ui/src/features/window/PageRail.tsx',
   'packages/ui/src/text.tsx',

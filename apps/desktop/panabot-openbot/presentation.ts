@@ -20,6 +20,26 @@ export function runReasonLabel(state: EmbeddedWorkspace, run: PanabotRun) {
   return labels[run.reason ?? ''];
 }
 
+export function visibleRunErrorDetail(
+  state: EmbeddedWorkspace,
+  run: PanabotRun,
+): string | undefined {
+  const mapped = Boolean(runReasonLabel(state, run));
+  const detail = run.errorDetail?.trim();
+  const isRedundantCode =
+    mapped &&
+    (!detail ||
+      detail === run.reason ||
+      detail === `Error: ${run.reason}` ||
+      /^(?:Error:\s*)?PANABOT_[A-Z_]+$/u.test(detail) ||
+      (run.reason === 'PANABOT_COMPUTER_STOPPED' && /^(?:AbortError|Error):/iu.test(detail)));
+  const parts = [
+    !mapped ? run.reason?.trim() : undefined,
+    !isRedundantCode ? detail : undefined,
+  ].filter(Boolean);
+  return parts.length ? parts.join(' · ') : undefined;
+}
+
 export const isRunning = (run: PanabotRun) => ['queued', 'running'].includes(run.status);
 
 export function agentProfile(bot: PanabotBot): AgentProfile & Pick<PanabotBot, 'portrait'> {

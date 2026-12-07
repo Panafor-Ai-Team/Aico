@@ -320,3 +320,130 @@ diff --git a/packages/ui/src/features/conversation/threads/AgentThreadView.tsx b
            <ComposerStackCard when={failed()}>
              {(task) => {
                const shown = () => failure(task().error);
+diff --git a/packages/ui/src/content-direction.ts b/packages/ui/src/content-direction.ts
+index b129be2..a87ca28 100644
+--- a/packages/ui/src/content-direction.ts
++++ b/packages/ui/src/content-direction.ts
+@@ -1,18 +1,33 @@
+ const RTL_LETTER = /[֐-ࣿיִ-﷿ﹰ-ﻼ\u{10800}-\u{10fff}\u{1e800}-\u{1efff}]/u;
+ const LETTER = /\p{L}/u;
++const FENCED_CODE_BLOCK = /```[\s\S]*?```/g;
++const INLINE_CODE = /`[^`]*`/g;
++const URL_PATTERN = /\b(?:https?:\/\/|www\.)\S+/gi;
++const SMART_RTL_THRESHOLD = 0.3;
+ 
+ export function textDirection(text: string): "ltr" | "rtl" | undefined {
+-  const letter = LETTER.exec(text)?.[0];
+-  if (!letter) return undefined;
+-  return RTL_LETTER.test(letter) ? "rtl" : "ltr";
++  const cleaned = text.replace(FENCED_CODE_BLOCK, " ").replace(INLINE_CODE, " ").replace(URL_PATTERN, " ");
++  let firstStrong: "ltr" | "rtl" | undefined;
++  let rtlCount = 0;
++  let ltrCount = 0;
++  for (const character of cleaned) {
++    if (!LETTER.test(character)) continue;
++    if (RTL_LETTER.test(character)) {
++      if (!firstStrong) firstStrong = "rtl";
++      rtlCount++;
++    } else {
++      if (!firstStrong) firstStrong = "ltr";
++      ltrCount++;
++    }
++  }
++  const total = rtlCount + ltrCount;
++  if (total === 0) return undefined;
++  if (firstStrong === "rtl") return "rtl";
++  return rtlCount / total >= SMART_RTL_THRESHOLD ? "rtl" : "ltr";
+ }
+ 
+ export function firstTextDirection(texts: Iterable<string>): "ltr" | "rtl" | undefined {
+-  for (const text of texts) {
+-    const direction = textDirection(text);
+-    if (direction) return direction;
+-  }
+-  return undefined;
++  return textDirection([...texts].join(" "));
+ }
+ 
+ export function hasRightToLeftLetter(text: string): boolean {
+diff --git a/packages/ui/src/features/conversation/MarkdownMessageText.tsx b/packages/ui/src/features/conversation/MarkdownMessageText.tsx
+index c52263c..0b719b2 100644
+--- a/packages/ui/src/features/conversation/MarkdownMessageText.tsx
++++ b/packages/ui/src/features/conversation/MarkdownMessageText.tsx
+@@ -393,7 +393,12 @@ function MarkdownBlock(props: {
+       if (!tokenIs(token, "heading")) return token.raw;
+       const level = headingLevel(token.depth);
+       return (
+-        <Dynamic component={`h${level}`} class="message-markdown-heading" data-level={level} dir="auto">
++        <Dynamic
++          component={`h${level}`}
++          class="message-markdown-heading"
++          data-level={level}
++          dir={tokensDirection(token.tokens)}
++        >
+           <MarkdownInline
+             tokens={token.tokens}
+             content={props.content}
+@@ -406,7 +411,7 @@ function MarkdownBlock(props: {
+     case "paragraph": {
+       if (!tokenIs(token, "paragraph")) return token.raw;
+       return (
+-        <p dir="auto">
++        <p dir={tokensDirection(token.tokens)}>
+           <MarkdownInline
+             tokens={token.tokens}
+             content={props.content}
+@@ -545,7 +550,7 @@ function MarkdownList(props: {
+         return (
+           <li
+             class={renderedItem.item.task ? "message-markdown-task" : undefined}
+-            dir="auto"
++            dir={tokensDirection(renderedItem.item.tokens)}
+             data-holds-table={holdsTableAttribute(renderedItem.item.tokens)}
+           >
+             <Show when={renderedItem.item.task}>
+@@ -838,14 +843,11 @@ function MarkdownInline(props: {
+ }
+ 
+ function tokensDirection(tokens: readonly Token[]): "ltr" | "rtl" | undefined {
+-  for (const token of tokens) {
+-    const direction = tokenDirection(token);
+-    if (direction) return direction;
+-  }
+-  return undefined;
++  const text = tokens.map(tokenDirectionText).filter(Boolean).join(" ");
++  return text ? textDirection(text) : undefined;
+ }
+ 
+-function tokenDirection(token: Token): "ltr" | "rtl" | undefined {
++function tokenDirectionText(token: Token): string {
+   switch (token.type) {
+     case "code":
+     case "codespan":
+@@ -854,14 +856,19 @@ function tokenDirection(token: Token): "ltr" | "rtl" | undefined {
+     case "html":
+     case "image":
+     case "checkbox":
+-      return undefined;
++      return "";
++  }
++  if (tokenIs(token, "list")) return token.items.map(tokenDirectionText).filter(Boolean).join(" ");
++  if (tokenIs(token, "table")) {
++    return [...token.header, ...token.rows.flat()]
++      .flatMap((cell) => cell.tokens)
++      .map(tokenDirectionText)
++      .filter(Boolean)
++      .join(" ");
+   }
+-  if (tokenIs(token, "list")) return tokensDirection(token.items);
+-  if (tokenIs(token, "table"))
+-    return tokensDirection([...token.header, ...token.rows.flat()].flatMap((cell) => cell.tokens));
+-  if (tokenIs(token, "link") && linkTitle(token.text, token.href) === undefined) return undefined;
+-  if ("tokens" in token && token.tokens) return tokensDirection(token.tokens);
+-  return "text" in token && typeof token.text === "string" ? textDirection(token.text) : undefined;
++  if (tokenIs(token, "link") && linkTitle(token.text, token.href) === undefined) return "";
++  if ("tokens" in token && token.tokens) return token.tokens.map(tokenDirectionText).filter(Boolean).join("");
++  return "text" in token && typeof token.text === "string" ? token.text : "";
+ }
+ 
+ function textTokenEndsWithTagMarker(token: Token | undefined): boolean {

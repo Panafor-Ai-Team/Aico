@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 
@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { z } from 'zod';
 
 import type { ComputerTool } from './device/computer';
-import type { SystemPermissionGate } from './device/permissions';
+import { isPathInside, type SystemPermissionGate } from './device/permissions';
 
 export type LocalMcpServerConfig =
   | {
@@ -82,6 +82,89 @@ export function isLocalMcpTool(name: string): boolean {
   return mcpToolNames.has(name);
 }
 
+const BLOCKED_MCP_HOSTS = new Set(['0.0.0.0', '169.254.169.254', '::', 'metadata.google.internal']);
+const MCP_CLIENT_TIMEOUT_MS = 30_000;
+const MAX_SKILL_MD_BYTES = 256 * 1024;
+const ENCRYPTED_PREFIX = 'enc:v1:';
+
+function isSafeMcpHttpUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase().replaceAll(/^\[|\]$/gu, '');
+    if (BLOCKED_MCP_HOSTS.has(host)) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface SecretCodec {
+  decrypt: (cipher: string) => string;
+  encrypt: (plain: string) => string;
+}
+
+function getDefaultSecretCodec(): SecretCodec | undefined {
+  try {
+    const electron = require('electron') as {
+      safeStorage?: {
+        decryptString: (buf: Buffer) => string;
+        encryptString: (text: string) => Buffer;
+        isEncryptionAvailable: () => boolean;
+      };
+    };
+    const storage = electron?.safeStorage;
+    if (
+      storage &&
+      typeof storage.isEncryptionAvailable === 'function' &&
+      storage.isEncryptionAvailable()
+    ) {
+      return {
+        decrypt: (cipher: string) => storage.decryptString(Buffer.from(cipher, 'base64')),
+        encrypt: (plain: string) => storage.encryptString(plain).toString('base64'),
+      };
+    }
+  } catch {
+    // Running outside Electron (e.g., vitest) — leave codec undefined.
+  }
+  return undefined;
+}
+
+function encryptRecordMap(
+  map: Record<string, string> | undefined,
+  codec: SecretCodec | undefined,
+): Record<string, string> | undefined {
+  if (!map || !codec) return map;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(map)) {
+    out[key] = value.startsWith(ENCRYPTED_PREFIX)
+      ? value
+      : `${ENCRYPTED_PREFIX}${codec.encrypt(value)}`;
+  }
+  return out;
+}
+
+function decryptRecordMap(
+  map: Record<string, string> | undefined,
+  codec: SecretCodec | undefined,
+): Record<string, string> | undefined {
+  if (!map) return undefined;
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(map)) {
+    if (value.startsWith(ENCRYPTED_PREFIX) && codec) {
+      try {
+        out[key] = codec.decrypt(value.slice(ENCRYPTED_PREFIX.length));
+      } catch {
+        out[key] = '';
+      }
+    } else {
+      out[key] = value;
+    }
+  }
+  return out;
+}
+
 const serverConfigSchema = z.discriminatedUnion('transport', [
   z
     .object({
@@ -95,13 +178,24 @@ const serverConfigSchema = z.discriminatedUnion('transport', [
     .object({
       headers: z.record(z.string(), z.string()).optional(),
       transport: z.literal('http'),
-      url: z.string().url().max(2048),
+      url: z
+        .string()
+        .url()
+        .max(2048)
+        .refine(isSafeMcpHttpUrl, { message: 'Unsupported or blocked MCP URL' }),
     })
     .strict(),
 ]);
 
 export class LocalMcpRegistry {
-  constructor(private readonly db: DatabaseSync) {}
+  private readonly codec?: SecretCodec;
+
+  constructor(
+    private readonly db: DatabaseSync,
+    codec?: SecretCodec,
+  ) {
+    this.codec = codec ?? getDefaultSecretCodec();
+  }
 
   upsertServer(input: {
     config: LocalMcpServerConfig;
@@ -110,6 +204,10 @@ export class LocalMcpRegistry {
     name: string;
   }): LocalMcpServerRecord {
     const validated = serverConfigSchema.parse(input.config);
+    const storedConfig: LocalMcpServerConfig =
+      validated.transport === 'stdio'
+        ? { ...validated, env: encryptRecordMap(validated.env, this.codec) }
+        : { ...validated, headers: encryptRecordMap(validated.headers, this.codec) };
     const record: LocalMcpServerRecord = {
       config: validated,
       enabled: input.enabled ?? true,
@@ -128,7 +226,7 @@ export class LocalMcpRegistry {
         record.id,
         record.name,
         record.transport,
-        JSON.stringify(record.config),
+        JSON.stringify(storedConfig),
         record.enabled ? 1 : 0,
         record.updatedAt,
       );
@@ -141,14 +239,21 @@ export class LocalMcpRegistry {
         'SELECT id, name, transport, config, enabled, updated_at FROM local_mcp_servers ORDER BY updated_at DESC',
       )
       .all() as Array<Record<string, unknown>>;
-    return rows.map((row) => ({
-      config: JSON.parse(String(row.config)) as LocalMcpServerConfig,
-      enabled: Number(row.enabled) === 1,
-      id: String(row.id),
-      name: String(row.name),
-      transport: String(row.transport) as 'http' | 'stdio',
-      updatedAt: Number(row.updated_at),
-    }));
+    return rows.map((row) => {
+      const parsed = JSON.parse(String(row.config)) as LocalMcpServerConfig;
+      const config: LocalMcpServerConfig =
+        parsed.transport === 'stdio'
+          ? { ...parsed, env: decryptRecordMap(parsed.env, this.codec) }
+          : { ...parsed, headers: decryptRecordMap(parsed.headers, this.codec) };
+      return {
+        config,
+        enabled: Number(row.enabled) === 1,
+        id: String(row.id),
+        name: String(row.name),
+        transport: String(row.transport) as 'http' | 'stdio',
+        updatedAt: Number(row.updated_at),
+      };
+    });
   }
 
   getServer(id: string): LocalMcpServerRecord | null {
@@ -164,7 +269,12 @@ export class LocalMcpRegistry {
   private async withClient<T>(
     server: LocalMcpServerRecord,
     work: (client: Client) => Promise<T>,
+    signal?: AbortSignal,
   ): Promise<T> {
+    signal?.throwIfAborted();
+    if (server.config.transport === 'http' && !isSafeMcpHttpUrl(server.config.url)) {
+      throw new Error('PANABOT_BLOCKED_URL');
+    }
     const client = new Client({ name: 'panabot-desktop', version: '1.0.0' }, { capabilities: {} });
     const transport =
       server.config.transport === 'stdio'
@@ -178,34 +288,69 @@ export class LocalMcpRegistry {
         : new StreamableHTTPClientTransport(new URL(server.config.url), {
             requestInit: server.config.headers ? { headers: server.config.headers } : undefined,
           });
-    await client.connect(transport);
+    const combined = signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(MCP_CLIENT_TIMEOUT_MS)])
+      : AbortSignal.timeout(MCP_CLIENT_TIMEOUT_MS);
+    const onAbort = () => {
+      void client.close().catch(() => {});
+    };
+    combined.addEventListener('abort', onAbort, { once: true });
     try {
-      return await work(client);
+      const result = await Promise.race([
+        (async () => {
+          await client.connect(transport);
+          return await work(client);
+        })(),
+        new Promise<never>((_resolve, reject) => {
+          if (combined.aborted) {
+            reject(new Error('PANABOT_MCP_ABORTED'));
+            return;
+          }
+          combined.addEventListener('abort', () => reject(new Error('PANABOT_MCP_ABORTED')), {
+            once: true,
+          });
+        }),
+      ]);
+      return result;
     } finally {
+      combined.removeEventListener('abort', onAbort);
       await client.close().catch(() => {});
     }
   }
 
-  async listTools(serverId: string) {
+  async listTools(serverId: string, signal?: AbortSignal) {
     const server = this.getServer(serverId);
     if (!server || !server.enabled) throw new Error('PANABOT_NOT_FOUND');
-    return this.withClient(server, async (client) => {
-      const { tools } = await client.listTools();
-      return tools.slice(0, 100).map((t) => ({
-        description: t.description ?? '',
-        inputSchema: t.inputSchema ?? {},
-        name: t.name,
-      }));
-    });
+    return this.withClient(
+      server,
+      async (client) => {
+        const { tools } = await client.listTools();
+        return tools.slice(0, 100).map((t) => ({
+          description: t.description ?? '',
+          inputSchema: t.inputSchema ?? {},
+          name: t.name,
+        }));
+      },
+      signal,
+    );
   }
 
-  async callTool(serverId: string, toolName: string, args: Record<string, unknown>) {
+  async callTool(
+    serverId: string,
+    toolName: string,
+    args: Record<string, unknown>,
+    signal?: AbortSignal,
+  ) {
     const server = this.getServer(serverId);
     if (!server || !server.enabled) throw new Error('PANABOT_NOT_FOUND');
-    return this.withClient(server, async (client) => {
-      const result = await client.callTool({ arguments: args, name: toolName });
-      return result;
-    });
+    return this.withClient(
+      server,
+      async (client) => {
+        const result = await client.callTool({ arguments: args, name: toolName });
+        return result;
+      },
+      signal,
+    );
   }
 
   async executeAgentTool(
@@ -235,7 +380,23 @@ export class LocalMcpRegistry {
         .strict()
         .safeParse(raw);
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
-      const tools = await this.listTools(parsed.data.serverId);
+      const server = this.getServer(parsed.data.serverId);
+      if (!server || !server.enabled) return JSON.stringify({ status: 'not_found' });
+      if (!gate) return JSON.stringify({ status: 'declined' });
+      const allowed = await gate.authorize(
+        {
+          detail:
+            server.config.transport === 'stdio'
+              ? `${server.name} :: stdio ${server.config.command}`
+              : `${server.name} :: http ${server.config.url}`,
+          summary: `Connect and list tools on MCP server ${server.name}`,
+          tier: 'shell_exec',
+          tool: name,
+        },
+        signal,
+      );
+      if (!allowed) return JSON.stringify({ status: 'declined' });
+      const tools = await this.listTools(parsed.data.serverId, signal);
       return JSON.stringify({ tools });
     }
 
@@ -251,22 +412,22 @@ export class LocalMcpRegistry {
       if (!parsed.success) return JSON.stringify({ status: 'invalid_arguments' });
       const server = this.getServer(parsed.data.serverId);
       if (!server || !server.enabled) return JSON.stringify({ status: 'not_found' });
-      if (gate) {
-        const allowed = await gate.authorize(
-          {
-            detail: `${server.name} :: ${parsed.data.toolName}\n${JSON.stringify(parsed.data.arguments).slice(0, 1000)}`,
-            summary: `Run MCP tool ${parsed.data.toolName} on ${server.name}`,
-            tier: 'shell_exec',
-            tool: name,
-          },
-          signal,
-        );
-        if (!allowed) return JSON.stringify({ status: 'declined' });
-      }
+      if (!gate) return JSON.stringify({ status: 'declined' });
+      const allowed = await gate.authorize(
+        {
+          detail: `${server.name} :: ${parsed.data.toolName}\n${JSON.stringify(parsed.data.arguments).slice(0, 1000)}`,
+          summary: `Run MCP tool ${parsed.data.toolName} on ${server.name}`,
+          tier: 'shell_exec',
+          tool: name,
+        },
+        signal,
+      );
+      if (!allowed) return JSON.stringify({ status: 'declined' });
       const res = await this.callTool(
         parsed.data.serverId,
         parsed.data.toolName,
         parsed.data.arguments,
+        signal,
       );
       return JSON.stringify(res).slice(0, 24_000);
     }
@@ -287,7 +448,12 @@ export interface LoadedSkillPackage {
  * Load a multi-file Skill package directory (`SKILL.md` + bundled references/scripts).
  */
 export async function loadSkillPackage(directory: string): Promise<LoadedSkillPackage> {
-  const skillFile = path.join(directory, 'SKILL.md');
+  const rootDir = path.resolve(directory);
+  const skillFile = path.join(rootDir, 'SKILL.md');
+  const info = await lstat(skillFile);
+  if (info.isSymbolicLink() || !info.isFile()) throw new Error('PANABOT_INVALID_SKILL');
+  if (info.size > MAX_SKILL_MD_BYTES) throw new Error('PANABOT_FILE_TOO_LARGE');
+  if (!isPathInside(skillFile, rootDir)) throw new Error('PANABOT_INVALID_SKILL');
   const raw = await readFile(skillFile, 'utf8');
   const fmMatch = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/u.exec(raw);
   let name = path.basename(directory);

@@ -9,7 +9,7 @@ import {
   type ThreadItem,
 } from '@openbot/ui/features/conversation/threads/thread-types';
 import { ThreadHeader } from '@openbot/ui/features/conversation/threads/ThreadHeader';
-import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import type {
   PanabotAttachment,
@@ -17,6 +17,7 @@ import type {
   PanabotParityState,
   PanabotRun,
 } from '../src/common/panabot/contracts';
+import { DEFAULT_PANABOT_SKILLS, skillSlug } from '../src/common/panabot/defaultSkills';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
 import { labelsFor } from './labels';
@@ -27,8 +28,10 @@ import {
   runMessages,
   runReasonLabel,
   runTask,
+  visibleRunErrorDetail,
 } from './presentation';
 import { RunAnswer } from './RunAnswer';
+import { VisualFrame } from './VisualFrame';
 
 const rememberCommand =
   /^(?:\/remember(?=$|[\s:：])|(?:remember|mémorise)\s*[:：]|(?:این را )?به[\s\u200C]+خاطر بسپار(?=$|[\s:：]))/iu;
@@ -62,6 +65,48 @@ export function Conversation(props: {
 }) {
   const copy = () => labelsFor(props.state.locale);
   const agent = createMemo(() => agentProfile(props.agent));
+  const agentSkills = createMemo(() => {
+    const lang = props.state.locale.startsWith('fa')
+      ? 'fa'
+      : props.state.locale.startsWith('fr')
+        ? 'fr'
+        : 'en';
+    const custom = props.state.snapshot.skills
+      .filter((skill) => skill.botIds.includes(props.agent.id))
+      .map((skill) => {
+        const slug = skillSlug(skill.name);
+        const firstLine = skill.content
+          .split(/\r?\n/u)
+          .map((line) => line.replace(/^#+\s*/u, '').trim())
+          .find(Boolean);
+        return {
+          availableVersion: skill.revision,
+          description: firstLine?.slice(0, 120),
+          enabled: true,
+          installedVersion: skill.revision,
+          name: skill.name,
+          origin: 'workspace' as const,
+          skillId: skill.id,
+          slug,
+          state: 'installed' as const,
+        };
+      });
+    const customSlugs = new Set(custom.map((item) => item.slug));
+    const defaults = DEFAULT_PANABOT_SKILLS.filter((skill) => !customSlugs.has(skill.slug)).map(
+      (skill) => ({
+        availableVersion: 1,
+        description: skill.description[lang],
+        enabled: true,
+        installedVersion: 1,
+        name: skill.name[lang],
+        origin: 'managed' as const,
+        skillId: `builtin:${skill.slug}`,
+        slug: skill.slug,
+        state: 'installed' as const,
+      }),
+    );
+    return [...custom, ...defaults];
+  });
   const [history, setHistory] = createSignal<PanabotRun[]>([]);
   const [more, setMore] = createSignal(true);
   const [historyFailed, setHistoryFailed] = createSignal(false);
@@ -155,6 +200,10 @@ export function Conversation(props: {
     }
   }
 
+  onCleanup(() => {
+    generation++;
+  });
+
   createEffect(
     // Theme, wallet and model updates deliver fresh agent objects for the same
     // conversation. Only switching agents or threads should reset its history.
@@ -167,6 +216,9 @@ export function Conversation(props: {
       setMore(true);
       setPreview(undefined);
       setMemoryNotice(undefined);
+      setSideOpen(false);
+      setSideInput('');
+      setSideAnswer(undefined);
       void loadHistory();
     },
   );
@@ -198,10 +250,6 @@ export function Conversation(props: {
         .slice(remember[0].length)
         .replace(/^\s*[:：]\s*/u, '')
         .trim();
-      if (props.state.wallet.organizationId) {
-        setMemoryNotice('memoryPersonal');
-        return false;
-      }
       if (!props.state.accountMemoryEnabled) {
         setMemoryNotice('memoryDisabled');
         return false;
@@ -283,20 +331,30 @@ export function Conversation(props: {
       .catch(props.error);
   };
   createEffect(
-    () => ({ botId: props.agent.id, runIds: visibleRuns().map((r) => r.id) }),
-    ({ botId, runIds }) => {
-      if (!runIds.length) {
+    () =>
+      `${props.agent.id}:${visibleRuns()
+        .map((r) => `${r.id}:${r.status}`)
+        .join(',')}`,
+    (key) => {
+      const sep = key.indexOf(':');
+      const botId = key.slice(0, sep);
+      const rawEntries = key.slice(sep + 1);
+      if (!rawEntries) {
         setThreadVisuals([]);
         return;
       }
-      const allowed = new Set(runIds);
+      const allowed = new Set(rawEntries.split(',').map((item) => item.split(':')[0]!));
+      let cancelled = false;
       void props.client
         .request<PanabotParityState | null>({ botId, type: 'parityState' })
         .then((parity) => {
-          if (!parity) return;
+          if (cancelled || !parity) return;
           setThreadVisuals(parity.htmlVisuals.filter((v) => allowed.has(v.runId)));
         })
         .catch(() => {});
+      return () => {
+        cancelled = true;
+      };
     },
   );
   const activeTool = () => {
@@ -307,6 +365,7 @@ export function Conversation(props: {
   const askSide = async () => {
     const question = sideInput().trim();
     if (!question || sideBusy()) return;
+    const key = props.draftKey;
     setSideBusy(true);
     try {
       const res = await props.client.request<{ answer: string }>({
@@ -319,10 +378,11 @@ export function Conversation(props: {
         botId: props.agent.id,
         type: 'parityAction',
       });
+      if (key !== props.draftKey) return;
       setSideAnswer(res?.answer || '');
       setSideInput('');
     } catch {
-      props.error();
+      if (key === props.draftKey) props.error();
     } finally {
       setSideBusy(false);
     }
@@ -406,6 +466,7 @@ export function Conversation(props: {
         messages={messages()}
         rowAttachments={files()}
         sendShortcut="enter"
+        skills={agentSkills()}
         task={activeTask()}
         waitsForAnswer={attentionRun()?.status === 'waiting_user'}
         attention={
@@ -419,34 +480,65 @@ export function Conversation(props: {
               {(run) => (
                 <>
                   <Show
-                    when={billing() || ['blocked', 'paused', 'needs_review'].includes(run().status)}
+                    when={
+                      billing() ||
+                      ['blocked', 'failed', 'paused', 'needs_review'].includes(run().status)
+                    }
                   >
                     <div class="composer-notice panabot-run-notice" role="status">
-                      <Show when={run().status !== 'failed'}>
-                        <span class="panabot-run-notice-message">{reasonLabel(run())}</span>
-                      </Show>
-                      <Show when={billing() && personalPayer(run())}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => request({ type: 'openWallet' })}
+                      <div class="panabot-run-notice-message">
+                        <span>{reasonLabel(run())}</span>
+                        <Show when={visibleRunErrorDetail(props.state, run())}>
+                          {(detail) => (
+                            <code class="panabot-run-notice-detail">
+                              <bdi dir="ltr">{detail()}</bdi>
+                            </code>
+                          )}
+                        </Show>
+                      </div>
+                      <div class="panabot-run-notice-actions">
+                        <Show when={billing() && personalPayer(run())}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => request({ type: 'openWallet' })}
+                          >
+                            {copy().openWallet}
+                          </Button>
+                        </Show>
+                        <Show
+                          when={
+                            run().status === 'blocked' ||
+                            run().status === 'failed' ||
+                            run().status === 'paused' ||
+                            (run().status === 'needs_review' && !run().groupId && !run().parentId)
+                          }
                         >
-                          {copy().openWallet}
-                        </Button>
-                      </Show>
-                      <Show when={run().status === 'blocked' || run().status === 'paused'}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            const status = run().status;
-                            if (status === 'blocked' || status === 'paused')
-                              command({ expectedStatus: status, id: run().id, type: 'retryRun' });
-                          }}
-                        >
-                          {copy().retry}
-                        </Button>
-                      </Show>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              const status = run().status;
+                              if (
+                                status === 'blocked' ||
+                                status === 'failed' ||
+                                status === 'paused' ||
+                                status === 'needs_review'
+                              )
+                                command({
+                                  expectedStatus: status,
+                                  id: run().id,
+                                  ...(status === 'needs_review' && run().workflow
+                                    ? { reviewConfirmed: true }
+                                    : {}),
+                                  type: 'retryRun',
+                                });
+                            }}
+                          >
+                            {copy().retry}
+                          </Button>
+                        </Show>
+                      </div>
                     </div>
                   </Show>
                   <Show when={run().status === 'waiting_user' && newestQuestion()}>
@@ -463,6 +555,9 @@ export function Conversation(props: {
                             return false;
                           }
                         }}
+                        onOpenBrowser={() =>
+                          request({ botId: props.agent.id, panel: 'browser', type: 'openPanel' })
+                        }
                       />
                     )}
                   </Show>
@@ -475,10 +570,9 @@ export function Conversation(props: {
           <>
             <Show when={activeTool()}>
               {(tool) => (
-                <div class="composer-notice panabot-run-notice panabot-tool-badge" role="status">
-                  <span class="panabot-run-notice-message" dir="ltr">
-                    ⚙ {tool()}
-                  </span>
+                <div class="panabot-tool-badge" dir="ltr" role="status">
+                  <span aria-hidden="true" class="panabot-tool-badge-dot" />
+                  <code class="panabot-tool-badge-name">{tool()}</code>
                 </div>
               )}
             </Show>
@@ -490,14 +584,10 @@ export function Conversation(props: {
                       <header class="panabot-studio-card-head">
                         <strong dir="auto">{visual.title}</strong>
                       </header>
-                      <iframe
-                        class="panabot-visual-iframe"
-                        sandbox="allow-scripts"
-                        srcdoc={visual.html}
+                      <VisualFrame
+                        height={Math.min(Math.max(visual.height ?? 260, 160), 520)}
+                        html={visual.html}
                         title={visual.title}
-                        style={{
-                          height: `${Math.min(Math.max(visual.height ?? 260, 160), 520)}px`,
-                        }}
                       />
                     </article>
                   )}
@@ -516,13 +606,17 @@ export function Conversation(props: {
                     ? sideOpen()
                       ? 'بستن سوال جانبی'
                       : 'سوال جانبی بدون تغییر گفتگو'
-                    : sideOpen()
-                      ? 'Hide side question'
-                      : 'Ask side question'}
+                    : props.state.locale.startsWith('fr')
+                      ? sideOpen()
+                        ? 'Masquer la question annexe'
+                        : 'Question annexe sans modifier le fil'
+                      : sideOpen()
+                        ? 'Hide side question'
+                        : 'Ask side question'}
                 </Button>
                 <Show when={sideOpen()}>
                   <form
-                    class="panabot-studio-row"
+                    class="panabot-studio-inline-form"
                     onSubmit={(e) => {
                       e.preventDefault();
                       void askSide();
@@ -534,7 +628,9 @@ export function Conversation(props: {
                       placeholder={
                         props.state.locale.startsWith('fa')
                           ? 'سوال سریع درباره همین گفتگو...'
-                          : 'Quick side question about this thread...'
+                          : props.state.locale.startsWith('fr')
+                            ? 'Question rapide sur cette conversation...'
+                            : 'Quick side question about this thread...'
                       }
                       onValueChange={setSideInput}
                     />

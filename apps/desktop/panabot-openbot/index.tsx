@@ -36,6 +36,7 @@ import type { EmbeddedWorkspace, WorkspaceDraft, WorkspacePanel } from './contra
 import { Conversation } from './Conversation';
 import { CrmView } from './CrmView';
 import { FilesView } from './FilesView';
+import { GroupConversation } from './GroupConversation';
 import { labelsFor, workspaceText } from './labels';
 import type { ModelSelection } from './ModelPicker';
 import { agentProfile, isRunning, threadItem } from './presentation';
@@ -70,6 +71,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   const copy = () => labelsFor(props.state.locale);
   const [page, setPage] = createSignal<WorkspaceView>('agents');
   const [studioOpen, setStudioOpen] = createSignal(false);
+  const [groupsOpen, setGroupsOpen] = createSignal(false);
   const [dialog, setDialog] = createSignal<WorkspaceDialogName>();
   const [search, setSearch] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -128,6 +130,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   function openPanel(panel: WorkspacePanel) {
     panelTrigger =
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
+    setDialog(undefined);
     setDrawerOpen(false);
     request({ botId: selected()?.id, panel, type: 'openPanel' });
   }
@@ -159,6 +162,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
     setSwitchingWallet(true);
     void props.client
       .request({ organizationId, resume: resume(), type: 'selectWallet' })
+      .then((res) => {
+        if (res === null) setSwitchingWallet(false);
+      })
       .catch(() => {
         setSwitchingWallet(false);
         failed();
@@ -231,7 +237,8 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         if (action === 'edit-agent' && !target) return;
         const old = new Set(allAgents().map(({ id }) => id));
         const snapshot = await props.client.command({
-          ...(target && { expectedRevision: target.revision, id: target.id, portrait }),
+          ...(target && { expectedRevision: target.revision, id: target.id }),
+          ...(target || portrait ? { portrait } : {}),
           ...(fallbackModel !== undefined && { fallbackModel }),
           instructions,
           model: selection.model,
@@ -350,12 +357,20 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         client={props.client}
         defaultModel={defaultModel()}
         error={failed}
+        groupsOpen={groupsOpen()}
         selectWallet={selectWallet}
         setDefaultModel={setDefaultModel}
         state={props.state}
         studioOpen={studioOpen()}
         switchingWallet={switchingWallet()}
-        onToggleStudio={() => setStudioOpen((v) => !v)}
+        onToggleGroups={() => {
+          setStudioOpen(false);
+          setGroupsOpen((v) => !v);
+        }}
+        onToggleStudio={() => {
+          setGroupsOpen(false);
+          setStudioOpen((v) => !v);
+        }}
       />
       <PageRail
         revealLabels
@@ -387,30 +402,37 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         onSettings={() => showDialog('settings')}
         onAgents={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('agents');
         }}
         onCrm={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('crm');
         }}
         onLibrary={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('library');
         }}
         onSchedule={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('schedule');
         }}
         onTasks={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('tasks');
         }}
         onUsage={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('usage');
         }}
         onWorkflows={() => {
           setStudioOpen(false);
+          setGroupsOpen(false);
           setPage('workflows');
         }}
       />
@@ -444,7 +466,15 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
         </Show>
       </Show>
       <main class="panabot-workspace-content">
-        <Show when={studioOpen()}>
+        <Show when={groupsOpen()}>
+          <GroupConversation
+            client={props.client}
+            close={() => setGroupsOpen(false)}
+            openManageGroups={() => openPanel('groups')}
+            state={props.state}
+          />
+        </Show>
+        <Show when={!groupsOpen() && studioOpen()}>
           <StudioView
             agent={selected()}
             client={props.client}
@@ -452,16 +482,16 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             state={props.state}
           />
         </Show>
-        <Show when={!studioOpen() && page() === 'tasks'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'tasks'}>
           <TasksView openRun={openRun} request={props.client.request} state={props.state} />
         </Show>
-        <Show when={!studioOpen() && page() === 'library'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'library'}>
           <FilesView request={props.client.request} state={props.state} />
         </Show>
-        <Show when={!studioOpen() && page() === 'crm'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'crm'}>
           <CrmView request={props.client.request} state={props.state} />
         </Show>
-        <Show when={!studioOpen() && page() === 'schedule'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'schedule'}>
           <ScheduleView
             client={props.client}
             error={failed}
@@ -469,10 +499,10 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             state={props.state}
           />
         </Show>
-        <Show when={!studioOpen() && page() === 'workflows'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'workflows'}>
           <WorkflowView client={props.client} openRun={openRun} state={props.state} />
         </Show>
-        <Show when={!studioOpen() && page() === 'usage'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'usage'}>
           <Loading
             fallback={
               <p class="panabot-start" role="status">
@@ -483,7 +513,7 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             <UsageView client={props.client} state={props.state} />
           </Loading>
         </Show>
-        <Show when={!studioOpen() && page() === 'agents'}>
+        <Show when={!groupsOpen() && !studioOpen() && page() === 'agents'}>
           <Show
             when={selected()}
             fallback={
@@ -551,7 +581,9 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
             >
               {props.state.locale.startsWith('fa')
                 ? 'مرکز کنترل (داشبورد، MCP، ایمیل، API، ریموت)'
-                : 'Control Center (Dashboards, MCP, Email, API, Remote)'}
+                : props.state.locale.startsWith('fr')
+                  ? 'Centre de contrôle (Tableaux, MCP, E-mail, API, Distant)'
+                  : 'Control Center (Dashboards, MCP, Email, API, Remote)'}
             </Button>
             <Button variant="ghost" onClick={openConnections}>
               {copy().connections}
@@ -568,7 +600,13 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
               {copy().archived}
             </Button>
             <Show when={props.state.canOpenWallet}>
-              <Button variant="ghost" onClick={() => request({ type: 'openWallet' })}>
+              <Button
+                variant="ghost"
+                onClick={() => {
+                  setDialog(undefined);
+                  request({ type: 'openWallet' });
+                }}
+              >
                 {copy().openWallet}
               </Button>
             </Show>

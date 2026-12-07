@@ -22,10 +22,14 @@ import type {
 import { extractRawToolCalls, readAssistantText } from '~common/panabot/responseText';
 
 import {
+  ACCOUNT_MEMORY_LAYERS,
   accountMemoryInput,
+  type AccountMemoryLayer,
   type AccountMemoryProposal,
   formatAccountMemory,
+  parseAccountMemoryList,
   saveAccountMemoryTool,
+  type SharedAccountMemoryItem,
 } from './accountMemory';
 import {
   type CompatibleConnectorTool,
@@ -55,8 +59,91 @@ export class PanabotRunError extends Error {
   constructor(
     public readonly status: 'blocked' | 'failed' | 'needs_review',
     code: string,
+    public readonly detail?: string,
   ) {
     super(code);
+  }
+}
+
+const TRANSIENT_HTTP_STATUSES = new Set([408, 500, 502, 503, 504, 520, 521, 522, 523, 524]);
+const CRITICAL_RETRY_PROCEDURES = new Set([
+  'aicoBilling.getMyBillingSources',
+  'aiModel.getAiProviderModelList',
+  'generation.getGenerationStatus',
+  'organization.getMine',
+  'organization.getMyAllowedModels',
+]);
+const PRE_CONNECT_ERROR_CODES = new Set([
+  'EAI_AGAIN',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+function sanitizeErrorDetail(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const clean = value
+    .replaceAll(/\p{Cc}/gu, ' ')
+    .replaceAll(/\s+/gu, ' ')
+    .trim();
+  return clean ? clean.slice(0, 200) : undefined;
+}
+
+function errorCodeOf(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  const direct = (error as { code?: unknown }).code;
+  if (typeof direct === 'string') return direct;
+  const cause = (error as { cause?: { code?: unknown } }).cause?.code;
+  return typeof cause === 'string' ? cause : undefined;
+}
+
+function sleepWithAbort(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) return Promise.reject(signal.reason ?? new Error('Aborted'));
+  return new Promise<void>((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal?.reason ?? new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    timer.unref?.();
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+async function readHttpErrorDetail(response: Response): Promise<string> {
+  const prefix = `HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ''}`;
+  try {
+    const raw = (await response.text()).slice(0, 4096).trim();
+    if (!raw) return prefix;
+    try {
+      const parsed = JSON.parse(raw) as {
+        body?: { error?: { message?: unknown }; message?: unknown };
+        error?: { message?: unknown } | string;
+        errorType?: unknown;
+        message?: unknown;
+      };
+      const message =
+        (typeof parsed.body?.message === 'string' && parsed.body.message) ||
+        (typeof parsed.body?.error?.message === 'string' && parsed.body.error.message) ||
+        (typeof parsed.error === 'string' && parsed.error) ||
+        (typeof parsed.error === 'object' &&
+          parsed.error &&
+          typeof parsed.error.message === 'string' &&
+          parsed.error.message) ||
+        (typeof parsed.message === 'string' && parsed.message) ||
+        (typeof parsed.errorType === 'string' && parsed.errorType) ||
+        '';
+      const detail = sanitizeErrorDetail(message);
+      return detail ? `${prefix}: ${detail}`.slice(0, 200) : prefix;
+    } catch {
+      const text = sanitizeErrorDetail(raw.replaceAll(/<[^>]+>/gu, ' '));
+      return text ? `${prefix}: ${text}`.slice(0, 200) : prefix;
+    }
+  } catch {
+    return prefix;
   }
 }
 
@@ -163,8 +250,8 @@ function walletCharge(
   return { beforePi, estimatedRemainingPi: Math.min(beforePi, afterPi) };
 }
 
-function blocked(code: string): never {
-  throw new PanabotRunError('blocked', code);
+function blocked(code: string, detail?: string): never {
+  throw new PanabotRunError('blocked', code, detail);
 }
 
 export function billingScope(scope: PanabotScope, organizationId?: string): PanabotScope {
@@ -175,8 +262,8 @@ export function billingScope(scope: PanabotScope, organizationId?: string): Pana
   return { ...scope, organizationId };
 }
 
-function uncertain(): never {
-  throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN');
+function uncertain(detail?: string): never {
+  throw new PanabotRunError('needs_review', 'PANABOT_REQUEST_UNCERTAIN', detail);
 }
 
 function normalizeServer(value: string | null | undefined): string | null {
@@ -264,6 +351,11 @@ export function modelProvider(id: string) {
 
 export class PanabotManagedModel {
   private members?: { expires: number; list: Member[]; ownerKey: string };
+  private memoriesCache?: {
+    expires: number;
+    items: SharedAccountMemoryItem[];
+    ownerKey: string;
+  };
   private pendingStatement?: { ownerKey: string; request: Promise<BillingUsageStatement> };
   constructor(
     private readonly account: DesktopAccount,
@@ -310,41 +402,67 @@ export class PanabotManagedModel {
     const { server, token } = await this.credential(owner);
     const payload = input ? JSON.stringify({ json: input }) : undefined;
     const suffix = method === 'GET' && payload ? '?input=' + encodeURIComponent(payload) : '';
-    try {
-      const response = await this.fetcher(server + '/trpc/' + endpoint + '/' + procedure + suffix, {
-        ...(method === 'POST' && { body: payload }),
-        credentials: 'omit',
-        headers: {
-          'Oidc-Auth': token,
-          ...(method === 'POST' && { 'Content-Type': 'application/json' }),
-        },
-        method,
-        redirect: 'error',
-        signal: signal
-          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
-          : AbortSignal.timeout(timeoutMs),
-      });
-      if (response.status === 401 || response.status === 403)
-        return blocked('PANABOT_SCOPE_DENIED');
-      if (
-        response.status === 404 &&
-        (procedure === 'connector.listConnectedForPanabot' ||
-          procedure === 'connector.searchForPanabot' ||
-          procedure === 'connector.callForPanabot') &&
-        missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
-      )
-        throw new ConnectorProcedureUnavailable();
-      if (!response.ok) return blocked('PANABOT_UNAVAILABLE');
-      const body = await response.json();
-      if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
-      if (!body.result?.data || !('json' in body.result.data))
-        return blocked('PANABOT_UNAVAILABLE');
-      return body.result.data.json;
-    } catch (error) {
-      if (error instanceof PanabotRunError || error instanceof ConnectorProcedureUnavailable)
-        throw error;
-      return blocked('PANABOT_UNAVAILABLE');
+    const maxRetries = method === 'GET' && CRITICAL_RETRY_PROCEDURES.has(procedure) ? 2 : 0;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const response = await this.fetcher(
+          server + '/trpc/' + endpoint + '/' + procedure + suffix,
+          {
+            ...(method === 'POST' && { body: payload }),
+            credentials: 'omit',
+            headers: {
+              'Oidc-Auth': token,
+              ...(method === 'POST' && { 'Content-Type': 'application/json' }),
+            },
+            method,
+            redirect: 'error',
+            signal: signal
+              ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+              : AbortSignal.timeout(timeoutMs),
+          },
+        );
+        if (response.status === 401 || response.status === 403)
+          return blocked('PANABOT_SCOPE_DENIED');
+        if (
+          response.status === 404 &&
+          (procedure === 'connector.listConnectedForPanabot' ||
+            procedure === 'connector.searchForPanabot' ||
+            procedure === 'connector.callForPanabot') &&
+          missingConnectorProcedure(await response.json().catch(() => undefined), procedure)
+        )
+          throw new ConnectorProcedureUnavailable();
+        if (
+          TRANSIENT_HTTP_STATUSES.has(response.status) &&
+          attempt < maxRetries &&
+          !signal?.aborted
+        ) {
+          void response.body?.cancel().catch(() => {});
+          await sleepWithAbort(attempt === 0 ? 250 : 600, signal);
+          continue;
+        }
+        if (!response.ok)
+          return blocked('PANABOT_UNAVAILABLE', `${procedure} HTTP ${response.status}`);
+        const body = await response.json();
+        if ((await this.identity())?.ownerKey !== owner) return blocked('PANABOT_SIGN_IN');
+        if (!body.result?.data || !('json' in body.result.data))
+          return blocked('PANABOT_UNAVAILABLE', `${procedure} malformed RPC body`);
+        return body.result.data.json;
+      } catch (error) {
+        if (error instanceof PanabotRunError || error instanceof ConnectorProcedureUnavailable)
+          throw error;
+        if (attempt < maxRetries && !signal?.aborted) {
+          await sleepWithAbort(attempt === 0 ? 250 : 600, signal).catch(() => {});
+          if (!signal?.aborted) continue;
+        }
+        return blocked(
+          'PANABOT_UNAVAILABLE',
+          sanitizeErrorDetail(
+            `${procedure}: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
+      }
     }
+    return blocked('PANABOT_UNAVAILABLE');
   }
 
   private async compatibleConnectorTools(scope: PanabotScope, signal: AbortSignal) {
@@ -465,25 +583,229 @@ export class PanabotManagedModel {
     }
   }
 
+  private async resolveMediaModel(
+    scope: PanabotScope,
+    type: 'image' | 'video',
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const catalog = z
+      .array(
+        z.object({
+          enabled: z.boolean().nullish(),
+          id: z.string(),
+          type: z.string().nullish(),
+          visible: z.boolean().optional(),
+        }),
+      )
+      .safeParse(
+        await this.query(
+          scope.ownerKey,
+          'aiModel.getAiProviderModelList',
+          { id: DEFAULT_PROVIDER },
+          signal,
+        ),
+      );
+    if (!catalog.success) return null;
+    let allowed: Set<string> | undefined;
+    if (scope.organizationId) {
+      const grants = z
+        .object({ modelIds: z.array(z.string()) })
+        .safeParse(
+          await this.query(
+            scope.ownerKey,
+            'organization.getMyAllowedModels',
+            { organizationId: scope.organizationId },
+            signal,
+          ),
+        );
+      if (!grants.success) return null;
+      allowed = new Set(grants.data.modelIds);
+    }
+    const candidate = catalog.data.find(
+      (row) =>
+        row.type === type &&
+        row.enabled !== false &&
+        isAiModelVisible(row) &&
+        (!allowed || allowed.has(row.id)),
+    );
+    return candidate?.id ?? null;
+  }
+
+  private async pollGenerationStatus(
+    scope: PanabotScope,
+    asyncTaskId: string,
+    generationId: string,
+    maxWaitMs: number,
+    signal: AbortSignal,
+  ): Promise<{ error?: string; status: 'completed' | 'failed' | 'timeout'; url?: string }> {
+    const deadline = Date.now() + maxWaitMs;
+    let delayMs = 1_500;
+    while (Date.now() < deadline) {
+      signal.throwIfAborted();
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(
+          () => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+          },
+          Math.min(delayMs, Math.max(50, deadline - Date.now())),
+        );
+        const onAbort = () => {
+          clearTimeout(timer);
+          reject(signal.reason ?? new Error('Aborted'));
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+      });
+      delayMs = Math.min(5_000, Math.round(delayMs * 1.4));
+      const polled = (await this.query(
+        scope.ownerKey,
+        'generation.getGenerationStatus',
+        { asyncTaskId, generationId },
+        signal,
+        'GET',
+        15_000,
+      )) as
+        | {
+            error?: { body?: { detail?: string }; name?: string } | null;
+            generation?: { asset?: { url?: string } | null } | null;
+            status?: string;
+          }
+        | undefined;
+      const status = polled?.status?.toLowerCase();
+      if (status === 'success') {
+        const url = polled?.generation?.asset?.url;
+        return url ? { status: 'completed', url } : { error: 'EMPTY_ASSET', status: 'failed' };
+      }
+      if (status === 'error') {
+        const errDetail = polled?.error?.body?.detail ?? polled?.error?.name ?? 'GENERATION_FAILED';
+        return { error: String(errDetail).slice(0, 200), status: 'failed' };
+      }
+    }
+    return { status: 'timeout' };
+  }
+
+  private async fetchGeneratedImageBytes(
+    ownerKey: string,
+    rawUrl: string,
+    signal: AbortSignal,
+  ): Promise<{ bytes: Buffer; mimeType: string } | undefined> {
+    try {
+      const { server, token } = await this.credential(ownerKey);
+      const parsed = new URL(rawUrl, server);
+      const serverOrigin = new URL(server).origin;
+      const isSameOrigin = parsed.origin === serverOrigin;
+      if (!isSameOrigin && parsed.protocol !== 'https:') return undefined;
+      if (parsed.username || parsed.password) return undefined;
+      const res = await this.fetcher(parsed.href, {
+        credentials: 'omit',
+        headers: isSameOrigin ? { 'Oidc-Auth': token } : undefined,
+        method: 'GET',
+        redirect: 'error',
+        signal: AbortSignal.any([signal, AbortSignal.timeout(20_000)]),
+      });
+      if (!res.ok) return undefined;
+      const mimeType = (res.headers.get('content-type') ?? 'image/png').split(';')[0]!.trim();
+      if (!mimeType.startsWith('image/')) return undefined;
+      const maxBytes = 15 * 1024 * 1024;
+      const contentLen = Number(res.headers.get('content-length') ?? 0);
+      if (Number.isFinite(contentLen) && contentLen > maxBytes) return undefined;
+      const arr = new Uint8Array(await res.arrayBuffer());
+      if (arr.byteLength === 0 || arr.byteLength > maxBytes) return undefined;
+      return { bytes: Buffer.from(arr), mimeType };
+    } catch {
+      return undefined;
+    }
+  }
+
   async generateImage(
     scope: PanabotScope,
     prompt: string,
     aspectRatio: string,
     signal: AbortSignal,
-  ): Promise<{ bytes?: Buffer; mimeType?: string; status: string; url?: string }> {
+  ): Promise<{
+    bytes?: Buffer;
+    error?: string;
+    mimeType?: string;
+    status: string;
+    url?: string;
+  }> {
     await this.authorize(scope, true, signal);
     try {
+      const modelId = await this.resolveMediaModel(scope, 'image', signal);
+      if (!modelId) return { error: 'NO_IMAGE_MODEL_AVAILABLE', status: 'unavailable' };
+      const topic = (await this.query(
+        scope.ownerKey,
+        'generationTopic.createTopic',
+        { type: 'image' },
+        signal,
+        'POST',
+        30_000,
+      )) as { id?: string } | string | undefined;
+      const generationTopicId = typeof topic === 'string' ? topic : topic?.id;
+      if (!generationTopicId) return { status: 'unavailable' };
+      const aicoBilling = scope.organizationId
+        ? { organizationId: scope.organizationId, source: 'organization' as const }
+        : { source: 'personal' as const };
       const result = (await this.query(
         scope.ownerKey,
         'image.createImage',
-        { aspectRatio, params: { prompt }, prompt },
+        {
+          aicoBilling,
+          generationTopicId,
+          imageNum: 1,
+          model: modelId,
+          params: { aspectRatio, prompt },
+          provider: DEFAULT_PROVIDER,
+        },
         signal,
         'POST',
         60_000,
-      )) as { data?: { url?: string }; url?: string } | undefined;
-      const url = result?.url ?? result?.data?.url;
-      return url ? { status: 'completed', url } : { status: 'queued' };
-    } catch {
+      )) as
+        | {
+            data?: {
+              generations?: Array<{
+                asset?: { url?: string } | null;
+                asyncTaskId?: string | null;
+                id?: string;
+              }>;
+              url?: string;
+            };
+            url?: string;
+          }
+        | undefined;
+      const immediateUrl =
+        result?.url ??
+        result?.data?.url ??
+        result?.data?.generations?.find((g) => g.asset?.url)?.asset?.url;
+      let finalUrl = immediateUrl;
+      if (!finalUrl) {
+        const gen = result?.data?.generations?.[0];
+        if (gen?.id && gen?.asyncTaskId) {
+          const polled = await this.pollGenerationStatus(
+            scope,
+            gen.asyncTaskId,
+            gen.id,
+            120_000,
+            signal,
+          );
+          if (polled.status === 'failed') {
+            return { error: polled.error, status: 'failed' };
+          }
+          if (polled.status === 'timeout') {
+            return { status: 'queued' };
+          }
+          finalUrl = polled.url;
+        }
+      }
+      if (!finalUrl) return { status: 'queued' };
+      const downloaded = await this.fetchGeneratedImageBytes(scope.ownerKey, finalUrl, signal);
+      return {
+        ...(downloaded && { bytes: downloaded.bytes, mimeType: downloaded.mimeType }),
+        status: 'completed',
+        url: finalUrl,
+      };
+    } catch (error) {
+      if (signal.aborted) throw error;
       return { status: 'unavailable' };
     }
   }
@@ -493,23 +815,79 @@ export class PanabotManagedModel {
     prompt: string,
     durationSeconds: number,
     signal: AbortSignal,
-  ): Promise<{ status: string; taskId?: string; url?: string }> {
+  ): Promise<{ error?: string; status: string; taskId?: string; url?: string }> {
     await this.authorize(scope, true, signal);
     try {
+      const modelId = await this.resolveMediaModel(scope, 'video', signal);
+      if (!modelId) return { error: 'NO_VIDEO_MODEL_AVAILABLE', status: 'unavailable' };
+      const topic = (await this.query(
+        scope.ownerKey,
+        'generationTopic.createTopic',
+        { type: 'video' },
+        signal,
+        'POST',
+        30_000,
+      )) as { id?: string } | string | undefined;
+      const generationTopicId = typeof topic === 'string' ? topic : topic?.id;
+      if (!generationTopicId) return { status: 'unavailable' };
+      const aicoBilling = scope.organizationId
+        ? { organizationId: scope.organizationId, source: 'organization' as const }
+        : { source: 'personal' as const };
       const result = (await this.query(
         scope.ownerKey,
         'video.createVideo',
-        { duration: durationSeconds, prompt },
+        {
+          aicoBilling,
+          generationTopicId,
+          model: modelId,
+          params: { duration: durationSeconds, prompt },
+          provider: DEFAULT_PROVIDER,
+        },
         signal,
         'POST',
         60_000,
-      )) as { id?: string; taskId?: string; url?: string } | undefined;
+      )) as
+        | {
+            data?: {
+              batch?: { id?: string };
+              generations?: Array<{
+                asset?: { url?: string } | null;
+                asyncTaskId?: string | null;
+                id?: string;
+              }>;
+            };
+            id?: string;
+            taskId?: string;
+            url?: string;
+          }
+        | undefined;
+      const gen = result?.data?.generations?.[0];
+      const taskId = result?.taskId ?? gen?.asyncTaskId ?? result?.id ?? result?.data?.batch?.id;
+      let finalUrl = result?.url ?? gen?.asset?.url ?? undefined;
+      if (!finalUrl && gen?.id && gen?.asyncTaskId) {
+        const polled = await this.pollGenerationStatus(
+          scope,
+          gen.asyncTaskId,
+          gen.id,
+          240_000,
+          signal,
+        );
+        if (polled.status === 'failed') {
+          return {
+            error: polled.error,
+            status: 'failed',
+            ...(taskId ? { taskId } : {}),
+          };
+        }
+        if (polled.status === 'completed') finalUrl = polled.url;
+      }
       return {
-        status: result?.url ? 'completed' : 'queued',
-        ...(result?.taskId || result?.id ? { taskId: result.taskId ?? result.id } : {}),
-        ...(result?.url && { url: result.url }),
+        status: finalUrl ? 'completed' : 'queued',
+        ...(taskId ? { taskId } : {}),
+        ...(finalUrl && { url: finalUrl }),
       };
-    } catch {
+    } catch (error) {
+      if (signal.aborted) throw error;
       return { status: 'unavailable' };
     }
   }
@@ -520,7 +898,7 @@ export class PanabotManagedModel {
     signal: AbortSignal,
     sanitize: (text: string) => string,
   ) {
-    if (scope.organizationId || !query) return;
+    if (!query) return;
     const bounded = AbortSignal.any([signal, AbortSignal.timeout(3000)]);
     try {
       const notes = await this.query(
@@ -549,19 +927,109 @@ export class PanabotManagedModel {
     text: string,
     kind: AccountMemoryProposal['kind'] = 'context',
     signal?: AbortSignal,
+    tags: string[] = [],
   ) {
-    if (scope.organizationId) throw new Error('PANABOT_MEMORY_PERSONAL_ONLY');
     const result = await this.query(
       scope.ownerKey,
       kind === 'context'
         ? 'userMemories.toolAddContextMemory'
         : 'userMemories.toolAddPreferenceMemory',
-      accountMemoryInput(text, kind),
+      accountMemoryInput(text, kind, tags),
       signal,
       'POST',
     );
-    if (z.object({ success: z.literal(true) }).safeParse(result).success) return true;
+    if (z.object({ success: z.literal(true) }).safeParse(result).success) {
+      if (this.memoriesCache?.ownerKey === scope.ownerKey) this.memoriesCache = undefined;
+      return true;
+    }
     throw new Error('PANABOT_MEMORY_SAVE_FAILED');
+  }
+
+  async listAccountMemories(
+    scope: PanabotScope,
+    query?: string,
+    signal?: AbortSignal,
+    fresh = false,
+  ): Promise<SharedAccountMemoryItem[]> {
+    const trimmedQuery = query?.trim() || undefined;
+    if (
+      !trimmedQuery &&
+      !fresh &&
+      this.memoriesCache?.ownerKey === scope.ownerKey &&
+      this.memoriesCache.expires > Date.now()
+    ) {
+      return this.memoriesCache.items;
+    }
+    const timeout = AbortSignal.timeout(5000);
+    const bounded = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const settled = await Promise.allSettled(
+      ACCOUNT_MEMORY_LAYERS.map(async (layer) => {
+        const raw = await this.query(
+          scope.ownerKey,
+          'userMemories.queryMemories',
+          {
+            layer,
+            order: 'desc',
+            page: 1,
+            pageSize: 40,
+            ...(trimmedQuery ? { q: trimmedQuery } : {}),
+          },
+          bounded,
+        );
+        return parseAccountMemoryList(layer, raw);
+      }),
+    );
+    const items: SharedAccountMemoryItem[] = [];
+    let fulfilledCount = 0;
+    let firstError: unknown;
+    for (const entry of settled) {
+      if (entry.status === 'fulfilled') {
+        fulfilledCount++;
+        items.push(...entry.value);
+      } else if (firstError === undefined) {
+        firstError = entry.reason;
+      }
+    }
+    if (fulfilledCount === 0 && firstError !== undefined) {
+      throw firstError;
+    }
+    const sorted = items.sort((a, b) => b.createdAt - a.createdAt);
+    if (!trimmedQuery) {
+      this.memoriesCache = {
+        expires: Date.now() + 15_000,
+        items: sorted,
+        ownerKey: scope.ownerKey,
+      };
+    }
+    return sorted;
+  }
+
+  async deleteAccountMemory(
+    scope: PanabotScope,
+    id: string,
+    layer: AccountMemoryLayer,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    const procedureByLayer: Record<AccountMemoryLayer, string> = {
+      activity: 'userMemory.deleteActivity',
+      context: 'userMemory.deleteContext',
+      experience: 'userMemory.deleteExperience',
+      identity: 'userMemory.deleteIdentity',
+      preference: 'userMemory.deletePreference',
+    };
+    const result = await this.query(
+      scope.ownerKey,
+      procedureByLayer[layer],
+      { id },
+      signal,
+      'POST',
+    );
+    const deleted =
+      result === true || z.object({ success: z.literal(true) }).safeParse(result).success;
+    if (deleted && this.memoriesCache?.ownerKey === scope.ownerKey) {
+      this.memoriesCache = undefined;
+    }
+    return deleted;
   }
 
   async organizations(owner: string, fresh = false, signal?: AbortSignal): Promise<Member[]> {
@@ -580,6 +1048,7 @@ export class PanabotManagedModel {
 
   invalidate() {
     this.members = undefined;
+    this.memoriesCache = undefined;
     this.pendingStatement = undefined;
   }
 
@@ -742,7 +1211,7 @@ export class PanabotManagedModel {
     }
     const selectedModel = (await this.models(scope, signal)).find((item) => item.id === modelId);
     if (!selectedModel) return blocked('PANABOT_MODEL_DENIED');
-    const memory = scope.organizationId ? undefined : await accountMemory?.();
+    const memory = await accountMemory?.();
     const memoryPrompt = memory?.prompt;
     const list = memory?.extract ? [...tools, saveAccountMemoryTool] : tools;
     const firstUser = memoryPrompt ? messages.findIndex(({ role }) => role === 'user') : -1;
@@ -760,64 +1229,89 @@ export class PanabotManagedModel {
       : { source: 'personal' };
     signal.throwIfAborted();
     beforeSend();
-    try {
-      const response = await this.fetcher(server + '/webapi/chat/aico', {
-        body: JSON.stringify({
-          aicoBilling: payer,
-          ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
-          messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
-            const parts: Array<Record<string, unknown>> = [];
-            if (desktopImage || mediaParts?.length) {
-              parts.push({ text: message.content, type: 'text' });
-              if (desktopImage) {
-                parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
-              }
-              for (const part of mediaParts ?? []) {
-                parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
-              }
-              return { ...message, content: parts };
-            }
-            return message;
-          }),
-          model: selectedModel.id,
-          ...(reasoningEffort &&
-            selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
-              reasoning_effort: reasoningEffort,
-            }),
-          stream: true,
-          ...(list.length && { tools: list }),
+    const requestBody = JSON.stringify({
+      aicoBilling: payer,
+      ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
+      messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
+        const parts: Array<Record<string, unknown>> = [];
+        if (desktopImage || mediaParts?.length) {
+          parts.push({ text: message.content, type: 'text' });
+          if (desktopImage) {
+            parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
+          }
+          for (const part of mediaParts ?? []) {
+            parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
+          }
+          return { ...message, content: parts };
+        }
+        return message;
+      }),
+      model: selectedModel.id,
+      ...(reasoningEffort &&
+        selectedModel.reasoningEfforts?.includes(reasoningEffort) && {
+          reasoning_effort: reasoningEffort,
         }),
-        credentials: 'omit',
-        headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
-        method: 'POST',
-        redirect: 'error',
-        signal,
-      });
-      if ([401, 403].includes(response.status)) return blocked('PANABOT_SCOPE_DENIED');
-      if (response.status === 402) return blocked('PANABOT_BILLING');
-      if (response.status === 429) return blocked('PANABOT_RATE_LIMIT');
-      if (response.status === 400 || response.status === 404)
-        throw new PanabotRunError('failed', 'PANABOT_MODEL_DENIED');
-      if (
-        !response.ok ||
-        !response.body ||
-        !response.headers.get('content-type')?.includes('text/event-stream')
-      )
-        return uncertain();
-      const result = await readModelTurn(
-        response.body,
-        signal,
-        onText,
-        list.map(({ function: { name } }) => name),
-      );
-      return {
-        ...result,
-        walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
-      };
-    } catch (error) {
-      if (error instanceof PanabotRunError) throw error;
-      return uncertain();
+      stream: true,
+      ...(list.length && { tools: list }),
+    });
+    for (let attempt = 0; attempt <= 1; attempt++) {
+      try {
+        const response = await this.fetcher(server + '/webapi/chat/aico', {
+          body: requestBody,
+          credentials: 'omit',
+          headers: { 'Content-Type': 'application/json', 'Oidc-Auth': token },
+          method: 'POST',
+          redirect: 'error',
+          signal,
+        });
+        if ([401, 403].includes(response.status)) return blocked('PANABOT_SCOPE_DENIED');
+        if (response.status === 402) return blocked('PANABOT_BILLING');
+        if (response.status === 429) return blocked('PANABOT_RATE_LIMIT');
+        if (response.status === 400 || response.status === 404) {
+          const detail = await readHttpErrorDetail(response);
+          throw new PanabotRunError('failed', 'PANABOT_MODEL_DENIED', detail);
+        }
+        if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
+          const detail = await readHttpErrorDetail(response);
+          if (attempt === 0 && !signal.aborted) {
+            await sleepWithAbort(600, signal);
+            continue;
+          }
+          throw new PanabotRunError('failed', 'PANABOT_UNAVAILABLE', detail);
+        }
+        if (
+          !response.ok ||
+          !response.body ||
+          !response.headers.get('content-type')?.includes('text/event-stream')
+        ) {
+          const detail = await readHttpErrorDetail(response);
+          return uncertain(detail);
+        }
+        const result = await readModelTurn(
+          response.body,
+          signal,
+          onText,
+          list.map(({ function: { name } }) => name),
+        );
+        return {
+          ...result,
+          walletCharge: walletCharge(findWalletSource(wallet, scope), result.usage?.costUsd),
+        };
+      } catch (error) {
+        if (error instanceof PanabotRunError) throw error;
+        const code = errorCodeOf(error);
+        if (attempt === 0 && !signal.aborted && code && PRE_CONNECT_ERROR_CODES.has(code)) {
+          await sleepWithAbort(600, signal);
+          continue;
+        }
+        return uncertain(
+          sanitizeErrorDetail(
+            error instanceof Error ? `${error.name}: ${error.message}` : String(error),
+          ),
+        );
+      }
     }
+    return uncertain();
   }
 }
 
@@ -859,7 +1353,29 @@ export async function readModelTurn(
       () => {},
       ({ data, event }) => {
         if (!data) return;
-        if (event === 'error') return uncertain();
+        if (event === 'error') {
+          let detail = 'stream_error';
+          try {
+            const err = JSON.parse(data) as {
+              body?: { message?: unknown };
+              error?: { message?: unknown };
+              message?: unknown;
+              type?: unknown;
+            };
+            const msg =
+              (typeof err.body?.message === 'string' && err.body.message) ||
+              (typeof err.error?.message === 'string' && err.error.message) ||
+              (typeof err.message === 'string' && err.message) ||
+              (typeof err.type === 'string' && err.type) ||
+              '';
+            const clean = sanitizeErrorDetail(msg);
+            if (clean) detail = `stream_error: ${clean}`.slice(0, 200);
+          } catch {
+            const clean = sanitizeErrorDetail(data);
+            if (clean) detail = `stream_error: ${clean}`.slice(0, 200);
+          }
+          return uncertain(detail);
+        }
         if (
           [
             'base64_image',
@@ -875,6 +1391,7 @@ export async function readModelTurn(
           !['text', 'content_part', 'resolved_model', 'stop', 'tool_calls', 'usage'].includes(event)
         )
           return;
+        if (data.trim() === '[DONE]') return;
         const value = JSON.parse(data);
         if (event === 'resolved_model' && typeof value === 'string' && /^\S{1,256}$/u.test(value))
           resolvedModelId ??= value;
@@ -884,7 +1401,7 @@ export async function readModelTurn(
               ? amount
               : undefined;
           const input = count(value?.totalInputTokens);
-          const output = count(value?.totalOutputTokens);
+          const output = count(value?.totalOutputTokens) ?? count(value?.outputTextTokens);
           const cost = value?.cost;
           const cachedInput = count(value?.inputCachedTokens);
           const uncachedInput =
@@ -913,12 +1430,12 @@ export async function readModelTurn(
         if (event === 'tool_calls') {
           if (
             !Array.isArray(value) ||
-            value.length > 8 ||
-            value.some((c) => !Number.isInteger(c.index) || c.index < 0 || c.index > 7)
+            value.length > 32 ||
+            value.some((c) => !Number.isInteger(c.index) || c.index < 0 || c.index > 31)
           )
             return uncertain();
           calls = parseToolCalls(calls, value);
-          if (calls.length > 8) return uncertain();
+          if (calls.length > 32) return uncertain();
         }
         if (event === 'stop') stop = typeof value === 'string' ? value : '';
         if (event === 'text' && typeof value === 'string') output += value;
@@ -943,7 +1460,13 @@ export async function readModelTurn(
       const idleAbort = new Promise<never>((_resolve, reject) => {
         idleTimer = setTimeout(() => {
           void reader.cancel().catch(() => {});
-          reject(new PanabotRunError('needs_review', 'PANABOT_STREAM_TIMEOUT'));
+          reject(
+            new PanabotRunError(
+              'needs_review',
+              'PANABOT_STREAM_TIMEOUT',
+              'no_stream_chunk_for_90s',
+            ),
+          );
         }, chunkIdleTimeoutMs);
         idleTimer.unref?.();
       });
@@ -956,7 +1479,7 @@ export async function readModelTurn(
       const { done, value } = readResult;
       if (done) break;
       length += value.byteLength;
-      if (length > 2_000_000) return uncertain();
+      if (length > 2_000_000) return uncertain('stream_exceeded_2mb');
       const previousLength = output.length;
       lines(value);
       if (!calls.length && output.length !== previousLength && onText)
@@ -967,7 +1490,17 @@ export async function readModelTurn(
     if (calls.length) {
       if (
         reason !== undefined &&
-        ['tool_calls', 'tool_use', 'stop', 'message_stop', 'end_turn', 'finished'].includes(reason)
+        [
+          'tool_calls',
+          'tool_use',
+          'function_call',
+          'stop',
+          'stop_sequence',
+          'message_stop',
+          'end_turn',
+          'finished',
+          'completed',
+        ].includes(reason)
       )
         return result();
       // A gateway can put usage in the tool turn's terminal frame as well.
@@ -986,15 +1519,35 @@ export async function readModelTurn(
         })
       )
         return result();
-      return uncertain();
+      return uncertain(reason ? `unexpected_tool_stop:${reason}` : 'incomplete_tool_stream');
     }
     // The managed gateway can emit just usage from a provider's terminal
     // chunk. Require metered output and clean EOF after the last content event.
     const completed =
       reason === undefined
         ? finalUsage
-        : ['stop', 'finished', 'message_stop', 'end_turn', 'length', 'max_tokens'].includes(reason);
-    if (!output.trim() || !completed) return uncertain();
+        : [
+            'stop',
+            'stop_sequence',
+            'finished',
+            'completed',
+            'message_stop',
+            'end_turn',
+            'length',
+            'max_tokens',
+            'max_output_tokens',
+            'model_length',
+            'eos',
+          ].includes(reason);
+    if (!output.trim() || !completed) {
+      return uncertain(
+        !output.trim()
+          ? 'empty_model_output'
+          : reason
+            ? `unexpected_stop:${reason}`
+            : 'stream_ended_without_stop',
+      );
+    }
     return result();
   } finally {
     signal.removeEventListener('abort', cancel);

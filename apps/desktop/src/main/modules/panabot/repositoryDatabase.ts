@@ -224,6 +224,20 @@ const migrations: readonly LocalDatabaseMigration[] = [
     ],
     version: 6,
   },
+  {
+    name: 'panabot_run_checkpoints',
+    statements: [
+      `CREATE TABLE IF NOT EXISTS run_checkpoints (
+        run_id TEXT PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+        turn INTEGER NOT NULL,
+        active_model_id TEXT NOT NULL,
+        messages_json TEXT NOT NULL CHECK (json_valid(messages_json)),
+        requested_files_json TEXT NOT NULL CHECK (json_valid(requested_files_json)),
+        updated_at INTEGER NOT NULL
+      ) STRICT`,
+    ],
+    version: 7,
+  },
 ];
 
 export function scopeDirectory(storageRoot: string, scope: PanabotScope): string {

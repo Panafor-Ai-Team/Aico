@@ -30,8 +30,14 @@ it('serves only local static resources with an isolated policy and correct modul
   const policy = index.headers.get('Content-Security-Policy');
   expect(policy).toContain("connect-src 'self'");
   expect(policy).toContain('frame-ancestors app://renderer');
-  expect(policy).toContain("frame-src 'none'");
+  expect(policy).toContain("frame-src 'self'");
   expect(policy).toContain("form-action 'none'");
+  const visualHost = await read('/visual-host.html');
+  expect(visualHost.status).toBe(200);
+  const visualPolicy = visualHost.headers.get('Content-Security-Policy');
+  expect(visualPolicy).toContain("script-src 'unsafe-inline'");
+  expect(visualPolicy).toContain("connect-src 'none'");
+  expect(visualPolicy).toContain('frame-ancestors app://panabot');
   const asset = await read('/assets/app-123.js', 'HEAD');
   expect(asset.headers.get('content-type')).toContain('javascript');
   expect(await asset.text()).toBe('');

@@ -1,5 +1,5 @@
 import { Button, Input, Textarea } from '@openbot/ui';
-import { createMemo, createSignal, For, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 
 import { labelsFor } from './labels';
 
@@ -8,22 +8,31 @@ interface StructuredFormField {
   name: string;
   options?: string[];
   required?: boolean;
-  type: 'checkbox' | 'number' | 'select' | 'text' | 'textarea';
+  type: 'checkbox' | 'date' | 'number' | 'select' | 'text' | 'textarea';
 }
 
 interface StructuredFormSpec {
   description?: string;
   fields: StructuredFormField[];
-  kind: 'panabot_form';
+  kind?: 'panabot_form';
   title: string;
 }
 
+const FORM_PREFIX = 'PANABOT_FORM:';
+
 function parseFormSpec(raw: string): StructuredFormSpec | null {
   const trimmed = raw.trim();
-  if (!trimmed.startsWith('{')) return null;
+  const prefixed = trimmed.startsWith(FORM_PREFIX);
+  const jsonText = prefixed ? trimmed.slice(FORM_PREFIX.length).trim() : trimmed;
+  if (!jsonText.startsWith('{')) return null;
   try {
-    const parsed = JSON.parse(trimmed) as Partial<StructuredFormSpec>;
-    if (parsed.kind === 'panabot_form' && Array.isArray(parsed.fields) && parsed.fields.length) {
+    const parsed = JSON.parse(jsonText) as Partial<StructuredFormSpec>;
+    if (
+      (prefixed || parsed.kind === 'panabot_form') &&
+      typeof parsed.title === 'string' &&
+      Array.isArray(parsed.fields) &&
+      parsed.fields.length > 0
+    ) {
       return parsed as StructuredFormSpec;
     }
   } catch {
@@ -35,6 +44,7 @@ function parseFormSpec(raw: string): StructuredFormSpec | null {
 export function RunAnswer(props: {
   locale: string;
   onAnswer: (answer: string) => Promise<boolean>;
+  onOpenBrowser?: () => void;
   pending?: boolean;
   question: string;
 }) {
@@ -44,6 +54,23 @@ export function RunAnswer(props: {
   const [sending, setSending] = createSignal(false);
   const pending = () => props.pending || sending();
   const formSpec = createMemo(() => parseFormSpec(props.question));
+  const isBrowserHandoff = createMemo(() =>
+    /browser handoff|captcha|2fa|sign in|login|مرورگر/iu.test(props.question),
+  );
+  const openBrowserLabel = () =>
+    props.locale.startsWith('fa')
+      ? 'باز کردن مرورگر'
+      : props.locale.startsWith('fr')
+        ? 'Ouvrir le navigateur'
+        : 'Open Browser';
+
+  createEffect(
+    () => props.question,
+    () => {
+      setAnswer('');
+      setFormValues({});
+    },
+  );
 
   const setField = (name: string, value: boolean | string) =>
     setFormValues((cur) => ({ ...cur, [name]: value }));
@@ -77,9 +104,21 @@ export function RunAnswer(props: {
               onValueChange={setAnswer}
             />
           </label>
-          <Button disabled={pending() || !answer().trim()} type="submit">
-            {copy().answer}
-          </Button>
+          <div class="panabot-studio-row">
+            <Show when={isBrowserHandoff() && props.onOpenBrowser}>
+              <Button
+                size="sm"
+                type="button"
+                variant="outline"
+                onClick={() => props.onOpenBrowser?.()}
+              >
+                {openBrowserLabel()}
+              </Button>
+            </Show>
+            <Button disabled={pending() || !answer().trim()} type="submit">
+              {copy().answer}
+            </Button>
+          </div>
         </form>
       }
     >
@@ -92,7 +131,12 @@ export function RunAnswer(props: {
             const payload = Object.fromEntries(
               spec().fields.map((f) => [
                 f.name,
-                formValues()[f.name] ?? (f.type === 'checkbox' ? false : ''),
+                formValues()[f.name] ??
+                  (f.type === 'checkbox'
+                    ? false
+                    : f.type === 'select'
+                      ? (f.options?.[0] ?? '')
+                      : ''),
               ]),
             );
             setSending(true);
@@ -124,7 +168,16 @@ export function RunAnswer(props: {
                     onChange={(e) => setField(field.name, e.currentTarget.value)}
                   >
                     <For each={field.options ?? []}>
-                      {(opt) => <option value={opt}>{opt}</option>}
+                      {(opt) => (
+                        <option
+                          value={opt}
+                          selected={
+                            opt === String(formValues()[field.name] ?? field.options?.[0] ?? '')
+                          }
+                        >
+                          {opt}
+                        </option>
+                      )}
                     </For>
                   </select>
                 </Show>
@@ -139,6 +192,14 @@ export function RunAnswer(props: {
                   <Textarea
                     dir="auto"
                     required={field.required}
+                    value={String(formValues()[field.name] ?? '')}
+                    onValueChange={(v) => setField(field.name, v)}
+                  />
+                </Show>
+                <Show when={field.type === 'date'}>
+                  <Input
+                    required={field.required}
+                    type="date"
                     value={String(formValues()[field.name] ?? '')}
                     onValueChange={(v) => setField(field.name, v)}
                   />

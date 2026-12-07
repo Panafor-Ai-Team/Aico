@@ -270,12 +270,12 @@ export function TasksView(props: Props) {
                           {terms().stop}
                         </Button>
                       </Show>
+                      <Show when={['blocked', 'paused', 'needs_review'].includes(run().status)}>
+                        <Button disabled={pending()} type="button" variant="ghost" onClick={retry}>
+                          {t('common.retry')}
+                        </Button>
+                      </Show>
                     </div>
-                    <Show when={['blocked', 'paused', 'needs_review'].includes(run().status)}>
-                      <Button disabled={pending()} type="button" variant="ghost" onClick={retry}>
-                        {t('common.retry')}
-                      </Button>
-                    </Show>
                   </div>
                 </TaskPanel>
               );

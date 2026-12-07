@@ -257,7 +257,7 @@ const persian: Readonly<Record<string, string>> = {
   'conversation.threads.archived': 'بایگانی‌شده',
   'conversation.threads.closeTab': 'بستن زبانه',
   'conversation.threads.closeOthers': 'بستن زبانه‌های دیگر',
-  'conversation.threads.closeRight': 'بستن زبانه‌های سمت راست',
+  'conversation.threads.closeRight': 'بستن زبانه‌های سمت چپ',
   'conversation.tasks.empty.lead': 'یک کار تعریف کنید.',
   'conversation.tasks.empty.title': '{answer} آن را اینجا ببینید.',
   'conversation.tasks.empty.answer': 'نتیجهٔ',

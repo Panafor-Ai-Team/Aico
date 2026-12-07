@@ -12,6 +12,8 @@ export function WorkspaceToolbar(props: {
   client: WorkspaceClient;
   defaultModel?: ModelSelection;
   error: () => void;
+  groupsOpen?: boolean;
+  onToggleGroups?: () => void;
   onToggleStudio?: () => void;
   selectWallet: (organizationId: string | null) => void;
   setDefaultModel: (value: ModelSelection) => void;
@@ -57,10 +59,25 @@ export function WorkspaceToolbar(props: {
         <span>{copy().backToPanaChat}</span>
       </Button>
       <div class="panabot-toolbar-controls">
+        <Show when={props.onToggleGroups}>
+          <Button
+            aria-pressed={Boolean(props.groupsOpen)}
+            class="panabot-toolbar-toggle"
+            data-active={props.groupsOpen ? '' : undefined}
+            size="sm"
+            variant="outline"
+            onClick={props.onToggleGroups}
+          >
+            {copy().groups}
+          </Button>
+        </Show>
         <Show when={props.onToggleStudio}>
           <Button
+            aria-pressed={Boolean(props.studioOpen)}
+            class="panabot-toolbar-toggle"
+            data-active={props.studioOpen ? '' : undefined}
             size="sm"
-            variant={props.studioOpen ? 'default' : 'outline'}
+            variant="outline"
             onClick={props.onToggleStudio}
           >
             {props.state.locale.startsWith('fa')

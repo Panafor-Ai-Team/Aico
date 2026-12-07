@@ -3,10 +3,11 @@ import tools from './panabot-tools';
 
 export default {
   'computer.start': 'Allow desktop control',
-  'computer.active': '{{name}} can control this desktop. Ctrl+Alt+Shift+F12 stops control.',
-  'computer.stop': 'Stop desktop control',
+  'computer.active': '{{name}} can control this desktop. Shift+Esc stops control.',
+  'computer.activeLabel': 'Desktop control',
+  'computer.stop': 'Stop control',
   'computer.failed':
-    'Could not enable desktop control. Close any app using Ctrl+Alt+Shift+F12 and try again.',
+    'Could not enable desktop control. Close any app using Shift+Esc and try again.',
 
   'conversation.create': 'Create conversation',
   'conversation.missions': 'Unfiled missions',

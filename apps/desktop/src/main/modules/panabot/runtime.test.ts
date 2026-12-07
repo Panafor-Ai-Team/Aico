@@ -209,6 +209,57 @@ describe('desktop device, account and model boundary', () => {
         res.end(rpc({ success: true }));
         return;
       }
+      if (procedure === 'userMemories.toolAddPreferenceMemory') {
+        if (!memoryWriteAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
+        accountNotes.push(JSON.parse(body).json.withPreference.conclusionDirectives);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: true }));
+        return;
+      }
+      if (procedure === 'userMemories.queryMemories') {
+        if (!memoryAvailable) {
+          res.writeHead(503).end('{}');
+          return;
+        }
+        const rawInput = url.searchParams.get('input');
+        const parsedInput = rawInput ? JSON.parse(rawInput)?.json : {};
+        const layer = parsedInput?.layer ?? 'context';
+        const q = String(parsedInput?.q ?? '')
+          .trim()
+          .toLowerCase();
+        const items =
+          layer === 'context'
+            ? accountNotes
+                .map((description, idx) => ({
+                  context: {
+                    createdAt: 1_700_000_000_000 + idx,
+                    description,
+                    id: `ctx-${idx + 1}`,
+                    tags: ['shared'],
+                    title: description.slice(0, 40),
+                  },
+                  layer: 'context',
+                  memory: { id: `mem-${idx + 1}`, tags: ['shared'], title: description },
+                }))
+                .filter((row) => !q || row.context.description.toLowerCase().includes(q))
+            : [];
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ items, page: 1, pageSize: 40, total: items.length }));
+        return;
+      }
+      if (procedure === 'userMemory.deleteContext') {
+        const deleteId = JSON.parse(body)?.json?.id as string | undefined;
+        const match = /^ctx-(\d+)$/u.exec(deleteId ?? '');
+        const idx = match ? Number(match[1]) - 1 : -1;
+        const deleted = idx >= 0 && idx < accountNotes.length;
+        if (deleted) accountNotes.splice(idx, 1);
+        res.setHeader('content-type', 'application/json');
+        res.end(rpc({ success: deleted }));
+        return;
+      }
       const results: Record<string, unknown> = {
         'aicoBilling.getMyBillingSources': {
           sources: [
@@ -609,6 +660,91 @@ describe('desktop device, account and model boundary', () => {
     },
   );
 
+  it('allows multi-step workflows to request system/desktop access and share one browser session across agents', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const firstBot = await bot(s);
+    const secondBot = (
+      await runtime.send(s, {
+        commandId: uuid(),
+        instructions: 'Read open page and summarize',
+        model: 'managed/test',
+        name: 'Analyst',
+        type: 'saveBot',
+      })
+    ).bots.find((b) => b.id !== firstBot)!.id;
+
+    const wfState = await runtime.send(s, {
+      commandId: uuid(),
+      name: 'Web + System Flow',
+      steps: [
+        { botId: firstBot, instruction: 'Open time.ir and request desktop access' },
+        { botId: secondBot, instruction: 'Read the open page and verify desktop tools' },
+      ],
+      type: 'saveWorkflow',
+    });
+    const [workflow] = wfState.workflows;
+
+    const desktopCall = vi
+      .fn<ComputerSession['call']>()
+      .mockResolvedValue({ text: 'Desktop window OK' });
+    requestComputer = vi.fn(async () => {
+      computer = {
+        call: desktopCall,
+        signal: new AbortController().signal,
+        tools: [
+          {
+            function: {
+              description: 'List windows',
+              name: 'desktop_list_windows',
+              parameters: {},
+            },
+            type: 'function',
+          },
+        ],
+      };
+      return computer;
+    });
+
+    reply = ({ messages, tools }) => {
+      const names = tools?.map(({ function: tool }) => tool.name) ?? [];
+      const userPrompt = messages.find((m) => m.role === 'user')?.content ?? '';
+      const last = messages.at(-1)!;
+      if (userPrompt.includes('Open time.ir')) {
+        if (last.role === 'user') {
+          expect(names).toContain('request_desktop_access');
+          return toolReply('request_desktop_access', {});
+        }
+        if (last.content.includes('"status":"granted"')) {
+          expect(names).toContain('desktop_list_windows');
+          return toolReply('desktop_list_windows', {});
+        }
+        return frame('text', 'Opened time.ir') + frame('stop', 'stop');
+      }
+      // Step 2 (different agent) automatically inherits the approved desktop session
+      if (last.role === 'user') {
+        expect(names).toContain('desktop_list_windows');
+        return toolReply('desktop_list_windows', {});
+      }
+      return frame('text', 'Step 2 complete') + frame('stop', 'stop');
+    };
+
+    await runtime.send(s, {
+      commandId: uuid(),
+      expectedRevision: workflow.revision,
+      id: workflow.id,
+      prompt: 'Run workflow',
+      type: 'startWorkflow',
+    });
+    await vi.waitFor(async () => {
+      const runs = (await snapshot(s)).runs;
+      expect(runs).toHaveLength(2);
+      expect(runs.every((r) => r.status === 'succeeded')).toBe(true);
+    });
+    expect(requestComputer).toHaveBeenCalledOnce();
+    expect(desktopCall).toHaveBeenCalledTimes(2);
+  });
+
   it('reports an expired run separately and keeps the outstanding request uncertain', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
@@ -686,6 +822,58 @@ describe('desktop device, account and model boundary', () => {
     const lastRequest = calls.findLast(({ path }) => path === '/webapi/chat/aico');
     expect(lastRequest?.body.messages[0].content).toContain('Tool execution has ended');
     expect(lastRequest?.body.tools ?? []).toHaveLength(0);
+    expect(desktopCall).toHaveBeenCalledTimes(32);
+  });
+
+  it('recovers with a plain-text final synthesis turn if the model emits a raw tool call on lastTurn', async () => {
+    runtime.setConsent(true);
+    const s = await scope();
+    const botId = await bot(s);
+    const desktopCall = vi.fn<ComputerSession['call']>().mockResolvedValue({ text: 'Page facts' });
+    computer = {
+      call: desktopCall,
+      signal: new AbortController().signal,
+      tools: [
+        {
+          function: {
+            name: 'desktop_list_windows',
+            description: 'List windows',
+            parameters: {},
+          },
+          type: 'function',
+        },
+      ],
+    };
+    let step = 0;
+    let noToolCalls = 0;
+    reply = ({ tools }) => {
+      if (tools?.length) return toolReply('desktop_list_windows', { step: ++step });
+      noToolCalls += 1;
+      if (noToolCalls === 1) {
+        return (
+          frame('text', '<tool_call><function=desktop_list_windows></function></tool_call>') +
+          frame('stop', 'stop')
+        );
+      }
+      return (
+        frame('text', 'Final comparison summary from gathered results.') + frame('stop', 'stop')
+      );
+    };
+
+    await runtime.send(s, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Compare three pages.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => {
+      const { runs } = await snapshot(s);
+      expect(runs[0]).toMatchObject({
+        result: 'Final comparison summary from gathered results.',
+        status: 'succeeded',
+      });
+    });
+    expect(noToolCalls).toBe(2);
     expect(desktopCall).toHaveBeenCalledTimes(32);
   });
 
@@ -919,7 +1107,7 @@ describe('desktop device, account and model boundary', () => {
     expect((await snapshot(personal)).runs[0]?.prompt).toBe('What is the project called?');
   });
 
-  it('keeps personal memory out of organizations and continues chat when memory is off or unavailable', async () => {
+  it('shares unified PanaChat memory across personal and organization workspaces and continues chat when memory is off or unavailable', async () => {
     runtime.setConsent(true);
     const personal = await scope();
     const team = await scope('acme');
@@ -950,7 +1138,8 @@ describe('desktop device, account and model boundary', () => {
     await expect(runtime.remember(personal, 'A note')).rejects.toThrow('PANABOT_MEMORY_DISABLED');
     await send(personal, personalBot, 'Local mode');
     await runtime.configureAccountMemory(personal.ownerKey, true);
-    await expect(runtime.remember(team, 'A note')).rejects.toThrow('PANABOT_MEMORY_PERSONAL_ONLY');
+    await expect(runtime.remember(team, 'Team shared note')).resolves.toBe(true);
+    expect(accountNotes).toEqual(['Team shared note']);
     await expect(runtime.remember(personal, 'password=fixturecredential')).rejects.toThrow(
       'PANABOT_MEMORY_SENSITIVE',
     );
@@ -958,25 +1147,103 @@ describe('desktop device, account and model boundary', () => {
       'PANABOT_INVALID_INPUT',
     );
     await send(team, teamBot, 'Organization mode');
+    expect(post().messages.at(-1).content).toContain('<account_memory>');
+    expect(post().messages.at(-1).content).toContain('Team shared note');
     await send(personal, personalBot, 'Run paid by organization', 'acme');
-    expect(searchCalls()).toHaveLength(0);
-    expect(post().messages.at(-1).content).not.toContain('<account_memory>');
-    expect(accountNotes).toEqual([]);
+    expect(searchCalls()).toHaveLength(2);
+    expect(
+      post().messages.some(({ content }: { content: string }) =>
+        content.includes('<account_memory>'),
+      ),
+    ).toBe(true);
 
     await runtime.configureAccountMemory(personal.ownerKey, true, true);
     memoryAvailable = false;
+    const personaBeforeOutage = calls.filter(({ path }) => path.endsWith('getPersona')).length;
     await send(personal, personalBot, 'Memory service is unreachable');
-    expect(searchCalls()).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(3);
     expect(post().messages.at(-1).content).toBe('Memory service is unreachable');
     expect(
       post().tools?.some(
         ({ function: tool }: { function: { name: string } }) => tool.name === 'save_account_memory',
       ),
     ).toBe(false);
-    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(0);
+    expect(calls.filter(({ path }) => path.endsWith('getPersona'))).toHaveLength(
+      personaBeforeOutage,
+    );
     await runtime.configureAccountMemory(personal.ownerKey, false);
     await send(personal, personalBot, 'Memory disabled in settings');
-    expect(searchCalls()).toHaveLength(1);
+    expect(searchCalls()).toHaveLength(3);
+  });
+
+  it('unifies memory_save, memory_search, and memory_delete tools with shared PanaChat memory', async () => {
+    runtime.setConsent(true);
+    const personal = await scope();
+    const team = await scope('acme');
+    const botId = await bot(personal);
+    await runtime.configureAccountMemory(personal.ownerKey, true);
+
+    let step = 0;
+    reply = ({ messages }) => {
+      step++;
+      if (step === 1) {
+        return toolReply('memory_save', {
+          content: 'Shared release branch is canary',
+          kind: 'context',
+          tags: ['git'],
+        });
+      }
+      if (step === 2) {
+        return toolReply('memory_search', { query: 'canary' });
+      }
+      if (step === 3) {
+        const searchToolOutput = messages.at(-1)?.content ?? '';
+        expect(searchToolOutput).toContain('Shared release branch is canary');
+        expect(searchToolOutput).toContain('"source":"panachat"');
+        return toolReply('memory_delete', { id: 'ctx-1', layer: 'context' });
+      }
+      return modelText;
+    };
+
+    const started = await runtime.send(personal, {
+      botId,
+      commandId: uuid(),
+      prompt: 'Save, find, and clean up a shared memory.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () =>
+      expect(
+        (await snapshot(personal)).runs.find((r) => r.id === started.runs[0]!.id)?.status,
+      ).toBe('succeeded'),
+    );
+    expect(calls.some(({ path }) => path.endsWith('toolAddContextMemory'))).toBe(true);
+    expect(calls.some(({ path }) => path.endsWith('queryMemories'))).toBe(true);
+    expect(calls.some(({ path }) => path.endsWith('deleteContext'))).toBe(true);
+    expect(accountNotes).toEqual([]);
+    expect((await snapshot(personal)).runs[0]?.memorySaved).toBeTruthy();
+
+    await runtime.remember(team, 'Shared across org and personal');
+    const queryCountBeforeCache = calls.filter(({ path }) => path.endsWith('queryMemories')).length;
+    const teamListed = await runtime.listAccountMemories(team);
+    expect(teamListed.synced).toBe(true);
+    expect(teamListed.items.some((item) => item.content === 'Shared across org and personal')).toBe(
+      true,
+    );
+    const queryCountAfterFirst = calls.filter(({ path }) => path.endsWith('queryMemories')).length;
+    expect(queryCountAfterFirst).toBeGreaterThan(queryCountBeforeCache);
+
+    // Second read within TTL uses cache without redundant network calls
+    const cachedListed = await runtime.listAccountMemories(team);
+    expect(cachedListed.synced).toBe(true);
+    expect(calls.filter(({ path }) => path.endsWith('queryMemories')).length).toBe(
+      queryCountAfterFirst,
+    );
+
+    // Offline / 503 on fresh read accurately reports synced: false
+    memoryAvailable = false;
+    const offlineListed = await runtime.listAccountMemories(team, undefined, true);
+    expect(offlineListed.synced).toBe(false);
+    expect(offlineListed.items).toEqual([]);
   });
 
   it('automatically saves a durable user fact to the shared account after a successful reply, once', async () => {

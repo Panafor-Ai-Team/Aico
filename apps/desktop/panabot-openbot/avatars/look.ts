@@ -30,13 +30,13 @@ export function avatarLook(seed: string, portrait?: PanabotPortrait | null) {
   const headphones = hat === 'none' && pick([true, false, false]);
   const bowTie = pick([true, false, false, false]);
   return {
-    type,
-    face,
-    hat,
-    glasses,
+    type: portrait?.type ?? type,
+    face: portrait?.face ?? face,
+    hat: portrait?.hat ?? hat,
+    glasses: portrait?.glasses ?? glasses,
     bowTie,
     extras: extra ? [extra] : [],
-    ...portrait,
+    ...(portrait?.color && { color: portrait.color }),
     headphones: (portrait?.hat ?? hat) === 'none' && headphones,
   } satisfies BotProps;
 }

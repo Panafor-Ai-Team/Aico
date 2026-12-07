@@ -1,5 +1,5 @@
 import type { AvatarMood } from '@openbot/brand/bloub-avatar-motion';
-import { createEffect, createMemo, createSignal, onCleanup, onSettled } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from 'solid-js';
 
 import type { PanabotPortrait } from '../src/common/panabot/contracts';
 import { avatarLook, mountPortrait } from './reactGuest.js';
@@ -14,6 +14,7 @@ export function AgentPortrait(props: {
   seed: string;
   style?: Record<string, string>;
 }) {
+  const customImage = () => props.portrait?.customImage;
   const look = createMemo(() => avatarLook(props.seed, props.portrait));
   const [onScreen, setOnScreen] = createSignal(false);
   const [motionEnabled, setMotionEnabled] = createSignal(false);
@@ -54,7 +55,9 @@ export function AgentPortrait(props: {
 
   return (
     <span aria-hidden="true" class={props.class} style={props.style}>
-      <span class="panabot-portrait" ref={draw} />
+      <Show fallback={<span class="panabot-portrait" ref={draw} />} when={customImage()}>
+        {(src) => <img alt="" class="panabot-portrait-custom" draggable={false} src={src()} />}
+      </Show>
     </span>
   );
 }
