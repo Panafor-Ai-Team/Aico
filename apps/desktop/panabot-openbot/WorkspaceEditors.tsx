@@ -47,6 +47,18 @@ export interface EditorSubmission {
   target?: PanabotBot;
 }
 
+const DEFAULT_FALLBACK_MODEL_ID = 'deepseek-v4-pro';
+
+function resolveDefaultFallbackModel(models?: readonly PanabotModel[]): string {
+  const match = models?.find(
+    (m) =>
+      m.id.toLowerCase() === DEFAULT_FALLBACK_MODEL_ID ||
+      m.id.toLowerCase().endsWith('/' + DEFAULT_FALLBACK_MODEL_ID) ||
+      /deepseek[\s-]*v4[\s-]*pro/iu.test(m.label || ''),
+  );
+  return match?.id ?? DEFAULT_FALLBACK_MODEL_ID;
+}
+
 export function Editor(props: {
   title: string;
   initialProfile?: PanabotBot;
@@ -69,6 +81,8 @@ export function Editor(props: {
   // Lock the revision displayed by the editor until it is closed.
   const profile = props.initialProfile;
   const [portrait, setPortrait] = createSignal<PanabotPortrait | null>(profile?.portrait ?? null);
+  const defaultFallbackId = () => resolveDefaultFallbackModel(props.models);
+  const initialFallback = () => profile?.fallbackModel ?? defaultFallbackId();
   const selection = () =>
     selected() ?? profile ?? props.initialSelection ?? { model: props.models?.[0]?.id ?? '' };
   const canSave = () =>
@@ -151,18 +165,26 @@ export function Editor(props: {
                     class="panabot-studio-select"
                     disabled={props.busy}
                     name="fallbackModel"
-                    value={profile?.fallbackModel ?? ''}
+                    value={initialFallback()}
                   >
-                    <option selected={!profile?.fallbackModel} value="">
+                    <option selected={!initialFallback()} value="">
                       {props.locale.startsWith('fa')
                         ? '— بدون مدل پشتیبان —'
                         : props.locale.startsWith('fr')
                           ? '— Aucun —'
                           : '— None —'}
                     </option>
+                    <Show when={!models().some((m) => m.id === defaultFallbackId())}>
+                      <option
+                        selected={initialFallback() === defaultFallbackId()}
+                        value={defaultFallbackId()}
+                      >
+                        DeepSeek V4 Pro
+                      </option>
+                    </Show>
                     <For each={models()}>
                       {(m) => (
-                        <option selected={m.id === (profile?.fallbackModel ?? '')} value={m.id}>
+                        <option selected={m.id === initialFallback()} value={m.id}>
                           {m.label || m.id}
                         </option>
                       )}

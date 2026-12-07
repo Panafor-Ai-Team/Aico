@@ -76,7 +76,7 @@ import type { ModelMessage, PanabotManagedModel } from './managedModel';
 import { billingScope, PanabotRunError } from './managedModel';
 import type { ApproveConnector, ConnectorApproval } from './panaChatTools';
 import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
-import { PanabotRepository } from './repository';
+import { DEFAULT_FALLBACK_MODEL_ID, PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
 import {
   executeMemoryOrHistoryTool,
@@ -784,26 +784,40 @@ export class PanabotRuntime {
               requestOpts,
             );
           } catch (error) {
+            const failoverModel = runBot?.fallbackModel ?? DEFAULT_FALLBACK_MODEL_ID;
             if (
               error instanceof PanabotRunError &&
               (['PANABOT_RATE_LIMIT', 'PANABOT_UNAVAILABLE'].includes(error.message) ||
                 (error.message === 'PANABOT_STREAM_TIMEOUT' && !active.text.trim())) &&
-              runBot?.fallbackModel &&
-              runBot.fallbackModel !== activeModelId
+              failoverModel &&
+              failoverModel !== activeModelId
             ) {
               if (dispatched) {
                 worker.repo.settleRequest(run.id, dispatched, 'declined');
                 dispatched = undefined;
               }
-              activeModelId = runBot.fallbackModel;
+              const previousModelId = activeModelId;
+              activeModelId = failoverModel;
               worker.repo.appendRunEvent(run.id, 'model.fallback');
-              response = await this.model.complete(
-                payer,
-                activeModelId,
-                outbound,
-                signal,
-                requestOpts,
-              );
+              try {
+                response = await this.model.complete(
+                  payer,
+                  activeModelId,
+                  outbound,
+                  signal,
+                  requestOpts,
+                );
+              } catch (fallbackError) {
+                if (
+                  fallbackError instanceof PanabotRunError &&
+                  fallbackError.message === 'PANABOT_MODEL_DENIED' &&
+                  failoverModel === DEFAULT_FALLBACK_MODEL_ID
+                ) {
+                  activeModelId = previousModelId;
+                  throw error;
+                }
+                throw fallbackError;
+              }
             } else {
               throw error;
             }

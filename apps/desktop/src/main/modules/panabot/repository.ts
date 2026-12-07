@@ -107,6 +107,8 @@ export interface PanabotRunCheckpoint {
 
 const maxCheckpointBytes = 512_000;
 
+export const DEFAULT_FALLBACK_MODEL_ID = 'deepseek-v4-pro';
+
 export class PanabotRepository {
   private readonly database: DatabaseSync;
   readonly collaboration: CollaborationStore;
@@ -432,7 +434,9 @@ export class PanabotRepository {
         const portrait = command.portrait === undefined ? edit.current?.portrait : command.portrait;
         const fallbackModel =
           command.fallbackModel === undefined
-            ? edit.current?.fallbackModel
+            ? edit.current
+              ? edit.current.fallbackModel
+              : DEFAULT_FALLBACK_MODEL_ID
             : command.fallbackModel || undefined;
         this.put('bot', {
           archived: edit.current?.archived ?? false,
