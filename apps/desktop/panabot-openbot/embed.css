@@ -370,31 +370,56 @@ body,
 .panabot-conversation .panabot-run-notice {
   --notice-composer-overlap: 0px;
 
+  display: flex;
   flex-wrap: wrap;
-  gap: 8px 12px;
-  padding: 12px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  margin-inline: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  text-align: start;
 }
 .panabot-run-notice-message {
-  flex: 1 1 18rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  flex: 1 1 16rem;
+  gap: 4px;
   min-inline-size: 0;
   overflow-wrap: anywhere;
   line-height: 1.65;
+  text-align: start;
 }
 .panabot-run-notice-detail {
   display: block;
-  margin-block-start: 4px;
+  max-inline-size: 100%;
   font-size: 0.78em;
+  line-height: 1.45;
   opacity: 0.78;
+  text-align: start;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
+.panabot-run-notice-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.panabot-run-notice-actions:empty {
+  display: none;
+}
 .panabot-run-notice .ui-button {
-  flex: 0 1 auto;
+  flex: none;
   min-inline-size: 0;
   max-inline-size: 100%;
   block-size: auto;
   min-block-size: 32px;
   padding-block: 6px;
-  white-space: normal;
+  padding-inline: 12px;
+  white-space: nowrap;
 }
 .panabot-conversation .composer:focus-within {
   border-color: var(--openbot-text-muted);
@@ -734,10 +759,12 @@ body,
 .panabot-studio-card {
   display: grid;
   gap: 8px;
+  min-inline-size: 0;
   padding: 12px;
   border: 1px solid var(--openbot-border);
   border-radius: var(--openbot-radius-card, 12px);
   background: var(--openbot-bg-surface);
+  text-align: start;
 }
 
 .panabot-studio-card-head {
@@ -751,8 +778,11 @@ body,
 .panabot-studio-muted,
 .panabot-studio-empty {
   margin: 0;
+  min-inline-size: 0;
   color: var(--openbot-text-secondary);
   font-size: var(--openbot-text-sm);
+  text-align: start;
+  overflow-wrap: anywhere;
 }
 
 .panabot-studio-status {

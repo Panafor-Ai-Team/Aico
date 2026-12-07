@@ -1416,18 +1416,30 @@ export class PanabotRuntime {
                 : error instanceof Error && /^PANABOT_[A-Z_]+$/.test(error.message)
                   ? error.message
                   : 'PANABOT_RUN_INTERRUPTED';
+          const isRedundantReasonDetail = (detail: string) => {
+            const trimmed = detail.trim();
+            return (
+              trimmed === reason ||
+              trimmed === `Error: ${reason}` ||
+              /^Error:\s*PANABOT_[A-Z_]+$/.test(trimmed) ||
+              /^PANABOT_[A-Z_]+$/.test(trimmed)
+            );
+          };
           const rawDetail =
-            error instanceof PanabotRunError
-              ? error.detail
-              : error instanceof Error && !/^PANABOT_[A-Z_]+$/.test(error.message)
-                ? `${error.name}: ${error.message}`
-                : undefined;
-          const errorDetail = rawDetail
-            ? this.vaultRedactor(worker.directory)(redactSensitiveText(rawDetail))
-                .replaceAll(/\p{Cc}/gu, ' ')
-                .trim()
-                .slice(0, 220)
-            : undefined;
+            reason === 'PANABOT_COMPUTER_STOPPED' || reason === 'PANABOT_STOPPED'
+              ? undefined
+              : error instanceof PanabotRunError
+                ? error.detail
+                : error instanceof Error && !/^PANABOT_[A-Z_]+$/.test(error.message)
+                  ? `${error.name}: ${error.message}`
+                  : undefined;
+          const errorDetail =
+            rawDetail && !isRedundantReasonDetail(rawDetail)
+              ? this.vaultRedactor(worker.directory)(redactSensitiveText(rawDetail))
+                  .replaceAll(/\p{Cc}/gu, ' ')
+                  .trim()
+                  .slice(0, 220)
+              : undefined;
           console.warn(
             `[panabot] run=${run.id} bot=${run.botId} ended status=${status} reason=${reason}${errorDetail ? ` detail=${errorDetail}` : ''}`,
           );

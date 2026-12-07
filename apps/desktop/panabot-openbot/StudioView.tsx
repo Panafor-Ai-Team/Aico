@@ -784,10 +784,12 @@ export function StudioView(props: {
                         <span class="panabot-studio-muted">
                           (<bdi>{srv.transport}</bdi>)
                         </span>
-                        <div class="panabot-studio-muted" dir="ltr">
-                          {srv.transport === 'stdio'
-                            ? `${srv.command ?? ''} ${(srv.args ?? []).join(' ')}`
-                            : srv.url}
+                        <div class="panabot-studio-muted">
+                          <bdi dir="ltr">
+                            {srv.transport === 'stdio'
+                              ? `${srv.command ?? ''} ${(srv.args ?? []).join(' ')}`
+                              : srv.url}
+                          </bdi>
                         </div>
                       </div>
                       <div class="panabot-studio-row">
@@ -976,8 +978,10 @@ export function StudioView(props: {
                   <div class="panabot-studio-card panabot-studio-card-head">
                     <div>
                       <strong dir="auto">{acct.label}</strong> (<bdi>{acct.address}</bdi>)
-                      <div class="panabot-studio-muted" dir="ltr">
-                        IMAP: {acct.imapHost} · SMTP: {acct.smtpHost}
+                      <div class="panabot-studio-muted">
+                        <bdi dir="ltr">
+                          IMAP: {acct.imapHost} · SMTP: {acct.smtpHost}
+                        </bdi>
                       </div>
                     </div>
                     <Button
@@ -1014,8 +1018,8 @@ export function StudioView(props: {
                       <strong dir="auto">{site.title}</strong> (<bdi>{site.slug}</bdi>) —{' '}
                       <bdi>{site.status}</bdi>
                       <Show when={site.publicUrl || site.previewUrl}>
-                        <div class="panabot-studio-muted" dir="ltr">
-                          {site.publicUrl || site.previewUrl}
+                        <div class="panabot-studio-muted">
+                          <bdi dir="ltr">{site.publicUrl || site.previewUrl}</bdi>
                         </div>
                       </Show>
                     </div>
@@ -1261,9 +1265,12 @@ export function StudioView(props: {
                         {String(rec.payload.title || rec.kind)} (<bdi>{rec.status}</bdi>)
                       </strong>
                       <Show when={rec.amount !== undefined}>
-                        <span class="panabot-studio-muted" dir="ltr">
+                        <span class="panabot-studio-muted">
                           {' '}
-                          · {rec.amount} {rec.currency ?? 'USD'}
+                          ·{' '}
+                          <bdi dir="ltr">
+                            {rec.amount} {rec.currency ?? 'USD'}
+                          </bdi>
                         </span>
                       </Show>
                     </div>

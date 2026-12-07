@@ -76,8 +76,11 @@
 }
 .panabot-section .panabot-task-reason {
   padding: 10px 12px;
+  border-radius: 8px;
   border-inline-start: 2px solid var(--openbot-warning);
   background-color: var(--openbot-warning-soft);
+  text-align: start;
+  line-height: 1.6;
   overflow-wrap: anywhere;
 }
 .panabot-workflow-topline {

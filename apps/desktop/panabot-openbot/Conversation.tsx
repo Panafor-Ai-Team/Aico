@@ -28,6 +28,7 @@ import {
   runMessages,
   runReasonLabel,
   runTask,
+  visibleRunErrorDetail,
 } from './presentation';
 import { RunAnswer } from './RunAnswer';
 import { VisualFrame } from './VisualFrame';
@@ -489,65 +490,59 @@ export function Conversation(props: {
                     }
                   >
                     <div class="composer-notice panabot-run-notice" role="status">
-                      <span class="panabot-run-notice-message">
-                        {reasonLabel(run())}
+                      <div class="panabot-run-notice-message">
+                        <span>{reasonLabel(run())}</span>
+                        <Show when={visibleRunErrorDetail(props.state, run())}>
+                          {(detail) => (
+                            <code class="panabot-run-notice-detail">
+                              <bdi dir="ltr">{detail()}</bdi>
+                            </code>
+                          )}
+                        </Show>
+                      </div>
+                      <div class="panabot-run-notice-actions">
+                        <Show when={billing() && personalPayer(run())}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => request({ type: 'openWallet' })}
+                          >
+                            {copy().openWallet}
+                          </Button>
+                        </Show>
                         <Show
                           when={
-                            run().errorDetail ||
-                            (!runReasonLabel(props.state, run()) && run().reason)
+                            run().status === 'blocked' ||
+                            run().status === 'failed' ||
+                            run().status === 'paused' ||
+                            (run().status === 'needs_review' && !run().groupId && !run().parentId)
                           }
                         >
-                          <code class="panabot-run-notice-detail" dir="ltr">
-                            {[
-                              !runReasonLabel(props.state, run()) ? run().reason : undefined,
-                              run().errorDetail,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </code>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            onClick={() => {
+                              const status = run().status;
+                              if (
+                                status === 'blocked' ||
+                                status === 'failed' ||
+                                status === 'paused' ||
+                                status === 'needs_review'
+                              )
+                                command({
+                                  expectedStatus: status,
+                                  id: run().id,
+                                  ...(status === 'needs_review' && run().workflow
+                                    ? { reviewConfirmed: true }
+                                    : {}),
+                                  type: 'retryRun',
+                                });
+                            }}
+                          >
+                            {copy().retry}
+                          </Button>
                         </Show>
-                      </span>
-                      <Show when={billing() && personalPayer(run())}>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => request({ type: 'openWallet' })}
-                        >
-                          {copy().openWallet}
-                        </Button>
-                      </Show>
-                      <Show
-                        when={
-                          run().status === 'blocked' ||
-                          run().status === 'failed' ||
-                          run().status === 'paused' ||
-                          (run().status === 'needs_review' && !run().groupId && !run().parentId)
-                        }
-                      >
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          onClick={() => {
-                            const status = run().status;
-                            if (
-                              status === 'blocked' ||
-                              status === 'failed' ||
-                              status === 'paused' ||
-                              status === 'needs_review'
-                            )
-                              command({
-                                expectedStatus: status,
-                                id: run().id,
-                                ...(status === 'needs_review' && run().workflow
-                                  ? { reviewConfirmed: true }
-                                  : {}),
-                                type: 'retryRun',
-                              });
-                          }}
-                        >
-                          {copy().retry}
-                        </Button>
-                      </Show>
+                      </div>
                     </div>
                   </Show>
                   <Show when={run().status === 'waiting_user' && newestQuestion()}>
@@ -580,8 +575,10 @@ export function Conversation(props: {
             <Show when={activeTool()}>
               {(tool) => (
                 <div class="composer-notice panabot-run-notice panabot-tool-badge" role="status">
-                  <span class="panabot-run-notice-message" dir="ltr">
-                    ⚙ {tool()}
+                  <span class="panabot-run-notice-message">
+                    <span>
+                      ⚙ <bdi dir="ltr">{tool()}</bdi>
+                    </span>
                   </span>
                 </div>
               )}
