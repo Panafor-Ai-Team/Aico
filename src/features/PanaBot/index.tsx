@@ -2,7 +2,7 @@
 
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,8 +15,7 @@ import Workspace from './embedded/Workspace';
 import { styles } from './styles';
 
 function DeviceSession() {
-  const { i18n, t } = useTranslation('panabot');
-  const isRtl = i18n.dir(i18n.language) === 'rtl';
+  const { t } = useTranslation('panabot');
   const { backToPanaChat, memory } = use(PanabotNavigationContext);
   const [boot, setBoot] = useState<PanabotBootstrap>();
   const [organizationId, setOrganizationId] = useState<string | null>(null);
@@ -101,12 +100,7 @@ function DeviceSession() {
     <Flexbox className={styles.body}>
       {!workspaceOpen && (
         <header className={styles.toolbar}>
-          <Button
-            icon={isRtl ? ArrowRight : ArrowLeft}
-            size="small"
-            type="text"
-            onClick={backToPanaChat}
-          >
+          <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
             {t('navigation.backToPanaChat')}
           </Button>
           <h1 className={styles.toolbarTitle}>{t('title')}</h1>

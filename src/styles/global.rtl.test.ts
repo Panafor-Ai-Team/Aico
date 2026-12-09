@@ -61,6 +61,18 @@ describe('global RTL control fixes', () => {
     expect(rule![1]).not.toContain('chevron');
   });
 
+  it('does not double-mirror PanaBot back-button arrows in RTL', () => {
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    for (const relPath of [
+      'src/features/PanaBot/index.tsx',
+      'src/features/PanaBot/embedded/Workspace.tsx',
+    ]) {
+      const file = readFileSync(path.join(repoRoot, relPath), 'utf8');
+      expect(file).toContain('icon={ArrowLeft}');
+      expect(file).not.toMatch(/ArrowRight\s*:\s*ArrowLeft/);
+    }
+  });
+
   it('does not rely on approaches that cannot work for absolutely positioned indicators', () => {
     // `direction: ltr` on the indicator itself is ignored: logical insets map
     // through the containing block's direction.

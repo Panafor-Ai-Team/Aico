@@ -1909,7 +1909,7 @@ async function verifyAgentProfileEditing(page, guest, scope, botId) {
     await header.getByRole('button', { name: 'View agent settings', exact: true }).click();
     const form = workspace.getByRole('dialog', { name: 'Agent settings' });
     await expect(form).toBeVisible();
-    await form.locator('.panabot-avatar-editor > summary').click();
+    await expect(form.locator('.panabot-avatar-editor')).toBeVisible();
     return form;
   };
   const choose = async (workspace, form, label, option) => {
@@ -2101,6 +2101,16 @@ async function terminalRun(page, scope, prompt, status = 'succeeded') {
   return run;
 }
 
+// Electron 45 / V8 Inspector can transiently report "Resulting promise was
+// garbage collected." right after startup; retry main-process evaluations.
+async function evaluateMain(fn, arg) {
+  let result;
+  await expect(async () => {
+    result = await desktop.evaluate(fn, arg);
+  }).toPass({ timeout: 5_000 });
+  return result;
+}
+
 async function saveScreenshot(page, name) {
   if (!evidenceDir) return;
   await mkdir(evidenceDir, { recursive: true });
@@ -2109,16 +2119,16 @@ async function saveScreenshot(page, name) {
   );
   // Capture the entire native window at the user's zoom. CDP screenshots crop
   // the right and bottom edges to CSS viewport dimensions when zoomed in.
-  const window = await desktop.browserWindow(page);
-  try {
-    const png = await window.evaluate(async (win) => {
-      const image = await win.webContents.capturePage();
-      return image.toPNG().toString('base64');
-    });
-    await writeFile(path.join(evidenceDir, name), Buffer.from(png, 'base64'));
-  } finally {
-    await window.dispose();
-  }
+  const png = await evaluateMain(async ({ BrowserWindow }, targetUrl) => {
+    const win =
+      BrowserWindow.getAllWindows().find(
+        (candidate) => !candidate.isDestroyed() && candidate.webContents.getURL() === targetUrl,
+      ) ?? BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+    if (!win) throw new Error('No active BrowserWindow available for screenshot');
+    const image = await win.webContents.capturePage();
+    return image.toPNG().toString('base64');
+  }, page.url());
+  await writeFile(path.join(evidenceDir, name), Buffer.from(png, 'base64'));
 }
 
 async function verifyTheme(page, guest) {
@@ -2983,15 +2993,12 @@ async function verifySharedAccountMemory(guest, scope) {
   await selectWorkspaceWallet(personal, organizationName);
   const organization = await workspace(restarted);
   await enterMemoryNote(organization);
-  await expect(
-    organization.getByText('Switch to your personal workspace to save to account memory.', {
-      exact: true,
-    }),
-  ).toBeVisible();
-  assert.equal(accountNotes.length, 2);
+  // Unified account memory is shared across personal and organization workspaces.
+  await expect(organization.getByText('Saved to PanaChat memory.', { exact: true })).toBeVisible();
+  await expect(composer(organization)).toHaveText('');
+  assert.equal(accountNotes.length, 3);
   assert.equal(accountPreferences.length, 1);
   assert.equal(calls.length, before + 9);
-  await composer(organization).fill('');
   await selectWorkspaceWallet(organization, 'Personal');
   await workspaceToolbar(personal)
     .getByRole('button', { name: 'Back to PanaChat', exact: true })
@@ -3089,7 +3096,7 @@ async function runChecks() {
   const first = await start();
   console.info('Packaged renderer and preload opened at', first.url());
   assert.equal((await invoke(first, 'bootstrap')).ownerKey, null);
-  const credentials = await desktop.evaluate(
+  const credentials = await evaluateMain(
     ({ safeStorage }, { access, refresh }) => {
       const seal = (value) =>
         safeStorage.isEncryptionAvailable()
@@ -3116,12 +3123,19 @@ async function runChecks() {
   );
   const page = await start();
   if (!threadMemory) {
-    const nativeWindow = await desktop.browserWindow(page);
-    await nativeWindow.evaluate((window) => {
-      window.show();
-      window.focus();
-    });
-    await nativeWindow.dispose();
+    // Avoid desktop.browserWindow(page): Playwright's evaluateHandle over the
+    // Electron main-process CDP session can throw "Resulting promise was garbage
+    // collected." on Electron 45 / Linux Xvfb right after window launch.
+    await evaluateMain(({ BrowserWindow }, targetUrl) => {
+      const win =
+        BrowserWindow.getAllWindows().find(
+          (candidate) => !candidate.isDestroyed() && candidate.webContents.getURL() === targetUrl,
+        ) ?? BrowserWindow.getAllWindows().find((candidate) => !candidate.isDestroyed());
+      if (!win) return false;
+      win.show();
+      win.focus();
+      return true;
+    }, page.url());
     await page.bringToFront();
     await page.emulateMedia({ reducedMotion: 'reduce' });
   }
@@ -3448,9 +3462,11 @@ async function runChecks() {
   assert(!JSON.stringify(calls).includes(dir), 'the local filesystem path reached the model');
   const artifact = initial.artifacts.find((file) => file.runId === firstRun.id);
   assert(artifact, 'the completed run did not produce a local report');
+  // Auto-generated Report-*.txt artifacts are kept in the Files library rather
+  // than attached inline to chat replies (only explicit namedFile outputs are).
   await expect(
     messages(guest).getByRole('button', { name: 'Open ' + artifact.name, exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   const entries = await readdir(profile, { recursive: true });
   const reportPath = entries.find((file) => path.basename(file) === artifact.id + '.txt');
   assert(reportPath);

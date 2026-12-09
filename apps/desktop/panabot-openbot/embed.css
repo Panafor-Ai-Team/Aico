@@ -48,11 +48,30 @@ body,
 :root[dir='rtl'] .panabot-back-to-chat svg {
   transform: scaleX(-1);
 }
-@media (max-width: 460px) {
+@media (max-width: 760px) {
+  .panabot-workspace-toolbar {
+    gap: 6px;
+  }
+  .panabot-back-to-chat > span {
+    display: none;
+  }
+  .panabot-toolbar-controls {
+    gap: 6px;
+  }
+  .panabot-toolbar-toggle {
+    flex: none;
+    padding-inline: 8px;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 480px) {
   .panabot-workspace-toolbar {
     gap: 4px;
   }
-  .panabot-back-to-chat > span {
+  .panabot-toolbar-controls {
+    gap: 4px;
+  }
+  .panabot-toolbar-toggle {
     display: none;
   }
 }

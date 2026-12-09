@@ -66,7 +66,8 @@ export function RunAnswer(props: {
 
   createEffect(
     () => props.question,
-    () => {
+    (next, prev) => {
+      if (prev === undefined || next === prev) return;
       setAnswer('');
       setFormValues({});
     },

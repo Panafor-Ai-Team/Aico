@@ -155,12 +155,12 @@ export function WorkflowExecutionCard(props: Props) {
               const active = props.client.progress();
               return run().status === 'running' && active?.id === run().id ? active : null;
             };
-            const question = () => {
+            const questionPrompt = createMemo(() => {
               const pending = run().questions?.at(-1);
               return run().status === 'waiting_user' && pending?.answer === null
-                ? pending
+                ? pending.prompt
                 : undefined;
-            };
+            });
             return (
               <li class="panabot-wf-step-item" data-tone={stepTone()}>
                 <div class="panabot-wf-step-head">
@@ -232,12 +232,12 @@ export function WorkflowExecutionCard(props: Props) {
                   )}
                 </Show>
 
-                <Show when={question()}>
-                  {(pending) => (
+                <Show when={questionPrompt()}>
+                  {(prompt) => (
                     <RunAnswer
                       locale={props.state.locale}
                       pending={props.busy}
-                      question={pending().prompt}
+                      question={prompt()}
                       onAnswer={(answer) => props.onAnswer(run().id, answer)}
                     />
                   )}
