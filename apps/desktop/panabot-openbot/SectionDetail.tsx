@@ -53,13 +53,24 @@ export function createSectionFocus() {
       });
     },
     restore() {
-      nextFrame(() => {
-        const target =
-          previous?.isConnected && previous.checkVisibility() ? previous : fallback?.();
-        target?.focus({ preventScroll: true });
-        previous = undefined;
-        fallback = undefined;
-      });
+      const savedPrevious = previous;
+      const savedFallback = fallback;
+      previous = undefined;
+      fallback = undefined;
+      const attempt = (remaining: number) => {
+        nextFrame(() => {
+          const target =
+            savedPrevious?.isConnected && savedPrevious.checkVisibility()
+              ? savedPrevious
+              : savedFallback?.();
+          if (target?.isConnected && target.checkVisibility()) {
+            target.focus({ preventScroll: true });
+            return;
+          }
+          if (remaining > 0) attempt(remaining - 1);
+        });
+      };
+      attempt(3);
     },
     find(selector: string) {
       return section?.querySelector<HTMLElement>(selector);

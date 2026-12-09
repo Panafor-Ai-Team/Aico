@@ -130,7 +130,6 @@ function Workspace(props: { state: EmbeddedWorkspace; client: WorkspaceClient })
   function openPanel(panel: WorkspacePanel) {
     panelTrigger =
       document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    setDialog(undefined);
     setDrawerOpen(false);
     request({ botId: selected()?.id, panel, type: 'openPanel' });
   }

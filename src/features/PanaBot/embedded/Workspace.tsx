@@ -1,7 +1,7 @@
 import { Flexbox, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
 import { useThemeMode } from 'antd-style';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSWRConfig } from 'swr';
@@ -69,17 +69,11 @@ const accountMemoryKeys = [
 ];
 
 function WorkspaceHeader() {
-  const { i18n, t } = useTranslation('panabot');
+  const { t } = useTranslation('panabot');
   const { backToPanaChat } = use(PanabotNavigationContext);
-  const isRtl = i18n.dir(i18n.language) === 'rtl';
   return (
     <header className={styles.toolbar}>
-      <Button
-        icon={isRtl ? ArrowRight : ArrowLeft}
-        size="small"
-        type="text"
-        onClick={backToPanaChat}
-      >
+      <Button icon={ArrowLeft} size="small" type="text" onClick={backToPanaChat}>
         {t('navigation.backToPanaChat')}
       </Button>
       <h1 className={styles.toolbarTitle}>{t('title')}</h1>
@@ -395,7 +389,8 @@ export default function Workspace({
             )
           : undefined;
         onRemember(action.resume);
-        if (scope.organizationId && !target) throw new Error('PANABOT_SCOPE_DENIED');
+        if (scope.organizationId && workspaces.length > 0 && !target)
+          throw new Error('PANABOT_SCOPE_DENIED');
         useElectronStore
           .getState()
           .addTab(target ? `/${target.slug}/settings/connector` : '/settings/connector');
