@@ -20,23 +20,13 @@ beforeEach(() => {
 });
 
 describe('useToolStore:plugin', () => {
-  describe('checkPluginsIsInstalled', () => {
-    it('should be deprecated and do nothing', async () => {
-      // Old plugin system has been deprecated
-      const { result } = renderHook(() => useToolStore());
-
-      await act(async () => {
-        await result.current.checkPluginsIsInstalled(['plugin1', 'plugin2']);
-      });
-
-      // Should not call any methods since old plugin system is deprecated
-    });
-  });
-
   describe('updatePluginSettings', () => {
     it('should update settings for a given plugin', async () => {
       const pluginId = 'test-plugin';
       const newSettings = { setting1: 'new-value' };
+      vi.mocked(pluginService.getInstalledPlugins).mockResolvedValue([
+        { identifier: pluginId, type: 'plugin' } as LobeTool,
+      ]);
 
       const { result } = renderHook(() => useToolStore());
 
@@ -56,9 +46,10 @@ describe('useToolStore:plugin', () => {
       const existingSettings = { setting1: 'old-value', setting2: 'old-value' };
       const newSettings = { setting1: 'new-value' };
       const mergedSettings = merge(existingSettings, newSettings);
-      useToolStore.setState({
-        installedPlugins: [{ identifier: pluginId, settings: existingSettings }] as LobeTool[],
-      });
+      // The merge base is the server's record, loaded before the write.
+      vi.mocked(pluginService.getInstalledPlugins).mockResolvedValue([
+        { identifier: pluginId, settings: existingSettings, type: 'plugin' } as LobeTool,
+      ]);
 
       const { result } = renderHook(() => useToolStore());
 
@@ -147,7 +138,7 @@ describe('ensureRuntimeToolsReady', () => {
       installedPlugins: [],
       isComposioServersInit: false,
       isConnectorsInit: false,
-      loadingInstallPlugins: true,
+      isInstalledPluginsInit: false,
     });
   });
 
@@ -174,7 +165,7 @@ describe('ensureRuntimeToolsReady', () => {
     });
 
     expect(useToolStore.getState().installedPlugins).toEqual(plugins);
-    expect(useToolStore.getState().loadingInstallPlugins).toBe(false);
+    expect(useToolStore.getState().isInstalledPluginsInit).toBe(true);
     expect(refreshComposioConnections).toHaveBeenCalledTimes(1);
   });
 
@@ -185,7 +176,7 @@ describe('ensureRuntimeToolsReady', () => {
       fetchConnectors,
       isComposioServersInit: true,
       isConnectorsInit: true,
-      loadingInstallPlugins: false,
+      isInstalledPluginsInit: true,
       refreshComposioConnections,
     });
 
@@ -224,6 +215,6 @@ describe('ensureRuntimeToolsReady', () => {
     vi.mocked(pluginService.getInstalledPlugins).mockRejectedValue(new Error('offline'));
 
     await expect(useToolStore.getState().ensureRuntimeToolsReady()).resolves.toBeUndefined();
-    expect(useToolStore.getState().loadingInstallPlugins).toBe(true);
+    expect(useToolStore.getState().isInstalledPluginsInit).toBe(false);
   });
 });

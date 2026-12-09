@@ -44,7 +44,7 @@ export const multipartUploadRouter = router({
       assertSafeUploadKey(input.key);
 
       const s3 = new FileS3();
-      const url = await s3.createPartUploadUrl(input.key, input.uploadId, input.partNumber);
+      const url = await s3.createPreSignedUploadPartUrl(input.key, input.uploadId, input.partNumber);
       return { url };
     }),
 
@@ -61,7 +61,7 @@ export const multipartUploadRouter = router({
       assertSafeUploadKey(input.key);
 
       const s3 = new FileS3();
-      await s3.completeMultipartUpload(input.key, input.uploadId, input.parts);
+      await s3.completeMultipartUpload(input.key, input.uploadId, input.parts.length, input.parts);
       return { success: true };
     }),
 

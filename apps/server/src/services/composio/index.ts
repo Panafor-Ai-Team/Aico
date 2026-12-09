@@ -1,36 +1,22 @@
-import { COMPOSIO_APP_TYPES, describeConnectedComposioApp } from '@lobechat/const';
+import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import type { LobeToolManifest } from '@lobechat/context-engine';
 import type { LobeChatDatabase } from '@lobechat/database';
+import type { ResolvedConnectorRef } from '@lobechat/types';
 import debug from 'debug';
 
-import { ConnectorModel, type DecryptedConnector } from '@/database/models/connector';
+import { ConnectorModel, type ConnectorRunTarget } from '@/database/models/connector';
 import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { PluginModel } from '@/database/models/plugin';
-import type { UserConnectorToolItem } from '@/database/schemas';
 import {
   getComposioClient,
   isComposioClientAvailable,
   isComposioConnectedAccountNotFoundError,
-  toComposioToolOutcome,
 } from '@/libs/composio';
 import { type ToolExecutionResult } from '@/server/services/toolExecution/types';
 
-import {
-  COMPOSIO_TOOLS_VERSION,
-  fetchCuratedComposioTools,
-  normalizeComposioTool,
-  toConnectorToolRows,
-} from './curate';
+import { selectLegacyComposioMirrors, VALID_COMPOSIO_IDENTIFIERS } from './legacyMirrors';
 
 const log = debug('lobe-server:composio-service');
-
-const VALID_COMPOSIO_IDENTIFIERS = new Set(COMPOSIO_APP_TYPES.map((type) => type.identifier));
-
-/** Upper bound on the lazy tool re-sync, so a slow Composio API can't stall an agent run. */
-const TOOLS_RESYNC_TIMEOUT_MS = 5000;
-/** After a failed re-sync, skip retrying that connector for this long (per process). */
-const TOOLS_RESYNC_RETRY_COOLDOWN_MS = 10 * 60 * 1000;
-const toolsResyncFailedAt = new Map<string, number>();
 
 export interface ComposioToolExecuteParams {
   /**
@@ -42,6 +28,11 @@ export interface ComposioToolExecuteParams {
   args: Record<string, any>;
   identifier: string;
   toolSlug: string;
+  /**
+   * The topic the run writes into. A private agent's own topic lets it use its
+   * owner's private Composio connection (see `ConnectorRunTarget`).
+   */
+  topicId?: string;
 }
 
 export interface ComposioServiceOptions {
@@ -80,7 +71,7 @@ export class ComposioService {
       // connector model's resolve* methods.
       this.pluginModel = new PluginModel(db, userId, workspaceId);
       this.connectorModel = new ConnectorModel(db, userId, workspaceId);
-      this.connectorToolModel = new ConnectorToolModel(db, userId, workspaceId);
+      this.connectorToolModel = new ConnectorToolModel(db, userId, workspaceId, { agentRun: true });
     }
 
     log(
@@ -93,11 +84,22 @@ export class ComposioService {
   }
 
   async executeComposioTool(params: ComposioToolExecuteParams): Promise<ToolExecutionResult> {
-    const { identifier, toolSlug, args, agentId } = params;
+    const { identifier, toolSlug, args, agentId, topicId } = params;
     let resolvedConnectedAccountId: string | undefined;
-    let resolvedConnectorId: string | undefined;
+    let resolvedConnector: ResolvedConnectorRef | undefined;
 
     log('executeComposioTool: %s/%s with args: %O', identifier, toolSlug, args);
+
+    if (!VALID_COMPOSIO_IDENTIFIERS.has(identifier)) {
+      return {
+        content: `Composio app "${identifier}" is not supported`,
+        error: {
+          code: 'COMPOSIO_APP_UNSUPPORTED',
+          message: `Composio app ${identifier} is not supported`,
+        },
+        success: false,
+      };
+    }
 
     if (!isComposioClientAvailable()) {
       return {
@@ -119,7 +121,7 @@ export class ComposioService {
     }
 
     try {
-      const account = await this.resolveComposioAccount(identifier, agentId);
+      const account = await this.resolveComposioAccount(identifier, { agentId, topicId });
       if (!account) {
         return {
           content: `Composio configuration not found for server "${identifier}"`,
@@ -133,7 +135,7 @@ export class ComposioService {
 
       const { connectedAccountId, ownerUserId } = account;
       resolvedConnectedAccountId = connectedAccountId;
-      resolvedConnectorId = account.connectorId;
+      resolvedConnector = account.connector;
 
       log(
         'executeComposioTool: calling Composio API with connectedAccountId=%s, ownerUserId=%s',
@@ -159,29 +161,40 @@ export class ComposioService {
 
       log('executeComposioTool: response: %O', result);
 
-      const outcome = toComposioToolOutcome(result);
-      if (!outcome.success) {
-        return {
-          content: outcome.content,
-          error: { code: 'COMPOSIO_TOOL_FAILED', message: outcome.error! },
-          success: false,
-        };
+      const data = result as any;
+      const content = data?.data || data?.result || data;
+
+      let resultContent = '';
+      if (typeof content === 'string') {
+        resultContent = content;
+      } else if (Array.isArray(content)) {
+        resultContent = content
+          .map((item: any) => {
+            if (typeof item === 'string') return item;
+            if (item.type === 'text' && item.text) return item.text;
+            return JSON.stringify(item);
+          })
+          .join('\n');
+      } else {
+        resultContent = JSON.stringify(content);
       }
 
-      return { content: outcome.content, success: true };
+      return { content: resultContent, success: true };
     } catch (error) {
       const err = error as Error;
       if (
         resolvedConnectedAccountId &&
-        resolvedConnectorId &&
+        resolvedConnector &&
         this.connectorModel &&
         isComposioConnectedAccountNotFoundError(error)
       ) {
         try {
-          await this.connectorModel.markComposioConnectionUnavailable(
-            resolvedConnectorId,
-            resolvedConnectedAccountId,
-          );
+          // The row may live in another scope than this service's (a private
+          // agent resolving its owner's personal row): write the health state
+          // through the row's own model, or the update silently matches nothing.
+          await this.connectorModel
+            .forRow(resolvedConnector)
+            .markComposioConnectionUnavailable(resolvedConnector.id, resolvedConnectedAccountId);
         } catch (healthError) {
           // Persisting connector health must not replace the original remote tool error.
           log('executeComposioTool: failed to persist connector health: %O', healthError);
@@ -216,142 +229,61 @@ export class ComposioService {
    * actually linked the current account) and falls back to the row creator
    * (`userId`) for rows written before that field existed — the two diverge when
    * a workspace owner reconnects a member-created connector.
+   *
+   * Every path that runs a Composio account resolves it here (the agent
+   * runtime and the manual `tools.composio.executeAction`), so a connector the
+   * caller may not use is not served from its plugin mirror on any of them.
    */
-  private async resolveComposioAccount(
+  async resolveComposioAccount(
     identifier: string,
-    agentId?: string,
+    target: ConnectorRunTarget,
   ): Promise<
-    { connectedAccountId: string; connectorId?: string; ownerUserId: string } | undefined
+    | {
+        connectedAccountId: string;
+        connector?: ResolvedConnectorRef;
+        ownerUserId: string;
+      }
+    | undefined
   > {
     if (this.connectorModel) {
-      const [connector] = await this.connectorModel.resolveByIdentifiers([identifier], agentId);
+      const [connector] = await this.connectorModel.resolveByIdentifiers([identifier], target);
       const composio = connector?.metadata?.composio;
       if (composio?.connectedAccountId) {
         return {
           connectedAccountId: composio.connectedAccountId,
-          connectorId: connector.id,
+          connector: {
+            id: connector.id,
+            userId: connector.userId,
+            workspaceId: connector.workspaceId,
+          },
           ownerUserId: composio.linkedByUserId ?? connector.userId ?? this.userId!,
         };
       }
     }
 
-    if (this.pluginModel) {
-      const plugin = await this.pluginModel.findById(identifier);
-      const composio = plugin?.customParams?.composio;
-      if (composio?.connectedAccountId) {
-        return {
-          connectedAccountId: composio.connectedAccountId,
-          ownerUserId: composio.linkedByUserId ?? plugin?.userId ?? this.userId!,
-        };
-      }
-    }
+    if (!this.pluginModel) return undefined;
 
-    return undefined;
-  }
-
-  /**
-   * Bring ACTIVE connectors saved with an older curated tool set up to date.
-   *
-   * The tool rows are only written when a connection becomes ACTIVE, so a
-   * connection made before the curation rules changed keeps the old (for GitHub:
-   * write-heavy, no "list my repos") tools forever. Each connector is re-synced
-   * once per `COMPOSIO_TOOLS_VERSION`; failures keep the saved tools.
-   */
-  private async resyncStaleTools(connectors: DecryptedConnector[]): Promise<void> {
-    if (!this.connectorModel || !this.connectorToolModel || !isComposioClientAvailable()) return;
-    const connectorModel = this.connectorModel;
-    const connectorToolModel = this.connectorToolModel;
-
-    const now = Date.now();
-    const stale = connectors.filter((c) => {
-      const composio = c.metadata?.composio;
-      if (!composio || (composio.toolsVersion ?? 0) >= COMPOSIO_TOOLS_VERSION) return false;
-      return now - (toolsResyncFailedAt.get(c.id) ?? 0) > TOOLS_RESYNC_RETRY_COOLDOWN_MS;
-    });
-    if (stale.length === 0) return;
-
-    const resync = async (connector: DecryptedConnector) => {
-      const composio = connector.metadata!.composio!;
-      const raw = await fetchCuratedComposioTools(getComposioClient(), composio.appSlug);
-      const tools = raw.map(normalizeComposioTool).filter((t) => t.name);
-      // Never wipe a connector's tools because Composio returned nothing.
-      if (tools.length === 0) throw new Error('Composio returned no tools');
-
-      await connectorToolModel.upsertMany(connector.id, toConnectorToolRows(tools));
-      await connectorToolModel.deleteToolsNotIn(
-        connector.id,
-        tools.map((t) => t.name),
-      );
-      // The browser builds its Composio tools from the personal plugin row's
-      // manifest, not from the connector tool rows — refresh that copy too.
-      if (this.pluginModel && !connector.agentId) {
-        const plugin = await this.pluginModel.findById(connector.identifier);
-        if (plugin?.manifest) {
-          await this.pluginModel.update(connector.identifier, {
-            manifest: {
-              ...plugin.manifest,
-              api: tools.map((t) => ({
-                description: t.description,
-                name: t.name,
-                parameters: t.inputSchema,
-              })),
-            },
-          });
-        }
-      }
-      await connectorModel.update(connector.id, {
-        metadata: {
-          ...connector.metadata,
-          composio: { ...composio, toolsVersion: COMPOSIO_TOOLS_VERSION },
-        },
-      });
-      log('resyncStaleTools: %s re-synced with %d tools', connector.identifier, tools.length);
-    };
-
-    await Promise.all(
-      stale.map(async (connector) => {
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        try {
-          await Promise.race([
-            resync(connector),
-            new Promise<never>((_, reject) => {
-              timer = setTimeout(
-                () => reject(new Error('Composio tool re-sync timed out')),
-                TOOLS_RESYNC_TIMEOUT_MS,
-              );
-            }),
-          ]);
-          toolsResyncFailedAt.delete(connector.id);
-        } catch (error) {
-          toolsResyncFailedAt.set(connector.id, Date.now());
-          log('resyncStaleTools: %s failed, keeping saved tools: %O', connector.identifier, error);
-        } finally {
-          clearTimeout(timer);
-        }
-      }),
+    const [mirror] = await selectLegacyComposioMirrors(
+      await this.pluginModel.queryComposioMirrors([identifier]),
+      this.connectorModel,
     );
+    if (!mirror) return undefined;
+    return { connectedAccountId: mirror.connectedAccountId, ownerUserId: mirror.ownerUserId };
   }
 
   /**
-   * Re-sync the caller's ACTIVE Composio connectors saved with an older curated
-   * tool set. Entry point for callers outside an agent run (the page-load
-   * connections fetch); never throws — saved tools stay on any failure.
+   * @param options.identifiers Read only these identifiers instead of every
+   * connection, so a share run never resolves a connection the owner did not
+   * grant.
    */
-  async resyncStaleConnections(agentId?: string): Promise<void> {
-    if (!this.connectorModel) return;
-    try {
-      const connectors = await this.connectorModel.resolveAll(agentId);
-      await this.resyncStaleTools(
-        connectors.filter((c) => c.isEnabled && c.metadata?.composio?.status === 'ACTIVE'),
-      );
-    } catch (error) {
-      log('resyncStaleConnections failed: %O', error);
-    }
-  }
-
-  async getComposioManifests(agentId?: string): Promise<LobeToolManifest[]> {
+  async getComposioManifests(
+    target: ConnectorRunTarget = {},
+    options?: { identifiers?: string[] },
+  ): Promise<LobeToolManifest[]> {
     const manifests: LobeToolManifest[] = [];
     const coveredIdentifiers = new Set<string>();
+    const identifiers = options?.identifiers?.filter((id) => VALID_COMPOSIO_IDENTIFIERS.has(id));
+    if (identifiers?.length === 0) return manifests;
 
     // 1. Connector-based (new path): rows whose metadata.composio marks them as
     //    Composio connectors and are ACTIVE. Tool defs come from
@@ -360,18 +292,21 @@ export class ComposioService {
     //    Composio connector shadows the base one for the same identifier.
     if (this.connectorModel && this.connectorToolModel) {
       try {
-        const connectors = await this.connectorModel.resolveAll(agentId);
+        const connectors = identifiers
+          ? await this.connectorModel.resolveByIdentifiers(identifiers, target)
+          : await this.connectorModel.resolveAll(target);
         const composioConnectors = connectors.filter(
-          (c) => c.isEnabled && c.metadata?.composio?.status === 'ACTIVE',
+          (c) =>
+            VALID_COMPOSIO_IDENTIFIERS.has(c.identifier) &&
+            c.isEnabled &&
+            c.metadata?.composio?.status === 'ACTIVE',
         );
 
         if (composioConnectors.length > 0) {
-          await this.resyncStaleTools(composioConnectors);
-
           const tools = await this.connectorToolModel.queryAllByConnectorIds(
             composioConnectors.map((c) => c.id),
           );
-          const toolsByConnector = new Map<string, UserConnectorToolItem[]>();
+          const toolsByConnector = new Map<string, typeof tools>();
           for (const tool of tools) {
             const list = toolsByConnector.get(tool.userConnectorId) ?? [];
             list.push(tool);
@@ -399,7 +334,7 @@ export class ComposioService {
               identifier: connector.identifier,
               meta: {
                 avatar: connector.metadata?.avatar || '☁️',
-                description: describeConnectedComposioApp(label),
+                description: `Composio: ${label}`,
                 tags: ['composio', 'mcp'],
                 title: label,
               },
@@ -416,19 +351,20 @@ export class ComposioService {
 
     // 2. Plugin-based fallback (old path): only for identifiers not already
     //    covered by a connector projection. Preserves manifests for connections
-    //    created before dual-write, so no migration is needed.
+    //    created before dual-write, so no migration is needed. The same legacy
+    //    connection resolveComposioAccount runs: an active projection row no
+    //    connector row stands behind, one per app.
     if (this.pluginModel) {
       try {
-        const allPlugins = await this.pluginModel.query();
-        const composioPlugins = allPlugins.filter(
-          (plugin) =>
-            VALID_COMPOSIO_IDENTIFIERS.has(plugin.identifier) &&
-            plugin.customParams?.composio?.status === 'ACTIVE' &&
-            !coveredIdentifiers.has(plugin.identifier),
+        const plugins = (await this.pluginModel.queryComposioMirrors(identifiers)).filter(
+          (plugin) => !coveredIdentifiers.has(plugin.identifier),
         );
+        const mirrors = await selectLegacyComposioMirrors(plugins, this.connectorModel);
 
-        for (const plugin of composioPlugins) {
-          if (!plugin.manifest) continue;
+        for (const { plugin } of mirrors) {
+          if (plugin.customParams?.composio?.status !== 'ACTIVE') continue;
+          if (coveredIdentifiers.has(plugin.identifier) || !plugin.manifest) continue;
+          coveredIdentifiers.add(plugin.identifier);
           const appType = COMPOSIO_APP_TYPES.find((t) => t.identifier === plugin.identifier);
 
           manifests.push({
@@ -454,5 +390,9 @@ export class ComposioService {
     log('getComposioManifests: returning %d manifests', manifests.length);
 
     return manifests;
+  }
+
+  async resyncStaleConnections(_agentId?: string): Promise<void> {
+    // Best-effort refresh hook kept for router compatibility.
   }
 }

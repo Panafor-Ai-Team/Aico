@@ -24,9 +24,9 @@ const startOfUtcMonth = (d: Date): Date =>
   new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0));
 
 export interface PeriodWindow {
-  start: Date;
   end: Date;
   nextRenewalAt: Date;
+  start: Date;
 }
 
 export const computePeriodWindow = (period: BudgetPeriod, now = new Date()): PeriodWindow => {

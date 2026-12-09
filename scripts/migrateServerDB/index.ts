@@ -1,8 +1,7 @@
-import { join } from 'node:path';
+import path from 'node:path';
 
 import * as dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
-
 import { isOptionalPgSearchMigration, isPgSearchUnavailableError } from './bm25Compatibility';
 import {
   AICO_EQUIVALENCES,
@@ -11,8 +10,9 @@ import {
   readTracks,
   runDualJournal,
 } from './dualJournal/runner';
-// @ts-ignore tsgo handle esm import cjs and compatibility issues
-import { DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
+// @ts-ignore tsrs handle esm import cjs and compatibility issues
+import { DB_FAIL_INIT_HINT, DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
+import { runWithLockRetry } from './retry';
 
 // Load environment variables in priority order:
 // 1. .env (lowest priority)
@@ -81,8 +81,7 @@ const runDualJournalMigrations = async () => {
 
 const runMigrations = async () => {
   const time = Date.now();
-
-  await runDualJournalMigrations();
+  await runWithLockRetry(() => runDualJournalMigrations());
 
   console.log('✅ database migration pass. use: %s ms', Date.now() - time);
 
@@ -94,6 +93,11 @@ const connectionString = process.env.DATABASE_URL;
 // only migrate database if the connection string is available
 if (connectionString) {
   runMigrations().catch((err) => {
+    if (err instanceof PgSearchNotReadyError) {
+      console.error(err.message);
+      process.exit(1);
+    }
+
     console.error('❌ Database migrate failed:', err);
 
     // The dual-journal runner wraps the database error as `cause`.

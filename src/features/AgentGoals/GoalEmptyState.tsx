@@ -1,8 +1,6 @@
 'use client';
 
-import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Block, Button, createStaticStyles, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import type { TargetIcon } from 'lucide-react';
 import {
   CalendarClockIcon,
@@ -17,6 +15,8 @@ import {
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { densityVars } from '@/styles/densityVars';
+
 import type { GoalExampleKey, GoalExampleSeed } from './goalExamples';
 import { buildGoalExampleSeed, GOAL_EXAMPLE_KEYS } from './goalExamples';
 import { createGoalHowItWorksModal } from './GoalHowItWorksModal';
@@ -25,7 +25,7 @@ const styles = createStaticStyles(({ css }) => ({
   example: css`
     cursor: pointer;
 
-    padding-block: 12px;
+    padding-block: ${densityVars.contentGap};
     padding-inline: 14px;
     border: 1px solid ${cssVar.colorBorderSecondary};
     border-radius: ${cssVar.borderRadius};
@@ -155,7 +155,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
               {t('goalEmpty.lead')}
             </Text>
           </Flexbox>
-          <Button icon={PlusIcon} type={'primary'} onClick={() => onCreate()}>
+          <Button icon={PlusIcon} variant={'primary'} onClick={() => onCreate()}>
             {t('goalEmpty.create')}
           </Button>
         </Flexbox>
@@ -170,7 +170,7 @@ const GoalEmptyState = memo<GoalEmptyStateProps>(({ onCreate }) => {
             className={styles.howHint}
             icon={CircleHelpIcon}
             size={'small'}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => createGoalHowItWorksModal()}
           >
             {t('goalEmpty.howHint')}

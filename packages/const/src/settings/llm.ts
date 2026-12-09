@@ -1,4 +1,4 @@
-import { DEFAULT_PROVIDER, DEFAULT_SUB_AGENT_MODEL } from '@lobechat/business-const';
+import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import type { LobeAgentAgencyConfig, LobeAgentChatConfig } from '@lobechat/types';
 
 export { DEFAULT_MINI_MODEL, DEFAULT_MODEL } from '@lobechat/business-const';
@@ -8,13 +8,7 @@ export const DEFAULT_EMBEDDING_MODEL = 'google/gemini-embedding-2';
 
 /**
  * Last-resort model for sub-agents spawned via `lobe-agent.callSubAgent` (per
- * managed gateway, see `@lobechat/business-const`), used
- * only when neither an explicit `agencyConfig.subagent` override nor the
- * parent's effective model is available at the spawn site.
- *
- * Paired with `DEFAULT_PROVIDER` rather than a dedicated sub-agent provider, so
- * a build that swaps `@lobechat/business-const` moves the sub-agent along with
- * the main model instead of leaving it pointed at a provider it doesn't serve.
+ * managed gateway, see `@lobechat/business-const`).
  */
 export { DEFAULT_SUB_AGENT_MODEL } from '@lobechat/business-const';
 
@@ -25,7 +19,10 @@ export { DEFAULT_SUB_AGENT_MODEL } from '@lobechat/business-const';
  * 2. The parent run's effective model — same provider, same model. Multi-provider
  *    setups otherwise strand sub-agents on a provider the user has moved away
  *    from (Claude Code / Codex sub-agents inherit the parent model the same way).
- * 3. The global default, when the spawn site has no parent model at hand.
+ * 3. The global default, when the spawn site has no parent model at hand. Both
+ *    halves come from `@lobechat/business-const`, so a build that swaps it (the
+ *    cloud one routes through its own official provider) never pairs its
+ *    provider with a model id only the self-hosted catalog carries.
  *
  * Model and provider resolve as a pair: mixing one source's model id with
  * another source's provider would produce a `provider/model` combination the
@@ -41,7 +38,7 @@ export const resolveSubAgentModel = (
   if (parentModel?.model)
     return { model: parentModel.model, provider: parentModel.provider || DEFAULT_PROVIDER };
 
-  return { model: DEFAULT_SUB_AGENT_MODEL, provider: DEFAULT_PROVIDER };
+  return { model: DEFAULT_MODEL, provider: DEFAULT_PROVIDER };
 };
 
 /**

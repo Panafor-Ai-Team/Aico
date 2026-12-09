@@ -1,6 +1,5 @@
 import { type DropdownItem } from '@lobehub/ui';
-import { DropdownMenu, Icon, Tooltip } from '@lobehub/ui';
-import { confirmModal, toast } from '@lobehub/ui/base-ui';
+import { confirmModal, DropdownMenu, Icon, toast, Tooltip } from '@lobehub/ui';
 import {
   BookMinusIcon,
   BookPlusIcon,
@@ -12,7 +11,6 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
-import { useIsWorkspaceOwner } from '@/business/client/hooks/useIsWorkspaceOwner';
 import RepoIcon from '@/components/LibIcon';
 import { useKnowledgeBaseListContext } from '@/features/ResourceManager/components/KnowledgeBaseListProvider';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
@@ -46,12 +44,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
   const knowledgeBases = useKnowledgeBaseListContext();
   const activeWorkspaceId = useActiveWorkspaceId();
   const { allowed: canEditResources, reason } = usePermission('edit_own_content');
-  const isWorkspaceOwner = useIsWorkspaceOwner();
   const isWorkspaceDeleteAll = !!activeWorkspaceId && selectAllState === 'all';
-  // Owners deleting a select-all query hit the server's workspace-wide path
-  // (restrictToCreator = false), so they must see the workspace-wide label and
-  // the elevated acknowledge modal — same contract as the header trash button.
-  const isWorkspaceOwnerDeleteAll = isWorkspaceDeleteAll && isWorkspaceOwner;
 
   const menuItems = useMemo<DropdownItem[]>(() => {
     const items: DropdownItem[] = [];
@@ -74,12 +67,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
             },
             okText: t('delete', { ns: 'common' }),
             onOk: async () => {
-              try {
-                await onActionClick('deleteLibrary');
-              } catch (error) {
-                console.error('Failed to delete library:', error);
-                toast.error(t('operationFailed', { ns: 'common' }));
-              }
+              await onActionClick('deleteLibrary');
             },
             title: t('header.actions.deleteLibrary', { ns: 'file' }),
           });
@@ -107,7 +95,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
       disabled: selectCount === 0,
       icon: <RepoIcon />,
       key: `add-to-kb-${kb.id}`,
-      label: <span style={{ marginInlineStart: 8 }}>{kb.name}</span>,
+      label: <span style={{ marginLeft: 8 }}>{kb.name}</span>,
       onClick: async () => {
         try {
           const effectiveSelectedIds = await resolveSelectedResourceIds();
@@ -121,34 +109,6 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
         } catch (e) {
           console.error(e);
           toast.error(t('addToKnowledgeBase.error', { ns: 'knowledgeBase' }));
-        }
-      },
-    }));
-
-    // Inside a library "Move to other library" must leave the current one;
-    // reusing the add submenu only copied the files into the target.
-    const moveToKnowledgeBaseSubmenu: DropdownItem[] = availableKnowledgeBases.map((kb) => ({
-      disabled: selectCount === 0,
-      icon: <RepoIcon />,
-      key: `move-to-kb-${kb.id}`,
-      label: <span style={{ marginInlineStart: 8 }}>{kb.name}</span>,
-      onClick: async () => {
-        try {
-          const effectiveSelectedIds = await resolveSelectedResourceIds();
-          await useResourceManagerStore
-            .getState()
-            .moveResourcesToLibrary(kb.id, effectiveSelectedIds);
-          useResourceManagerStore.getState().clearSelectAllState();
-          toast.success(t('moveToKnowledgeBase.success', { ns: 'knowledgeBase' }));
-        } catch (e: any) {
-          console.error(e);
-          const isDuplicateError =
-            e?.data?.code === 'CONFLICT' || e?.message === 'FILE_ALREADY_IN_KNOWLEDGE_BASE';
-          toast[isDuplicateError ? 'warning' : 'error'](
-            t(isDuplicateError ? 'addToKnowledgeBase.alreadyExists' : 'moveToKnowledgeBase.error', {
-              ns: 'knowledgeBase',
-            }),
-          );
         }
       },
     }));
@@ -180,7 +140,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
 
       if (availableKnowledgeBases.length > 0) {
         items.push({
-          children: moveToKnowledgeBaseSubmenu as any,
+          children: addToKnowledgeBaseSubmenu as any,
           disabled: selectCount === 0,
           icon: <Icon icon={BookPlusIcon} />,
           key: 'moveToOtherKnowledgeBase',
@@ -215,29 +175,16 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
         disabled: selectCount === 0,
         icon: <Icon icon={Trash2Icon} />,
         key: 'delete',
-        label: t(
-          isWorkspaceOwnerDeleteAll
-            ? 'FileManager.actions.deleteAll'
-            : isWorkspaceDeleteAll
-              ? 'FileManager.actions.deleteAllOwn'
-              : 'delete',
-          {
-            ns: isWorkspaceDeleteAll ? 'components' : 'common',
-          },
-        ),
+        label: t(isWorkspaceDeleteAll ? 'FileManager.actions.deleteAll' : 'delete', {
+          ns: isWorkspaceDeleteAll ? 'components' : 'common',
+        }),
         onClick: async () => {
           const handleDelete = async () => {
-            try {
-              await onActionClick('delete');
-            } catch (error) {
-              console.error('Failed to delete resources:', error);
-              toast.error(t('operationFailed', { ns: 'common' }));
-              return;
-            }
+            await onActionClick('delete');
             toast.success(t('FileManager.actions.deleteSuccess'));
           };
 
-          if (isWorkspaceOwnerDeleteAll) {
+          if (isWorkspaceDeleteAll) {
             openWorkspaceDeleteAllModal({
               acknowledgeText: t('FileManager.actions.confirmDeleteAllWorkspaceAcknowledge'),
               cancelText: t('cancel', { ns: 'common' }),
@@ -253,9 +200,7 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
             cancelText: t('cancel', { ns: 'common' }),
             content: t(
               selectAllState === 'all'
-                ? isWorkspaceDeleteAll
-                  ? 'FileManager.actions.confirmDeleteAllOwnFiles'
-                  : 'FileManager.actions.confirmDeleteAllFiles'
+                ? 'FileManager.actions.confirmDeleteAllFiles'
                 : 'FileManager.actions.confirmDeleteMultiFiles',
               { count: selectCount },
             ),
@@ -284,18 +229,23 @@ const BatchActionsDropdown = memo<BatchActionsDropdownProps>(({ selectCount, onA
     listVisibility,
     activeWorkspaceId,
     isWorkspaceDeleteAll,
-    isWorkspaceOwnerDeleteAll,
   ]);
+
+  const title = t('FileManager.actions.batchActions', 'Batch actions');
+
+  // Without edit permission the menu has no items, so show the reason instead of a menu.
+  // Keep the button as DropdownMenu's direct child: a Tooltip without a title returns its
+  // children as-is and drops the trigger's onClick/ref, so the menu would never open.
+  if (!canEditResources)
+    return (
+      <Tooltip title={reason}>
+        <ActionIconWithChevron disabled icon={CircleEllipsisIcon} title={title} />
+      </Tooltip>
+    );
 
   return (
     <DropdownMenu items={menuItems} placement="bottomLeft">
-      <Tooltip title={canEditResources ? undefined : reason}>
-        <ActionIconWithChevron
-          disabled={!canEditResources}
-          icon={CircleEllipsisIcon}
-          title={t('FileManager.actions.batchActions')}
-        />
-      </Tooltip>
+      <ActionIconWithChevron icon={CircleEllipsisIcon} title={title} />
     </DropdownMenu>
   );
 });

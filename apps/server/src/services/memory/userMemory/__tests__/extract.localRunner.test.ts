@@ -32,12 +32,14 @@ vi.mock('@/database/server', () => ({
 }));
 
 vi.mock('@/database/models/asyncTask', () => ({
-  AsyncTaskModel: vi.fn(() => ({
-    findById: mockFindById,
-    incrementUserMemoryExtractionProgress: mockIncrementProgress,
-    isUserMemoryExtractionCancellationRequested: mockIsCancelled,
-    update: mockUpdate,
-  })),
+  AsyncTaskModel: vi.fn(function () {
+    return {
+      findById: mockFindById,
+      incrementUserMemoryExtractionProgress: mockIncrementProgress,
+      isUserMemoryExtractionCancellationRequested: mockIsCancelled,
+      update: mockUpdate,
+    };
+  }),
 }));
 
 vi.mock('@/server/globalConfig/parseMemoryExtractionConfig', () => ({

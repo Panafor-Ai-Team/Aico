@@ -1,6 +1,7 @@
 'use client';
 
-import { Center, Flexbox, Skeleton, Text } from '@lobehub/ui';
+import { Center, Flexbox, Text } from '@lobehub/ui';
+import { Skeleton } from 'antd';
 import { createStaticStyles, cx } from 'antd-style';
 import { CheckIcon, ChevronDownIcon, WalletIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';

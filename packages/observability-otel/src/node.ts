@@ -1,5 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { env } from 'node:process';
 
+import type { ContextManager, TextMapPropagator } from '@opentelemetry/api';
 import { diag, DiagConsoleLogger, DiagLogLevel } from '@opentelemetry/api';
 import { getNodeAutoInstrumentations } from '@opentelemetry/auto-instrumentations-node';
 import { OTLPMetricExporter } from '@opentelemetry/exporter-metrics-otlp-http';
@@ -8,9 +10,19 @@ import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import type { DetectedResourceAttributes } from '@opentelemetry/resources';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
+import type { ViewOptions } from '@opentelemetry/sdk-metrics';
+import { AggregationType, PeriodicExportingMetricReader } from '@opentelemetry/sdk-metrics';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import type { Sampler, SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { BatchSpanProcessor } from '@opentelemetry/sdk-trace-base';
 import { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } from '@opentelemetry/semantic-conventions';
+
+/**
+ * One opaque ID per Node.js process matches the Vercel instance lifetime, including Fluid
+ * Compute reuse across concurrent invocations.
+ * @see https://opentelemetry.io/docs/specs/semconv/resource/service/
+ */
+const SERVICE_INSTANCE_ID = randomUUID();
 
 export function attributesForVercel(): DetectedResourceAttributes {
   return {
@@ -51,6 +63,7 @@ export function attributesForEnv(): DetectedResourceAttributes {
 export function attributesCommon(): DetectedResourceAttributes {
   return {
     [ATTR_SERVICE_NAME]: 'lobehub',
+    'service.instance.id': SERVICE_INSTANCE_ID,
     ...attributesForEnv(),
   };
 }
@@ -91,13 +104,103 @@ function debugLogLevelFromString(level?: string | null): DiagLogLevel | undefine
   }
 }
 
-export function register(options?: {
+export interface RegisterOptions {
+  autoDetectResources?: boolean;
+  autoInstrumentations?: boolean;
+  contextManager?: ContextManager;
   debug?: true | DiagLogLevel;
+  environment?: string;
+  histogramViews?: {
+    boundaries: readonly number[];
+    instrumentName: string;
+    meterName?: string;
+  }[];
   name?: string;
+  sampler?: Sampler;
+  spanProcessors?: SpanProcessor[];
+  textMapPropagator?: TextMapPropagator;
   version?: string;
-}) {
+}
+
+/**
+ * Parses `OTEL_METRICS_DROP`: a comma-separated list of instrument names whose measurements are
+ * dropped before export. Each entry is an exact instrument name or a prefix ending in one `*`
+ * (for example `fts_search_backend_*` or `http.client.*`). Entries use OpenTelemetry instrument
+ * names, not the Prometheus series names derived from them (`http.client.request.duration`, not
+ * `http_client_request_duration_seconds`).
+ *
+ * Other wildcard shapes are ignored: the SDK matcher only expands the first `*`, so `*foo*` would
+ * not mean what it looks like, and a bare `*` would silently stop every metric.
+ */
+export function parseMetricsDropPatterns(value?: string): string[] {
+  if (!value) return [];
+
+  const patterns: string[] = [];
+  for (const raw of value.split(',')) {
+    const pattern = raw.trim();
+    if (!pattern) continue;
+
+    const wildcardIndex = pattern.indexOf('*');
+    const isExact = wildcardIndex === -1;
+    const isPrefix = wildcardIndex === pattern.length - 1 && wildcardIndex > 0;
+    if (!isExact && !isPrefix) {
+      /**
+       * `console.warn`, not `diag.warn`: callers commonly raise the diag level to ERROR, which would
+       * hide the warning and leave the operator unaware that the metric is still exported.
+       */
+      console.warn(
+        `[observability-otel] ignoring unsupported OTEL_METRICS_DROP entry "${pattern}"`,
+      );
+      continue;
+    }
+    patterns.push(pattern);
+  }
+  return patterns;
+}
+
+const matchesDropPattern = (instrumentName: string, pattern: string) =>
+  pattern.endsWith('*')
+    ? instrumentName.startsWith(pattern.slice(0, -1))
+    : instrumentName === pattern;
+
+/**
+ * Builds SDK views from explicit histogram boundaries and drop patterns.
+ *
+ * A histogram view whose instrument is dropped is omitted: when several views match one
+ * instrument, the SDK keeps the stream of the first one, so a bucket view ordered before the drop
+ * view would silently export the histogram again.
+ */
+export function buildMetricViews(
+  histogramViews: RegisterOptions['histogramViews'] = [],
+  dropPatterns: readonly string[] = [],
+): ViewOptions[] {
+  const isDropped = (instrumentName: string) =>
+    dropPatterns.some((pattern) => matchesDropPattern(instrumentName, pattern));
+
+  return [
+    ...dropPatterns.map((instrumentName) => ({
+      aggregation: { type: AggregationType.DROP },
+      instrumentName,
+    })),
+    ...histogramViews
+      .filter(({ instrumentName }) => !isDropped(instrumentName))
+      .map(({ boundaries, instrumentName, meterName }) => ({
+        aggregation: {
+          options: { boundaries: [...boundaries] },
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+        },
+        instrumentName,
+        meterName,
+      })),
+  ];
+}
+
+export function register(options?: RegisterOptions) {
   const attributes = attributesCommon();
 
+  if (typeof options?.environment !== 'undefined') {
+    attributes.env = options.environment;
+  }
   if (typeof options?.name !== 'undefined') {
     attributes[ATTR_SERVICE_NAME] = options.name;
   }
@@ -122,11 +225,12 @@ export function register(options?: {
   }
 
   const sdk = new NodeSDK({
-    instrumentations: [
-      new PgInstrumentation(),
-      new HttpInstrumentation(),
-      getNodeAutoInstrumentations(),
-    ],
+    autoDetectResources: options?.autoDetectResources,
+    contextManager: options?.contextManager,
+    instrumentations:
+      options?.autoInstrumentations === false
+        ? []
+        : [new PgInstrumentation(), new HttpInstrumentation(), getNodeAutoInstrumentations()],
     metricReaders: [
       new PeriodicExportingMetricReader({
         exportIntervalMillis: metricsExporterInterval,
@@ -134,10 +238,29 @@ export function register(options?: {
       }),
     ],
     resource: resourceFromAttributes(attributes),
-    traceExporter: new OTLPTraceExporter(),
+    sampler: options?.sampler,
+    spanProcessors: [
+      ...(options?.spanProcessors ?? []),
+      new BatchSpanProcessor(new OTLPTraceExporter()),
+    ],
+    textMapPropagator: options?.textMapPropagator,
+    views: buildMetricViews(
+      options?.histogramViews,
+      parseMetricsDropPatterns(env.OTEL_METRICS_DROP),
+    ),
   });
 
   sdk.start();
+  return sdk;
 }
+
+export const shutdownSafely = async (sdk: Pick<NodeSDK, 'shutdown'>): Promise<void> => {
+  try {
+    await sdk.shutdown();
+  } catch (error) {
+    /** Exporter shutdown failures must not change the caller's business result or exit status. */
+    diag.error('[observability-otel] failed to shut down telemetry', error);
+  }
+};
 
 export { DiagLogLevel } from '@opentelemetry/api';

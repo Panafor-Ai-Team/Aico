@@ -1,17 +1,16 @@
 /**
  * @vitest-environment happy-dom
  */
-import { render, screen } from '@testing-library/react';
+import { render } from '@testing-library/react';
 import type { ModelRating } from 'model-bank';
-import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
-import { useModelDetailSectionsStore } from '../hooks/useModelDetailSections';
 import ModelDetailPanel from './ModelDetailPanel';
 
-vi.mock('antd-style', () => ({
+vi.mock('@lobehub/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createStaticStyles: () => ({
     actionText: 'actionText',
     container: 'container',
@@ -45,39 +44,6 @@ vi.mock('./BenchmarkModal', () => ({
   openBenchmarkModal: vi.fn(),
 }));
 
-vi.mock('@lobehub/ui', () => ({
-  Accordion: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  AccordionItem: ({
-    action,
-    children,
-    title,
-  }: {
-    action?: ReactNode;
-    children?: ReactNode;
-    title?: ReactNode;
-  }) => (
-    <section>
-      <div>{title}</div>
-      <div>{action}</div>
-      <div>{children}</div>
-    </section>
-  ),
-  Flexbox: ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>,
-  Icon: () => <span />,
-  Tag: ({ children }: { children: ReactNode }) => <span>{children}</span>,
-  Text: ({ children, ...props }: { children: ReactNode }) => {
-    const { type: _type, ...rest } = props as Record<string, unknown>;
-
-    return <p {...rest}>{children}</p>;
-  },
-  Tooltip: ({ children, title }: { children: ReactNode; title?: ReactNode }) => (
-    <span>
-      {title}
-      {children}
-    </span>
-  ),
-}));
-
 vi.mock('@/hooks/useEnabledChatModels', () => ({
   useEnabledChatModels: () => [],
 }));
@@ -90,7 +56,7 @@ vi.mock('@/business/client/hooks/useBusinessModelRating', () => ({
 
 const globalState = {
   status: {
-    modelDetailPanelExpandedKeys: [] as string[],
+    modelDetailPanelExpandedKeys: ['pricing', 'rating'],
   },
   updateModelDetailPanelExpandedKeys: vi.fn(),
 };
@@ -108,21 +74,12 @@ vi.mock('@/store/global/selectors', () => ({
 
 const translations: Record<string, string> = {
   'ModelSwitchPanel.detail.context': 'Context Length',
-  'ModelSwitchPanel.detail.contextTokens': '{{amount}} tokens',
   'ModelSwitchPanel.detail.pricing': 'Pricing',
-  'ModelSwitchPanel.detail.pricing.credits.coefficient':
-    'Usage coefficient {{amount}} (same for input and output)',
-  'ModelSwitchPanel.detail.pricing.credits.coefficientLabel': 'Usage coefficient',
-  'ModelSwitchPanel.detail.pricing.credits.image': '/img',
-  'ModelSwitchPanel.detail.pricing.credits.input': 'Input coefficient {{amount}}',
-  'ModelSwitchPanel.detail.pricing.credits.output': 'Output coefficient {{amount}}',
-  'ModelSwitchPanel.detail.pricing.credits.video': '/video',
   'ModelSwitchPanel.detail.pricing.group.image': 'Image',
   'ModelSwitchPanel.detail.pricing.group.text': 'Text',
   'ModelSwitchPanel.detail.pricing.input': 'Input ${{amount}}/M',
   'ModelSwitchPanel.detail.pricing.output': 'Output ${{amount}}/M',
   'ModelSwitchPanel.detail.pricing.perImage': '~ ${{amount}} / image',
-  'ModelSwitchPanel.detail.pricing.perMillionTokens': '/M tokens',
   'ModelSwitchPanel.detail.pricing.perVideo': '~ ${{amount}} / video',
   'ModelSwitchPanel.detail.pricing.unit.imageGeneration': 'Image Generation',
   'ModelSwitchPanel.detail.pricing.unit.textInput': 'Input',
@@ -140,11 +97,8 @@ const translations: Record<string, string> = {
   'test-model.description': 'Localized model description.',
 };
 
-let mockLanguage = 'en-US';
-
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
-    i18n: { language: mockLanguage },
     t: (
       key: string,
       options?: Record<string, string | boolean> & {
@@ -224,11 +178,6 @@ const createEnabledList = (
   },
 ];
 
-// abilities / pricing start collapsed; these tests read the pricing rows, so open them first
-beforeEach(() => {
-  useModelDetailSectionsStore.setState({ openKeys: ['pricing'] });
-});
-
 describe('ModelDetailPanel pricing', () => {
   it('renders the LobeHub-scoped localized description for the LobeHub provider', () => {
     const { container } = render(
@@ -296,114 +245,57 @@ describe('ModelDetailPanel pricing', () => {
     );
   });
 
-  it.each([
-    ['fa-IR', 'rtl'],
-    ['en-US', 'ltr'],
-    ['fr-FR', 'ltr'],
-  ])(
-    'lays the panel out %s as %s so titles and rows start from the right in Persian',
-    (lang, dir) => {
-      mockLanguage = lang;
+  it('renders branding provider token pricing in dollars', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        enabledList={createEnabledList('lobehub', textPricing)}
+        model="test-model"
+        provider="lobehub"
+      />,
+    );
+
+    expect(container).toHaveTextContent('$5.00/M tokens');
+    expect(container).toHaveTextContent('$25.00/M tokens');
+    expect(container).not.toHaveTextContent('credits');
+  });
+
+  it('writes the dollar sign on the prices shown while the section is collapsed', () => {
+    globalState.status.modelDetailPanelExpandedKeys = ['rating'];
+
+    try {
       const { container } = render(
         <ModelDetailPanel
-          enabledList={createEnabledList('lobehub', textPricing)}
+          enabledList={createEnabledList('lobehub', discountedTextPricing)}
           model="test-model"
           provider="lobehub"
         />,
       );
 
-      expect(container.querySelector('.container')).toHaveAttribute('dir', dir);
-      mockLanguage = 'en-US';
-    },
-  );
-
-  it('lets the description pick its own direction inside the LTR popup', () => {
-    const { container } = render(
-      <ModelDetailPanel
-        model="test-model"
-        provider="lobehub"
-        enabledList={createEnabledList('lobehub', textPricing, {
-          description: 'Fallback model description.',
-        })}
-      />,
-    );
-
-    expect(container.querySelector('.description')).toHaveAttribute('dir', 'auto');
-  });
-
-  it('renders managed provider token pricing as a coefficient only', () => {
-    const { container } = render(
-      <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', textPricing)}
-        model="test-model"
-        provider="openrouter"
-      />,
-    );
-
-    expect(screen.getByText('125×')).toBeInTheDocument();
-    expect(screen.getByText('625×')).toBeInTheDocument();
-    expect(container).not.toHaveTextContent('125,000');
-    expect(container).toHaveTextContent('PricingInput125×Output625×');
-    expect(container).not.toHaveTextContent('$5.00');
-    expect(container.querySelector('img[alt="π"]')).not.toBeInTheDocument();
-  });
-
-  it('renders the original managed coefficient next to the discounted one', () => {
-    const { container } = render(
-      <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', discountedTextPricing)}
-        model="test-model"
-        provider="openrouter"
-      />,
-    );
-
-    expect(container.querySelector('.originalPriceText')).toHaveTextContent('125×');
-    expect(container).toHaveTextContent('62.5×');
-    expect(container).not.toHaveTextContent('62,500');
-  });
-
-  it('merges equal managed input and output rates into one usage coefficient', () => {
-    const equalPricing = {
-      currency: 'USD',
-      units: [
-        { name: 'textInput', rate: 0.16, strategy: 'fixed', unit: 'millionTokens' },
-        { name: 'textOutput', rate: 0.16, strategy: 'fixed', unit: 'millionTokens' },
-      ],
-    };
-
-    const expanded = render(
-      <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', equalPricing)}
-        model="test-model"
-        provider="openrouter"
-      />,
-    );
-
-    expect(expanded.container).toHaveTextContent('Usage coefficient');
-    expect(expanded.container).toHaveTextContent('4×');
-    expect(expanded.container).not.toHaveTextContent('Output');
-    expanded.unmount();
-
-    useModelDetailSectionsStore.setState({ openKeys: [] });
-    try {
-      const collapsed = render(
-        <ModelDetailPanel
-          enabledList={createEnabledList('openrouter', equalPricing)}
-          model="test-model"
-          provider="openrouter"
-        />,
-      );
-
-      expect(collapsed.container).toHaveTextContent(
-        'Usage coefficient 4× (same for input and output)',
-      );
-      expect(collapsed.container).not.toHaveTextContent('Output coefficient');
+      // Collapsed header: both the struck-through price and the current one carry the `$`
+      expect(container.querySelector('.originalPriceText')).toHaveTextContent('$5.00');
+      expect(container).toHaveTextContent('$2.50');
     } finally {
-      useModelDetailSectionsStore.setState({ openKeys: ['pricing'] });
+      globalState.status.modelDetailPanelExpandedKeys = ['pricing', 'rating'];
     }
   });
 
-  it('keeps dollar pricing for non-managed providers', () => {
+  it('renders the original branding price without repeating the unit suffix', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        enabledList={createEnabledList('lobehub', discountedTextPricing)}
+        model="test-model"
+        provider="lobehub"
+      />,
+    );
+
+    const originalPrice = container.querySelector('.originalPriceText');
+
+    expect(originalPrice).toHaveTextContent('5.00');
+    expect(originalPrice).not.toHaveTextContent('/M tokens');
+    expect(container).toHaveTextContent('$2.50/M tokens');
+  });
+
+  it('keeps dollar pricing for non-branding providers', () => {
     const { container } = render(
       <ModelDetailPanel
         enabledList={createEnabledList('openai', textPricing)}
@@ -414,51 +306,48 @@ describe('ModelDetailPanel pricing', () => {
 
     expect(container).toHaveTextContent('$5.00/M tokens');
     expect(container).toHaveTextContent('$25.00/M tokens');
-    expect(container).not.toHaveTextContent('×');
+    expect(container).not.toHaveTextContent('credits/M tokens');
   });
 
-  it('renders managed provider image and video pricing as π amounts with the coin', () => {
+  it('renders branding provider image and video pricing in dollars', () => {
     const imageResult = render(
       <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', imagePricing)}
+        enabledList={createEnabledList('lobehub', imagePricing)}
         model="test-model"
         pricingMode="image"
-        provider="openrouter"
+        provider="lobehub"
       />,
     );
 
-    expect(imageResult.container).toHaveTextContent('~ 1,000/img');
-    expect(imageResult.container).toHaveTextContent('Image Generation1,000/img');
-    expect(imageResult.container.querySelectorAll('img[alt="π"]').length).toBeGreaterThan(0);
-    expect(imageResult.container).not.toHaveTextContent('$0.04');
+    expect(imageResult.container).toHaveTextContent('~ $0.04 / image');
+    expect(imageResult.container).not.toHaveTextContent('credits');
 
     imageResult.unmount();
 
     const videoResult = render(
       <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', imagePricing)}
+        enabledList={createEnabledList('lobehub', imagePricing)}
         model="test-model"
         pricingMode="video"
-        provider="openrouter"
+        provider="lobehub"
       />,
     );
 
-    expect(videoResult.container).toHaveTextContent('~ 20,000/video');
-    expect(videoResult.container).not.toHaveTextContent('$0.80');
+    expect(videoResult.container).toHaveTextContent('~ $0.80 / video');
+    expect(videoResult.container).not.toHaveTextContent('credits');
   });
 
   it('renders a placeholder for empty lookup pricing tables', () => {
     const { container } = render(
       <ModelDetailPanel
-        enabledList={createEnabledList('openrouter', emptyLookupPricing)}
+        enabledList={createEnabledList('lobehub', emptyLookupPricing)}
         model="test-model"
-        provider="openrouter"
+        provider="lobehub"
       />,
     );
 
     expect(container).toHaveTextContent('Image Generation');
-    expect(container).toHaveTextContent('-/img');
-    expect(container.querySelector('img[alt="π"]')).not.toBeInTheDocument();
+    expect(container).toHaveTextContent('-');
   });
 });
 
@@ -505,7 +394,7 @@ describe('ModelDetailPanel rating', () => {
     );
 
     expect(container).toHaveTextContent('Benchmarks');
-    expect(container.querySelector('svg')).toBeInTheDocument();
+    expect(container.querySelector('[data-testid="radar-chart"]')).toBeInTheDocument();
     expect(container).toHaveTextContent('Intelligence');
     expect(container).toHaveTextContent('100');
     // agentic has no data: the dimension is omitted from the radar entirely
@@ -528,7 +417,7 @@ describe('ModelDetailPanel rating', () => {
     );
 
     expect(container).toHaveTextContent('Benchmarks');
-    expect(container.querySelector('svg')).not.toBeInTheDocument();
+    expect(container.querySelector('[data-testid="radar-chart"]')).not.toBeInTheDocument();
     expect(container).toHaveTextContent('Intelligence');
     expect(container).toHaveTextContent('91');
     // unrated dimensions are not listed in the fallback view

@@ -2,7 +2,7 @@
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { Flexbox, SearchBar, Text } from '@lobehub/ui';
-import { Switch, createModal } from '@lobehub/ui/base-ui';
+import { createModal,Switch } from '@lobehub/ui/base-ui';
 import { createStaticStyles, cssVar } from 'antd-style';
 import { t } from 'i18next';
 import { type AiProviderModelListItem } from 'model-bank';

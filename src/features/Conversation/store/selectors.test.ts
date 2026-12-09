@@ -37,10 +37,22 @@ const createMockState = (overrides: Partial<State> = {}): State => ({
   dbMessages: [],
   displayMessages: [],
   hooks: {},
+  isLoadingEarlierMessages: false,
+  messageReplica: { entries: {} } as State['messageReplica'],
   messagesInit: false,
   operationState: DEFAULT_OPERATION_STATE,
   skipFetch: false,
   ...overrides,
+});
+
+const twoBlockAssistantGroup = () => ({
+  children: [
+    { content: 'first', id: 'block-1' },
+    { content: 'second', id: 'block-2' },
+  ],
+  content: '',
+  id: 'group-1',
+  role: 'assistantGroup',
 });
 
 describe('conversationSelectors', () => {
@@ -146,6 +158,32 @@ describe('conversationSelectors', () => {
         expect(conversationSelectors.isTopic(store)).toBe(false);
       });
     });
+
+    describe('isSharePage', () => {
+      it('should return true on a topic share link', () => {
+        const store = createMockState({
+          context: { agentId: 'session-1', topicId: 'topic-1', topicShareId: 'share-1' },
+        });
+
+        expect(conversationSelectors.isSharePage(store)).toBe(true);
+      });
+
+      it('should return true for a shared-agent visitor', () => {
+        const store = createMockState({
+          context: { agentId: 'session-1', agentShareId: 'agent-share-1', topicId: 'topic-1' },
+        });
+
+        expect(conversationSelectors.isSharePage(store)).toBe(true);
+      });
+
+      it('should return false in the owner conversation', () => {
+        const store = createMockState({
+          context: { agentId: 'session-1', topicId: 'topic-1', threadId: null },
+        });
+
+        expect(conversationSelectors.isSharePage(store)).toBe(false);
+      });
+    });
   });
 
   describe('UI State Selectors', () => {
@@ -242,17 +280,7 @@ describe('conversationSelectors', () => {
     describe('isMessageGenerating', () => {
       it('only checks the requested message id', () => {
         const store = createMockState({
-          displayMessages: [
-            {
-              children: [
-                { content: 'first', id: 'block-1' },
-                { content: 'second', id: 'block-2' },
-              ],
-              content: '',
-              id: 'group-1',
-              role: 'assistantGroup',
-            } as any,
-          ],
+          displayMessages: [twoBlockAssistantGroup() as any],
           operationState: {
             ...DEFAULT_OPERATION_STATE,
             getMessageOperationState: (messageId) => ({
@@ -269,17 +297,7 @@ describe('conversationSelectors', () => {
     describe('isAssistantGroupItemGenerating', () => {
       it('returns true for an assistantGroup when any child block is generating', () => {
         const store = createMockState({
-          displayMessages: [
-            {
-              children: [
-                { content: 'first', id: 'block-1' },
-                { content: 'second', id: 'block-2' },
-              ],
-              content: '',
-              id: 'group-1',
-              role: 'assistantGroup',
-            } as any,
-          ],
+          displayMessages: [twoBlockAssistantGroup() as any],
           operationState: {
             ...DEFAULT_OPERATION_STATE,
             getMessageOperationState: (messageId) => ({
@@ -294,17 +312,7 @@ describe('conversationSelectors', () => {
 
       it('returns true for a child block when its assistantGroup is generating', () => {
         const store = createMockState({
-          displayMessages: [
-            {
-              children: [
-                { content: 'first', id: 'block-1' },
-                { content: 'second', id: 'block-2' },
-              ],
-              content: '',
-              id: 'group-1',
-              role: 'assistantGroup',
-            } as any,
-          ],
+          displayMessages: [twoBlockAssistantGroup() as any],
           operationState: {
             ...DEFAULT_OPERATION_STATE,
             getMessageOperationState: (messageId) => ({
@@ -322,12 +330,16 @@ describe('conversationSelectors', () => {
 
 describe('dataSelectors', () => {
   describe('getToolMessageCreatedAt', () => {
-    const createToolMessage = (createdAt: Date | number | string) =>
+    const createToolMessage = (
+      createdAt: Date | number | string,
+      id = 'tool-message-1',
+      toolCallId = 'tool-call-1',
+    ) =>
       ({
         createdAt,
-        id: 'tool-message-1',
+        id,
         role: 'tool',
-        tool_call_id: 'tool-call-1',
+        tool_call_id: toolCallId,
       }) as unknown as State['dbMessages'][number];
 
     it.each([
@@ -336,19 +348,36 @@ describe('dataSelectors', () => {
     ])('normalizes a %s createdAt to epoch milliseconds', (_, createdAt, expected) => {
       const store = createMockState({ dbMessages: [createToolMessage(createdAt)] });
 
-      expect(dataSelectors.getToolMessageCreatedAt('tool-call-1')(store)).toBe(expected);
+      expect(dataSelectors.getToolMessageCreatedAt('tool-message-1')(store)).toBe(expected);
+    });
+
+    it('resolves the current result row when Codex reuses a tool call id', () => {
+      const store = createMockState({
+        dbMessages: [
+          createToolMessage(1000, 'old-result', 'item_1'),
+          createToolMessage(5000, 'current-result', 'item_1'),
+        ],
+      });
+
+      expect(dataSelectors.getToolMessageCreatedAt('current-result')(store)).toBe(5000);
     });
 
     it('returns undefined when the tool message is absent', () => {
       expect(
-        dataSelectors.getToolMessageCreatedAt('tool-call-1')(createMockState()),
+        dataSelectors.getToolMessageCreatedAt('tool-message-1')(createMockState()),
       ).toBeUndefined();
+    });
+
+    it('returns undefined while the result message id is unavailable', () => {
+      const store = createMockState({ dbMessages: [createToolMessage(2000)] });
+
+      expect(dataSelectors.getToolMessageCreatedAt(undefined)(store)).toBeUndefined();
     });
 
     it('returns undefined for an invalid createdAt', () => {
       const store = createMockState({ dbMessages: [createToolMessage('not-a-date')] });
 
-      expect(dataSelectors.getToolMessageCreatedAt('tool-call-1')(store)).toBeUndefined();
+      expect(dataSelectors.getToolMessageCreatedAt('tool-message-1')(store)).toBeUndefined();
     });
   });
 });

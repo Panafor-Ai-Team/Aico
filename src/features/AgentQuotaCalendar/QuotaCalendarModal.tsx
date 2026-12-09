@@ -2,17 +2,27 @@
 
 import type { QuotaLimitReading } from '@lobechat/heterogeneous-agents/quota';
 import { projectWindows } from '@lobechat/heterogeneous-agents/quota';
-import { ActionIcon, Flexbox, Icon, Skeleton, Text, Tooltip } from '@lobehub/ui';
-import { createModal, type ModalInstance, Segmented } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  createModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  type ModalInstance,
+  Segmented,
+  Skeleton,
+  Text,
+  Tooltip,
+} from '@lobehub/ui';
 import dayjs from 'dayjs';
 import type { TFunction } from 'i18next';
 import { t as i18nT } from 'i18next';
 import { BanIcon, ChevronLeftIcon, ChevronRightIcon, InfoIcon, RotateCcwIcon } from 'lucide-react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { agentQuotaService } from '@/services/agentQuota';
+import { densityVars } from '@/styles/densityVars';
 
 import {
   buildBurnSeries,
@@ -25,13 +35,13 @@ import {
   currentWindow,
   dayKeyOf,
   type DaySpend,
+  discoverSessionBuckets,
   formatCost,
   formatTokens,
   isCalendarMonthAvailable,
   projectBurnout,
   type QuotaSeriesKey,
   type QuotaWindowSpan,
-  selectQuotaAccount,
   seriesId,
   SESSION_SERIES,
   shouldShowHeatDot,
@@ -39,35 +49,63 @@ import {
   trackedCostOf,
   type UsageTurn,
   utilizationStatusOf,
+  windowSeriesIdOf,
   type WindowStat,
 } from './quotaCalendarModel';
+import { useQuotaCalendarHistory } from './useQuotaCalendarHistory';
 
 const styles = createStaticStyles(({ css }) => ({
   calendarGrid: css`
     display: grid;
-    grid-template-columns: repeat(7, 1fr);
+    grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
+  `,
+  /**
+   * Windows on the left, the month calendar on the right. Both are 7-column
+   * grids, so they get an even split — narrower than this and the day cells
+   * clip their cost badge.
+   */
+  layout: css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: ${densityVars.sectionGap};
+    align-items: start;
+
+    /* Nothing to pair the calendar with, so let it take the whole width. */
+    &[data-single='true'] {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    @container quota-calendar (width < 900px) {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  `,
+  root: css`
+    container-name: quota-calendar;
+    container-type: inline-size;
   `,
   chartFrame: css`
     padding: 4px;
     border-radius: ${cssVar.borderRadiusLG};
     background: ${cssVar.colorFillQuaternary};
   `,
+  /** The lead number of a day cell: what the day cost. */
   cost: css`
-    align-self: flex-start;
+    overflow: hidden;
 
-    padding-block: 1px;
-    padding-inline: 4px;
-    border-radius: ${cssVar.borderRadiusSM};
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 16px;
+    text-overflow: ellipsis;
 
-    font-size: 10px;
-    font-weight: 500;
-    line-height: 14px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorBgContainer};
+    /* "at least $404" must stay one line — a wrap pushes it out of the cell. */
+    white-space: nowrap;
   `,
-  /** Keep the content surface neutral; intensity is carried by the corner dot. */
+  /**
+   * The cell is the only surface here — no panel behind it — so it carries a
+   * fill of its own. Intensity stays on the corner dot, not on this tint.
+   */
   dayCell: css`
     position: relative;
 
@@ -88,14 +126,26 @@ const styles = createStaticStyles(({ css }) => ({
       opacity: 0.35;
     }
 
+    /* The date labels the cell; the number below it carries the information. */
+    & [data-day-number] {
+      color: ${cssVar.colorTextSecondary};
+    }
+
     /* Rate limited: the provider refused work that day — an error state, not heat. */
     &[data-rate-limited='true'] {
       color: ${cssVar.colorErrorText};
       background: ${cssVar.colorErrorBg};
     }
 
+    /* A refused day states itself in one colour, date and volume included. */
+    &[data-rate-limited='true'] [data-day-number],
+    &[data-rate-limited='true'] [data-day-secondary] {
+      color: inherit;
+    }
+
+    /* Today is a marker, not an alarm — the lightest ring that still reads. */
     &[data-today='true'] {
-      box-shadow: inset 0 0 0 1.5px ${cssVar.colorPrimary};
+      box-shadow: inset 0 0 0 1px ${cssVar.colorPrimaryBorder};
     }
   `,
   dayFooter: css`
@@ -199,9 +249,13 @@ const styles = createStaticStyles(({ css }) => ({
     font-size: 12px;
     color: ${cssVar.colorTextSecondary};
   `,
+  /** Backs up the cost with the volume behind it. */
   tokens: css`
-    font-size: 12px;
+    font-size: 10px;
     font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    color: ${cssVar.colorTextTertiary};
+    white-space: nowrap;
   `,
   capacityFill: css`
     height: 100%;
@@ -231,7 +285,7 @@ const styles = createStaticStyles(({ css }) => ({
     gap: 3px;
 
     min-width: 0;
-    height: 54px;
+    height: 38px;
     padding: 4px;
     border-radius: ${cssVar.borderRadiusSM};
 
@@ -240,7 +294,10 @@ const styles = createStaticStyles(({ css }) => ({
     line-height: 1.2;
     color: ${cssVar.colorTextSecondary};
 
-    background: ${cssVar.colorBgContainer};
+    /* "09:42 100%" is one unit — wrapping it splits the percentage in half. */
+    white-space: nowrap;
+
+    background: ${cssVar.colorFillQuaternary};
 
     &[data-rate-limited='true'] {
       color: ${cssVar.colorErrorText};
@@ -252,31 +309,26 @@ const styles = createStaticStyles(({ css }) => ({
     grid-template-columns: repeat(7, minmax(0, 1fr));
     gap: 4px;
   `,
+  /**
+   * One line per window — the row is a scannable comparison, not a card. Six
+   * filled rows running would read as a block of surfaces, so the rows are
+   * separated by rules instead. The rule is translucent: it sits straight on the
+   * modal surface, and in dark mode the solid secondary border is that surface's
+   * exact colour.
+   */
   windowListRow: css`
     display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(120px, 1fr) minmax(0, 1fr);
-    gap: 12px;
+    grid-template-columns: minmax(0, 1.1fr) minmax(110px, 1fr) minmax(0, 1fr);
+    gap: ${densityVars.contentGap};
     align-items: center;
 
-    min-height: 36px;
-    padding-block: 6px;
-    padding-inline: 8px;
-    border-radius: ${cssVar.borderRadius};
+    min-height: 30px;
+    padding-block: 5px;
+    padding-inline: 2px;
 
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  windowSection: css`
-    padding: 10px;
-    border-radius: ${cssVar.borderRadiusLG};
-    background: ${cssVar.colorFillQuaternary};
-  `,
-  windowSpend: css`
-    overflow: hidden;
-
-    font-size: 9px;
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    &:not(:last-child) {
+      border-block-end: 1px solid ${cssVar.colorSplit};
+    }
   `,
   weekday: css`
     font-size: 11px;
@@ -284,8 +336,6 @@ const styles = createStaticStyles(({ css }) => ({
     text-align: center;
   `,
 }));
-
-type WindowRow = Awaited<ReturnType<typeof agentQuotaService.getWindows>>[number];
 
 const toMs = (value: Date | number | string | null | undefined): number | null =>
   value == null ? null : new Date(value).getTime();
@@ -308,13 +358,12 @@ const normalizeWindows = (rows: WindowLike[]): NormalizedWindow[] =>
     peakUtilization: row.peakUtilization,
     rateLimitedAt: toMs(row.rateLimitedAt),
     resetsAt: toMs(row.resetsAt)!,
-    seriesId: row.limitType.startsWith('weekly') ? `weekly:${row.scopeKey || ''}` : 'session:',
+    seriesId: windowSeriesIdOf(row.limitType, row.scopeKey),
     windowStartAt: toMs(row.windowStartAt)!,
   }));
 
 const CHART_W = 640;
 const CHART_H = 120;
-const HISTORY_DAYS = 90;
 const RING_RADIUS = 22;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -325,13 +374,22 @@ const yOf = (utilization: number) => CHART_H * (1 - utilization / 100);
 const formatTrackedCost = (
   spend: Pick<DaySpend, 'cost' | 'hasUnpricedTurn'>,
   t: TFunction<'chat'>,
+  /**
+   * A day cell is one seventh of the panel: "at least $836" does not fit it as
+   * the lead number, so the cell wears the bound as a suffix and keeps every
+   * amount starting on the `$`.
+   */
+  compact = false,
 ) => {
   const trackedCost = trackedCostOf(spend);
   if (trackedCost.kind === 'unknown') return t('heteroAgent.claudeQuota.calendar.unpricedCost');
   if (trackedCost.kind === 'lower-bound')
-    return t('heteroAgent.claudeQuota.calendar.partialCost', {
-      cost: formatCost(trackedCost.cost),
-    });
+    return t(
+      compact
+        ? 'heteroAgent.claudeQuota.calendar.partialCostCompact'
+        : 'heteroAgent.claudeQuota.calendar.partialCost',
+      { cost: formatCost(trackedCost.cost) },
+    );
   return formatCost(trackedCost.cost);
 };
 
@@ -397,7 +455,9 @@ const BurnChart = memo<{
             <Text style={{ fontSize: 12 }} type={'secondary'}>
               {spend.tokens > 0
                 ? t('heteroAgent.claudeQuota.calendar.windowSpend', {
-                    cost: formatTrackedCost(spend, t),
+                    // One convention for every amount on this surface; the
+                    // spelled-out bound lives in the tooltips.
+                    cost: formatTrackedCost(spend, t, true),
                     tokens: formatTokens(spend.tokens),
                   })
                 : t('heteroAgent.claudeQuota.calendar.noLedgerSpend')}
@@ -559,11 +619,12 @@ const windowTooltip = (stat: WindowStat, t: TFunction<'chat'>) =>
     t('heteroAgent.claudeQuota.calendar.windowUtilization', {
       percent: Math.round(stat.peakUtilization),
     }),
-    stat.tokens > 0 &&
-      t('heteroAgent.claudeQuota.calendar.windowSpend', {
-        cost: formatTrackedCost(stat, t),
-        tokens: formatTokens(stat.tokens),
-      }),
+    stat.tokens > 0
+      ? t('heteroAgent.claudeQuota.calendar.windowSpend', {
+          cost: formatTrackedCost(stat, t),
+          tokens: formatTokens(stat.tokens),
+        })
+      : t('heteroAgent.claudeQuota.calendar.noLedgerSpendShort'),
     stat.rateLimitedAt && t('heteroAgent.claudeQuota.calendar.rateLimited'),
   ].filter(Boolean) as string[];
 
@@ -580,7 +641,7 @@ const WindowHistory = memo<{
     const grid = buildSessionGrid(stats, latestDay);
 
     return (
-      <Flexbox className={styles.windowSection} gap={8}>
+      <Flexbox gap={8}>
         <Flexbox horizontal align={'baseline'} justify={'space-between'}>
           <Text strong style={{ fontSize: 13 }}>
             {t('heteroAgent.claudeQuota.calendar.sessionHistory')}
@@ -615,11 +676,6 @@ const WindowHistory = memo<{
                     <strong>{Math.round(stat.peakUtilization)}%</strong>
                   </Flexbox>
                   <CapacityMeter utilization={stat.peakUtilization} />
-                  <span className={styles.windowSpend}>
-                    {stat.tokens > 0
-                      ? `${formatTokens(stat.tokens)} · ${formatTrackedCost(stat, t)}`
-                      : t('heteroAgent.claudeQuota.calendar.noLedgerSpendShort')}
-                  </span>
                 </div>
               );
 
@@ -639,108 +695,104 @@ const WindowHistory = memo<{
   }
 
   return (
-    <Flexbox className={styles.windowSection} gap={6}>
+    <Flexbox gap={6}>
       <Flexbox horizontal align={'baseline'} justify={'space-between'}>
         <Text strong style={{ fontSize: 13 }}>
-          {t('heteroAgent.claudeQuota.calendar.weeklyHistory')}
+          {t(
+            series.type === 'monthly'
+              ? 'heteroAgent.claudeQuota.calendar.monthlyHistory'
+              : 'heteroAgent.claudeQuota.calendar.weeklyHistory',
+          )}
         </Text>
         <Text style={{ fontSize: 11 }} type={'secondary'}>
           {t('heteroAgent.claudeQuota.calendar.weeklyHistoryHint')}
         </Text>
       </Flexbox>
-      {stats.map((stat) => (
-        <div className={styles.windowListRow} key={stat.resetsAt}>
-          <Flexbox gap={1}>
-            <Text style={{ fontSize: 11 }}>
-              {dayjs(stat.windowStartAt).format('M/D')} – {dayjs(stat.resetsAt).format('M/D')}
-            </Text>
-            <Text style={{ fontSize: 10 }} type={'secondary'}>
-              {stat.isLive
-                ? t('heteroAgent.claudeQuota.calendar.currentWindow')
-                : t('heteroAgent.claudeQuota.calendar.pastWindow')}
-            </Text>
-          </Flexbox>
-          <Flexbox gap={4}>
-            <Flexbox horizontal align={'center'} justify={'space-between'}>
-              <Text style={{ fontSize: 10 }} type={'secondary'}>
-                {t('heteroAgent.claudeQuota.calendar.capacityUsed')}
+      <Flexbox>
+        {stats.map((stat) => (
+          <div className={styles.windowListRow} key={stat.resetsAt}>
+            <Flexbox horizontal align={'baseline'} gap={6}>
+              <Text style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                {dayjs(stat.windowStartAt).format('M/D')} – {dayjs(stat.resetsAt).format('M/D')}
               </Text>
-              <Text strong style={{ fontSize: 13 }}>
+              {/* Only the live window needs naming; the rest are read as history. */}
+              {stat.isLive && (
+                <Text style={{ fontSize: 10, whiteSpace: 'nowrap' }} type={'secondary'}>
+                  {t('heteroAgent.claudeQuota.calendar.currentWindow')}
+                </Text>
+              )}
+            </Flexbox>
+            <Flexbox horizontal align={'center'} gap={8}>
+              <Flexbox flex={1} style={{ minWidth: 0 }}>
+                <CapacityMeter utilization={stat.peakUtilization} />
+              </Flexbox>
+              <Text strong style={{ flex: 'none', fontSize: 12, textAlign: 'right', width: 34 }}>
                 {Math.round(stat.peakUtilization)}%
               </Text>
             </Flexbox>
-            <CapacityMeter utilization={stat.peakUtilization} />
-          </Flexbox>
-          {stat.tokens > 0 ? (
-            <Text style={{ fontSize: 11, textAlign: 'right' }} type={'secondary'}>
-              {formatTokens(stat.tokens)} · {formatTrackedCost(stat, t)}
-            </Text>
-          ) : (
-            <Tooltip title={t('heteroAgent.claudeQuota.calendar.noLedgerSpendHint')}>
-              <Flexbox horizontal align={'center'} gap={4} justify={'flex-end'}>
-                <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} size={11} />
-                <Text style={{ fontSize: 11 }} type={'secondary'}>
-                  {t('heteroAgent.claudeQuota.calendar.noLedgerSpendShort')}
+            {stat.tokens > 0 ? (
+              /* The `+` is the compact bound; hovering spells it out, the way
+                 the session grid already explains its own cells. */
+              <Tooltip title={windowTooltip(stat, t).join(' · ')}>
+                <Text style={{ fontSize: 11, textAlign: 'right' }} type={'secondary'}>
+                  {formatTokens(stat.tokens)} · {formatTrackedCost(stat, t, true)}
                 </Text>
-              </Flexbox>
-            </Tooltip>
-          )}
-        </div>
-      ))}
+              </Tooltip>
+            ) : (
+              <Tooltip title={t('heteroAgent.claudeQuota.calendar.noLedgerSpendHint')}>
+                <Flexbox horizontal align={'center'} gap={4} justify={'flex-end'}>
+                  <Icon color={cssVar.colorTextTertiary} icon={InfoIcon} size={11} />
+                  <Text style={{ fontSize: 11 }} type={'secondary'}>
+                    {t('heteroAgent.claudeQuota.calendar.noLedgerSpendShort')}
+                  </Text>
+                </Flexbox>
+              </Tooltip>
+            )}
+          </div>
+        ))}
+      </Flexbox>
     </Flexbox>
   );
 });
 
 WindowHistory.displayName = 'WindowHistory';
 
+/** Quota providers that persist accounts readable by the calendar. */
+export type QuotaCalendarProvider = 'claude-code' | 'codex' | 'kimi-code';
+
 interface QuotaCalendarProps {
   externalAccountId?: string;
+  provider: QuotaCalendarProvider;
 }
 
-const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId }) => {
+/** Labels for the monthly series Kimi Code reports; anything else falls back to its raw limitType. */
+const MONTHLY_LABEL_KEYS: Record<
+  string,
+  'heteroAgent.kimiCodeQuota.monthly' | 'heteroAgent.kimiCodeQuota.monthlyCode'
+> = {
+  month_code: 'heteroAgent.kimiCodeQuota.monthlyCode',
+  month_total: 'heteroAgent.kimiCodeQuota.monthly',
+};
+
+const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId, provider }) => {
   const { t } = useTranslation('chat');
-  const [accountUnavailable, setAccountUnavailable] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [readings, setReadings] = useState<QuotaLimitReading[]>([]);
-  const [turns, setTurns] = useState<UsageTurn[]>([]);
-  const [windows, setWindows] = useState<NormalizedWindow[]>([]);
+  const { accountUnavailable, loading, readings, turns, windowRows } = useQuotaCalendarHistory(
+    provider,
+    externalAccountId,
+  );
+  const windows = useMemo(() => normalizeWindows(windowRows as WindowLike[]), [windowRows]);
   const [series, setSeries] = useState<QuotaSeriesKey>(SESSION_SERIES);
   const [month, setMonth] = useState(() => dayjs().startOf('month'));
   const now = Date.now();
 
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const accounts = await agentQuotaService.listAccounts().catch(() => []);
-      const claude = accounts.filter((a) => a.provider === 'claude-code');
-      const account = selectQuotaAccount(claude, externalAccountId);
-      if (!account) {
-        if (!cancelled) setAccountUnavailable(true);
-        return;
-      }
-      setAccountUnavailable(false);
-
-      const [windowRows, snapshotSeries, usageTurns] = await Promise.all([
-        agentQuotaService.getWindows(account.id, 200).catch(() => [] as WindowRow[]),
-        agentQuotaService
-          .listSnapshots(account.id, HISTORY_DAYS)
-          .catch(() => [] as QuotaLimitReading[]),
-        agentQuotaService.listUsageTurns(account.id, HISTORY_DAYS).catch(() => [] as UsageTurn[]),
-      ]);
-      if (cancelled) return;
-      setWindows(normalizeWindows(windowRows));
-      setReadings(snapshotSeries);
-      setTurns(usageTurns);
-    })().finally(() => setLoading(false));
-
-    return () => {
-      cancelled = true;
-    };
-  }, [externalAccountId]);
-
-  // The 5-hour session window comes first: it is the window an agent actually
-  // works inside, and the one that stops a run mid-task.
+  // The session window comes first: it is the window an agent actually
+  // works inside, and the one that stops a run mid-task. Codex reports one
+  // primary bucket per rate-limit scope, so each discovered bucket gets its
+  // own series instead of folding into the base session view.
   const seriesOptions = useMemo(() => {
+    const sessionBuckets = discoverSessionBuckets(readings).filter(
+      (bucket) => bucket.scopeKey !== '',
+    );
     const scoped = [
       ...new Set(
         readings
@@ -748,13 +800,24 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId }) => {
           .map((r) => r.scopeKey),
       ),
     ].sort();
+    const monthly = [
+      ...new Set(readings.filter((r) => r.limitType.startsWith('month')).map((r) => r.limitType)),
+    ].sort();
 
     return [
       { label: t('heteroAgent.claudeQuota.calendar.sessionWindow'), value: 'session:' },
+      ...sessionBuckets.map((bucket) => ({
+        label: bucket.limitName ?? bucket.scopeKey,
+        value: `session:${bucket.scopeKey}`,
+      })),
       { label: t('heteroAgent.quota.weekly'), value: 'weekly:' },
       ...scoped.map((key) => ({
         label: t('heteroAgent.claudeQuota.scopedWeekly', { model: key }),
         value: `weekly:${key}`,
+      })),
+      ...monthly.map((limitType) => ({
+        label: MONTHLY_LABEL_KEYS[limitType] ? t(MONTHLY_LABEL_KEYS[limitType]) : limitType,
+        value: `monthly:${limitType}`,
       })),
     ];
   }, [readings, t]);
@@ -831,8 +894,8 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId }) => {
   if (loading)
     return (
       <Flexbox gap={12}>
-        <Skeleton.Button active block style={{ height: 170 }} />
-        <Skeleton.Button active block style={{ height: 320 }} />
+        <Skeleton height={170} />
+        <Skeleton height={320} />
       </Flexbox>
     );
 
@@ -847,174 +910,212 @@ const QuotaCalendar = memo<QuotaCalendarProps>(({ externalAccountId }) => {
       </Text>
     );
 
-  const dayLabel = (spend: DaySpend | undefined, burn: number) => {
-    if (spend && spend.tokens > 0) return formatTokens(spend.tokens);
+  /**
+   * A day is read as money first: the cost leads, the token count backs it up.
+   * With no priced turn the strongest number left takes the lead instead.
+   */
+  const dayLabels = (spend: DaySpend | undefined, burn: number) => {
+    const cost =
+      spend && (spend.cost > 0 || spend.hasUnpricedTurn) ? formatTrackedCost(spend, t, true) : '';
+    const tokens = spend && spend.tokens > 0 ? formatTokens(spend.tokens) : '';
     // No ledger row (usage burned outside LobeHub) but the meter still moved.
-    if (burn > 0) return `${Math.round(burn)}%`;
-    return '';
+    const share = !tokens && burn > 0 ? `${Math.round(burn)}%` : '';
+    const fallback = tokens || share;
+    return cost ? { primary: cost, secondary: fallback } : { primary: fallback, secondary: '' };
   };
 
+  const hasWindowColumn = Boolean(chartWindow) || windowStats.length > 0;
+
   return (
-    <Flexbox gap={16}>
-      <Segmented
-        options={seriesOptions}
-        size={'small'}
-        style={{ alignSelf: 'flex-start' }}
-        value={seriesId(series)}
-        onChange={(value) => {
-          const [type, scopeKey = ''] = String(value).split(':');
-          setSeries({ scopeKey, type: type === 'session' ? 'session' : 'weekly' });
-        }}
-      />
+    <div className={styles.root}>
+      <div className={styles.layout} data-single={!hasWindowColumn}>
+        <Flexbox gap={16}>
+          {/* The series switcher heads the window column, so the calendar beside
+              it starts at the body top instead of below a full-width control. */}
+          <Segmented
+            options={seriesOptions}
+            size={'small'}
+            style={{ alignSelf: 'flex-start' }}
+            value={seriesId(series)}
+            onChange={(value) => {
+              const [type, scopeKey = ''] = String(value).split(':');
+              setSeries({
+                scopeKey,
+                type: type === 'session' ? 'session' : type === 'monthly' ? 'monthly' : 'weekly',
+              });
+            }}
+          />
 
-      {chartWindow && (
-        <BurnChart
-          now={now}
-          readings={readings}
-          series={series}
-          turns={turns}
-          window={chartWindow}
-        />
-      )}
-
-      <WindowHistory series={series} stats={windowStats} />
-
-      <Flexbox gap={8}>
-        <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
-          <Flexbox horizontal align={'baseline'} gap={8}>
-            <Text strong style={{ fontSize: 13 }}>
-              {t('heteroAgent.claudeQuota.calendar.monthSpend')}
-            </Text>
-            <Text style={{ fontSize: 11 }} type={'secondary'}>
-              {month.format('YYYY/MM')}
-            </Text>
-          </Flexbox>
-          <Flexbox horizontal gap={2}>
-            <ActionIcon
-              disabled={!isCalendarMonthAvailable(previousMonth, now)}
-              icon={ChevronLeftIcon}
-              size={'small'}
-              onClick={() => setMonth((m) => m.subtract(1, 'month'))}
+          {chartWindow && (
+            <BurnChart
+              now={now}
+              readings={readings}
+              series={series}
+              turns={turns}
+              window={chartWindow}
             />
-            <ActionIcon
-              disabled={!isCalendarMonthAvailable(nextMonth, now)}
-              icon={ChevronRightIcon}
-              size={'small'}
-              onClick={() => setMonth((m) => m.add(1, 'month'))}
-            />
-          </Flexbox>
+          )}
+
+          <WindowHistory series={series} stats={windowStats} />
         </Flexbox>
 
-        <div className={styles.calendarGrid}>
-          {weekdayLabels.map((label) => (
-            <div className={styles.weekday} key={label}>
-              {label}
-            </div>
-          ))}
-          {grid.map((cell) => {
-            const spend = dailySpend.get(cell.key);
-            const burn = dailyBurn.get(cell.key) ?? 0;
-            const resetsAt = resetsByDay.get(cell.key);
-            const rateLimited = rateLimitedDays.has(cell.key);
-            const heatLevel = dailyHeatLevels.get(cell.key) ?? 0;
-            const label = dayLabel(spend, burn);
-            const tooltipParts = [
-              spend &&
-                spend.tokens > 0 &&
-                t('heteroAgent.claudeQuota.calendar.dayTokens', {
-                  cost: formatTrackedCost(spend, t),
-                  tokens: formatTokens(spend.tokens),
-                }),
-              burn > 0 &&
-                t('heteroAgent.claudeQuota.calendar.dayShare', { percent: Math.round(burn) }),
-              resetsAt &&
-                t('heteroAgent.claudeQuota.calendar.resetAt', {
-                  time: dayjs(resetsAt).format('HH:mm'),
-                }),
-              rateLimited && t('heteroAgent.claudeQuota.calendar.rateLimited'),
-            ].filter(Boolean) as string[];
-
-            const day = (
-              <div
-                className={styles.dayCell}
-                data-in-month={cell.inMonth}
-                data-rate-limited={rateLimited}
-                data-today={cell.key === todayKey}
-                key={cell.key}
-              >
-                <span>{cell.date.date()}</span>
-                {shouldShowHeatDot(heatLevel, rateLimited) && (
-                  <span aria-hidden className={styles.heatDot} data-heat={heatLevel} />
-                )}
-                <span className={styles.dayFooter}>
-                  <span className={styles.tokens}>{label}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-                    {rateLimited && <Icon color={cssVar.colorError} icon={BanIcon} size={12} />}
-                    {resetsAt && (
-                      <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
-                    )}
-                  </span>
-                </span>
-                {spend && (spend.cost > 0 || spend.hasUnpricedTurn) && (
-                  <span className={styles.cost}>{formatTrackedCost(spend, t)}</span>
-                )}
-              </div>
-            );
-
-            return tooltipParts.length > 0 ? (
-              <Tooltip key={cell.key} title={tooltipParts.join(' · ')}>
-                {day}
-              </Tooltip>
-            ) : (
-              day
-            );
-          })}
-        </div>
-
-        <Flexbox horizontal align={'center'} gap={12} style={{ fontSize: 11 }}>
-          <Flexbox horizontal align={'center'} gap={4}>
-            <Text style={{ fontSize: 11 }} type={'secondary'}>
-              {t('heteroAgent.claudeQuota.calendar.legendLess')}
-            </Text>
-            {[1, 2, 3, 4].map((level) => (
-              <span className={styles.heatDot} data-heat={level} data-legend={'true'} key={level} />
-            ))}
-            <Text style={{ fontSize: 11 }} type={'secondary'}>
-              {t('heteroAgent.claudeQuota.calendar.legendMore')}
-            </Text>
-          </Flexbox>
-          <Flexbox horizontal align={'center'} gap={4}>
-            <span className={styles.legendSwatch} data-rate-limited={'true'} />
-            <Icon color={cssVar.colorError} icon={BanIcon} size={11} />
-            <Text style={{ fontSize: 11 }} type={'secondary'}>
-              {t('heteroAgent.claudeQuota.calendar.rateLimited')}
-            </Text>
-          </Flexbox>
-          {series.type !== 'session' && (
-            <Flexbox horizontal align={'center'} gap={4}>
-              <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
+        <Flexbox gap={8}>
+          <Flexbox horizontal align={'center'} gap={4} justify={'space-between'}>
+            <Flexbox horizontal align={'baseline'} gap={8}>
+              <Text strong style={{ fontSize: 13 }}>
+                {t('heteroAgent.claudeQuota.calendar.monthSpend')}
+              </Text>
               <Text style={{ fontSize: 11 }} type={'secondary'}>
-                {t('heteroAgent.claudeQuota.calendar.legendReset')}
+                {month.format('YYYY/MM')}
               </Text>
             </Flexbox>
-          )}
+            <Flexbox horizontal gap={2}>
+              <ActionIcon
+                disabled={!isCalendarMonthAvailable(previousMonth, now)}
+                icon={ChevronLeftIcon}
+                size={'small'}
+                onClick={() => setMonth((m) => m.subtract(1, 'month'))}
+              />
+              <ActionIcon
+                disabled={!isCalendarMonthAvailable(nextMonth, now)}
+                icon={ChevronRightIcon}
+                size={'small'}
+                onClick={() => setMonth((m) => m.add(1, 'month'))}
+              />
+            </Flexbox>
+          </Flexbox>
+
+          <div className={styles.calendarGrid}>
+            {weekdayLabels.map((label) => (
+              <div className={styles.weekday} key={label}>
+                {label}
+              </div>
+            ))}
+            {grid.map((cell) => {
+              const spend = dailySpend.get(cell.key);
+              const burn = dailyBurn.get(cell.key) ?? 0;
+              const resetsAt = resetsByDay.get(cell.key);
+              const rateLimited = rateLimitedDays.has(cell.key);
+              const heatLevel = dailyHeatLevels.get(cell.key) ?? 0;
+              const { primary, secondary } = dayLabels(spend, burn);
+              const tooltipParts = [
+                spend &&
+                  spend.tokens > 0 &&
+                  t('heteroAgent.claudeQuota.calendar.dayTokens', {
+                    cost: formatTrackedCost(spend, t),
+                    tokens: formatTokens(spend.tokens),
+                  }),
+                burn > 0 &&
+                  t('heteroAgent.claudeQuota.calendar.dayShare', { percent: Math.round(burn) }),
+                resetsAt &&
+                  t('heteroAgent.claudeQuota.calendar.resetAt', {
+                    time: dayjs(resetsAt).format('HH:mm'),
+                  }),
+                rateLimited && t('heteroAgent.claudeQuota.calendar.rateLimited'),
+              ].filter(Boolean) as string[];
+
+              const day = (
+                <div
+                  className={styles.dayCell}
+                  data-in-month={cell.inMonth}
+                  data-rate-limited={rateLimited}
+                  data-today={cell.key === todayKey}
+                  key={cell.key}
+                >
+                  <span data-day-number>{cell.date.date()}</span>
+                  {shouldShowHeatDot(heatLevel, rateLimited) && (
+                    <span aria-hidden className={styles.heatDot} data-heat={heatLevel} />
+                  )}
+                  <span className={styles.dayFooter}>
+                    <span className={styles.cost}>{primary}</span>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                      {rateLimited && <Icon color={cssVar.colorError} icon={BanIcon} size={12} />}
+                      {resetsAt && (
+                        <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
+                      )}
+                    </span>
+                  </span>
+                  {secondary && (
+                    <span data-day-secondary className={styles.tokens}>
+                      {secondary}
+                    </span>
+                  )}
+                </div>
+              );
+
+              return tooltipParts.length > 0 ? (
+                <Tooltip key={cell.key} title={tooltipParts.join(' · ')}>
+                  {day}
+                </Tooltip>
+              ) : (
+                day
+              );
+            })}
+          </div>
+
+          <Flexbox horizontal align={'center'} gap={12} style={{ fontSize: 11 }} wrap={'wrap'}>
+            <Flexbox horizontal align={'center'} gap={4}>
+              <Text style={{ fontSize: 11 }} type={'secondary'}>
+                {t('heteroAgent.claudeQuota.calendar.legendLess')}
+              </Text>
+              {[1, 2, 3, 4].map((level) => (
+                <span
+                  className={styles.heatDot}
+                  data-heat={level}
+                  data-legend={'true'}
+                  key={level}
+                />
+              ))}
+              <Text style={{ fontSize: 11 }} type={'secondary'}>
+                {t('heteroAgent.claudeQuota.calendar.legendMore')}
+              </Text>
+            </Flexbox>
+            <Flexbox horizontal align={'center'} gap={4}>
+              <span className={styles.legendSwatch} data-rate-limited={'true'} />
+              <Icon color={cssVar.colorError} icon={BanIcon} size={11} />
+              <Text style={{ fontSize: 11 }} type={'secondary'}>
+                {t('heteroAgent.claudeQuota.calendar.rateLimited')}
+              </Text>
+            </Flexbox>
+            {series.type !== 'session' && (
+              <Flexbox horizontal align={'center'} gap={4}>
+                <Icon color={cssVar.colorTextSecondary} icon={RotateCcwIcon} size={11} />
+                <Text style={{ fontSize: 11 }} type={'secondary'}>
+                  {t('heteroAgent.claudeQuota.calendar.legendReset')}
+                </Text>
+              </Flexbox>
+            )}
+          </Flexbox>
         </Flexbox>
-      </Flexbox>
-    </Flexbox>
+      </div>
+    </div>
   );
 });
 
 QuotaCalendar.displayName = 'QuotaCalendar';
 
+const CALENDAR_TITLE_KEYS: Record<
+  QuotaCalendarProvider,
+  | 'heteroAgent.claudeQuota.calendar.title'
+  | 'heteroAgent.codexQuota.calendar.title'
+  | 'heteroAgent.kimiCodeQuota.calendar.title'
+> = {
+  'claude-code': 'heteroAgent.claudeQuota.calendar.title',
+  'codex': 'heteroAgent.codexQuota.calendar.title',
+  'kimi-code': 'heteroAgent.kimiCodeQuota.calendar.title',
+};
+
 /** Calling this opens the modal — `createModal` mounts immediately. */
 export const openQuotaCalendarModal = (
-  params: { externalAccountId?: string } = {},
-): ModalInstance =>
-  createModal({
-    content: <QuotaCalendar externalAccountId={params.externalAccountId} />,
+  params: { externalAccountId?: string; provider?: QuotaCalendarProvider } = {},
+): ModalInstance => {
+  const provider = params.provider ?? 'claude-code';
+  return createModal({
+    content: <QuotaCalendar externalAccountId={params.externalAccountId} provider={provider} />,
     footer: null,
-    title: i18nT('heteroAgent.claudeQuota.calendar.title', { ns: 'chat' }),
-    width: 620,
+    title: i18nT(CALENDAR_TITLE_KEYS[provider], { ns: 'chat' }),
+    width: 1040,
   });
+};
 
 export default QuotaCalendar;

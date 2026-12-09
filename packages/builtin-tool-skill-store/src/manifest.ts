@@ -1,4 +1,3 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
 import type { BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
@@ -7,7 +6,8 @@ import { SkillStoreApiName, SkillStoreIdentifier } from './types';
 export const SkillStoreManifest: BuiltinToolManifest = {
   api: [
     {
-      description: `Search for skills in the ${BRANDING_NAME} Market. Use this to discover available skills that can extend Claude's capabilities. Search across skill names, descriptions, and summaries. Results can be filtered and sorted by various criteria (stars, downloads, etc).`,
+      description:
+        "Search for skills in the platform Market. Use this to discover available skills that can extend the agent's capabilities. Search across skill names, descriptions, and summaries. Results can be filtered and sorted by various criteria (stars, downloads, etc).",
       name: SkillStoreApiName.searchSkill,
       parameters: {
         properties: {
@@ -25,12 +25,12 @@ export const SkillStoreManifest: BuiltinToolManifest = {
             type: 'number',
           },
           pageSize: {
-            description: 'Number of results per page. Default: 20.',
+            description: 'Number of results per page. Default: 10.',
             type: 'number',
           },
-          q: {
+          query: {
             description:
-              'Search query to filter skills. Searches across skill name, description, and summary. Optional.',
+              'Search query to filter skills. Searches across skill name, description, and summary. Optional; omit to browse skills without keyword filtering.',
             type: 'string',
           },
           sort: {
@@ -53,7 +53,8 @@ export const SkillStoreManifest: BuiltinToolManifest = {
       },
     },
     {
-      description: `Import/install a skill directly from the ${BRANDING_NAME} Market using its identifier. This is the recommended way to install skills from the market after searching with searchSkill. The skill will be downloaded and installed automatically. Requires user confirmation before installation.`,
+      description:
+        'Import/install a skill directly from the platform Market using its identifier. This is the recommended way to install skills from the market after searching with searchSkill. The skill will be downloaded and installed automatically. Requires user confirmation before installation.',
       humanIntervention: 'required',
       name: SkillStoreApiName.importFromMarket,
       parameters: {
@@ -94,7 +95,12 @@ export const SkillStoreManifest: BuiltinToolManifest = {
   identifier: SkillStoreIdentifier,
   meta: {
     avatar: '🏪',
-    description: `Browse and install agent skills from the ${BRANDING_NAME} marketplace. MUST USE this tool when users mention: "SKILL.md", "${BRANDING_NAME} Skills", "skill store", "install skill", "search skill", or need extended capabilities.`,
+    // Before activation this one line is the ONLY thing the model sees about this tool
+    // — its systemRole is not injected yet — so it has to carry the routing rules, not
+    // just a keyword list. Keep it in sync with <skill_store_discovery> in
+    // builtin-tool-activator/src/systemRole.ts.
+    description:
+      'Browse and install agent skills from the platform marketplace. MUST USE this tool when users mention: "SKILL.md", "Platform Skills", "skill store", "install skill", "search skill", or need extended capabilities. A `lobehub.com/skills/{identifier}` URL already contains the identifier — activate this tool and call importFromMarket with it; use importSkill for any other skill URL. Do not read such a page to look up install steps. The marketplace CLI (`npx @lobehub/market-cli`) is a last resort for agents without this tool, not the first step.',
     title: 'Skill Store',
   },
   systemRole: systemPrompt,

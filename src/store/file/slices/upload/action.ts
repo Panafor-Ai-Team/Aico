@@ -1,17 +1,18 @@
 import { LOBE_CHAT_CLOUD } from '@lobechat/business-const';
-import { toast } from '@lobehub/ui/base-ui';
+import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
-import { sha256 } from 'js-sha256';
 
 import { handleFileUploadError } from '@/business/client/handleFileUploadError';
 import { fileService } from '@/services/file';
-import { MULTIPART_CHUNK_SIZE, uploadService } from '@/services/upload';
-import { type StoreSetter } from '@/store/types';
-import { type UploadFileItem } from '@/types/files';
+import { hashFile } from '@/services/hashFile';
+import { type SignedUpload, uploadService } from '@/services/upload';
+import type { StoreSetter } from '@/store/types';
+import type { UploadFileItem } from '@/types/files';
 import { getAudioDuration } from '@/utils/client/audioDuration';
 import { getImageDimensions } from '@/utils/client/imageDimensions';
+import { getImageThumbhash } from '@/utils/client/imageThumbhash';
 
-import { type FileStore } from '../../store';
+import type { FileStore } from '../../store';
 import { audioMimeFromExtension } from '../chat/uploadGuard';
 
 type OnStatusUpdate = (
@@ -29,6 +30,11 @@ type OnStatusUpdate = (
 
 interface UploadWithProgressParams {
   abortController?: AbortController;
+  /**
+   * Agent whose conversation this upload is attached to. In a public agent the
+   * server shares the attachment with the conversation's readers.
+   */
+  conversationAgentId?: string;
   file: File;
   /**
    * Additional metadata persisted with the file record. Media capture flows use
@@ -57,6 +63,11 @@ interface UploadWithProgressParams {
    * `'private'`, children inherit their parent document's visibility).
    */
   visibility?: 'private' | 'public';
+  /**
+   * Pins the scope every step of the upload runs in, `null` being the personal one. `undefined`
+   * follows the active workspace; a surface owned by a known scope (a Channel) passes its own.
+   */
+  workspaceId?: string | null;
 }
 
 interface UploadWithProgressResult {
@@ -70,24 +81,24 @@ interface UploadWithProgressResult {
   url: string;
 }
 
-const readUploadInfo = async (file: File, throwIfCancelled: () => void) => {
-  const { fileTypeFromBlob, fileTypeFromBuffer } = await import('file-type');
-  if (file.size <= MULTIPART_CHUNK_SIZE) {
-    const bytes = await file.arrayBuffer();
-    return { hash: sha256(bytes), mime: (await fileTypeFromBuffer(bytes))?.mime };
+export const normalizeUploadedFileType = async (
+  file: File,
+): Promise<{ detectedMimeType?: string; file: File }> => {
+  const { fileTypeFromBlob } = await import('file-type');
+  const detectedMimeType = (await fileTypeFromBlob(file))?.mime;
+
+  if (!detectedMimeType?.startsWith('image/') || detectedMimeType === file.type) {
+    return { detectedMimeType, file };
   }
 
-  const hash = sha256.create();
-  for (let offset = 0; offset < file.size; offset += MULTIPART_CHUNK_SIZE) {
-    throwIfCancelled();
-    hash.update(await file.slice(offset, offset + MULTIPART_CHUNK_SIZE).arrayBuffer());
-  }
-  throwIfCancelled();
-  return { hash: hash.hex(), mime: (await fileTypeFromBlob(file))?.mime };
+  return {
+    detectedMimeType,
+    file: new File([file], file.name, {
+      lastModified: file.lastModified,
+      type: detectedMimeType,
+    }),
+  };
 };
-
-/** Same text `uploadService` rejects with when an XHR is aborted. */
-const UPLOAD_CANCELLED_MESSAGE = 'Upload cancelled by user';
 
 type ExistingFileMetadata = Record<string, unknown> & { path?: string };
 
@@ -113,22 +124,29 @@ export class FileUploadActionImpl {
   uploadBase64FileWithProgress = async (
     base64: string,
   ): Promise<UploadWithProgressResult | undefined> => {
+    let uploadedPathname: string | undefined;
     try {
-      // Extract image dimensions from base64 data
-      const dimensions = await getImageDimensions(base64);
+      // Extract image dimensions and the blurred placeholder from base64 data
+      const [dimensions, thumbhash] = await Promise.all([
+        getImageDimensions(base64),
+        getImageThumbhash(base64),
+      ]);
 
       const { metadata, fileType, size, hash } = await uploadService.uploadBase64ToS3(base64);
+      uploadedPathname = metadata.path;
 
       const res = await fileService.createFile({
         fileType,
         hash,
-        metadata: { ...metadata, ...dimensions },
+        metadata: { ...metadata, ...dimensions, ...(thumbhash && { thumbhash }) },
         name: metadata.filename,
         size,
         url: metadata.path,
       });
+      uploadedPathname = undefined;
       return { ...res, dimensions, filename: metadata.filename };
     } catch (error) {
+      if (uploadedPathname) await uploadService.releaseUpload(uploadedPathname);
       if (handleFileUploadError(error)) return;
 
       throw error;
@@ -146,39 +164,51 @@ export class FileUploadActionImpl {
     abortController,
     visibility,
     fileMetadata,
+    conversationAgentId,
+    workspaceId,
   }: UploadWithProgressParams): Promise<UploadWithProgressResult | undefined> => {
     const statusId = uploadId ?? file.name;
+    let uploadedPathname: string | undefined;
+    /** Signed ahead and not yet handed to the upload, which then owns its cleanup. */
+    let signed: SignedUpload | undefined;
 
     try {
-      const throwIfCancelled = () => {
-        if (!abortController?.signal.aborted) return;
-        onStatusUpdate?.({ id: statusId, type: 'updateFile', value: { status: 'cancelled' } });
-        throw new Error(UPLOAD_CANCELLED_MESSAGE);
-      };
-      throwIfCancelled();
-      const { hash, mime } = await readUploadInfo(file, throwIfCancelled);
-      const imageMime = mime === 'image/jpg' ? 'image/jpeg' : mime;
-      const normalizedFile =
-        imageMime?.startsWith('image/') && imageMime !== file.type
-          ? new File([file], file.name, { lastModified: file.lastModified, type: imageMime })
-          : file;
+      const { detectedMimeType, file: normalizedFile } = await normalizeUploadedFileType(file);
       const extensionAudioMime = audioMimeFromExtension(normalizedFile.name);
       const audioDurationPromise =
         normalizedFile.type.startsWith('audio/') || extensionAudioMime
           ? getAudioDuration(normalizedFile).catch(() => undefined)
           : undefined;
 
-      // 1. extract image dimensions if applicable
-      const dimensions = await getImageDimensions(normalizedFile);
+      // Each step below is a round trip or a decode; none needs another's result, so they
+      // overlap instead of queueing. Signing is speculative and released if the file exists.
+      signed = uploadService.signUpload(normalizedFile, workspaceId);
+
+      // 1. extract image dimensions and the blurred placeholder if applicable
+      const imageMetadata = Promise.all([
+        getImageDimensions(normalizedFile),
+        getImageThumbhash(normalizedFile),
+      ]);
 
       // 2. check file hash
-      throwIfCancelled();
-      const checkStatus = await fileService.checkFileHash(hash);
-      throwIfCancelled();
+      const hash = await hashFile(normalizedFile, abortController?.signal, (progress) => {
+        onStatusUpdate?.({
+          id: statusId,
+          type: 'updateFile',
+          value: { status: 'pending', uploadState: { progress, restTime: 0, speed: 0 } },
+        });
+      });
+
+      const [checkStatus, [dimensions, thumbhash]] = await Promise.all([
+        fileService.checkFileHash(hash, workspaceId),
+        imageMetadata,
+      ]);
       let metadata: ExistingFileMetadata;
 
       // 3. if file exist, just skip upload
       if (checkStatus.isExist) {
+        if (signed) void uploadService.releaseSignedUpload(signed);
+        signed = undefined;
         metadata = normalizeExistingFileMetadata(checkStatus.metadata);
         onStatusUpdate?.({
           id: statusId,
@@ -188,8 +218,11 @@ export class FileUploadActionImpl {
       }
       // 3. if file don't exist, need upload files
       else {
+        const handedOver = signed;
+        signed = undefined;
         const { data, success } = await uploadService.uploadFileToS3(normalizedFile, {
           abortController,
+          signed: handedOver,
           onNotSupported: () => {
             onStatusUpdate?.({ id: statusId, type: 'removeFile' });
             toast.info({
@@ -209,14 +242,16 @@ export class FileUploadActionImpl {
             });
           },
           skipCheckFileType,
+          workspaceId,
         });
         if (!success) return;
 
         metadata = { ...data };
+        uploadedPathname = data.path;
       }
 
       // 4. use more powerful file type detector to get file type
-      let fileType = normalizedFile.type || mime || 'text/plain';
+      let fileType = normalizedFile.type || detectedMimeType || 'text/plain';
 
       // Audio containers like .m4a share the ISO-BMFF box with .mp4, so both the browser and
       // byte-sniffing may report an empty or `video/*` mime. Trust the extension to keep these
@@ -227,10 +262,6 @@ export class FileUploadActionImpl {
         ? await (audioDurationPromise ?? getAudioDuration(normalizedFile).catch(() => undefined))
         : undefined;
 
-      // A cancel after the bytes were stored (or reused) must not still create
-      // the file record and flip the item back to "done".
-      throwIfCancelled();
-
       // 5. create file to db
       // Fall back to the global file URL when legacy/generated metadata has no `path`.
       const fileUrl = metadata.path || checkStatus.url;
@@ -238,12 +269,14 @@ export class FileUploadActionImpl {
 
       const data = await fileService.createFile(
         {
+          conversationAgentId,
           fileType,
           hash,
           metadata: {
             ...fileMetadata,
             ...metadata,
             ...dimensions,
+            ...(thumbhash && { thumbhash }),
             ...(durationMs === undefined ? {} : { durationMs }),
           },
           name: normalizedFile.name,
@@ -254,12 +287,16 @@ export class FileUploadActionImpl {
           visibility,
         },
         knowledgeBaseId,
+        workspaceId,
       );
+      uploadedPathname = undefined;
 
       onStatusUpdate?.({
         id: statusId,
         type: 'updateFile',
         value: {
+          ...(dimensions && { dimensions }),
+          fileType,
           fileUrl: data.url,
           id: data.id,
           status: 'success',
@@ -269,6 +306,17 @@ export class FileUploadActionImpl {
 
       return { ...data, dimensions, filename: normalizedFile.name };
     } catch (error) {
+      if (signed) void uploadService.releaseSignedUpload(signed);
+      if (uploadedPathname) await uploadService.releaseUpload(uploadedPathname, workspaceId);
+      if (abortController?.signal.aborted) {
+        onStatusUpdate?.({
+          id: statusId,
+          type: 'updateFile',
+          value: { status: 'cancelled', uploadState: { progress: 0, restTime: 0, speed: 0 } },
+        });
+        return;
+      }
+
       if (
         handleFileUploadError(error, {
           onUploadBlocked: ({ code, description }) =>
@@ -280,19 +328,6 @@ export class FileUploadActionImpl {
         })
       ) {
         return;
-      }
-
-      // Anything else used to leave the dock item frozen at its last progress
-      // value with no retry. Cancels already set their own status.
-      const cancelled =
-        abortController?.signal.aborted ||
-        (error instanceof Error && error.message === UPLOAD_CANCELLED_MESSAGE);
-      if (!cancelled) {
-        onStatusUpdate?.({
-          id: statusId,
-          type: 'updateFile',
-          value: { error: t('upload.uploadFailed', { ns: 'error' }), status: 'error' },
-        });
       }
 
       throw error;

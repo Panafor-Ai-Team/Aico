@@ -26,6 +26,7 @@ vi.mock('@/libs/better-auth/auth-client', () => ({
 
 vi.mock('@lobechat/business-const', () => ({
   BRANDING_NAME: 'Panachat',
+  ORG_NAME: 'Panachat',
 }));
 
 vi.mock('@/business/client/hooks/useBusinessSignup', () => ({

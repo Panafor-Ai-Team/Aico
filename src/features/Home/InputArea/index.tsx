@@ -1,5 +1,4 @@
-import { Flexbox } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles, Flexbox } from '@lobehub/ui';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -10,11 +9,13 @@ import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useDensity } from '@/styles/density';
 
-import type { HomeMode } from '../types';
-import { HOME_INPUT_RESERVED_HEIGHT } from './constants';
+import { HOME_NEW_MODELS_BANNER_ID, NewModelShortcuts } from '../NewModelShortcuts';
+import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import { EditorSlot } from './EditorSlot';
 import { stripMarkdownLinks } from './hintFormat';
+import { InputBannerQueue, InputBannerSegment } from './InputBanner';
 import InputDragUpload from './InputDragUpload';
 import MessengerBanner, { MESSENGER_BANNER_ID } from './MessengerBanner';
 import { useSend } from './useSend';
@@ -22,24 +23,28 @@ import { useSend } from './useSend';
 const styles = createStaticStyles(({ css }) => ({
   inputSlot: css`
     width: 100%;
-    min-height: ${HOME_INPUT_RESERVED_HEIGHT}px;
+    min-height: ${HOME_INPUT_METRICS.loose.reservedHeight}px;
+
+    html[data-density='compact'] & {
+      min-height: ${HOME_INPUT_METRICS.compact.reservedHeight}px;
+    }
   `,
 }));
 
 interface InputAreaProps {
   inputValue: string;
-  mode: HomeMode;
   onInputValueChange: (value: string) => void;
-  onModeChange: (mode: HomeMode) => void;
+  showNewModelShortcuts?: boolean;
 }
 
-const InputArea = ({ inputValue, mode, onInputValueChange, onModeChange }: InputAreaProps) => {
+const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: InputAreaProps) => {
   const { t } = useTranslation('home');
-  const { agentId, contextSelectionKey, loading, send } = useSend(mode);
-  // Subscribe to the SWR key so `internal_refreshAgentConfig`'s `mutate(...)`
-  // has a listener after toggleFile / toggleKnowledgeBase — otherwise the
-  // Library submenu doesn't reflect server-side toggles. Pass `agentId`
-  // explicitly so AgentSelect switches refetch too.
+  const { density } = useDensity();
+  const { agentId, contextSelectionKey, loading, send } = useSend();
+  // Mount the config sync so `internal_refreshAgentConfig`'s revalidation has
+  // a listener after toggleFile / toggleKnowledgeBase — otherwise the Library
+  // submenu doesn't reflect server-side toggles. Pass `agentId` explicitly so
+  // AgentSelect switches refetch too.
   useInitAgentConfig(agentId);
   // Use the "config absent from agentMap" loading shape (same as Memory /
   // Search / History) instead of SWR's `isLoading`, which would flash on
@@ -47,15 +52,12 @@ const InputArea = ({ inputValue, mode, onInputValueChange, onModeChange }: Input
   const isAgentConfigLoading = useAgentStore((s) =>
     agentByIdSelectors.isAgentConfigLoadingById(agentId ?? '')(s),
   );
-  const isMessengerBannerDismissed = useGlobalStore(
-    systemStatusSelectors.isBannerDismissed(MESSENGER_BANNER_ID),
-  );
   // Wait for the persisted status to hydrate so users who already dismissed
   // the banner never see it flash on mount.
   const isStatusInit = useGlobalStore(systemStatusSelectors.isStatusInit);
   const chatInputRef = useRef<HTMLDivElement>(null);
 
-  const showMessengerBanner = mode === 'chat' && isStatusInit && !isMessengerBannerDismissed;
+  const showInputBanners = isStatusInit;
 
   // Get agent's model info for vision support check. Falls back to an empty
   // id while the agent id resolves; the selectors return DEFAULT_MODEL /
@@ -65,15 +67,17 @@ const InputArea = ({ inputValue, mode, onInputValueChange, onModeChange }: Input
   const provider = useAgentStore((s) =>
     agentByIdSelectors.getAgentModelProviderById(resolvedAgentId)(s),
   );
-  const { handleUploadFiles } = useUploadFiles({ agentId: resolvedAgentId, model, provider });
+  const { handleUploadFiles } = useUploadFiles({
+    agentId: resolvedAgentId,
+    contextKey: HOME_UPLOAD_CONTEXT_KEY,
+    model,
+    provider,
+  });
 
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
   const dailyHint = currentPair?.hint ? stripMarkdownLinks(currentPair.hint) : undefined;
-  const placeholder =
-    mode === 'chat'
-      ? dailyHint || t('dashboard.placeholder.chat')
-      : t(`dashboard.placeholder.${mode}`);
+  const placeholder = dailyHint || t('dashboard.placeholder.chat');
 
   const editorSlot = (
     <div className={styles.inputSlot}>
@@ -83,10 +87,8 @@ const InputArea = ({ inputValue, mode, onInputValueChange, onModeChange }: Input
         initialValue={inputValue}
         isAgentConfigLoading={isAgentConfigLoading}
         loading={loading}
-        mode={mode}
         placeholder={placeholder}
         send={send}
-        onModeChange={onModeChange}
         onValueChange={onInputValueChange}
       />
     </div>
@@ -94,18 +96,26 @@ const InputArea = ({ inputValue, mode, onInputValueChange, onModeChange }: Input
 
   return (
     <Flexbox>
-      <Flexbox
-        ref={chatInputRef}
-        style={{ paddingBottom: showMessengerBanner ? 32 : 0, position: 'relative' }}
-      >
-        {showMessengerBanner && <MessengerBanner />}
+      <Flexbox ref={chatInputRef}>
         <InputDragUpload
-          radius={20}
+          radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
           onUploadFiles={handleUploadFiles}
         >
           {editorSlot}
         </InputDragUpload>
+        {showInputBanners && (
+          <InputBannerQueue>
+            {showNewModelShortcuts && (
+              <InputBannerSegment dismissId={HOME_NEW_MODELS_BANNER_ID}>
+                <NewModelShortcuts />
+              </InputBannerSegment>
+            )}
+            <InputBannerSegment dismissId={MESSENGER_BANNER_ID}>
+              <MessengerBanner />
+            </InputBannerSegment>
+          </InputBannerQueue>
+        )}
       </Flexbox>
     </Flexbox>
   );

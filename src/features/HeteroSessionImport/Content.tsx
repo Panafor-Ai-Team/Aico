@@ -6,10 +6,19 @@ import type {
   HeteroSessionDirPref,
   HeteroSessionImportStatus,
 } from '@lobechat/types';
-import { Flexbox, Icon, NeuralNetworkLoading, ScrollShadow, SearchBar, Text } from '@lobehub/ui';
-import { Button, Checkbox, useModalContext } from '@lobehub/ui/base-ui';
-import { Progress } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import {
+  Button,
+  Checkbox,
+  createStaticStyles,
+  Flexbox,
+  Icon,
+  Progress,
+  ScrollShadow,
+  SearchBar,
+  Spin,
+  Text,
+  useModalContext,
+} from '@lobehub/ui';
 import { Check, FolderSearch, TriangleAlert, X } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +26,7 @@ import { useTranslation } from 'react-i18next';
 import { electronHeteroSessionService } from '@/services/electron/heteroSession';
 import { topicService } from '@/services/topic';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { SessionRow } from './SessionList';
 import SidebarTree, { type TreeScope } from './SidebarTree';
@@ -24,8 +34,8 @@ import { deriveSessionStatus, dirKeyOf, fmtTokens, type ImportRowState, selectab
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   footer: css`
-    padding-block: 12px;
-    padding-inline: 16px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.cardPadding};
     border-block-start: 1px solid ${cssVar.colorBorderSecondary};
   `,
 }));
@@ -241,7 +251,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
   if (phase === 'scanning')
     return (
       <Flexbox align="center" gap={16} justify="center" style={{ height: CONTENT_HEIGHT }}>
-        <NeuralNetworkLoading size={48} />
+        <Spin size="large" />
         <Text type="secondary">{t('heteroImport.scanning')}</Text>
       </Flexbox>
     );
@@ -254,9 +264,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
         <Text fontSize={13} style={{ maxWidth: 380, textAlign: 'center' }} type="secondary">
           {t('heteroImport.empty.desc')}
         </Text>
-        <Button size="small" onClick={scan}>
-          {t('heteroImport.footer.rescan')}
-        </Button>
+        <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
       </Flexbox>
     );
 
@@ -268,9 +276,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
         <Text fontSize={13} style={{ maxWidth: 380, textAlign: 'center' }} type="secondary">
           {t('heteroImport.error.desc')}
         </Text>
-        <Button size="small" onClick={scan}>
-          {t('heteroImport.footer.rescan')}
-        </Button>
+        <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
       </Flexbox>
     );
 
@@ -343,7 +349,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
           </Text>
           <Flexbox horizontal gap={8}>
             <Button onClick={scan}>{t('heteroImport.footer.rescan')}</Button>
-            <Button disabled={selected.size === 0} type="primary" onClick={runImport}>
+            <Button disabled={selected.size === 0} variant="primary" onClick={runImport}>
               {selected.size > 0
                 ? t('heteroImport.footer.import', { count: selected.size })
                 : t('heteroImport.footer.importEmpty')}
@@ -386,7 +392,7 @@ const Content = memo<ContentProps>(({ agentId }) => {
               {doneStats.failed > 0 && t('heteroImport.done.failed', { count: doneStats.failed })}
             </Text>
           </Flexbox>
-          <Button type="primary" onClick={close}>
+          <Button variant="primary" onClick={close}>
             {t('heteroImport.done.cta')}
           </Button>
         </Flexbox>

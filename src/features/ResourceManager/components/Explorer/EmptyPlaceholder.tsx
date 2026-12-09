@@ -1,18 +1,25 @@
-import { Center, FileTypeIcon, Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Upload } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Button,
+  Center,
+  createStaticStyles,
+  cssVar,
+  FileTypeIcon,
+  Flexbox,
+  Icon,
+  Text,
+  Upload,
+} from '@lobehub/ui';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { useCreateNewModal } from '@/features/LibraryModal';
-import useUploadFolder from '@/features/ResourceManager/components/Header/hooks/useUploadFolder';
 import { useCurrentFolderId } from '@/features/ResourceManager/hooks/useCurrentFolderId';
 import { useTopLevelFileUpload } from '@/features/ResourceManager/hooks/useTopLevelFileUpload';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { getResourceSourceFilter } from '@/features/ResourceManager/store/selectors';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
+import { densityVars } from '@/styles/densityVars';
 import { ResourceSourceFilter } from '@/types/files';
 
 const ICON_SIZE = 80;
@@ -20,7 +27,7 @@ const ICON_SIZE = 80;
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actionTitle: css`
     margin-block-start: 12px;
-    font-size: 16px;
+    font-size: ${densityVars.pageTitleFontSize};
     color: ${cssVar.colorTextSecondary};
   `,
   card: css`
@@ -70,8 +77,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 const EmptyPlaceholder = () => {
   const { t } = useTranslation('components');
 
-  const { t: tFile } = useTranslation('file');
-  const uploadFolderWithStructure = useFileStore((s) => s.uploadFolderWithStructure);
+  const pushDockFileList = useFileStore((s) => s.pushDockFileList);
   const uploadTopLevel = useTopLevelFileUpload();
 
   const libraryId = useResourceManagerStore((s) => s.libraryId);
@@ -80,14 +86,6 @@ const EmptyPlaceholder = () => {
     s.setSourceFilter,
   ]);
   const currentFolderId = useCurrentFolderId();
-  // Same path as the header's "Upload folder": keeps the folder tree and
-  // applies the block list / .gitignore instead of flattening every file.
-  const { uploadFolderFiles } = useUploadFolder({
-    currentFolderId,
-    libraryId,
-    t: tFile,
-    uploadFolderWithStructure,
-  });
 
   const { open } = useCreateNewModal();
   const { allowed: canCreate } = usePermission('create_content');
@@ -121,7 +119,8 @@ const EmptyPlaceholder = () => {
         <Text as={'h4'}>{t('FileManager.emptyStatus.title')}</Text>
         <Text type={'secondary'}>{t('FileManager.emptyStatus.or')}</Text>
       </Flexbox>
-      <Flexbox horizontal gap={12}>
+      {/* Wraps so the three 200px cards stack on a phone instead of clipping. */}
+      <Flexbox horizontal gap={12} justify={'center'} paddingInline={16} wrap={'wrap'}>
         {!libraryId && (
           <Flexbox
             className={styles.card}
@@ -143,16 +142,7 @@ const EmptyPlaceholder = () => {
             />
           </Flexbox>
         )}
-        <Upload
-          multiple={true}
-          showUploadList={false}
-          beforeUpload={(file, fileList) => {
-            // antd calls this once per picked file; start the whole batch once
-            // so the upload concurrency limit applies to it.
-            if (file === fileList[0]) void uploadTopLevel(fileList);
-            return false;
-          }}
-        >
+        <Upload multiple={true} onFiles={(files) => void uploadTopLevel(files)}>
           <Flexbox className={styles.card} padding={16}>
             <span className={styles.actionTitle}>{t('FileManager.emptyStatus.actions.file')}</span>
             <div className={styles.glow} style={{ background: cssVar.gold }} />
@@ -167,14 +157,11 @@ const EmptyPlaceholder = () => {
         <Upload
           directory
           multiple={true}
-          showUploadList={false}
-          beforeUpload={(file, fileList) => {
+          onFiles={(files) => {
             // Directory upload keeps its own path — the whole tree inherits
             // its root's visibility, so we skip the mode-driven default and
             // let the server infer from the parent chain.
-            if (file === fileList[0]) void uploadFolderFiles(fileList);
-
-            return false;
+            void pushDockFileList(files, libraryId, currentFolderId ?? undefined);
           }}
         >
           <Flexbox className={styles.card} padding={16}>

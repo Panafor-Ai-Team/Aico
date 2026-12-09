@@ -21,9 +21,7 @@ function request(data: unknown): Promise<unknown> {
 }
 beforeEach(() => {
   vi.stubGlobal('MessageChannel', NodeChannel);
-  const iframe = document.createElement('iframe');
-  document.body.append(iframe);
-  guest = iframe.contentWindow!;
+  guest = { postMessage: () => {} } as unknown as Window;
   vi.spyOn(guest, 'postMessage').mockImplementation((...args) => {
     const [message, origin, ports] = args as unknown[] as [unknown, string, Transferable[]];
     expect(origin).toBe('app://panabot');

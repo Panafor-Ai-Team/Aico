@@ -1,12 +1,14 @@
 'use client';
 
 import 'antd/dist/reset.css';
+import '@lobehub/ui/theme.css';
+import '@lobehub/ui/global.css';
+import '@lobehub/ui/style.css';
+import '@/styles/global.css';
 
-import ConfigProvider from '@lobehub/ui/es/ConfigProvider/index';
-import FontLoader from '@lobehub/ui/es/FontLoader/index';
-import ThemeProvider from '@lobehub/ui/es/ThemeProvider/index';
-import { App } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ConfigProvider, FontLoader } from '@lobehub/ui';
+import { App, theme as antdTheme } from 'antd';
+import { createStaticStyles, cssVar, ThemeProvider } from 'antd-style';
 import { domMax, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
 import { memo, type PropsWithChildren, useEffect } from 'react';
@@ -16,7 +18,6 @@ import { useIsDark } from '@/hooks/useIsDark';
 import { useLocaleThemeFont } from '@/hooks/useLocaleThemeFont';
 import Image from '@/libs/next/Image';
 import Link from '@/libs/next/Link';
-import { GlobalStyle } from '@/styles';
 
 /** Full-viewport panel surface — no darker colorBgLayout header/footer bands. */
 const styles = createStaticStyles(({ css, cssVar: v }) => ({
@@ -61,18 +62,21 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
   }, [appearance]);
 
   return (
-    <ThemeProvider
-      appearance={appearance}
+    <div
       className={`control-plane-layout ${styles.root}`}
-      defaultAppearance={appearance}
-      defaultThemeMode={appearance}
       style={{
         background: cssVar.colorBgContainer,
         height: '100%',
         minHeight: '100dvh',
         width: '100%',
       }}
+    >
+      <ThemeProvider
+        appearance={appearance}
+        defaultAppearance={appearance}
+        defaultThemeMode={appearance}
       theme={{
+        algorithm: isDark ? antdTheme.darkAlgorithm : antdTheme.defaultAlgorithm,
         cssVar: { key: 'lobe-vars' },
         token: {
           fontFamily,
@@ -81,7 +85,6 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
       }}
     >
       {!!fontURL && <FontLoader url={fontURL} />}
-      <GlobalStyle />
       <App className={styles.root} style={{ background: cssVar.colorBgContainer, height: '100%' }}>
         <AntdStaticMethods />
         <ConfigProvider config={{ aAs: Link, imgAs: Image, imgUnoptimized: true }} motion={m}>
@@ -89,6 +92,7 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
         </ConfigProvider>
       </App>
     </ThemeProvider>
+    </div>
   );
 });
 

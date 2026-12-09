@@ -5,13 +5,27 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
-import { Arch } from 'electron-builder';
 
-import { getExternalRuntimeModulesFilesConfig } from './external-runtime-deps.config.mjs';
-import { getAsarUnpackPatterns, getNativeModulesFilesConfig } from './native-deps.config.mjs';
-import { preparePanabotComputer } from './scripts/preparePanabotComputer.mjs';
+import { copyExternalRuntimeModulesToSource } from './external-runtime-deps.config.mjs';
+import { getModuleFilesConfig } from './module-deps.config.mjs';
+import {
+  buildFirstPartyNativeAddons,
+  copyNativeModulesToSource,
+  getAsarUnpackPatterns,
+  getNativeModulesFilesConfig,
+} from './native-deps.config.mjs';
+import {
+  COMPUTER_USE_HELPER_BUNDLE_PATH,
+  COMPUTER_USE_HELPER_SIGN_IGNORE,
+  embedComputerUseHelper,
+  resolveComputerUseHelperVersion,
+  verifyComputerUseHelper,
+} from './scripts/computerUseHelper.mjs';
+import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
+import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
+import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
+import { resolveSparklePackaging } from './scripts/sparklePackaging.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
-import { verifyPanabotPackage } from './scripts/verifyPanabotPackage.mjs';
 
 dotenv.config();
 
@@ -19,18 +33,78 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const packageJSON = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 
-const branding = JSON.parse(
-  await fs.readFile(path.join(__dirname, 'src/common/branding.json'), 'utf8'),
-);
-const channel = process.env.UPDATE_CHANNEL || 'stable';
+const computerUseHelperVersion = resolveComputerUseHelperVersion(packageJSON);
+
+const channel = process.env.UPDATE_CHANNEL;
 const arch = os.arch();
 const hasAppleCertificate = Boolean(process.env.CSC_LINK);
+
+/**
+ * Distribution identity. A downstream build (private deployment, white-label)
+ * sets these through env instead of forking this file; unset keeps upstream's
+ * values.
+ *
+ * `appId` is not cosmetic: the updater and the OS key the installed app's
+ * identity off it, so a distribution must pick one before its first release and
+ * never change it. The packaged `productName` (which names the per-user data
+ * directory) is stamped into package.json by
+ * `scripts/electronWorkflow/setDesktopVersion.ts` from the same
+ * DESKTOP_PRODUCT_NAME; `brandName` here is the channel-less form for
+ * user-facing strings.
+ */
+const appId = process.env.DESKTOP_APP_ID || 'com.lobehub.lobehub-desktop';
+const brandName = process.env.DESKTOP_PRODUCT_NAME || 'LobeHub';
+const executableName = process.env.DESKTOP_EXECUTABLE_NAME || 'LobeHub';
+// Communication notifications need the restricted
+// `com.apple.developer.usernotifications.communication` entitlement, and
+// macOS refuses to launch an app carrying it without a provisioning profile
+// that authorizes it — so both must be applied together, and only when a
+// profile is provided.
+const macProvisioningProfile = process.env.MAC_PROVISIONING_PROFILE;
+const macTeamId = process.env.APPLE_TEAM_ID;
+const macCommunicationEntitlements =
+  macProvisioningProfile && macTeamId
+    ? path.join(__dirname, 'build', 'entitlements.mac.comm.generated.plist')
+    : undefined;
+
+if (macProvisioningProfile && !macTeamId) {
+  console.warn(
+    '⚠️ MAC_PROVISIONING_PROFILE is set but APPLE_TEAM_ID is missing — building without communication notification entitlements',
+  );
+}
+
+if (macCommunicationEntitlements) {
+  const baseEntitlements = await fs.readFile(
+    path.join(__dirname, 'build', 'entitlements.mac.plist'),
+    'utf8',
+  );
+  const communicationKeys = [
+    '    <key>com.apple.application-identifier</key>',
+    `    <string>${macTeamId}.${appId}</string>`,
+    '    <key>com.apple.developer.team-identifier</key>',
+    `    <string>${macTeamId}</string>`,
+    '    <key>com.apple.developer.usernotifications.communication</key>',
+    '    <true/>',
+    '  </dict>',
+  ].join('\n');
+  await fs.writeFile(
+    macCommunicationEntitlements,
+    baseEntitlements.replace('</dict>', communicationKeys),
+  );
+  console.info('🔔 Communication notification entitlements + provisioning profile enabled');
+}
 
 // 自定义更新服务器 URL (用于 stable 频道)
 const updateServerUrl = process.env.UPDATE_SERVER_URL;
 
 console.info(`🚄 Build Version ${packageJSON.version}, Channel: ${channel}`);
 console.info(`🏗️ Building for architecture: ${arch}`);
+
+// Channel identity derived solely from UPDATE_CHANNEL env var.
+// Supported channels: stable, nightly, canary
+const isStable = !channel || channel === 'stable';
+const isNightly = channel === 'nightly';
+const isCanary = channel === 'canary';
 
 // Strip trailing channel path from URL for re-appending the correct channel
 // Handles both base URL (https://cdn.example.com) and legacy URL with channel (https://cdn.example.com/stable)
@@ -40,8 +114,7 @@ const stripChannelSuffix = (url) => url.replace(/\/(stable|nightly|canary|beta)\
 // - 所有渠道 + UPDATE_SERVER_URL: 使用 generic (S3)
 // - 无 UPDATE_SERVER_URL: 回退到 GitHub (本地开发)
 const getPublishConfig = () => {
-  // Beta and nightly are legacy labels. The updater exposes stable and canary.
-  const channelPath = channel === 'beta' ? 'canary' : channel === 'nightly' ? 'stable' : channel;
+  const channelPath = isStable ? 'stable' : isNightly ? 'nightly' : channel || 'stable';
 
   if (updateServerUrl) {
     const baseUrl = stripChannelSuffix(updateServerUrl);
@@ -55,13 +128,13 @@ const getPublishConfig = () => {
     ];
   }
 
-  // Without UPDATE_SERVER_URL, releases are published to GitHub Releases on the Panachat repo.
-  // Keep in sync with GITHUB_UPDATE_REPO in src/main/modules/updater/configs.ts.
-  console.info(`📦 ${channelPath} channel: No UPDATE_SERVER_URL, using GitHub provider`);
+  // 本地开发无 S3 时回退到 GitHub
+  console.info(`📦 ${channelPath} channel: No UPDATE_SERVER_URL, falling back to GitHub provider`);
   return [
     {
-      ...branding.repository,
+      owner: 'lobehub',
       provider: 'github',
+      repo: 'lobehub',
     },
   ];
 };
@@ -73,51 +146,187 @@ if (!hasAppleCertificate) {
   console.info('⚠️ Apple certificate link not found, macOS artifacts will be unsigned.');
 }
 
-const protocolScheme = channel === 'stable' ? branding.scheme : `${branding.scheme}-${channel}`;
+// 根据版本类型确定协议 scheme
+const getProtocolScheme = () => {
+  // Schemes are registered OS-wide, so a distribution needs its own: two builds
+  // claiming `lobehub://` on one machine race for the handler, and the loser's
+  // deep links and OAuth handoffs open the other app. Must match the value the
+  // main process is built with (see vite.main.config.ts).
+  const scheme = process.env.DESKTOP_PROTOCOL_SCHEME;
+  if (scheme) {
+    // URL parsing lowercases schemes, so the main process can only ever match a
+    // lowercase one — fail the build rather than ship an app that drops its own
+    // deep links.
+    if (!/^[a-z][\d+.a-z-]*$/.test(scheme)) {
+      throw new Error(
+        `DESKTOP_PROTOCOL_SCHEME "${scheme}" must be a lowercase URL scheme (a-z, then a-z, 0-9, "+", "-", ".")`,
+      );
+    }
+    return scheme;
+  }
+  if (isCanary) return 'lobehub-canary';
+  if (isNightly) return 'lobehub-nightly';
+  return 'lobehub';
+};
+
+const protocolScheme = getProtocolScheme();
+
+const sparklePublicKey = process.env.SPARKLE_ED_PUBLIC_KEY;
+const { useSparkle } = resolveSparklePackaging({
+  channel,
+  hasAppleCertificate,
+  platform: process.platform,
+  sparklePublicKey,
+  updateServerUrl,
+});
+const sparklePackageDir = useSparkle
+  ? await fs.realpath(path.join(__dirname, 'node_modules/electron-sparkle-updater'))
+  : null;
+const sparkleFeedUrl =
+  useSparkle && updateServerUrl
+    ? `${stripChannelSuffix(updateServerUrl).replace(/\/$/, '')}/${isCanary || channel === 'beta' ? 'canary' : 'stable'}/appcast-${arch}.xml`
+    : undefined;
+
+// Determine icon file based on version type
+const getIconFileName = () => {
+  if (isStable || isCanary) return 'Icon';
+  // nightly uses pre-release icon
+  return 'Icon-nightly';
+};
 
 /**
  * @type {import('electron-builder').Configuration}
  * @see https://www.electron.build/configuration
  */
 const config = {
+  /**
+   * BeforePack hook to resolve pnpm symlinks for native modules.
+   * This ensures native modules are properly included in the asar archive.
+   */
   beforePack: async (context) => {
-    if (['win32', 'linux'].includes(context.electronPlatformName)) {
-      await preparePanabotComputer(__dirname, context.electronPlatformName, Arch[context.arch]);
+    buildFirstPartyNativeAddons();
+
+    if (sparklePackageDir) {
+      console.info('🔧 Building Sparkle bridge addon...');
+      execSync(
+        `node "${path.join(sparklePackageDir, 'bin/electron-sparkle-updater.js')}" rebuild --arch ${arch}`,
+        { cwd: __dirname, stdio: 'inherit' },
+      );
     }
+
+    await copyNativeModulesToSource();
+    await copyExternalRuntimeModulesToSource();
+
+    // Keep the AUV daemon version locked to @auv-js/sdk. The CLI package
+    // resolves the platform-specific executable without running postinstall,
+    // then we stage that real file outside app.asar for child_process.spawn().
+    const { binaryPath: resolveAuvBinaryPath } = await import('@auv-js/cli/binary');
+    const auvSource = resolveAuvBinaryPath();
+    const auvExecutable = process.platform === 'win32' ? 'auv.exe' : 'auv';
+    const auvDestination = path.resolve(__dirname, 'resources/bin', auvExecutable);
+    await fs.mkdir(path.dirname(auvDestination), { recursive: true });
+    await fs.copyFile(auvSource, auvDestination);
+    if (process.platform !== 'win32') await fs.chmod(auvDestination, 0o755);
+
     // agent-browser is no longer bundled in the installer — BinaryManager
     // lazily downloads it on first use into the per-user cache dir. See
     // apps/desktop/src/main/modules/binaries/agentBrowserBinaries.ts.
 
-    // Build and copy CLI bundle for embedding
     console.info('📦 Building CLI for embedding...');
     execSync('npm run build:cli', { stdio: 'inherit', cwd: __dirname });
-    const cliSrc = path.resolve(__dirname, '../cli/dist/index.js');
-    const cliDest = path.resolve(__dirname, 'resources/bin/panachat-cli.js');
-    await fs.mkdir(path.dirname(cliDest), { recursive: true });
-    await fs.copyFile(cliSrc, cliDest);
 
-    // Write a minimal package.json next to the CLI bundle so that
-    // createRequire('../package.json') resolves correctly in the packaged app.
-    // The CLI script lives at Resources/bin/panachat-cli.js, so '../package.json'
-    // resolves to Resources/package.json.
-    const { version } = JSON.parse(
-      await fs.readFile(path.resolve(__dirname, '../cli/package.json'), 'utf8'),
-    );
+    // The shell window has no React/i18next runtime. Bundle only its translated strings.
+    const updateStrings = {};
+    for (const locale of ['en-US', 'zh-CN']) {
+      const messages = JSON.parse(
+        await fs.readFile(path.join(__dirname, '../../locales', locale, 'electron.json'), 'utf8'),
+      );
+      updateStrings[locale] = Object.fromEntries(
+        Object.entries(messages)
+          .filter(([key]) => key.startsWith('startupUpdate.'))
+          .map(([key, value]) => [key.slice('startupUpdate.'.length), value]),
+      );
+    }
     await fs.writeFile(
-      path.resolve(__dirname, 'resources/cli-package.json'),
-      JSON.stringify({
-        name: `${branding.scheme}-desktop-cli`,
-        productName: branding.name,
-        productSite: branding.site,
-        type: 'module',
-        version,
-      }),
+      path.join(__dirname, 'shell/update/strings.json'),
+      JSON.stringify(updateStrings, null, 2) + '\n',
     );
-    console.info('✅ CLI bundle copied to resources/bin/panachat-cli.js');
+
+    execSync('node scripts/shellAbi.mjs --write', { stdio: 'inherit', cwd: __dirname });
+    const { shellAbi } = JSON.parse(
+      await fs.readFile(path.join(__dirname, 'shell/abi.json'), 'utf8'),
+    );
+    const corePlatform =
+      context.electronPlatformName === 'mas' ? 'darwin' : context.electronPlatformName;
+    execSync('node scripts/assembleCore.mjs', { stdio: 'inherit', cwd: __dirname });
+    execSync(
+      `node scripts/buildCoreManifest.mjs --core=core-dist --platform=${corePlatform} --channel=${channel || 'stable'} --version=${packageJSON.version} --seq=${process.env.CORE_SEQ || 0} --shell-abi=${shellAbi}`,
+      { stdio: 'inherit', cwd: __dirname },
+    );
+    await packBuiltinCore(__dirname);
   },
-  afterPack: verifyPanabotPackage,
-  afterSign: verifyFontListSignature,
-  appId: branding.appId,
+  /**
+   * AfterPack hook for copying Liquid Glass Assets.car on macOS 26+.
+   *
+   * @see https://github.com/electron-userland/electron-builder/issues/9254
+   * @see https://github.com/MultiboxLabs/flow-browser/pull/159
+   */
+  afterPack: async (context) => {
+    const isMac = ['darwin', 'mas'].includes(context.electronPlatformName);
+
+    if (!isMac) {
+      return;
+    }
+
+    const appPath = path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`);
+    const resourcesPath = path.join(appPath, 'Contents', 'Resources');
+
+    // The Mac App Store sandbox cannot register the helper's LaunchAgent.
+    if (context.electronPlatformName === 'darwin') {
+      await embedComputerUseHelper({
+        appPath,
+        arch: arch === 'arm64' ? 'arm64' : 'x64',
+        cacheDir: path.join(__dirname, 'node_modules', '.cache', 'lobehub-computer-use'),
+        version: computerUseHelperVersion,
+      });
+    }
+
+    const iconFileName = getIconFileName();
+    const assetsCarSource = path.join(__dirname, 'build', `${iconFileName}.Assets.car`);
+    const assetsCarDest = path.join(resourcesPath, 'Assets.car');
+
+    try {
+      await fs.access(assetsCarSource);
+      await fs.copyFile(assetsCarSource, assetsCarDest);
+      console.info(`✅ Copied Liquid Glass icon: ${iconFileName}.Assets.car`);
+    } catch {
+      // Non-critical: Assets.car not found or copy failed
+      // App will use fallback .icns icon on all macOS versions
+      console.info(`⏭️  Skipping Assets.car (not found or copy failed)`);
+    }
+  },
+  afterSign: async (context) => {
+    await verifyFontListSignature(context);
+
+    if (context.electronPlatformName === 'darwin') {
+      verifyComputerUseHelper(
+        path.join(
+          context.appOutDir,
+          `${context.packager.appInfo.productFilename}.app`,
+          COMPUTER_USE_HELPER_BUNDLE_PATH,
+        ),
+        { version: computerUseHelperVersion },
+      );
+      console.info('✅ Computer Use helper kept its notarized signature');
+
+      if (hasAppleCertificate) {
+        await notarizeMacApp(
+          path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`),
+        );
+      }
+    }
+  },
+  appId,
   appImage: {
     artifactName: '${productName}-${version}.${ext}',
   },
@@ -130,6 +339,8 @@ const config = {
   // Native modules must be unpacked from asar to work correctly
   asarUnpack: getAsarUnpackPatterns(),
 
+  ...(useSparkle ? { buildVersion: toSparkleBuildVersion(packageJSON.version) } : {}),
+
   detectUpdateChannel: true,
 
   directories: {
@@ -140,6 +351,7 @@ const config = {
   dmg: {
     artifactName: '${productName}-${version}-${arch}.${ext}',
     background: 'resources/dmg.png',
+    format: 'UDBZ',
     contents: [
       { type: 'file', x: 150, y: 240 },
       { type: 'link', path: '/Applications', x: 450, y: 240 },
@@ -159,44 +371,66 @@ const config = {
   electronLanguages: ['en', 'en_GB', 'en_US', 'en-GB', 'en-US'],
 
   files: [
-    'dist',
-    'resources',
-    'dist/renderer/**/*',
-    'dist/panabot-openbot/**/*',
-    '!resources/bin',
-    '!resources/cli-package.json',
-    '!resources/locales',
-    '!resources/dmg.png',
+    'shell/**',
+    '!shell/__tests__',
+    ...(useSparkle ? ['!shell/rescue/electron-updater.cjs'] : []),
+    'package.json',
     // Exclude all node_modules first
     '!node_modules',
     // Then explicitly include native modules using object form (handles pnpm symlinks)
     ...getNativeModulesFilesConfig(),
-    // Include non-native runtime modules that are intentionally externalized from Vite.
-    ...getExternalRuntimeModulesFilesConfig(),
+    // electron-log ships in the core (assembleCore), a shell copy would shadow it via the resolver shim
+    ...getModuleFilesConfig(['font-list']),
   ],
   generateUpdatesFilesForAllChannels: true,
   linux: {
     category: 'Utility',
-    extraResources: [
-      {
-        from: 'build/panabot-computer/linux-${arch}',
-        to: 'panabot-computer',
-        filter: ['cua-driver'],
-      },
-      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
-    ],
     icon: 'build/icon.png',
-    maintainer: 'Panafor AI Team',
+    maintainer: 'electronjs.org',
     target: ['AppImage', 'snap', 'deb', 'rpm', 'tar.gz'],
   },
   mac: {
-    binaries: ['Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist'],
-    compression: 'maximum',
+    binaries: [
+      'Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist',
+      'Contents/Resources/bin/auv',
+    ],
+    // 'maximum' zips with 15-pass deflate: 7.7x slower for 0.2% smaller, up to 20 min on Intel CI. dmg.format keeps UDBZ separately.
+    compression: 'normal',
     entitlementsInherit: 'build/entitlements.mac.plist',
+    ...(macCommunicationEntitlements
+      ? {
+          entitlements: macCommunicationEntitlements,
+          provisioningProfile: macProvisioningProfile,
+        }
+      : {}),
     extendInfo: {
+      ...(useSparkle
+        ? {
+            SUDeltaChainHistory: 6,
+            SUEnableAutomaticChecks: false,
+            SUEnableInstallerLauncherService: false,
+            SUFeedURL: sparkleFeedUrl,
+            SUPublicEDKey: sparklePublicKey,
+          }
+        : {}),
+      CFBundleIconName: 'AppIcon',
+      /**
+       * Claiming `public.folder` is what puts the app in Finder's "Open With"
+       * for a folder. Without it the only ways in are the shell command and a
+       * drop on the Dock icon — which is what a first-time user is least
+       * likely to guess.
+       */
+      CFBundleDocumentTypes: [
+        {
+          CFBundleTypeName: 'Folder',
+          CFBundleTypeRole: 'Viewer',
+          LSHandlerRank: 'Alternate',
+          LSItemContentTypes: ['public.folder'],
+        },
+      ],
       CFBundleURLTypes: [
         {
-          CFBundleURLName: `${branding.name} Protocol`,
+          CFBundleURLName: `${brandName} Protocol`,
           CFBundleURLSchemes: [protocolScheme],
         },
       ],
@@ -207,14 +441,18 @@ const config = {
         "Application requests access to the user's Documents folder.",
       NSDownloadsFolderUsageDescription:
         "Application requests access to the user's Downloads folder.",
+      NSLocalNetworkUsageDescription: `${brandName} connects to self-hosted servers, model providers, and other services on your local network.`,
       NSMicrophoneUsageDescription: "Application requests access to the device's microphone.",
       NSScreenCaptureUsageDescription:
         'Application requests access to record and analyze screen content for AI assistance.',
+      NSUserActivityTypes: ['INSendMessageIntent'],
     },
     gatekeeperAssess: false,
-    icon: 'build/Icon.icns',
     hardenedRuntime: hasAppleCertificate,
-    notarize: hasAppleCertificate,
+    // Ship the notarized helper as built; re-signing drops its stapled ticket.
+    signIgnore: [COMPUTER_USE_HELPER_SIGN_IGNORE],
+    // Notarized in afterSign so a transient staple failure retries instead of failing the build.
+    notarize: false,
     ...(hasAppleCertificate ? {} : { identity: null }),
     target: [
       { arch: [arch === 'arm64' ? 'arm64' : 'x64'], target: 'dmg' },
@@ -235,7 +473,7 @@ const config = {
   },
   protocols: [
     {
-      name: `${branding.name} Protocol`,
+      name: `${brandName} Protocol`,
       schemes: [protocolScheme],
     },
   ],
@@ -248,9 +486,30 @@ const config = {
     releaseNotes: process.env.RELEASE_NOTES || undefined,
   },
 
+  ...(sparklePackageDir
+    ? {
+        extraFiles: [
+          {
+            from: path.join(sparklePackageDir, 'native/vendor/Sparkle.framework'),
+            to: 'Frameworks/Sparkle.framework',
+          },
+        ],
+      }
+    : {}),
   extraResources: [
-    { filter: ['panachat-cli.js'], from: 'resources/bin', to: 'bin' },
-    { from: 'resources/cli-package.json', to: 'package.json' },
+    { from: 'resources/bin', to: 'bin' },
+    { from: 'core.asar', to: 'core.asar' },
+    { from: 'core.asar.unpacked', to: 'core.asar.unpacked' },
+    // The Sparkle bridge addon is loaded by an explicit path outside app.asar; pnpm's
+    // symlinked package dir cannot be matched by asarUnpack, so it ships as a resource.
+    ...(sparklePackageDir
+      ? [
+          {
+            from: path.join(sparklePackageDir, 'native/build/Release/sparkle_bridge.node'),
+            to: 'sparkle/sparkle_bridge.node',
+          },
+        ]
+      : []),
     // Local Sandbox helper binaries. The sandbox spawns these by path, so they
     // must be real files — not entries inside app.asar, and not something the
     // user is expected to install separately.
@@ -277,16 +536,7 @@ const config = {
   ],
 
   win: {
-    extraResources: [
-      {
-        from: 'build/panabot-computer',
-        to: 'panabot-computer',
-        filter: ['cua-driver.exe', 'cua-driver-uia.exe'],
-      },
-      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
-    ],
-    executableName: branding.name,
-    icon: 'build/icon.ico',
+    executableName,
   },
 };
 

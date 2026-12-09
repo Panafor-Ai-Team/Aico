@@ -60,12 +60,9 @@ const accountMemoryKeys = [
   userMemoryKeys.activities.root,
   userMemoryKeys.contexts.root,
   userMemoryKeys.experiences.root,
-  userMemoryKeys.identities.root,
-  userMemoryKeys.identityList.root,
   userMemoryKeys.preferences.root,
   userMemoryKeys.retrieve.root,
   userMemoryKeys.tags.root,
-  userMemoryKeys.topicMemories.root,
 ];
 
 function WorkspaceHeader() {

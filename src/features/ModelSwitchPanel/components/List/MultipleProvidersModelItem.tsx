@@ -1,4 +1,5 @@
 import {
+  cx,
   DropdownMenuGroup,
   DropdownMenuGroupLabel,
   DropdownMenuItem,
@@ -13,46 +14,54 @@ import {
   menuSharedStyles,
   Tag,
 } from '@lobehub/ui';
-import { cx } from 'antd-style';
 import { Check } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { ModelItemRender, ProviderItemRender } from '@/components/ModelSelect';
+import { ProviderItemRender } from '@/components/ModelSelect';
+import { useDensityTokens } from '@/styles/density';
 
 import { styles } from '../../styles';
 import { type ModelWithProviders } from '../../types';
-import { menuKey } from '../../utils';
+import { menuKey, resolveModelDisabledReason } from '../../utils';
 import ModelDetailPanel from '../ModelDetailPanel';
+import { DisabledModelReason } from './DisabledModelReason';
+import { ModelRowRender, RESTRICTED_STYLE } from './ModelRowRender';
 
 interface MultipleProvidersModelItemProps {
   activeKey: string;
+  /** Muted text shown after the name when this model is the active one */
+  activeSecondaryText?: string;
   data: ModelWithProviders;
   defaultProviderId?: string;
+  /** Why a listed model cannot be picked from a provider; that choice renders dimmed and inert. */
+  getDisabledReason?: (modelId: string, providerId: string) => string | undefined;
+  /** Badge text of a restricted model */
+  getRestrictedLabel?: (modelId: string, providerId: string) => string;
   isModelRestricted?: (modelId: string, providerId: string) => boolean;
   newLabel: string;
   onBeforeModelSelect?: (modelId: string, providerId: string) => boolean | Promise<boolean>;
   onClose: () => void;
   onModelChange: (modelId: string, providerId: string) => void;
-  onRestrictedModelClick?: () => void;
-  proLabel?: string;
-  showInfoTag?: boolean;
+  onRestrictedModelClick?: (modelId: string, providerId: string) => void;
 }
 
 export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
   ({
     activeKey,
+    activeSecondaryText,
     data,
+    getDisabledReason,
+    getRestrictedLabel,
     isModelRestricted,
     newLabel,
     onBeforeModelSelect,
     onModelChange,
     onClose,
     onRestrictedModelClick,
-    proLabel,
-    showInfoTag,
   }) => {
     const { t } = useTranslation('components');
+    const { iconSize } = useDensityTokens();
     const [submenuOpen, setSubmenuOpen] = useState(false);
 
     const activeProvider = data.providers.find((p) => menuKey(p.id, data.model.id) === activeKey);
@@ -61,6 +70,22 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
     const defaultProviderRestricted = Boolean(
       defaultProvider && isModelRestricted?.(data.model.id, defaultProvider.id),
     );
+
+    const disabledReasonOf = (providerId: string) =>
+      resolveModelDisabledReason(
+        { getDisabledReason, isModelRestricted },
+        data.model.id,
+        providerId,
+      );
+    const defaultDisabledReason = defaultProvider
+      ? disabledReasonOf(defaultProvider.id)
+      : undefined;
+    const popupProvider = activeProvider ?? data.providers[0];
+    const popupDisabledReason = popupProvider ? disabledReasonOf(popupProvider.id) : undefined;
+    const allDisabled =
+      !!getDisabledReason &&
+      data.providers.length > 0 &&
+      data.providers.every((p) => !!disabledReasonOf(p.id));
 
     const allRestricted =
       isModelRestricted &&
@@ -84,11 +109,19 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
         }}
       >
         <DropdownMenuSubmenuTrigger
-          className={cx(menuSharedStyles.item, isActive && styles.menuItemActive)}
-          style={{ paddingBlock: 8, paddingInline: 8 }}
+          aria-description={defaultDisabledReason}
+          aria-disabled={allDisabled ? true : undefined}
+          className={cx(
+            menuSharedStyles.item,
+            styles.rowTrigger,
+            isActive && styles.menuItemActive,
+            allDisabled && styles.rowDisabled,
+          )}
           onClick={() => {
-            if (defaultProviderRestricted) {
-              onRestrictedModelClick?.();
+            // Inert: the hover panel says why; another provider can still be picked there.
+            if (defaultDisabledReason) return;
+            if (defaultProviderRestricted && defaultProvider) {
+              onRestrictedModelClick?.(data.model.id, defaultProvider.id);
               onClose();
               return;
             }
@@ -99,21 +132,27 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
             void selectModel(defaultProvider.id);
           }}
         >
-          <ModelItemRender
-            {...data.model}
-            {...data.model.abilities}
-            newBadgeLabel={newLabel}
-            proBadgeLabel={defaultProviderRestricted ? proLabel : undefined}
-            showInfoTag={showInfoTag}
+          <ModelRowRender
+            activeEffortLabel={activeSecondaryText}
+            disabled={allDisabled}
+            isActive={isActive}
+            model={data.model}
+            newLabel={newLabel}
+            provider={(activeProvider ?? defaultProvider)?.id ?? ''}
+            restricted={allRestricted}
+            proBadgeLabel={
+              defaultProviderRestricted && defaultProvider
+                ? getRestrictedLabel?.(data.model.id, defaultProvider.id)
+                : undefined
+            }
           />
         </DropdownMenuSubmenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuPositioner anchor={null} placement="right" sideOffset={12}>
+          <DropdownMenuPositioner anchor={null} placement="rightTop" sideOffset={12}>
             <DropdownMenuPopup className={cx(styles.detailPopup, styles.dropdownMenu)}>
-              <ModelDetailPanel
-                model={data.model.id}
-                provider={(activeProvider ?? data.providers[0]).id}
-              />
+              {/* The reason of the provider whose details this popup shows. */}
+              {popupDisabledReason && <DisabledModelReason reason={popupDisabledReason} />}
+              <ModelDetailPanel model={data.model.id} provider={popupProvider.id} />
               <DropdownMenuGroup>
                 <DropdownMenuGroupLabel>
                   {t('ModelSwitchPanel.useModelFrom')}
@@ -122,13 +161,19 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                   const key = menuKey(p.id, data.model.id);
                   const isProviderActive = isActive ? activeKey === key : p.id === 'lobehub';
                   const providerRestricted = isModelRestricted?.(data.model.id, p.id);
+                  const providerDisabledReason = disabledReasonOf(p.id);
+                  const providerDisabled = !!providerDisabledReason;
 
                   return (
                     <DropdownMenuItem
+                      aria-description={providerDisabledReason}
+                      disabled={providerDisabled}
                       key={key}
+                      title={providerDisabledReason}
                       onClick={() => {
+                        if (providerDisabled) return;
                         if (providerRestricted) {
-                          onRestrictedModelClick?.();
+                          onRestrictedModelClick?.(data.model.id, p.id);
                           onClose();
                           return;
                         }
@@ -139,21 +184,25 @@ export const MultipleProvidersModelItem = memo<MultipleProvidersModelItemProps>(
                         {isProviderActive ? <Check size={16} /> : null}
                       </DropdownMenuItemIcon>
                       <DropdownMenuItemLabel>
-                        <Flexbox horizontal align="center" gap={8}>
+                        {/* Dimmed like a restricted model row, still clickable for the upsell. */}
+                        <Flexbox
+                          horizontal
+                          align="center"
+                          gap={8}
+                          style={providerRestricted ? RESTRICTED_STYLE : undefined}
+                        >
                           <Flexbox horizontal align="center" style={{ flex: 'none' }}>
                             <ProviderItemRender
                               logo={p.logo}
                               name={p.name}
                               provider={p.id}
-                              size={20}
+                              size={iconSize}
                               source={p.source}
                               type={'avatar'}
                             />
                           </Flexbox>
-                          {providerRestricted && proLabel && (
-                            <Tag color="gold" size="small">
-                              {proLabel}
-                            </Tag>
+                          {providerRestricted && getRestrictedLabel && (
+                            <Tag size="small">{getRestrictedLabel(data.model.id, p.id)}</Tag>
                           )}
                         </Flexbox>
                       </DropdownMenuItemLabel>

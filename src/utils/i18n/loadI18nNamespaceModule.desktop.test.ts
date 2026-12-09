@@ -17,6 +17,10 @@ vi.mock('/locales/zh-CN/common.json', () => {
   return { default: { source: 'localized' } };
 });
 
+vi.mock('/packages/locales/src/default/spend.test.ts', () => ({
+  default: { source: 'test module' },
+}));
+
 describe('loadI18nNamespaceModule.desktop', () => {
   it('recovers the nested desktop namespace when the requested resource cannot be resolved', async () => {
     const desktop = await import('./loadI18nNamespaceModule.desktop');
@@ -33,6 +37,7 @@ describe('loadI18nNamespaceModule.desktop', () => {
     expect(result.default.title).toBe('PanaBot');
     expect(onFallback).toHaveBeenCalledOnce();
   });
+
   it('loads matching PanaBot strings for every visible locale only through the desktop loader', async () => {
     const desktop = await import('./loadI18nNamespaceModule.desktop');
     const web = await import('./loadI18nNamespaceModule.vite');
@@ -48,6 +53,19 @@ describe('loadI18nNamespaceModule.desktop', () => {
       expect(Object.keys(result.default).sort()).toEqual(Object.keys(expected.default).sort());
       await expect(web.loadI18nNamespaceModule(params)).rejects.toThrow();
     }
+  });
+
+  it('rejects test files as translation namespaces', async () => {
+    const { loadI18nNamespaceModule } = await import('./loadI18nNamespaceModule.desktop');
+
+    await expect(
+      loadI18nNamespaceModule({
+        defaultLang: 'en-US',
+        lng: 'en-US',
+        normalizeLocale: (locale) => locale ?? 'en-US',
+        ns: 'spend.test',
+      }),
+    ).rejects.toThrow('Missing default namespace: spend.test');
   });
 
   it('evaluates only the requested locale namespace', async () => {

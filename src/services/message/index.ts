@@ -1,76 +1,32 @@
+import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
+import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 import {
   type ChatMessageError,
   type ChatMessagePluginError,
   type ChatTranslate,
-  type ChatTTS,
   type CreateMessageParams,
   type CreateMessageResult,
   type HeterogeneousToolStateSnapshot,
   type MessageMetadata,
   type MessagePluginItem,
   type ModelRankItem,
+  type ModelReasoning,
+  type TopicMessageSearchMatch,
   type UIChatMessage,
   type UpdateMessageParams,
   type UpdateMessageRAGParams,
   type UpdateMessageResult,
 } from '@lobechat/types';
-import { ChatErrorType } from '@lobechat/types';
 import { type HeatmapsProps } from '@lobehub/charts';
+import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
+import { workTypeOptIn } from '@/services/workTypeOptIn';
 
 import { abortableRequest } from '../utils/abortableRequest';
-
-/**
- * Always return a plain object for tRPC + superjson.
- *
- * Stream / runtime paths often Object.assign ChatMessageError fields onto an
- * `Error` instance. Superjson's Error serializer only keeps `name`/`message`,
- * so `type` (and body/classification) would otherwise arrive as `undefined`
- * and fail `ChatMessageErrorSchema` on `message.update`.
- */
-export const toPlainChatMessageError = (
-  value: ChatMessageError | null | undefined,
-): ChatMessageError | null | undefined => {
-  if (value == null) return value;
-
-  const raw = value as ChatMessageError & { errorType?: unknown };
-  const type =
-    (typeof raw.type === 'string' || typeof raw.type === 'number' ? raw.type : undefined) ??
-    (typeof raw.errorType === 'string' || typeof raw.errorType === 'number'
-      ? (raw.errorType as ChatMessageError['type'])
-      : undefined);
-
-  if (!type) {
-    return {
-      body: value instanceof Error ? { message: value.message, name: value.name } : value,
-      message: typeof raw.message === 'string' ? raw.message : undefined,
-      // 'ApplicationRuntimeError' was not a member of ChatErrorType — it exists
-      // nowhere else in the codebase, so this fallback emitted a type no consumer
-      // could match. UnknownChatFetchError is the canonical catch-all.
-      type: ChatErrorType.UnknownChatFetchError,
-    };
-  }
-
-  return {
-    attribution: raw.attribution,
-    body:
-      raw.body !== undefined
-        ? raw.body
-        : value instanceof Error
-          ? { message: value.message, name: value.name }
-          : undefined,
-    category: raw.category,
-    countAsFailure: raw.countAsFailure,
-    httpStatus: raw.httpStatus,
-    isFallback: raw.isFallback,
-    message: typeof raw.message === 'string' ? raw.message : undefined,
-    numericId: raw.numericId,
-    retryable: raw.retryable,
-    severity: raw.severity,
-    type,
-  };
-};
+import type { MessageListPage, MessageRoundCursor } from './cache';
+import { supportsRoundCursor } from './cache';
+import { readMessagesByRoundCursor, takePrimedMessageListPage } from './roundCursorPage';
 
 /**
  * Query context for message operations
@@ -84,9 +40,22 @@ export interface MessageQueryContext {
   topicShareId?: string;
 }
 
-interface MessageReadQueryContext {
+export interface MessageReadQueryContext {
   agentId?: string | null;
+  /** Agent-share visitor surface — routes the read through `shareChat.getMessages`. */
+  agentShareId?: string;
   groupId?: string | null;
+  /**
+   * Ask the server to project away `reasoning.content` (and replay signatures)
+   * in SQL for settled messages; the UI lazy-loads on expand via `getReasonings`.
+   */
+  omitReasoningContent?: boolean;
+  /**
+   * Ask the server for render-facing tool view models instead of the stored
+   * payloads. Only set it for a read whose result is never turned into an LLM
+   * context in the browser — see `readConversationMessages`.
+   */
+  projectToolPayloads?: boolean;
   /**
    * Skip the Work-summary assembly on the server — set by mid-stream
    * refetches (tool_end / step_complete) so each tool round doesn't re-run
@@ -142,28 +111,6 @@ export class MessageBatchMutationError extends Error {
   }
 }
 
-const toolMessageWriteQueues = new Map<string, Promise<unknown>>();
-
-/**
- * Serialize tool-message writes per message id instead of aborting the
- * in-flight one. The old behavior aborted on any new write for the same id,
- * but callers send *different partial fields* (content/metadata/pluginState/
- * error vs. pluginState-only) — the later write cancelled the earlier one and
- * left the tool row completely empty (19 empty rows in 30 days of production).
- * Writes for different ids still run concurrently; for the same id they chain.
- */
-const enqueueToolMessageWrite = <T>(id: string, run: () => Promise<T>): Promise<T> => {
-  const previous = toolMessageWriteQueues.get(id) ?? Promise.resolve();
-  const next = previous.catch(() => undefined).then(run);
-  toolMessageWriteQueues.set(
-    id,
-    next.finally(() => {
-      if (toolMessageWriteQueues.get(id) === next) toolMessageWriteQueues.delete(id);
-    }),
-  );
-  return next;
-};
-
 const getBatchMutationAbortKey = (operations: MessageBatchOperation[]) => {
   if (operations.length !== 1) return;
 
@@ -171,7 +118,18 @@ const getBatchMutationAbortKey = (operations: MessageBatchOperation[]) => {
   if (operation.type === 'updateToolMessage') return `tool-message-${operation.id}`;
 };
 
+/** Matches the `getToolResultPayloads` input cap in the lambda router. */
+const TOOL_PAYLOAD_BATCH_SIZE = 500;
+
 export class MessageService {
+  assertToolDispatch = (input: {
+    agentId: string;
+    topicId?: string;
+    identifier: string;
+    apiName: string;
+    expectedDeviceId?: string;
+    assistantMessageId?: string;
+  }) => lambdaClient.message.assertToolDispatch.query(input);
   batchMutate = async (operations: MessageBatchOperation[], signal?: AbortSignal) => {
     const input = {
       operations: operations.map((operation) => {
@@ -212,13 +170,6 @@ export class MessageService {
 
     const abortKey = getBatchMutationAbortKey(operations);
 
-    // Same-id tool-message writes serialize instead of aborting: the queued
-    // write must land, and a newer *full* write by the transport still lands
-    // after it, so ordering is preserved without dropping fields.
-    if (operations.length === 1 && operations[0].type === 'updateToolMessage') {
-      return enqueueToolMessageWrite(operations[0].id, execute);
-    }
-
     return abortKey ? abortableRequest.execute(abortKey, execute) : execute();
   };
 
@@ -227,16 +178,156 @@ export class MessageService {
   };
 
   getMessages = async (params: MessageReadQueryContext): Promise<UIChatMessage[]> => {
+    // Agent-share visitor surface: the owner-scoped query below resolves rows in
+    // the CALLER's scope, so it would come back empty for a visitor (share rows
+    // belong to the creator). Route through the share-authorized read instead.
+    // A share context without a topic is the visitor's new-topic bucket —
+    // nothing to fetch.
+    if (params.agentShareId) {
+      if (!params.topicId) return [];
+
+      const shared = await lambdaClient.shareChat.getMessages.query({
+        includeFileWorks: true,
+        shareId: params.agentShareId,
+        topicId: params.topicId,
+      });
+
+      return shared as unknown as UIChatMessage[];
+    }
+
     // Opt into `file` (and any future gated) work summaries in the message
     // payload. This client ships the descriptor fallback; clients that predate
     // the `file` type run the old service without the flag and stay on the
     // legacy set. See resolveAllowedWorkTypes.
     const data = await lambdaClient.message.getMessages.query({
       ...params,
-      includeFileWorks: true,
+      ...workTypeOptIn(),
     });
 
     return data as unknown as UIChatMessage[];
+  };
+
+  /**
+   * Stored tool payload for a message whose projected copy dropped it
+   * (`UIChatMessage.payloadOmitted`). Called by detail surfaces on open, never
+   * as part of loading a conversation.
+   */
+  getToolResultPayload = async (messageId: string) => {
+    return lambdaClient.message.getToolResultPayload.query({ messageId });
+  };
+
+  /** Status per pending card id (`null` when gone) plus a revision of the topic, for the approval poll. */
+  getInterventionSnapshot = async (topicId: string, messageIds: string[]) =>
+    lambdaClient.message.getInterventionSnapshot.query({ messageIds, topicId });
+
+  /**
+   * Bulk form, for surfaces that need every omitted row at once (export).
+   *
+   * Chunked to the endpoint's own cap: a tool-dense topic can hold more
+   * projected rows than one request accepts, and the schema would reject the
+   * whole set rather than return what it could.
+   */
+  getToolResultPayloads = async (messageIds: string[]) =>
+    this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getToolResultPayloads.query({ messageIds: ids }),
+    ) as Promise<Record<string, { content: string; pluginState?: unknown }>>;
+
+  /**
+   * Stored reasoning objects for messages whose list read projected `content`
+   * away (`ModelReasoning.contentOmitted`). Chunked to the router's 500-id cap.
+   */
+  getReasonings = async (messageIds: string[]): Promise<Record<string, ModelReasoning>> => {
+    if (messageIds.length === 0) return {};
+
+    return this.queryByIdChunks(messageIds, (ids) =>
+      lambdaClient.message.getReasonings.query({ messageIds: ids }),
+    ) as Promise<Record<string, ModelReasoning>>;
+  };
+
+  /**
+   * Split `messageIds` into requests no larger than the router's 500-id cap,
+   * run up to three at a time, and merge the per-chunk id-keyed maps.
+   */
+  private queryByIdChunks = async <T>(
+    messageIds: string[],
+    query: (ids: string[]) => Promise<Record<string, T>>,
+  ): Promise<Record<string, T>> => {
+    const chunks: string[][] = [];
+    for (let i = 0; i < messageIds.length; i += TOOL_PAYLOAD_BATCH_SIZE) {
+      chunks.push(messageIds.slice(i, i + TOOL_PAYLOAD_BATCH_SIZE));
+    }
+
+    const results = await pMap(chunks, query, { concurrency: 3 });
+
+    return Object.assign({}, ...results) as Record<string, T>;
+  };
+
+  /**
+   * The newest window of a conversation for the message-list cache. Topic
+   * conversations read it by round cursor so the page also says whether any
+   * older history exists (`olderCursor: null` → the topic start is loaded, and
+   * scrolling up must not fetch). Other contexts return the plain list, whose
+   * older history is unknown.
+   */
+  getMessageListPage = async (
+    params: MessageReadQueryContext,
+  ): Promise<MessageListPage | UIChatMessage[]> => {
+    if (!supportsRoundCursor(params)) return this.getMessages(params);
+
+    // A page primed for this conversation (see `primeMessageListPage`) answers
+    // its first read; if that request failed, read again rather than fail.
+    const primed = takePrimedMessageListPage(params);
+    if (primed) return primed.catch(() => readMessagesByRoundCursor(params, null));
+
+    return readMessagesByRoundCursor(params, null);
+  };
+
+  /**
+   * Load one round-aligned page of history strictly OLDER than `cursor` (the
+   * start of the oldest loaded round). Intentionally outside the
+   * `runMessageListQuery` client-cache policy: older pages are additive and
+   * merged by the earlier-history layer in `services/message/cache`.
+   */
+  getEarlierMessages = async (
+    params: MessageReadQueryContext,
+    cursor: MessageRoundCursor,
+  ): Promise<MessageListPage> => {
+    // Agent-share pages read through `shareChat.getMessages`, which has no
+    // round cursor: report the start as reached so the shared view keeps its
+    // current window instead of hitting the authed endpoint.
+    if (params.agentShareId) return { messages: [], olderCursor: null };
+
+    if (supportsRoundCursor(params)) return readMessagesByRoundCursor(params, cursor);
+
+    const data = await lambdaClient.message.getMessages.query({
+      ...params,
+      before: { createdAt: new Date(cursor.createdAt), id: cursor.id },
+      ...workTypeOptIn(),
+    });
+
+    return { messages: data as unknown as UIChatMessage[] };
+  };
+
+  /**
+   * One older page of a compression group's members (see the
+   * `getCompressedGroupMembers` procedure), oldest first, plus the `untilId`
+   * of the page before it.
+   */
+  getCompressedGroupMembers = async (params: {
+    groupId: string;
+    topicId: string;
+    untilId: string;
+  }): Promise<{ messages: UIChatMessage[]; nextUntilId?: string }> => {
+    const page = await lambdaClient.message.getCompressedGroupMembers.query(params);
+
+    return page as unknown as { messages: UIChatMessage[]; nextUntilId?: string };
+  };
+
+  searchInTopic = async (params: {
+    keyword: string;
+    topicId: string;
+  }): Promise<TopicMessageSearchMatch[]> => {
+    return lambdaClient.message.searchInTopic.query(params);
   };
 
   diagnoseTopic = async (params: { agentId?: string | null; topicId: string }) => {
@@ -248,6 +339,7 @@ export class MessageService {
   };
 
   countMessages = async (params?: {
+    approximate?: boolean;
     endDate?: string;
     range?: [string, string];
     startDate?: string;
@@ -276,10 +368,12 @@ export class MessageService {
   };
 
   updateMessageError = async (id: string, value: ChatMessageError, ctx?: MessageQueryContext) => {
+    const error = normalizeHeterogeneousMessageError(normalizeChatMessageError(value));
+
     return lambdaClient.message.update.mutate({
       ...ctx,
       id,
-      value: { error: toPlainChatMessageError(value) },
+      value: { error },
     });
   };
 
@@ -309,22 +403,15 @@ export class MessageService {
     value: Partial<UpdateMessageParams>,
     ctx?: MessageQueryContext,
   ): Promise<UpdateMessageResult> => {
-    const nextValue =
-      'error' in value ? { ...value, error: toPlainChatMessageError(value.error) } : value;
-
     return lambdaClient.message.update.mutate({
       ...ctx,
       id,
-      value: nextValue,
+      value,
     });
   };
 
   updateMessageTranslate = async (id: string, translate: Partial<ChatTranslate> | false) => {
     return lambdaClient.message.updateTranslate.mutate({ id, value: translate as ChatTranslate });
-  };
-
-  updateMessageTTS = async (id: string, tts: Partial<ChatTTS> | false) => {
-    return lambdaClient.message.updateTTS.mutate({ id, value: tts });
   };
 
   updateMessageMetadata = async (
@@ -394,11 +481,20 @@ export class MessageService {
     return lambdaClient.message.removeMessage.mutate({ ...ctx, id });
   };
 
+  /**
+   * Moves the messages to the recycle bin. `permanent` hard-deletes instead —
+   * only for internal cleanup whose rows must never be restorable.
+   */
   removeMessages = async (
     ids: string[],
     ctx?: MessageQueryContext,
+    options?: { permanent?: boolean },
   ): Promise<UpdateMessageResult> => {
-    return lambdaClient.message.removeMessages.mutate({ ...ctx, ids });
+    return lambdaClient.message.removeMessages.mutate({
+      ...ctx,
+      ids,
+      ...(options?.permanent ? { permanent: true } : {}),
+    });
   };
 
   removeMessagesByAssistant = async (sessionId: string, topicId?: string) => {
@@ -431,15 +527,18 @@ export class MessageService {
     agentId: string;
     groupId?: string | null;
     messageIds: string[];
+    sourceGroupIds?: string[];
     threadId?: string | null;
     topicId: string;
   }): Promise<{
+    existingSummary?: string;
     messageGroupId: string;
     messages: UIChatMessage[];
     messagesToSummarize: UIChatMessage[];
   }> => {
     const result = await lambdaClient.message.createCompressionGroup.mutate(params);
     return {
+      existingSummary: result.existingSummary,
       messageGroupId: result.messageGroupId,
       messages: (result.messages || []) as unknown as UIChatMessage[],
       messagesToSummarize: (result.messagesToSummarize || []) as unknown as UIChatMessage[],

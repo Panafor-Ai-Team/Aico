@@ -2,56 +2,45 @@
 
 import { type BuiltinInspectorProps } from '@lobechat/types';
 import { Avatar, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { AlertTriangle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { inspectorTextStyles, shinyTextStyles } from '@/styles';
 
-import type { ActivateToolsParams, ActivateToolsState } from '../../../types';
-import { getActivateToolsDisplay } from '../../activateToolsDisplay';
+import type { ActivatedToolInfo, ActivateToolsParams, ActivateToolsState } from '../../../types';
 
-const styles = createStaticStyles(({ css }) => ({
-  notFoundHint: css`
-    flex-shrink: 0;
-    max-width: 100%;
-    font-size: 12px;
-    color: ${cssVar.colorWarning};
-  `,
-  tool: css`
-    overflow: hidden;
-    display: inline-flex;
-    flex-shrink: 1;
-    gap: 6px;
-    align-items: center;
-
-    min-width: 0;
-    padding-block: 2px;
-    padding-inline: 10px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 999px;
-
-    font-size: 12px;
-    color: ${cssVar.colorText};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  toolName: css`
-    overflow: hidden;
-    min-width: 0;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  tools: css`
-    display: inline-flex;
-    flex-wrap: wrap;
-    gap: 4px;
-    align-items: center;
-
-    margin-inline-start: 4px;
-  `,
-}));
+const styles = stylex.create({
+  notFoundHint: { flexShrink: 0, maxWidth: '100%', fontSize: '12px', color: cssVar.colorWarning },
+  tool: {
+    overflow: 'hidden',
+    display: 'inline-flex',
+    flexShrink: 1,
+    gap: '6px',
+    alignItems: 'center',
+    minWidth: '0',
+    paddingBlock: '2px',
+    paddingInline: '10px',
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: '999px',
+    fontSize: '12px',
+    color: cssVar.colorText,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  toolName: { overflow: 'hidden', minWidth: '0', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+  tools: {
+    display: 'inline-flex',
+    flexWrap: 'wrap',
+    gap: '4px',
+    alignItems: 'center',
+    marginInlineStart: '4px',
+  },
+});
 
 export const ActivateToolsInspector = memo<
   BuiltinInspectorProps<ActivateToolsParams, ActivateToolsState>
@@ -59,22 +48,25 @@ export const ActivateToolsInspector = memo<
   const { t } = useTranslation('plugin');
 
   const identifiers = args?.identifiers || partialArgs?.identifiers;
-  const { notFoundNames, requestedTools, visibleTools } = getActivateToolsDisplay(
-    identifiers,
-    pluginState,
-    t,
-  );
+  const activatedTools = pluginState?.activatedTools;
+  const notFoundList = pluginState?.notFound ?? [];
+  const requestedTools: ActivatedToolInfo[] =
+    identifiers?.map((id) => ({ apiCount: 0, identifier: id, name: id })) ?? [];
+  const visibleTools =
+    activatedTools && activatedTools.length > 0 ? activatedTools : requestedTools;
 
-  // Streaming / Loading: show the tools requested in the arguments
+  // Streaming / Loading: show identifiers from arguments
   if (isArgumentsStreaming || isLoading) {
     return (
-      <div className={cx(inspectorTextStyles.root, shinyTextStyles.shinyText)}>
-        <span>{t('builtins.lobe-activator.apiName.activateTools')}</span>
-        {requestedTools.length > 0 && (
-          <span className={styles.tools}>
-            {requestedTools.map((tool) => (
-              <span className={styles.tool} key={tool.identifier}>
-                <span className={styles.toolName}>{tool.name}</span>
+      <div className={inspectorTextStyles.root}>
+        <span className={shinyTextStyles.shinyText}>
+          {t('builtins.lobe-activator.apiName.activateTools')}
+        </span>
+        {identifiers && identifiers.length > 0 && (
+          <span {...stylex.props(styles.tools)}>
+            {identifiers.map((id) => (
+              <span {...stylex.props(styles.tool)} key={id}>
+                <span {...stylex.props(styles.toolName)}>{id}</span>
               </span>
             ))}
           </span>
@@ -84,8 +76,8 @@ export const ActivateToolsInspector = memo<
   }
 
   // Finished: show activated tool names with avatars; surface notFound in the title row
-  const hasNotFound = notFoundNames.length > 0;
-  const notFoundTitle = notFoundNames.join(', ');
+  const hasNotFound = notFoundList.length > 0;
+  const notFoundTitle = notFoundList.join(', ');
 
   return (
     <Flexbox
@@ -98,22 +90,22 @@ export const ActivateToolsInspector = memo<
       <span>{t('builtins.lobe-activator.apiName.activateTools')}</span>
       {hasNotFound && (
         <Tooltip title={notFoundTitle}>
-          <Flexbox horizontal className={styles.notFoundHint} gap={4}>
+          <Flexbox horizontal className={stylex.props(styles.notFoundHint).className} gap={4}>
             <Icon color={cssVar.colorWarning} icon={AlertTriangle} />
             <span>
               {t('builtins.lobe-activator.inspector.activateTools.notFoundCount', {
-                count: notFoundNames.length,
+                count: notFoundList.length,
               })}
             </span>
           </Flexbox>
         </Tooltip>
       )}
       {visibleTools.length > 0 && (
-        <span className={styles.tools}>
+        <span {...stylex.props(styles.tools)}>
           {visibleTools.map((tool) => (
-            <span className={styles.tool} key={tool.identifier}>
+            <span {...stylex.props(styles.tool)} key={tool.identifier}>
               {tool.avatar && <Avatar avatar={tool.avatar} size={14} title={tool.name} />}
-              <span className={styles.toolName}>{tool.name}</span>
+              <span {...stylex.props(styles.toolName)}>{tool.name}</span>
             </span>
           ))}
         </span>

@@ -2,7 +2,6 @@
  * @vitest-environment happy-dom
  */
 import { renderHook } from '@testing-library/react';
-import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useTopicActionsDropdownMenu } from './useDropdownMenu';
@@ -17,7 +16,11 @@ const confirmModalMock = vi.hoisted(() => vi.fn());
 const openWorkspaceDeleteAllModalMock = vi.hoisted(() => vi.fn());
 const removeSessionTopicsMock = vi.hoisted(() => vi.fn());
 const removeUnstarredTopicMock = vi.hoisted(() => vi.fn());
-const userMock = vi.hoisted(() => ({ currentUserId: 'user-1' as string | undefined }));
+const userMock = vi.hoisted(() => ({
+  currentUserId: 'user-1' as string | undefined,
+  topicShowRunningTime: true,
+  updatePreference: vi.fn(),
+}));
 
 const chatStoreMock = vi.hoisted(() => ({
   refreshTopic: vi.fn(),
@@ -25,7 +28,14 @@ const chatStoreMock = vi.hoisted(() => ({
   updateTopicStatus: vi.fn(),
 }));
 
-const messageMock = vi.hoisted(() => ({ info: vi.fn(), success: vi.fn() }));
+const messageMock = vi.hoisted(() => ({ error: vi.fn(), info: vi.fn(), success: vi.fn() }));
+const addFolderMock = vi.hoisted(() => ({
+  item: null as { key: string; label: string; onClick: () => void } | null,
+}));
+
+vi.mock('./useAddFolderMenuItem', () => ({
+  useAddFolderMenuItem: () => addFolderMock.item,
+}));
 
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => workspaceMock.activeWorkspaceId,
@@ -40,38 +50,35 @@ vi.mock('@/features/WorkspaceDeleteAllModal', () => ({
 }));
 
 vi.mock('@/store/user', () => ({
-  useUserStore: () => userMock.currentUserId,
+  useUserStore: (selector: (state: typeof userMock) => unknown) => selector(userMock),
 }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({
+vi.mock('@/store/user/selectors', () => ({
+  labPreferSelectors: { enableHeteroSessionImport: () => false },
+  preferenceSelectors: {
+    topicShowRunningTime: (s: typeof userMock) => s.topicShowRunningTime,
+  },
+  userProfileSelectors: { userId: (s: typeof userMock) => s.currentUserId },
+}));
+
+vi.mock('@lobehub/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   confirmModal: confirmModalMock,
   toast: messageMock,
 }));
 
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
+vi.mock('antd', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  App: {
+    useApp: () => ({
+      message: messageMock,
+      modal: {
+        confirm: vi.fn(),
+        error: vi.fn(),
+      },
+    }),
+  },
 }));
-
-vi.mock('@lobehub/ui', () => ({
-  Icon: () => null,
-}));
-
-vi.mock('antd', () => {
-  return {
-    App: {
-      useApp: () => ({
-        message: messageMock,
-        modal: {
-          confirm: vi.fn(),
-          error: vi.fn(),
-        },
-      }),
-    },
-    Upload: ({ children }: { children: ReactNode }) => <>{children}</>,
-  };
-});
 
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: (action: 'create_content' | 'edit_own_content') => ({
@@ -81,15 +88,57 @@ vi.mock('@/hooks/usePermission', () => ({
 }));
 
 vi.mock('@/store/chat', () => ({
-  useChatStore: (selector: (state: Record<string, unknown>) => unknown) =>
-    selector({
-      importTopic: vi.fn(),
-      removeSessionTopics: removeSessionTopicsMock,
-      removeUnstarredTopic: removeUnstarredTopicMock,
-      refreshTopic: chatStoreMock.refreshTopic,
-      topics: chatStoreMock.topics,
-      updateTopicStatus: chatStoreMock.updateTopicStatus,
-    }),
+  useChatStore: Object.assign(
+    (selector: (state: Record<string, unknown>) => unknown) =>
+      selector({
+        importTopic: vi.fn(),
+        removeSessionTopics: removeSessionTopicsMock,
+        removeUnstarredTopic: removeUnstarredTopicMock,
+        refreshTopic: chatStoreMock.refreshTopic,
+        topics: chatStoreMock.topics,
+        updateTopicStatus: chatStoreMock.updateTopicStatus,
+      }),
+    { getState: () => chatStoreMock },
+  ),
+}));
+
+// Each topic's linked PRs come from its Work rows; a fixture's `prStatus`
+// stands for one linked PR in that state.
+vi.mock('@/services/work', () => ({
+  workService: {
+    listTopicsPullRequests: vi.fn(async (ids: string[]) =>
+      Object.fromEntries(
+        chatStoreMock.topics.flatMap((topic) =>
+          ids.includes(topic.id as string) && topic.prStatus
+            ? [
+                [
+                  topic.id,
+                  [
+                    {
+                      identifier: 'lobehub/lobehub#1',
+                      linkedAt: new Date('2026-11-20T00:00:00Z'),
+                      number: 1,
+                      repoFullName: 'lobehub/lobehub',
+                      scm: null,
+                      source: 'created',
+                      status: topic.prStatus,
+                      title: null,
+                      url: null,
+                      vouched: true,
+                      workId: 'work-1',
+                    },
+                  ],
+                ],
+              ]
+            : [],
+        ),
+      ),
+    ),
+  },
+}));
+
+vi.mock('@/store/device/gitReview/store', () => ({
+  useGitReviewStore: { getState: () => ({ gitPullRequestDetailMap: {} }) },
 }));
 
 vi.mock('@/store/chat/selectors', () => ({
@@ -126,11 +175,69 @@ describe('useTopicActionsDropdownMenu', () => {
     removeSessionTopicsMock.mockReset();
     removeUnstarredTopicMock.mockReset();
     userMock.currentUserId = 'user-1';
+    userMock.topicShowRunningTime = true;
+    userMock.updatePreference.mockReset();
     chatStoreMock.topics = [];
     chatStoreMock.refreshTopic.mockReset();
     chatStoreMock.updateTopicStatus.mockReset();
     messageMock.info.mockReset();
     messageMock.success.mockReset();
+    addFolderMock.item = null;
+  });
+
+  it('leads the menu with the add-folder action when the agent works in folders', () => {
+    const onClick = vi.fn();
+    addFolderMock.item = { key: 'addFolder', label: 'workingDirectory.addFolder', onClick };
+
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const items = result.current()!;
+
+    expect(items[0]).toMatchObject({ key: 'addFolder', label: 'workingDirectory.addFolder' });
+    expect(items[1]).toMatchObject({ type: 'divider' });
+    expect(items[2]).toMatchObject({ key: 'displayItems' });
+
+    const addFolderItem = getMenuItem(items, 'addFolder');
+    if (addFolderItem && 'onClick' in addFolderItem) addFolderItem.onClick?.({} as never);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('omits the add-folder action for agents that do not work in folders', () => {
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const items = result.current()!;
+
+    expect(getMenuItem(items, 'addFolder')).toBeUndefined();
+    expect(items[0]).toMatchObject({ key: 'displayItems' });
+  });
+
+  /** @example A user who finds the timer crowding titles switches it off under "Display Items". */
+  it('offers a running-time switch right after the display items entry', () => {
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const items = result.current()!;
+
+    expect(items[1]).toMatchObject({
+      checked: true,
+      key: 'showRunningTime',
+      label: 'showRunningTime',
+      type: 'switch',
+    });
+
+    const item = items[1] as { onCheckedChange: (checked: boolean) => void };
+    item.onCheckedChange(false);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: false });
+  });
+
+  it('shows the running-time switch off when the user hid the timer', () => {
+    userMock.topicShowRunningTime = false;
+
+    const { result } = renderHook(() => useTopicActionsDropdownMenu());
+    const item = getMenuItem(result.current()!, 'showRunningTime') as {
+      checked: boolean;
+      onCheckedChange: (checked: boolean) => void;
+    };
+
+    expect(item.checked).toBe(false);
+    item.onCheckedChange(true);
+    expect(userMock.updatePreference).toHaveBeenCalledWith({ topicShowRunningTime: true });
   });
 
   it('disables topic write management actions for workspace viewers', () => {
@@ -143,41 +250,15 @@ describe('useTopicActionsDropdownMenu', () => {
     expect(getMenuItem(result.current()!, 'archiveMergedPullRequests')).toMatchObject({
       disabled: true,
     });
-    expect(getMenuItem(result.current()!, 'deleteUnstarred')).toMatchObject({ disabled: true });
-    expect(getMenuItem(result.current()!, 'deleteAll')).toMatchObject({ disabled: true });
+    expect(getMenuItem(result.current()!, 'deleteUnstarred')).toBeUndefined();
+    expect(getMenuItem(result.current()!, 'deleteAll')).toBeUndefined();
   });
 
-  it('keeps the personal delete-all copy', () => {
+  it('does not expose bulk delete actions in the topic menu', () => {
     const { result } = renderHook(() => useTopicActionsDropdownMenu());
-    const item = getMenuItem(result.current()!, 'deleteAll');
 
-    expect(item).toMatchObject({ label: 'actions.removeAll' });
-    if (item && 'onClick' in item) item.onClick?.({} as never);
-    expect(confirmModalMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: 'actions.confirmRemoveAll',
-        title: 'actions.removeAll',
-      }),
-    );
-  });
-
-  it('uses caller-scoped delete-all copy for workspace members', async () => {
-    workspaceMock.activeWorkspaceId = 'workspace-1';
-
-    const { result } = renderHook(() => useTopicActionsDropdownMenu());
-    const item = getMenuItem(result.current()!, 'deleteAll');
-
-    expect(item).toMatchObject({ label: 'actions.removeAllOwn' });
-    if (item && 'onClick' in item) item.onClick?.({} as never);
-    expect(confirmModalMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: 'actions.confirmRemoveAllOwn',
-        title: 'actions.removeAllOwn',
-      }),
-    );
-    expect(getMenuItem(result.current()!, 'deleteAllWorkspace')).toBeUndefined();
-    await confirmModalMock.mock.calls[0][0].onOk();
-    expect(removeSessionTopicsMock).toHaveBeenCalledWith('own');
+    expect(getMenuItem(result.current()!, 'deleteUnstarred')).toBeUndefined();
+    expect(getMenuItem(result.current()!, 'deleteAll')).toBeUndefined();
   });
 
   it('gives workspace owners separate own and workspace maintenance actions', async () => {
@@ -186,35 +267,25 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'own-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-1',
       },
       {
         id: 'other-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-2',
       },
     ];
 
     const { result } = renderHook(() => useTopicActionsDropdownMenu());
-    const ownItem = getMenuItem(result.current()!, 'deleteAll');
     const workspaceArchiveItem = getMenuItem(
       result.current()!,
       'archiveMergedPullRequestsWorkspace',
     );
     const workspaceUnstarredItem = getMenuItem(result.current()!, 'deleteUnstarredWorkspace');
     const workspaceItem = getMenuItem(result.current()!, 'deleteAllWorkspace');
-
-    expect(ownItem).toMatchObject({ label: 'actions.removeAllOwn' });
-    if (ownItem && 'onClick' in ownItem) ownItem.onClick?.({} as never);
-    await confirmModalMock.mock.calls[0][0].onOk();
-    expect(removeSessionTopicsMock).toHaveBeenCalledWith('own');
 
     expect(workspaceArchiveItem).toMatchObject({
       label: 'actions.archiveMergedPullRequestsWorkspace',
@@ -223,9 +294,12 @@ describe('useTopicActionsDropdownMenu', () => {
       workspaceArchiveItem.onClick?.({} as never);
     }
     expect(confirmModalMock).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: 'actions.confirmArchiveMergedPullRequestsWorkspace' }),
+      expect.objectContaining({
+        content: 'actions.confirmArchiveMergedPullRequestsWorkspace',
+        title: 'actions.archiveMergedPullRequestsWorkspace',
+      }),
     );
-    await confirmModalMock.mock.calls[1][0].onOk();
+    await confirmModalMock.mock.calls[0][0].onOk();
     expect(chatStoreMock.updateTopicStatus).toHaveBeenCalledTimes(2);
     expect(chatStoreMock.updateTopicStatus).toHaveBeenCalledWith({
       status: 'completed',
@@ -237,16 +311,16 @@ describe('useTopicActionsDropdownMenu', () => {
     });
 
     expect(workspaceUnstarredItem).toMatchObject({
-      label: 'actions.removeUnstarredWorkspace',
+      label: 'actions.removeUnpinnedWorkspace',
     });
     if (workspaceUnstarredItem && 'onClick' in workspaceUnstarredItem) {
       workspaceUnstarredItem.onClick?.({} as never);
     }
     expect(openWorkspaceDeleteAllModalMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        acknowledgeText: 'actions.confirmRemoveUnstarredWorkspaceAcknowledge',
-        description: 'actions.confirmRemoveUnstarredWorkspace',
-        title: 'actions.removeUnstarredWorkspace',
+        acknowledgeText: 'actions.confirmRemoveUnpinnedWorkspaceAcknowledge',
+        description: 'actions.confirmRemoveUnpinnedWorkspace',
+        title: 'actions.removeUnpinnedWorkspace',
       }),
     );
     await openWorkspaceDeleteAllModalMock.mock.calls[0][0].onConfirm();
@@ -270,17 +344,13 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'own-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-1',
       },
       {
         id: 'other-merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
         userId: 'user-2',
       },
@@ -288,7 +358,6 @@ describe('useTopicActionsDropdownMenu', () => {
 
     const { result } = renderHook(() => useTopicActionsDropdownMenu());
     const archiveItem = getMenuItem(result.current()!, 'archiveMergedPullRequests');
-    const deleteUnstarredItem = getMenuItem(result.current()!, 'deleteUnstarred');
 
     expect(archiveItem).toMatchObject({ label: 'actions.archiveMergedPullRequestsOwn' });
     if (archiveItem && 'onClick' in archiveItem) await archiveItem.onClick?.({} as never);
@@ -298,16 +367,8 @@ describe('useTopicActionsDropdownMenu', () => {
       topicId: 'own-merged',
     });
 
-    expect(deleteUnstarredItem).toMatchObject({ label: 'actions.removeUnstarredOwn' });
-    if (deleteUnstarredItem && 'onClick' in deleteUnstarredItem) {
-      deleteUnstarredItem.onClick?.({} as never);
-    }
-    expect(confirmModalMock.mock.calls[0][0]).toMatchObject({
-      content: 'actions.confirmRemoveUnstarredOwn',
-      title: 'actions.removeUnstarredOwn',
-    });
-    await confirmModalMock.mock.calls[0][0].onOk();
-    expect(removeUnstarredTopicMock).toHaveBeenCalledWith({ onlyOwn: true });
+    expect(getMenuItem(result.current()!, 'deleteUnstarred')).toBeUndefined();
+    expect(getMenuItem(result.current()!, 'deleteAll')).toBeUndefined();
     expect(getMenuItem(result.current()!, 'archiveMergedPullRequestsWorkspace')).toBeUndefined();
     expect(getMenuItem(result.current()!, 'deleteUnstarredWorkspace')).toBeUndefined();
   });
@@ -316,32 +377,22 @@ describe('useTopicActionsDropdownMenu', () => {
     chatStoreMock.topics = [
       {
         id: 'merged',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'active',
       },
       {
         id: 'open',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'OPEN' } } } },
-        },
+        prStatus: 'open',
         status: 'active',
       },
       {
         id: 'completed',
-        metadata: {
-          workingDirectoryConfig: {
-            git: { github: { pullRequest: { mergedAt: '2026-07-10T00:00:00Z' } } },
-          },
-        },
+        prStatus: 'merged',
         status: 'completed',
       },
       {
         id: 'unread',
-        metadata: {
-          workingDirectoryConfig: { git: { github: { pullRequest: { state: 'MERGED' } } } },
-        },
+        prStatus: 'merged',
         status: 'unread',
       },
     ];

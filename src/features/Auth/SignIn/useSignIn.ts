@@ -18,7 +18,7 @@ import {
   formatIranianPhoneForDisplay,
   normalizeIranianPhoneNumber,
 } from '@/libs/better-auth/phone';
-import { isBuiltinProvider, normalizeProviderId } from '@/libs/better-auth/utils/client';
+import { normalizeProviderId } from '@/libs/better-auth/utils/client';
 import { type LooseTFunction } from '@/types/looseTranslation';
 import { buildOnboardingRedirectUrl, sanitizeRedirectPath } from '@/utils/onboardingRedirect';
 
@@ -243,7 +243,7 @@ export const useSignIn = () => {
       const result = await signIn.email(
         { callbackURL: callbackUrl, email, password: values.password },
         {
-          onError: (ctx) => {
+          onError: (ctx: { error: { code?: string; message?: string; status?: number } }) => {
             console.error('Sign in error:', ctx.error);
             const code = String(ctx.error.code || '').toUpperCase();
             if (ctx.error.status === 403 && (code === 'BANNED_USER' || code === 'USER_BANNED')) {
@@ -312,22 +312,12 @@ export const useSignIn = () => {
       // First-time OAuth users land on onboarding first (phone verify is only for trial)
       const newUserCallbackURL = buildOnboardingRedirectUrl(callbackUrl);
       const additionalData = await getAdditionalData();
-      const signInWithAdditionalData = async () =>
-        isBuiltinProvider(normalizedProvider)
-          ? await signIn.social({
-              additionalData,
-              callbackURL: callbackUrl,
-              newUserCallbackURL,
-              provider: normalizedProvider,
-            })
-          : await signIn.oauth2({
-              additionalData,
-              callbackURL: callbackUrl,
-              newUserCallbackURL,
-              providerId: normalizedProvider,
-            });
-
-      const result = await signInWithAdditionalData();
+      const result = await signIn.social({
+        additionalData,
+        callbackURL: callbackUrl,
+        newUserCallbackURL,
+        provider: normalizedProvider,
+      });
 
       if (result && 'error' in result && result.error) throw result.error;
     } catch (error) {

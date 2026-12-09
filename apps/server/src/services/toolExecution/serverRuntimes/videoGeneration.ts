@@ -1,11 +1,5 @@
-import type {
-  VideoGenerationCreateVideoResult,
-  VideoGenerationModelSummary,
-} from '@lobechat/builtin-tool-video-generation';
-import {
-  isVideoGenerationProvider,
-  VideoGenerationIdentifier,
-} from '@lobechat/builtin-tool-video-generation';
+import type { VideoGenerationModelSummary } from '@lobechat/builtin-tool-video-generation';
+import { VideoGenerationIdentifier } from '@lobechat/builtin-tool-video-generation';
 import { VideoGenerationExecutionRuntime } from '@lobechat/builtin-tool-video-generation/executionRuntime';
 import type { AiProviderModelListItem, VideoModelParamsSchema } from 'model-bank';
 
@@ -16,8 +10,9 @@ import { generationRouter } from '@/server/routers/lambda/generation';
 import { generationTopicRouter } from '@/server/routers/lambda/generationTopic';
 import { videoRouter } from '@/server/routers/lambda/video';
 import { resolvePreferredGenerationBilling } from '@/server/services/aico/generationBilling';
-import { filterHiddenProviderModels } from '@/utils/aiProvider';
+import { runWithScheduledWorkScope } from '@/server/utils/scheduleAfterResponse';
 
+import { buildToolSpendOrigin } from './spendOrigin';
 import { type ServerRuntimeRegistration } from './types';
 
 const normalizeModel = (model: AiProviderModelListItem): VideoGenerationModelSummary => ({
@@ -30,16 +25,14 @@ const normalizeModel = (model: AiProviderModelListItem): VideoGenerationModelSum
 });
 
 export const videoGenerationRuntime: ServerRuntimeRegistration = {
-  factory: async (context) => {
+  factory: (context) => {
     if (!context.userId) {
       throw new Error('userId is required for Video Generation tool execution');
-    }
-    if (!context.serverDB) {
-      throw new Error('serverDB is required for Video Generation tool execution');
     }
 
     const callerContext = {
       clientIp: context.clientIp,
+      spendOrigin: buildToolSpendOrigin(context),
       userId: context.userId,
       workspaceId: context.workspaceId,
     };
@@ -48,11 +41,6 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
     const generationCaller = generationRouter.createCaller(callerContext);
     const generationTopicCaller = generationTopicRouter.createCaller(callerContext);
     const videoCaller = videoRouter.createCaller(callerContext);
-    const billingModel = new AicoBillingModel(context.serverDB);
-    const aicoBilling = await resolvePreferredGenerationBilling(
-      (userId) => billingModel.getOrCreateUserWallet(userId),
-      context.userId,
-    );
 
     return new VideoGenerationExecutionRuntime({
       createGenerationTopic: (type, title) =>
@@ -63,39 +51,49 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
             ? { visibility: context.agentVisibility }
             : {}),
         }),
-      // Same lambda as Create → Video (`videoService.createVideo` → video.createVideo).
-      createVideo: async (payload) =>
-        (await videoCaller.createVideo({
-          ...payload,
-          aicoBilling,
-        })) as VideoGenerationCreateVideoResult,
+      /**
+       * `generateVideo` waits for this generation inside the same request by polling its status.
+       * Outside a scheduled-work scope (e.g. the default local queue runtime), `after()` defers
+       * provider polling until the response is sent, so the wait would never see a terminal
+       * status. The scope makes `after()` start polling now; it keeps running after the scope
+       * returns.
+       */
+      createVideo: async (payload) => {
+        const billingModel = new AicoBillingModel(context.serverDB!);
+        const aicoBilling = await resolvePreferredGenerationBilling(
+          async (uid) => (await billingModel.getUserWallet(uid)) ?? null,
+          context.userId!,
+        );
+        return runWithScheduledWorkScope(() =>
+          videoCaller.createVideo({ ...payload, aicoBilling } as any),
+        );
+      },
       getGenerationStatus: async ({ asyncTaskId, generationId }) => {
         const result = await generationCaller.getGenerationStatus({ asyncTaskId, generationId });
-        return { ...result, asyncTaskId, generationId };
+        return {
+          ...result,
+          asyncTaskId,
+          generationId,
+        };
       },
+      getVideoModelLatencies: (models) => videoCaller.getModelLatencies({ models }),
       listVideoModels: async ({ provider, limit }) => {
         const runtimeState = await aiProviderCaller.getAiProviderRuntimeState({});
-        const enabledProviders = runtimeState.enabledVideoAiProviders
-          .filter((item) => isVideoGenerationProvider(item.id))
-          .filter((item) => !provider || item.id === provider);
-
+        const enabledProviders = provider
+          ? runtimeState.enabledVideoAiProviders.filter((item) => item.id === provider)
+          : runtimeState.enabledVideoAiProviders;
         const providers = await Promise.all(
           enabledProviders.map(async (item) => {
-            // Drop hidden models before the limit so they never consume result slots.
             const models = await aiModelCaller.getAiProviderModelList({
               enabled: true,
               id: item.id,
+              limit,
               type: 'video',
             });
-            const visibleModels = filterHiddenProviderModels(
-              models,
-              item.id,
-              runtimeState.hiddenBuiltinModels,
-            );
 
             return {
               id: item.id,
-              models: visibleModels.slice(0, limit).map(normalizeModel),
+              models: models.map(normalizeModel),
               name: item.name || item.id,
             };
           }),

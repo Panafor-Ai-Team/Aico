@@ -1,13 +1,15 @@
-import { type MenuProps } from '@lobehub/ui';
-import { Icon, Tooltip } from '@lobehub/ui';
-import { confirmModal, toast } from '@lobehub/ui/base-ui';
+import type { DropdownItem } from '@lobehub/ui';
+import { confirmModal, Icon, toast } from '@lobehub/ui';
 import { EyeOffIcon, FileText, GlobeIcon, PencilLine, Trash, UsersIcon } from 'lucide-react';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useKnowledgeBaseTransferMenuItem } from '@/business/client/hooks/useKnowledgeBaseTransferMenuItem';
+import { useFavoriteMenuItem } from '@/features/Favorites';
+import { libraryCoverOf } from '@/features/LibraryCover/presets';
 import { useCreateNewModal } from '@/features/LibraryModal';
+import { libraryFavoriteTarget } from '@/features/ResourceLibrary/libraryFavorite';
 import VisibilityConfirmContent from '@/features/VisibilityConfirmContent';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
@@ -15,9 +17,9 @@ import { useResourceManageable } from '@/hooks/useResourceManageable';
 import { useKnowledgeBaseStore } from '@/store/library';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-import { isForbiddenError } from '@/utils/forbiddenError';
 
 interface ActionProps {
+  avatar?: string | null;
   description?: string | null;
   id: string;
   name: string;
@@ -29,6 +31,7 @@ interface ActionProps {
 }
 
 export const useDropdownMenu = ({
+  avatar,
   id,
   name,
   description,
@@ -36,7 +39,7 @@ export const useDropdownMenu = ({
   toggleEditing,
   userId,
   visibility,
-}: ActionProps): (() => MenuProps['items']) => {
+}: ActionProps): (() => DropdownItem[]) => {
   const { t } = useTranslation(['file', 'common', 'chat', 'setting']);
 
   const removeKnowledgeBase = useKnowledgeBaseStore((s) => s.removeKnowledgeBase);
@@ -46,34 +49,31 @@ export const useDropdownMenu = ({
   const setKnowledgeBaseVisibility = useKnowledgeBaseStore((s) => s.setKnowledgeBaseVisibility);
   const { open } = useCreateNewModal();
   const { allowed: canEdit } = usePermission('edit_own_content');
+  // Cross-workspace move/copy follows the same creator-or-owner rule as the
+  // other ownership actions. Unavailable row actions are omitted from the
+  // compact menu instead of leaving members with disabled dead ends.
+  const canManage = useResourceManageable(userId);
   const transferMenuItems = useKnowledgeBaseTransferMenuItem(id);
+  // A row menu toggles that row, not the open page, so it does not show the page hotkey.
+  const favoriteMenuItem = useFavoriteMenuItem(libraryFavoriteTarget({ avatar, id, name }), {
+    showHotkey: false,
+  });
   const currentUserId = useUserStore(userProfileSelectors.userId);
-  const activeWorkspaceId = useActiveWorkspaceId();
-  // Visibility only exists inside a workspace: the server rejects these calls
-  // in personal mode ("visibility only applies inside a workspace"), where
-  // every library defaults to 'public' — so "Make private" always failed there.
   // Only the creator of a still-private KB sees the "Publish to workspace" entry.
   // Mirrors the file / agent / task one-way publish pattern.
   const isOwnPrivateKb =
-    !!activeWorkspaceId &&
-    visibility === 'private' &&
-    !!currentUserId &&
-    !!userId &&
-    userId === currentUserId;
+    visibility === 'private' && !!currentUserId && !!userId && userId === currentUserId;
   // Bidirectional counterpart: workspace-public KBs owned by the caller can be
   // pulled back to private via the same guarded server path.
   const isOwnPublicKb =
-    !!activeWorkspaceId &&
-    visibility === 'public' &&
-    !!currentUserId &&
-    !!userId &&
-    userId === currentUserId;
+    visibility === 'public' && !!currentUserId && !!userId && userId === currentUserId;
 
   // Member Permissions entry: navigates to the standalone permission page,
   // same as Agent. Private KBs are included — the creator configures what
   // members get the moment the KB is published. The manage flag rides the
   // list payload (creator or `KNOWLEDGE_BASE_UPDATE:all` curators), so no
   // per-row permission request is issued while rendering the sidebar.
+  const activeWorkspaceId = useActiveWorkspaceId();
   const wsNavigate = useWorkspaceAwareNavigate();
   const memberPermissionMenuItem = useMemo(
     () =>
@@ -91,13 +91,8 @@ export const useDropdownMenu = ({
     [activeWorkspaceId, permissionManageable, id, t, wsNavigate],
   );
 
-  // Row-level ownership: only the creator or a workspace owner may edit or
-  // delete a shared knowledge base — mirrors the server-side enforcement.
-  const canManage = useResourceManageable(userId);
-  const manageTooltip = canManage ? undefined : t('manageOnlyCreator', { ns: 'common' });
-
   const handleDelete = useCallback(() => {
-    if (!canEdit || !canManage) return;
+    if (!canEdit) return;
     if (!id) return;
 
     confirmModal({
@@ -108,25 +103,32 @@ export const useDropdownMenu = ({
       onOk: async () => {
         try {
           await removeKnowledgeBase(id);
-        } catch (error) {
-          toast.error(
-            isForbiddenError(error)
-              ? t('manageOnlyCreator', { ns: 'common' })
-              : t('operationFailed', { ns: 'common' }),
-          );
+        } catch {
+          toast.error(t('operationFailed', { ns: 'common' }));
         }
       },
       title: t('header.actions.deleteLibrary'),
     });
-  }, [canEdit, canManage, id, removeKnowledgeBase, t]);
+  }, [canEdit, id, removeKnowledgeBase, t]);
 
   const handleEditDescription = useCallback(() => {
-    if (!canEdit || !canManage) return;
+    if (!canEdit) return;
+    // The cover rides on the loaded list row, not on this sidebar item's props.
+    const { knowledgeBaseDetailMap, knowledgeBaseListMap } = useKnowledgeBaseStore.getState();
+    const library =
+      knowledgeBaseDetailMap[id] ??
+      Object.values(knowledgeBaseListMap)
+        .flat()
+        .find((item) => item.id === id);
     open({
       id,
-      initialValues: { description: description || '', name },
+      initialValues: {
+        cover: libraryCoverOf(library?.settings),
+        description: description || '',
+        name,
+      },
     });
-  }, [canEdit, canManage, description, id, name, open]);
+  }, [canEdit, description, id, name, open]);
 
   const handlePublish = useCallback(() => {
     if (!isOwnPrivateKb) return;
@@ -167,113 +169,101 @@ export const useDropdownMenu = ({
     });
   }, [isOwnPublicKb, id, setKnowledgeBaseVisibility, t]);
 
-  return useCallback(
-    () =>
+  return useCallback(() => {
+    // Assemble the menu as ordered groups and let the dividers fall out of which
+    // groups survived. Hand-wiring a divider next to each entry silently drops
+    // or duplicates separators as soon as one capability combination changes.
+    const groups: NonNullable<DropdownItem[]>[] = [
+      // Favorites are per member, so every member who sees the row can pin it.
+      favoriteMenuItem ? [favoriteMenuItem] : [],
+      // Content edits: gated by the workspace role only. Row ownership no longer
+      // gates them — the server accepts any member holding an `edit` grant.
+      canEdit
+        ? [
+            {
+              icon: <Icon icon={PencilLine} />,
+              key: 'rename',
+              label: t('rename', { ns: 'common' }),
+              onClick: (info: any) => {
+                info.domEvent?.stopPropagation();
+                if (!canEdit) return;
+                // Defer to next frame so the DropdownMenu fully finishes its
+                // close animation and event handlers before the Popover opens.
+                // Otherwise the tail-end mouseup/click bubbles to document and
+                // Popover's outside-click detection fires `onOpenChange(false)`
+                // one tick after we set it to true, causing the input to flash
+                // open and immediately snap shut.
+                requestAnimationFrame(() => toggleEditing(true));
+              },
+            },
+            {
+              icon: <Icon icon={FileText} />,
+              key: 'editDescription',
+              label: t('edit', { ns: 'common' }),
+              onClick: (info: any) => {
+                info.domEvent?.stopPropagation();
+                handleEditDescription();
+              },
+            },
+          ]
+        : [],
+      // Sharing: visibility switches plus the member-permission page.
       [
-        {
-          disabled: !canEdit || !canManage,
-          icon: <Icon icon={PencilLine} />,
-          key: 'rename',
-          label: manageTooltip ? (
-            <Tooltip title={manageTooltip}>
-              <span>{t('rename', { ns: 'common' })}</span>
-            </Tooltip>
-          ) : (
-            t('rename', { ns: 'common' })
-          ),
-          onClick: (info: any) => {
-            info.domEvent?.stopPropagation();
-            if (!canEdit || !canManage) return;
-            // Defer to next frame so the DropdownMenu fully finishes its
-            // close animation and event handlers before the Popover opens.
-            // Otherwise the tail-end mouseup/click bubbles to document and
-            // Popover's outside-click detection fires `onOpenChange(false)`
-            // one tick after we set it to true, causing the input to flash
-            // open and immediately snap shut.
-            requestAnimationFrame(() => toggleEditing(true));
-          },
-        },
-        {
-          disabled: !canEdit || !canManage,
-          icon: <Icon icon={FileText} />,
-          key: 'editDescription',
-          label: manageTooltip ? (
-            <Tooltip title={manageTooltip}>
-              <span>{t('edit', { ns: 'common' })}</span>
-            </Tooltip>
-          ) : (
-            t('edit', { ns: 'common' })
-          ),
-          onClick: (info: any) => {
-            info.domEvent?.stopPropagation();
-            handleEditDescription();
-          },
-        },
-        canEdit &&
-          isOwnPrivateKb && {
-            icon: <Icon icon={GlobeIcon} />,
-            key: 'publishToWorkspace',
-            label: t('library.publish'),
-            onClick: (info: any) => {
-              info.domEvent?.stopPropagation();
-              handlePublish();
-            },
-          },
-        canEdit && isOwnPrivateKb && { type: 'divider' },
-        canEdit &&
-          isOwnPublicKb && {
-            icon: <Icon icon={EyeOffIcon} />,
-            key: 'makePrivate',
-            label: t('makePrivate', { ns: 'common' }),
-            onClick: (info: any) => {
-              info.domEvent?.stopPropagation();
-              handleMakePrivate();
-            },
-          },
-        canEdit && isOwnPublicKb && { type: 'divider' },
+        canEdit && isOwnPrivateKb
+          ? {
+              icon: <Icon icon={GlobeIcon} />,
+              key: 'publishToWorkspace',
+              label: t('library.publish'),
+              onClick: (info: any) => {
+                info.domEvent?.stopPropagation();
+                handlePublish();
+              },
+            }
+          : null,
+        canEdit && isOwnPublicKb
+          ? {
+              icon: <Icon icon={EyeOffIcon} />,
+              key: 'makePrivate',
+              label: t('makePrivate', { ns: 'common' }),
+              onClick: (info: any) => {
+                info.domEvent?.stopPropagation();
+                handleMakePrivate();
+              },
+            }
+          : null,
         memberPermissionMenuItem,
-        memberPermissionMenuItem && { type: 'divider' },
-        ...(canEdit ? (transferMenuItems ?? []) : []),
-        { type: 'divider' },
-        {
-          danger: true,
-          disabled: !canEdit || !canManage,
-          icon: <Icon icon={Trash} />,
-          key: 'delete',
-          label: manageTooltip ? (
-            <Tooltip title={manageTooltip}>
-              <span>{t('delete', { ns: 'common' })}</span>
-            </Tooltip>
-          ) : (
-            t('delete', { ns: 'common' })
-          ),
-          onClick: handleDelete,
-        },
-      ].reduce<any[]>((items, item) => {
-        // Optional sections each add a divider; skip one that would follow
-        // another divider or start the menu, so no empty gaps appear.
-        if (!item) return items;
-        if ((item as any).type === 'divider') {
-          const previous = items.at(-1);
-          if (!previous || previous.type === 'divider') return items;
-          return [...items, { ...item, key: `divider-${items.length}` }];
-        }
-        return [...items, item];
-      }, []) as MenuProps['items'],
-    [
-      canEdit,
-      canManage,
-      manageTooltip,
-      t,
-      toggleEditing,
-      handleDelete,
-      handleEditDescription,
-      handlePublish,
-      handleMakePrivate,
-      isOwnPrivateKb,
-      isOwnPublicKb,
-      memberPermissionMenuItem,
-      transferMenuItems,
-    ],
-  );
+      ].filter(Boolean) as NonNullable<DropdownItem[]>,
+      // Cross-workspace move / copy: creator-or-owner only.
+      canEdit && canManage ? (transferMenuItems ?? []) : [],
+      canEdit
+        ? [
+            {
+              danger: true,
+              icon: <Icon icon={Trash} />,
+              key: 'delete',
+              label: t('delete', { ns: 'common' }),
+              onClick: handleDelete,
+            },
+          ]
+        : [],
+    ];
+
+    return groups
+      .filter((group) => group.length > 0)
+      .flatMap((group, index) => (index === 0 ? group : [{ type: 'divider' as const }, ...group]));
+  }, [
+    canEdit,
+    canManage,
+    favoriteMenuItem,
+    t,
+    toggleEditing,
+    handleDelete,
+    handleEditDescription,
+    handlePublish,
+    handleMakePrivate,
+    isOwnPrivateKb,
+    isOwnPublicKb,
+    memberPermissionMenuItem,
+    transferMenuItems,
+  ]);
 };

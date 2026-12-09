@@ -23,6 +23,14 @@ const aicoFolder = path.join(repoRoot, AICO_MIGRATIONS_FOLDER);
  * here: they are immutable once shipped.
  */
 const UPSTREAM_EDITS_OF_SHIPPED: Record<string, { hash: string; reason: string }> = {
+  '0090_enable_pg_search': {
+    hash: '5d0260c33b4e4efb28397e75e998ad04372c1a1a759609f3e83a2cf3ae3b4053',
+    reason: 'upstream v2.3.7 wrapped CREATE EXTENSION pg_search in DO $$ guard for non-pg_search DBs',
+  },
+  '0093_add_bm25_indexes_with_icu': {
+    hash: 'a5bf012f7128abd95e3bdab5af10383decfecd0c1766bc9d6eb98ee2d6152a4a',
+    reason: 'upstream v2.3.7 wrapped BM25 CREATE INDEX statements in DO $$ IF EXISTS (pg_search) guard',
+  },
   '0111_workspace_device_and_ai_infra_surrogate_pk': {
     hash: '911345132c80541af0c97406f06cb6d336f75d2a267121c81cef1a8dfa1d51b6',
     reason: 'comments only: internal issue ids removed (lobehub/lobehub#18327)',

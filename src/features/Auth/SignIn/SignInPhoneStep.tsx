@@ -3,7 +3,7 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
-import { Form, type FormInstance, type InputRef } from 'antd';
+import { Form, type FormInstance } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { Smartphone } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -49,7 +49,7 @@ export const SignInPhoneStep = ({
 }: SignInPhoneStepProps) => {
   const { t } = useTranslation('auth');
   const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
-  const phoneInputRef = useRef<InputRef>(null);
+  const phoneInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (step === 'phone') phoneInputRef.current?.focus();

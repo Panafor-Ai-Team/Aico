@@ -1,5 +1,4 @@
-import { Icon } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Icon } from '@lobehub/ui';
 import { AlertTriangle, RotateCw } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -32,7 +31,7 @@ const QuotaLimitError = memo<QuotaLimitErrorProps>(({ id, onRetry }) => {
           icon={<Icon icon={RotateCw} />}
           loading={loading}
           size={'small'}
-          type={'primary'}
+          variant={'primary'}
           onClick={() => (onRetry ? onRetry() : retryParentMessage())}
         >
           {t('unknownError.retry')}

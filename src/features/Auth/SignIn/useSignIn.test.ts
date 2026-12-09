@@ -60,6 +60,7 @@ vi.mock('@/libs/better-auth/utils/client', () => ({
 
 vi.mock('@lobechat/business-const', () => ({
   BRANDING_NAME: 'Panachat',
+  ORG_NAME: 'Panachat',
 }));
 
 vi.mock('@/business/client/hooks/useBusinessSignin', () => ({
@@ -389,8 +390,8 @@ describe('useSignIn', () => {
       expect(mockMessageError).not.toHaveBeenCalled();
     });
 
-    it('should call signIn.oauth2 for custom providers', async () => {
-      mockSignInOauth2.mockResolvedValue({ url: 'https://custom.com/auth' });
+    it('should call signIn.social for custom providers', async () => {
+      mockSignInSocial.mockResolvedValue({ url: 'https://custom.com/auth' });
 
       const { result } = renderHook(() => useSignIn());
 
@@ -398,10 +399,10 @@ describe('useSignIn', () => {
         await result.current.handleSocialSignIn('custom-oidc');
       });
 
-      expect(mockSignInOauth2).toHaveBeenCalledWith(
+      expect(mockSignInSocial).toHaveBeenCalledWith(
         expect.objectContaining({
           newUserCallbackURL: '/onboarding',
-          providerId: 'custom-oidc',
+          provider: 'custom-oidc',
         }),
       );
     });

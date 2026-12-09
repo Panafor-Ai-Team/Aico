@@ -1,16 +1,18 @@
 import type * as LobechatConstModule from '@lobechat/const';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { TRPCClientError } from '@trpc/client';
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { getDraft, removeDraft } from '@/features/ChatInput/draftStorage';
 import { agentService } from '@/services/agent';
 import { aiAgentService } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
 import { chatService } from '@/services/chat';
 import * as skillPreload from '@/services/chat/mecha/skillPreload';
 import { messageService } from '@/services/message';
-import { topicService } from '@/services/topic';
 import * as agentGroupStore from '@/store/agentGroup';
+import { useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors } from '@/store/aiInfra/slices/aiModel/selectors';
 import { setPendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import type {
@@ -20,25 +22,17 @@ import type {
 import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
+import { useDeviceStore } from '@/store/device';
+import { useDocumentStore } from '@/store/document';
 import { fileChatSelectors, useFileStore } from '@/store/file';
+import { type ProjectDirectory, useProjectDirectoryStore } from '@/store/projectWorkingDirectory';
 import { getSessionStoreState } from '@/store/session';
 import * as toolStoreModule from '@/store/tool';
-import { pageAgentRuntime } from '@/store/tool/slices/builtin/executors/pageAgentRuntime';
 import { useUserStore } from '@/store/user';
 
 import { useChatStore } from '../../../../store';
 import { createMockAgentConfig, createMockMessage, TEST_CONTENT, TEST_IDS } from './fixtures';
 import { resetTestEnvironment, setupMockSelectors, spyOnMessageService } from './helpers';
-
-// Keep zustand mock as it's needed globally
-vi.mock('zustand/traditional');
-
-// Aico capability gate (operator flags): off by default, as in production.
-const clientCapabilities = vi.hoisted(() => ({ goals: false }));
-vi.mock('@/store/serverConfig/capability', () => ({
-  isClientCapabilityEnabled: (capability: string) =>
-    capability === 'goals' ? clientCapabilities.goals : false,
-}));
 
 const executeHeterogeneousAgentMock = vi.hoisted(() => vi.fn());
 const mockConstEnv = vi.hoisted(() => ({ isDesktop: false }));
@@ -61,14 +55,25 @@ vi.mock('../transports/hetero/heterogeneousAgentExecutor', () => ({
   executeHeterogeneousAgent: (...args: any[]) => executeHeterogeneousAgentMock(...args),
 }));
 
+const getGeneralAccessMock = vi.hoisted(() => vi.fn());
+vi.mock('@/services/resourcePermission', () => ({
+  resourcePermissionService: { getGeneralAccess: getGeneralAccessMock },
+}));
+
 vi.mock('@/services/electron/localFileService', () => ({
   localFileService: mockLocalFileService,
 }));
 
+vi.mock('@/store/tool/slices/builtin/loadBuiltinSkills', () => ({
+  loadBuiltinSkill: async (identifier: string) =>
+    toolStoreModule
+      .getToolStoreState()
+      .builtinSkills.find((skill: any) => skill.identifier === identifier),
+  loadBuiltinSkills: async () => toolStoreModule.getToolStoreState().builtinSkills,
+}));
+
 // Mock lambdaClient to prevent network requests
 vi.mock('@/libs/trpc/client', () => ({
-  // Used by describeSendFailure to name non-JSON HTTP errors; plain errors have no status.
-  getNonJsonHttpStatus: vi.fn(() => undefined),
   lambdaClient: {
     session: {
       updateSession: {
@@ -102,6 +107,11 @@ afterEach(() => {
   executeHeterogeneousAgentMock.mockReset();
   mockConstEnv.isDesktop = false;
   setPendingTopicRepos(TEST_IDS.SESSION_ID, []);
+  // Zustand state and the window-backed agent context survive `restoreAllMocks`,
+  // so a cwd test that seeds a device (or a desktop path) would otherwise leak
+  // a working directory into every later send in this file.
+  useDeviceStore.setState({ deviceListMap: {} });
+  delete window.__LOBE_GLOBAL_AGENT_CONTEXT__;
   vi.restoreAllMocks();
 });
 
@@ -110,6 +120,64 @@ const createTestContext = (agentId: string = TEST_IDS.SESSION_ID) => ({
   agentId,
   topicId: null,
   threadId: null,
+});
+
+const createDefaultServerMessages = () => [
+  createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
+  createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
+];
+
+const createEmptyTopicPage = () => ({
+  currentPage: 0,
+  hasMore: false,
+  isExpandingPageSize: false,
+  isLoadingMore: false,
+  items: [],
+  pageSize: 20,
+  total: 0,
+});
+
+const createCodexSelectorOptions = () => ({
+  agentConfig: {
+    agencyConfig: {
+      heterogeneousProvider: { command: 'codex', type: 'codex' },
+    },
+  },
+});
+
+const createSendResponseWithTopic = (topicIdValue: string) => ({
+  assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+  messages: createDefaultServerMessages(),
+  topicId: topicIdValue,
+  topics: [],
+  userMessageId: TEST_IDS.USER_MESSAGE_ID,
+});
+
+const createSendResponseWithoutTopicId = () => ({
+  messages: createDefaultServerMessages(),
+  topics: [],
+  assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+  userMessageId: TEST_IDS.USER_MESSAGE_ID,
+});
+
+const createCreatedTopicResponse = (topicIdValue: string) => ({
+  assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+  isCreateNewTopic: true,
+  messages: [
+    createMockMessage({
+      id: TEST_IDS.USER_MESSAGE_ID,
+      role: 'user',
+      topicId: topicIdValue,
+    }),
+    createMockMessage({
+      id: TEST_IDS.ASSISTANT_MESSAGE_ID,
+      role: 'assistant',
+      topicId: topicIdValue,
+    }),
+  ],
+  topicId: topicIdValue,
+  topics: { items: [{ id: topicIdValue, title: 'Server Topic' }], total: 1 },
+  userMessageId: TEST_IDS.USER_MESSAGE_ID,
 });
 
 describe('ConversationLifecycle actions', () => {
@@ -308,12 +376,11 @@ describe('ConversationLifecycle actions', () => {
             }),
           }),
           expect.any(Object),
+          { creationOrigin: 'client' },
         );
-        expect(createCompressionGroupSpy).toHaveBeenCalledWith({
-          agentId,
-          messageIds: ['user-1', 'assistant-1'],
-          topicId,
-        });
+        expect(createCompressionGroupSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ agentId, messageIds: ['user-1', 'assistant-1'], topicId }),
+        );
       });
 
       it('should not process AI when onlyAddUserMessage is true', async () => {
@@ -372,7 +439,6 @@ describe('ConversationLifecycle actions', () => {
           useChatStore.setState({
             mainInputEditor: {
               getJSONState: vi.fn().mockReturnValue(clearedEditorState),
-              getMarkdownContent: vi.fn().mockReturnValue(''),
               setDocument,
               setJSONState,
             } as any,
@@ -435,6 +501,514 @@ describe('ConversationLifecycle actions', () => {
         expect(getJSONState).not.toHaveBeenCalled();
         expect(setJSONState).not.toHaveBeenCalled();
         expect(setDocument).not.toHaveBeenCalled();
+      });
+
+      // Regression: the send adopts its minted topic (clearing the staged
+      // directory) before the gateway transport runs, so the directory a
+      // project group "+" staged never reached the server and the topic was
+      // born outside the project.
+      it('carries the staged project directory into the gateway send of a new topic', async () => {
+        const { projectWorkingDirectoryService } =
+          await import('@/services/projectWorkingDirectory');
+        vi.spyOn(projectWorkingDirectoryService, 'resolve').mockResolvedValue({
+          data: { deviceId: 'device-85', id: 'dir-85', projectId: 'prj-1' },
+        } as any);
+        const { result } = renderHook(() => useChatStore());
+        const executeGatewayAgentSpy = vi.fn().mockResolvedValue({ topicId: 'tpc_new' });
+
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+            pendingNewTopicDirectory: {
+              agentId: TEST_IDS.SESSION_ID,
+              projectWorkingDirectoryId: 'dir-85',
+            },
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            message: 'Start in the directory',
+          });
+        });
+
+        expect(projectWorkingDirectoryService.resolve).toHaveBeenCalledWith('dir-85');
+        expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
+          expect.objectContaining({ projectWorkingDirectoryId: 'dir-85' }),
+        );
+      });
+
+      // Regression: every project send awaited `projectWorkingDirectory.resolve`
+      // before the optimistic pair was dispatched, so the message only appeared
+      // after a network round trip. The directory replica already holds the row.
+      describe('project directory read from the local replica', () => {
+        const directoryRow = {
+          deviceId: 'device-85',
+          environmentId: 'env-85',
+          id: 'dir-85',
+          instanceId: 'inst-85',
+          projectId: 'prj-1',
+        } as ProjectDirectory;
+
+        afterEach(() => {
+          useProjectDirectoryStore.setState({ directoriesMap: {} });
+        });
+
+        const sendWithPendingGateway = async (context: ReturnType<typeof createTestContext>) => {
+          const { projectWorkingDirectoryService } =
+            await import('@/services/projectWorkingDirectory');
+          const resolveSpy = vi.spyOn(projectWorkingDirectoryService, 'resolve');
+          let releaseGateway!: () => void;
+          const executeGatewayAgentSpy = vi.fn(
+            () =>
+              new Promise((resolve) => {
+                releaseGateway = () => resolve({ topicId: 'tpc_new' });
+              }),
+          );
+          useProjectDirectoryStore.setState({ directoriesMap: { all: [directoryRow] } });
+          act(() => {
+            useChatStore.setState({
+              executeGatewayAgent: executeGatewayAgentSpy as any,
+              isGatewayModeEnabled: () => true,
+            });
+          });
+
+          const { result } = renderHook(() => useChatStore());
+          let sendPromise!: Promise<unknown>;
+          await act(async () => {
+            sendPromise = result.current.sendMessage({ context, message: 'Project send' });
+          });
+          await waitFor(() => expect(executeGatewayAgentSpy).toHaveBeenCalled());
+
+          const optimisticUser = Object.values(useChatStore.getState().dbMessagesMap)
+            .flat()
+            .find((message) => message.role === 'user' && message.content === 'Project send');
+
+          await act(async () => {
+            releaseGateway();
+            await sendPromise;
+          });
+
+          return { executeGatewayAgentSpy, optimisticUser, resolveSpy };
+        };
+
+        it('dispatches a staged-directory send without awaiting resolve', async () => {
+          act(() => {
+            useChatStore.setState({
+              pendingNewTopicDirectory: {
+                agentId: TEST_IDS.SESSION_ID,
+                projectWorkingDirectoryId: 'dir-85',
+              },
+            });
+          });
+
+          const { executeGatewayAgentSpy, optimisticUser, resolveSpy } =
+            await sendWithPendingGateway(createTestContext());
+
+          expect(resolveSpy).not.toHaveBeenCalled();
+          expect(optimisticUser).toBeDefined();
+          expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
+            expect.objectContaining({ projectWorkingDirectoryId: 'dir-85' }),
+          );
+        });
+
+        it('dispatches a send in a directory-bound topic without awaiting resolve', async () => {
+          act(() => {
+            useChatStore.setState({
+              topicDetailMap: {
+                tpc_bound: {
+                  createdAt: Date.now(),
+                  id: 'tpc_bound',
+                  projectWorkingDirectoryId: 'dir-85',
+                  title: 'Bound',
+                  updatedAt: Date.now(),
+                } as any,
+              },
+            });
+          });
+
+          const { executeGatewayAgentSpy, optimisticUser, resolveSpy } =
+            await sendWithPendingGateway({ ...createTestContext(), topicId: 'tpc_bound' });
+
+          expect(resolveSpy).not.toHaveBeenCalled();
+          expect(optimisticUser).toBeDefined();
+          expect(executeGatewayAgentSpy).toHaveBeenCalled();
+        });
+      });
+
+      it('should restore the pre-send editor snapshot when a gateway send fails', async () => {
+        // Regression: the composer is cleared the instant Enter is pressed, and
+        // only the client-runtime branch put the text back. The gateway branch
+        // just logged, failed the op and deleted the optimistic pair — so a
+        // server-side start refusal (e.g. `Topic <id> remained busy while
+        // starting operation ...`, thrown by the reservation gate before the
+        // user message is ever persisted) made the message vanish with no trace
+        // and no way to recover what was typed.
+        const { result } = renderHook(() => useChatStore());
+        const inputEditorState = {
+          root: {
+            children: [
+              {
+                children: [{ text: 'Swallowed by gateway', type: 'text', version: 1 }],
+                type: 'paragraph',
+                version: 1,
+              },
+            ],
+            type: 'root',
+            version: 1,
+          },
+        };
+        const setDocument = vi.fn();
+        const setJSONState = vi.fn();
+        const executeGatewayAgentSpy = vi
+          .fn()
+          .mockRejectedValue(
+            new TRPCClientError('Topic tpc_test remained busy while starting operation'),
+          );
+
+        act(() => {
+          useChatStore.setState({
+            isGatewayModeEnabled: () => true,
+            executeGatewayAgent: executeGatewayAgentSpy,
+            mainInputEditor: {
+              getJSONState: vi.fn().mockReturnValue({ root: { children: [], type: 'root' } }),
+              setDocument,
+              setJSONState,
+            } as any,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            editorData: inputEditorState as any,
+            message: 'Swallowed by gateway',
+          });
+        });
+
+        const sendMessageOperation = Object.values(result.current.operations).find(
+          (operation) => operation.type === 'sendMessage',
+        );
+
+        // Prove the gateway branch actually ran and failed — otherwise a silent
+        // early bail would satisfy the restore assertions below by accident.
+        expect(executeGatewayAgentSpy).toHaveBeenCalled();
+        expect(sendMessageOperation?.status).toBe('failed');
+
+        expect(setJSONState).toHaveBeenCalledWith(inputEditorState);
+        expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBeTruthy();
+      });
+
+      it('should fire onPreflightFailure when a gateway send is refused before acceptance', async () => {
+        // Regression: the composer is cleared (text, uploads, context
+        // selections) the instant Enter is pressed. A gateway send the server
+        // refuses before persisting anything — e.g. a project-directory topic
+        // whose bound device is offline, rejected in turn setup — restored
+        // only the editor text via `restoreComposerAfterFailedSend`, so the
+        // cleared attachments and selections vanished. The lifecycle must
+        // also fire `onPreflightFailure`, the callback the composer uses to
+        // restore them.
+        const { result } = renderHook(() => useChatStore());
+        const onPreflightFailure = vi.fn();
+        const executeGatewayAgentSpy = vi
+          .fn()
+          .mockRejectedValue(
+            new TRPCClientError('Device is offline or working directory is unavailable'),
+          );
+
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+            mainInputEditor: {
+              getJSONState: vi.fn().mockReturnValue({ root: { children: [], type: 'root' } }),
+              setDocument: vi.fn(),
+              setJSONState: vi.fn(),
+            } as any,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            message: 'Send to an offline device',
+            onPreflightFailure,
+          });
+        });
+
+        // Prove the gateway branch actually ran and failed — otherwise a
+        // silent early bail would satisfy the assertion below by accident.
+        expect(executeGatewayAgentSpy).toHaveBeenCalled();
+        expect(onPreflightFailure).toHaveBeenCalledOnce();
+      });
+
+      it.each(['unchanged', 'edited', 'cleared'] as const)(
+        'preserves the %s live draft when a cancelled first send rolls back asynchronously',
+        async (change) => {
+          const context = createTestContext();
+          const draftKey = messageMapKey(context);
+          const snapshot = {
+            root: { children: [{ text: 'Cancelled first message' }], type: 'root' },
+          };
+          const latestDraft = {
+            root: {
+              children:
+                change === 'cleared' ? [] : [{ text: 'Cancelled first message with edits' }],
+              type: 'root',
+            },
+          };
+          let editorState = snapshot;
+          const editor = {
+            getJSONState: vi.fn(() => editorState),
+            setJSONState: vi.fn((state) => {
+              editorState = state;
+            }),
+          };
+          removeDraft(draftKey);
+          const executeGatewayAgent = vi.fn().mockImplementation(async (params) => {
+            const store = useChatStore.getState();
+            store.cancelOperation(params.parentOperationId);
+            store.cancelSendMessageInServer(params.messageContext, editor as any);
+            expect(editorState).toEqual(snapshot);
+            // User edits after restoration, before the aborted request unwinds.
+            await Promise.resolve();
+            if (change !== 'unchanged') editorState = latestDraft;
+            throw new DOMException('Stopped before dispatch', 'AbortError');
+          });
+          useChatStore.setState({ executeGatewayAgent, isGatewayModeEnabled: () => true });
+
+          await useChatStore.getState().sendMessage({
+            context,
+            editorData: snapshot as any,
+            inputEditor: editor as any,
+            message: 'Cancelled first message',
+          });
+
+          expect(executeGatewayAgent).toHaveBeenCalledOnce();
+          expect(getDraft(draftKey)).toEqual(change === 'unchanged' ? snapshot : latestDraft);
+          removeDraft(draftKey);
+        },
+      );
+
+      it('does not restore an accepted gateway message when stopped during setup', async () => {
+        const context = { ...createTestContext(), topicId: TEST_IDS.TOPIC_ID };
+        const setJSONState = vi.fn();
+        const editor = {
+          getJSONState: vi.fn().mockReturnValue({ content: 'already sent' }),
+          setDocument: vi.fn(),
+          setJSONState,
+        };
+        const executeGatewayAgent = vi.fn().mockImplementation(async (params) => {
+          params.onMessageAccepted();
+          useChatStore.getState().cancelSendMessageInServer(context, editor as any);
+          throw new DOMException('Stopped', 'AbortError');
+        });
+        useChatStore.setState({
+          executeGatewayAgent,
+          isGatewayModeEnabled: () => true,
+          mainInputEditor: editor as any,
+        });
+
+        await useChatStore.getState().sendMessage({
+          context,
+          editorData: { content: 'already sent' } as any,
+          message: 'already sent',
+        });
+
+        expect(executeGatewayAgent).toHaveBeenCalledOnce();
+        expect(setJSONState).not.toHaveBeenCalled();
+      });
+
+      it('should not restore the composer when gateway setup fails after message acceptance', async () => {
+        const { result } = renderHook(() => useChatStore());
+        const onPreflightFailure = vi.fn();
+        const setDocument = vi.fn();
+        const setJSONState = vi.fn();
+        const executeGatewayAgentSpy = vi.fn().mockImplementation(async (params) => {
+          params.onMessageAccepted();
+          throw new Error('gateway client initialization failed');
+        });
+
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+            mainInputEditor: {
+              getJSONState: vi.fn().mockReturnValue({ root: { children: [], type: 'root' } }),
+              setDocument,
+              setJSONState,
+            } as any,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            message: 'Already persisted',
+            onPreflightFailure,
+          });
+        });
+
+        const sendMessageOperation = Object.values(result.current.operations).find(
+          (operation) => operation.type === 'sendMessage',
+        );
+        expect(executeGatewayAgentSpy).toHaveBeenCalledOnce();
+        expect(setDocument).not.toHaveBeenCalled();
+        expect(setJSONState).not.toHaveBeenCalled();
+        // The message was accepted, so nothing the composer cleared is
+        // orphaned — restoring it would duplicate the persisted turn's data.
+        expect(onPreflightFailure).not.toHaveBeenCalled();
+        expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBeUndefined();
+      });
+
+      it('does not refill the global composer when a send names no editor of its own', async () => {
+        // Regression: an embedded reply (a task run's inline follow-up) passes
+        // `inputEditor: null` to say "no composer here". The lifecycle used to
+        // treat that null as "unset" and fall back to ChatStore's global editor,
+        // writing the failed message into a surface the send does not own.
+        const { result } = renderHook(() => useChatStore());
+        const setDocument = vi.fn();
+        const setJSONState = vi.fn();
+        const executeGatewayAgentSpy = vi
+          .fn()
+          .mockRejectedValue(
+            new TRPCClientError('Topic tpc_test remained busy while starting operation'),
+          );
+
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+            mainInputEditor: {
+              getJSONState: vi.fn().mockReturnValue({ root: { children: [], type: 'root' } }),
+              setDocument,
+              setJSONState,
+            } as any,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            inputEditor: null,
+            message: 'Typed into an inline reply',
+          });
+        });
+
+        const sendMessageOperation = Object.values(result.current.operations).find(
+          (operation) => operation.type === 'sendMessage',
+        );
+        // Prove the gateway branch ran and failed before asserting the global
+        // editor was left untouched.
+        expect(executeGatewayAgentSpy).toHaveBeenCalled();
+        expect(sendMessageOperation?.status).toBe('failed');
+        expect(setDocument).not.toHaveBeenCalled();
+        expect(setJSONState).not.toHaveBeenCalled();
+      });
+
+      it('should send a snapshot of the tracked server runs with a gateway send', async () => {
+        const context = { ...createTestContext(), topicId: TEST_IDS.TOPIC_ID };
+        const contextKey = messageMapKey(context);
+        const executeGatewayAgent = vi.fn().mockResolvedValue({ operationId: 'srv-new' });
+        useChatStore.setState({
+          executeGatewayAgent,
+          isGatewayModeEnabled: () => true,
+          operations: {
+            'op-finished-output': {
+              childOperationIds: [],
+              context,
+              id: 'op-finished-output',
+              metadata: { serverOperationId: 'srv-live', visibleLoadingDone: true },
+              status: 'running',
+              type: 'execServerAgentRuntime',
+            },
+            'op-not-started': {
+              childOperationIds: [],
+              context,
+              id: 'op-not-started',
+              metadata: { isAborting: true },
+              status: 'running',
+              type: 'execServerAgentRuntime',
+            },
+          } as any,
+          operationsByContext: { [contextKey]: ['op-finished-output', 'op-not-started'] },
+        });
+
+        await useChatStore.getState().sendMessage({ context, message: 'next turn' });
+
+        expect(executeGatewayAgent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            // Only runs that reached the server are useful to diagnose.
+            clientOperations: [
+              {
+                isAborting: undefined,
+                operationId: 'srv-live',
+                status: 'running',
+                visibleLoadingDone: true,
+              },
+            ],
+          }),
+        );
+      });
+
+      it('should restore the pre-send editor snapshot when a hetero send fails', async () => {
+        // Same silent-discard shape as the gateway branch above: persistence
+        // throws, the temp rows are cleaned up, and the typed text is gone.
+        mockConstEnv.isDesktop = true;
+        setupMockSelectors(createCodexSelectorOptions());
+
+        const { result } = renderHook(() => useChatStore());
+        const inputEditorState = {
+          root: {
+            children: [
+              {
+                children: [{ text: 'Swallowed by hetero', type: 'text', version: 1 }],
+                type: 'paragraph',
+                version: 1,
+              },
+            ],
+            type: 'root',
+            version: 1,
+          },
+        };
+        const setDocument = vi.fn();
+        const setJSONState = vi.fn();
+        const sendMessageInServerSpy = vi
+          .spyOn(aiChatService, 'sendMessageInServer')
+          .mockRejectedValue(
+            new TRPCClientError('Topic tpc_test remained busy while starting operation'),
+          );
+
+        act(() => {
+          useChatStore.setState({
+            mainInputEditor: {
+              getJSONState: vi.fn().mockReturnValue({ root: { children: [], type: 'root' } }),
+              setDocument,
+              setJSONState,
+            } as any,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: createTestContext(),
+            editorData: inputEditorState as any,
+            message: 'Swallowed by hetero',
+          });
+        });
+
+        const sendMessageOperation = Object.values(result.current.operations).find(
+          (operation) => operation.type === 'sendMessage',
+        );
+
+        // Prove the hetero persistence branch actually ran and failed.
+        expect(sendMessageInServerSpy).toHaveBeenCalled();
+        expect(sendMessageOperation?.status).toBe('failed');
+
+        expect(setJSONState).toHaveBeenCalledWith(inputEditorState);
+        expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBeTruthy();
       });
 
       it('should move and adopt a first-turn voice row without sending local-only history', async () => {
@@ -755,10 +1329,7 @@ describe('ConversationLifecycle actions', () => {
         });
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           userMessageId: TEST_IDS.USER_MESSAGE_ID,
         } as any);
 
@@ -860,15 +1431,7 @@ describe('ConversationLifecycle actions', () => {
             activeAgentId: agentId,
             activeTopicId: undefined,
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -949,103 +1512,11 @@ describe('ConversationLifecycle actions', () => {
         expect(result.current.operations[sendOperation!.id]?.status).toBe('failed');
       });
 
-      describe('follow-up send failure that is not a user cancel', () => {
-        const followUpContext = {
-          agentId: TEST_IDS.SESSION_ID,
-          threadId: null,
-          topicId: 'tpc_followup_test',
-        };
-
-        const sendFollowUp = async (error: unknown) => {
-          const { result } = renderHook(() => useChatStore());
-          const setDocument = vi.fn();
-          const setJSONState = vi.fn();
-
-          vi.spyOn(aiChatService, 'sendMessageInServer').mockRejectedValue(error);
-          act(() => {
-            useChatStore.setState({
-              mainInputEditor: {
-                getJSONState: vi.fn().mockReturnValue(undefined),
-                setDocument,
-                setJSONState,
-              } as any,
-            });
-          });
-
-          await act(async () => {
-            await result.current.sendMessage({
-              context: followUpContext,
-              message: 'how are you?',
-            });
-          });
-
-          const sendMessageOperation = Object.values(result.current.operations).find(
-            (operation) => operation.type === 'sendMessage',
-          );
-
-          return { sendMessageOperation, setDocument };
-        };
-
-        it('surfaces a non-tRPC error instead of silently dropping the message', async () => {
-          const { sendMessageOperation, setDocument } = await sendFollowUp(new TypeError('boom'));
-
-          expect(sendMessageOperation?.status).toBe('failed');
-          expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBe('boom');
-          expect(setDocument).toHaveBeenCalledWith('markdown', 'how are you?');
-        });
-
-        it('surfaces a network abort the user did not trigger', async () => {
-          const { sendMessageOperation, setDocument } = await sendFollowUp(
-            new TRPCClientError('signal is aborted without reason'),
-          );
-
-          expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBe(
-            'signal is aborted without reason',
-          );
-          expect(setDocument).toHaveBeenCalledWith('markdown', 'how are you?');
-        });
-
-        it('stays silent when the user cancelled the send', async () => {
-          const { result } = renderHook(() => useChatStore());
-          const setDocument = vi.fn();
-
-          vi.spyOn(aiChatService, 'sendMessageInServer').mockImplementation(async () => {
-            const op = Object.values(useChatStore.getState().operations).find(
-              (operation) => operation.type === 'sendMessage' && operation.status === 'running',
-            );
-            useChatStore.getState().cancelOperation(op!.id, 'User cancelled');
-            throw new TRPCClientError('The operation was aborted');
-          });
-          act(() => {
-            useChatStore.setState({
-              mainInputEditor: {
-                getJSONState: vi.fn().mockReturnValue(undefined),
-                setDocument,
-                setJSONState: vi.fn(),
-              } as any,
-            });
-          });
-
-          await act(async () => {
-            await result.current.sendMessage({ context: followUpContext, message: 'how are you?' });
-          });
-
-          const sendMessageOperation = Object.values(result.current.operations).find(
-            (operation) => operation.type === 'sendMessage',
-          );
-          expect(sendMessageOperation?.metadata.inputSendErrorMsg).toBeUndefined();
-          expect(setDocument).not.toHaveBeenCalled();
-        });
-      });
-
       it('should create user message and trigger AI processing', async () => {
         const { result } = renderHook(() => useChatStore());
 
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           topics: [],
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
         } as any);
@@ -1066,10 +1537,7 @@ describe('ConversationLifecycle actions', () => {
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
           .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
+            messages: createDefaultServerMessages(),
             topics: undefined,
             assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
             userMessageId: TEST_IDS.USER_MESSAGE_ID,
@@ -1171,15 +1639,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -1356,15 +1816,7 @@ describe('ConversationLifecycle actions', () => {
             executeClientAgent: vi.fn().mockReturnValue(executePromise),
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -1399,25 +1851,7 @@ describe('ConversationLifecycle actions', () => {
         ).toBe(true);
 
         await act(async () => {
-          resolveServerSend({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            isCreateNewTopic: true,
-            messages: [
-              createMockMessage({
-                id: TEST_IDS.USER_MESSAGE_ID,
-                role: 'user',
-                topicId: newTopicId,
-              }),
-              createMockMessage({
-                id: TEST_IDS.ASSISTANT_MESSAGE_ID,
-                role: 'assistant',
-                topicId: newTopicId,
-              }),
-            ],
-            topicId: newTopicId,
-            topics: { items: [{ id: newTopicId, title: 'Server Topic' }], total: 1 },
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          resolveServerSend(createCreatedTopicResponse(newTopicId) as any);
         });
 
         await waitFor(() =>
@@ -1445,6 +1879,18 @@ describe('ConversationLifecycle actions', () => {
       it('should snapshot the agent model onto the newTopic (top-level) when the send creates the topic', async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
+        vi.spyOn(aiModelSelectors, 'isModelHasReasoningControls').mockReturnValue(() => true);
+        let loaded = false;
+        vi.spyOn(aiModelSelectors, 'isModelReasoningConfigLoaded').mockReturnValue(() => loaded);
+        vi.spyOn(useAiInfraStore.getState(), 'ensureModelReasoningConfig').mockImplementation(
+          async () => {
+            await Promise.resolve();
+            loaded = true;
+          },
+        );
+        vi.spyOn(aiModelSelectors, 'modelReasoningConfig').mockReturnValue(() => ({
+          reasoningEffort: 'high',
+        }));
         const newTopicId = TEST_IDS.NEW_TOPIC_ID;
 
         act(() => {
@@ -1458,25 +1904,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            isCreateNewTopic: true,
-            messages: [
-              createMockMessage({
-                id: TEST_IDS.USER_MESSAGE_ID,
-                role: 'user',
-                topicId: newTopicId,
-              }),
-              createMockMessage({
-                id: TEST_IDS.ASSISTANT_MESSAGE_ID,
-                role: 'assistant',
-                topicId: newTopicId,
-              }),
-            ],
-            topicId: newTopicId,
-            topics: { items: [{ id: newTopicId, title: 'Server Topic' }], total: 1 },
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createCreatedTopicResponse(newTopicId) as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -1488,12 +1916,45 @@ describe('ConversationLifecycle actions', () => {
         expect(sendMessageInServerSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             newTopic: expect.objectContaining({
+              metadata: expect.objectContaining({ reasoningConfig: { reasoningEffort: 'high' } }),
               model: expect.any(String),
               provider: expect.any(String),
             }),
           }),
           expect.any(AbortController),
         );
+      });
+
+      it('reports an isolated gateway topic at acceptance and returns its ID', async () => {
+        const onTopicCreated = vi.fn();
+        const executeGatewayAgent = vi.fn().mockImplementation(async (params) => {
+          await params.onTopicCreated?.(TEST_IDS.NEW_TOPIC_ID);
+          expect(onTopicCreated).toHaveBeenCalledWith(TEST_IDS.NEW_TOPIC_ID);
+          useChatStore.getState().completeOperation(params.parentOperationId);
+          return {
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            topicId: TEST_IDS.NEW_TOPIC_ID,
+            userMessageId: TEST_IDS.USER_MESSAGE_ID,
+          };
+        });
+        useChatStore.setState({
+          executeGatewayAgent,
+          isGatewayModeEnabled: () => true,
+        });
+
+        const result = await useChatStore.getState().sendMessage({
+          context: {
+            agentId: TEST_IDS.SESSION_ID,
+            isNew: true,
+            isolatedTopic: true,
+            scope: 'main',
+          },
+          message: 'Continue the forwarded work',
+          onTopicCreated,
+        });
+
+        expect(onTopicCreated).toHaveBeenCalledTimes(1);
+        expect(result?.createdTopicId).toBe(TEST_IDS.NEW_TOPIC_ID);
       });
 
       it('should stop the sidebar spinner after a gateway send creates the topic', async () => {
@@ -1534,15 +1995,7 @@ describe('ConversationLifecycle actions', () => {
             isGatewayModeEnabled: () => true,
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -1647,118 +2100,9 @@ describe('ConversationLifecycle actions', () => {
         );
       });
 
-      it('should keep a model switch made during the optimistic-topic window instead of reverting to the send-time snapshot', async () => {
-        // Regression: switching the model right after hitting send (before the
-        // server confirms the real topicId) used to get silently reverted once
-        // resolveOptimisticTopic ran — it re-applied the stale `optimisticTopic`
-        // snapshot captured at send time, clobbering the interim switch that had
-        // only ever patched the placeholder row client-side.
-        const { result } = renderHook(() => useChatStore());
-        const agentId = TEST_IDS.SESSION_ID;
-        const topicKey = topicMapKey({ agentId });
-        const newTopicId = TEST_IDS.NEW_TOPIC_ID;
-
-        let resolveServerSend!: (value: any) => void;
-        const serverSendPromise = new Promise<any>((resolve) => {
-          resolveServerSend = resolve;
-        });
-
-        act(() => {
-          useChatStore.setState({
-            activeAgentId: agentId,
-            activeTopicId: undefined,
-            executeClientAgent: vi.fn().mockResolvedValue(undefined),
-            summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
-            topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
-            },
-          });
-        });
-
-        const sendMessageInServerSpy = vi
-          .spyOn(aiChatService, 'sendMessageInServer')
-          .mockReturnValue(serverSendPromise);
-        vi.spyOn(topicService, 'updateTopic').mockResolvedValue(undefined as any);
-
-        let sendPromise!: ReturnType<typeof result.current.sendMessage>;
-        act(() => {
-          sendPromise = result.current.sendMessage({
-            context: { agentId, threadId: null, topicId: null },
-            message: 'hello',
-          });
-        });
-
-        await waitFor(() => expect(sendMessageInServerSpy).toHaveBeenCalled());
-
-        const optimisticTopicId = useChatStore.getState().topicDataMap[topicKey]?.items[0]?.id;
-        // The placeholder carries a client-minted topic id; it is tracked in
-        // `creatingTopicIds` until the server confirms the send.
-        expect(useChatStore.getState().creatingTopicIds).toContain(optimisticTopicId);
-
-        // The user opens the model switcher and picks a different model while
-        // the topic is still the optimistic placeholder — this is what happens
-        // when someone switches models right after hitting send.
-        await act(async () => {
-          await useChatStore.getState().updateTopicModel(optimisticTopicId!, {
-            model: 'switched-model',
-            provider: 'switched-provider',
-          });
-        });
-
-        expect(
-          useChatStore
-            .getState()
-            .topicDataMap[topicKey]?.items.find((topic) => topic.id === optimisticTopicId)?.model,
-        ).toBe('switched-model');
-
-        // The server now confirms the real topicId for the message sent before
-        // the switch.
-        await act(async () => {
-          resolveServerSend({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            isCreateNewTopic: true,
-            messages: [
-              createMockMessage({
-                id: TEST_IDS.USER_MESSAGE_ID,
-                role: 'user',
-                topicId: newTopicId,
-              }),
-              createMockMessage({
-                id: TEST_IDS.ASSISTANT_MESSAGE_ID,
-                role: 'assistant',
-                topicId: newTopicId,
-              }),
-            ],
-            topicId: newTopicId,
-            topics: { items: [{ id: newTopicId, title: 'Server Topic' }], total: 1 },
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
-          await sendPromise;
-        });
-
-        const resolvedTopic = useChatStore
-          .getState()
-          .topicDataMap[topicKey]?.items.find((topic) => topic.id === newTopicId);
-        expect(resolvedTopic?.model).toBe('switched-model');
-      });
-
       it('should keep the sidebar spinner on through a hetero new-topic run and stop it at the end', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
 
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
@@ -1771,38 +2115,14 @@ describe('ConversationLifecycle actions', () => {
             activeTopicId: undefined,
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          isCreateNewTopic: true,
-          messages: [
-            createMockMessage({
-              id: TEST_IDS.USER_MESSAGE_ID,
-              role: 'user',
-              topicId: newTopicId,
-            }),
-            createMockMessage({
-              id: TEST_IDS.ASSISTANT_MESSAGE_ID,
-              role: 'assistant',
-              topicId: newTopicId,
-            }),
-          ],
-          topicId: newTopicId,
-          topics: { items: [{ id: newTopicId, title: 'Server Topic' }], total: 1 },
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createCreatedTopicResponse(newTopicId) as any,
+        );
 
         let resolveExecutor!: () => void;
         executeHeterogeneousAgentMock.mockImplementation(
@@ -1850,6 +2170,84 @@ describe('ConversationLifecycle actions', () => {
         );
       });
 
+      it('notifies an isolated hetero caller before execution and returns its created topic', async () => {
+        mockConstEnv.isDesktop = true;
+        setupMockSelectors(createCodexSelectorOptions());
+
+        const { result } = renderHook(() => useChatStore());
+        const agentId = TEST_IDS.SESSION_ID;
+        const topicKey = topicMapKey({ agentId });
+        const newTopicId = TEST_IDS.NEW_TOPIC_ID;
+
+        act(() => {
+          useChatStore.setState({
+            activeAgentId: agentId,
+            activeTopicId: undefined,
+            summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
+            topicDataMap: {
+              [topicKey]: createEmptyTopicPage(),
+            },
+          });
+        });
+
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createCreatedTopicResponse(newTopicId) as any,
+        );
+
+        let resolveExecutor!: () => void;
+        executeHeterogeneousAgentMock.mockImplementation(
+          (_getStore: unknown, opts: { operationId: string }) =>
+            new Promise<void>((resolve) => {
+              resolveExecutor = () => {
+                // The real executor settles its execHeterogeneousAgent op at
+                // the terminal; without this the leaked running op would keep
+                // the spinner on (and pollute later tests).
+                useChatStore.getState().completeOperation(opts.operationId);
+                resolve();
+              };
+            }),
+        );
+
+        const onTopicCreated = vi.fn();
+        const switchTopic = vi.spyOn(useChatStore.getState(), 'switchTopic');
+        let sendPromise!: ReturnType<typeof result.current.sendMessage>;
+        act(() => {
+          sendPromise = result.current.sendMessage({
+            context: { agentId, isNew: true, isolatedTopic: true, scope: 'main' },
+            onTopicCreated,
+            message: 'hello',
+          });
+        });
+
+        await waitFor(() => expect(executeHeterogeneousAgentMock).toHaveBeenCalled());
+
+        expect(onTopicCreated).toHaveBeenCalledWith(newTopicId);
+        expect(switchTopic).not.toHaveBeenCalled();
+
+        // The executor only writes the persisted `status === 'running'` (the
+        // run spinner's other driver) after startSession resolves — the running
+        // execHeterogeneousAgent operation must keep the spinner on while the
+        // executor starts up, or it blanks during a slow CLI startup.
+        expect(operationSelectors.isTopicVisiblyRunning(newTopicId)(useChatStore.getState())).toBe(
+          true,
+        );
+
+        await act(async () => {
+          resolveExecutor();
+          expect(await sendPromise).toEqual(
+            expect.objectContaining({ createdTopicId: newTopicId }),
+          );
+          // Let the fire-and-forget afterUserMessagePersisted title task settle
+          // inside this test instead of leaking into the next one.
+          await Promise.resolve();
+          await Promise.resolve();
+        });
+
+        expect(operationSelectors.isTopicVisiblyRunning(newTopicId)(useChatStore.getState())).toBe(
+          false,
+        );
+      });
+
       it('should keep a gateway optimistic topic in its pending repo project group', async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
@@ -1875,15 +2273,7 @@ describe('ConversationLifecycle actions', () => {
             executeGatewayAgent: executeGatewayAgentSpy,
             isGatewayModeEnabled: () => true,
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -1933,6 +2323,472 @@ describe('ConversationLifecycle actions', () => {
         });
       });
 
+      // A native (non-hetero) agent bound to a device resolves its cwd for the
+      // run (tools, {{workingDirectory}}) but used to leave the new topic
+      // unbound — By Project filed every such conversation under "No directory",
+      // and later turns re-resolved the agent-level default, so changing the
+      // agent's directory silently moved old topics to another project.
+      it('should bind a new gateway topic to a native agent device working directory', async () => {
+        mockConstEnv.isDesktop = true;
+        const deviceId = 'device-1';
+        const sourcePath = '/repo/lobehub';
+        const worktreePath = '/repo/lobehub/.worktrees/feat';
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: deviceId,
+              executionTarget: 'local',
+              workingDirByDevice: {
+                [deviceId]: {
+                  git: { activeWorktree: worktreePath },
+                  path: sourcePath,
+                  repoType: 'github',
+                },
+              },
+            },
+          },
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        const agentId = TEST_IDS.SESSION_ID;
+        const topicKey = topicMapKey({ agentId });
+        let resolveGateway!: () => void;
+        const gatewayPromise = new Promise<any>((resolve) => {
+          resolveGateway = () =>
+            resolve({
+              assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+              operationId: 'gateway-op-cwd',
+              topicId: TEST_IDS.NEW_TOPIC_ID,
+              userMessageId: TEST_IDS.USER_MESSAGE_ID,
+            });
+        });
+        const executeGatewayAgentSpy = vi.fn().mockReturnValue(gatewayPromise);
+
+        act(() => {
+          useChatStore.setState({
+            activeAgentId: agentId,
+            activeTopicId: undefined,
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+            topicDataMap: {
+              [topicKey]: createEmptyTopicPage(),
+            },
+          });
+        });
+
+        let sendPromise!: ReturnType<typeof result.current.sendMessage>;
+        act(() => {
+          sendPromise = result.current.sendMessage({
+            context: { agentId, threadId: null, topicId: null },
+            message: 'Bind me to the project',
+          });
+        });
+
+        await waitFor(() => expect(executeGatewayAgentSpy).toHaveBeenCalled());
+
+        // `workingDirectory` is the EFFECTIVE path (the checked-out worktree the
+        // run executes in); the config keeps the SOURCE repo, which is what
+        // By-Project groups on. The machine is recorded with it, so the next
+        // turn stays there after the agent default changes.
+        const expectedMetadata = {
+          boundDeviceId: deviceId,
+          workingDirectory: worktreePath,
+          workingDirectoryConfig: {
+            git: { activeWorktree: worktreePath },
+            path: sourcePath,
+            repoType: 'github',
+          },
+        };
+        expect(useChatStore.getState().topicDataMap[topicKey]?.items[0]).toEqual(
+          expect.objectContaining({ metadata: expectedMetadata }),
+        );
+        // Rides along to the server, which owns the real topic row.
+        expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            optimisticTopic: expect.objectContaining({ metadata: expectedMetadata }),
+          }),
+        );
+
+        await act(async () => {
+          resolveGateway();
+          await sendPromise;
+        });
+      });
+
+      it('should fall back to the bound device default cwd when the agent has no pick', async () => {
+        mockConstEnv.isDesktop = true;
+        const deviceId = 'device-1';
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: { boundDeviceId: deviceId, executionTarget: 'device' },
+          },
+        });
+        act(() => {
+          useDeviceStore.setState({
+            deviceListMap: { all: [{ defaultCwd: '/repo/default', deviceId, name: 'Mac' }] as any },
+          });
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        const agentId = TEST_IDS.SESSION_ID;
+        const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
+          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+          operationId: 'gateway-op-default-cwd',
+          topicId: TEST_IDS.NEW_TOPIC_ID,
+          userMessageId: TEST_IDS.USER_MESSAGE_ID,
+        });
+
+        act(() => {
+          useChatStore.setState({
+            activeAgentId: agentId,
+            activeTopicId: undefined,
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: { agentId, threadId: null, topicId: null },
+            message: 'Use the device default',
+          });
+        });
+
+        expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            optimisticTopic: expect.objectContaining({
+              metadata: {
+                boundDeviceId: deviceId,
+                workingDirectory: '/repo/default',
+                workingDirectoryConfig: { path: '/repo/default' },
+              },
+            }),
+          }),
+        );
+      });
+
+      // Client mode creates the topic itself (`sendMessageInServer`), so nothing
+      // downstream would ever write the cwd back — the metadata has to ride on
+      // the create call.
+      it('should bind a client-runtime new topic to the resolved working directory', async () => {
+        mockConstEnv.isDesktop = true;
+        const deviceId = 'device-1';
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: deviceId,
+              executionTarget: 'local',
+              workingDirByDevice: { [deviceId]: { path: '/repo/lobehub' } },
+            },
+          },
+        });
+
+        const sendMessageInServerSpy = vi
+          .spyOn(aiChatService, 'sendMessageInServer')
+          .mockResolvedValue(createSendResponseWithTopic(TEST_IDS.NEW_TOPIC_ID) as any);
+
+        const { result } = renderHook(() => useChatStore());
+        act(() => {
+          useChatStore.setState({ isGatewayModeEnabled: () => false });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: { agentId: TEST_IDS.SESSION_ID, threadId: null, topicId: null },
+            message: 'Bind me too',
+          });
+        });
+
+        expect(sendMessageInServerSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            newTopic: expect.objectContaining({
+              metadata: {
+                boundDeviceId: deviceId,
+                workingDirectory: '/repo/lobehub',
+                workingDirectoryConfig: { path: '/repo/lobehub' },
+              },
+            }),
+          }),
+          expect.any(AbortController),
+        );
+      });
+
+      // A native agent with no directory configured is a valid setup, but the
+      // topic still has to remember its machine — the client runtime creates
+      // it, so no server turn would stamp the device later.
+      it('should pin a client-runtime new topic to its device even without a directory', async () => {
+        mockConstEnv.isDesktop = true;
+        const deviceId = 'device-1';
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: { boundDeviceId: deviceId, executionTarget: 'local' },
+          },
+        });
+
+        const sendMessageInServerSpy = vi
+          .spyOn(aiChatService, 'sendMessageInServer')
+          .mockResolvedValue(createSendResponseWithTopic(TEST_IDS.NEW_TOPIC_ID) as any);
+
+        const { result } = renderHook(() => useChatStore());
+        act(() => {
+          useChatStore.setState({ isGatewayModeEnabled: () => false });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: { agentId: TEST_IDS.SESSION_ID, threadId: null, topicId: null },
+            message: 'No directory here',
+          });
+        });
+
+        expect(sendMessageInServerSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            newTopic: expect.objectContaining({ metadata: { boundDeviceId: deviceId } }),
+          }),
+          expect.any(AbortController),
+        );
+      });
+
+      it('should leave a plain-chat agent topic unbound', async () => {
+        mockConstEnv.isDesktop = true;
+        const deviceId = 'device-1';
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: deviceId,
+              executionTarget: 'local',
+              workingDirByDevice: { [deviceId]: { path: '/repo/lobehub' } },
+            },
+            // No execution environment at all — a directory would be noise, and
+            // By Project would file plain chats under a project they never used.
+            chatConfig: { ...createMockAgentConfig().chatConfig, enableAgentMode: false },
+          },
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        const agentId = TEST_IDS.SESSION_ID;
+        const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
+          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+          operationId: 'gateway-op-chat',
+          topicId: TEST_IDS.NEW_TOPIC_ID,
+          userMessageId: TEST_IDS.USER_MESSAGE_ID,
+        });
+
+        act(() => {
+          useChatStore.setState({
+            activeAgentId: agentId,
+            activeTopicId: undefined,
+            executeGatewayAgent: executeGatewayAgentSpy,
+            isGatewayModeEnabled: () => true,
+          });
+        });
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context: { agentId, threadId: null, topicId: null },
+            message: 'Just chatting',
+          });
+        });
+
+        expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            optimisticTopic: expect.not.objectContaining({ metadata: expect.anything() }),
+          }),
+        );
+      });
+
+      // The device `defaultCwd` level was added to the SEND path by the same
+      // change that started binding native topics, and it sits BETWEEN the
+      // legacy per-agent slot and the desktop/home fallback. A local
+      // heterogeneous CLI keys its sessions off the cwd
+      // (`~/.claude/projects/<encoded-cwd>/`), so reordering these levels moves
+      // an agent's whole session bucket and silently drops `--resume` — pin the
+      // order for the hetero path, which the native-agent cases above don't
+      // exercise (they never reach the desktop/home fallback at all).
+      describe('heterogeneous cwd precedence', () => {
+        const HETERO_DEVICE_ID = 'device-1';
+        const DESKTOP_PATH = '/Users/me/Desktop';
+
+        const setupHeteroRun = (agencyConfig: Record<string, any> = {}) => {
+          mockConstEnv.isDesktop = true;
+          setupMockSelectors({
+            agentConfig: {
+              agencyConfig: {
+                boundDeviceId: HETERO_DEVICE_ID,
+                executionTarget: 'local',
+                heterogeneousProvider: { command: 'codex', type: 'codex' },
+                ...agencyConfig,
+              },
+            },
+          });
+          executeHeterogeneousAgentMock.mockResolvedValue(undefined);
+
+          return vi
+            .spyOn(aiChatService, 'sendMessageInServer')
+            .mockResolvedValue(createSendResponseWithTopic(TEST_IDS.NEW_TOPIC_ID) as any);
+        };
+
+        const sendHeteroMessage = async () => {
+          const { result } = renderHook(() => useChatStore());
+          await act(async () => {
+            await result.current.sendMessage({
+              context: createTestContext(),
+              message: TEST_CONTENT.USER_MESSAGE,
+            });
+          });
+        };
+
+        beforeEach(() => {
+          // The desktop/home fallback is always available for a hetero CLI, so
+          // every case below has something to lose to.
+          window.__LOBE_GLOBAL_AGENT_CONTEXT__ = { desktopPath: DESKTOP_PATH };
+        });
+
+        it('snapshots the heterogeneous effort and speed into the first-send topic', async () => {
+          const sendSpy = setupHeteroRun({
+            heterogeneousProvider: {
+              args: ['-c', 'service_tier="fast"'],
+              command: 'codex',
+              effort: 'high',
+              type: 'codex',
+            },
+          });
+          await sendHeteroMessage();
+          expect(sendSpy.mock.calls[0][0].newTopic?.metadata).toMatchObject({
+            heteroEffort: 'high',
+            heteroSpeed: 'fast',
+          });
+        });
+
+        it('prefers the bound device defaultCwd over the desktop fallback', async () => {
+          const sendMessageInServerSpy = setupHeteroRun();
+          act(() => {
+            useDeviceStore.setState({
+              deviceListMap: {
+                all: [
+                  { defaultCwd: '/repo/device-default', deviceId: HETERO_DEVICE_ID, name: 'Mac' },
+                ] as any,
+              },
+            });
+          });
+
+          await sendHeteroMessage();
+
+          // The CLI actually spawns here — a regression sends it to ~/Desktop
+          // and the `--resume` session bucket moves with it.
+          expect(executeHeterogeneousAgentMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({
+              workingDirectory: '/repo/device-default',
+              workingDirectoryConfig: { path: '/repo/device-default' },
+            }),
+          );
+          // …and the topic is born pinned to the same directory.
+          expect(sendMessageInServerSpy).toHaveBeenCalledWith(
+            expect.objectContaining({
+              newTopic: expect.objectContaining({
+                metadata: {
+                  boundDeviceId: HETERO_DEVICE_ID,
+                  workingDirectory: '/repo/device-default',
+                  workingDirectoryConfig: { path: '/repo/device-default' },
+                },
+              }),
+            }),
+            expect.any(AbortController),
+          );
+        });
+
+        // The topic ran on another machine, where its cwd and CLI session live.
+        // An agent default of `local` must not pull its next turn onto this
+        // desktop — the run goes through the gateway to the topic's machine.
+        it('keeps a topic pinned to another machine off the in-process runtime', async () => {
+          setupHeteroRun();
+          const agentId = TEST_IDS.SESSION_ID;
+          const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            operationId: 'gateway-op-remote-topic',
+            topicId: 'remote-topic',
+            userMessageId: TEST_IDS.USER_MESSAGE_ID,
+          });
+          act(() => {
+            useChatStore.setState({
+              executeGatewayAgent: executeGatewayAgentSpy,
+              isGatewayModeEnabled: () => true,
+              topicDataMap: {
+                [topicMapKey({ agentId })]: {
+                  currentPage: 0,
+                  hasMore: false,
+                  isExpandingPageSize: false,
+                  isLoadingMore: false,
+                  items: [
+                    {
+                      agentId,
+                      createdAt: 0,
+                      id: 'remote-topic',
+                      metadata: {
+                        boundDeviceId: 'remote-device',
+                        workingDirectory: '/remote/repo',
+                      },
+                      title: 'Remote work',
+                      updatedAt: 0,
+                    } as any,
+                  ],
+                  pageSize: 20,
+                  total: 1,
+                },
+              },
+            });
+          });
+
+          const { result } = renderHook(() => useChatStore());
+          await act(async () => {
+            await result.current.sendMessage({
+              context: { agentId, threadId: null, topicId: 'remote-topic' },
+              message: 'Continue there',
+            });
+          });
+
+          expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+          expect(executeGatewayAgentSpy).toHaveBeenCalled();
+        });
+
+        it('keeps the agent per-device pick above the device defaultCwd', async () => {
+          setupHeteroRun({
+            workingDirByDevice: { [HETERO_DEVICE_ID]: { path: '/repo/agent-pick' } },
+          });
+          act(() => {
+            useDeviceStore.setState({
+              deviceListMap: {
+                all: [
+                  { defaultCwd: '/repo/device-default', deviceId: HETERO_DEVICE_ID, name: 'Mac' },
+                ] as any,
+              },
+            });
+          });
+
+          await sendHeteroMessage();
+
+          expect(executeHeterogeneousAgentMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ workingDirectory: '/repo/agent-pick' }),
+          );
+        });
+
+        it('still falls back to the desktop path when neither the agent nor the device has one', async () => {
+          setupHeteroRun();
+
+          await sendHeteroMessage();
+
+          // Inserting the defaultCwd level must not swallow the last resort: a
+          // hetero CLI always spawns somewhere, so an unconfigured agent still
+          // needs a directory (unlike a native one, which stays unbound).
+          expect(executeHeterogeneousAgentMock).toHaveBeenCalledWith(
+            expect.anything(),
+            expect.objectContaining({ workingDirectory: DESKTOP_PATH }),
+          );
+        });
+      });
+
       it('should rollback an optimistic topic if the create response resolves without a topic id', async () => {
         const { result } = renderHook(() => useChatStore());
         const agentId = TEST_IDS.SESSION_ID;
@@ -1945,25 +2801,14 @@ describe('ConversationLifecycle actions', () => {
             executeClientAgent: vi.fn().mockResolvedValue(undefined),
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
 
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           topics: undefined,
           userMessageId: TEST_IDS.USER_MESSAGE_ID,
         } as any);
@@ -2007,15 +2852,7 @@ describe('ConversationLifecycle actions', () => {
             executeClientAgent: vi.fn().mockResolvedValue(undefined),
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [groupKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [groupKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -2093,15 +2930,7 @@ describe('ConversationLifecycle actions', () => {
             executeClientAgent: vi.fn().mockResolvedValue(undefined),
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -2128,10 +2957,7 @@ describe('ConversationLifecycle actions', () => {
         await act(async () => {
           resolveServerSend({
             assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
+            messages: createDefaultServerMessages(),
             topics: undefined,
             userMessageId: TEST_IDS.USER_MESSAGE_ID,
           } as any);
@@ -2160,15 +2986,7 @@ describe('ConversationLifecycle actions', () => {
             executeClientAgent: vi.fn().mockResolvedValue(undefined),
             summaryTopicTitle: vi.fn().mockResolvedValue(undefined),
             topicDataMap: {
-              [topicKey]: {
-                currentPage: 0,
-                hasMore: false,
-                isExpandingPageSize: false,
-                isLoadingMore: false,
-                items: [],
-                pageSize: 20,
-                total: 0,
-              },
+              [topicKey]: createEmptyTopicPage(),
             },
           });
         });
@@ -2205,10 +3023,7 @@ describe('ConversationLifecycle actions', () => {
         await act(async () => {
           resolveServerSend({
             assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
+            messages: createDefaultServerMessages(),
             topics: undefined,
             userMessageId: TEST_IDS.USER_MESSAGE_ID,
           } as any);
@@ -2231,10 +3046,7 @@ describe('ConversationLifecycle actions', () => {
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
           .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
+            messages: createDefaultServerMessages(),
             topics: undefined,
             assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
             userMessageId: TEST_IDS.USER_MESSAGE_ID,
@@ -2821,10 +3633,7 @@ describe('ConversationLifecycle actions', () => {
           .mockResolvedValue({
             assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
             isCreateNewTopic: true,
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
+            messages: createDefaultServerMessages(),
             topicId: TEST_IDS.TOPIC_ID,
             userMessageId: TEST_IDS.USER_MESSAGE_ID,
           } as any);
@@ -2905,39 +3714,7 @@ describe('ConversationLifecycle actions', () => {
     });
 
     describe('page scope documentId injection', () => {
-      it('sends `/goal` as an ordinary turn while the goals capability is off', async () => {
-        const { result } = renderHook(() => useChatStore());
-        const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          operationId: 'op-goal',
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        });
-
-        act(() => {
-          useChatStore.setState({
-            executeGatewayAgent: executeGatewayAgentSpy,
-            isGatewayModeEnabled: () => true,
-          });
-        });
-
-        await act(async () => {
-          await result.current.sendMessage({
-            context: createTestContext(),
-            message: '/goal ship the homepage',
-          });
-        });
-
-        expect(executeGatewayAgentSpy).toHaveBeenCalledTimes(1);
-        expect(executeGatewayAgentSpy.mock.calls[0][0].selectedToolIds ?? []).not.toContain(
-          'lobe-goal',
-        );
-      });
-
       it('enables the task tool for a /goal gateway turn', async () => {
-        clientCapabilities.goals = true;
-        onTestFinished(() => {
-          clientCapabilities.goals = false;
-        });
         const { result } = renderHook(() => useChatStore());
         const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
@@ -2960,16 +3737,14 @@ describe('ConversationLifecycle actions', () => {
         });
 
         expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
-          expect.objectContaining({ selectedToolIds: ['lobe-goal'] }),
+          expect.objectContaining({ selectedToolIds: ['builtin-goal'] }),
         );
       });
 
       it('injects the active page documentId into the gateway context when scope is page', async () => {
         const { result } = renderHook(() => useChatStore());
 
-        const getCurrentDocIdSpy = vi
-          .spyOn(pageAgentRuntime, 'getCurrentDocId')
-          .mockReturnValue('doc-page-1');
+        useDocumentStore.setState({ activeDocumentId: 'doc-page-1' });
 
         const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
@@ -2996,7 +3771,6 @@ describe('ConversationLifecycle actions', () => {
           });
         });
 
-        expect(getCurrentDocIdSpy).toHaveBeenCalled();
         expect(executeGatewayAgentSpy).toHaveBeenCalledWith(
           expect.objectContaining({
             context: expect.objectContaining({ documentId: 'doc-page-1', scope: 'page' }),
@@ -3007,7 +3781,7 @@ describe('ConversationLifecycle actions', () => {
       it('does not inject documentId for non-page scope conversations', async () => {
         const { result } = renderHook(() => useChatStore());
 
-        vi.spyOn(pageAgentRuntime, 'getCurrentDocId').mockReturnValue('doc-page-1');
+        useDocumentStore.setState({ activeDocumentId: 'doc-page-1' });
 
         const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
@@ -3053,15 +3827,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -3102,15 +3868,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -3141,15 +3899,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -3179,15 +3929,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -3222,16 +3964,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topicId: TEST_IDS.TOPIC_ID,
-            topics: [],
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any);
 
         executeHeterogeneousAgentMock.mockResolvedValue(undefined);
 
@@ -3253,6 +3986,80 @@ describe('ConversationLifecycle actions', () => {
           }),
           expect.any(AbortController),
         );
+        expect(sendMessageInServerSpy).toHaveBeenCalledWith(
+          expect.objectContaining({
+            newTopic: expect.objectContaining({ model: 'default', provider: 'codex' }),
+          }),
+          expect.any(AbortController),
+        );
+      });
+
+      it('overrides the heterogeneous runtime with the active topic model', async () => {
+        mockConstEnv.isDesktop = true;
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              heterogeneousProvider: {
+                args: ['--model', 'global-model', '--mode', 'plan'],
+                model: 'global-model',
+                type: 'cursor',
+              },
+            },
+          },
+        });
+        const context = {
+          agentId: TEST_IDS.SESSION_ID,
+          threadId: null,
+          topicId: TEST_IDS.TOPIC_ID,
+        };
+        const topicKey = topicMapKey({ agentId: TEST_IDS.SESSION_ID });
+        act(() => {
+          useChatStore.setState({
+            activeAgentId: TEST_IDS.SESSION_ID,
+            activeTopicId: TEST_IDS.TOPIC_ID,
+            topicDataMap: {
+              [topicKey]: {
+                currentPage: 0,
+                hasMore: false,
+                items: [
+                  {
+                    createdAt: Date.now(),
+                    id: TEST_IDS.TOPIC_ID,
+                    model: 'topic-model',
+                    provider: 'cursor',
+                    title: 'Topic A',
+                    updatedAt: Date.now(),
+                  },
+                ],
+                pageSize: 20,
+                total: 1,
+              },
+            },
+          });
+        });
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
+        executeHeterogeneousAgentMock.mockResolvedValue(undefined);
+        const { result } = renderHook(() => useChatStore());
+
+        await act(async () => {
+          await result.current.sendMessage({
+            context,
+            message: TEST_CONTENT.USER_MESSAGE,
+          });
+        });
+
+        expect(executeHeterogeneousAgentMock).toHaveBeenCalledWith(
+          expect.any(Function),
+          expect.objectContaining({
+            heterogeneousProvider: {
+              args: ['--mode', 'plan'],
+              model: 'topic-model',
+              type: 'cursor',
+            },
+          }),
+        );
       });
 
       it('routes a legacy bare Qoder model to the desktop heterogeneous runtime without gateway mode', async () => {
@@ -3267,16 +4074,9 @@ describe('ConversationLifecycle actions', () => {
           });
         });
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topicId: TEST_IDS.TOPIC_ID,
-          topics: [],
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
         executeHeterogeneousAgentMock.mockResolvedValue(undefined);
 
         const { result } = renderHook(() => useChatStore());
@@ -3327,6 +4127,92 @@ describe('ConversationLifecycle actions', () => {
         expect(result.current.executeClientAgent).not.toHaveBeenCalled();
       });
 
+      it('routes Android Codex device execution to the gateway instead of the Provider API', async () => {
+        // Regression: Android (isDesktop=false) selected a remote macOS device
+        // for a Codex agent whose agencyConfig only carried the legacy
+        // `model: 'codex'` identity. Without recovering the hetero provider,
+        // selectRuntimeType fell through to `client` and POST /webapi/chat/codex
+        // returned InvalidProviderAPIKey.
+        mockConstEnv.isDesktop = false;
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: 'macos-device',
+              executionTarget: 'device',
+            },
+            model: 'codex',
+          },
+        });
+
+        const executeGatewayAgent = vi.fn().mockImplementation(async (params) => {
+          useChatStore.getState().completeOperation(params.parentOperationId);
+          return {
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            operationId: 'gateway-operation',
+            userMessageId: TEST_IDS.USER_MESSAGE_ID,
+          };
+        });
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent,
+            isGatewayModeEnabled: () => false,
+          });
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        await act(async () => {
+          await result.current.sendMessage({
+            message: TEST_CONTENT.USER_MESSAGE,
+            context: createTestContext(),
+          });
+        });
+
+        expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
+        expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+        expect(result.current.executeClientAgent).not.toHaveBeenCalled();
+      });
+
+      it('routes Android Codex with a configured heterogeneousProvider to the gateway', async () => {
+        mockConstEnv.isDesktop = false;
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: 'macos-device',
+              executionTarget: 'device',
+              heterogeneousProvider: { command: 'codex', type: 'codex' },
+            },
+            model: 'codex',
+          },
+        });
+
+        const executeGatewayAgent = vi.fn().mockImplementation(async (params) => {
+          useChatStore.getState().completeOperation(params.parentOperationId);
+          return {
+            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+            operationId: 'gateway-operation',
+            userMessageId: TEST_IDS.USER_MESSAGE_ID,
+          };
+        });
+        act(() => {
+          useChatStore.setState({
+            executeGatewayAgent,
+            isGatewayModeEnabled: () => false,
+          });
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        await act(async () => {
+          await result.current.sendMessage({
+            message: TEST_CONTENT.USER_MESSAGE,
+            context: createTestContext(),
+          });
+        });
+
+        expect(executeGatewayAgent).toHaveBeenCalledTimes(1);
+        expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
+        expect(result.current.executeClientAgent).not.toHaveBeenCalled();
+      });
+
       it('runs a workspace Codex local-device override in the desktop heterogeneous runtime', async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
@@ -3359,16 +4245,9 @@ describe('ConversationLifecycle actions', () => {
           useChatStore.setState({ executeGatewayAgent });
         });
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topicId: TEST_IDS.TOPIC_ID,
-          topics: [],
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
         executeHeterogeneousAgentMock.mockResolvedValue(undefined);
 
         const { result } = renderHook(() => useChatStore());
@@ -3405,16 +4284,9 @@ describe('ConversationLifecycle actions', () => {
           useChatStore.setState({ executeGatewayAgent });
         });
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topicId: TEST_IDS.TOPIC_ID,
-          topics: [],
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
 
         const { result } = renderHook(() => useChatStore());
         await act(async () => {
@@ -3428,13 +4300,17 @@ describe('ConversationLifecycle actions', () => {
         expect(executeHeterogeneousAgentMock).not.toHaveBeenCalled();
       });
 
-      it('uses the owner target and ignores a retained member override for a private Workspace Agent', async () => {
+      // The owner's own `local` pick lives in the per-user override even on a
+      // private Workspace Agent (the shared row must never reference a
+      // personal device — the server rejects it), so a `local` override must
+      // keep routing the owner's run to the in-process desktop runtime.
+      it("applies the owner's own local override for a private Workspace Agent", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
             agencyConfig: {
-              boundDeviceId: 'owner-device',
-              executionTarget: 'local',
+              boundDeviceId: 'shared-workspace-device',
+              executionTarget: 'device',
               executionTargetSelectionPolicy: 'fixed',
               heterogeneousProvider: { command: 'codex', type: 'codex' },
             },
@@ -3445,8 +4321,8 @@ describe('ConversationLifecycle actions', () => {
           workspaceUserPreference: {
             agentDeviceOverrides: {
               [TEST_IDS.SESSION_ID]: {
-                boundDeviceId: 'stale-workspace-device',
-                executionTarget: 'device',
+                boundDeviceId: 'owner-desktop',
+                executionTarget: 'local',
               },
             },
           },
@@ -3456,16 +4332,9 @@ describe('ConversationLifecycle actions', () => {
         act(() => {
           useChatStore.setState({ executeGatewayAgent });
         });
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topicId: TEST_IDS.TOPIC_ID,
-          topics: [],
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
         executeHeterogeneousAgentMock.mockResolvedValue(undefined);
 
         const { result } = renderHook(() => useChatStore());
@@ -3480,15 +4349,135 @@ describe('ConversationLifecycle actions', () => {
         expect(executeGatewayAgent).not.toHaveBeenCalled();
       });
 
-      it('should route new-topic heterogeneous streaming updates to the persisted topic key', async () => {
+      // A workspace admin who is not the author can store a personal `local`
+      // override (the picker and server both recognize management access), and
+      // runtime resolution must honor it even under a `fixed` selection
+      // policy — otherwise the send silently routes to the gateway instead of
+      // the admin's own desktop.
+      it("applies a workspace admin's local override under a fixed selection policy", async () => {
         mockConstEnv.isDesktop = true;
         setupMockSelectors({
           agentConfig: {
             agencyConfig: {
+              boundDeviceId: 'shared-workspace-device',
+              executionTarget: 'device',
+              executionTargetSelectionPolicy: 'fixed',
               heterogeneousProvider: { command: 'codex', type: 'codex' },
             },
           },
         });
+        const { agentByIdSelectors } = await import('@/store/agent/selectors');
+        vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(
+          () =>
+            ({ userId: 'author-user', visibility: 'public', workspaceId: 'workspace-1' }) as any,
+        );
+        const { rememberAgentManagementAccess, clearAgentManagementAccessCache } =
+          await import('@/helpers/agentManagementAccess');
+        useUserStore.setState({
+          user: { id: 'admin-user' } as any,
+          workspaceUserPreference: {
+            agentDeviceOverrides: {
+              [TEST_IDS.SESSION_ID]: {
+                boundDeviceId: 'admin-desktop',
+                executionTarget: 'local',
+              },
+            },
+          },
+        });
+        rememberAgentManagementAccess('admin-user', TEST_IDS.SESSION_ID, true);
+
+        const executeGatewayAgent = vi.fn().mockResolvedValue(undefined);
+        act(() => {
+          useChatStore.setState({ executeGatewayAgent });
+        });
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
+        executeHeterogeneousAgentMock.mockResolvedValue(undefined);
+
+        try {
+          const { result } = renderHook(() => useChatStore());
+          await act(async () => {
+            await result.current.sendMessage({
+              message: TEST_CONTENT.USER_MESSAGE,
+              context: createTestContext(),
+            });
+          });
+
+          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
+          expect(executeGatewayAgent).not.toHaveBeenCalled();
+        } finally {
+          clearAgentManagementAccessCache();
+          useUserStore.setState({ user: undefined as any });
+        }
+      });
+
+      // Same scenario on a COLD cache: the picker's hook never ran, so the
+      // send path must resolve management access from the server itself
+      // before choosing a runtime.
+      it("resolves an unprimed admin's access from the server before dispatch", async () => {
+        mockConstEnv.isDesktop = true;
+        setupMockSelectors({
+          agentConfig: {
+            agencyConfig: {
+              boundDeviceId: 'shared-workspace-device',
+              executionTarget: 'device',
+              executionTargetSelectionPolicy: 'fixed',
+              heterogeneousProvider: { command: 'codex', type: 'codex' },
+            },
+          },
+        });
+        const { agentByIdSelectors } = await import('@/store/agent/selectors');
+        vi.spyOn(agentByIdSelectors, 'getAgentById').mockReturnValue(
+          () =>
+            ({ userId: 'author-user', visibility: 'public', workspaceId: 'workspace-1' }) as any,
+        );
+        const { clearAgentManagementAccessCache } = await import('@/helpers/agentManagementAccess');
+        clearAgentManagementAccessCache();
+        getGeneralAccessMock.mockResolvedValue({ canManage: true });
+        useUserStore.setState({
+          user: { id: 'admin-user' } as any,
+          workspaceUserPreference: {
+            agentDeviceOverrides: {
+              [TEST_IDS.SESSION_ID]: {
+                boundDeviceId: 'admin-desktop',
+                executionTarget: 'local',
+              },
+            },
+          },
+        });
+
+        const executeGatewayAgent = vi.fn().mockResolvedValue(undefined);
+        act(() => {
+          useChatStore.setState({ executeGatewayAgent });
+        });
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any,
+        );
+        executeHeterogeneousAgentMock.mockResolvedValue(undefined);
+
+        try {
+          const { result } = renderHook(() => useChatStore());
+          await act(async () => {
+            await result.current.sendMessage({
+              message: TEST_CONTENT.USER_MESSAGE,
+              context: createTestContext(),
+            });
+          });
+
+          expect(getGeneralAccessMock).toHaveBeenCalledWith('agent', TEST_IDS.SESSION_ID);
+          expect(executeHeterogeneousAgentMock).toHaveBeenCalledTimes(1);
+          expect(executeGatewayAgent).not.toHaveBeenCalled();
+        } finally {
+          clearAgentManagementAccessCache();
+          getGeneralAccessMock.mockReset();
+          useUserStore.setState({ user: undefined as any });
+        }
+      });
+
+      it('should route new-topic heterogeneous streaming updates to the persisted topic key', async () => {
+        mockConstEnv.isDesktop = true;
+        setupMockSelectors(createCodexSelectorOptions());
 
         const createdTopicId = 'created-topic-id';
         const { result } = renderHook(() => useChatStore());
@@ -3558,13 +4547,7 @@ describe('ConversationLifecycle actions', () => {
 
       it('reconciles a persisted heterogeneous message but skips CLI execution after cancellation', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
         const { result } = renderHook(() => useChatStore());
         const controller = new AbortController();
         const onMessageAccepted = vi.fn();
@@ -3624,22 +4607,13 @@ describe('ConversationLifecycle actions', () => {
 
       it('should preserve the isNew marker for heterogeneous new-thread contexts', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
 
         const { result } = renderHook(() => useChatStore());
 
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           topicId: TEST_IDS.TOPIC_ID,
           userMessageId: TEST_IDS.USER_MESSAGE_ID,
         } as any);
@@ -3746,13 +4720,7 @@ describe('ConversationLifecycle actions', () => {
 
       it('should recover heterogeneous context selections from the persisted user message metadata', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
 
         const persistedContextSelections = [
           {
@@ -3797,13 +4765,7 @@ describe('ConversationLifecycle actions', () => {
 
       it('should materialize local file mention editor data into persisted tool-result snapshots', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
         mockLocalFileService.readLocalFile.mockResolvedValue({
           charCount: 17,
           content: 'export const x = 1;',
@@ -3817,16 +4779,7 @@ describe('ConversationLifecycle actions', () => {
         const { result } = renderHook(() => useChatStore());
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topicId: TEST_IDS.TOPIC_ID,
-            topics: [],
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithTopic(TEST_IDS.TOPIC_ID) as any);
 
         executeHeterogeneousAgentMock.mockResolvedValue(undefined);
 
@@ -3895,10 +4848,7 @@ describe('ConversationLifecycle actions', () => {
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
           isCreateNewTopic: true,
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           topicId: TEST_IDS.TOPIC_ID,
           topics: { items: [], total: 0 },
           userMessageId: TEST_IDS.USER_MESSAGE_ID,
@@ -3989,10 +4939,7 @@ describe('ConversationLifecycle actions', () => {
         const dispatchTopicSpy = vi.spyOn(result.current, 'internal_dispatchTopic');
 
         vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
+          messages: createDefaultServerMessages(),
           topics: { items: [{ id: 'new-topic', title: 'New Topic' }], total: 1 },
           topicId: 'new-topic',
           isCreateNewTopic: true,
@@ -4021,15 +4968,7 @@ describe('ConversationLifecycle actions', () => {
 
         const sendMessageInServerSpy = vi
           .spyOn(aiChatService, 'sendMessageInServer')
-          .mockResolvedValue({
-            messages: [
-              createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-              createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-            ],
-            topics: [],
-            assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-            userMessageId: TEST_IDS.USER_MESSAGE_ID,
-          } as any);
+          .mockResolvedValue(createSendResponseWithoutTopicId() as any);
 
         await act(async () => {
           await result.current.sendMessage({
@@ -4194,13 +5133,7 @@ describe('ConversationLifecycle actions', () => {
 
       it('should isolate a direct mention executed by a local heterogeneous agent', async () => {
         mockConstEnv.isDesktop = true;
-        setupMockSelectors({
-          agentConfig: {
-            agencyConfig: {
-              heterogeneousProvider: { command: 'codex', type: 'codex' },
-            },
-          },
-        });
+        setupMockSelectors(createCodexSelectorOptions());
 
         const targetAgentId = 'agent-direct-codex';
         const threadId = 'thread-direct-codex';
@@ -4416,15 +5349,9 @@ describe('ConversationLifecycle actions', () => {
       it('should keep supervisor delegation for multiple @agent mentions', async () => {
         const { result } = renderHook(() => useChatStore());
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topics: [],
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithoutTopicId() as any,
+        );
 
         await act(async () => {
           await result.current.sendMessage({
@@ -4477,15 +5404,9 @@ describe('ConversationLifecycle actions', () => {
       it('should forward mentionedAgents to the gateway for multi-mention when gateway mode is enabled', async () => {
         const { result } = renderHook(() => useChatStore());
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topics: [],
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithoutTopicId() as any,
+        );
 
         const executeGatewayAgentSpy = vi.fn().mockResolvedValue({
           assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
@@ -4558,15 +5479,9 @@ describe('ConversationLifecycle actions', () => {
           },
         } as any);
 
-        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
-          messages: [
-            createMockMessage({ id: TEST_IDS.USER_MESSAGE_ID, role: 'user' }),
-            createMockMessage({ id: TEST_IDS.ASSISTANT_MESSAGE_ID, role: 'assistant' }),
-          ],
-          topics: [],
-          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
-          userMessageId: TEST_IDS.USER_MESSAGE_ID,
-        } as any);
+        vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue(
+          createSendResponseWithoutTopicId() as any,
+        );
 
         await act(async () => {
           await result.current.sendMessage({
@@ -4872,10 +5787,13 @@ describe('ConversationLifecycle actions', () => {
         });
 
         // switchTopic should be called with the new topicId and clearNewKey option
-        expect(switchTopicSpy).toHaveBeenCalledWith(newTopicId, {
-          clearNewKey: true,
-          skipRefreshMessage: true,
-        });
+        expect(switchTopicSpy).toHaveBeenCalledWith(
+          newTopicId,
+          expect.objectContaining({
+            clearNewKey: true,
+            skipRefreshMessage: true,
+          }),
+        );
 
         // After new topic creation, the _new key should be cleared
         const messagesInNewKey = useChatStore.getState().messagesMap[newKey];

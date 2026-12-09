@@ -12,6 +12,7 @@ import {
   unstructuredChunks,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { insertInBatches } from '../utils/batchInsert';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 export class ChunkModel {
@@ -65,14 +66,18 @@ export class ChunkModel {
           ),
         );
 
-      const result = await trx
-        .insert(chunks)
-        .values(
-          params.map((p) =>
-            buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, p),
-          ),
-        )
-        .returning();
+      const result: (typeof chunks.$inferSelect)[] = [];
+      await insertInBatches(params, async (batch) => {
+        const created = await trx
+          .insert(chunks)
+          .values(
+            batch.map((p) =>
+              buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, p),
+            ),
+          )
+          .returning();
+        result.push(...created);
+      });
 
       const fileChunksData = result.map((chunk) => ({
         chunkId: chunk.id,
@@ -81,9 +86,7 @@ export class ChunkModel {
         workspaceId: this.workspaceId ?? null,
       }));
 
-      if (fileChunksData.length > 0) {
-        await trx.insert(fileChunks).values(fileChunksData);
-      }
+      await insertInBatches(fileChunksData, (batch) => trx.insert(fileChunks).values(batch));
 
       return result;
     });

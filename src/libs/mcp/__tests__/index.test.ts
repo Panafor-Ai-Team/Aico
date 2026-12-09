@@ -1,5 +1,5 @@
 import { createRequire } from 'node:module';
-import { dirname, join } from 'node:path';
+import path from 'node:path';
 import { inspect } from 'node:util';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,9 +11,9 @@ const debugLog = vi.hoisted(() => vi.fn());
 vi.mock('debug', () => ({ default: () => debugLog }));
 
 const require = createRequire(import.meta.url);
-const mcpHelloWorldRoot = dirname(require.resolve('mcp-hello-world/package.json'));
+const mcpHelloWorldRoot = path.dirname(require.resolve('mcp-hello-world/package.json'));
 /** Local stdio entry (see mcp-hello-world `bin`); avoids `npx` so npm never reads this repo's overrides. */
-const mcpHelloWorldStdio = join(mcpHelloWorldRoot, 'build', 'stdio.js');
+const mcpHelloWorldStdio = path.join(mcpHelloWorldRoot, 'build', 'stdio.js');
 
 describe('MCPClient', () => {
   // --- Updated Stdio Transport tests ---
@@ -38,8 +38,7 @@ describe('MCPClient', () => {
     }, TIMEOUT);
 
     afterEach(async () => {
-      // Assume SDK client/transport handles process termination gracefully
-      // If processes leak, more explicit cleanup might be needed here
+      await mcpClient?.disconnect();
     }, TIMEOUT);
 
     it(
@@ -60,6 +59,40 @@ describe('MCPClient', () => {
 
         // Expect the tools defined in mock-sdk-server.ts
         expect(result).toMatchSnapshot();
+      },
+      TIMEOUT,
+    );
+
+    it(
+      'refreshes all pages past a fresh SDK cache entry and rejects a nonterminating listing',
+      async () => {
+        const page = (name: string, nextCursor?: string) => ({
+          nextCursor,
+          tools: [{ name, inputSchema: { type: 'object' as const } }],
+          ttlMs: 60_000,
+        });
+        const request = vi.spyOn(mcpClient['mcp'], 'request');
+        try {
+          request.mockResolvedValueOnce(page('A'));
+          await expect(mcpClient.listTools()).resolves.toMatchObject([{ name: 'A' }]);
+          request.mockResolvedValueOnce(page('B', 'page-2')).mockResolvedValueOnce(page('C'));
+          await expect(mcpClient.listTools({ refreshCatalog: true })).resolves.toMatchObject([
+            { name: 'B' },
+            { name: 'C' },
+          ]);
+          request
+            .mockResolvedValueOnce(page('D', 'again'))
+            .mockResolvedValueOnce(page('D', 'again'));
+          await expect(mcpClient.listTools({ refreshCatalog: true })).rejects.toThrow(
+            'repeated pagination cursor',
+          );
+          await expect(mcpClient.listTools()).resolves.toMatchObject([
+            { name: 'B' },
+            { name: 'C' },
+          ]);
+        } finally {
+          request.mockRestore();
+        }
       },
       TIMEOUT,
     );
@@ -193,6 +226,61 @@ describe('MCPClient', () => {
     });
   });
 
+  // Session expiration handling (remote MCP server restarted → stale session id)
+  describe('Session expiration', () => {
+    const sessionError = new Error(
+      'Error POSTing to endpoint (HTTP 400): Bad Request: No valid session ID provided',
+    );
+
+    const buildClient = (mcp: Record<string, any>) => {
+      const client = new MCPClient({
+        name: 'HTTP Test Connection',
+        type: 'http',
+        url: 'https://example.com/mcp',
+      });
+      // The elicitation adapter holds this same SDK instance; stub its methods in place.
+      Object.assign(client['mcp'], { getProtocolEra: vi.fn().mockReturnValue('legacy'), ...mcp });
+      return client;
+    };
+
+    it('callTool should normalize an expired-session error into NoValidSessionId', async () => {
+      const client = buildClient({ callTool: vi.fn().mockRejectedValue(sessionError) });
+
+      await expect(client.callTool('echo', {})).rejects.toThrow('NoValidSessionId');
+    });
+
+    it('callTool should rethrow non-session errors untouched', async () => {
+      const otherError = new Error('boom');
+      const client = buildClient({ callTool: vi.fn().mockRejectedValue(otherError) });
+
+      await expect(client.callTool('echo', {})).rejects.toBe(otherError);
+    });
+
+    it('listTools should normalize an expired-session error into NoValidSessionId', async () => {
+      const client = buildClient({ listTools: vi.fn().mockRejectedValue(sessionError) });
+
+      await expect(client.listTools()).rejects.toThrow('NoValidSessionId');
+    });
+
+    it('listTools should preserve non-session errors', async () => {
+      const client = buildClient({ listTools: vi.fn().mockRejectedValue(new Error('boom')) });
+
+      await expect(client.listTools()).rejects.toThrow('boom');
+    });
+
+    it('listResources should normalize an expired-session error into NoValidSessionId', async () => {
+      const client = buildClient({ listResources: vi.fn().mockRejectedValue(sessionError) });
+
+      await expect(client.listResources()).rejects.toThrow('NoValidSessionId');
+    });
+
+    it('listPrompts should normalize an expired-session error into NoValidSessionId', async () => {
+      const client = buildClient({ listPrompts: vi.fn().mockRejectedValue(sessionError) });
+
+      await expect(client.listPrompts()).rejects.toThrow('NoValidSessionId');
+    });
+  });
+
   describe('Log redaction', () => {
     const remoteErrorSecret = 'remote-generated-secret';
     const remoteErrorCodeSecret = 'remote-error-code-secret';
@@ -228,7 +316,7 @@ describe('MCPClient', () => {
 
     const buildClient = (mcp: Record<string, unknown>) => {
       const client = new MCPClient(sensitiveConnection);
-      (client as any).mcp = mcp;
+      Object.assign(client['mcp'], { getProtocolEra: vi.fn().mockReturnValue('legacy'), ...mcp });
       return client;
     };
 
@@ -280,11 +368,10 @@ describe('MCPClient', () => {
       },
     ])('redacts remote errors from $method logs', async ({ invoke, method }) => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-      const client = buildClient({
-        [method]: vi.fn().mockRejectedValue(new Error(remoteErrorSecret)),
-      });
+      const error = new Error(remoteErrorSecret);
+      const client = buildClient({ [method]: vi.fn().mockRejectedValue(error) });
 
-      await expect(invoke(client)).resolves.toEqual([]);
+      await expect(invoke(client)).rejects.toBe(error);
 
       expectLogsToBeRedacted(consoleError);
     });

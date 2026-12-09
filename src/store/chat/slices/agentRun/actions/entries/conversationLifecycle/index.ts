@@ -3,38 +3,37 @@ import { createCallAgentManifest } from '@lobechat/builtin-tool-agent-management
 import { GoalIdentifier, isGoalPrompt } from '@lobechat/builtin-tool-goal';
 import { isDesktop, isHeterogeneousAgentModelId, LOADING_FLAT } from '@lobechat/const';
 import { formatSelectedSkillsContext, formatSelectedToolsContext } from '@lobechat/context-engine';
-import { isRemoteHeterogeneousType } from '@lobechat/heterogeneous-agents';
+import { collectHeteroAttachedFiles } from '@lobechat/heterogeneous-agents';
 import type {
-  ChatAudioItem,
-  ChatImageItem,
-  ChatThreadType,
   ChatTopicMetadata,
-  ChatVideoItem,
   ConversationContext,
   MessageMetadata,
   SendMessageParams,
   SendMessageServerResponse,
-  UIChatMessage,
 } from '@lobechat/types';
 import {
-  getWorkingDirEffectivePath,
-  getWorkingDirSourcePath,
+  applyTopicModelToHeterogeneousProvider,
   resolveAgentAgencyConfig,
+  toComposerUserMessage,
 } from '@lobechat/types';
 import { generateEntityId, nanoid } from '@lobechat/utils';
-import { toast } from '@lobehub/ui/base-ui';
+import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
+import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { type ChatInputEditor } from '@/features/ChatInput';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import {
-  resolveAgentWorkingDirectory,
-  resolveAgentWorkingDirectoryConfig,
-} from '@/helpers/agentWorkingDirectory';
-import { resolveExecutionTarget, resolveWorkspaceScoped } from '@/helpers/executionTarget';
-import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
+  ensureAgentManagementAccess,
+  getRuntimeCanManageAgent,
+} from '@/helpers/agentManagementAccess';
+import {
+  applyTopicDeviceBinding,
+  getTopicBoundDeviceId,
+  resolveWorkspaceScoped,
+} from '@/helpers/executionTarget';
 import { agentService } from '@/services/agent';
-import { aiAgentService } from '@/services/aiAgent';
+import { aiAgentService, MAX_CLIENT_OPERATION_SNAPSHOT } from '@/services/aiAgent';
 import { aiChatService } from '@/services/aiChat';
 import { resolveSelectedSkillsWithContent } from '@/services/chat/mecha/skillPreload';
 import { resolveSelectedToolsWithContent } from '@/services/chat/mecha/toolPreload';
@@ -47,25 +46,51 @@ import {
   chatConfigByIdSelectors,
 } from '@/store/agent/selectors';
 import { agentGroupByIdSelectors, getChatGroupStoreState } from '@/store/agentGroup';
-import { getPendingTopicRepos } from '@/store/chat/pendingTopicRepos';
+import {
+  resolvePendingSandboxSelection,
+  toSandboxTopicMetadata,
+} from '@/store/chat/pendingSandboxSelection';
+import { consumePendingTopicRepos, getPendingTopicRepos } from '@/store/chat/pendingTopicRepos';
 import {
   dbMessageSelectors,
   displayMessageSelectors,
+  operationSelectors,
   topicSelectors,
 } from '@/store/chat/selectors';
+import { leaveBlankConversationBucket } from '@/store/chat/slices/agentRun/actions/clearBlankBucket';
 import { selectRuntimeType } from '@/store/chat/slices/agentRun/actions/dispatch/agentDispatcher';
-import { executeDirectMention } from '@/store/chat/slices/agentRun/actions/dispatch/directMentionExecutor';
-import { buildRunLifecycle } from '@/store/chat/slices/agentRun/actions/lifecycle/buildRunLifecycle';
-import type { RunScope } from '@/store/chat/slices/agentRun/actions/lifecycle/types';
-import { resolveHeteroResume } from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
-import type { QueuedFile } from '@/store/chat/slices/operation/types';
 import {
-  isQueueBlockingOperation,
-  mergeQueuedMessages,
-  reconstructUploadFilesFromQueue,
-} from '@/store/chat/slices/operation/types';
+  executeDirectMention,
+  toDirectMentionThreadTitle,
+} from '@/store/chat/slices/agentRun/actions/dispatch/directMentionExecutor';
+import { resolveNewThreadIntent } from '@/store/chat/slices/agentRun/actions/dispatch/newThreadIntent';
+import { buildRunLifecycle } from '@/store/chat/slices/agentRun/actions/lifecycle/buildRunLifecycle';
+import {
+  drainQueuedTurn,
+  findOrphanedQueueKey,
+  sendQueuedTurn,
+} from '@/store/chat/slices/agentRun/actions/lifecycle/queuedFollowUp';
+import type { RunScope } from '@/store/chat/slices/agentRun/actions/lifecycle/types';
+import {
+  buildQueuedFollowUpRequest,
+  resolveUserInterventionConfig,
+} from '@/store/chat/slices/agentRun/actions/transports/gateway/execRequest';
+import {
+  canQueueOnServer,
+  findServerHeldQueueKey,
+  handOffQueuedMessage,
+  reclaimServerQueuedMessages,
+} from '@/store/chat/slices/agentRun/actions/transports/gateway/serverSteerQueue';
+import { findUntrackedHeteroMarker } from '@/store/chat/slices/agentRun/actions/transports/gateway/untrackedHeteroRun';
+import {
+  getNativeHeteroSessionBindingKey,
+  resolveHeteroResume,
+} from '@/store/chat/slices/agentRun/actions/transports/hetero/heteroResume';
+import { snapshotQueuedFiles } from '@/store/chat/slices/operation/types';
 import { PortalViewType } from '@/store/chat/slices/portal/initialState';
 import { chatPortalSelectors } from '@/store/chat/slices/portal/selectors';
+import { topicListFilterOf } from '@/store/chat/slices/topic/projection';
+import { resolveTopicHeteroPin } from '@/store/chat/slices/topic/selectors';
 import { type ChatStore } from '@/store/chat/store';
 import {
   mergeAgentRuntimeInitialContexts,
@@ -74,19 +99,17 @@ import {
 import { hasRunningCompressionOperation } from '@/store/chat/utils/compression';
 import { isLocalOnlyMessage } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
-import { snapshotAgentModel } from '@/store/chat/utils/snapshotAgentModel';
+import { snapshotAgentReasoning, takeNewTopicModel } from '@/store/chat/utils/snapshotAgentModel';
 import { topicMapKey } from '@/store/chat/utils/topicMapKey';
 import { getElectronStoreState } from '@/store/electron';
 import { getFileStoreState } from '@/store/file/store';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
-import { isClientCapabilityEnabled } from '@/store/serverConfig';
-import { pageAgentRuntime } from '@/store/tool/slices/builtin/executors/pageAgentRuntime';
 import { type StoreSetter } from '@/store/types';
 import { getUserStoreState } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 import { useUserMemoryStore } from '@/store/userMemory';
-import { markdownToTxt } from '@/utils/markdownToTxt';
+import { toTitleText } from '@/utils/markdownToTxt';
 import { aggregateSubagentMetrics } from '@/utils/subagentMetrics';
 
 import { materializeLocalSystemToolSnapshots } from '../../transports/client/localSystemToolSnapshots';
@@ -95,6 +118,7 @@ import {
   hasNonActionContent,
   injectReferTopicNode,
   mergeLocalFileReferences,
+  parseGatewaySkillIdsFromEditorData,
   parseLocalFileReferencesFromEditorData,
   parseMentionedAgentsFromEditorData,
   parseSelectedSkillsFromEditorData,
@@ -102,10 +126,16 @@ import {
   parseSingleAgentMentionDirectRoute,
   processCommands,
 } from '../commandBus';
-import { describeSendFailure } from '../describeSendFailure';
+import { pageConversationNeedsGateway, preparePageConversation } from '../pageConversation';
+import { mergePartialPersistedMessages, resolveSendResponseMessages } from '../persistedMessages';
 import { resolveExistingTopicForRun } from '../resolveExistingTopic';
 import { type ContextCompressionOptions, executeContextCompression } from './compression';
+import { getOptimisticMessageMedia } from './optimisticMessageMedia';
+import { findRunningBlockingOp } from './queueBlockingOp';
+import { resolveSendProjectRun, resolveSendRunCwd, type SourceTopicDirectory } from './runCwd';
+import { getSendConversationMode } from './sendConversationMode';
 import { showSendErrorInContext } from './sendErrorNotice';
+import { submitFirstSendWorktree } from './submitFirstSendWorktree';
 
 /**
  * Extended params for sendMessage with context
@@ -119,7 +149,8 @@ export interface SendMessageWithContextParams extends SendMessageParams {
   /**
    * Editor owned by the calling ConversationProvider. Embedded conversations
    * must not fall back to ChatStore's global editor, which may belong to a
-   * sibling panel.
+   * sibling panel. Pass `null` when the send is not backed by a composer editor
+   * at all, so a failed send is not written into the global one.
    */
   inputEditor?: ChatInputEditor | null;
   /** Restore composer-owned context when sending fails before a message owns it. */
@@ -133,6 +164,8 @@ export interface SendMessageWithContextParams extends SendMessageParams {
    * own `switchTopic` handles the transition on the global chat store.
    */
   onTopicCreated?: (topicId: string) => void | Promise<void>;
+  /** Topic a new topic continues (a handoff): only its cwd carries over, never its CLI session. */
+  sourceTopic?: SourceTopicDirectory;
 }
 
 /**
@@ -179,46 +212,6 @@ const throwIfSendAborted = (signal?: AbortSignal) => {
     : new DOMException('Message send was cancelled', 'AbortError');
 };
 
-const attachSendTimeMetadataToUserMessage = (
-  messages: UIChatMessage[],
-  userMessageId: string,
-  metadata: MessageMetadata | undefined,
-): UIChatMessage[] => {
-  if (!metadata) return messages;
-
-  let changed = false;
-  const nextMessages = messages.map((message) => {
-    if (message.id !== userMessageId) return message;
-
-    changed = true;
-    return {
-      ...message,
-      metadata: {
-        ...(message.metadata ?? undefined),
-        ...metadata,
-      },
-    };
-  });
-
-  return changed ? nextMessages : messages;
-};
-
-const mergePartialPersistedMessages = (
-  currentMessages: UIChatMessage[],
-  persistedMessages: UIChatMessage[],
-  replacedMessageIds: string[],
-): UIChatMessage[] => {
-  const replacedIdSet = new Set(replacedMessageIds);
-  const persistedIdSet = new Set(persistedMessages.map((message) => message.id));
-
-  return [
-    ...currentMessages.filter(
-      (message) => !replacedIdSet.has(message.id) && !persistedIdSet.has(message.id),
-    ),
-    ...persistedMessages,
-  ];
-};
-
 export class ConversationLifecycleActionImpl {
   readonly #get: () => ChatStore;
 
@@ -228,28 +221,42 @@ export class ConversationLifecycleActionImpl {
     this.#get = get;
   }
 
+  /** The active topic-list filter, forwarded to `sendMessageInServer` (see `topicListFilterOf`). */
+  #getTopicFilter = (agentId?: string, groupId?: string) =>
+    agentId || groupId
+      ? topicListFilterOf(this.#get().topicDataMap[topicMapKey({ agentId, groupId })])
+      : undefined;
+
   /**
-   * Read the active topic-list filter from `topicDataMap` so it can be
-   * forwarded to `sendMessageInServer`. Without this, the server returns
-   * an unfiltered list which `internal_updateTopics` then writes back over
-   * the filtered sidebar — completed/cron topics reappear until the next
-   * SWR revalidation.
+   * Land a thread the server created for this send: record it on the operation,
+   * pivot the portal from the staged `isNew` thread to the persisted one, and
+   * refresh the sidebar's nested list. Shared by both send transports — the
+   * gateway path creates the thread through `execAgentTask.appContext.newThread`
+   * and the client path through `sendMessageInServer.newThread`, but everything
+   * downstream of "the row now exists" is identical.
    */
-  #getTopicFilter = (
-    agentId?: string,
-    groupId?: string,
-  ):
-    | { excludeStatuses?: string[]; excludeTriggers?: string[]; includeTriggers?: string[] }
-    | undefined => {
-    if (!agentId && !groupId) return undefined;
-    const data = this.#get().topicDataMap[topicMapKey({ agentId, groupId })];
-    if (!data) return undefined;
-    const { excludeStatuses, excludeTriggers } = data;
-    if (!excludeStatuses?.length && !excludeTriggers?.length) return undefined;
-    return {
-      ...(excludeStatuses?.length ? { excludeStatuses } : {}),
-      ...(excludeTriggers?.length ? { excludeTriggers } : {}),
-    };
+  #syncCreatedThread = (
+    operationId: string,
+    createdThreadId: string,
+    sourceMessageId?: string,
+  ): void => {
+    this.#get().updateOperationMetadata(operationId, { createdThreadId });
+
+    // When the active portal view is already the Thread surface (the
+    // main-page "create subtopic" flow staged it before sending), pivot it
+    // from `isNew` → persisted thread id. Otherwise the thread was started
+    // by a panel-hosted ConversationProvider (e.g. FloatingChatPanel inside
+    // the Document portal) and we must NOT push a Thread view — doing so
+    // would cover the host view the user is still reading.
+    const currentPortalViewType = chatPortalSelectors.currentViewType(this.#get());
+    if (currentPortalViewType === PortalViewType.Thread) {
+      this.#get().openThreadInPortal(createdThreadId, sourceMessageId);
+    } else {
+      this.#get().syncThreadInPortal(createdThreadId, sourceMessageId);
+    }
+
+    // Refresh threads list to update the sidebar
+    void Promise.resolve(this.#get().refreshThreads()).catch(console.error);
   };
 
   sendMessage = async ({
@@ -263,6 +270,8 @@ export class ConversationLifecycleActionImpl {
     contextSelections,
     inputEditor,
     messages: inputMessages,
+    firstSendWorktree,
+    newTopicWorkingDirectory,
     optimisticUserMessageId,
     parentId: inputParentId,
     pageSelections,
@@ -271,12 +280,25 @@ export class ConversationLifecycleActionImpl {
     onMessagePersisted,
     onTopicCreated,
     preserveComposer,
+    queueHead,
     signal,
+    sourceTopic,
   }: SendMessageWithContextParams): Promise<SendMessageResult | undefined> => {
     throwIfSendAborted(signal);
 
     let detachCallerAbort = () => {};
     let hasNotifiedMessageAccepted = false;
+    let sendOperationId: string | undefined = undefined;
+    // Where the user was when they hit send. Continuations adopt the topic this send
+    // creates only while the conversation is still here — the awaited preflight (access
+    // check, snapshots, topic resolution) is long enough to open another topic, and a
+    // switchTopic would yank the message list and URL back (`onlyIfActiveTopicIn`
+    // below). Agent and group are pinned too: two blank views share
+    // `activeTopicId === null`. The workspace scopes the agent CLI run it may start.
+    const sendOriginWorkspaceId = getActiveWorkspaceId();
+    const sendOriginActiveTopicId = this.#get().activeTopicId || null;
+    const sendOriginActiveAgentId = this.#get().activeAgentId ?? null;
+    const sendOriginActiveGroupId = this.#get().activeGroupId ?? null;
     const detachUnacceptedCallerAbort = () => {
       if (!hasNotifiedMessageAccepted) detachCallerAbort();
     };
@@ -284,6 +306,10 @@ export class ConversationLifecycleActionImpl {
       if (hasNotifiedMessageAccepted) return;
 
       hasNotifiedMessageAccepted = true;
+      // Queued messages are accepted before a send operation exists; a send's acceptance ends its optimistic phase.
+      if (sendOperationId) {
+        this.#get().updateOperationMetadata(sendOperationId, { inputEditorTempState: null });
+      }
       detachCallerAbort();
       try {
         onMessageAccepted?.();
@@ -306,12 +332,17 @@ export class ConversationLifecycleActionImpl {
 
     let editorData = inputEditorData;
     const { executeClientAgent, mainInputEditor } = this.#get();
-    const targetInputEditor = inputEditor ?? mainInputEditor;
+    // `inputEditor` names the editor that owns this send. An explicit `null`
+    // means "this send has no composer editor": an embedded reply (a task run's
+    // inline follow-up) must not fall back to ChatStore's global editor, which
+    // belongs to a sibling surface and would be refilled with this send's text
+    // when it fails. Only an omitted editor falls back to the global one.
+    const targetInputEditor = inputEditor === undefined ? mainInputEditor : inputEditor;
     const ownerAgentId = context.agentId;
     const selectedSkills = parseSelectedSkillsFromEditorData(editorData);
+    const selectedSkillIds = parseGatewaySkillIdsFromEditorData(editorData);
     const selectedTools = parseSelectedToolsFromEditorData(editorData);
     if (
-      isClientCapabilityEnabled('goals') &&
       isGoalPrompt(message) &&
       !selectedTools.some(({ identifier }) => identifier === GoalIdentifier)
     ) {
@@ -326,15 +357,9 @@ export class ConversationLifecycleActionImpl {
     // Use context from params (required)
     // If creating new thread (isNew + scope='thread'), threadId will be created by server
     const isCreatingNewThread = context.isNew && context.scope === 'thread';
-    // Build newThread params for server from new context format
-    // Only create newThread if we have both sourceMessageId and threadType
-    const newThread =
-      isCreatingNewThread && context.sourceMessageId && context.threadType
-        ? {
-            sourceMessageId: context.sourceMessageId,
-            type: context.threadType as ChatThreadType,
-          }
-        : undefined;
+    // Shared with the gateway transport so both send paths materialise a staged
+    // subtopic the same way.
+    const newThread = resolveNewThreadIntent(context);
 
     if (!ownerAgentId) {
       onPreflightFailure?.();
@@ -348,6 +373,105 @@ export class ConversationLifecycleActionImpl {
       ? parseSingleAgentMentionDirectRoute(editorData)
       : undefined;
     const agentId = directMentionRoute?.agent.id ?? ownerAgentId;
+
+    let agentState = getAgentStoreState();
+    let agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
+    if (directMentionRoute && !agentConfig) {
+      const targetAgentConfig = await agentService.getAgentConfigById(agentId);
+      if (!targetAgentConfig) throw new Error(`Mentioned agent not found: ${agentId}`);
+
+      agentState.internal_dispatchAgentMap(agentId, targetAgentConfig);
+      agentState = getAgentStoreState();
+      agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
+    }
+    const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
+    const currentUserId = userProfileSelectors.userId(getUserStoreState());
+    // Author-or-admin, mirroring the picker (`useAgentManagementAccess`) and
+    // the server (`isResourceAuthorOrAdmin`) — an admin's own override must
+    // survive a `fixed` selection policy just like the author's does. On a
+    // cold load or a direct mention the picker's hook may never have run, so
+    // resolve access from the server first (no-op for authors and members
+    // whose answer is already cached).
+    await ensureAgentManagementAccess({
+      agentId,
+      agentUserId: agent?.userId,
+      currentUserId,
+      visibility: agent?.visibility,
+      workspaceId: agent?.workspaceId,
+    });
+    const canManage = getRuntimeCanManageAgent({
+      agentId,
+      agentUserId: agent?.userId,
+      currentUserId,
+    });
+    const usesWorkspaceMemberSelection =
+      !!agent?.workspaceId && agent.visibility !== 'private' && !canManage;
+    // Every workspace caller's override matters — a manager's / private owner's
+    // `local` pick also lives in `agentDeviceOverrides` (the shared row must
+    // never reference a personal device); `resolveAgentAgencyConfig` decides
+    // how it applies per role.
+    const deviceOverride = agent?.workspaceId
+      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
+      : undefined;
+    // Runtime selection uses the switcher's per-user device override (a private
+    // workspace-local pick is safe to run in-process on this member's desktop);
+    // an existing conversation then stays on the machine it already ran on.
+    const topicBinding = applyTopicDeviceBinding(
+      {
+        agencyConfig: resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
+          canManage,
+          visibility: agent?.visibility,
+          workspaceId: agent?.workspaceId,
+        }),
+        workspaceScoped: resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride),
+      },
+      getTopicBoundDeviceId(
+        context.topicId ? topicSelectors.getTopicById(context.topicId)(this.#get()) : undefined,
+        agentId,
+      ),
+      getElectronStoreState().gatewayDeviceInfo?.deviceId,
+    );
+    const { workspaceScoped } = topicBinding;
+    let { agencyConfig } = topicBinding;
+    const isGatewayMode =
+      this.#get().isGatewayModeEnabled(agentId) || pageConversationNeedsGateway(context);
+    const pendingDirectory = this.#get().pendingNewTopicDirectory;
+    const projectRun = await resolveSendProjectRun({
+      agencyConfig,
+      boundTopic: topicSelectors.getTopicById(context.topicId ?? '')(this.#get()), // none: no id
+      context,
+      directMentionRoute: !!directMentionRoute && !(agentId === ownerAgentId && firstSendWorktree),
+      isGatewayMode,
+      ownerAgentId,
+      pendingDirectory,
+      sourceTopic,
+    });
+    if (!projectRun) return void onPreflightFailure?.(); // own device refused it (toasted)
+    ({ agencyConfig } = projectRun);
+    const { inheritedTopic, newTopicProject, stagedDirectory, stagedProjectId } = projectRun;
+    if (stagedDirectory) consumePendingTopicRepos(ownerAgentId); // a cloud repo pick conflicts
+
+    // Legacy agents may only carry `model: '<cli-type>'`. Keep gateway routing
+    // unchanged when it is available. Recover the provider when gateway mode is
+    // off so desktop can still spawn locally and non-desktop (Android/web) still
+    // routes through Gateway instead of the Provider API.
+    const heterogeneousProvider =
+      agencyConfig?.heterogeneousProvider ??
+      (!isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)
+        ? { type: agentConfig.model }
+        : undefined);
+    const runtimeType = selectRuntimeType({
+      boundDeviceId: agencyConfig?.boundDeviceId,
+      executionTarget: agencyConfig?.executionTarget,
+      heterogeneousProvider,
+      isGatewayMode,
+      isWorkspaceAgent: !!agent?.workspaceId,
+      // Callers that need to pin the runtime (e.g. task topics that were
+      // started server-side via runTask) pass `forceRuntime` to override
+      // the agent's local/cloud preference.
+      parentRuntime: forceRuntime,
+      workspaceScoped,
+    });
 
     // ── Command Bus: extract and process built-in commands from editorData ──
     const commandOverrides: CommandSendOverrides = processCommands({
@@ -408,22 +532,7 @@ export class ConversationLifecycleActionImpl {
     const hasMentionedAgents =
       !context.groupId && !directMentionRoute && mentionedAgents.length > 0;
 
-    // Page-scoped conversations: the page editor runtime tracks the currently
-    // open document. Inject its id at send time so the agent-runtime context
-    // (and downstream server-side PageAgent tool calls, which only receive that
-    // context) is scoped to the open document. Without this the server runtime
-    // throws "received a tool call without documentId in context".
-    //
-    // This fallback is only authoritative when the active page's editor is
-    // mounted (StoreUpdater has called setCurrentDocId for it). Callers that
-    // create a document and send before that editor mounts (e.g. sendAsWrite)
-    // MUST pass the new documentId in context explicitly — the `!context.documentId`
-    // guard preserves it, so the singleton (still bound to the previous page) is
-    // not consulted and a stale id is never injected.
-    const activePageDocumentId =
-      context.scope === 'page' && !context.documentId
-        ? pageAgentRuntime.getCurrentDocId()
-        : undefined;
+    const activePageDocumentId = await preparePageConversation(context);
 
     // Whether this send has to create the topic. From here on this flag — NOT
     // `!operationContext.topicId` — is the "new topic" test: the conversation
@@ -431,21 +540,8 @@ export class ConversationLifecycleActionImpl {
     // for a topic that does not exist on the server yet.
     const willCreateNewTopic = !context.topicId;
 
-    /**
-     * The id this send's topic will be created under, minted up front and
-     * adopted by the WHOLE send: the operation context, the optimistic message
-     * bucket, `activeTopicId` and the sidebar row all use it from the first
-     * frame, and the server honours it verbatim (`newTopic.id` / `clientIds`).
-     *
-     * This removes the server-confirmation re-key: optimistic messages use the
-     * final topic key immediately, so the virtualized list does not repaint from
-     * an empty viewport when the server responds. The composer still pivots once
-     * from `_new` to this minted key below, and its pending context is migrated
-     * before that switch.
-     *
-     * Isolated-topic callers keep the legacy flow (they re-subscribe via
-     * `onTopicCreated` and never render the main conversation surface).
-     */
+    // The optimistic topic, its messages and the server share one final id.
+    // Isolated callers re-subscribe via onTopicCreated instead.
     const mintedTopicId =
       willCreateNewTopic && !context.isolatedTopic ? generateEntityId('topics') : undefined;
 
@@ -463,253 +559,6 @@ export class ConversationLifecycleActionImpl {
     };
 
     const fileIdList = files?.map((f) => f.id);
-
-    // Queue first, before any await below. The composer is already cleared and
-    // its draft removed when Enter is pressed, so a reload during skill/file
-    // enrichment would otherwise lose a follow-up that was never written down.
-    // (Local-system snapshots are re-materialized when the queue drains.)
-    const baseUserMessageMetadata =
-      metadata || contextSelections?.length || pageSelections?.length
-        ? {
-            ...metadata,
-            ...(contextSelections?.length ? { contextSelections } : undefined),
-            ...(pageSelections?.length ? { pageSelections } : undefined),
-          }
-        : undefined;
-
-    const hasFile = !!fileIdList && fileIdList.length > 0;
-
-    // if message is empty or no files, then stop
-    if (!message && !hasFile) {
-      onPreflightFailure?.();
-      return;
-    }
-
-    throwIfSendAborted(signal);
-
-    // ━━━ Message Queue: enqueue if this context is already busy ━━━
-    // Include the initial `sendMessage` persist/create-topic phase. Example:
-    // first send from a blank chat is still creating topic A (`topicId=null`);
-    // a fast second Enter must queue on `main_<agent>_new` instead of starting
-    // topic B.
-    const currentContextKey = messageMapKey(operationContext);
-    // A new-topic send must ALSO queue behind a send that is still creating its
-    // topic for this same conversation surface. That earlier send's operation is
-    // registered under ITS minted topic's bucket (the context adopted the id up
-    // front), so probing only this send's key would miss it — a fast second
-    // Enter would start a concurrent topic instead of queueing. `creatingTopicIds`
-    // names exactly those in-flight buckets.
-    const queueCandidateKeys = [
-      currentContextKey,
-      ...(willCreateNewTopic
-        ? [
-            // The pre-mint `_new` key: ops that predate topic adoption (or any
-            // legacy caller) still register here.
-            messageMapKey({ ...operationContext, topicId: null }),
-            ...this.#get().creatingTopicIds.map((creatingId) =>
-              messageMapKey({ ...operationContext, topicId: creatingId }),
-            ),
-          ].filter((key) => key !== currentContextKey)
-        : []),
-    ];
-    const findRunningBlockingOp = (key: string) => {
-      const contextOpIds = this.#get().operationsByContext[key] || [];
-      const hasQueuedMessages = (this.#get().queuedMessages[key]?.length ?? 0) > 0;
-      const ownVoiceUploadIndex = optimisticUserMessageId
-        ? contextOpIds.findIndex((id) => {
-            const operation = this.#get().operations[id];
-            return (
-              operation?.type === 'uploadVoiceMessage' &&
-              operation.context.messageId === optimisticUserMessageId
-            );
-          })
-        : -1;
-
-      return contextOpIds
-        .map((id, index) => ({ index, operation: this.#get().operations[id] }))
-        .find(
-          ({ index, operation }) =>
-            operation &&
-            // Shared predicate — an op the composer already treats as finished
-            // (aborting, or done with its visible output) must NOT swallow this
-            // send into the tray.
-            isQueueBlockingOperation(operation, { hasQueuedMessages }) &&
-            // The upload transaction calls this lifecycle after its own binary is ready. It must
-            // not queue behind itself (or a later voice upload); earlier voice uploads still block.
-            !(
-              optimisticUserMessageId &&
-              operation.type === 'uploadVoiceMessage' &&
-              (operation.context.messageId === optimisticUserMessageId ||
-                (ownVoiceUploadIndex >= 0 && index > ownVoiceUploadIndex))
-            ),
-        )?.operation;
-    };
-    let queueTargetKey = currentContextKey;
-    let runningQueueBlockingOp: ReturnType<typeof findRunningBlockingOp>;
-    for (const key of queueCandidateKeys) {
-      runningQueueBlockingOp = findRunningBlockingOp(key);
-      if (runningQueueBlockingOp) {
-        queueTargetKey = key;
-        break;
-      }
-    }
-    if (runningQueueBlockingOp) {
-      // Snapshot file previews so the tray can render thumbnails AND the
-      // resumed sendMessage can rebuild audioList/imageList/videoList — by the time
-      // we drain, chatUploadFileList has long been cleared.
-      const filesPreview: QueuedFile[] = (files ?? []).map((f) => ({
-        audioMetadata: f.audioMetadata,
-        id: f.id,
-        mimeType: f.file?.type ?? '',
-        name: f.file?.name ?? f.id,
-        url: f.fileUrl || f.base64Url || f.previewUrl || '',
-      }));
-
-      this.#get().enqueueMessage(
-        queueTargetKey,
-        {
-          id: nanoid(),
-          content: message,
-          editorData: editorData ?? undefined,
-          files: fileIdList,
-          filesPreview: filesPreview.length > 0 ? filesPreview : undefined,
-          ...(forceRuntime ? { forceRuntime } : {}),
-          interruptMode: 'soft',
-          metadata: baseUserMessageMetadata,
-          createdAt: Date.now(),
-        },
-        runningQueueBlockingOp.id,
-      );
-      notifyMessageAccepted();
-      return;
-    }
-
-    // Stop may already have moved the old operation to `cancelled`, so there is
-    // no live blocker left to drain follow-ups that were queued before Stop.
-    // Fold the new send into that FIFO and immediately restart the whole batch;
-    // otherwise the new message jumps ahead and the older queue drains after it.
-    const orphanedQueueKey = queueCandidateKeys.find((key) => {
-      if ((this.#get().queuedMessages[key]?.length ?? 0) === 0) return false;
-      return (this.#get().operationsByContext[key] || []).some((id) => {
-        const operation = this.#get().operations[id];
-        return operation?.status === 'cancelled' && operation.metadata.isAborting;
-      });
-    });
-    if (orphanedQueueKey && !onlyAddUserMessage) {
-      const filesPreview: QueuedFile[] = (files ?? []).map((file) => ({
-        audioMetadata: file.audioMetadata,
-        id: file.id,
-        mimeType: file.file?.type ?? '',
-        name: file.file?.name ?? file.id,
-        url: file.fileUrl || file.base64Url || file.previewUrl || '',
-      }));
-      this.#get().enqueueMessage(orphanedQueueKey, {
-        content: message,
-        createdAt: Date.now(),
-        editorData: editorData ?? undefined,
-        files: fileIdList,
-        filesPreview: filesPreview.length > 0 ? filesPreview : undefined,
-        ...(forceRuntime ? { forceRuntime } : {}),
-        id: nanoid(),
-        interruptMode: 'soft',
-        metadata: baseUserMessageMetadata,
-      });
-      const drained = this.#get().drainQueuedMessages(orphanedQueueKey, { keepPersisted: true });
-      const merged = mergeQueuedMessages(drained);
-      const drainedIds = drained.map((message) => message.id);
-      notifyMessageAccepted();
-
-      let persisted = false;
-      setTimeout(() => {
-        this.#get()
-          .sendMessage({
-            context: operationContext,
-            editorData: merged.editorData,
-            files:
-              merged.filesPreview.length > 0
-                ? reconstructUploadFilesFromQueue(merged.filesPreview)
-                : merged.files.length > 0
-                  ? (merged.files.map((id) => ({ id })) as any)
-                  : undefined,
-            ...(merged.forceRuntime ? { forceRuntime: merged.forceRuntime } : {}),
-            message: merged.content,
-            metadata: merged.metadata,
-            onMessagePersisted: () => {
-              persisted = true;
-              drainedIds.forEach((id) => this.#get().removeQueuedMessage(orphanedQueueKey, id));
-            },
-          })
-          .then(
-            () => {
-              // Resolved without persisting: the text is back in the composer
-              // (or re-queued under a fresh id), so drop the drained copy
-              // instead of reviving it as a duplicate after the next reload.
-              if (!persisted) {
-                drainedIds.forEach((id) => this.#get().removeQueuedMessage(orphanedQueueKey, id));
-              }
-            },
-            (error: unknown) => {
-              console.error('[sendMessage] restarting queued content after Stop failed:', error);
-              drained.forEach((message) => this.#get().enqueueMessage(orphanedQueueKey, message));
-            },
-          );
-      }, 0);
-
-      return;
-    }
-
-    // Resolve agent/runtime only after the queue check above: this block may
-    // await a mentioned agent's config, and nothing queued should wait on a
-    // network round-trip to become durable.
-    let agentState = getAgentStoreState();
-    let agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
-    if (directMentionRoute && !agentConfig) {
-      const targetAgentConfig = await agentService.getAgentConfigById(agentId);
-      if (!targetAgentConfig) throw new Error(`Mentioned agent not found: ${agentId}`);
-
-      agentState.internal_dispatchAgentMap(agentId, targetAgentConfig);
-      agentState = getAgentStoreState();
-      agentConfig = agentSelectors.getAgentConfigById(agentId)(agentState);
-    }
-    const agent = agentByIdSelectors.getAgentById(agentId)(agentState);
-    const currentUserId = userProfileSelectors.userId(getUserStoreState());
-    const isAuthor = !!currentUserId && agent?.userId === currentUserId;
-    const usesWorkspaceMemberSelection =
-      !!agent?.workspaceId && agent.visibility !== 'private' && !isAuthor;
-    const deviceOverride = usesWorkspaceMemberSelection
-      ? getUserStoreState().workspaceUserPreference.agentDeviceOverrides?.[agentId]
-      : undefined;
-    const workspaceScoped = resolveWorkspaceScoped(usesWorkspaceMemberSelection, deviceOverride);
-    // Runtime selection must use the same per-user device override as the
-    // switcher. A workspace-local pick is intentionally private to this member
-    // and is therefore safe to execute in-process on their desktop.
-    const agencyConfig = resolveAgentAgencyConfig(agentConfig?.agencyConfig, deviceOverride, {
-      canManage: isAuthor,
-      visibility: agent?.visibility,
-      workspaceId: agent?.workspaceId,
-    });
-    const isGatewayMode = this.#get().isGatewayModeEnabled(agentId);
-    // Legacy agents may only carry `model: '<cli-type>'`. Keep gateway routing
-    // unchanged when it is available, but recover the provider before the
-    // desktop-only local fallback so both runtime selection and the executor
-    // receive the same heterogeneous identity.
-    const heterogeneousProvider =
-      agencyConfig?.heterogeneousProvider ??
-      (isDesktop && !isGatewayMode && isHeterogeneousAgentModelId(agentConfig?.model)
-        ? { type: agentConfig.model }
-        : undefined);
-    const runtimeType = selectRuntimeType({
-      boundDeviceId: agencyConfig?.boundDeviceId,
-      executionTarget: agencyConfig?.executionTarget,
-      heterogeneousProvider,
-      isGatewayMode,
-      isWorkspaceAgent: workspaceScoped,
-      // Callers that need to pin the runtime (e.g. task topics that were
-      // started server-side via runTask) pass `forceRuntime` to override
-      // the agent's local/cloud preference.
-      parentRuntime: forceRuntime,
-    });
-
     const isLocalSystemEnabled =
       chatConfigByIdSelectors.isLocalSystemEnabledById(agentId)(getAgentStoreState());
     const canMaterializeLocalFiles =
@@ -724,9 +573,14 @@ export class ConversationLifecycleActionImpl {
         })
       : [];
     const userMessageMetadata =
-      baseUserMessageMetadata || localSystemToolSnapshots.length
+      metadata ||
+      contextSelections?.length ||
+      pageSelections?.length ||
+      localSystemToolSnapshots.length
         ? {
-            ...baseUserMessageMetadata,
+            ...metadata,
+            ...(contextSelections?.length ? { contextSelections } : undefined),
+            ...(pageSelections?.length ? { pageSelections } : undefined),
             ...(localSystemToolSnapshots.length ? { localSystemToolSnapshots } : undefined),
           }
         : undefined;
@@ -749,17 +603,157 @@ export class ConversationLifecycleActionImpl {
 
     throwIfSendAborted(signal);
 
-    const newTopicTitle = markdownToTxt(message).slice(0, 80) || t('defaultTitle', { ns: 'topic' });
+    const hasFile = !!fileIdList && fileIdList.length > 0;
 
-    const replaceableGatewayOperationId = queueCandidateKeys
+    // if message is empty or no files, then stop
+    if (!message && !hasFile) {
+      onPreflightFailure?.();
+      return;
+    }
+
+    const newTopicTitle = toTitleText(message).slice(0, 80) || t('defaultTitle', { ns: 'topic' });
+
+    // ━━━ Message Queue: enqueue if this context is already busy ━━━
+    // Include the initial `sendMessage` persist/create-topic phase: while a first
+    // send is still creating topic A, a fast second Enter queues on
+    // `main_<agent>_new` instead of starting topic B.
+    const currentContextKey = messageMapKey(operationContext);
+    // A new-topic send must ALSO queue behind a send still creating its topic for
+    // this surface. That send's operation is registered under ITS minted topic's
+    // bucket, so probing only this send's key would miss it and a fast second
+    // Enter would start a concurrent topic. `creatingTopicIds` names those buckets.
+    const queueCandidateKeys = [
+      currentContextKey,
+      ...(willCreateNewTopic
+        ? [
+            // The pre-mint `_new` key: ops that predate topic adoption (or any
+            // legacy caller) still register here.
+            messageMapKey({ ...operationContext, topicId: null }),
+            ...this.#get().creatingTopicIds.map((creatingId) =>
+              messageMapKey({ ...operationContext, topicId: creatingId }),
+            ),
+          ].filter((key) => key !== currentContextKey)
+        : []),
+    ];
+    let queueTargetKey = currentContextKey;
+    let runningQueueBlockingOp: ReturnType<typeof findRunningBlockingOp>;
+    for (const key of queueCandidateKeys) {
+      runningQueueBlockingOp = findRunningBlockingOp(this.#get, key, optimisticUserMessageId);
+      if (runningQueueBlockingOp) {
+        queueTargetKey = key;
+        break;
+      }
+    }
+    // The head of a queue drained one per turn starts its turn; the rest waits behind it.
+    const queueDrainPending =
+      !runningQueueBlockingOp &&
+      !onlyAddUserMessage &&
+      !queueHead &&
+      operationSelectors.isQueueDrainPending(operationContext)(this.#get());
+    const canQueue = (key: string) =>
+      !onlyAddUserMessage &&
+      canQueueOnServer(this.#get, key, {
+        context: operationContext,
+        isGatewayRun: runtimeType === 'gateway' && !directMentionRoute && !willCreateNewTopic,
+      });
+    /** Queue this send behind what holds `key`; on the server when the run can join it there. */
+    const queueThisSend = (key: string) => {
+      const queuedId = nanoid();
+      const queueOnServer = canQueue(key);
+      this.#get().enqueueMessage(
+        key,
+        {
+          id: queuedId,
+          content: message,
+          editorData: editorData ?? undefined,
+          files: fileIdList,
+          filesPreview: snapshotQueuedFiles(files),
+          ...(forceRuntime ? { forceRuntime } : {}),
+          interruptMode: 'soft',
+          metadata: userMessageMetadata,
+          createdAt: Date.now(),
+          ...(queueOnServer && { serverDelivery: 'appending' as const }),
+        },
+        runningQueueBlockingOp?.id,
+      );
+      if (queueOnServer)
+        void handOffQueuedMessage(this.#get, key, operationContext, queuedId, () =>
+          buildQueuedFollowUpRequest(this.#get, {
+            context: operationContext,
+            contextSelections,
+            fileIds: fileIdList,
+            mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+            message,
+            pageSelections,
+            selectedSkillIds,
+            selectedToolIds: selectedTools.map((tool) => tool.identifier),
+            trigger: requestTrigger,
+          }),
+        );
+      notifyMessageAccepted();
+    };
+    // A live hetero run this tab lost track of takes the send as a steer, never a parallel run.
+    const untrackedHetero =
+      canQueue(currentContextKey) && !!findUntrackedHeteroMarker(this.#get, operationContext);
+    if (runningQueueBlockingOp || queueDrainPending || untrackedHetero)
+      return void queueThisSend(queueTargetKey);
+
+    // Nothing runs: take server-queued follow-ups back; one still being delivered keeps its place.
+    await Promise.all(queueCandidateKeys.map((key) => reclaimServerQueuedMessages(this.#get, key)));
+    const heldKey = findServerHeldQueueKey(this.#get, queueCandidateKeys);
+    if (heldKey && !onlyAddUserMessage) return void queueThisSend(heldKey);
+
+    const orphanedQueueKey = findOrphanedQueueKey(
+      this.#get,
+      queueCandidateKeys,
+      willCreateNewTopic,
+    );
+    if (orphanedQueueKey && !onlyAddUserMessage && !queueHead) {
+      this.#get().enqueueMessage(orphanedQueueKey, {
+        content: message,
+        createdAt: Date.now(),
+        editorData: editorData ?? undefined,
+        files: fileIdList,
+        filesPreview: snapshotQueuedFiles(files),
+        ...(forceRuntime ? { forceRuntime } : {}),
+        id: nanoid(),
+        interruptMode: 'soft',
+        metadata: userMessageMetadata,
+      });
+      const restarted = drainQueuedTurn(this.#get, orphanedQueueKey);
+      notifyMessageAccepted();
+
+      setTimeout(() => {
+        sendQueuedTurn(this.#get, operationContext, restarted).catch((error: unknown) => {
+          console.error('[sendMessage] restarting queued content after Stop failed:', error);
+        });
+      }, 0);
+
+      return;
+    }
+
+    const serverRuntimeOperations = queueCandidateKeys
       .flatMap((key) => this.#get().operationsByContext[key] || [])
       .map((id) => this.#get().operations[id])
-      .findLast(
-        (operation) =>
-          operation?.type === 'execServerAgentRuntime' &&
-          operation.status === 'running' &&
-          (operation.metadata.isAborting || operation.metadata.visibleLoadingDone),
-      )?.metadata.serverOperationId;
+      .filter((operation) => operation?.type === 'execServerAgentRuntime');
+
+    const replaceableGatewayOperationId = serverRuntimeOperations.findLast(
+      (operation) =>
+        operation.status === 'running' &&
+        (operation.metadata.isAborting || operation.metadata.visibleLoadingDone),
+    )?.metadata.serverOperationId;
+
+    // What this client believes about the conversation's server runs. The
+    // server keeps it only when the send has to stop a run left live.
+    const clientOperations = serverRuntimeOperations
+      .filter((operation) => operation.metadata.serverOperationId)
+      .slice(-MAX_CLIENT_OPERATION_SNAPSHOT)
+      .map((operation) => ({
+        isAborting: operation.metadata.isAborting,
+        operationId: operation.metadata.serverOperationId!,
+        status: operation.status,
+        visibleLoadingDone: operation.metadata.visibleLoadingDone,
+      }));
 
     if (onlyAddUserMessage) {
       await this.#get().addUserMessage({
@@ -810,6 +804,14 @@ export class ConversationLifecycleActionImpl {
     // whole send.
     const tempId = optimisticUserMessageId ?? generateEntityId('messages');
     const tempAssistantId = generateEntityId('messages');
+    const steeredTurnStartTime = (metadata as Pick<MessageMetadata, 'steer'> | undefined)?.steer
+      ? operationSelectors.getLatestAgentRuntimeTurnStartTime(operationContext)(this.#get())
+      : undefined;
+    // Editor state for cancel restoration, on the op from its start: a Stop during
+    // the preflight awaits below must find it, or the draft is never handed back.
+    const jsonState = preserveComposer
+      ? undefined
+      : (inputEditorData ?? targetInputEditor?.getJSONState());
     const { operationId, abortController } = this.#get().startOperation({
       type: 'sendMessage',
       context: { ...operationContext, messageId: tempId },
@@ -817,8 +819,11 @@ export class ConversationLifecycleActionImpl {
       metadata: {
         // Mark this as thread operation if threadId exists
         inThread: !!operationContext.threadId,
+        inputEditorTempState: jsonState,
+        ...(steeredTurnStartTime === undefined ? {} : { turnStartTime: steeredTurnStartTime }),
       },
     });
+    sendOperationId = operationId;
     // Voice recording starts before a first-send topic exists, so its upload
     // transaction and local row initially live in the legacy `_new` bucket.
     // Adopt the client-minted topic context before looking up that row; otherwise
@@ -843,14 +848,16 @@ export class ConversationLifecycleActionImpl {
     const restoreComposerAfterFailedSend = (error: unknown) => {
       if (preserveComposer || hasNotifiedMessageAccepted) return;
 
-      // Only a real user cancel is silent — Stop has its own restore path and
-      // `cancelOperation` already restores the editor. Keying off the error text
-      // ("…aborted…") swallowed genuine network aborts: the operation status is
-      // the only signal that distinguishes them (#761).
-      if (this.#get().operations[operationId]?.status === 'cancelled') return;
+      // A Stop (an AbortError, or the signal's own reason a transport rethrows) has its
+      // own restore path (the cancel flow replays `inputEditorTempState`); don't fight it.
+      const isAbort =
+        (abortController.signal.aborted && error === abortController.signal.reason) ||
+        (error instanceof Error &&
+          (error.message.includes('aborted') || error.name === 'AbortError'));
+      if (isAbort) return;
 
       this.#get().updateOperationMetadata(operationId, {
-        inputSendErrorMsg: error instanceof Error ? describeSendFailure(error) : String(error),
+        inputSendErrorMsg: error instanceof Error ? error.message : 'Unknown error',
       });
 
       const op = this.#get().operations[operationId];
@@ -906,33 +913,6 @@ export class ConversationLifecycleActionImpl {
       runtimeType,
     });
 
-    // Construct local media preview for server-mode temporary messages (S3 URL takes priority).
-    // Use the captured `files` param (not the global file store) so the optimistic preview
-    // also works on the queue-drain path, where chatUploadFileList has already been cleared.
-    const filesForPreview = files ?? [];
-    const tempImages: ChatImageItem[] = filesForPreview
-      .filter((f) => f.file?.type?.startsWith('image'))
-      .map((f) => ({
-        id: f.id,
-        url: f.fileUrl || f.base64Url || f.previewUrl || '',
-        alt: f.file?.name || f.id,
-      }));
-    const tempVideos: ChatVideoItem[] = filesForPreview
-      .filter((f) => f.file?.type?.startsWith('video'))
-      .map((f) => ({
-        id: f.id,
-        url: f.fileUrl || f.base64Url || f.previewUrl || '',
-        alt: f.file?.name || f.id,
-      }));
-    const tempAudios: ChatAudioItem[] = filesForPreview
-      .filter((f) => f.audioMetadata || f.file?.type?.startsWith('audio'))
-      .map((f) => ({
-        ...f.audioMetadata,
-        id: f.id,
-        url: f.fileUrl || f.base64Url || f.previewUrl || '',
-        alt: f.file?.name || f.id,
-      }));
-
     const optimisticUserMessage = {
       content: message,
       editorData: editorData ?? undefined,
@@ -943,9 +923,7 @@ export class ConversationLifecycleActionImpl {
       // if there is topicId, then add topicId to message
       topicId: operationContext.topicId ?? undefined,
       threadId: operationContext.threadId ?? undefined,
-      audioList: tempAudios.length > 0 ? tempAudios : undefined,
-      imageList: tempImages.length > 0 ? tempImages : undefined,
-      videoList: tempVideos.length > 0 ? tempVideos : undefined,
+      ...getOptimisticMessageMedia(files),
       // Pass metadata for immediate display
       metadata: userMessageMetadata,
     };
@@ -956,8 +934,8 @@ export class ConversationLifecycleActionImpl {
       (item) => item.id === tempId && item.role === 'user',
     );
 
-    // A voice message can render a local-only row before its binary upload finishes. Adopt that
-    // row in place so the formal send lifecycle keeps its stable position and never duplicates it.
+    // Voice uploads and forced steers can render a local-only row before sending. Adopt
+    // that row in place so the formal send keeps its position and never duplicates it.
     if (existingOptimisticUserMessage) {
       this.#get().internal_dispatchMessage(
         {
@@ -1013,14 +991,12 @@ export class ConversationLifecycleActionImpl {
       agentId: topicListAgentId,
       groupId: operationContext.groupId ?? undefined,
     };
-    // A topic created by this send pins the model it was started with, same as
-    // the manual createTopic/saveToTopic and Gateway (AiAgentService) paths. The
-    // snapshot goes to the top-level `topics.model`/`provider` columns (config
-    // source of truth) — generation and ChatInput display resolve from it
-    // (topicSelectors.getTopicModelById).
-    const newTopicModelSnapshot = willCreateNewTopic
-      ? snapshotAgentModel(operationContext.agentId)
-      : undefined;
+    // A topic this send creates pins its model (the agent's or a carried one) in `topics.model`.
+    const newTopicModel = takeNewTopicModel(
+      this.#get(),
+      operationContext.agentId,
+      willCreateNewTopic,
+    );
 
     // Adopt the minted topic id NOW, synchronously with the optimistic message
     // dispatch above: insert the sidebar row and point `activeTopicId` at it in
@@ -1037,26 +1013,34 @@ export class ConversationLifecycleActionImpl {
           type: 'addTopic',
           value: {
             id: mintedTopicId,
-            ...newTopicModelSnapshot,
+            ...newTopicModel.snapshot,
+            // Shown under its project group from the first frame.
+            ...newTopicProject,
             ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
             title: newTopicTitle,
           },
         },
         'sendMessage/optimisticCreateTopic',
       );
-      getFileStoreState().moveChatContextSelections(
+      getFileStoreState().moveChatComposerAttachments(
         messageMapKey({ ...operationContext, topicId: null }),
         currentContextKey,
       );
-      await this.#get().switchTopic(mintedTopicId, { skipRefreshMessage: true });
+      // Adopt the minted bucket only while the user is still on the view this
+      // send started from. If they navigated away while the awaits above
+      // (access check, snapshots) were in flight, don't yank them onto the new
+      // topic's bucket. The agent/group pins cover the blank-view case: a
+      // null topic origin and another conversation's null topic view are
+      // indistinguishable without them.
+      await this.#get().switchTopic(mintedTopicId, {
+        onlyIfActiveAgentId: sendOriginActiveAgentId,
+        onlyIfActiveGroupId: sendOriginActiveGroupId,
+        onlyIfActiveTopicIn: [sendOriginActiveTopicId],
+        skipRefreshMessage: true,
+      });
     }
 
-    // The topic list store is paginated — a deep-linked older topic can be the
-    // ACTIVE topic yet miss `getTopicById`. For hetero runs that miss used to
-    // silently resolve the agent/device default cwd instead of the topic's
-    // bound workingDirectory and drop `--resume` (fresh CLI session, context
-    // lost, no error) — fall back to the server row. A topic this send is
-    // about to create has no server row, so the lookup is skipped entirely.
+    // Paginated topics need authoritative mode and cwd/resume metadata; new topics skip the lookup.
     const existingTopic = await resolveExistingTopicForRun({
       fetchTopicDetail: (id) => topicService.getTopicDetail(id),
       isHetero: !!heterogeneousProvider,
@@ -1066,77 +1050,39 @@ export class ConversationLifecycleActionImpl {
           : undefined,
       topicId: willCreateNewTopic ? undefined : operationContext.topicId,
     });
-    const currentDeviceId = getElectronStoreState().gatewayDeviceInfo?.deviceId;
-    // Resolve the cwd for every hetero-provider run that lands on a MACHINE
-    // (in-process `hetero` runtime, or a gateway dispatch whose effective
-    // target routes to a device) — the server can only honour a cwd the client
-    // resolved (per-user legacy slot included) if it rides along as the new
-    // topic's initial metadata. Sandbox/none targets must NOT resolve one: the
-    // desktop/home fallback is a local machine path that doesn't exist in an
-    // ephemeral cloud sandbox and would pollute the topic's metadata.
-    const heteroEffectiveTarget = heterogeneousProvider
-      ? resolveExecutionTarget(agencyConfig, {
-          clientExecutionAvailable: isDesktop,
-          isHetero: true,
-          workspaceScoped,
-        })
-      : undefined;
-    const resolvesHeteroCwd =
-      !!heterogeneousProvider &&
-      (heteroEffectiveTarget === 'local' ||
-        heteroEffectiveTarget === 'device' ||
-        heteroEffectiveTarget === 'auto');
-    // Same precedence as `getAgentWorkingDirectoryById`, but over the MERGED
-    // config — the selector reads the raw shared row internally, which could
-    // fall back to a cwd registered for another member's device. Desktop/home
-    // is the only neutral last resort.
-    const heteroCwdContext =
-      resolvesHeteroCwd && isDesktop ? globalAgentContextManager.getContext() : undefined;
-    const heteroCwdParams = resolvesHeteroCwd
-      ? {
-          agencyConfig,
-          currentDeviceId,
-          fallback: heteroCwdContext?.desktopPath ?? heteroCwdContext?.homePath,
-          legacyAgentWorkingDirectory: agentState.localAgentWorkingDirectoryMap[agentId],
-          workspaceScoped,
-        }
-      : undefined;
-    const agentWorkingDirectory = heteroCwdParams
-      ? resolveAgentWorkingDirectory(heteroCwdParams)
-      : undefined;
-    const agentWorkingDirectoryConfig = heteroCwdParams
-      ? resolveAgentWorkingDirectoryConfig(heteroCwdParams)
-      : undefined;
-    // Heterogeneous CLI agents (Claude Code, Codex, …) store sessions per-cwd
-    // (`~/.claude/projects/<encoded-cwd>/`). Anchor their session cwd to the
-    // SOURCE repo, NOT the selected worktree, so switching worktree keeps cwd +
-    // sessionId consistent and never drops the conversation context. The active
-    // worktree lives only in `workingDirectoryConfig.git.activeWorktree` as a
-    // record. The per-cwd session store is a LOCAL CLI trait — remote platform
-    // agents (openclaw / hermes) run through the gateway with no such
-    // constraint, so they (like non-hetero runtimes) keep the effective
-    // (worktree) path.
-    const isLocalCliHetero =
-      !!heterogeneousProvider && !isRemoteHeterogeneousType(heterogeneousProvider.type);
-    const resolveWorkingDirPath = isLocalCliHetero
-      ? getWorkingDirSourcePath
-      : getWorkingDirEffectivePath;
-    const workingDirectory =
-      resolveWorkingDirPath(existingTopic?.metadata?.workingDirectoryConfig) ??
-      existingTopic?.metadata?.workingDirectory ??
-      agentWorkingDirectory;
-    const workingDirectoryConfig =
-      existingTopic?.metadata?.workingDirectoryConfig ??
-      (existingTopic?.metadata?.workingDirectory
-        ? { path: existingTopic.metadata.workingDirectory }
-        : agentWorkingDirectoryConfig);
+    const currentDeviceId = await getElectronStoreState().resolveGatewayDeviceId();
+    const { runCwdDeviceId, runEffectiveTarget, workingDirectory, workingDirectoryConfig } =
+      await resolveSendRunCwd({
+        agencyConfig,
+        chatConfig: agentConfig?.chatConfig,
+        currentDeviceId,
+        draftWorkingDirectory:
+          willCreateNewTopic && agentId === ownerAgentId ? newTopicWorkingDirectory : undefined,
+        existingTopic,
+        heterogeneousProvider,
+        inheritedTopic,
+        isGatewayMode,
+        legacyAgentWorkingDirectory: agentState.localAgentWorkingDirectoryMap[agentId],
+        stagedDirectoryPath: stagedDirectory?.path,
+        workspaceScoped,
+      });
+    // Record which machine a new conversation runs on, so its next turn — and
+    // the device picker — stay on it after the agent default changes. `auto`
+    // has not picked a machine yet; the server stamps the one it routes to.
+    const newTopicDeviceId =
+      runEffectiveTarget === 'local' || runEffectiveTarget === 'device'
+        ? runCwdDeviceId
+        : undefined;
     const pendingTopicRepos =
       runtimeType === 'gateway' && willCreateNewTopic && operationContext.agentId
         ? getPendingTopicRepos(operationContext.agentId)
         : [];
     // Example: a pending repo topic without this metadata renders under "No
     // directory" until the server row lands.
-    const optimisticTopicMetadata: ChatTopicMetadata | undefined =
+    const newTopicReasoningSnapshot = newTopicModel.snapshot
+      ? await snapshotAgentReasoning(operationContext.agentId, newTopicModel.snapshot)
+      : undefined;
+    const workingDirectoryMetadata: ChatTopicMetadata | undefined =
       pendingTopicRepos.length > 0
         ? {
             repos: pendingTopicRepos,
@@ -1145,10 +1091,33 @@ export class ConversationLifecycleActionImpl {
           }
         : workingDirectory
           ? {
+              ...(newTopicDeviceId ? { boundDeviceId: newTopicDeviceId } : {}),
               workingDirectory,
               ...(workingDirectoryConfig ? { workingDirectoryConfig } : {}),
             }
-          : undefined;
+          : // No directory is a valid state for a native agent, but the machine
+            // still has to be recorded: the client runtime creates this topic
+            // itself, so no server turn would stamp it afterwards.
+            newTopicDeviceId
+            ? { boundDeviceId: newTopicDeviceId }
+            : undefined;
+    // Chosen in the composer while no topic existed to write it to. Not gated
+    // on runtime: the map is only ever filled by the sandbox picker, which only
+    // renders under a cloud-sandbox target.
+    const pendingSandboxSelection =
+      willCreateNewTopic && operationContext.agentId
+        ? await resolvePendingSandboxSelection(operationContext.agentId)
+        : undefined;
+    const sandboxInstanceMetadata = toSandboxTopicMetadata(pendingSandboxSelection);
+    /** First-send persistence bypasses turnSetup, so both runtime paths must carry the effort snapshot. */
+    const optimisticTopicMetadata =
+      newTopicReasoningSnapshot || sandboxInstanceMetadata
+        ? {
+            ...workingDirectoryMetadata,
+            ...sandboxInstanceMetadata,
+            ...newTopicReasoningSnapshot,
+          }
+        : workingDirectoryMetadata;
 
     // The sidebar row was already inserted (title + model) before the awaits
     // above; the cwd/repos metadata only resolves here, so patch it on now.
@@ -1158,89 +1127,26 @@ export class ConversationLifecycleActionImpl {
       ? {
           id: mintedTopicId,
           ...(optimisticTopicMetadata ? { metadata: optimisticTopicMetadata } : {}),
-          ...newTopicModelSnapshot,
+          ...newTopicModel.snapshot,
           title: newTopicTitle,
         }
       : undefined;
     let optimisticTopicActive = false;
 
-    const addResolvedTopicPlaceholder = (
-      topicId: string,
-      title: string,
-      action: string,
-      extra?: {
-        metadata?: ChatTopicMetadata;
-        model?: string;
-        /**
-         * True only for the client-only placeholder inserted before the server
-         * has created the topic. The topic slice keeps those ids so a refetch
-         * landing mid-send re-prepends the row instead of wiping it.
-         */
-        optimistic?: boolean;
-        provider?: string;
-      },
-    ) => {
-      this.#get().internal_dispatchTopic(
-        {
-          ...optimisticTopicScope,
-          ...(extra?.optimistic ? { optimistic: true } : {}),
-          type: 'addTopic',
-          value: {
-            id: topicId,
-            ...(extra?.metadata ? { metadata: extra.metadata } : {}),
-            ...(extra?.model ? { model: extra.model, provider: extra.provider } : {}),
-            ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
-            title,
-          },
-        },
-        action,
-      );
-    };
-
-    // The optimistic topic's model can have been switched (via updateTopicModel)
-    // while it still carried its temporary `tmp_topic_*` id — that write only
-    // ever patches this client's local state, since the server has no such id
-    // to persist against. Read the row's CURRENT model/metadata here instead of
-    // the `optimisticTopic` snapshot captured at send time: reusing that stale
-    // snapshot would re-apply the pre-switch model and silently revert a model
-    // switch made in the gap between hitting send and the server confirming
-    // the real topicId.
-    const getLiveOptimisticTopic = () =>
-      optimisticTopic
-        ? this.#get().topicDataMap[topicMapKey(optimisticTopicScope)]?.items.find(
-            (item) => item.id === optimisticTopic.id,
-          )
-        : undefined;
-
     const resolveOptimisticTopic = (topicId: string, title = optimisticTopic?.title) => {
-      const liveOptimisticTopic = getLiveOptimisticTopic();
-      const metadata = liveOptimisticTopic?.metadata ?? optimisticTopic?.metadata;
-      const model = liveOptimisticTopic?.model ?? optimisticTopic?.model;
-      const provider = liveOptimisticTopic?.provider ?? optimisticTopic?.provider;
-      // A switch made while the topic still carried its temporary id never
-      // reached the server (there was no real id to persist against yet) —
-      // replay it as a genuine `updateTopicModel` below, once `topicId` is real.
-      const switchedDuringPendingWindow =
-        !!model && (model !== optimisticTopic?.model || provider !== optimisticTopic?.provider);
-
-      const persistPendingModelSwitch = () => {
-        if (!switchedDuringPendingWindow || !model) return;
-
-        void this.#get()
-          .updateTopicModel(topicId, { model, provider: provider || '' })
-          .catch((err) => {
-            console.error('[resolveOptimisticTopic] failed to persist mid-send model switch:', err);
-          });
+      const value = {
+        ...(optimisticTopic?.metadata ? { metadata: optimisticTopic.metadata } : {}),
+        ...(optimisticTopic?.model
+          ? { model: optimisticTopic.model, provider: optimisticTopic.provider }
+          : {}),
+        ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
+        title: title || t('defaultTitle', { ns: 'topic' }),
       };
-
       if (!optimisticTopic || !optimisticTopicActive) {
-        addResolvedTopicPlaceholder(
-          topicId,
-          title || t('defaultTitle', { ns: 'topic' }),
+        this.#get().internal_dispatchTopic(
+          { ...optimisticTopicScope, type: 'addTopic', value: { ...value, id: topicId } },
           'sendMessage/reconcileOptimisticTopic/add',
-          { metadata, model: model ?? undefined, provider: provider ?? undefined },
         );
-        persistPendingModelSwitch();
         return;
       }
 
@@ -1248,44 +1154,33 @@ export class ConversationLifecycleActionImpl {
         ...optimisticTopicScope,
         nextId: topicId,
         previousId: optimisticTopic.id,
-        value: {
-          ...(metadata ? { metadata } : {}),
-          ...(model ? { model, provider } : {}),
-          ...(operationContext.groupId ? {} : { sessionId: operationContext.agentId }),
-          title: title || t('defaultTitle', { ns: 'topic' }),
-        },
+        value,
       });
-      persistPendingModelSwitch();
       optimisticTopicActive = false;
     };
 
     const rollbackOptimisticTopic = (action: string) => {
       if (!optimisticTopic || !optimisticTopicActive) return;
 
-      getFileStoreState().moveChatContextSelections(
+      getFileStoreState().moveChatComposerAttachments(
         currentContextKey,
         messageMapKey({ ...operationContext, topicId: null }),
       );
       if (this.#get().activeTopicId === optimisticTopic.id) {
         const op = this.#get().operations[operationId];
-        // A cancel or a refused send restores the editor before the topic rolls
-        // back. Read the live editor (the user may have edited it meanwhile) and
-        // carry it, plus the refusal notice, to the blank conversation: both are
-        // keyed by the topic being discarded.
+        // A cancel or a refused send restores the editor before the topic rolls back. Read the
+        // live editor (the user may have edited it meanwhile) and carry it, plus the refusal
+        // notice, to the blank conversation: both are keyed by the topic being discarded.
         const sendError = op?.status === 'failed' ? op.metadata.inputSendErrorMsg : undefined;
         if (!hasNotifiedMessageAccepted && (op?.status === 'cancelled' || sendError) && jsonState) {
           const blankContext = { ...operationContext, topicId: null };
-          // The editor named by the caller may already be unmounted (Home sends
-          // from a composer the route transition discards), so its snapshot can
-          // be empty even after the restore above. Fall back to the state
-          // captured before the composer was cleared.
-          const liveState = targetInputEditor?.getMarkdownContent().trim()
-            ? targetInputEditor.getJSONState()
-            : undefined;
-          saveDraft(messageMapKey(blankContext), liveState ?? jsonState);
+          saveDraft(messageMapKey(blankContext), targetInputEditor?.getJSONState() ?? jsonState);
           if (sendError) showSendErrorInContext(this.#get(), blankContext, sendError);
         }
         void this.#get().switchTopic(null, { skipRefreshMessage: true });
+        // The topic never came to be: the blank conversation keeps the directory and model it staged.
+        if (newTopicProject) this.#get().setPendingNewTopicDirectory(pendingDirectory);
+        if (newTopicModel.pending) this.#get().setPendingNewTopicModel(newTopicModel.pending);
       }
       this.#get().internal_dispatchTopic(
         { ...optimisticTopicScope, type: 'deleteTopic', id: optimisticTopic.id },
@@ -1314,14 +1209,44 @@ export class ConversationLifecycleActionImpl {
       optimisticTopicActive = true;
     }
 
-    // Store editor state in operation metadata for cancel restoration
-    const jsonState = preserveComposer
-      ? undefined
-      : (inputEditorData ?? targetInputEditor?.getJSONState());
-    this.#get().updateOperationMetadata(operationId, {
-      inputEditorTempState: jsonState,
-      inputSendErrorMsg: undefined,
-    });
+    if (firstSendWorktree && willCreateNewTopic && ownerAgentId === agentId) {
+      return submitFirstSendWorktree(this.#get, {
+        abandon: (error) => {
+          restoreComposerAfterFailedSend(error);
+          cleanupTempMessages({ preserveOptimisticUser: Boolean(optimisticUserMessageId) });
+          detachUnacceptedCallerAbort();
+          rollbackOptimisticTopic('sendMessage/worktreeSubmissionFailed');
+          restoreUnacceptedVoiceMessageContext();
+        },
+        accepted: () => hasNotifiedMessageAccepted,
+        complete: () => {
+          optimisticTopicActive = false;
+          cleanupTempMessages({ preserveOptimisticUser: true });
+        },
+        mintedTopicId,
+        onMessagePersisted: notifyMessagePersisted,
+        onTopicCreated: context.isolatedTopic ? onTopicCreated : undefined,
+        operationId,
+        request: () => ({
+          ...newTopicProject,
+          agentId,
+          assistantMessageId: tempAssistantId,
+          fileIds: fileIdList,
+          mentionedAgents: hasMentionedAgents ? mentionedAgents : undefined,
+          ...newTopicModel.carried,
+          prompt: message,
+          selectedSkillIds,
+          selectedToolIds: selectedTools.map(({ identifier }) => identifier),
+          topicId: mintedTopicId ?? generateEntityId('topics'),
+          userInterventionConfig: resolveUserInterventionConfig(),
+          userMessage: toComposerUserMessage({ editorData, metadata: userMessageMetadata }),
+          userMessageId: tempId,
+          worktree: firstSendWorktree,
+        }),
+        scope: optimisticTopicScope,
+        workspaceId: sendOriginWorkspaceId,
+      });
+    }
 
     // ── External agent mode: delegate to heterogeneous agent CLI (desktop only) ──
     // Per-agent heterogeneousProvider config takes priority over the global gateway mode.
@@ -1331,10 +1256,7 @@ export class ConversationLifecycleActionImpl {
       // metadata write — which never lands on cancel/error and meanwhile
       // makes By-Project grouping miss the topic and `--resume` unsafe.
       //
-      // Priority: topic-level cwd (once a topic is bound to a project) wins
-      // over the agent-level default. Without this, a topic pinned to dir A
-      // would silently execute under the agent's current default dir B and
-      // lose resume.
+      // Topic-level cwd wins over the agent default so the CLI can resume its session.
       // Persist messages to DB first (same as client mode)
       let heteroData: SendMessageServerResponse | undefined;
       try {
@@ -1342,11 +1264,13 @@ export class ConversationLifecycleActionImpl {
         heteroData = await aiChatService.sendMessageInServer(
           {
             agentId: operationContext.agentId,
+            conversationMode: getSendConversationMode(
+              operationContext.agentId!,
+              existingTopic ?? topicSelectors.getTopicById(context.topicId ?? '')(this.#get()),
+              this.#get().dbMessagesMap[operationMessageKey],
+            ),
             groupId: operationContext.groupId ?? undefined,
-            // External CLIs own model selection and may reroute independently
-            // from the agent's requested model. Persist only the runtime
-            // provider up front; the adapter backfills the actual model later
-            // if the CLI reports it.
+            // External CLIs report their selected model after execution.
             newAssistantMessage: {
               agentId: directMentionRoute ? agentId : undefined,
               id: tempAssistantId,
@@ -1356,13 +1280,9 @@ export class ConversationLifecycleActionImpl {
               ? {
                   // Same id the optimistic sidebar row already uses.
                   id: optimisticTopic?.id,
-                  metadata: workingDirectory
-                    ? {
-                        workingDirectory,
-                        ...(workingDirectoryConfig ? { workingDirectoryConfig } : {}),
-                      }
-                    : undefined,
-                  ...newTopicModelSnapshot,
+                  metadata: optimisticTopicMetadata,
+                  ...newTopicModel.snapshot,
+                  projectId: stagedProjectId,
                   title: newTopicTitle,
                   topicMessageIds: messages.map((m) => m.id),
                 }
@@ -1430,7 +1350,7 @@ export class ConversationLifecycleActionImpl {
       const heteroResponseMeta = heteroData as SendMessageServerResponseMeta;
       const heteroMessageKey = messageMapKey(heteroContext);
       this.#get().moveQueuedMessages(currentContextKey, heteroMessageKey);
-      getFileStoreState().moveChatContextSelections(currentContextKey, heteroMessageKey);
+      getFileStoreState().moveChatComposerAttachments(currentContextKey, heteroMessageKey);
       // Legacy queue location: follow-ups enqueued behind an op still
       // registered under the pre-mint `_new` key.
       if (willCreateNewTopic)
@@ -1470,9 +1390,10 @@ export class ConversationLifecycleActionImpl {
           resolveOptimisticTopic(heteroData.topicId, newTopicTitle);
           void Promise.resolve(this.#get().refreshTopic()).catch(console.error);
         }
-        await this.#get().switchTopic(heteroData.topicId, {
-          clearNewKey: true,
-          skipRefreshMessage: true,
+        if (context.isolatedTopic) await onTopicCreated?.(heteroData.topicId);
+        await leaveBlankConversationBucket(this.#get, operationContext, {
+          isolated: context.isolatedTopic,
+          topicId: heteroData.topicId,
         });
       }
 
@@ -1488,7 +1409,7 @@ export class ConversationLifecycleActionImpl {
           assistantMessage: { provider: heterogeneousProvider.type },
           instruction: message,
           parentMessageId: heteroData.assistantMessageId,
-          title: message.slice(0, 50),
+          title: toDirectMentionThreadTitle(message),
           topicId: heteroTopicId,
         });
         if (!task.assistantMessageId) {
@@ -1516,16 +1437,10 @@ export class ConversationLifecycleActionImpl {
       this.#get().completeOperation(operationId);
       notifyMessagePersisted();
 
-      // Clear editor temp state — the user's message is already persisted, so
-      // a later Stop click must NOT restore it into the input (would feel like
-      // the app re-sent the message). Client/Gateway paths clear this at
-      // line 684-686 after `sendMessageInServer` resolves, but the hetero
-      // branch returns early (line 498) and never reaches that clear.
-      this.#get().updateOperationMetadata(operationId, { inputEditorTempState: null });
-
       if (abortController.signal.aborted) {
         return {
           assistantMessageId: heteroData.assistantMessageId,
+          createdTopicId: heteroData.isCreateNewTopic ? heteroData.topicId : undefined,
           userMessageId: heteroData.userMessageId,
         };
       }
@@ -1555,7 +1470,7 @@ export class ConversationLifecycleActionImpl {
       const { operationId: heteroOpId } = this.#get().startOperation({
         context: heteroExecutionContext,
         label: 'Heterogeneous Agent Execution',
-        metadata: { heterogeneousType: heterogeneousProvider.type },
+        metadata: { heteroAutoRetryAvailable: true, heterogeneousType: heterogeneousProvider.type },
         parentOperationId: operationId,
         type: 'execHeterogeneousAgent',
       });
@@ -1570,6 +1485,7 @@ export class ConversationLifecycleActionImpl {
         // may already be cleared by this point, so we read from DB instead)
         const userMsg = heteroData.messages.find((m: any) => m.id === heteroData.userMessageId);
         const persistedImageList = userMsg?.imageList;
+        const persistedAttachedFiles = userMsg ? collectHeteroAttachedFiles(userMsg) : [];
         const persistedMetadata = userMsg?.metadata as MessageMetadata | undefined;
         const effectiveContextSelections = contextSelections?.length
           ? contextSelections
@@ -1581,7 +1497,8 @@ export class ConversationLifecycleActionImpl {
         // Read heterogeneous-agent session id from topic metadata for multi-turn
         // resume. `resolveHeteroResume` drops the sessionId when the saved cwd
         // doesn't match the current one, so CC doesn't emit
-        // "No conversation found with session ID".
+        // "No conversation found with session ID". Pre-binding native rows
+        // retain the old cwd-only behavior, independent of the Labs flag.
         // Store lookup first (freshest optimistic edits), but fall back to the
         // server row resolved above — the paginated store misses deep-linked
         // older topics, and a miss here silently dropped `--resume` even when
@@ -1590,26 +1507,42 @@ export class ConversationLifecycleActionImpl {
           (heteroContext.topicId
             ? topicSelectors.getTopicById(heteroContext.topicId)(this.#get())
             : undefined) ?? existingTopic;
-        const { cwdChanged, resumeSessionId } = resolveHeteroResume(
+        const providerBinding = heterogeneousProvider.authMode === 'api';
+        const { cwdChanged, reason, resumeBindingKey, resumeSessionId } = resolveHeteroResume(
           topic?.metadata,
           workingDirectory,
+          {
+            currentBindingKey: providerBinding
+              ? undefined
+              : getNativeHeteroSessionBindingKey(heterogeneousProvider.type),
+            providerBinding,
+          },
         );
         if (cwdChanged) {
           toast.info(t('heteroAgent.resumeReset.cwdChanged', { ns: 'chat' }));
+        } else if (reason === 'binding_changed') {
+          toast.info(t('heteroAgent.resumeReset.bindingChanged', { ns: 'chat' }));
         }
+        const effectiveHeterogeneousProvider = applyTopicModelToHeterogeneousProvider(
+          heterogeneousProvider,
+          resolveTopicHeteroPin(topic),
+        );
 
         await executeHeterogeneousAgent(() => this.#get(), {
           assistantMessageId: heteroExecutionAssistantId,
+          attachedFiles: persistedAttachedFiles.length ? persistedAttachedFiles : undefined,
           context: heteroExecutionContext,
           contextSelections: effectiveContextSelections,
-          heterogeneousProvider,
+          heterogeneousProvider: effectiveHeterogeneousProvider,
           imageList: persistedImageList?.length ? persistedImageList : undefined,
           message,
           operationId: heteroOpId,
           pageSelections: effectivePageSelections,
+          resumeBindingKey,
           resumeSessionId,
           workingDirectory,
           workingDirectoryConfig,
+          workspaceId: sendOriginWorkspaceId,
         });
 
         if (directMentionThreadId) {
@@ -1652,6 +1585,7 @@ export class ConversationLifecycleActionImpl {
 
       return {
         assistantMessageId: heteroData.assistantMessageId,
+        createdTopicId: heteroData.isCreateNewTopic ? heteroData.topicId : undefined,
         userMessageId: heteroData.userMessageId,
       };
     }
@@ -1659,19 +1593,18 @@ export class ConversationLifecycleActionImpl {
     // ── Gateway mode: skip sendMessageInServer, let execAgentTask handle everything ──
     if (runtimeType === 'gateway' && !directMentionRoute) {
       try {
-        // Pass `sendMessage` as `parentOperationId` so executeGatewayAgent
-        // completes it the instant phase-1 init finishes (after the child
-        // `execServerAgentRuntime` op starts). Without this hand-off the
-        // input loading state would drop during the execAgentTask round-trip
-        // and the send button would flicker back to "send".
+        // Pass `sendMessage` as `parentOperationId`: executeGatewayAgent completes it once
+        // phase-1 init finishes, so the send button doesn't flicker back during the
+        // round-trip. Once the request is out the server persists the turn, so a Stop
+        // keeps it in the chat instead of handing the text back to the composer.
         const result = await this.#get().executeGatewayAgent({
-          // The ids this send's optimistic rows already render under. The
-          // server honours them, so the gateway path converges on the same ids
-          // instead of minting its own — same contract as sendMessageInServer.
+          // Ids and branch tail the optimistic rows render under; the server honours
+          // them like sendMessageInServer, so the turn stays on the visible branch.
           clientIds: {
             assistantMessageId: tempAssistantId,
             topicId: optimisticTopic?.id,
             userMessageId: tempId,
+            userMessageParentId: willCreateNewTopic ? undefined : parentId,
           },
           // Execution context: what the SERVER should act on. While creating,
           // the topic exists only client-side, so the server must see no
@@ -1684,16 +1617,30 @@ export class ConversationLifecycleActionImpl {
           messageContext: operationContext,
           fileIds: fileIdList,
           message,
-          metadata: requestMetadata,
+          // The server persists the user row on this path, so the steer mark
+          // of a directly-steered send ("send now") must travel with the request.
+          metadata: (metadata as Pick<MessageMetadata, 'steer'> | undefined)?.steer
+            ? { ...requestMetadata, steer: true }
+            : requestMetadata,
           onMessageAccepted: notifyMessageAccepted,
+          onStartRequestSent: () =>
+            this.#get().updateOperationMetadata(operationId, { inputEditorTempState: null }),
+          onTopicCreated: context.isolatedTopic ? onTopicCreated : undefined,
           parentOperationId: operationId,
+          clientOperations,
           replacesOperationId: replaceableGatewayOperationId,
           optimisticTopic,
+          // An isolated handoff topic has no optimistic row to carry its cwd.
+          newTopicMetadata: sourceTopic && !optimisticTopic ? workingDirectoryMetadata : undefined,
+          ...newTopicProject,
+          newTopicModel: newTopicModel.carried, // the server creates the topic here
           // Forward @-mentioned tool ids so the server runtime enables them for
           // this run — the gateway/server path otherwise never sees the mention
           // selection (only the client runtime did). Omit when empty.
           selectedToolIds:
             selectedTools.length > 0 ? selectedTools.map((tool) => tool.identifier) : undefined,
+          // Forward both library and filesystem skill selections to the server.
+          selectedSkillIds: selectedSkillIds.length ? selectedSkillIds : undefined,
           // Forward @-mentioned agents so the server supervisor can delegate to
           // them (multi-mention). Mirrors the client runtime's `initialContext`
           // injection: the server enables the callAgent tool and injects the
@@ -1706,8 +1653,16 @@ export class ConversationLifecycleActionImpl {
           // state while waiting for the first step_start event to replace
           // messages with the server's real IDs.
           tempMessageIds: [tempAssistantId],
+          // The server persists the user row here: build it from the metadata the
+          // optimistic row shows, the same object `sendMessageInServer` persists.
+          userMessage: toComposerUserMessage({ editorData, metadata: userMessageMetadata }),
         });
         const cancelledAfterPersistence = abortController.signal.aborted;
+
+        // Record created threadId in operation metadata
+        if (result.createdThreadId) {
+          this.#syncCreatedThread(operationId, result.createdThreadId, context.sourceMessageId);
+        }
 
         // Topic title: gateway-created topics had no LLM-summarized
         // title. executeGatewayAgent has already replaced messages + switched to
@@ -1725,7 +1680,17 @@ export class ConversationLifecycleActionImpl {
             void sendRunLifecycle
               .afterUserMessagePersisted({
                 assistantMessageId: result.assistantMessageId,
-                context: { ...operationContext, topicId: result.topicId },
+                context: {
+                  ...operationContext,
+                  // The turn was persisted inside the thread the server just
+                  // created, so the lifecycle must read that bucket — not the
+                  // topic's main spine — when it loads the conversation.
+                  ...(result.createdThreadId && {
+                    isNew: false,
+                    threadId: result.createdThreadId,
+                  }),
+                  topicId: result.topicId,
+                },
                 isCreateNewTopic: willCreateNewTopic,
                 operationId,
                 runId: operationId,
@@ -1743,14 +1708,15 @@ export class ConversationLifecycleActionImpl {
 
         return {
           assistantMessageId: result.assistantMessageId,
+          createdThreadId: result.createdThreadId,
+          createdTopicId: willCreateNewTopic ? result.topicId : undefined,
           userMessageId: result.userMessageId,
         };
       } catch (e) {
-        // User cancelled during phase-1 init — `cancelOperation` already set
-        // the op to 'cancelled' and `executeGatewayAgent` cleaned up the
-        // server task. Don't clobber that with 'failed'.
+        // A Stop keeps 'cancelled'; a refused turn gets its text back unless typed over.
         const op = this.#get().operations[operationId];
         if (op?.status === 'cancelled') {
+          if (!targetInputEditor?.getMarkdownContent?.().trim()) restoreComposerAfterFailedSend(e);
           cleanupTempMessages({
             preserveOptimisticUser: Boolean(optimisticUserMessageId && !hasNotifiedMessageAccepted),
           });
@@ -1816,6 +1782,11 @@ export class ConversationLifecycleActionImpl {
       const persistedContent = contextSuffix ? `${message}\n\n${contextSuffix}` : message;
       data = await aiChatService.sendMessageInServer(
         {
+          conversationMode: getSendConversationMode(
+            operationContext.agentId!,
+            existingTopic ?? topicSelectors.getTopicById(context.topicId ?? '')(this.#get()),
+            this.#get().dbMessagesMap[operationMessageKey],
+          ),
           newUserMessage: {
             content: persistedContent,
             editorData,
@@ -1845,9 +1816,15 @@ export class ConversationLifecycleActionImpl {
             : undefined,
           newTopic: willCreateNewTopic
             ? {
-                ...newTopicModelSnapshot,
+                ...newTopicModel.snapshot,
                 // Same id the optimistic sidebar row already uses.
                 id: optimisticTopic?.id,
+                // Born bound to the directory this run resolved — the client
+                // runtime creates the topic here, so nothing downstream would
+                // ever write the cwd back (the server-side binding only exists
+                // on the gateway path).
+                metadata: optimisticTopicMetadata,
+                projectId: stagedProjectId,
                 topicMessageIds: forceNewTopicFromExisting ? [] : messages.map((m) => m.id),
                 title: newTopicTitle,
               }
@@ -1916,23 +1893,7 @@ export class ConversationLifecycleActionImpl {
 
       // Record created threadId in operation metadata
       if (data.createdThreadId) {
-        this.#get().updateOperationMetadata(operationId, { createdThreadId: data.createdThreadId });
-
-        // When the active portal view is already the Thread surface (the
-        // main-page "create subtopic" flow staged it before sending), pivot it
-        // from `isNew` → persisted thread id. Otherwise the thread was started
-        // by a panel-hosted ConversationProvider (e.g. FloatingChatPanel inside
-        // the Document portal) and we must NOT push a Thread view — doing so
-        // would cover the host view the user is still reading.
-        const currentPortalViewType = chatPortalSelectors.currentViewType(this.#get());
-        if (currentPortalViewType === PortalViewType.Thread) {
-          this.#get().openThreadInPortal(data.createdThreadId, context.sourceMessageId);
-        } else {
-          this.#get().syncThreadInPortal(data.createdThreadId, context.sourceMessageId);
-        }
-
-        // Refresh threads list to update the sidebar
-        this.#get().refreshThreads();
+        this.#syncCreatedThread(operationId, data.createdThreadId, context.sourceMessageId);
       }
 
       // Create final context with updated topicId/threadId from server response
@@ -1944,7 +1905,7 @@ export class ConversationLifecycleActionImpl {
       };
       const finalMessageKey = messageMapKey(finalContext);
       this.#get().moveQueuedMessages(currentContextKey, finalMessageKey);
-      getFileStoreState().moveChatContextSelections(currentContextKey, finalMessageKey);
+      getFileStoreState().moveChatComposerAttachments(currentContextKey, finalMessageKey);
       // Legacy queue location: follow-ups enqueued behind an op still
       // registered under the pre-mint `_new` key.
       if (willCreateNewTopic)
@@ -1953,49 +1914,38 @@ export class ConversationLifecycleActionImpl {
           finalMessageKey,
         );
       this.#get().moveVoiceMessages(operationContext, finalContext);
-      const persistedMessages = attachSendTimeMetadataToUserMessage(
-        data.messages,
-        data.userMessageId,
-        userMessageMetadata,
-      );
       data = {
         ...data,
-        messages: responseMeta.__isPartialMessages
-          ? mergePartialPersistedMessages(
-              this.#get().messagesMap[finalMessageKey] || [],
-              persistedMessages,
-              [tempId, tempAssistantId],
-            )
-          : persistedMessages,
+        messages: resolveSendResponseMessages({
+          currentMessages: this.#get().messagesMap[finalMessageKey] || [],
+          isPartial: !!responseMeta.__isPartialMessages,
+          messages: data.messages,
+          replacedMessageIds: [tempId, tempAssistantId],
+          userMessageId: data.userMessageId,
+          userMessageMetadata,
+        }),
       };
 
+      // The send response skips Work summaries; keep the ones earlier replies already carry.
       this.#get().replaceMessages(data.messages, {
         context: finalContext,
         action: 'sendMessage/serverResponse',
+        preserveWorks: true,
       });
 
       if (isCreateNewTopic && data.topicId) {
-        if (context.isolatedTopic) {
-          // Notify the isolated caller immediately so its UI re-subscribes to
-          // the new topic key and picks up the streaming AI response.
-          await onTopicCreated?.(data.topicId);
-        } else {
-          // clearNewKey: true ensures the _new key data is cleared after topic creation
-          await this.#get().switchTopic(data.topicId, {
-            clearNewKey: true,
-            skipRefreshMessage: true,
-          });
-        }
+        // Notify the isolated caller immediately so its UI re-subscribes to
+        // the new topic key and picks up the streaming AI response.
+        if (context.isolatedTopic) await onTopicCreated?.(data.topicId);
+        await leaveBlankConversationBucket(this.#get, operationContext, {
+          isolated: context.isolatedTopic,
+          topicId: data.topicId,
+        });
       }
     } catch (e) {
       console.error(e);
-      // Only a real user cancel may drop the message silently — the Stop flow
-      // restores the editor itself. Anything else (a non-tRPC error, or a
-      // network abort whose text merely contains "aborted") used to delete the
-      // optimistic bubble with no error and no restored text, so the follow-up
-      // looked sent and then vanished. Restore before the topic rollback so the
-      // text and the notice are carried to the blank conversation the user
-      // lands on.
+      rollbackOptimisticTopic('sendMessage/rollbackOptimisticTopic');
+      // Fail operation on error
       if (this.#get().operations[operationId]?.status !== 'cancelled') {
         this.#get().failOperation(operationId, {
           type: e instanceof Error ? e.name : 'unknown_error',
@@ -2004,7 +1954,6 @@ export class ConversationLifecycleActionImpl {
       }
 
       restoreComposerAfterFailedSend(e);
-      rollbackOptimisticTopic('sendMessage/rollbackOptimisticTopic');
     } finally {
       // Roll the optimistic pair back only when the send did not land (cancel or
       // failure). On success there is nothing to clean up: the rows were created
@@ -2015,11 +1964,6 @@ export class ConversationLifecycleActionImpl {
         cleanupTempMessages({
           preserveOptimisticUser: Boolean(optimisticUserMessageId && !hasNotifiedMessageAccepted),
         });
-    }
-
-    // Clear editor temp state after message created
-    if (data) {
-      this.#get().updateOperationMetadata(operationId, { inputEditorTempState: null });
     }
 
     if (!data) {

@@ -1,5 +1,9 @@
 // @vitest-environment node
+import type * as BusinessConstModule from '@lobechat/business-const';
+import { ModelRuntime } from '@lobechat/model-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { initEmbeddingRuntimeFromDB } from './index';
 
 const mocks = vi.hoisted(() => ({
   env: { AICO_EMBEDDING_OPENROUTER_API_KEY: 'sk-or-test' as string | undefined },
@@ -9,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/envs/aico', () => ({ aicoEnv: mocks.env }));
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@lobechat/business-const')>()),
+  ...(await importOriginal<typeof BusinessConstModule>()),
   get MANAGED_PROVIDER_ID() {
     return mocks.managed.id;
   },
@@ -24,9 +28,6 @@ vi.mock('@/database/models/aiProvider', () => ({
   },
 }));
 
-import { ModelRuntime } from '@lobechat/model-runtime';
-
-import { initEmbeddingRuntimeFromDB } from './index';
 
 const db = {} as any;
 

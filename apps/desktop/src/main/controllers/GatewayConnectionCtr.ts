@@ -4,26 +4,66 @@ import os from 'node:os';
 import path from 'node:path';
 
 import type { DeviceControlDeps } from '@lobechat/device-control';
-import type { AgentRunRequestMessage, GatewayMcpParams } from '@lobechat/device-gateway-client';
-import type { GatewayConnectionStatus } from '@lobechat/electron-client-ipc';
-import { resolveRemotePlatformCommand } from '@lobechat/heterogeneous-agents/scanHost';
-import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
-import { execa } from 'execa';
+import {
+  COMPUTER_USE_IDENTIFIER as AuvIdentifier,
+  toAuvToolOutput,
+} from '@lobechat/device-control/computer-use';
+import { deviceGatewayServerKey } from '@lobechat/device-gateway-client/endpoint';
+import type {
+  GatewayConnectionState,
+  GatewayConnectResult,
+  GatewayEndpointInfo,
+} from '@lobechat/electron-client-ipc';
+import { findHeteroExecProcesses } from '@lobechat/heterogeneous-agents/heteroExecProcess';
+import type { HeterogeneousAgentCancellationSignal } from '@lobechat/heterogeneous-agents/protocol';
+import { stripInheritedRunIdentity } from '@lobechat/heterogeneous-agents/protocol';
+import type { RemotePlatformCommandRuntime } from '@lobechat/heterogeneous-agents/scanHost';
+import {
+  resolveRemotePlatformCommand,
+  resolveRemotePlatformRuntime,
+} from '@lobechat/heterogeneous-agents/scanHost';
+import { LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
+import { managedProcessEnvironment, spawnManaged } from '@lobechat/utils/managedProcess';
 
-import GatewayConnectionService from '@/services/gatewayConnectionSrv';
+import { withEmbeddedCliEnv } from '@/modules/cliEmbedding';
+import AuvService, { type AuvRunCommandParams } from '@/services/auvSrv';
+import { backfillDeviceArchitecture } from '@/services/deviceArchitectureBackfill';
+import GatewayConnectionService, {
+  type WorkspaceDeviceRegistration,
+} from '@/services/gatewayConnectionSrv';
 import ImessageBridgeService from '@/services/imessageBridgeSrv';
 import { createLogger } from '@/utils/logger';
 import { setDesktopUserAgentHeader } from '@/utils/user-agent';
 
 import BrowserControlCtr from './BrowserControlCtr';
+import { executeGatewayAgentRun, type PlatformTaskEntry } from './gatewayAgentRun';
+import { createGatewayConnectedHandler } from './gatewayConnectedHandler';
+import { createDesktopDeviceControlDeps } from './gatewayDeviceControlDeps';
+import {
+  type AgentNotifyParams,
+  postAgentNotify,
+  postDeviceRegistration,
+} from './gatewayDeviceServerCalls';
+import { createGatewayLocalSystemService } from './gatewayLocalSystemService';
 import HeterogeneousAgentCtr from './HeterogeneousAgentCtr';
-import { ControllerModule, IpcMethod } from './index';
+import { ControllerModule, createProtocolHandler, IpcMethod } from './index';
 import LocalFileCtr from './LocalFileCtr';
 import McpCtr from './McpCtr';
+import { executeMcpGatewayCall } from './mcpGatewayCall';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 import ShellCommandCtr from './ShellCommandCtr';
 
+/**
+ * How long an orphaned `hetero exec` group may take to exit after cancellation.
+ * Covers the 2s graceful window plus SIGKILL, and stays under the server's 10s
+ * `cancelHeteroTask` timeout.
+ */
+const ORPHAN_EXIT_TIMEOUT_MS = 5000;
+
 const logger = createLogger('controllers:GatewayConnectionCtr');
+const deviceProtocolHandler = createProtocolHandler('device');
+
+type AvailableRemotePlatformRuntime = Extract<RemotePlatformCommandRuntime, { available: true }>;
 
 // Mirror of `BrowserManifest.identifier` from `@lobechat/builtin-tool-browser`.
 // Hardcoded (not imported) so the desktop main process keeps zero builtin-tool
@@ -71,20 +111,6 @@ function buildNotifyProtocol(lhPath: string, topicId: string): string {
   );
 }
 
-interface PlatformTaskEntry {
-  agentId?: string;
-  agentType: string;
-  operationId: string;
-  pid: number;
-  topicId: string;
-  /**
-   * Workspace that owns the dispatched topic — used at exit time so the
-   * cleanup notify still scopes to the workspace agentNotify resolves the
-   * topic in (the server seeds this via the `runHeteroTask` args).
-   */
-  workspaceId?: string;
-}
-
 /**
  * Local mirror of `@lobechat/types`' `BuiltinServerRuntimeOutput`. Inlined
  * because the desktop tsconfig doesn't expose `@lobechat/types`, and the shape
@@ -118,7 +144,7 @@ const safeJsonParse = (input: string): unknown => {
 export default class GatewayConnectionCtr extends ControllerModule {
   static override readonly groupName = 'gatewayConnection';
 
-  /** In-memory registry for running platform agent tasks (openclaw / hermes). */
+  /** In-memory registry for running hetero agent tasks (openclaw / hermes / local-cli dispatch). */
   private readonly platformTasks = new Map<string, PlatformTaskEntry>();
   private readonly platformTaskKillTimers = new Map<number, NodeJS.Timeout>();
 
@@ -126,11 +152,19 @@ export default class GatewayConnectionCtr extends ControllerModule {
   private readonly hermesSessionMap = new Map<string, string>();
 
   private localSystemRuntime: LocalSystemExecutionRuntime | null = null;
+  private resolveGatewayReady: (() => void) | undefined;
+  private readonly gatewayReady = new Promise<void>((resolve) => {
+    this.resolveGatewayReady = resolve;
+  });
 
   // ─── Service Accessor ───
 
   private get service() {
     return this.app.getService(GatewayConnectionService);
+  }
+
+  private get auvService() {
+    return this.app.getService(AuvService);
   }
 
   private get remoteServerConfigCtr() {
@@ -164,7 +198,8 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
     srv.loadOrCreateDeviceId();
 
-    // Wire up token provider and refresher
+    // Wire up the login the connection is bound to: server, token and refresher
+    srv.setServerUrlProvider(() => this.getConfiguredServerUrl());
     srv.setTokenProvider(() => this.remoteServerConfigCtr.getAccessToken());
     srv.setTokenRefresher(() => this.remoteServerConfigCtr.refreshAccessToken());
 
@@ -173,8 +208,9 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.executeToolCall(identifier, apiName, args),
     );
 
-    // Wire up MCP call handler (tunneled stdio MCP calls from the cloud server)
-    srv.setMcpCallHandler((mcpCall) => this.executeMcpCall(mcpCall));
+    // Wire up MCP call handler: tunneled calls from the cloud server run on the
+    // local MCP client, for stdio binaries and localhost / LAN HTTP endpoints
+    srv.setMcpCallHandler((call, context) => executeMcpGatewayCall(this.mcpCtr, call, context));
 
     // Wire up message API handler
     srv.setMessageApiHandler((platform, apiName, payload) =>
@@ -182,22 +218,43 @@ export default class GatewayConnectionCtr extends ControllerModule {
     );
 
     // Wire up agent run handler
-    srv.setAgentRunHandler((request) => this.executeAgentRun(request));
+    srv.setAgentRunHandler((request) =>
+      executeGatewayAgentRun(request, {
+        getServerUrl: () => this.remoteServerConfigCtr.getRemoteServerUrl(),
+        heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+        platformTasks: this.platformTasks,
+      }),
+    );
 
     // Wire up generic device RPC handler (server-internal method forwarding,
     // e.g. workspace-init scans — never surfaced to the agent)
     srv.setRpcHandler((method, params) => this.executeDeviceRpc(method, params));
 
     // Wire up device registrar (persists this device to the server registry)
-    srv.setDeviceRegistrar((info) => this.registerDevice(info));
+    srv.setDeviceRegistrar((info, auth) => postDeviceRegistration(info, auth));
+
+    // Back online: drain the worktree cleanups that waited for this device and
+    // report its Codex and Claude logins.
+    srv.setConnectedHandler(
+      createGatewayConnectedHandler({
+        gateway: srv,
+        getServerAuth: () => this.getServerAuth(),
+        logger,
+        heterogeneousAgentCtr: this.heterogeneousAgentCtr,
+      }),
+    );
 
     // Wire up the workspace-share hooks: connect-token minting (startup restore
     // + token expiry) and the "row still registered?" probe that keeps a share
     // revoked while offline from resurrecting as a ghost device.
-    srv.setWorkspaceTokenProvider((workspaceId) => this.mintWorkspaceConnectToken(workspaceId));
-    srv.setWorkspaceDeviceChecker((workspaceId, deviceId) =>
-      this.checkWorkspaceDeviceRegistered(workspaceId, deviceId),
+    srv.setWorkspaceTokenProvider((workspaceId, serverUrl) =>
+      this.mintWorkspaceConnectToken(workspaceId, serverUrl),
     );
+    srv.setWorkspaceDeviceChecker((workspaceId, deviceId, serverUrl) =>
+      this.checkWorkspaceDeviceRegistered(workspaceId, deviceId, serverUrl),
+    );
+
+    this.resolveGatewayReady?.();
 
     // Auto-connect if already logged in
     this.tryAutoConnect();
@@ -206,7 +263,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
   // ─── IPC Methods (Renderer → Main) ───
 
   @IpcMethod()
-  async connect(): Promise<{ error?: string; success: boolean }> {
+  async connect(): Promise<GatewayConnectResult> {
     this.app.storeManager.set('gatewayEnabled', true);
     return this.service.connect();
   }
@@ -223,8 +280,41 @@ export default class GatewayConnectionCtr extends ControllerModule {
   }
 
   @IpcMethod()
-  async getConnectionStatus(): Promise<{ status: GatewayConnectionStatus }> {
-    return { status: this.service.getStatus() };
+  async getConnectionStatus(): Promise<GatewayConnectionState> {
+    return this.service.getDisplayedState();
+  }
+
+  /** Which gateway this login uses, and the address saved in settings. */
+  @IpcMethod()
+  async getGatewayEndpoint(): Promise<GatewayEndpointInfo> {
+    return this.service.getEndpointInfo();
+  }
+
+  @IpcMethod()
+  async getKeepAwake(): Promise<{ enabled: boolean }> {
+    return { enabled: this.service.getKeepAwake() };
+  }
+
+  @IpcMethod()
+  async setKeepAwake({ enabled }: { enabled: boolean }): Promise<{ enabled: boolean }> {
+    this.service.setKeepAwake(enabled);
+    return { enabled: this.service.getKeepAwake() };
+  }
+
+  /** Stable device id for persisted topic pins — local only, no backfill request. */
+  @IpcMethod()
+  async getStableDeviceId(): Promise<string | undefined> {
+    return this.service.resolveCurrentDeviceId();
+  }
+
+  /**
+   * The id this machine holds as a device of `workspaceId` — derived locally,
+   * whether or not it is enrolled there — so the renderer can tell its own
+   * workspace device apart from other machines.
+   */
+  @IpcMethod()
+  async getWorkspaceDeviceId({ workspaceId }: { workspaceId: string }): Promise<string> {
+    return this.service.resolveWorkspaceDeviceId(workspaceId);
   }
 
   @IpcMethod()
@@ -233,7 +323,52 @@ export default class GatewayConnectionCtr extends ControllerModule {
     hostname: string;
     platform: string;
   }> {
-    return this.service.getDeviceInfo();
+    // Report the gateway's stable id, not the pre-connect fallback, so "this device" matches pins.
+    const stableId = await this.service.resolveCurrentDeviceId().catch(() => undefined);
+    const info = { ...this.service.getDeviceInfo(), ...(stableId && { deviceId: stableId }) };
+    try {
+      const [serverUrl, token] = await Promise.all([
+        this.remoteServerConfigCtr.getRemoteServerUrl(),
+        this.remoteServerConfigCtr.getAccessToken(),
+      ]);
+      if (serverUrl && token && info.deviceId !== 'unknown') {
+        const headers = { 'Content-Type': 'application/json', 'Oidc-Auth': token };
+        setDesktopUserAgentHeader(headers);
+        await backfillDeviceArchitecture({
+          architecture: os.arch(),
+          deviceId: info.deviceId,
+          headers,
+          serverUrl,
+          userId: this.remoteServerConfigCtr.getDesktopBootstrapIdentity().userId,
+        });
+      }
+    } catch (error) {
+      logger.warn('Could not backfill local device architecture; will retry on next read', error);
+    }
+    return info;
+  }
+
+  /**
+   * Wake this desktop from an offline device row. The device id guard keeps a
+   * deep link opened on another registered computer from connecting it instead.
+   */
+  @deviceProtocolHandler('reconnect')
+  async reconnectFromProtocol({ deviceId }: { deviceId?: string }): Promise<boolean> {
+    if (!deviceId) return false;
+
+    await this.gatewayReady;
+    if (!(await this.service.matchesDeviceId(deviceId))) return false;
+
+    this.app.storeManager.set('gatewayEnabled', true);
+    const result = await this.service.connect();
+    return result.success;
+  }
+
+  /** The signed-in server, or undefined when the desktop has no active login. */
+  private async getConfiguredServerUrl(): Promise<string | undefined> {
+    const config = await this.remoteServerConfigCtr.getRemoteServerConfig();
+    if (!(await this.remoteServerConfigCtr.isRemoteServerConfigured(config))) return undefined;
+    return this.remoteServerConfigCtr.getRemoteServerUrl(config);
   }
 
   // ─── Auto Connect ───
@@ -253,53 +388,6 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   // ─── Agent Run Routing ───
 
-  private async executeAgentRun(
-    request: AgentRunRequestMessage,
-  ): Promise<{ reason?: string; status: 'accepted' | 'rejected' }> {
-    try {
-      const serverUrl = await this.remoteServerConfigCtr.getRemoteServerUrl();
-      if (!serverUrl) {
-        return { reason: 'Remote server URL not configured', status: 'rejected' };
-      }
-
-      // Reuse this device's own logged-in session as the run identity. The
-      // access token is a full user OIDC token (7-day TTL, longer than any run),
-      // which heteroIngest/heteroFinish now accept (ownership-gated), AND which
-      // gives the spawned Claude Code's nested `lh` calls a real login state —
-      // unlike the narrow `hetero-operation` token, which only works for the
-      // ingest endpoints. We deliberately do NOT pass the refresh token to the
-      // CLI: the device stays the single refresher (refresh tokens rotate), and
-      // the 7-day access token outlives the run so no mid-run refresh is needed.
-      //
-      // Fall back to the dispatched `request.jwt` when the device has no access
-      // token (e.g. not logged in), preserving the prior behavior gracefully.
-      const accessToken = await this.remoteServerConfigCtr.getAccessToken();
-      const jwt = accessToken || request.jwt;
-
-      // The embedded CLI handles spawn -> adapt -> BatchIngester ->
-      // heteroIngest/heteroFinish -> server -> Gateway -> clients. Wait until
-      // the process has actually spawned (or emitted an early error) before
-      // acknowledging the server request.
-      return await this.heterogeneousAgentCtr.spawnLhHeteroExec({
-        agentType: request.agentType,
-        assistantMessageId: request.assistantMessageId,
-        args: request.args,
-        cwd: request.cwd,
-        imageList: request.imageList,
-        jwt,
-        operationId: request.operationId,
-        prompt: request.prompt,
-        resumeSessionId: request.resumeSessionId,
-        serverUrl,
-        systemContext: request.systemContext,
-        topicId: request.topicId,
-      });
-    } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err);
-      return { reason, status: 'rejected' };
-    }
-  }
-
   // ─── Tool Call Routing ───
 
   /**
@@ -313,72 +401,50 @@ export default class GatewayConnectionCtr extends ControllerModule {
    */
   private getLocalSystemRuntime(): LocalSystemExecutionRuntime {
     if (!this.localSystemRuntime) {
-      const local = this.localFileCtr;
-      const shell = this.shellCommandCtr;
-      const service: ILocalSystemService = {
-        editLocalFile: (p) => local.handleEditFile(p),
-        getCommandOutput: (p) => shell.handleGetCommandOutput(p),
-        globFiles: (p) => local.handleGlobFiles(p),
-        grepContent: (p) => local.handleGrepContent(p),
-        killCommand: (p) => shell.handleKillCommand(p),
-        listLocalFiles: (p) => local.listLocalFiles(p),
-        moveLocalFiles: (p) => local.handleMoveFiles(p),
-        readLocalFile: (p) => local.readFile(p),
-        readLocalFiles: (p) => local.readFiles(p),
-        renameLocalFile: (p) => local.handleRenameFile(p),
-        runCommand: (p) => shell.handleRunCommand(p),
-        searchLocalFiles: (p) => local.handleLocalFilesSearch(p),
-        writeFile: (p) => local.handleWriteFile(p),
-      };
-      this.localSystemRuntime = new LocalSystemExecutionRuntime(service);
+      this.localSystemRuntime = new LocalSystemExecutionRuntime(
+        createGatewayLocalSystemService(this.localFileCtr, this.shellCommandCtr),
+      );
     }
     return this.localSystemRuntime;
   }
 
-  /**
-   * Platform-specific handlers the shared `@lobechat/device-control` dispatcher
-   * delegates to. Git + workspace-scan methods run inside device-control over
-   * `@lobechat/local-file-shell`; only file preview / index (and preview
-   * approval) are desktop-specific and routed back to the controllers here.
-   */
+  /** Desktop handlers for the shared `@lobechat/device-control` dispatcher. */
   private get deviceControlDeps(): DeviceControlDeps {
-    return {
-      approveProjectRoot: async (root) => {
-        try {
-          await this.app.localFileProtocolManager.approveIndexedProjectRoot(root);
-        } catch (error) {
-          logger.error(`Failed to approve project preview root ${root}:`, error);
-        }
-      },
-      // Workspace share (server-driven enroll/unenroll RPCs): the service owns
-      // the gateway connections, so both handlers route straight to it.
-      enrollWorkspace: (params) => this.service.enrollWorkspace(params),
-      getLocalFilePreview: (params) => this.localFileCtr.getLocalFilePreview(params),
-      getProjectFileIndex: (params) => this.localFileCtr.getProjectFileIndex(params),
-      listHeterogeneousAgentModels: (params) => this.heterogeneousAgentCtr.listModels(params),
-      searchProjectFiles: (params) => this.localFileCtr.searchProjectFiles(params),
-      unenrollWorkspace: (params) => this.service.unenrollWorkspace(params),
-      // Skill-archive cache (`prepareSkillDirectory` RPC): reuse LocalFileCtr's
-      // deps so gateway-prepared skills share one cache with the renderer-IPC path.
-      ...this.localFileCtr.getSkillDirectoryDeps(),
-    };
+    return createDesktopDeviceControlDeps(this.app);
   }
 
   /**
-   * Dispatch a generic server-internal device RPC (not an agent tool call) by
-   * method name. The dispatch logic lives in `@lobechat/device-control` so the
-   * desktop main process and the CLI daemon share one device RPC surface.
+   * Dispatch a server-internal device RPC by method name, via the dispatcher
+   * the desktop and the CLI daemon share (`@lobechat/device-control`).
    */
   private async executeDeviceRpc(method: string, params: unknown): Promise<unknown> {
     const { executeDeviceRpc: runDeviceRpc } = await import('@lobechat/device-control');
     return runDeviceRpc(method, params, this.deviceControlDeps);
   }
 
+  /**
+   * Dispatches a device-gateway tool call to its desktop-owned runtime.
+   *
+   * Triggering workflow:
+   *
+   * {@link GatewayConnectionService.setToolCallHandler}
+   *   -> `tool_call_request`
+   *     -> {@link GatewayConnectionCtr.executeToolCall}
+   *
+   * Upstream:
+   * - {@link GatewayConnectionService.setToolCallHandler}
+   *
+   * Downstream:
+   * - {@link GatewayConnectionCtr.executeAuvToolCall}
+   * - {@link LocalSystemExecutionRuntime.executeToolCall}
+   */
   private async executeToolCall(
     identifier: string | undefined,
     apiName: string,
     args: unknown,
   ): Promise<BuiltinServerRuntimeOutput> {
+    if (identifier === AuvIdentifier) return this.executeAuvToolCall(apiName, args);
+
     // Browser is a renderer-resident tool: forward to the client executor via
     // BrowserControlCtr instead of the local-system apiName switch below.
     if (identifier === BrowserIdentifier) {
@@ -440,6 +506,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
             agentType: string;
             cwd?: string;
             operationId: string;
+            parentOperationId?: string;
             platformAgentId?: string;
             prompt: string;
             taskId: string;
@@ -464,38 +531,29 @@ export default class GatewayConnectionCtr extends ControllerModule {
   }
 
   /**
-   * Execute an MCP tool call tunneled from the cloud server, for MCP servers
-   * only this machine can reach: stdio (the server can't spawn the user's
-   * local binary) and localhost / LAN HTTP endpoints (the server's fetch
-   * can't reach them). The connection params ride along; we run the call
-   * through the local MCP client.
+   * Executes the stable LobeHub CLI tool against the app-owned AUV daemon.
+   *
+   * Triggering workflow:
+   *
+   * {@link GatewayConnectionCtr.executeToolCall}
+   *   -> `lobe-computer-use/runCommand`
+   *     -> {@link GatewayConnectionCtr.executeAuvToolCall}
+   *
+   * Upstream:
+   * - {@link GatewayConnectionCtr.executeToolCall}
+   *
+   * Downstream:
+   * - {@link AuvService.runCommand}
    */
-  private async executeMcpCall(mcpCall: {
-    apiName: string;
-    arguments: string;
-    identifier: string;
-    params: GatewayMcpParams;
-  }): Promise<BuiltinServerRuntimeOutput> {
-    const { apiName, arguments: args, params } = mcpCall;
-
-    if (params.type === 'http') {
-      return this.mcpCtr.runHttpMcpTool(
-        { auth: params.auth, headers: params.headers, name: params.name, url: params.url },
-        apiName,
-        args,
-      );
+  private async executeAuvToolCall(
+    apiName: string,
+    args: unknown,
+  ): Promise<BuiltinServerRuntimeOutput> {
+    if (apiName !== 'runCommand') {
+      throw new Error(`AUV tool "${apiName}" is not available on this device`);
     }
 
-    return this.mcpCtr.runStdioMcpTool({
-      args,
-      env: params.env,
-      params: {
-        args: params.args,
-        command: params.command,
-        name: params.name,
-      },
-      toolName: apiName,
-    });
+    return toAuvToolOutput(await this.auvService.runCommand(args as AuvRunCommandParams));
   }
 
   private async executeMessageApi(
@@ -518,20 +576,12 @@ export default class GatewayConnectionCtr extends ControllerModule {
     platform: string;
   }): Promise<{ available: boolean; reason?: string; version?: string }> {
     const { platform } = args;
-
-    const platformMap: Record<string, 'hermes' | 'openclaw'> = {
-      hermes: 'hermes',
-      openclaw: 'openclaw',
-    };
-
-    const platformType = platformMap[platform];
-    if (!platformType) {
-      return { available: false, reason: `Unknown platform: ${platform}` };
-    }
-
-    const status = await resolveRemotePlatformCommand(platformType);
+    const status = await resolveRemotePlatformCommand(platform);
     if (!status.available) {
-      return { available: false, reason: `${platform} is not installed on this device` };
+      return {
+        available: false,
+        reason: status.error ?? `${platform} is not installed on this device`,
+      };
     }
 
     return status.version ? { available: true, version: status.version } : { available: true };
@@ -543,24 +593,25 @@ export default class GatewayConnectionCtr extends ControllerModule {
     title?: string;
   }> {
     const { platform, agentId } = args;
+    if (platform !== 'openclaw' && platform !== 'hermes') return {};
+
+    const runtime = await resolveRemotePlatformRuntime(platform);
+    if (!runtime.available) return {};
 
     if (platform === 'openclaw') {
-      return this.getOpenClawProfile(agentId);
+      return this.getOpenClawProfile(runtime, agentId);
     }
 
-    if (platform === 'hermes') {
-      return this.getHermesProfile();
-    }
-
-    return {};
+    return this.getHermesProfile(runtime);
   }
 
-  private getHermesProfile(): { avatar?: string; description?: string; title?: string } {
+  private async getHermesProfile(
+    runtime: AvailableRemotePlatformRuntime,
+  ): Promise<{ avatar?: string; description?: string; title?: string }> {
     // Find the active profile (marked with ◆ in `hermes profile list`).
     let profileName: string | undefined;
     try {
-      const listOutput = execFileSync('hermes', ['profile', 'list'], {
-        encoding: 'utf8',
+      const { stdout: listOutput } = await runtime.execute(['profile', 'list'], {
         timeout: 5000,
       });
       profileName = listOutput.match(/◆(\S+)/)?.[1];
@@ -572,8 +623,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     // Get the profile's filesystem path.
     let profilePath: string | undefined;
     try {
-      const showOutput = execFileSync('hermes', ['profile', 'show', profileName], {
-        encoding: 'utf8',
+      const { stdout: showOutput } = await runtime.execute(['profile', 'show', profileName], {
         timeout: 5000,
       });
       const raw = showOutput.match(/^Path:\s+(.+)/m)?.[1]?.trim();
@@ -613,17 +663,16 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
   }
 
-  private getOpenClawProfile(agentId?: string): {
-    avatar?: string;
-    description?: string;
-    title?: string;
-  } {
+  private async getOpenClawProfile(
+    runtime: AvailableRemotePlatformRuntime,
+    agentId?: string,
+  ): Promise<{ avatar?: string; description?: string; title?: string }> {
     let output: string;
     try {
-      output = execFileSync('openclaw', ['agents', 'list', '--json'], {
-        encoding: 'utf8',
+      const result = await runtime.execute(['agents', 'list', '--json'], {
         timeout: 5000,
       });
+      output = result.stdout;
     } catch {
       return {};
     }
@@ -681,6 +730,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
     agentType: string;
     cwd?: string;
     operationId: string;
+    parentOperationId?: string;
     platformAgentId?: string;
     prompt: string;
     taskId: string;
@@ -692,6 +742,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
       agentType,
       cwd,
       operationId,
+      parentOperationId,
       platformAgentId,
       prompt,
       taskId,
@@ -705,23 +756,28 @@ export default class GatewayConnectionCtr extends ControllerModule {
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
 
-    // Inject auth + workspace scope into child env so `lh notify` can
-    // authenticate AND target the same workspace as the dispatched topic
-    // (without LOBEHUB_WORKSPACE_ID, the CLI's notify falls back to personal
-    // mode and the workspace topic 404s).
+    // Never inherit the launcher's run identity (or JWT file) for a dispatched run.
+    const inheritedEnv = stripInheritedRunIdentity(process.env);
+
+    // Inject auth + workspace scope so `lh notify` authenticates AND targets the
+    // dispatched topic's workspace (without it, the CLI falls back to personal
+    // mode and the workspace topic 404s), plus the bundled `lh` ahead of PATH.
     const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...withEmbeddedCliEnv(inheritedEnv),
+      ...(agentId && { LOBEHUB_AGENT_ID: agentId }),
       ...(accessToken && { LOBEHUB_JWT: accessToken }),
+      LOBEHUB_OPERATION_ID: operationId,
       ...(serverUrl && { LOBEHUB_SERVER: serverUrl }),
+      LOBEHUB_TOPIC_ID: topicId,
       ...(workspaceId && { LOBEHUB_WORKSPACE_ID: workspaceId }),
     };
+    const sessionKey = parentOperationId ? operationId : topicId;
 
     if (agentType === 'openclaw') {
-      const commandStatus = await resolveRemotePlatformCommand('openclaw');
-      if (!commandStatus.available || !commandStatus.path) {
+      const runtime = await resolveRemotePlatformRuntime('openclaw', childEnv);
+      if (!runtime.available) {
         throw new Error('OpenClaw executable not found');
       }
-      if (commandStatus.resolvedPathEnv) childEnv.PATH = commandStatus.resolvedPathEnv;
       const lhPath = this.resolveLhPath();
       const openclawAgent = platformAgentId?.trim() || process.env['OPENCLAW_AGENT_ID'] || 'main';
 
@@ -734,7 +790,11 @@ export default class GatewayConnectionCtr extends ControllerModule {
       // openclaw serialises session writes; a concurrent process holding the session
       // lock will cause the new one to exit with code 1.
       for (const [existingTaskId, entry] of this.platformTasks) {
-        if (entry.topicId === topicId && entry.agentType === 'openclaw') {
+        if (
+          entry.agentType === 'openclaw' &&
+          (existingTaskId === taskId ||
+            (!parentOperationId && !entry.parentOperationId && entry.topicId === topicId))
+        ) {
           this.killPlatformProcessTree(entry.pid, 'SIGTERM');
           this.platformTasks.delete(existingTaskId);
         }
@@ -745,26 +805,18 @@ export default class GatewayConnectionCtr extends ControllerModule {
         '--agent',
         openclawAgent,
         '--session-id',
-        topicId,
+        sessionKey,
         '--message',
         enrichedPrompt,
         '--local',
       ];
-      const child =
-        process.platform === 'win32'
-          ? execa(commandStatus.path, openclawArgs, {
-              cwd: workDir,
-              detached: true,
-              env: childEnv,
-              reject: false,
-              stdio: 'ignore',
-            })
-          : spawn(commandStatus.path, openclawArgs, {
-              cwd: workDir,
-              detached: true,
-              env: childEnv,
-              stdio: 'ignore',
-            });
+      const spawnPlan = await runtime.prepareSpawn(openclawArgs);
+      const child = spawnManaged(spawnPlan.command, spawnPlan.args, {
+        cwd: workDir,
+        detached: true,
+        env: { ...spawnPlan.env, ...managedProcessEnvironment({ topicId, agentId }) },
+        stdio: 'ignore',
+      });
 
       const pid = child.pid;
       if (pid === undefined) throw new Error('Failed to get PID for openclaw process');
@@ -774,6 +826,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         agentId,
         agentType,
         operationId,
+        parentOperationId,
         pid,
         topicId,
         workspaceId,
@@ -790,17 +843,22 @@ export default class GatewayConnectionCtr extends ControllerModule {
           const text = signal
             ? `Task cancelled (signal: ${signal})`
             : `Task failed (exit code: ${code})`;
+          const terminalError = signal ? undefined : { message: text, type: 'HeteroProcessError' };
           void this.sendNotify({
             agentId,
             content: text,
+            operationId,
             role: 'assistant',
             topicId,
             workspaceId,
           }).finally(() =>
             this.sendNotify({
               agentId,
+              cancelled: !!signal,
               content: '',
               done: true,
+              error: terminalError,
+              operationId,
               role: 'assistant',
               topicId,
               workspaceId,
@@ -811,6 +869,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
             agentId,
             content: '',
             done: true,
+            operationId,
             role: 'assistant',
             topicId,
             workspaceId,
@@ -822,21 +881,24 @@ export default class GatewayConnectionCtr extends ControllerModule {
     }
 
     if (agentType === 'hermes') {
-      const commandStatus = await resolveRemotePlatformCommand('hermes');
-      if (!commandStatus.available || !commandStatus.path) {
+      const runtime = await resolveRemotePlatformRuntime('hermes', childEnv);
+      if (!runtime.available) {
         throw new Error('Hermes executable not found');
       }
-      if (commandStatus.resolvedPathEnv) childEnv.PATH = commandStatus.resolvedPathEnv;
       // Kill any existing hermes process for this topicId before spawning a new one.
       for (const [existingTaskId, entry] of this.platformTasks) {
-        if (entry.topicId === topicId && entry.agentType === 'hermes') {
+        if (
+          entry.agentType === 'hermes' &&
+          (existingTaskId === taskId ||
+            (!parentOperationId && !entry.parentOperationId && entry.topicId === topicId))
+        ) {
           this.killPlatformProcessTree(entry.pid, 'SIGTERM');
           this.platformTasks.delete(existingTaskId);
         }
       }
 
       // Resume the previous session for this topic if one exists.
-      const existingSessionId = this.hermesSessionMap.get(topicId);
+      const existingSessionId = this.hermesSessionMap.get(sessionKey);
       const hermesArgs: string[] = ['chat', '--query', prompt, '--quiet', '--accept-hooks'];
       if (existingSessionId) {
         hermesArgs.push('--resume', existingSessionId);
@@ -844,23 +906,13 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
       // Hermes keeps stdout response-only in --quiet mode and prints the final
       // session_id to stderr so callers can resume the session on the next turn.
-      const child =
-        process.platform === 'win32'
-          ? execa(commandStatus.path, hermesArgs, {
-              cwd: workDir,
-              detached: true,
-              env: childEnv,
-              reject: false,
-              stderr: 'pipe',
-              stdin: 'ignore',
-              stdout: 'pipe',
-            })
-          : spawn(commandStatus.path, hermesArgs, {
-              cwd: workDir,
-              detached: true,
-              env: childEnv,
-              stdio: ['ignore', 'pipe', 'pipe'],
-            });
+      const spawnPlan = await runtime.prepareSpawn(hermesArgs);
+      const child = spawnManaged(spawnPlan.command, spawnPlan.args, {
+        cwd: workDir,
+        detached: true,
+        env: { ...spawnPlan.env, ...managedProcessEnvironment({ topicId, agentId }) },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
 
       const pid = child.pid;
       if (pid === undefined) throw new Error('Failed to get PID for hermes process');
@@ -870,6 +922,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
         agentId,
         agentType,
         operationId,
+        parentOperationId,
         pid,
         topicId,
         workspaceId,
@@ -894,17 +947,22 @@ export default class GatewayConnectionCtr extends ControllerModule {
           const text = signal
             ? `Task cancelled (signal: ${signal})`
             : `Task failed (exit code: ${code})`;
+          const terminalError = signal ? undefined : { message: text, type: 'HeteroProcessError' };
           void this.sendNotify({
             agentId,
             content: text,
+            operationId,
             role: 'assistant',
             topicId,
             workspaceId,
           }).finally(() =>
             this.sendNotify({
               agentId,
+              cancelled: !!signal,
               content: '',
               done: true,
+              error: terminalError,
+              operationId,
               role: 'assistant',
               topicId,
               workspaceId,
@@ -918,12 +976,13 @@ export default class GatewayConnectionCtr extends ControllerModule {
         const sessionId = parseHermesSessionId(stderr);
         const response = stdout.trim();
 
-        if (sessionId) this.hermesSessionMap.set(topicId, sessionId);
+        if (sessionId) this.hermesSessionMap.set(sessionKey, sessionId);
 
         if (response) {
           void this.sendNotify({
             agentId,
             content: response,
+            operationId,
             role: 'assistant',
             topicId,
             workspaceId,
@@ -932,6 +991,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
               agentId,
               content: '',
               done: true,
+              operationId,
               role: 'assistant',
               topicId,
               workspaceId,
@@ -942,6 +1002,7 @@ export default class GatewayConnectionCtr extends ControllerModule {
             agentId,
             content: '',
             done: true,
+            operationId,
             role: 'assistant',
             topicId,
             workspaceId,
@@ -1019,10 +1080,18 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   private async cancelHeteroTask(args: { signal?: string; taskId: string }): Promise<string> {
     const { signal = 'SIGINT', taskId } = args;
+    const localExec = await this.heterogeneousAgentCtr.cancelLhHeteroExec({
+      operationId: taskId,
+      signal: signal as HeterogeneousAgentCancellationSignal,
+    });
+    if (localExec) {
+      return JSON.stringify({ ...localExec, taskId });
+    }
+
     const entry = this.platformTasks.get(taskId);
 
     if (!entry) {
-      return JSON.stringify({ message: `No task found with taskId: ${taskId}`, success: false });
+      return JSON.stringify(await this.cancelUntrackedHeteroExec(taskId, signal as NodeJS.Signals));
     }
 
     // The close handler sends the terminal notify after the whole tree exits.
@@ -1032,92 +1101,113 @@ export default class GatewayConnectionCtr extends ControllerModule {
   }
 
   /**
-   * Send a notify message to the server so the frontend receives agent output or
-   * a completion signal. Uses the tRPC agentNotify.notify endpoint directly —
-   * this is the desktop counterpart to `lh notify` used by the CLI path.
+   * Cancels an operation that neither in-memory registry knows about.
+   *
+   * Use when:
+   * - The desktop app restarted after dispatching `lh hetero exec`: the
+   *   registries are empty, but the server keeps the task running until the
+   *   device confirms `exited: true`.
+   *
+   * Expects:
+   * - `taskId` is the operation id passed as `--operation-id` to the wrapper.
+   *
+   * Returns:
+   * - `exited: true` only when the OS shows no wrapper for the operation, or
+   *   after every orphaned wrapper group has exited.
+   * - `exited: false` when an orphan survives SIGKILL or the process table
+   *   cannot be read, so a retry never races a live writer.
+   * - Windows keeps the previous unconfirmed answer; orphan lookup is Unix-only.
    */
-  private async sendNotify(params: {
-    agentId?: string;
-    content: string;
-    done?: boolean;
-    role: string;
-    topicId: string;
-    /**
-     * Workspace scope for the notify. When set, attaches `X-Workspace-Id` so
-     * agentNotify resolves the workspace-owned topic instead of falling back
-     * to personal mode (which would 404 the lookup).
-     */
-    workspaceId?: string;
-  }): Promise<void> {
+  private async cancelUntrackedHeteroExec(
+    taskId: string,
+    signal: NodeJS.Signals,
+  ): Promise<Record<string, unknown>> {
+    if (process.platform === 'win32') {
+      return { message: `No task found with taskId: ${taskId}`, success: false };
+    }
+
+    let orphans: Awaited<ReturnType<typeof findHeteroExecProcesses>>;
+    try {
+      orphans = await findHeteroExecProcesses(taskId);
+    } catch (error) {
+      logger.warn('cancelHeteroTask: process lookup failed for %s: %O', taskId, error);
+      return {
+        exited: false,
+        message: `Could not inspect running processes for taskId: ${taskId}`,
+        reason: 'lookup_failed',
+        success: false,
+        taskId,
+      };
+    }
+
+    if (orphans.length === 0) {
+      return { exited: true, reason: 'not_found', success: true, taskId };
+    }
+
+    const pids = orphans.map((orphan) => orphan.pid);
+    logger.warn('cancelHeteroTask: terminating orphaned hetero exec for %s: %o', taskId, pids);
+
+    // The wrapper leads a detached group shared by its native agent child, so
+    // this reaches the whole writer tree and escalates to SIGKILL after 2s.
+    for (const pid of pids) this.killPlatformProcessTree(pid, signal);
+
+    const deadline = Date.now() + ORPHAN_EXIT_TIMEOUT_MS;
+    while (pids.some((pid) => this.isPlatformProcessGroupAlive(pid))) {
+      if (Date.now() >= deadline) {
+        return { exited: false, pids, reason: 'orphan_alive', signal, success: false, taskId };
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+
+    return { exited: true, pids, reason: 'orphan_terminated', signal, success: true, taskId };
+  }
+
+  /**
+   * Send a notify message to the server so the frontend receives agent output or
+   * a completion signal — the desktop counterpart to `lh notify` used by the CLI path.
+   */
+  private async sendNotify(params: AgentNotifyParams): Promise<void> {
     try {
       const [serverUrl, token] = await Promise.all([
         this.remoteServerConfigCtr.getRemoteServerUrl(),
         this.remoteServerConfigCtr.getAccessToken(),
       ]);
       if (!serverUrl || !token) return;
-
-      const { workspaceId, ...body } = params;
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        'Oidc-Auth': token,
-      };
-      if (workspaceId) headers['X-Workspace-Id'] = workspaceId;
-      setDesktopUserAgentHeader(headers);
-
-      await fetch(`${serverUrl}/trpc/lambda/agentNotify.notify`, {
-        body: JSON.stringify({ json: body }),
-        headers,
-        method: 'POST',
-      });
+      await postAgentNotify(params, { serverUrl, token });
     } catch {
       // Fire-and-forget: openclaw's own `lh notify` calls are the primary channel.
     }
   }
 
-  /**
-   * Persist this device to the server registry via `device.register`.
-   * Fire-and-forget from the connect path: a failure must not block the WS
-   * connection, the device just won't appear in the offline list until the
-   * next successful connect.
-   */
-  private async registerDevice(info: {
-    deviceId: string;
-    hostname: string;
-    identitySource: string;
-    platform: string;
-  }): Promise<void> {
+  private async getServerAuth(): Promise<{ serverUrl: string; token: string } | null> {
     const [serverUrl, token] = await Promise.all([
       this.remoteServerConfigCtr.getRemoteServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
-    if (!serverUrl || !token) return;
-
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      'Oidc-Auth': token,
-    };
-    setDesktopUserAgentHeader(headers);
-
-    await fetch(`${serverUrl}/trpc/lambda/device.register`, {
-      body: JSON.stringify({ json: info }),
-      headers,
-      method: 'POST',
-    });
+    return serverUrl && token ? { serverUrl, token } : null;
   }
 
   /**
    * Build the auth headers for a workspace-scoped server call. The
    * `X-Workspace-Id` header is what routes the request through the workspace
    * (member+) procedures — same convention as `sendNotify` above.
+   *
+   * `expectedServerUrl` is the server the gateway session belongs to; when the
+   * desktop has since signed out or moved to another server there is no auth
+   * to use for that session, so the call is skipped.
    */
   private async buildWorkspaceHeaders(
     workspaceId: string,
+    expectedServerUrl: string,
   ): Promise<{ headers: Record<string, string>; serverUrl: string } | null> {
     const [serverUrl, token] = await Promise.all([
-      this.remoteServerConfigCtr.getRemoteServerUrl(),
+      this.getConfiguredServerUrl(),
       this.remoteServerConfigCtr.getAccessToken(),
     ]);
     if (!serverUrl || !token) return null;
+    if (deviceGatewayServerKey(serverUrl) !== deviceGatewayServerKey(expectedServerUrl)) {
+      return null;
+    }
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -1134,8 +1224,11 @@ export default class GatewayConnectionCtr extends ControllerModule {
    * when a workspace connection's token expires. Returns null when the desktop
    * has no usable auth (logged out) — the service treats that as "skip".
    */
-  private async mintWorkspaceConnectToken(workspaceId: string): Promise<string | null> {
-    const auth = await this.buildWorkspaceHeaders(workspaceId);
+  private async mintWorkspaceConnectToken(
+    workspaceId: string,
+    expectedServerUrl: string,
+  ): Promise<string | null> {
+    const auth = await this.buildWorkspaceHeaders(workspaceId, expectedServerUrl);
     if (!auth) return null;
 
     const res = await fetch(`${auth.serverUrl}/trpc/lambda/device.mintWorkspaceConnectToken`, {
@@ -1154,16 +1247,17 @@ export default class GatewayConnectionCtr extends ControllerModule {
 
   /**
    * Probe whether the workspace-scoped deviceId still has a registered row via
-   * `device.listDevices`. Returns `false` only on a definitive "row gone"
-   * answer; `undefined` on any failure — the service must not clear persisted
-   * enrollments off an inconclusive check.
+   * `device.listDevices`, and who enrolled it. `registered: false` is a
+   * definitive "row gone" answer; `undefined` on any failure — the service must
+   * not clear persisted enrollments off an inconclusive check.
    */
   private async checkWorkspaceDeviceRegistered(
     workspaceId: string,
     deviceId: string,
-  ): Promise<boolean | undefined> {
+    expectedServerUrl: string,
+  ): Promise<WorkspaceDeviceRegistration | undefined> {
     try {
-      const auth = await this.buildWorkspaceHeaders(workspaceId);
+      const auth = await this.buildWorkspaceHeaders(workspaceId, expectedServerUrl);
       if (!auth) return undefined;
 
       const res = await fetch(`${auth.serverUrl}/trpc/lambda/device.listDevices`, {
@@ -1175,10 +1269,16 @@ export default class GatewayConnectionCtr extends ControllerModule {
       const devices = payload?.result?.data?.json;
       if (!Array.isArray(devices)) return undefined;
 
-      return devices.some(
+      const row = devices.find(
         (d: { deviceId?: unknown; registered?: unknown }) =>
           d?.deviceId === deviceId && d?.registered === true,
-      );
+      ) as { enroller?: { userId?: unknown } | null } | undefined;
+      if (!row) return { registered: false };
+
+      const enrollerUserId = row.enroller?.userId;
+      return typeof enrollerUserId === 'string'
+        ? { enrollerUserId, registered: true }
+        : { registered: true };
     } catch {
       return undefined;
     }

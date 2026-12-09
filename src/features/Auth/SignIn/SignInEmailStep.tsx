@@ -1,6 +1,6 @@
 import { Alert, Input, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
-import { type FormInstance, type InputRef } from 'antd';
+import { type FormInstance } from 'antd';
 import { Form } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { useEffect, useRef } from 'react';
@@ -73,7 +73,7 @@ export const SignInEmailStep = ({
 }: SignInEmailStepProps) => {
   const { t } = useTranslation('auth');
   const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
-  const emailInputRef = useRef<InputRef>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     emailInputRef.current?.focus();

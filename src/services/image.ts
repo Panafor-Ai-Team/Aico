@@ -14,7 +14,7 @@ export class AiImageService {
       // Managed OpenRouter/Aico must send explicit billing — same contract as chat.
       const { assertAicoBillingAllowsChat, refreshAicoBillingBalance } =
         await import('@/features/AicoBilling');
-      const aicoBilling = await assertAicoBillingAllowsChat(payload.provider);
+      const aicoBilling = await assertAicoBillingAllowsChat(payload.provider ?? '');
       const requestPayload = aicoBilling ? { ...payload, aicoBilling } : payload;
 
       const result = await lambdaClient.image.createImage.mutate(requestPayload);

@@ -12,7 +12,7 @@ vi.mock('@/server/modules/AssistantStore');
 vi.mock('@/server/modules/PluginStore');
 vi.mock('@lobehub/market-sdk');
 vi.mock('@/locales/resources', () => ({
-  normalizeLocale: vi.fn((locale) => {
+  normalizeLocale: vi.fn(function (locale) {
     if (locale === 'en-US') return 'en';
     return locale || 'en';
   }),
@@ -245,7 +245,7 @@ describe('DiscoverService', () => {
       getAgentIndex: vi
         .fn()
         .mockResolvedValue(mockAssistantList.map((item) => ({ ...item, meta: {} }))),
-      getAgent: vi.fn().mockImplementation((identifier) => {
+      getAgent: vi.fn().mockImplementation(function (identifier) {
         const agent = mockAssistantList.find((a) => a.identifier === identifier);
         return Promise.resolve(agent ? { ...agent, meta: {} } : null);
       }),
@@ -262,6 +262,10 @@ describe('DiscoverService', () => {
     mockMarket = {
       agents: {
         getAgentList: vi.fn().mockResolvedValue({
+          categoryCounts: [
+            { category: 'creativity', count: 1 },
+            { category: 'productivity', count: 1 },
+          ],
           items: mockMarketAssistantList,
           totalCount: mockMarketAssistantList.length,
           currentPage: 1,
@@ -283,7 +287,7 @@ describe('DiscoverService', () => {
           { category: 'tools', count: 5 },
           { category: 'utilities', count: 3 },
         ]),
-        getPluginDetail: vi.fn().mockImplementation((params) => {
+        getPluginDetail: vi.fn().mockImplementation(function (params) {
           const plugin = mockPluginList.find((p) => p.identifier === params.identifier);
           return Promise.resolve(plugin || null);
         }),
@@ -303,8 +307,12 @@ describe('DiscoverService', () => {
       },
     };
 
-    (AssistantStore as any).mockImplementation(() => mockAssistantStore);
-    (PluginStore as any).mockImplementation(() => mockPluginStore);
+    (AssistantStore as any).mockImplementation(function () {
+      return mockAssistantStore;
+    });
+    (PluginStore as any).mockImplementation(function () {
+      return mockPluginStore;
+    });
 
     service = new DiscoverService();
     service.market = mockMarket;
@@ -312,9 +320,11 @@ describe('DiscoverService', () => {
 
   describe('Assistant Market (new source)', () => {
     it('getAssistantList should transform market SDK response', async () => {
-      const result = await service.getAssistantList();
+      const result = await service.getAssistantList({ includeCategoryCounts: true });
 
-      expect(mockMarket.agents.getAgentList).toHaveBeenCalled();
+      expect(mockMarket.agents.getAgentList).toHaveBeenCalledWith(
+        expect.objectContaining({ includeCategoryCounts: true }),
+      );
       expect(result.items[0]).toEqual(
         expect.objectContaining({
           identifier: 'market-assistant-1',
@@ -324,6 +334,10 @@ describe('DiscoverService', () => {
           pluginCount: 1,
         }),
       );
+      expect(result.categoryCounts).toEqual([
+        { category: 'creativity', count: 1 },
+        { category: 'productivity', count: 1 },
+      ]);
     });
 
     it('getAssistantList should preserve a successful empty response in strict mode', async () => {
@@ -577,30 +591,6 @@ describe('DiscoverService', () => {
         expect(result.items[1].identifier).toBe('plugin-1');
       });
     });
-
-    describe('getPluginDetail', () => {
-      it('should return plugin detail with related items', async () => {
-        const result = await service.getPluginDetail({
-          identifier: 'plugin-1',
-        });
-
-        expect(result).toEqual(
-          expect.objectContaining({
-            identifier: 'plugin-1',
-            title: 'Test Plugin 1',
-            related: expect.any(Array),
-          }),
-        );
-      });
-
-      it('should return undefined for non-existent plugin', async () => {
-        const result = await service.getPluginDetail({
-          identifier: 'non-existent',
-        });
-
-        expect(result).toBeUndefined();
-      });
-    });
   });
 
   describe('MCP Market', () => {
@@ -659,8 +649,6 @@ describe('DiscoverService', () => {
 
       it('should filter by search query', async () => {
         const result = await service.getProviderList({ q: 'openai' });
-
-        expect(result.items.length).toBeGreaterThan(0);
         expect(result.items).toEqual(
           expect.arrayContaining([
             expect.objectContaining({
@@ -782,11 +770,6 @@ describe('DiscoverService', () => {
             }),
           ]),
         );
-      });
-
-      it('should not include categories that only have hidden models', async () => {
-        const result = await service.getModelCategories();
-
         expect(result.some((item) => item.category === 'lobehub')).toBe(false);
       });
     });

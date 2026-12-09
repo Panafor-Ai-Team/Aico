@@ -2,11 +2,6 @@ import { act, renderHook } from '@testing-library/react';
 import { produce } from 'immer';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  addQueuedMessages,
-  readAllQueues,
-  readQueue,
-} from '@/store/chat/slices/operation/queueStorage';
 import { mergeQueuedMessages } from '@/store/chat/slices/operation/types';
 import { useChatStore } from '@/store/chat/store';
 
@@ -61,6 +56,20 @@ describe('Operation Actions', () => {
         expect.objectContaining({ children: [], type: 'paragraph' }),
       );
       expect(merged.editorData?.root.children[2]).toEqual(secondParagraph);
+    });
+
+    it('leaves markdown sent without an editor document to render as markdown', () => {
+      const merged = mergeQueuedMessages([
+        {
+          content: 'Left 1 comment.\n\n> Re: t1 · 首页\n\n太挤了',
+          createdAt: 1,
+          id: 'q1',
+          interruptMode: 'soft',
+        },
+      ]);
+
+      expect(merged.content).toBe('Left 1 comment.\n\n> Re: t1 · 首页\n\n太挤了');
+      expect(merged.editorData).toBeUndefined();
     });
 
     it('should flatten file ids and filesPreview snapshots from queued messages', () => {
@@ -226,6 +235,32 @@ describe('Operation Actions', () => {
       expect(childOp.parentOperationId).toBe(parentOpId!);
     });
 
+    it('should carry the parent turn start into child operations', () => {
+      const { result } = renderHook(() => useChatStore());
+
+      let childOpId: string;
+      let grandchildOpId: string;
+
+      act(() => {
+        const parent = result.current.startOperation({
+          type: 'sendMessage',
+          context: { agentId: 'session1', topicId: 'topic1' },
+          metadata: { turnStartTime: 1000 },
+        });
+        childOpId = result.current.startOperation({
+          type: 'execServerAgentRuntime',
+          parentOperationId: parent.operationId,
+        }).operationId;
+        grandchildOpId = result.current.startOperation({
+          type: 'reasoning',
+          parentOperationId: childOpId,
+        }).operationId;
+      });
+
+      expect(result.current.operations[childOpId!].metadata.turnStartTime).toBe(1000);
+      expect(result.current.operations[grandchildOpId!].metadata.turnStartTime).toBe(1000);
+    });
+
     it('should update indexes correctly', () => {
       const { result } = renderHook(() => useChatStore());
 
@@ -247,86 +282,6 @@ describe('Operation Actions', () => {
       // Check context index
       const contextKey = 'main_session1_topic1';
       expect(result.current.operationsByContext[contextKey]).toContain(operationId!);
-    });
-  });
-
-  describe('completeOperation', () => {
-    it('should mark operation as completed with correct metadata', () => {
-      const { result } = renderHook(() => useChatStore());
-
-      let operationId: string;
-
-      act(() => {
-        operationId = result.current.startOperation({
-          type: 'execAgentRuntime',
-          context: { agentId: 'session1' },
-        }).operationId;
-      });
-
-      act(() => {
-        result.current.completeOperation(operationId!);
-      });
-
-      const operation = result.current.operations[operationId!];
-
-      expect(operation.status).toBe('completed');
-      expect(operation.metadata.endTime).toBeDefined();
-      expect(operation.metadata.duration).toBeDefined();
-      expect(operation.metadata.duration).toBeGreaterThanOrEqual(0);
-    });
-
-    it('should complete still-running reasoning children when the parent finishes', () => {
-      const { result } = renderHook(() => useChatStore());
-
-      let parentId: string;
-      let reasoningId: string;
-
-      act(() => {
-        parentId = result.current.startOperation({
-          type: 'execAgentRuntime',
-          context: { agentId: 'session1' },
-        }).operationId;
-        reasoningId = result.current.startOperation({
-          context: { agentId: 'session1' },
-          parentOperationId: parentId,
-          type: 'reasoning',
-        }).operationId;
-      });
-
-      expect(result.current.operations[reasoningId!].status).toBe('running');
-
-      act(() => {
-        result.current.completeOperation(parentId!);
-      });
-
-      expect(result.current.operations[parentId!].status).toBe('completed');
-      expect(result.current.operations[reasoningId!].status).toBe('completed');
-    });
-
-    it('should complete reasoning children when the parent marks visible loading done', () => {
-      const { result } = renderHook(() => useChatStore());
-
-      let parentId: string;
-      let reasoningId: string;
-
-      act(() => {
-        parentId = result.current.startOperation({
-          type: 'execAgentRuntime',
-          context: { agentId: 'session1' },
-        }).operationId;
-        reasoningId = result.current.startOperation({
-          context: { agentId: 'session1' },
-          parentOperationId: parentId,
-          type: 'reasoning',
-        }).operationId;
-      });
-
-      act(() => {
-        result.current.updateOperationMetadata(parentId!, { visibleLoadingDone: true });
-      });
-
-      expect(result.current.operations[parentId!].status).toBe('running');
-      expect(result.current.operations[reasoningId!].status).toBe('completed');
     });
   });
 
@@ -1033,6 +988,72 @@ describe('Operation Actions', () => {
   });
 
   describe('cancelOperation with cancel handler', () => {
+    /**
+     * @example Send-now can await cancellation before dispatching its replacement turn.
+     */
+    it('resolves only after the registered cancel handler completes', async () => {
+      const { result } = renderHook(() => useChatStore());
+      let releaseCancellation: (() => void) | undefined;
+      const handler = vi.fn(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseCancellation = resolve;
+          }),
+      );
+      let operationId: string;
+
+      act(() => {
+        operationId = result.current.startOperation({
+          context: { agentId: 'session1' },
+          type: 'execServerAgentRuntime',
+        }).operationId;
+        result.current.onOperationCancel(operationId, handler);
+      });
+
+      let settled = false;
+      const cancellation = result.current.cancelOperation(operationId!, 'send_now').then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+
+      expect(result.current.operations[operationId!].status).toBe('cancelled');
+      expect(settled).toBe(false);
+
+      releaseCancellation?.();
+      await cancellation;
+
+      expect(settled).toBe(true);
+    });
+
+    /**
+     * @example A native process remains active after the cancellation request fails.
+     */
+    it('reports an unconfirmed cancellation when the transport handler rejects', async () => {
+      // ROOT CAUSE:
+      //
+      // Cancellation handler errors were logged and converted into a successful
+      // void result. QueueTray could not distinguish “writer exited” from “the
+      // shutdown attempt failed” before dispatching a replacement turn.
+      //
+      // Before: handler rejection resolved cancelOperation(undefined).
+      // After: handler rejection resolves false and restores the running blocker.
+      const { result } = renderHook(() => useChatStore());
+      const handlerError = new Error('native process still active');
+      let operationId: string;
+
+      act(() => {
+        operationId = result.current.startOperation({
+          context: { agentId: 'session1' },
+          type: 'execHeterogeneousAgent',
+        }).operationId;
+        result.current.onOperationCancel(operationId, () => Promise.reject(handlerError));
+      });
+
+      await expect(result.current.cancelOperation(operationId!, 'send_now')).resolves.toBe(false);
+      expect(result.current.operations[operationId!].status).toBe('running');
+      expect(result.current.operations[operationId!].metadata.cancelReason).toBeUndefined();
+    });
+
     it('should call cancel handler when operation is cancelled', async () => {
       const { result } = renderHook(() => useChatStore());
 
@@ -1605,146 +1626,5 @@ describe('Operation Actions', () => {
         result.current.operations[childOpId!].metadata.runtimeHooks?.afterCompletionCallbacks,
       ).toBeUndefined();
     });
-  });
-});
-
-describe('markTopicUnread', () => {
-  beforeEach(() => {
-    useChatStore.setState(useChatStore.getInitialState());
-  });
-
-  // Regression: a group run writes its topic status with an explicit `scope`,
-  // but the run-end `markTopicUnread` dropped it. `updateTopicStatus` then
-  // auto-derives `group_agent` from agentId+groupId and patches a bucket the
-  // sidebar never renders, so the VISIBLE group topic keeps the run-start
-  // 'running' — spinner still turning on a chat that already finished.
-  it('carries the group scope through to the status write', () => {
-    const updateTopicStatus = vi.fn().mockResolvedValue(undefined);
-    useChatStore.setState({ activeTopicId: 'other-topic', updateTopicStatus } as any);
-
-    act(() => {
-      useChatStore.getState().markTopicUnread({
-        agentId: 'agent-1',
-        groupId: 'group-1',
-        scope: 'group',
-        topicId: 'topic-1',
-      });
-    });
-
-    expect(updateTopicStatus).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      groupId: 'group-1',
-      scope: 'group',
-      status: 'unread',
-      topicId: 'topic-1',
-    });
-  });
-
-  it('omits scope entirely for a non-group run so auto-detection still applies', () => {
-    const updateTopicStatus = vi.fn().mockResolvedValue(undefined);
-    useChatStore.setState({ activeTopicId: 'other-topic', updateTopicStatus } as any);
-
-    act(() => {
-      useChatStore
-        .getState()
-        .markTopicUnread({ agentId: 'agent-1', scope: undefined, topicId: 'topic-1' });
-    });
-
-    expect(updateTopicStatus).toHaveBeenCalledWith({
-      agentId: 'agent-1',
-      groupId: undefined,
-      status: 'unread',
-      topicId: 'topic-1',
-    });
-  });
-});
-
-describe('Operation Actions — durable input queue', () => {
-  const queued = (id: string, createdAt = Date.now()) => ({
-    content: `content-${id}`,
-    createdAt,
-    id,
-    interruptMode: 'soft' as const,
-  });
-
-  beforeEach(() => {
-    localStorage.clear();
-    useChatStore.setState(useChatStore.getInitialState());
-  });
-
-  afterEach(() => {
-    localStorage.clear();
-  });
-
-  it('writes an enqueue to storage for the next page load', () => {
-    act(() => {
-      useChatStore.getState().enqueueMessage('main_agt_tpc', queued('q1'));
-    });
-
-    expect(readQueue('main_agt_tpc').map((item) => item.id)).toEqual(['q1']);
-    expect(readAllQueues()).toEqual({
-      main_agt_tpc: [expect.objectContaining({ id: 'q1' })],
-    });
-  });
-
-  it('removes only the deleted entry from storage', () => {
-    addQueuedMessages('main_agt_tpc', [queued('q1'), queued('q2')]);
-    useChatStore.setState({
-      queuedMessages: { main_agt_tpc: [queued('q1'), queued('q2')] },
-    });
-
-    act(() => {
-      useChatStore.getState().removeQueuedMessage('main_agt_tpc', 'q1');
-    });
-
-    expect(readQueue('main_agt_tpc').map((item) => item.id)).toEqual(['q2']);
-  });
-
-  it('drain drops only the drained ids, so a concurrent tab keeps its own entry', () => {
-    addQueuedMessages('main_agt_tpc', [queued('q1'), queued('q2', Date.now() + 1)]);
-    useChatStore.setState({ queuedMessages: { main_agt_tpc: [queued('q1')] } });
-
-    act(() => {
-      useChatStore.getState().drainQueuedMessages('main_agt_tpc');
-    });
-
-    expect(readQueue('main_agt_tpc').map((item) => item.id)).toEqual(['q2']);
-  });
-
-  it('keepPersisted leaves the durable copy until the resend is persisted', () => {
-    addQueuedMessages('main_agt_tpc', [queued('q1')]);
-    useChatStore.setState({ queuedMessages: { main_agt_tpc: [queued('q1')] } });
-
-    act(() => {
-      useChatStore.getState().drainQueuedMessages('main_agt_tpc', { keepPersisted: true });
-    });
-
-    expect(readQueue('main_agt_tpc').map((item) => item.id)).toEqual(['q1']);
-  });
-
-  it('move carries the queue to the resolved topic bucket', () => {
-    addQueuedMessages('main_agt_new', [queued('q1')]);
-    useChatStore.setState({ queuedMessages: { main_agt_new: [queued('q1')] } });
-
-    act(() => {
-      useChatStore.getState().moveQueuedMessages('main_agt_new', 'main_agt_tpc');
-    });
-
-    expect(readQueue('main_agt_new')).toEqual([]);
-    expect(readQueue('main_agt_tpc').map((item) => item.id)).toEqual(['q1']);
-  });
-
-  it('move does not revive a storage-only row that is mid-resend', () => {
-    // Drained with `keepPersisted`: the durable copy waits for the resend's
-    // `onMessagePersisted`, so a concurrent topic move must leave it alone.
-    addQueuedMessages('main_agt_new', [queued('q1')]);
-    useChatStore.setState({ queuedMessages: { main_agt_new: [] } });
-
-    act(() => {
-      useChatStore.getState().moveQueuedMessages('main_agt_new', 'main_agt_tpc');
-    });
-
-    expect(readQueue('main_agt_new').map((item) => item.id)).toEqual(['q1']);
-    expect(readQueue('main_agt_tpc')).toEqual([]);
   });
 });

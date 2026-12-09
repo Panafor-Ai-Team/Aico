@@ -1,17 +1,36 @@
+import { collectDocumentReads, contextReplayFileIds } from '@lobechat/context-engine';
 import { type LobeChatDatabase } from '@lobechat/database';
 import { CompressionRepository } from '@lobechat/database';
+import { normalizeHeterogeneousMessageError } from '@lobechat/heterogeneous-agents/errors';
+import { normalizeChatMessageError } from '@lobechat/model-runtime/errors';
 import {
   type CreateMessageParams,
   type HeterogeneousToolStateSnapshot,
   type QueryMessageParams,
   type UIChatMessage,
   type UpdateMessageParams,
+  type WorkAccessScope,
 } from '@lobechat/types';
 import { createTimingHelpers, getDurationMs } from '@lobechat/utils';
+import pMap from 'p-map';
 
 import { MessageModel } from '@/database/models/message';
+import type { WorkTypeOptIn } from '@/database/models/work/registry';
+import { unwrapPgError } from '@/server/modules/AgentRuntime/pgError';
 
+import { loadContextReplays, revokedContextSources } from '../contextReplay';
 import { FileService } from '../file';
+import { TrashService } from '../trash';
+import { resolveMessageFileUrls } from './resolveMessageFileUrls';
+
+/** Apply the same error contract to single and batched message writes. */
+const normalizeMessageError = <T extends Pick<UpdateMessageParams, 'error'>>(value: T): T =>
+  value.error
+    ? {
+        ...value,
+        error: normalizeHeterogeneousMessageError(normalizeChatMessageError(value.error)),
+      }
+    : value;
 
 interface QueryOptions {
   agentId?: string | null;
@@ -94,11 +113,22 @@ export class MessageService {
   private messageModel: MessageModel;
   private fileService: FileService;
   private compressionRepository: CompressionRepository;
+  private trashService: TrashService;
+  private workTypeOptIn: WorkTypeOptIn;
+  private compressionAccess: Parameters<typeof loadContextReplays>[0];
 
-  constructor(db: LobeChatDatabase, userId: string, workspaceId?: string) {
+  constructor(
+    db: LobeChatDatabase,
+    userId: string,
+    workspaceId?: string,
+    options: { workTypeOptIn?: WorkTypeOptIn } = {},
+  ) {
+    this.compressionAccess = { db, userId, workspaceId };
+    this.workTypeOptIn = options.workTypeOptIn ?? {};
     this.messageModel = new MessageModel(db, userId, workspaceId);
     this.fileService = new FileService(db, userId, workspaceId);
     this.compressionRepository = new CompressionRepository(db, userId, workspaceId);
+    this.trashService = new TrashService(db, userId, workspaceId);
   }
 
   /**
@@ -117,6 +147,10 @@ export class MessageService {
       groupAssistantMessages: false,
       postProcessUrl: this.postProcessUrl,
     };
+  }
+
+  private withWorkTypes<T extends object>(params: T): T & WorkTypeOptIn {
+    return { ...params, ...this.workTypeOptIn };
   }
 
   /**
@@ -141,7 +175,7 @@ export class MessageService {
     const queryStartedAt = Date.now();
     const modelTiming = createModelTiming(options, 'lambda.message.update.queryMessages');
     const messages = await this.messageModel.query(
-      { agentId, groupId, sessionId, threadId, topicId },
+      this.withWorkTypes({ agentId, groupId, sessionId, threadId, topicId }),
       {
         ...this.getQueryOptions(),
         ...(modelTiming ? { timing: modelTiming } : {}),
@@ -163,8 +197,82 @@ export class MessageService {
    * so server-internal callers (e.g. agent runtime stream events) can push
    * the same payload the client would otherwise fetch.
    */
-  async queryMessages(params: QueryMessageParams): Promise<UIChatMessage[]> {
-    return this.messageModel.query(params, this.getQueryOptions());
+  async queryMessages(
+    params: QueryMessageParams,
+    options?: {
+      /**
+       * Include agent-share visitor rows. `MessageModel.query()` hides them by
+       * default (they live under the creator's account but belong to the
+       * visitor); only run-execution seams whose topic is already resolved and
+       * authorized may opt in.
+       */
+      allowShareVisitor?: boolean;
+      /** Agent Share boundary for the Work summaries (see `MessageModel.query`). */
+      workAccessScope?: WorkAccessScope;
+    },
+  ): Promise<UIChatMessage[]> {
+    return this.messageModel.query(params, {
+      ...this.getQueryOptions(),
+      ...(options?.allowShareVisitor && { allowShareVisitor: true }),
+      ...(options?.workAccessScope && { workAccessScope: options.workAccessScope }),
+    });
+  }
+
+  /**
+   * Build the UI view from an already authorized, unprocessed DB snapshot.
+   *
+   * Never projects: this is the PUSH path, and a pushed snapshot is only ever
+   * sent to a client that did not declare protocol 2 — an older bundle that
+   * cannot fetch an omitted payload back. Protocol-2 clients receive a
+   * `message_patch` revision instead and read through `message.getMessages`,
+   * which is where the projection decision is made.
+   */
+  async prepareUiMessages(messages: UIChatMessage[]) {
+    return resolveMessageFileUrls(messages, (file) => this.fileService.getFileAccessUrl(file));
+  }
+
+  /**
+   * The stored tool payload behind a projected message.
+   *
+   * The UI read path hands back a view model (see `@lobechat/tool-view-model`),
+   * which is all the inline card renders. Surfaces that show the real thing —
+   * the crawl detail portal, the raw/debug viewer — call this when the message
+   * they hold is flagged `payloadOmitted`.
+   *
+   * Ownership is enforced by the two model reads, so a foreign message id
+   * resolves to `undefined` rather than another user's tool output.
+   */
+  async getToolResultPayload(
+    messageId: string,
+  ): Promise<{ content: string; pluginState?: unknown } | undefined> {
+    const [message, plugin] = await Promise.all([
+      this.messageModel.findById(messageId),
+      this.messageModel.findMessagePlugin(messageId),
+    ]);
+
+    if (!message) return undefined;
+
+    return { content: message.content ?? '', pluginState: plugin?.state };
+  }
+
+  /**
+   * Stored tool payloads for several messages at once.
+   *
+   * A topic can hold hundreds of projected tool rows, and an export needs every
+   * one of them; asking per row would be that many authenticated round trips,
+   * each repeating the same authorization and joins. Ownership is enforced by
+   * the model read, so ids the caller may not see simply do not come back.
+   */
+  async getToolResultPayloads(
+    messageIds: string[],
+  ): Promise<Record<string, { content: string; pluginState?: unknown }>> {
+    if (messageIds.length === 0) return {};
+
+    const rows = await this.messageModel.queryByIds(messageIds);
+
+    return Object.fromEntries(
+      rows.map((row) => [row.id, { content: row.content ?? '', pluginState: row.pluginState }]),
+    );
   }
 
   /**
@@ -193,7 +301,10 @@ export class MessageService {
     for (const [index, operation] of operations.entries()) {
       try {
         if (operation.type === 'createMessage') {
-          const item = await this.messageModel.create(operation.message, operation.message.id);
+          const item = await this.messageModel.create(
+            normalizeMessageError(operation.message),
+            operation.message.id,
+          );
           results.push({ id: item.id, index, success: true, type: operation.type });
           continue;
         }
@@ -204,7 +315,10 @@ export class MessageService {
           continue;
         }
 
-        const result = await this.messageModel.update(operation.id, operation.value as any);
+        const result = await this.messageModel.update(
+          operation.id,
+          normalizeMessageError(operation.value),
+        );
         results.push({ id: operation.id, index, success: result.success, type: operation.type });
       } catch (error) {
         console.error('[MessageService] batchMutate operation failed:', error);
@@ -233,19 +347,42 @@ export class MessageService {
     //    when present (passing `undefined` falls back to the model's genId
     //    default), so flows that chain parentId across not-yet-created messages
     //    (e.g. the subagent run coordinator) can assign ids up front.
-    const item = await this.messageModel.create(params, params.id);
+    const item = await this.messageModel
+      .create(normalizeMessageError(params), params.id)
+      .catch(async (error: unknown) => {
+        const pg = unwrapPgError(error);
+        if (
+          params.role !== 'assistant' ||
+          !params.clientId ||
+          pg?.code !== '23505' ||
+          pg.constraint !== 'message_client_id_user_unique'
+        )
+          throw error;
+        const saved = await this.messageModel.findByClientId(params.clientId);
+        if (
+          !saved ||
+          saved.role !== 'assistant' ||
+          ['agentId', 'topicId', 'threadId', 'groupId', 'parentId'].some(
+            (key) =>
+              (saved[key as keyof typeof saved] ?? null) !==
+              (params[key as keyof typeof params] ?? null),
+          )
+        )
+          throw error;
+        return saved;
+      });
 
     // 2. Query all messages for this agent/topic
     // Use agentId field for query
     const messages = await this.messageModel.query(
-      {
+      this.withWorkTypes({
         agentId: params.agentId,
         current: 0,
         groupId: params.groupId,
         pageSize: 9999,
         threadId: params.threadId,
         topicId: params.topicId,
-      },
+      }),
       {
         postProcessUrl: this.postProcessUrl,
       },
@@ -259,20 +396,26 @@ export class MessageService {
   }
 
   /**
-   * Remove messages with optional message list return
-   * Pattern: delete + conditional query
+   * Remove messages with optional message list return.
+   * Recycle bin: the rows are stamped (children re-parented, usage recomputed)
+   * and registered so they can be restored; the hard delete runs at purge.
+   * `permanent` skips the bin for internal cleanup whose rows must never come
+   * back (e.g. the partial rows a restart recovery replaces with the
+   * authoritative transcript — restoring them would revive a stale branch).
+   * Pattern: trash + conditional query
    */
-  async removeMessages(ids: string[], options?: QueryOptions) {
-    await this.messageModel.deleteMessages(ids);
+  async removeMessages(ids: string[], options?: QueryOptions, removal?: { permanent?: boolean }) {
+    if (removal?.permanent) await this.messageModel.deleteMessages(ids);
+    else await this.trashService.trashMessages(ids);
     return this.queryWithSuccess(options);
   }
 
   /**
    * Remove single message with optional message list return
-   * Pattern: delete + conditional query
+   * Pattern: trash + conditional query
    */
   async removeMessage(id: string, options?: QueryOptions) {
-    await this.messageModel.deleteMessage(id);
+    await this.trashService.trashMessages([id]);
     return this.queryWithSuccess(options);
   }
 
@@ -329,6 +472,8 @@ export class MessageService {
     value: UpdateMessageParams,
     options: QueryOptions,
   ): Promise<{ messages?: UIChatMessage[]; success: boolean }> {
+    value = normalizeMessageError(value);
+
     const updateStartedAt = Date.now();
     const modelTiming = createModelTiming(options, 'lambda.message.update.dbUpdate');
     if (modelTiming) {
@@ -420,6 +565,49 @@ export class MessageService {
 
   // =============== Compression Methods ===============
 
+  private async assertCompressionSources(
+    selected: UIChatMessage[],
+    sourceGroupIds: string[],
+    options: QueryOptions,
+  ) {
+    const sourceMembers = (
+      await pMap(sourceGroupIds, (id) => this.compressionRepository.getCompressedMessages(id), {
+        concurrency: 5,
+      })
+    ).flat();
+    const sourceMessages = await this.messageModel.queryByIds(
+      sourceMembers.map((message) => message.id),
+    );
+    const history = [...selected, ...sourceMessages];
+    const access = {
+      ...this.compressionAccess,
+      agentId: options.agentId ?? undefined,
+      topicId: options.topicId ?? undefined,
+    };
+    const { snapshots } = await loadContextReplays(
+      access,
+      history.map((message) => message.id),
+    );
+    const revokedFiles = await revokedContextSources(
+      access,
+      contextReplayFileIds(history).map((id) => `file:${id}`),
+    );
+    const revokedReads = await pMap(
+      collectDocumentReads(history),
+      (read) =>
+        revokedContextSources({ ...access, agentId: read.agentId ?? access.agentId }, [
+          `document-read:${read.documentId}`,
+        ]),
+      { concurrency: 5 },
+    );
+    if (
+      Object.values(snapshots).some((snapshot) => snapshot.invalidated) ||
+      revokedFiles.length ||
+      revokedReads.some((ids) => ids.length)
+    )
+      throw new Error('Compression source access has been revoked');
+  }
+
   /**
    * Create a compression group for messages
    * Creates a placeholder group, marks messages as compressed, and returns updated messages
@@ -431,35 +619,70 @@ export class MessageService {
   async createCompressionGroup(
     topicId: string,
     messageIds: string[],
-    options?: QueryOptions,
+    options?: QueryOptions & { sourceGroupIds?: string[] },
   ): Promise<{
+    existingSummary?: string;
     messageGroupId: string;
     messages?: UIChatMessage[];
     messagesToSummarize: UIChatMessage[];
     success: boolean;
   }> {
-    // 1. Get messages that need to be summarized (before marking them as compressed)
-    const allMessages = await this.messageModel.query(
-      { topicId, ...options },
-      this.getQueryOptions(),
+    const selectedIds = [...new Set(messageIds)];
+    const sourceGroupIds = [...new Set(options?.sourceGroupIds ?? [])];
+    const selected = await this.messageModel.queryByIds(selectedIds, this.getQueryOptions());
+    if (
+      selected.length !== selectedIds.length ||
+      selected.some(
+        (message) =>
+          message.topicId !== topicId || (message.threadId ?? null) !== (options?.threadId ?? null),
+      )
+    )
+      throw new Error('Compression selection belongs to another conversation or is unavailable');
+    const selectedById = new Map(selected.map((message) => [message.id, message]));
+    const messagesToSummarize = selectedIds.map((id) => selectedById.get(id)!);
+    const sourceGroups = (await this.compressionRepository.getCompressionGroups(topicId)).filter(
+      (group) => sourceGroupIds.includes(group.id),
     );
-
-    const messagesToSummarize = allMessages.filter((msg) => messageIds.includes(msg.id));
+    if (sourceGroups.length !== sourceGroupIds.length)
+      throw new Error('Compression source group is unavailable');
+    await this.assertCompressionSources(messagesToSummarize, sourceGroupIds, {
+      ...options,
+      topicId,
+    });
 
     // 2. Create compression group with placeholder content
     const messageGroupId = await this.compressionRepository.createCompressionGroup({
       content: '...', // Placeholder content
-      messageIds,
+      messageIds: selectedIds,
       metadata: {
-        originalMessageCount: messageIds.length,
+        originalMessageCount: selectedIds.length,
       },
+      sourceGroupIds,
+      threadId: options?.threadId,
       topicId,
     });
 
     // 3. Query updated messages (compressed messages will be grouped)
-    const messages = await this.messageModel.query({ topicId, ...options }, this.getQueryOptions());
+    let messages: UIChatMessage[];
+    try {
+      messages = await this.messageModel.query(
+        this.withWorkTypes({ topicId, ...options }),
+        this.getQueryOptions(),
+      );
+    } catch (error) {
+      await this.compressionRepository.deleteCompressionGroup(messageGroupId, {
+        topicId,
+        threadId: options?.threadId,
+      });
+      throw error;
+    }
 
     return {
+      existingSummary:
+        sourceGroups
+          .map((group) => group.content)
+          .filter(Boolean)
+          .join('\n\n') || undefined,
       messageGroupId,
       messages,
       messagesToSummarize,
@@ -487,17 +710,28 @@ export class MessageService {
   ): Promise<{ messages?: UIChatMessage[]; success: boolean }> {
     const { agentId, groupId, sourceGroupIds, threadId, topicId } = params;
 
+    const members = await this.compressionRepository.getCompressedMessages(messageGroupId);
+    await this.assertCompressionSources(
+      await this.messageModel.queryByIds(members.map((message) => message.id)),
+      sourceGroupIds ?? [],
+      params,
+    );
+
     // 1. Update the new group and atomically replace prior compression groups.
     await this.compressionRepository.finalizeCompressionGroup({
       content,
       groupId: messageGroupId,
       sourceGroupIds,
+      threadId,
       topicId,
     });
 
     // 2. Query final messages
     const queryOptions = { agentId, groupId, threadId, topicId };
-    const finalMessages = await this.messageModel.query(queryOptions, this.getQueryOptions());
+    const finalMessages = await this.messageModel.query(
+      this.withWorkTypes(queryOptions),
+      this.getQueryOptions(),
+    );
 
     return {
       messages: finalMessages,
@@ -515,7 +749,10 @@ export class MessageService {
   ): Promise<{ messages: UIChatMessage[] }> {
     await this.compressionRepository.updateMetadata(messageGroupId, metadata);
 
-    const messages = await this.messageModel.query(context, this.getQueryOptions());
+    const messages = await this.messageModel.query(
+      this.withWorkTypes(context),
+      this.getQueryOptions(),
+    );
 
     return { messages };
   }
@@ -531,10 +768,16 @@ export class MessageService {
     context: QueryOptions,
   ): Promise<{ messages: UIChatMessage[]; success: boolean }> {
     // Delete compression group (this also unmarks messages)
-    await this.compressionRepository.deleteCompressionGroup(messageGroupId);
+    await this.compressionRepository.deleteCompressionGroup(messageGroupId, {
+      threadId: context.threadId,
+      topicId: context.topicId ?? undefined,
+    });
 
     // Query updated messages
-    const messages = await this.messageModel.query(context, this.getQueryOptions());
+    const messages = await this.messageModel.query(
+      this.withWorkTypes(context),
+      this.getQueryOptions(),
+    );
 
     return { messages, success: true };
   }

@@ -7,27 +7,35 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   ConnectorConnectionMarketAuthRequiredError,
+  ConnectorConnectionPopupBlockedError,
   useConnectorConnection,
 } from './useConnectorConnection';
 
 const mocks = vi.hoisted(() => ({
+  desktop: false,
+  openExternalLink: vi.fn(),
   marketAuth: {
     isAuthenticated: false,
     signIn: vi.fn(),
   },
-  serverConfig: undefined as any,
   toolState: {
     checkLobehubSkillStatus: vi.fn(),
     composioServers: [],
     createComposioConnection: vi.fn(),
     getLobehubSkillAuthorizeUrl: vi.fn(),
-    lobehubSkillServers: [],
+    lobehubSkillServers: [] as { identifier: string; status: string }[],
     refreshComposioConnectionStatus: vi.fn(),
   },
 }));
 
-vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => mocks.serverConfig,
+vi.mock('@/const/version', () => ({
+  get isDesktop() {
+    return mocks.desktop;
+  },
+}));
+
+vi.mock('@/services/electron/system', () => ({
+  electronSystemService: { openExternalLink: mocks.openExternalLink },
 }));
 
 vi.mock('@/layout/AuthProvider/MarketAuth', () => ({
@@ -49,9 +57,9 @@ const lobehubSpec: TaskTemplateConnectorReference = { identifier: 'linear', sour
 describe('useConnectorConnection', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.desktop = false;
     mocks.marketAuth.isAuthenticated = false;
     mocks.marketAuth.signIn.mockResolvedValue(null);
-    mocks.serverConfig = undefined;
     mocks.toolState.composioServers = [];
     mocks.toolState.lobehubSkillServers = [];
     mocks.toolState.getLobehubSkillAuthorizeUrl.mockResolvedValue({
@@ -67,6 +75,7 @@ describe('useConnectorConnection', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.useRealTimers();
   });
 
   it('asks the user to sign in to Market before requesting LobeHub connector OAuth', async () => {
@@ -108,6 +117,80 @@ describe('useConnectorConnection', () => {
     unmount();
   });
 
+  it('observes first-time GitHub authorization in the system browser without reopening the modal', async () => {
+    vi.useFakeTimers();
+    mocks.desktop = true;
+    mocks.marketAuth.isAuthenticated = true;
+    vi.mocked(window.open).mockReturnValue(null);
+    const github: TaskTemplateConnectorReference = { identifier: 'github', source: 'lobehub' };
+    const { result, rerender } = renderHook(() => useConnectorConnection([github]));
+
+    await act(() => result.current.connect());
+
+    expect(mocks.openExternalLink).toHaveBeenCalledWith(
+      'https://market.example.com/oauth/authorize',
+    );
+    expect(mocks.toolState.getLobehubSkillAuthorizeUrl).toHaveBeenCalledWith('github', {
+      redirectUri: undefined,
+    });
+    expect(result.current.isConnecting).toBe(true);
+    // First-time consent may take longer than the web fallback polling window.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(result.current.isConnecting).toBe(true);
+    mocks.toolState.checkLobehubSkillStatus.mockImplementationOnce(async () => {
+      mocks.toolState.lobehubSkillServers = [{ identifier: 'github', status: 'connected' }];
+    });
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    rerender();
+    expect(result.current.isAllConnected).toBe(true);
+    expect(result.current.isConnecting).toBe(false);
+
+    mocks.toolState.checkLobehubSkillStatus.mockClear();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    expect(mocks.toolState.checkLobehubSkillStatus).not.toHaveBeenCalled();
+  });
+
+  it('releases an abandoned desktop authorization for retry and stops checking on unmount', async () => {
+    vi.useFakeTimers();
+    mocks.desktop = true;
+    mocks.marketAuth.isAuthenticated = true;
+    const { result, unmount } = renderHook(() => useConnectorConnection([lobehubSpec]));
+
+    await act(() => result.current.connect());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+    });
+    expect(result.current.isConnecting).toBe(false);
+    await act(() => result.current.connect());
+    expect(mocks.openExternalLink).toHaveBeenCalledTimes(2);
+
+    unmount();
+    mocks.toolState.checkLobehubSkillStatus.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(mocks.toolState.checkLobehubSkillStatus).not.toHaveBeenCalled();
+  });
+
+  it('reports a blocked popup on web', async () => {
+    mocks.marketAuth.isAuthenticated = true;
+    vi.mocked(window.open).mockReturnValue(null);
+    const { result } = renderHook(() => useConnectorConnection([lobehubSpec]));
+
+    await act(async () => {
+      await expect(result.current.connect()).rejects.toBeInstanceOf(
+        ConnectorConnectionPopupBlockedError,
+      );
+    });
+    expect(result.current.isConnecting).toBe(false);
+    expect(mocks.openExternalLink).not.toHaveBeenCalled();
+  });
+
   it('turns Market 401 from the authorize URL request into a silent auth interruption', async () => {
     mocks.marketAuth.isAuthenticated = true;
     mocks.toolState.getLobehubSkillAuthorizeUrl.mockRejectedValue({
@@ -126,48 +209,5 @@ describe('useConnectorConnection', () => {
 
     expect(error).toBeInstanceOf(ConnectorConnectionMarketAuthRequiredError);
     expect(window.open).not.toHaveBeenCalled();
-  });
-
-  it('connects GitHub through Composio when Market auth is unavailable', async () => {
-    mocks.serverConfig = {
-      serverConfig: { enableComposio: true, enableLobehubSkill: false },
-    };
-    mocks.toolState.createComposioConnection.mockResolvedValue({
-      identifier: 'github',
-      redirectUrl: 'https://connect.composio.dev/link/abc',
-      status: 'pending_auth',
-    });
-    const githubSpec: TaskTemplateConnectorReference = { identifier: 'github', source: 'lobehub' };
-    const { result, unmount } = renderHook(() => useConnectorConnection([githubSpec]));
-
-    await act(async () => {
-      await result.current.connect();
-    });
-
-    expect(mocks.marketAuth.signIn).not.toHaveBeenCalled();
-    expect(mocks.toolState.createComposioConnection).toHaveBeenCalledWith({
-      appSlug: 'GITHUB',
-      identifier: 'github',
-      label: 'GitHub',
-    });
-    expect(window.open).toHaveBeenCalledWith(
-      'https://connect.composio.dev/link/abc',
-      '_blank',
-      'width=600,height=700',
-    );
-
-    unmount();
-  });
-
-  it('counts an ACTIVE Composio account as connected for a lobehub-tagged GitHub spec', () => {
-    mocks.serverConfig = {
-      serverConfig: { enableComposio: true, enableLobehubSkill: false },
-    };
-    mocks.toolState.composioServers = [{ identifier: 'github', status: 'active' }] as any;
-    const githubSpec: TaskTemplateConnectorReference = { identifier: 'github', source: 'lobehub' };
-    const { result } = renderHook(() => useConnectorConnection([githubSpec]));
-
-    expect(result.current.isAllConnected).toBe(true);
-    expect(result.current.needsConnect).toBe(false);
   });
 });

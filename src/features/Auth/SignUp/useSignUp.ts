@@ -11,7 +11,7 @@ import { withCaptchaToken } from '@/features/Auth/utils/authFetchOptions';
 import { useAuthServerConfigStore } from '@/features/AuthShell';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { signIn, signUp } from '@/libs/better-auth/auth-client';
-import { isBuiltinProvider, normalizeProviderId } from '@/libs/better-auth/utils/client';
+import { normalizeProviderId } from '@/libs/better-auth/utils/client';
 import { buildOnboardingRedirectUrl } from '@/utils/onboardingRedirect';
 
 import type { BaseSignUpFormValues } from './types';
@@ -143,17 +143,11 @@ export const useSignUp = () => {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
       const newUserCallbackURL = buildOnboardingRedirectUrl(callbackUrl);
 
-      const result = isBuiltinProvider(normalizedProvider)
-        ? await signIn.social({
-            callbackURL: callbackUrl,
-            newUserCallbackURL,
-            provider: normalizedProvider,
-          })
-        : await signIn.oauth2({
-            callbackURL: callbackUrl,
-            newUserCallbackURL,
-            providerId: normalizedProvider,
-          });
+      const result = await signIn.social({
+        callbackURL: callbackUrl,
+        newUserCallbackURL,
+        provider: normalizedProvider,
+      });
 
       if (result && 'error' in result && result.error) throw result.error;
     } catch (error) {

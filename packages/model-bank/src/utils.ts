@@ -222,3 +222,5 @@ export const applyPricingMultiplier = <T extends Pricing | undefined>(
     units: (pricing.units ?? []).map((unit) => scaleUnit(unit, multiplier)),
   } as T;
 };
+
+export { isReasoningBilledTwice } from './const/reasoningBilledTwice';

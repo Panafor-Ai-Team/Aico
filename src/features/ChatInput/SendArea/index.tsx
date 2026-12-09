@@ -1,13 +1,17 @@
 import { Flexbox } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
-import { memo, useMemo } from 'react';
+import { memo, type ReactNode, useMemo } from 'react';
+
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { type ActionKey } from '../ActionBar/config';
 import { actionMap } from '../ActionBar/config';
 import { useChatInputResourceAccess } from '../hooks/useChatInputResourceAccess';
 import { useChatInputStore } from '../store';
-import ExpandButton from './ExpandButton';
+import { resolveRightActionsForVoicePlacement } from '../utils/resolveVoiceActionPlacement';
 import { resolveSendAreaActionKeys } from './resolveActionKeys';
+import RunningIndicator from './RunningIndicator';
 import SendButton from './SendButton';
 
 const mapActionsToItems = (keys: ActionKey[]) =>
@@ -23,31 +27,54 @@ interface SendAreaProps {
    * `false` or the token indicator has nowhere to render.
    */
   hideContextWindow?: boolean;
+  /** Host content placed right before the actions, e.g. a heterogeneous agent's model selector. */
+  prefix?: ReactNode;
 }
 
-const SendArea = memo<SendAreaProps>(({ hideContextWindow = true }) => {
+const SendArea = memo<SendAreaProps>(({ hideContextWindow = true, prefix }) => {
+  const enableVoiceMessage = useUserStore(userGeneralSettingsSelectors.enableVoiceMessage);
   const { canShowControls } = useChatInputResourceAccess();
-  const allowExpand = useChatInputStore((s) => s.allowExpand);
+  const leftActions = useChatInputStore((s) => s.leftActions, isEqual);
   const rightActions = useChatInputStore((s) => s.rightActions, isEqual);
-  const voiceMessageActive = useChatInputStore((s) => s.activeAudioInputMode === 'voiceMessage');
+  const activeAudioInputMode = useChatInputStore((s) => s.activeAudioInputMode);
+  const audioInputActive = activeAudioInputMode !== undefined;
 
   const items = useMemo(
     () =>
       canShowControls
         ? mapActionsToItems(
-            voiceMessageActive
-              ? (['voiceMessage'] as ActionKey[])
-              : resolveSendAreaActionKeys(rightActions as ActionKey[], hideContextWindow),
+            resolveSendAreaActionKeys(
+              resolveRightActionsForVoicePlacement(
+                leftActions,
+                rightActions as ActionKey[],
+                enableVoiceMessage,
+              ),
+              hideContextWindow,
+              activeAudioInputMode,
+            ),
           )
         : [],
-    [canShowControls, hideContextWindow, rightActions, voiceMessageActive],
+    [
+      activeAudioInputMode,
+      canShowControls,
+      enableVoiceMessage,
+      hideContextWindow,
+      leftActions,
+      rightActions,
+    ],
   );
 
   return (
-    <Flexbox horizontal align={'center'} flex={'none'} gap={12}>
-      {canShowControls && allowExpand && !voiceMessageActive && <ExpandButton />}
-      {items}
-      {!voiceMessageActive && <SendButton />}
+    /** The model label must yield space before the footer clips Send on narrow panels. */
+    <Flexbox horizontal align={'center'} flex={'0 1 auto'} gap={6} style={{ minWidth: 0 }}>
+      {/* Heads the group, so it sits beside the model selector — the host's prefix or the
+          first action item — whichever one this composer shows. */}
+      {!audioInputActive && <RunningIndicator />}
+      {prefix}
+      <Flexbox horizontal align={'center'} flex={'0 1 auto'} gap={12} style={{ minWidth: 0 }}>
+        {items}
+        {!audioInputActive && <SendButton />}
+      </Flexbox>
     </Flexbox>
   );
 });

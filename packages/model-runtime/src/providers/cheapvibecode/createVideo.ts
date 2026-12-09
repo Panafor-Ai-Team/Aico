@@ -117,7 +117,7 @@ export const createCheapVibeCodeVideo = async (
   const requestId = task.request_id ?? task.data?.request_id ?? task.id;
   if (!requestId) throw new Error('Invalid response: missing request_id');
 
-  return { inferenceId: requestId };
+  return { completionMode: 'polling', inferenceId: requestId };
 };
 
 export const pollCheapVibeCodeVideoStatus = async (

@@ -19,6 +19,7 @@ const providerDefaults: Partial<
   [ModelProvider.LMStudio]: { fetchOnClient: true },
   [ModelProvider.Ollama]: { fetchOnClient: true },
   [ModelProvider.OpenCodeZen]: { enabledModels: enabledOpenCodeZenModels },
+  [ModelProvider.Unsloth]: { fetchOnClient: true },
 };
 
 const genUserLLMConfig = (): UserModelProviderConfig => {

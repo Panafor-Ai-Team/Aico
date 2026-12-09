@@ -85,9 +85,14 @@ COPY package.json pnpm-workspace.yaml ./
 COPY .npmrc ./
 COPY --from=manifests /out/packages ./packages
 COPY patches ./patches
-# bring in desktop workspace manifest so pnpm can resolve it
+# workspace manifests must exist before pnpm i so --filter can resolve them
 COPY apps/desktop/src/main/package.json ./apps/desktop/src/main/package.json
+COPY apps/share/package.json ./apps/share/package.json
+COPY apps/workbench/package.json ./apps/workbench/package.json
 
+# @neondatabase/serverless is required at load time by drizzle-orm/neon-serverless, which the
+# bundled Elasticsearch sync CLI imports through the shared server DB factory even when
+# DATABASE_DRIVER=node selects the pg driver; without it the sync container crash-loops.
 RUN set -e && \
     if [ "${USE_CN_MIRROR:-false}" = "true" ]; then \
         export SENTRYCLI_CDNURL="https://npmmirror.com/mirrors/sentry-cli"; \
@@ -102,7 +107,7 @@ RUN set -e && \
     mkdir -p /deps && \
     cd /deps && \
     echo '{"name":"deps","private":true}' > package.json && \
-    pnpm add pg drizzle-orm
+    pnpm add pg drizzle-orm @neondatabase/serverless
 
 COPY . .
 
@@ -112,7 +117,11 @@ RUN rm -rf src/app/desktop "src/app/(backend)/trpc/desktop"
 
 # run build standalone for docker version
 RUN npm run build:docker \
-    && node scripts/docker/assert-server-artifacts.mjs .next/standalone .next/static public/_spa public/_spa-auth public/_spa-workbench
+    && node scripts/docker/assert-server-artifacts.mjs .next/standalone .next/static public/_spa public/_spa-auth public/_spa-share public/_spa-workbench
+RUN pnpm exec esbuild scripts/elasticsearchReindex/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-elasticsearch-reindex.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
+RUN pnpm exec esbuild scripts/elasticsearchSync/cli.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-elasticsearch-sync.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
+RUN pnpm exec esbuild scripts/elasticsearchCleanupIneligibleMessages/cli.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-ineligible-message-cleanup.cjs --external:pg --external:drizzle-orm '--external:drizzle-orm/*'
+RUN pnpm exec esbuild scripts/pgSearchCleanup/index.ts --bundle --platform=node --format=cjs --outfile=/app/fts-search-pg-search-cleanup.cjs --external:pg
 
 # Next 16 + pnpm standalone omits @swc/helpers; the server then crashes with
 # MODULE_NOT_FOUND .../next@.../node_modules/@swc/helpers/esm/_interop_require_default.js
@@ -156,11 +165,14 @@ FROM busybox:latest
 
 COPY --link --from=base /distroless/ /
 
+# /app/.elasticsearch-reindex is the default checkpoint directory of the Elasticsearch reindex
+# command. Creating it here lets a Docker named volume mounted on it inherit nextjs ownership so
+# the one-off Compose service can write checkpoints without running as root.
 RUN set -e && \
     addgroup -S -g 1001 nodejs && \
     adduser -D -G nodejs -H -S -h /app -u 1001 nextjs && \
-    mkdir -p /app && \
-    chown nextjs:nodejs /app /etc/proxychains4.conf
+    mkdir -p /app/.elasticsearch-reindex && \
+    chown nextjs:nodejs /app /app/.elasticsearch-reindex /etc/proxychains4.conf
 
 # Automatically leverage output traces to reduce image size
 # https://nextjs.org/docs/advanced-features/output-file-tracing
@@ -171,6 +183,7 @@ COPY --link --chown=1001:1001 --from=builder /app/.next/static /app/.next/static
 # Copy SPA assets (Vite build output)
 COPY --link --chown=1001:1001 --from=builder /app/public/_spa /app/public/_spa
 COPY --link --chown=1001:1001 --from=builder /app/public/_spa-auth /app/public/_spa-auth
+COPY --link --chown=1001:1001 --from=builder /app/public/_spa-share /app/public/_spa-share
 COPY --link --chown=1001:1001 --from=builder /app/public/_spa-workbench /app/public/_spa-workbench
 # Copy database migrations
 COPY --link --chown=1001:1001 --from=builder /app/packages/database/migrations /app/migrations
@@ -178,7 +191,12 @@ COPY --link --chown=1001:1001 --from=builder /app/packages/database/migrations-a
 COPY --link --chown=1001:1001 --from=builder /app/docs/changelog /app/docs/changelog
 COPY --link --chown=1001:1001 --from=builder /app/scripts/migrateServerDB/docker.cjs /app/docker.cjs
 COPY --link --chown=1001:1001 --from=builder /app/scripts/migrateServerDB/errorHint.js /app/errorHint.js
+COPY --link --chown=1001:1001 --from=builder /app/scripts/migrateServerDB/pgSearchGuard.js /app/pgSearchGuard.js
 COPY --link --chown=1001:1001 --from=builder /app/scripts/migrateServerDB/dualJournalRunner.cjs /app/dualJournalRunner.cjs
+COPY --link --chown=1001:1001 --from=builder /app/fts-search-elasticsearch-reindex.cjs /app/fts-search-elasticsearch-reindex.cjs
+COPY --link --chown=1001:1001 --from=builder /app/fts-search-elasticsearch-sync.cjs /app/fts-search-elasticsearch-sync.cjs
+COPY --link --chown=1001:1001 --from=builder /app/fts-search-ineligible-message-cleanup.cjs /app/fts-search-ineligible-message-cleanup.cjs
+COPY --link --chown=1001:1001 --from=builder /app/fts-search-pg-search-cleanup.cjs /app/fts-search-pg-search-cleanup.cjs
 
 # Copy server launcher and shared scripts
 COPY --link --chown=1001:1001 --from=builder /app/scripts/serverLauncher/startServer.js /app/startServer.js
@@ -230,6 +248,7 @@ ENV KEY_VAULTS_SECRET="" \
 ENV AUTH_SECRET="" \
     AUTH_SSO_PROVIDERS="" \
     AUTH_ALLOWED_EMAILS="" \
+    AUTH_ADDITIONAL_TRUSTED_ORIGINS="" \
     AUTH_TRUSTED_ORIGINS="" \
     AUTH_DISABLE_EMAIL_PASSWORD="" \
     AUTH_EMAIL_VERIFICATION="" \
@@ -305,6 +324,12 @@ ENV \
     COMFYUI_API_KEY="" COMFYUI_USERNAME="" COMFYUI_PASSWORD="" COMFYUI_CUSTOM_HEADERS="" \
     # DeepSeek
     DEEPSEEK_API_KEY="" DEEPSEEK_MODEL_LIST="" \
+    # Doubao Speech
+    DOUBAOSPEECH_API_KEY="" DOUBAOSPEECH_APP_ID="" DOUBAOSPEECH_ACCESS_TOKEN="" DOUBAOSPEECH_MODEL_LIST="" DOUBAOSPEECH_PROXY_URL="" \
+    # ElevenLabs
+    ELEVENLABS_API_KEY="" ELEVENLABS_MODEL_LIST="" ELEVENLABS_PROXY_URL="" \
+    # Fish Audio
+    FISHAUDIO_API_KEY="" FISHAUDIO_MODEL_LIST="" FISHAUDIO_PROXY_URL="" \
     # Fireworks AI
     FIREWORKSAI_API_KEY="" FIREWORKSAI_MODEL_LIST="" \
     # Gitee AI
@@ -359,6 +384,8 @@ ENV \
     QWEN_API_KEY="" QWEN_MODEL_LIST="" QWEN_PROXY_URL="" \
     # SambaNova
     SAMBANOVA_API_KEY="" SAMBANOVA_MODEL_LIST="" \
+    # Meta
+    META_API_KEY="" META_MODEL_LIST="" META_PROXY_URL="" \
     # Search1API
     SEARCH1API_API_KEY="" SEARCH1API_MODEL_LIST="" \
     # SenseNova
@@ -373,6 +400,8 @@ ENV \
     TAICHU_API_KEY="" TAICHU_MODEL_LIST="" \
     # TogetherAI
     TOGETHERAI_API_KEY="" TOGETHERAI_MODEL_LIST="" \
+    # Unsloth
+    UNSLOTH_API_KEY="" UNSLOTH_MODEL_LIST="" UNSLOTH_PROXY_URL="" \
     # Upstage
     UPSTAGE_API_KEY="" UPSTAGE_MODEL_LIST="" \
     # v0 (Vercel)

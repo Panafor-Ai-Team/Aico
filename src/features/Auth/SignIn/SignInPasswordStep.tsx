@@ -1,6 +1,6 @@
 import { InputPassword, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
-import { type FormInstance, type InputRef } from 'antd';
+import { type FormInstance } from 'antd';
 import { Form } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { useEffect, useRef } from 'react';
@@ -55,7 +55,7 @@ export const SignInPasswordStep = ({
   onSubmit,
 }: SignInPasswordStepProps) => {
   const { t } = useTranslation('auth');
-  const passwordInputRef = useRef<InputRef>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     passwordInputRef.current?.focus();

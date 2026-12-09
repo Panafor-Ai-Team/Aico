@@ -1,7 +1,7 @@
+'use client';
+
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Center, Flexbox } from '@lobehub/ui';
-import { Divider } from 'antd';
-import { cx } from 'antd-style';
+import { Center, cx, Divider, Flexbox } from '@lobehub/ui';
 import { type FC, type PropsWithChildren } from 'react';
 import { useLocation } from 'react-router';
 
@@ -11,6 +11,7 @@ import { useIsDark } from '@/hooks/useIsDark';
 import AuthFooterLinks from './AuthFooterLinks';
 import AuthLangButton from './AuthLangButton';
 import AuthThemeButton from './AuthThemeButton';
+import { isEmbeddedAuth } from './embedded';
 import { styles } from './style';
 
 const isLegalDocumentPath = (pathname: string) =>
@@ -23,6 +24,19 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
   const isDarkMode = useIsDark();
   const { pathname } = useLocation();
   const isDocumentPage = isLegalDocumentPath(pathname);
+
+  // Inside Lobot's sign-in window the page is the whole window: no card frame, and none of
+  // the website chrome (logo, language/theme switches, footer links). Terms and privacy stay
+  // reachable through the agreement checkbox.
+  if (isEmbeddedAuth())
+    return (
+      <Flexbox className={styles.embeddedContainer} height={'100%'} padding={24} width={'100%'}>
+        {/* Auto margins center short pages and let tall ones scroll from the top. */}
+        <Flexbox align={'center'} style={{ marginBlock: 'auto' }} width={'100%'}>
+          {children}
+        </Flexbox>
+      </Flexbox>
+    );
 
   return (
     <Flexbox className={styles.outerContainer} height={'100%'} padding={8} width={'100%'}>
@@ -63,7 +77,7 @@ const AuthContainer: FC<PropsWithChildren> = ({ children }) => {
         >
           <Flexbox horizontal align={'center'}>
             <AuthLangButton />
-            <Divider className={styles.divider} orientation={'vertical'} />
+            <Divider orientation={'vertical'} style={{ height: 24, marginInline: 8 }} />
             <AuthThemeButton size={18} />
           </Flexbox>
           <AuthFooterLinks />

@@ -35,6 +35,7 @@ export const buildHost = (ctx: RuntimeExecutorContext): AgentRuntimeHost => {
       ? new ServerLifecycleSink(ctx.hookDispatcher, ctx.operationId)
       : undefined,
     operation: {
+      abortSignal: ctx.abortSignal,
       allowEarlyFinalAnswerVisibleOutputEnd: ctx.allowEarlyFinalAnswerVisibleOutputEnd,
       operationId: ctx.operationId,
       stepIndex: ctx.stepIndex,
@@ -51,6 +52,7 @@ export const buildHost = (ctx: RuntimeExecutorContext): AgentRuntimeHost => {
       llm: ctx.userId ? new ServerLLMTransport(ctx, blob) : undefined,
       messages: new ServerMessageTransport(ctx.messageModel, {
         postProcessUrl: buildPostProcessUrl(ctx),
+        userId: ctx.userId,
       }),
       operationStore: new ServerOperationStore(
         ctx.serverDB,

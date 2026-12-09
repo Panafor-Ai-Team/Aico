@@ -13,6 +13,7 @@ import { imageRouter } from '@/server/routers/lambda/image';
 import { resolvePreferredGenerationBilling } from '@/server/services/aico/generationBilling';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
+import { buildToolSpendOrigin } from './spendOrigin';
 import { type ServerRuntimeRegistration } from './types';
 
 /**
@@ -45,6 +46,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
 
     const callerContext = {
       clientIp: context.clientIp,
+      spendOrigin: buildToolSpendOrigin(context),
       userId: context.userId,
       workspaceId: context.workspaceId,
     };

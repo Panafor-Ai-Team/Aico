@@ -2,7 +2,7 @@
 
 import { Input, InputPassword, Text } from '@lobehub/ui';
 import { Button } from '@lobehub/ui/base-ui';
-import { Form, type InputRef } from 'antd';
+import { Form } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -95,8 +95,8 @@ const BetterAuthSignUpForm = () => {
   const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
   const oAuthSSOProviders = useAuthServerConfigStore((s) => s.serverConfig.oAuthSSOProviders) || [];
 
-  const emailInputRef = useRef<InputRef>(null);
-  const passwordInputRef = useRef<InputRef>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const email = searchParams.get('email');

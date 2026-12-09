@@ -1,21 +1,15 @@
-import { isDesktop } from '@lobechat/const';
 import { Flexbox, TooltipGroup } from '@lobehub/ui';
-import React, { memo, Suspense, useCallback } from 'react';
+import React, { memo, Suspense } from 'react';
 
-import DragUploadZone, { type DroppedLocalPath, useUploadFiles } from '@/components/DragUploadZone';
+import DragUploadZone, { useUploadFiles } from '@/components/DragUploadZone';
+import ConversationSegmentSkeleton from '@/components/Skeleton/Conversation/Segment';
 import { delayed } from '@/components/Skeleton/Delayed';
-import { insertLocalPathTags } from '@/features/ChatInput/InputEditor/insertLocalFileTags';
-import ConversationLayoutSkeleton from '@/features/Conversation/components/ConversationLayoutSkeleton';
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
+import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
-import { useEffectiveWorkingDirectory } from '@/hooks/useEffectiveWorkingDirectory';
 import { useAgentStore } from '@/store/agent';
-import {
-  agentByIdSelectors,
-  builtinAgentSelectors,
-  chatConfigByIdSelectors,
-} from '@/store/agent/selectors';
-import { useChatStore } from '@/store/chat';
+import { agentByIdSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
+import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
 import ConversationArea from './ConversationArea';
 
@@ -27,13 +21,10 @@ const wrapperStyle: React.CSSProperties = {
 };
 
 const ChatConversation = memo(() => {
-  const { agentId, topicId } = useAgentContext();
+  const context = useAgentContext();
+  const { agentId, topicId } = context;
   const model = useAgentStore(agentByIdSelectors.getAgentModelById(agentId));
   const provider = useAgentStore(agentByIdSelectors.getAgentModelProviderById(agentId));
-  const isHeterogeneous = useAgentStore(agentByIdSelectors.isAgentHeterogeneousById(agentId));
-  const isLocalSystemEnabled = useAgentStore(
-    chatConfigByIdSelectors.isLocalSystemEnabledById(agentId),
-  );
 
   // Drag-drop upload bypasses the (view-only-disabled) input editor, so the
   // drop zone itself follows the same per-resource General-access rules as the
@@ -46,17 +37,13 @@ const ChatConversation = memo(() => {
     agentId && agentId !== inboxAgentId && agentVisibility !== 'private' ? agentId : undefined;
   const { canUseResource } = useResourceAccess('agent', gatedResourceId);
 
-  const { handleUploadFiles } = useUploadFiles({ agentId, model, provider });
-  const workingDirectory = useEffectiveWorkingDirectory(agentId, { topicId });
-
-  const enableLocalPathReference =
-    isDesktop && !!workingDirectory && (isHeterogeneous || isLocalSystemEnabled);
-
-  const handleLocalPaths = useCallback((paths: DroppedLocalPath[]) => {
-    const editor = useChatStore.getState().mainInputEditor?.instance;
-    if (!editor) return;
-    insertLocalPathTags(editor, paths);
-  }, []);
+  const { handleUploadFiles } = useUploadFiles({
+    agentId,
+    contextKey: messageMapKey(context),
+    model,
+    provider,
+  });
+  const { enableLocalPathReference, handleLocalPaths } = useLocalPathReference(agentId, topicId);
 
   const content = (
     <Flexbox flex={1} height={'100%'} style={{ minWidth: 0 }}>
@@ -67,7 +54,7 @@ const ChatConversation = memo(() => {
   );
 
   return (
-    <Suspense fallback={delayed(<ConversationLayoutSkeleton />)}>
+    <Suspense fallback={delayed(<ConversationSegmentSkeleton />)}>
       {canUseResource ? (
         <DragUploadZone
           enableLocalPathReference={enableLocalPathReference}

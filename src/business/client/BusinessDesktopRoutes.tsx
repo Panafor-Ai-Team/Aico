@@ -2,7 +2,11 @@
 
 import { type RouteObject } from 'react-router';
 
+import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { routeMeta } from '@/spa/router/routeMeta';
 import { dynamicElement, ErrorBoundary } from '@/utils/router';
+
+const BusinessSurfaceSkeleton = createSurfaceSkeleton('list');
 
 /**
  * Aico personal billing / org surfaces.
@@ -13,11 +17,13 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
   {
     element: dynamicElement(() => import('@/routes/(main)/wallet'), 'Desktop > Wallet'),
     errorElement: <ErrorBoundary />,
+    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
     path: 'wallet',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/org'), 'Desktop > Org'),
     errorElement: <ErrorBoundary />,
+    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
     path: 'org',
   },
   {
@@ -26,6 +32,7 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
       'Desktop > Org > Members',
     ),
     errorElement: <ErrorBoundary />,
+    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
     path: 'org/:orgId/members',
   },
   {
@@ -34,6 +41,7 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
       'Desktop > Invite Accept',
     ),
     errorElement: <ErrorBoundary />,
+    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
     path: 'invite/:token',
   },
 ];

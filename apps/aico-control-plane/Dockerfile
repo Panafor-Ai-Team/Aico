@@ -52,8 +52,8 @@ COPY --from=manifests /out/ ./
 
 # mtimes zeroed so an unchanged install yields an identical layer digest.
 RUN set -e; \
-    grep -qE '^[[:space:]]*-[[:space:]]*esbuild$' pnpm-workspace.yaml \
-      || sed -i '/^onlyBuiltDependencies:/a\  - esbuild' pnpm-workspace.yaml; \
+    grep -qE '^[[:space:]]*esbuild:[[:space:]]*true$' pnpm-workspace.yaml \
+      || sed -i '/^allowBuilds:/a\  esbuild: true' pnpm-workspace.yaml; \
     corepack use "$(sed -n 's/.*"packageManager": "\(.*\)".*/\1/p' package.json)"; \
     pnpm i; \
     cp pnpm-workspace.yaml /tmp/pnpm-workspace.yaml; \

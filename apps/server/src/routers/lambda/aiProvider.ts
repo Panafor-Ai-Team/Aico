@@ -1,7 +1,13 @@
 import { isOfficialProvider, OFFICIAL_PROVIDER_DISABLE_ERROR } from '@lobechat/business-const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
+import {
+  HETEROGENEOUS_PROVIDER_BINDING_AGENT_TYPES,
+  type HeterogeneousProviderBindingRuntime,
+  resolveHeterogeneousProviderBinding,
+} from '@lobechat/heterogeneous-agents';
 import { RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
+import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 import { z } from 'zod';
 
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
@@ -9,12 +15,14 @@ import {
   requireWorkspaceRoleWhenScoped,
   wsCompatProcedure,
 } from '@/business/server/trpc-middlewares/workspaceAuth';
+import { AiModelModel } from '@/database/models/aiModel';
 import { AiProviderModel } from '@/database/models/aiProvider';
 import { UserModel } from '@/database/models/user';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getServerGlobalConfig } from '@/server/globalConfig';
+import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
@@ -40,12 +48,45 @@ const aiProviderProcedure = wsCompatProcedure.use(serverDatabase).use(async (opt
         aiProvider as Record<string, ProviderConfig>,
         ctx.workspaceId ?? undefined,
       ),
+      aiModelModel: new AiModelModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
       aiProviderModel: new AiProviderModel(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined),
       gateKeeper,
       userModel: new UserModel(ctx.serverDB, ctx.userId),
     },
   });
 });
+
+const resolveProviderBindingAgentTypes = (
+  state: AiProviderRuntimeState,
+): Record<string, string[]> =>
+  Object.fromEntries(
+    state.enabledAiProviders.map(({ id }) => [
+      id,
+      HETEROGENEOUS_PROVIDER_BINDING_AGENT_TYPES.filter(
+        (agentType) =>
+          !!resolveHeterogeneousProviderBinding({
+            agentType,
+            apiConfig: { model: '__capability_probe__', providerId: id },
+            providerEnabled: true,
+            runtimeConfig: state.runtimeConfig[id],
+          }).resolution,
+      ),
+    ]),
+  );
+
+/**
+ * A provider error keeps its reason under `error.message` (e.g. a device-only provider
+ * checked from the CLI with no tab to run it); the type alone does not tell the user what to do.
+ */
+const formatConnectivityError = (error: any): string => {
+  const errorType = error?.errorType || error?.type;
+  const reason = typeof error?.error?.message === 'string' ? error.error.message : undefined;
+
+  if (errorType) return reason ? `${errorType}: ${reason}` : errorType;
+  if (typeof error === 'string') return error;
+
+  return error?.message || (typeof error === 'object' ? JSON.stringify(error) : String(error));
+};
 
 export const aiProviderRouter = router({
   checkProviderConnectivity: aiProviderProcedure
@@ -63,18 +104,43 @@ export const aiProviderRouter = router({
         KeyVaultsGateKeeper.getUserKeyVaults,
       );
 
+      // Providers without chat models verify the key through the runtime's
+      // credential check instead of a chat round-trip, unless a model is asked for.
+      const checkMode =
+        detail?.settings?.checkMode ??
+        DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === input.id)?.settings?.checkMode;
+      if (checkMode === 'credentials' && !input.model) {
+        try {
+          // Credential checks call the provider from the server; they are never relayed to a device.
+          const modelRuntime = await initModelRuntimeFromDB(
+            ctx.serverDB,
+            ctx.userId,
+            input.id,
+            ctx.workspaceId ?? undefined,
+          );
+          const result = await modelRuntime.checkCredentials();
+          if (!result) {
+            return { error: 'This provider does not support a credential check.', ok: false };
+          }
+
+          return { ok: true, ...result };
+        } catch (error: any) {
+          const errorType: string | undefined = error?.errorType || error?.type;
+          return { error: formatConnectivityError(error), errorType, ok: false };
+        }
+      }
+
       const model = input.model || detail?.checkModel;
       if (!model) {
         return { error: 'No check model configured. Use --model to specify one.', ok: false };
       }
 
       try {
-        const modelRuntime = await initModelRuntimeFromDB(
-          ctx.serverDB,
-          ctx.userId,
-          input.id,
-          ctx.workspaceId ?? undefined,
-        );
+        // A device-only provider is checked through the requesting tab
+        // (one-shot relay); from the CLI it has no tab and reports so.
+        const modelRuntime = await initModelRuntimeForRequest(ctx.serverDB, ctx.userId, input.id, {
+          workspaceId: ctx.workspaceId ?? undefined,
+        });
 
         const response = await modelRuntime.chat(
           {
@@ -88,21 +154,21 @@ export const aiProviderRouter = router({
           },
         );
 
-        // If we get a response without error, connectivity is ok
+        // If we get a response without error, connectivity is ok. A relayed
+        // call always streams: the device's provider error arrives as an
+        // `error` event in the body rather than as the status.
         if (response.ok) {
+          const body = await response.text();
+          const relayedError = /^event: error\ndata: (.*)$/m.exec(body);
+          if (relayedError) return { error: relayedError[1], model, ok: false };
+
           return { model, ok: true };
         }
 
         const errorBody = await response.text();
         return { error: errorBody, model, ok: false, status: response.status };
       } catch (error: any) {
-        const errorType = error.errorType || error.type;
-        const msg =
-          errorType ||
-          (typeof error === 'string'
-            ? error
-            : error.message || (typeof error === 'object' ? JSON.stringify(error) : String(error)));
-        return { error: msg, model, ok: false };
+        return { error: formatConnectivityError(error), model, ok: false };
       }
     }),
 
@@ -149,14 +215,22 @@ export const aiProviderRouter = router({
   getAiProviderRuntimeState: aiProviderProcedure
     .input(z.object({ isLogin: z.boolean().optional() }))
     .query(async ({ ctx }): Promise<AiProviderRuntimeState> => {
-      const state = await getUserScopedAiProviderRuntimeState(ctx.userId, () =>
-        ctx.aiInfraRepos.getAiProviderRuntimeState(KeyVaultsGateKeeper.getUserKeyVaults),
-      );
+      const [scopedState, modelReasoningConfigs] = await Promise.all([
+        getUserScopedAiProviderRuntimeState(ctx.userId, () =>
+          ctx.aiInfraRepos.getAiProviderRuntimeState(KeyVaultsGateKeeper.getUserKeyVaults),
+        ),
+        // Loaded here rather than in the shared runtime-state loader: only the
+        // client model list needs it, and server-side callers skip the query
+        ctx.aiModelModel.getAllModelReasoningConfigs(),
+      ]);
+      const state = { ...scopedState, modelReasoningConfigs };
+      const providerBindingAgentTypes = resolveProviderBindingAgentTypes(state);
 
       // restricted API keys must not exfiltrate decrypted provider credentials
       if (ctx.apiKeyScopes !== undefined && !isFullAccessApiKey(ctx.apiKeyScopes)) {
         return {
           ...state,
+          providerBindingAgentTypes,
           runtimeConfig: Object.fromEntries(
             Object.entries(state.runtimeConfig).map(([id, config]) => [
               id,
@@ -166,7 +240,53 @@ export const aiProviderRouter = router({
         };
       }
 
-      return state;
+      return { ...state, providerBindingAgentTypes };
+    }),
+
+  /**
+   * Narrow credential-bearing endpoint for Desktop-local heterogeneous-agent
+   * bindings. Desktop main calls this with the current OIDC identity and no
+   * workspace scope — provider binding is personal-agent/local-execution only
+   * (`selectRuntimeType` rejects API-mode runs for workspace agents, even for
+   * the author who can spawn them in-process) — and
+   * renderer IPC receives only the provider/model reference. `enabledModels`
+   * makes Desktop main the authority on model availability instead of the
+   * renderer's possibly stale store state.
+   */
+  getProviderBindingRuntime: aiProviderProcedure
+    .input(z.object({ id: z.string() }))
+    .mutation(async ({ input, ctx }): Promise<HeterogeneousProviderBindingRuntime> => {
+      const state = await getUserScopedAiProviderRuntimeState(ctx.userId, () =>
+        ctx.aiInfraRepos.getAiProviderRuntimeState(KeyVaultsGateKeeper.getUserKeyVaults),
+      );
+      const enabled = state.enabledAiProviders.some(({ id }) => id === input.id);
+      const runtimeConfig = state.runtimeConfig[input.id];
+      const enabledModels = state.enabledAiModels
+        .filter((model) => model.providerId === input.id)
+        .map(
+          ({ abilities, contextWindowTokens, displayName, id, maxOutput, providerId, type }) => ({
+            abilities: {
+              reasoning: abilities.reasoning,
+              vision: abilities.vision,
+            },
+            contextWindowTokens,
+            displayName,
+            id,
+            maxOutput,
+            providerId,
+            type,
+          }),
+        );
+
+      if (ctx.apiKeyScopes !== undefined && !isFullAccessApiKey(ctx.apiKeyScopes)) {
+        return {
+          enabled,
+          enabledModels,
+          runtimeConfig: runtimeConfig ? { ...runtimeConfig, keyVaults: {} } : undefined,
+        };
+      }
+
+      return { enabled, enabledModels, runtimeConfig };
     }),
 
   // Provider rows carry workspace-shared credentials and the model-layer where is

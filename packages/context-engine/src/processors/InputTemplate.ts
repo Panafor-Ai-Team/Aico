@@ -46,7 +46,13 @@ export class InputTemplateProcessor extends BaseProcessor {
     // using unsupported template syntax and structured multimodal content.
     if (!template.includes('<%')) {
       clonedContext.messages = clonedContext.messages.map((message) => {
-        if (message.role !== 'user' || typeof message.content !== 'string') return message;
+        if (
+          message.role !== 'user' ||
+          typeof message.content !== 'string' ||
+          message.metadata?.subAgentCallback
+        ) {
+          return message;
+        }
         const text = message.content;
         const content = template.replaceAll(/\{\{\s*text\s*\}\}/g, () => text);
         if (content === text) return message;

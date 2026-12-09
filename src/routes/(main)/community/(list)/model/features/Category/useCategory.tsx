@@ -1,12 +1,10 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
 import { uniqBy } from 'es-toolkit/compat';
 import { LayoutPanelTopIcon } from 'lucide-react';
 import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { isBrandedOpenRouterProvider } from '@/components/Branding/brandedModelId';
-import { BrandedProviderIcon } from '@/components/Branding/BrandedProviderIcon';
+import { ProviderIcon } from '@/components/LobeIcons';
 
 export const useCategory = () => {
   const { t } = useTranslation('discover');
@@ -15,9 +13,9 @@ export const useCategory = () => {
     () =>
       uniqBy(DEFAULT_MODEL_PROVIDER_LIST, (item) => item.id).map((item) => {
         return {
-          icon: <BrandedProviderIcon provider={item.id} size={18} type={'mono'} />,
+          icon: <ProviderIcon provider={item.id} size={18} type={'mono'} />,
           key: item.id,
-          label: isBrandedOpenRouterProvider(item.id) ? BRANDING_NAME : item.name,
+          label: item.name,
         };
       }),
     [],

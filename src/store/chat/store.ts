@@ -4,8 +4,6 @@ import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 import { type StateCreator } from 'zustand/vanilla';
 
-import { registerChunkReloadBlocker } from '@/utils/chunkError';
-
 import { createDevtools } from '../middleware/createDevtools';
 import { expose } from '../middleware/expose';
 import { flattenActions } from '../utils/flattenActions';
@@ -23,7 +21,6 @@ import { type ChatMessageAction } from './slices/message/actions';
 import { chatMessage } from './slices/message/actions';
 import { type OperationActions } from './slices/operation/actions';
 import { OperationActionsImpl } from './slices/operation/actions';
-import { readAllQueues } from './slices/operation/queueStorage';
 import { type ChatPluginAction } from './slices/plugin/actions';
 import { chatPlugin } from './slices/plugin/actions';
 import { type ChatPortalAction } from './slices/portal/action';
@@ -32,21 +29,20 @@ import { type ChatThreadAction } from './slices/thread/action';
 import { ChatThreadActionImpl } from './slices/thread/action';
 import { type ChatTopicAction } from './slices/topic/action';
 import { ChatTopicActionImpl } from './slices/topic/action';
+import { subscribeJustArchivedTopic } from './slices/topic/justArchived';
+import { type ChatTopicShareAction, ChatTopicShareActionImpl } from './slices/topic/topicShare';
 import { type ChatTranslateAction } from './slices/translate/action';
 import { ChatTranslateActionImpl } from './slices/translate/action';
-import { type ChatTTSAction } from './slices/tts/action';
-import { ChatTTSActionImpl } from './slices/tts/action';
 import { type VoiceMessageAction } from './slices/voiceMessage/action';
 import { VoiceMessageActionImpl } from './slices/voiceMessage/action';
-import { hasChatWorkInFlight } from './utils/chatWorkInFlight';
 
 export type ChatStoreAction = ChatMessageAction &
   ChatForwardAction &
   ChatThreadAction &
   ChatAgentRunAction &
   ChatTopicAction &
+  ChatTopicShareAction &
   ChatTranslateAction &
-  ChatTTSAction &
   ChatPluginAction &
   ChatBuiltinToolAction &
   ChatPortalAction &
@@ -86,8 +82,8 @@ const createStore: StateCreator<ChatStore, [['zustand/devtools', never]]> = (
       new ChatThreadActionImpl(...params),
       chatAgentRun(...params),
       new ChatTopicActionImpl(...params),
+      new ChatTopicShareActionImpl(...params),
       new ChatTranslateActionImpl(...params),
-      new ChatTTSActionImpl(...params),
       chatToolSlice(...params),
       chatPlugin(...params),
       new ChatPortalActionImpl(...params),
@@ -108,17 +104,8 @@ export const useChatStore = createWithEqualityFn<ChatStore>()(
   shallow,
 );
 
-// Restore follow-ups queued before the reload. Kept OUTSIDE `createStore` so
-// `getInitialState()` stays empty: a store reset (sign-out / account switch)
-// must not resurrect the previous account's text.
-useChatStore.setState({ queuedMessages: readAllQueues() }, false, 'hydrateQueuedMessages');
+subscribeJustArchivedTopic(useChatStore);
 
 expose('chat', useChatStore);
-
-// A stale-chunk auto-reload must wait until the send / reply in flight settles,
-// otherwise it destroys a message that was just saved (see utils/chunkError).
-if (typeof window !== 'undefined') {
-  registerChunkReloadBlocker(() => hasChatWorkInFlight(useChatStore.getState()));
-}
 
 export const getChatStoreState = () => useChatStore.getState();

@@ -1,22 +1,15 @@
 import { CategoryBar, useThemeColorRange } from '@lobehub/charts';
-import { Avatar, Collapse, Flexbox, Skeleton, Tag } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { Accordion, Avatar, cssVar, Flexbox, Skeleton, Tag } from '@lobehub/ui';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
-import {
-  formatBrandedModelId,
-  formatBrandedProviderId,
-} from '@/components/Branding/brandedModelId';
-import { BrandedProviderIcon } from '@/components/Branding/BrandedProviderIcon';
 import InlineTable from '@/components/InlineTable';
+import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
 import { type UsageLog, type UsageRecordItem } from '@/types/usage/usageRecord';
 import { formatPrice } from '@/utils/format';
 
 import { type UsageChartProps } from '../../../../types';
 import { GroupBy } from '../../../../types';
-import { isInnerRowProvider } from './innerRowDimension';
 
 interface WeightGroup {
   id: string;
@@ -99,22 +92,20 @@ const ModelTable = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveUse
 
   // Sub-row column shows the "other" dimension. For Model→Provider,
   // Provider→Model, and User→Model.
-  const innerColumnKey = isInnerRowProvider(groupBy ?? GroupBy.Model)
-    ? 'usage.activeModels.table.provider'
-    : 'usage.activeModels.table.model';
+  const innerColumnKey =
+    (groupBy ?? GroupBy.Model) === GroupBy.Model
+      ? 'usage.activeModels.table.provider'
+      : 'usage.activeModels.table.model';
 
-  // Sub-rows carry whatever `innerKey` grouped them by: providers when the
-  // table is grouped by Model, models otherwise (Provider/User) — must match
-  // `innerIsProvider` below, since both describe the same inner-row dimension.
-  const renderInnerIcon = (id: string, color: string, isProvider: boolean) => {
+  const renderInnerIcon = (id: string, color: string) => {
     const baseStyle = {
       boxShadow: `0 0 0 2px ${cssVar.colorBgContainer}, 0 0 0 4px ${color}`,
       boxSizing: 'content-box' as const,
     };
-    return isProvider ? (
-      <BrandedProviderIcon provider={id} style={baseStyle} />
+    return (groupBy ?? GroupBy.Model) === GroupBy.Provider ? (
+      <ProviderIcon provider={id} style={baseStyle} />
     ) : (
-      <BrandedModelIcon model={id} style={baseStyle} />
+      <ModelIcon model={id} style={baseStyle} />
     );
   };
 
@@ -137,29 +128,28 @@ const ModelTable = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveUse
     return (
       <Flexbox horizontal align={'center'} gap={8}>
         {groupBy === GroupBy.Provider ? (
-          <BrandedProviderIcon provider={key} size={24} />
-        ) : groupBy === GroupBy.Model ? (
-          <BrandedModelIcon model={key} size={24} />
-        ) : null}
-        {groupBy === GroupBy.Provider
-          ? formatBrandedProviderId(key)
-          : groupBy === GroupBy.Model
-            ? formatBrandedModelId(key)
-            : key}
+          <ProviderIcon provider={key} size={24} />
+        ) : (
+          <ModelIcon model={key} size={24} />
+        )}
+        {key}
       </Flexbox>
     );
   };
 
   return isLoading ? (
-    <Skeleton active paragraph={{ rows: 8 }} title={false} />
+    <Skeleton.Text rows={8} />
   ) : (
-    <Collapse
-      defaultActiveKey={formattedData.map((item) => item.id)}
-      expandIconPlacement={'end'}
+    <Accordion
+      defaultValue={formattedData.map((item) => item.id)}
       gap={16}
+      indicatorPlacement={'end'}
+      variant={'outlined'}
       items={formattedData.map((item) => {
         const key = item.id;
         return {
+          action: <Tag>{item?.childrens?.length ?? 0}</Tag>,
+          alwaysShowAction: true,
           children: (
             <Flexbox>
               <CategoryBar
@@ -178,13 +168,10 @@ const ModelTable = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveUse
                     dataIndex: 'id',
                     key: 'id',
                     render: (value, record, index) => {
-                      const innerIsProvider = isInnerRowProvider(groupBy ?? GroupBy.Model);
                       return (
                         <Flexbox horizontal align={'center'} gap={12} key={value}>
-                          {renderInnerIcon(record.id, themeColorRange[index], innerIsProvider)}
-                          {innerIsProvider
-                            ? formatBrandedProviderId(value)
-                            : formatBrandedModelId(value)}
+                          {renderInnerIcon(record.id, themeColorRange[index])}
+                          {value}
                         </Flexbox>
                       );
                     },
@@ -203,14 +190,10 @@ const ModelTable = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveUse
               />
             </Flexbox>
           ),
-          extra: <Tag>{item?.childrens?.length ?? 0}</Tag>,
           key,
-          label: renderOuterLabel(key),
+          title: renderOuterLabel(key),
         };
       })}
-      padding={{
-        body: 0,
-      }}
     />
   );
 });

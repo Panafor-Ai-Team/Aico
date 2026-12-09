@@ -120,9 +120,9 @@ Restart the server after changing its environment. Then set the same header valu
 
 ```bash
 MEMORY_USER_MEMORY_LOBEHUB_BASE_URL="http://localhost:3000" \
-  MEMORY_USER_MEMORY_BENCHMARKS_LOCOMO_DATASETS="path/to/locomo/dataset/data/locomo10.json" \
-  MEMORY_USER_MEMORY_WEBHOOK_HEADERS="x-memory-secret=YOUR_RANDOM_SHARED_SECRET" \
-  bun run tsx lobehub/packages/memory-user-memory/benchmarks/locomo/run.ts
+MEMORY_USER_MEMORY_BENCHMARKS_LOCOMO_DATASETS="path/to/locomo/dataset/data/locomo10.json" \
+MEMORY_USER_MEMORY_WEBHOOK_HEADERS="x-memory-secret=YOUR_RANDOM_SHARED_SECRET" \
+bun run tsx lobehub/packages/memory-user-memory/benchmarks/locomo/run.ts
 ```
 
 `MEMORY_USER_MEMORY_WEBHOOK_HEADERS` accepts comma-separated `header=value` pairs. The ingestor sends these headers with each request, and every header configured on the server must match. Setting this variable only on the ingestor does not configure the server.

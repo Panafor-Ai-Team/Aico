@@ -1,14 +1,13 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, cssVar, Flexbox } from '@lobehub/ui';
+import { Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import LobeMessage from '@/features/Onboarding/components/LobeMessage';
 
 import ComposioServerList from '../components/ComposioServerList';
-import OnboardingBackButton from './OnboardingBackButton';
 
 interface ProSettingsStepProps {
   onBack: () => void;
@@ -42,11 +41,21 @@ const ProSettingsStep = memo<ProSettingsStepProps>(({ onBack, onNext }) => {
       <ComposioServerList />
 
       <Flexbox horizontal align={'center'} justify={'space-between'} style={{ marginTop: 16 }}>
-        <OnboardingBackButton disabled={isNavigating} onClick={handleBack} />
+        <Button
+          disabled={isNavigating}
+          icon={Undo2Icon}
+          variant={'ghost'}
+          style={{
+            color: cssVar.colorTextDescription,
+          }}
+          onClick={handleBack}
+        >
+          {t('back')}
+        </Button>
         <Button
           disabled={isNavigating}
           style={{ minWidth: 120 }}
-          type="primary"
+          variant="primary"
           onClick={handleNext}
         >
           {t('next')}

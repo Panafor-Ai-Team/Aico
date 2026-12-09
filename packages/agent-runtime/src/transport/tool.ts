@@ -13,6 +13,13 @@ export interface ToolRunResult {
   content: string;
   /** Server tool paused (client/device dispatch) — result arrives later. */
   deferred?: boolean;
+  /**
+   * Wall time the tool took on the DEVICE, by the device's own clock, when the
+   * call was dispatched to one. Paired with the server-observed
+   * `executionTime`, the difference is pure dispatch overhead — the number that
+   * decides whether moving the agent loop onto the device is worth it.
+   */
+  deviceExecutionTime?: number;
   error?: unknown;
   executionTime?: number;
   state?: Record<string, any>;
@@ -20,12 +27,39 @@ export interface ToolRunResult {
   stop?: boolean;
   success: boolean;
   /**
+   * The tool message the tool already created for this call (e.g. a background
+   * sub-agent's placeholder). Transports lift it onto
+   * {@link ToolRunExecution.toolMessageId} so the result lands in that row.
+   */
+  toolMessageId?: string;
+  /**
    * Work-registration intent produced by the tool execution (task / skill /
    * document identity). The executor forwards it to
    * {@link ToolTransport.registerWork} once cumulative cost is known.
    */
   workRegistration?: WorkRegistrationIntent;
 }
+
+export interface ToolForwardingRequest {
+  data: Pick<ChatToolPayload, 'apiName' | 'identifier'> & { args: Record<string, unknown> };
+  metadata: {
+    /**
+     * The eval attempt this call belongs to. One attempt is one case run (or
+     * one pass@k thread of it) including every sub-agent it forks, so a mock
+     * keys its session on this, not on `operationId`, which changes per
+     * sub-agent.
+     */
+    attemptId?: string;
+    caseId?: string;
+    callIndex: number;
+    operationId: string;
+    stepIndex: number;
+  };
+  type: 'toolCall';
+}
+
+export type ToolForwardingResponse =
+  { data: ToolRunResult; success: true } | { error?: unknown; success: false };
 
 /**
  * A Work version ready to persist: the executor pairs the tool's registration
@@ -55,6 +89,8 @@ export interface ToolRunExecution {
   interrupted?: boolean;
   mocked?: boolean;
   result: ToolRunResult;
+  /** Server-owned verdict; tools cannot supply this through their result. */
+  resultBlocked?: boolean;
   /** The transport already persisted the result into its tool message. */
   resultPersisted?: boolean;
   /** Existing/pre-created tool message owned by the transport. */
@@ -68,6 +104,12 @@ export interface ToolRunExecution {
  * adapter is constructed — NOT passed here — so this stays transport-neutral.
  */
 export interface ToolRunContext {
+  /**
+   * Forwarded from `RuntimeOperationContext.abortSignal`. Transports that reach
+   * the network (or a device) should thread it into their request so an
+   * interrupt actually stops the work, not just stops waiting for it.
+   */
+  abortSignal?: AbortSignal;
   activatedSkills?: unknown[];
   activeDeviceId?: string;
   agentId?: string;
@@ -93,6 +135,12 @@ export interface ToolRunContext {
   stepIndex: number;
   threadId?: string;
   /**
+   * Todo-mutating calls made right before this one with no other tool call in
+   * between (see `countTrailingTodoCalls`). Todo runtimes use it to stop a model
+   * that keeps re-managing its list instead of working.
+   */
+  todoCallStreak?: number;
+  /**
    * Pre-existing tool message the result will be written into (resume /
    * `skipCreateToolMessage` flow) — unset when a new tool message is created
    * after execution.
@@ -111,6 +159,11 @@ export interface ToolRunContext {
  * client adapter wraps `internal_invokeDifferentTypePlugin`.
  */
 export interface ToolTransport {
+  /** Execution-entry control; a returned result settles this call without launching it. */
+  beforeToolCall?: (
+    call: ChatToolPayload,
+    context: ToolRunContext,
+  ) => Promise<ToolRunExecution | undefined>;
   /** This runtime can execute tools whose source is the client directly. */
   canRunClientTools?: boolean;
   getCost?: (toolName: string) => number;

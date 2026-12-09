@@ -1,9 +1,7 @@
 'use client';
 
 import { SOCIAL_URL } from '@lobechat/business-const';
-import { DOWNLOAD_URL, isDesktop } from '@lobechat/const';
-import { useAnalytics } from '@lobehub/analytics/react';
-import { type MenuProps } from '@lobehub/ui';
+import { type DropdownItem } from '@lobehub/ui';
 import { ActionIcon, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
 import { DiscordIcon, GithubIcon } from '@lobehub/ui/icons';
 import {
@@ -20,7 +18,7 @@ import {
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
+import { useHelpMenuBugReportItem } from '@/business/client/hooks/useHelpMenuBugReportItem';
 import { openChangelogModal } from '@/components/ChangelogModal';
 import { openFeedbackModal } from '@/components/FeedbackModal';
 import { DOCUMENTS_REFER_URL, GITHUB } from '@/const/url';
@@ -30,11 +28,14 @@ import { useActiveNavKey } from '@/features/NavPanel/useActiveNavKey';
 import ThemeButton from '@/features/User/UserPanel/ThemeButton';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { useNavLayout } from '@/hooks/useNavLayout';
+import { useAnalytics } from '@/libs/analytics/client';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
-import { userGeneralSettingsSelectors } from '@/store/user/slices/settings/selectors/general';
+import { labPreferSelectors } from '@/store/user/slices/preference/selectors/labPrefer';
 
-type FooterMenuItems = NonNullable<MenuProps['items']>;
+type FooterMenuItems = NonNullable<DropdownItem[]>;
+
+const FOOTER_ICON_SIZE = { blockSize: 24, size: 14 };
 
 /**
  * Wrap each clickable menu item with a unified click tracker, preserving any
@@ -76,14 +77,13 @@ const collectMenuKeys = (items: FooterMenuItems): string[] =>
 const Footer = memo(() => {
   const { t } = useTranslation('common');
   const { analytics } = useAnalytics();
-  const { footer, showDownloads } = useNavLayout();
-  const hasActiveWorkspace = useHasActiveWorkspace();
-  const settingLabelKey = hasActiveWorkspace ? 'userPanel.workspaceSetting' : 'userPanel.setting';
+  const { footer } = useNavLayout();
   const activeNavKey = useActiveNavKey();
   const isHomeSidebar = activeNavKey === 'home';
   const billboardMenuItems = useBillboardMenuItems();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
-  const isDevMode = useUserStore((s) => userGeneralSettingsSelectors.config(s).isDevMode);
+  const enableBugReport = useUserStore(labPreferSelectors.enableTopicBugReport);
+  const bugReportItem = useHelpMenuBugReportItem();
 
   const trackMenuClick = useCallback(
     (key: string) => {
@@ -108,33 +108,36 @@ const Footer = memo(() => {
   }, []);
 
   const { helpMenuItems, trackedMenuKeys } = useMemo<{
-    helpMenuItems: MenuProps['items'];
+    helpMenuItems: DropdownItem[];
     trackedMenuKeys: string[];
   }>(() => {
-    const ownItems: FooterMenuItems = [
-      ...(footer.showSettingsEntry && !isDevMode
+    // The compact footer gives Settings its own icon beside Help; only the
+    // expanded footer, which has no such icon, lists it in the menu.
+    const settingsGroup: FooterMenuItems =
+      footer.showSettingsEntry && footer.layout === 'expanded'
         ? [
             {
               icon: <Icon icon={Settings2} />,
               key: 'setting',
-              label: <WorkspaceLink to="/settings">{t(settingLabelKey)}</WorkspaceLink>,
-            },
-            {
-              type: 'divider' as const,
-            },
-          ]
-        : []),
-      ...(enableBusinessFeatures
-        ? [
-            {
-              icon: <Icon icon={Send} />,
-              key: 'inviteFriend',
-              label: (
-                <WorkspaceLink to="/settings/referral">{t('userPanel.inviteFriend')}</WorkspaceLink>
-              ),
+              // Opens the active space's own settings; the settings sidebar
+              // card switches to account settings.
+              label: <WorkspaceLink to="/settings">{t('userPanel.setting')}</WorkspaceLink>,
             },
           ]
-        : []),
+        : [];
+    const inviteGroup: FooterMenuItems = enableBusinessFeatures
+      ? [
+          {
+            icon: <Icon icon={Send} />,
+            key: 'inviteFriend',
+            label: (
+              <WorkspaceLink to="/settings/referral">{t('userPanel.inviteFriend')}</WorkspaceLink>
+            ),
+          },
+        ]
+      : [];
+    // Getting help: read the docs, report what broke, or reach a person.
+    const helpGroup: FooterMenuItems = [
       {
         icon: <Icon icon={Book} />,
         key: 'docs',
@@ -144,52 +147,30 @@ const Footer = memo(() => {
           </a>
         ),
       },
+      ...(enableBugReport && bugReportItem ? [bugReportItem] : []),
       {
         icon: <Icon icon={Feather} />,
         key: 'feedback',
         label: t('userPanel.feedback'),
         onClick: handleOpenFeedbackModal,
       },
-      {
-        icon: <Icon icon={DiscordIcon} />,
-        key: 'discord',
-        label: (
-          <a href={SOCIAL_URL.discord} rel="noopener noreferrer" target="_blank">
-            {t('userPanel.discord')}
-          </a>
-        ),
-      },
-      {
-        type: 'divider',
-      },
+    ];
+    const productGroup: FooterMenuItems = [
       {
         icon: <Icon icon={FileClockIcon} />,
         key: 'changelog',
         label: t('changelog'),
         onClick: handleOpenChangelogModal,
       },
-      ...(!isDesktop && showDownloads && footer.layout === 'compact'
+      ...(footer.layout === 'compact'
         ? [
             {
               icon: <Icon icon={Download} />,
               key: 'get-app',
               label: (
-                <a href={DOWNLOAD_URL.default} rel="noopener noreferrer" target="_blank">
+                <WorkspaceLink escape to="/apps">
                   {t('getApp')}
-                </a>
-              ),
-            },
-          ]
-        : []),
-      ...(footer.layout === 'compact' && !footer.hideGitHub
-        ? [
-            {
-              icon: <Icon icon={GithubIcon} />,
-              key: 'github',
-              label: (
-                <a href={GITHUB} rel="noopener noreferrer" target="_blank">
-                  GitHub
-                </a>
+                </WorkspaceLink>
               ),
             },
           ]
@@ -204,6 +185,40 @@ const Footer = memo(() => {
           ]
         : []),
     ];
+    const communityGroup: FooterMenuItems = [
+      {
+        icon: <Icon icon={DiscordIcon} />,
+        key: 'discord',
+        label: (
+          <a href={SOCIAL_URL.discord} rel="noopener noreferrer" target="_blank">
+            {t('userPanel.discord')}
+          </a>
+        ),
+      },
+      ...(footer.layout === 'compact' && !footer.hideGitHub
+        ? [
+            {
+              icon: <Icon icon={GithubIcon} />,
+              key: 'github',
+              label: (
+                <a href={GITHUB} rel="noopener noreferrer" target="_blank">
+                  GitHub
+                </a>
+              ),
+            },
+          ]
+        : []),
+    ];
+    // A divider only between groups that have items, never at an edge or doubled.
+    const ownItems: FooterMenuItems = [
+      settingsGroup,
+      inviteGroup,
+      helpGroup,
+      productGroup,
+      communityGroup,
+    ]
+      .filter((group) => group.length > 0)
+      .flatMap((group, index) => (index === 0 ? group : [{ type: 'divider' as const }, ...group]));
 
     return {
       helpMenuItems: [
@@ -220,13 +235,12 @@ const Footer = memo(() => {
     footer.layout,
     footer.hideGitHub,
     footer.showEvalEntry,
-    showDownloads,
     enableBusinessFeatures,
+    enableBugReport,
+    bugReportItem,
     handleOpenChangelogModal,
     handleOpenFeedbackModal,
-    isDevMode,
     t,
-    settingLabelKey,
     billboardMenuItems,
     isHomeSidebar,
   ]);
@@ -260,16 +274,16 @@ const Footer = memo(() => {
                 aria-label={t('userPanel.help')}
                 data-billboard-anchor=""
                 icon={CircleHelp}
-                size={16}
+                size={FOOTER_ICON_SIZE}
               />
             </DropdownMenu>
             {!footer.hideGitHub && (
               <a aria-label={'GitHub'} href={GITHUB} rel="noopener noreferrer" target={'_blank'}>
-                <ActionIcon icon={GithubIcon} size={16} title={'GitHub'} />
+                <ActionIcon icon={GithubIcon} size={FOOTER_ICON_SIZE} title={'GitHub'} />
               </a>
             )}
             <WorkspaceLink to="/eval">
-              <ActionIcon icon={FlaskConical} size={16} title="Evaluation Lab" />
+              <ActionIcon icon={FlaskConical} size={FOOTER_ICON_SIZE} title="Evaluation Lab" />
             </WorkspaceLink>
           </Flexbox>
           <ThemeButton placement={'topCenter'} size={16} />
@@ -281,15 +295,19 @@ const Footer = memo(() => {
             placement="topLeft"
             onOpenChange={handleMenuOpenChange}
           >
-            <ActionIcon aria-label={t('userPanel.help')} icon={CircleHelp} size={16} />
+            <ActionIcon
+              aria-label={t('userPanel.help')}
+              icon={CircleHelp}
+              size={FOOTER_ICON_SIZE}
+            />
           </DropdownMenu>
-          {isDevMode && (
+          {footer.showSettingsEntry && (
             <WorkspaceLink to="/settings">
               <ActionIcon
-                aria-label={t(settingLabelKey)}
+                aria-label={t('userPanel.setting')}
                 icon={SettingsIcon}
-                size={16}
-                title={t(settingLabelKey)}
+                size={FOOTER_ICON_SIZE}
+                title={t('userPanel.setting')}
               />
             </WorkspaceLink>
           )}

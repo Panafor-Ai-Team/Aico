@@ -153,5 +153,5 @@ export const createOpenRouterVideo = async (
     throw new Error('Invalid response: missing id');
   }
 
-  return { inferenceId: data.id };
+  return { completionMode: 'polling', inferenceId: data.id };
 };

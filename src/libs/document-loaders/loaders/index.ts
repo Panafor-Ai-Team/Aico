@@ -1,18 +1,22 @@
-import { convertIpynbToMarkdown, scrubIpynbFallbackText } from '@lobechat/file-loaders';
+import {
+  convertIpynbToMarkdown,
+  isFileParseBudgetError,
+  scrubIpynbFallbackText,
+} from '@lobechat/file-loaders';
 
-import { SUPPORT_TEXT_LIST } from '../file';
-import { SUPPORTED_LANGUAGES, type SupportedLanguage } from '../splitter';
-import { type DocumentChunk, type FileLoaderType } from '../types';
+import { getChunkingLoaderType } from '../loaderType';
+import { type DocumentChunk } from '../types';
 import { CodeLoader } from './code';
 import { CsVLoader } from './csv';
 import { DocLoader } from './doc';
 import { DocxLoader } from './docx';
 import { EPubLoader } from './epub';
+import { ExcelLoader } from './excel';
 import { LatexLoader } from './latex';
 import { MarkdownLoader } from './markdown';
 import { PdfLoader } from './pdf';
 import { PPTXLoader } from './pptx';
-import { type ChunkSource, readChunkText } from './source';
+import { type ChunkSource, readChunkBuffer, readChunkText } from './source';
 import { TextLoader } from './txt';
 
 export type { ChunkSource } from './source';
@@ -27,12 +31,17 @@ class DocumentLoaderError extends Error {
 export class ChunkingLoader {
   partitionContent = async (filename: string, content: ChunkSource): Promise<DocumentChunk[]> => {
     try {
-      const type = this.getType(filename?.toLowerCase());
+      // Both copy the whole file: built on first use, so a binary format does not also pay for
+      // a text decode of itself (a 64MiB xlsx decoded as text is a ~100MB string of nothing).
+      const blob = async () => new Blob([new Uint8Array(await readChunkBuffer(content))]);
+      const text = () => readChunkText(content);
+
+      const type = getChunkingLoaderType(filename ?? '');
 
       switch (type) {
         case 'code': {
-          const ext = filename.split('.').pop();
-          return await CodeLoader(await readChunkText(content), ext!);
+          const extension = filename.slice(filename.lastIndexOf('.') + 1).toLowerCase();
+          return await CodeLoader(await text(), extension);
         }
 
         case 'ppt': {
@@ -40,7 +49,7 @@ export class ChunkingLoader {
         }
 
         case 'latex': {
-          return await LatexLoader(await readChunkText(content));
+          return await LatexLoader(await text());
         }
 
         case 'pdf': {
@@ -48,23 +57,27 @@ export class ChunkingLoader {
         }
 
         case 'markdown': {
-          return await MarkdownLoader(await readChunkText(content));
-        }
-
-        case 'docx': {
-          return await DocxLoader(content);
+          return await MarkdownLoader(await text());
         }
 
         case 'doc': {
           return await DocLoader(content);
         }
 
+        case 'docx': {
+          return await DocxLoader(content);
+        }
+
+        case 'excel': {
+          return await ExcelLoader(await blob());
+        }
+
         case 'text': {
-          return await TextLoader(await readChunkText(content));
+          return await TextLoader(await text());
         }
 
         case 'csv': {
-          return await CsVLoader(await readChunkText(content));
+          return await CsVLoader(await text());
         }
 
         case 'epub': {
@@ -74,67 +87,25 @@ export class ChunkingLoader {
         case 'ipynb': {
           // Notebook JSON → markdown so chunks carry semantic text instead
           // of base64 payloads; non-nbformat-v4 files fall back to raw text.
-          const txt = await readChunkText(content);
-          const markdown = convertIpynbToMarkdown(txt);
+          const source = await text();
+          const markdown = convertIpynbToMarkdown(source);
           return markdown === null
-            ? await TextLoader(scrubIpynbFallbackText(txt))
+            ? await TextLoader(scrubIpynbFallbackText(source))
             : await MarkdownLoader(markdown);
         }
 
         default: {
           throw new Error(
-            `Unsupported file type [${type}], please check your file is supported, or create report issue here: https://github.com/lobehub/lobe-chat/discussions/3550`,
+            `Unsupported file type [${type}], please check your file is supported, or create report issue here: https://github.com/lobehub/lobehub/discussions/3550`,
           );
         }
       }
     } catch (e) {
+      // A structural refusal is a deliberate "too large", not a loader failure: keep its type so
+      // callers can tell the user, and so it is not retried as if the file were merely broken.
+      if (isFileParseBudgetError(e)) throw e;
       throw new DocumentLoaderError((e as Error).message);
     }
   };
 
-  private getType = (filename: string): FileLoaderType | undefined => {
-    if (filename.endsWith('pptx')) {
-      return 'ppt';
-    }
-
-    if (filename.endsWith('docx')) {
-      return 'docx';
-    }
-
-    if (filename.endsWith('doc')) {
-      return 'doc';
-    }
-
-    if (filename.endsWith('pdf')) {
-      return 'pdf';
-    }
-
-    if (filename.endsWith('tex')) {
-      return 'latex';
-    }
-
-    if (filename.endsWith('md') || filename.endsWith('mdx')) {
-      return 'markdown';
-    }
-
-    if (filename.endsWith('csv')) {
-      return 'csv';
-    }
-
-    if (filename.endsWith('epub')) {
-      return 'epub';
-    }
-
-    if (filename.endsWith('ipynb')) {
-      return 'ipynb';
-    }
-
-    const ext = filename.split('.').pop();
-
-    if (ext && SUPPORTED_LANGUAGES.includes(ext as SupportedLanguage)) {
-      return 'code';
-    }
-
-    if (ext && SUPPORT_TEXT_LIST.includes(ext)) return 'text';
-  };
 }

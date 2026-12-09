@@ -29,12 +29,13 @@ export const defaultProxySettings: NetworkProxySettings = {
 export const STORE_DEFAULTS: ElectronMainStore = {
   appTrayVisible: true,
   dataSyncConfig: { storageMode: 'cloud' },
+  debugLoggingEnabled: false,
   encryptedTokens: {},
   gatewayDeviceId: '',
   // Off by default: there is no Panachat device gateway unless DEVICE_GATEWAY_URL is set.
   gatewayEnabled: false,
-  gatewayUrl: '',
-  gatewayWorkspaceEnrollments: [],
+  gatewayKeepAwake: true,
+  gatewayWorkspaceEnrollmentsByAccount: {},
   heteroSessionDirPrefs: {},
   heteroTracingEnabled: false,
   imessageBridgeConfigs: [],
@@ -43,6 +44,7 @@ export const STORE_DEFAULTS: ElectronMainStore = {
   localFileWorkspaceRoots: [],
   networkProxy: defaultProxySettings,
   pendingRestoreRoute: '',
+  remoteDebuggingEnabled: false,
   shortcuts: DEFAULT_ELECTRON_DESKTOP_SHORTCUTS,
   storagePath: appStorageDir,
   themeMode: 'system',

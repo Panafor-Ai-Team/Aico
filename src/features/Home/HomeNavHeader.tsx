@@ -1,7 +1,7 @@
-import { Flexbox } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
-import { memo } from 'react';
+import { createStaticStyles, Flexbox } from '@lobehub/ui';
+import { memo, type ReactNode } from 'react';
 
+import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import NavHeader from '@/features/NavHeader';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -23,7 +23,13 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const HomeNavHeader = memo(() => {
+interface HomeNavHeaderProps {
+  /** The customize and rail controls only apply to the personal dashboard. */
+  showControls?: boolean;
+  tabs?: ReactNode;
+}
+
+const HomeNavHeader = memo<HomeNavHeaderProps>(({ showControls = true, tabs }) => {
   const isLogin = useUserStore(authSelectors.isLogin);
   const [showHomeRail, toggleHomeRail, isStatusInit] = useGlobalStore((s) => [
     systemStatusSelectors.showHomeRail(s),
@@ -31,15 +37,17 @@ const HomeNavHeader = memo(() => {
     systemStatusSelectors.isStatusInit(s),
   ]);
   const hiddenWidgets = useGlobalStore(systemStatusSelectors.hiddenHomeWidgets);
+  const usageActive = useHomeUsageWidgetActive();
 
   return (
     <NavHeader
       className={styles.header}
+      left={tabs}
       right={
-        isLogin && isStatusInit ? (
+        showControls && isLogin && isStatusInit ? (
           <Flexbox horizontal align={'center'} gap={4}>
             <CustomizeButton />
-            {canHostRail(hiddenWidgets) && (
+            {canHostRail(hiddenWidgets, usageActive) && (
               <RailToggle railVisible={showHomeRail} onToggle={toggleHomeRail} />
             )}
           </Flexbox>

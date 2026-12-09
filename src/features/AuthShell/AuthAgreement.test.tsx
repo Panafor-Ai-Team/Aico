@@ -1,4 +1,4 @@
-import * as BaseUI from '@lobehub/ui/base-ui';
+import * as BaseUI from '@lobehub/ui';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { Form } from 'antd';
 import type { ReactElement } from 'react';

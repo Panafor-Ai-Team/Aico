@@ -44,10 +44,10 @@ const DownloadAction = () => {
     try {
       if (isDesktop) {
         const { desktopExportService } = await import('@/services/electron/desktopExportService');
-        await desktopExportService.exportMarkdown({
+        await desktopExportService.exportFile({
           content,
           fileName: filename,
-          filters: [{ extensions: [extension], name: extension.toUpperCase() }],
+          filter: { extensions: [extension], name: extension.toUpperCase() },
         });
       } else {
         exportFile(content, filename, mimeType);

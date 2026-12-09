@@ -1,7 +1,6 @@
 import { CLIENT_VERSION_HEADER, CURRENT_VERSION } from '@lobechat/const';
 import {
   adminClient,
-  genericOAuthClient,
   inferAdditionalFields,
   magicLinkClient,
   phoneNumberClient,
@@ -14,7 +13,6 @@ export const {
   changeEmail,
   getSession,
   linkSocial,
-  oauth2,
   accountInfo,
   listAccounts,
   phoneNumber,
@@ -35,7 +33,6 @@ export const {
   plugins: [
     adminClient(),
     inferAdditionalFields<typeof auth>(),
-    genericOAuthClient(),
     phoneNumberClient(),
     // Always include magicLinkClient - server will reject if not enabled
     magicLinkClient(),

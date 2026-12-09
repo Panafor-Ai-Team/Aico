@@ -1,19 +1,38 @@
 'use client';
 
-import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
+import { BRANDING_NAME } from '@lobechat/business-const';
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { type IconProps } from '@lobehub/ui';
-import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button, Switch } from '@lobehub/ui/base-ui';
-import { Steps } from 'antd';
-import { cssVar } from 'antd-style';
+import {
+  Block,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Steps,
+  Switch,
+  Text,
+} from '@lobehub/ui';
+import { TypewriterEffect } from '@lobehub/ui/awesome';
+import { LoadingDots } from '@lobehub/ui/chat';
 import { BrainIcon, HeartHandshakeIcon, PencilRulerIcon, ShieldCheck } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
-import ScriptAwareTypewriter from '@/components/ScriptAwareTypewriter';
 import { PRIVACY_URL, TERMS_URL } from '@/const/url';
 import { useUserStore } from '@/store/user';
+
+// `&&` outranks base-ui's own vertical connector rule so the rail centres under the 32px icons.
+const styles = createStaticStyles(({ css }) => ({
+  steps: css`
+    && > li > span[aria-hidden] {
+      inset-block-start: 36px;
+      inset-inline-start: 16px;
+    }
+  `,
+}));
 
 interface TelemetryStepProps {
   onNext: () => void;
@@ -21,8 +40,7 @@ interface TelemetryStepProps {
 
 const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
   const { t, i18n } = useTranslation('onboarding');
-  const brandName = getLocalizedBrandingName(i18n.language);
-  const brandInboxName = getLocalizedBrandingInboxName(i18n.language);
+  const locale = i18n.language;
   const [check, setCheck] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
   const isNavigatingRef = useRef(false);
@@ -61,14 +79,17 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
       <ProductLogo size={64} />
       <Flexbox style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
-          <ScriptAwareTypewriter
+          <TypewriterEffect
+            cursorCharacter={<LoadingDots size={28} variant={'pulse'} />}
+            cursorFade={false}
             deletePauseDuration={1000}
             deletingSpeed={32}
-            fontSize={28}
+            hideCursorWhileTyping={'afterTyping'}
+            key={locale}
             pauseDuration={16_000}
             typingSpeed={64}
             sentences={[
-              t('telemetry.title', { name: brandInboxName }),
+              t('telemetry.title', { name: DEFAULT_INBOX_TITLE }),
               t('telemetry.title2'),
               t('telemetry.title3'),
             ]}
@@ -77,8 +98,9 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
         <Text as={'p'}>{t('telemetry.desc')}</Text>
       </Flexbox>
       <Steps
-        current={null as any}
-        direction={'vertical'}
+        className={styles.steps}
+        orientation={'vertical'}
+        styles={{ indicator: { border: 'none', height: 32, width: 32 } }}
         items={[
           {
             description: (
@@ -123,19 +145,19 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
       />
       <Flexbox gap={8}>
         <Text as={'p'} color={cssVar.colorTextSecondary}>
-          {t('telemetry.rows.privacy.desc', { appName: brandName })}
+          {t('telemetry.rows.privacy.desc', { appName: BRANDING_NAME })}
         </Text>
         <Flexbox horizontal align="center" gap={8}>
           <Switch checked={check} size={'small'} onChange={(v) => setCheck(v)} />
           <Text fontSize={12} type={check ? undefined : 'secondary'}>
-            {t('telemetry.rows.privacy.title', { appName: brandName })}
+            {t('telemetry.rows.privacy.title', { appName: BRANDING_NAME })}
           </Text>
         </Flexbox>
       </Flexbox>
       <Button
         disabled={isNavigating}
         size={'large'}
-        type="primary"
+        variant="primary"
         style={{
           marginBlock: 8,
           maxWidth: 240,
@@ -152,6 +174,7 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
             style={{ color: cssVar.colorSuccess, flexShrink: 0 }}
           />
           <Text fontSize={12} type="secondary">
+            {/* New window: Desktop hands it to the system browser, Web keeps onboarding progress */}
             <Trans
               i18nKey={'telemetry.agreement'}
               ns={'onboarding'}
@@ -159,7 +182,9 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
                 privacy: (
                   <a
                     href={PRIVACY_URL}
+                    rel="noopener noreferrer"
                     style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                    target="_blank"
                   >
                     {t('telemetry.terms')}
                   </a>
@@ -167,7 +192,9 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
                 terms: (
                   <a
                     href={TERMS_URL}
+                    rel="noopener noreferrer"
                     style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                    target="_blank"
                   >
                     {t('telemetry.privacy')}
                   </a>

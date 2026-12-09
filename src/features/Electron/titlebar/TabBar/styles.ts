@@ -1,4 +1,4 @@
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
 
 import { TAB_ICON_SIZE, TAB_INLINE_INSET } from './tabLayout';
 
@@ -101,7 +101,9 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     background-color: transparent;
 
-    transition: background-color 0.15s ${cssVar.motionEaseInOut};
+    transition:
+      background-color 0.15s ${cssVar.motionEaseInOut},
+      box-shadow 0.15s ${cssVar.motionEaseInOut};
 
     &:hover {
       background-color: ${cssVar.colorFillQuaternary};
@@ -122,7 +124,7 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     /* The button and the room for it are one rule on purpose: reserving the footprint
        full-time cost the title 17px it almost never needed, and revealing the button
-       without the reservation would let the title run under it. Sharing a
+       without the reservation would run the title's fade straight under it. Sharing a
        selector makes the second state unreachable. Both sides ease over the same 0.15s,
        so the gap opens exactly as the glyph arrives.
 
@@ -132,17 +134,19 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
        too. The button stays mounted at every tier and fades; unmounting it made it vanish
        mid-pin.
 
-       A lone tab never mounts the button (the last tab cannot close), so :has([data-
-       tab-close]) only reserves the space when there is a close affordance.
+       A lone tab is not closable, so the rule is gated on data-closable as well; the
+       button then stays faded and inert, and the title keeps its full width.
 
-       :has() also carries the keyboard path — the button is focusable at these tiers, so
+       :has() carries the keyboard path — the button is focusable at these tiers, so
        without it a tabbing user would land on something invisible.
 
-       Reservation is 20px button + 3px inset - the tab's own 6px end padding. */
-    &[data-tier='full']:hover:has([data-tab-close]),
-    &[data-tier='compact']:hover:has([data-tab-close]),
-    &[data-tier='full']:has([data-tab-close]:focus-visible),
-    &[data-tier='compact']:has([data-tab-close]:focus-visible) {
+       Reservation is 20px button + 3px inset - the tab's own 6px end padding. Margin
+       rather than padding: the mask applies to the padding box, so padding would put the
+       gradient inside the reservation instead of at the text's edge. */
+    &[data-closable][data-tier='full']:hover,
+    &[data-closable][data-tier='compact']:hover,
+    &[data-closable][data-tier='full']:has([data-tab-close]:focus-visible),
+    &[data-closable][data-tier='compact']:has([data-tab-close]:focus-visible) {
       [data-tab-close] {
         pointer-events: auto;
         opacity: 1;
@@ -210,7 +214,6 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
   `,
   tabDragging: css`
     cursor: grabbing;
-    z-index: 1;
     background-color: ${cssVar.colorBgElevated};
     box-shadow: ${cssVar.boxShadowSecondary};
   `,
@@ -234,6 +237,29 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
       }
     }
   `,
+  previewCard: css`
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    width: 240px;
+  `,
+  previewImage: css`
+    display: block;
+
+    aspect-ratio: 16 / 10;
+    width: 100%;
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: 6px;
+
+    object-fit: cover;
+    object-position: top center;
+  `,
+  previewTitle: css`
+    overflow: hidden;
+    font-size: 12px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  `,
   tabIcon: css`
     flex-shrink: 0;
     color: ${cssVar.colorTextSecondary};
@@ -246,12 +272,17 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     font-size: 12px;
     color: ${cssVar.colorText};
-    text-overflow: ellipsis;
     white-space: nowrap;
 
     transition:
       margin-inline-end 0.15s ${cssVar.motionEaseInOut},
       opacity 0.12s ${cssVar.motionEaseInOut};
+
+    /* The one physical direction left in this file — mask-image has no logical form, and
+       nothing in the app sets dir="rtl". max(60%, …) caps the ramp at 40% of the box:
+       a narrow tab leaves the title barely 22px to live in, and a flat 20px ramp would
+       swallow the whole word rather than trailing it off. */
+    mask-image: linear-gradient(to right, #000 max(60%, calc(100% - 20px)), transparent);
   `,
   newTabButton: css`
     display: inline-flex;
