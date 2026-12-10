@@ -278,11 +278,14 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
       margin-inline-end 0.15s ${cssVar.motionEaseInOut},
       opacity 0.12s ${cssVar.motionEaseInOut};
 
-    /* The one physical direction left in this file — mask-image has no logical form, and
-       nothing in the app sets dir="rtl". max(60%, …) caps the ramp at 40% of the box:
-       a narrow tab leaves the title barely 22px to live in, and a flat 20px ramp would
-       swallow the whole word rather than trailing it off. */
+    /* mask-image has no logical direction, so flip explicitly in RTL. max(60%, …) caps the
+       ramp at 40% of the box so narrow tabs trail off instead of swallowing the word. */
     mask-image: linear-gradient(to right, #000 max(60%, calc(100% - 20px)), transparent);
+
+    &:dir(rtl),
+    html[dir='rtl'] & {
+      mask-image: linear-gradient(to left, #000 max(60%, calc(100% - 20px)), transparent);
+    }
   `,
   newTabButton: css`
     display: inline-flex;

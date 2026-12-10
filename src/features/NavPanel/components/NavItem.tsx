@@ -40,10 +40,16 @@ const styles = createStaticStyles(({ css }) => ({
        aria-owns portal marker an open menu inserts beside its trigger are not
        icons, so they are not counted. */
     ${NAV_ITEM_ACTIONS_INSET_VAR}: 28px;
+    --nav-item-fade-dir: to right;
 
     user-select: none;
     overflow: hidden;
     min-width: 32px;
+
+    &:dir(rtl),
+    html[dir='rtl'] & {
+      --nav-item-fade-dir: to left;
+    }
 
     &:has(.${ACTION_CLASS_NAME} > :nth-child(2 of :not([data-base-ui-focus-guard], [aria-owns]))) {
       ${NAV_ITEM_ACTIONS_INSET_VAR}: 54px;
@@ -58,12 +64,18 @@ const styles = createStaticStyles(({ css }) => ({
         pointer-events: auto;
         opacity: 1;
       }
+    }
 
-      /* Fade the covered text itself instead of painting a row-colored plate over it,
-         so the overlay matches any row background (hover / active / none). */
+    /* Fade the covered text itself instead of painting a row-colored plate over it,
+       so the overlay matches any row background (hover / active / none). Only apply
+       when actions exist, and follow the inline direction via --nav-item-fade-dir so
+       RTL titles at the right edge are never masked out on hover. */
+    &[data-has-actions]:hover,
+    &[data-has-actions]:has(.${ACTION_CLASS_NAME} :focus-visible),
+    &[data-has-actions]:has([data-popup-open]) {
       .${CONTENT_CLASS_NAME} {
         mask-image: linear-gradient(
-          to right,
+          var(--nav-item-fade-dir),
           black calc(100% - var(${NAV_ITEM_ACTIONS_INSET_VAR}) - ${NAV_ITEM_CONTENT_FADE}px),
           transparent calc(100% - var(${NAV_ITEM_ACTIONS_INSET_VAR}))
         );
@@ -288,6 +300,7 @@ const NavItem = memo<NavItemProps>(
         align={'center'}
         className={cx(styles.container, className)}
         clickable={!disabled}
+        data-has-actions={actions ? '' : undefined}
         data-nav-item=""
         gap={metrics.gap}
         height={description ? undefined : metrics.rowHeight}
