@@ -36,6 +36,7 @@ src/utils/i18n/loadI18nNamespaceModule.desktop.test.ts
 src/types/i18next.d.ts
 packages/locales/src/default/desktop/panabot*
 locales/*/desktop/panabot*
+scripts/stylexMigration
 dist
 dist-desktop
 .panachat-deploy
