@@ -42,6 +42,8 @@
   "consent.scope.offline_access": "اجازه دسترسی برنامه به داده‌های شما",
   "consent.scope.openid": "احراز هویت با استفاده از حساب پاناچت شما",
   "consent.scope.profile": "دسترسی به اطلاعات پایه پروفایل شما (نام، تصویر، و غیره)",
+  "consent.scope.run-read": "مشاهده اجراهای ایجنت، وضعیت و خروجی زنده آن‌ها",
+  "consent.scope.run-write": "کنترل اجراهای ایجنت: لغو، هدایت، تأیید فراخوانی ابزارها و ارسال نتایج ابزار",
   "consent.scope.sync-read": "خواندن داده‌های همگام‌سازی‌شده شما",
   "consent.scope.sync-write": "نوشتن و به‌روزرسانی داده‌های همگام‌سازی‌شده شما",
   "consent.thirdParty.developedBy": "توسط {{developerName}}",

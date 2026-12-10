@@ -3,6 +3,8 @@
   "config.aspectRatio.label": "نسبت تصویر",
   "config.cameraFixed.label": "دوربین ثابت",
   "config.duration.label": "مدت زمان",
+  "config.duration.labelWithUnit": "مدت زمان (ثانیه)",
+  "config.duration.value": "{{seconds}} ثانیه",
   "config.endImageUrl.label": "فریم پایانی",
   "config.generateAudio.label": "تولید صدا",
   "config.header.title": "ویدیو",
@@ -35,11 +37,14 @@
   "generation.actions.errorCopyFailed": "کپی پیام خطا ناموفق بود",
   "generation.actions.generate": "تولید",
   "generation.actions.generateEdit": "ایجاد ویرایش",
+  "generation.cost": "هزینه",
   "generation.editing.badge": "در حال ویرایش",
   "generation.editing.cancelHint": "لغو ویرایش (Esc)",
   "generation.editing.hint": "توضیح دهید که چه چیزی باید تغییر کند؛ بقیه موارد بدون تغییر باقی می‌مانند",
   "generation.editing.modelLocked": "ویرایش‌ها مدل ویدیوی اصلی را حفظ می‌کنند",
   "generation.editing.title": "ویرایش V{{version}}",
+  "generation.freeQuota.exhausted": "🎁 سهمیه رایگان تمام شده است، از اعتبار استفاده خواهد شد",
+  "generation.freeQuota.remaining": "🎁 {{remaining}} ویدیوی رایگان باقی‌مانده برای امروز",
   "generation.status.editing": "در حال ایجاد ویرایش...",
   "generation.status.failed": "تولید ناموفق بود",
   "generation.status.generating": "در حال تولید...",
@@ -58,8 +63,5 @@
   "topic.title": "موضوعات ویدیو",
   "topic.untitled": "موضوع پیش‌فرض",
   "topic.visibility.existingLocked": "قابلیت مشاهده برای موضوع فعلی ثابت است. برای انتخاب فضای متفاوت، یک موضوع جدید ایجاد کنید.",
-  "topic.workspaceTitle": "فضای کاری",
-  "config.duration.labelWithUnit": "مدت زمان (ثانیه)",
-  "config.duration.value": "{{seconds}} ثانیه",
-  "generation.cost": "هزینه"
+  "topic.workspaceTitle": "فضای کاری"
 }

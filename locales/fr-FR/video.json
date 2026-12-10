@@ -3,6 +3,8 @@
   "config.aspectRatio.label": "Format d'image",
   "config.cameraFixed.label": "Caméra fixe",
   "config.duration.label": "Durée",
+  "config.duration.labelWithUnit": "Durée (secondes)",
+  "config.duration.value": "{{seconds}} s",
   "config.endImageUrl.label": "Image de fin",
   "config.generateAudio.label": "Générer l'audio",
   "config.header.title": "Vidéo",
@@ -35,11 +37,14 @@
   "generation.actions.errorCopyFailed": "Échec de la copie du message d'erreur",
   "generation.actions.generate": "Générer",
   "generation.actions.generateEdit": "Générer la modification",
+  "generation.cost": "Coût",
   "generation.editing.badge": "Modification",
   "generation.editing.cancelHint": "Annuler la modification (Échap)",
   "generation.editing.hint": "Décrivez ce qu'il faut changer ; tout le reste reste inchangé",
   "generation.editing.modelLocked": "Les modifications conservent le modèle de la vidéo originale",
   "generation.editing.title": "Modification V{{version}}",
+  "generation.freeQuota.exhausted": "🎁 Quota gratuit épuisé, des crédits seront utilisés",
+  "generation.freeQuota.remaining": "🎁 {{remaining}} vidéos gratuites aujourd'hui",
   "generation.status.editing": "Génération de la modification...",
   "generation.status.failed": "Échec de la génération",
   "generation.status.generating": "Génération en cours...",
@@ -58,8 +63,5 @@
   "topic.title": "Sujets vidéo",
   "topic.untitled": "Sujet par défaut",
   "topic.visibility.existingLocked": "La visibilité est fixée pour le sujet actuel. Créez un nouveau sujet pour choisir un espace différent.",
-  "topic.workspaceTitle": "Espace de travail",
-  "config.duration.labelWithUnit": "Durée (secondes)",
-  "config.duration.value": "{{seconds}} s",
-  "generation.cost": "Coût"
+  "topic.workspaceTitle": "Espace de travail"
 }

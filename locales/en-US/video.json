@@ -3,6 +3,8 @@
   "config.aspectRatio.label": "Aspect Ratio",
   "config.cameraFixed.label": "Fixed Camera",
   "config.duration.label": "Duration",
+  "config.duration.labelWithUnit": "Duration (seconds)",
+  "config.duration.value": "{{seconds}}s",
   "config.endImageUrl.label": "End Frame",
   "config.generateAudio.label": "Generate Audio",
   "config.header.title": "Video",
@@ -35,11 +37,14 @@
   "generation.actions.errorCopyFailed": "Failed to Copy Error Message",
   "generation.actions.generate": "Generate",
   "generation.actions.generateEdit": "Generate Edit",
+  "generation.cost": "Cost",
   "generation.editing.badge": "Editing",
   "generation.editing.cancelHint": "Cancel editing (Esc)",
   "generation.editing.hint": "Describe what to change; everything else stays the same",
   "generation.editing.modelLocked": "Edits keep the original video's model",
   "generation.editing.title": "Editing V{{version}}",
+  "generation.freeQuota.exhausted": "🎁 Free quota used up, credits will be consumed",
+  "generation.freeQuota.remaining": "🎁 {{remaining}} free videos today",
   "generation.status.editing": "Generating Edit...",
   "generation.status.failed": "Generation Failed",
   "generation.status.generating": "Generating...",
@@ -58,8 +63,5 @@
   "topic.title": "Video Topics",
   "topic.untitled": "Default Topic",
   "topic.visibility.existingLocked": "Visibility is fixed for the current topic. Create a new topic to choose a different space.",
-  "topic.workspaceTitle": "Workspace",
-  "config.duration.labelWithUnit": "Duration (seconds)",
-  "config.duration.value": "{{seconds}}s",
-  "generation.cost": "Cost"
+  "topic.workspaceTitle": "Workspace"
 }
