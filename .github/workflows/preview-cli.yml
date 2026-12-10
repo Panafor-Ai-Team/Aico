@@ -4,11 +4,9 @@ permissions:
   contents: read
   pull-requests: write
 
+# Aico: not used (upstream LobeHub pkg.pr.new CLI preview; Panachat ships via deploy-canary/preview).
+# Restore upstream `on:` when re-enabling. Manual run still possible.
 on:
-  pull_request:
-    paths:
-      - .github/workflows/preview-cli.yml
-      - apps/cli/**
   workflow_dispatch: {}
 
 concurrency:

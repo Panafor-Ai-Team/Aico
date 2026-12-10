@@ -4,9 +4,10 @@ name: PR Admission Check
 # (see .github/scripts/pr-admission-check.cjs). `pull_request_target` lets the check label
 # and comment on fork PRs; it never checks out or runs PR code — only the base branch's
 # script is loaded, and the title and body are read from the event payload.
+# Aico: not used (upstream LobeHub PR admission bot).
+# Restore upstream `on:` when re-enabling. Manual run still possible.
 on:
-  pull_request_target:
-    types: [opened, edited, reopened, ready_for_review]
+  workflow_dispatch: {}
 
 concurrency:
   group: pr-admission-check-${{ github.event.pull_request.number }}

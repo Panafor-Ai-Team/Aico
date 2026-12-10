@@ -13,9 +13,13 @@ const require = createRequire(import.meta.url);
 const pkg = require('../package.json') as {
   engines?: { node?: string };
   name: string;
+  productName?: string;
+  productSite?: string;
   version: string;
 };
 
+export const cliProductName = pkg.productName || 'LobeHub';
+export const cliProductSite = pkg.productSite;
 export const cliPackageName = pkg.name;
 export const cliVersion = pkg.version;
 /** The node range this build is published for, e.g. `>=22.15`. */

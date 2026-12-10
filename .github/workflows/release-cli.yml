@@ -4,62 +4,8 @@ permissions:
   contents: write
   id-token: write
 
+# Aico: dispatch-only (never auto-publish upstream @lobehub/cli to npm).
 on:
-  push:
-    branches:
-      - canary
-    paths:
-      - 'apps/cli/src/**'
-      - 'apps/cli/scripts/**'
-      - 'apps/cli/package.json'
-      - 'apps/cli/pnpm-workspace.yaml'
-      - 'apps/cli/tsconfig.json'
-      - 'apps/cli/tsdown.config.ts'
-      # Direct and transitive CLI workspace dependencies. cliRelease.test.mjs
-      # walks their manifests and fails if a new dependency is not covered here.
-      - 'packages/agent-gateway-client/**'
-      - 'packages/agent-tracing/**'
-      - 'packages/business/const/**'
-      - 'packages/const/**'
-      - 'packages/device-control/**'
-      - 'packages/device-gateway-client/**'
-      - 'packages/device-identity/**'
-      - 'packages/device-mcp/**'
-      - 'packages/device-sandbox/**'
-      - 'packages/eval-rubric/**'
-      - 'packages/file-loaders/**'
-      - 'packages/heterogeneous-agents/**'
-      - 'packages/html-artifact/**'
-      - 'packages/local-file-shell/**'
-      - 'packages/mcp-elicitation/**'
-      - 'packages/model-bank/**'
-      - 'packages/prompts/**'
-      - 'packages/ssrf-safe-fetch/**'
-      - 'packages/token-estimator/**'
-      - 'packages/tool-runtime/**'
-      - 'packages/types/**'
-      - 'packages/utils/**'
-      - '!packages/**/*.test.*'
-      - '!packages/**/*.spec.*'
-      - '!packages/**/__tests__/**'
-      - '!packages/**/__fixtures__/**'
-      - '!packages/**/fixtures/**'
-      - '!packages/**/test/**'
-      - '!packages/**/tests/**'
-      - '!packages/**/testUtils.*'
-      - '!packages/**/vitest.config.*'
-      - '!packages/**/*.md'
-      - '!packages/**/*.mdx'
-      - '!apps/cli/**/*.test.*'
-      - '!apps/cli/**/*.spec.*'
-      - '!apps/cli/**/__tests__/**'
-      - '!apps/cli/**/__fixtures__/**'
-      - '!apps/cli/**/fixtures/**'
-      - '!apps/cli/**/testUtils.*'
-      - '!apps/cli/**/*.md'
-      - '!apps/cli/**/*.mdx'
-      - '.github/workflows/release-cli.yml'
-      - '.github/scripts/cliRelease.mjs'
   workflow_dispatch: {}
 
 # Never interrupt a publish or let two runs publish the same version concurrently.

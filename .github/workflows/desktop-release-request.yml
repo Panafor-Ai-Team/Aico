@@ -1,9 +1,8 @@
 name: Desktop Release Sources
 
+# Aico: dispatch-only (upstream LobeHub desktop release validator).
 on:
-  pull_request_target:
-    types: [opened, edited, synchronize, reopened]
-    branches: [main]
+  workflow_dispatch: {}
 
 permissions:
   contents: read

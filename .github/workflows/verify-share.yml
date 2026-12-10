@@ -8,8 +8,10 @@
 # which carries its own verify-share workflow for PRs on its side.
 name: Verify Share
 
+# Aico: not used (upstream LobeHub Cloudflare Worker CI; Panachat ships via deploy-canary/preview).
+# Restore upstream `on:` when re-enabling. Manual run still possible.
 on:
-  pull_request: {}
+  workflow_dispatch: {}
 
 permissions:
   actions: read

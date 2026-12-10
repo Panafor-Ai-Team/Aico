@@ -12,12 +12,9 @@ name: CodeQL
 #   gh api -X PATCH repos/lobehub/lobehub/code-scanning/default-setup \
 #     -f state=not-configured
 
+# Aico: dispatch-only (upstream LobeHub scheduled CodeQL).
 on:
-  schedule:
-    # Mondays at 04:27 UTC.
-    - cron: '27 4 * * 1'
-  # Lets anyone re-run the scan on demand without waiting for the schedule.
-  workflow_dispatch:
+  workflow_dispatch: {}
 
 concurrency:
   group: codeql-${{ github.ref }}

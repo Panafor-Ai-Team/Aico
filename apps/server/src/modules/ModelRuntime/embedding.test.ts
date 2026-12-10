@@ -38,7 +38,7 @@ describe('initEmbeddingRuntimeFromDB', () => {
   });
 
   it('uses the dedicated OpenRouter key instead of the CVC-rewritten managed runtime', async () => {
-    const spy = vi.spyOn(ModelRuntime, 'initializeWithProvider');
+    const spy = vi.spyOn(ModelRuntime, 'createProviderRuntime');
 
     const runtime = await initEmbeddingRuntimeFromDB(db, 'user-1', 'openrouter');
 
@@ -46,7 +46,6 @@ describe('initEmbeddingRuntimeFromDB', () => {
     expect(spy).toHaveBeenCalledWith(
       'openrouter',
       expect.objectContaining({ apiKey: 'sk-or-test' }),
-      undefined,
     );
     spy.mockRestore();
   });

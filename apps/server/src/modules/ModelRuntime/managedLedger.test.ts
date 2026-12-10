@@ -173,7 +173,6 @@ describe('image generation upstream selection', () => {
     expect(requests[0].headers.get('authorization')).toBe('Bearer sk-subject');
     expect(await requests[0].json()).toEqual({
       model,
-      n: 1,
       prompt: 'a bird',
       quality: 'medium',
       ...(size === 'auto' ? {} : { size }),

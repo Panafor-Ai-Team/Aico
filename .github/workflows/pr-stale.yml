@@ -7,9 +7,9 @@ name: Close Stale PRs
 #
 # Runs in dry-run mode (logs candidates only) until the repository variable
 # PR_STALE_ENABLED is set to `true`, so the first runs can be reviewed before anything closes.
+# Aico: not used (upstream LobeHub stale PR bot).
+# Restore upstream `on:` when re-enabling. Manual run still possible.
 on:
-  schedule:
-    - cron: '17 3 * * *'
   workflow_dispatch: {}
 
 concurrency:

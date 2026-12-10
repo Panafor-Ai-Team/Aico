@@ -44,7 +44,7 @@ COPY packages ./packages
 
 RUN set -e && \
     mkdir -p /out && \
-    find packages -name package.json -not -path '*/node_modules/*' -exec cp --parents {} /out/ \;
+    find packages \( -name package.json -o -path '*/scripts/build-native.mjs' \) -not -path '*/node_modules/*' -exec cp --parents {} /out/ \;
 
 ## Builder image, install all the dependencies and build the app
 FROM base AS builder

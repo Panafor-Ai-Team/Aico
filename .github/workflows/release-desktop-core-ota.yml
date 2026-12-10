@@ -12,31 +12,8 @@ run-name: ${{ inputs.security_policy && format('Desktop security policy ({0})', 
 #       <channel>/<appVersion>/core-v4/<platform>/latest.json                 签名 manifest
 # ============================================
 
+# Aico: dispatch-only (upstream LobeHub desktop core OTA).
 on:
-  workflow_call:
-    inputs:
-      channel:
-        description: 'Update channel'
-        required: true
-        type: string
-      rollout:
-        description: 'Rollout ratio 0-1'
-        required: false
-        type: string
-        default: '1'
-    outputs:
-      requires_full_release:
-        description: 'Whether the caller must publish a full desktop release'
-        value: ${{ jobs.gate.outputs.requires_full_release }}
-      skipped:
-        description: 'Whether every platform produced an empty release'
-        value: ${{ jobs.publish.outputs.skipped }}
-      published:
-        description: 'Whether a core release was uploaded'
-        value: ${{ jobs.publish.outputs.published }}
-      version:
-        description: 'Published core version'
-        value: ${{ jobs.gate.outputs.version }}
   workflow_dispatch:
     inputs:
       security_policy:

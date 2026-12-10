@@ -1,8 +1,8 @@
 name: FTS Search Mapping History
 
+# Aico: dispatch-only (upstream LobeHub FTS mapping history guard).
 on:
-  pull_request:
-    types: [opened, synchronize, reopened, edited]
+  workflow_dispatch: {}
 
 permissions:
   contents: read

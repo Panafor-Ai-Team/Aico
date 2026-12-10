@@ -71,14 +71,22 @@ jobs:
           src/models/__tests__/aico
           src/models/__tests__/organization
 
-      - name: Billing, managed keys, policy, MCP / connector and auth
+      - name: Billing, managed keys, policy and ModelRuntime
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: >-
-          bunx vitest run --silent='passed-only'
+          bunx vitest run --maxWorkers=2 --silent='passed-only'
           apps/server/src/services/aico
           apps/server/src/services/openrouter
           apps/server/src/services/managedProvider
           apps/server/src/modules/ModelRuntime
           apps/server/src/routers/lambda/__tests__/aico
+
+      - name: Organization, MCP / connector and auth
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: >-
+          bunx vitest run --maxWorkers=2 --silent='passed-only'
           apps/server/src/routers/lambda/__tests__/organization
           apps/server/src/services/mcp
           apps/server/src/services/connector
