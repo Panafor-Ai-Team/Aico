@@ -1,6 +1,6 @@
 import * as BaseUI from '@lobehub/ui';
+import { useForm } from '@lobehub/ui/form';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
-import { Form } from 'antd';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -70,7 +70,7 @@ describe('SignInEmailStep', () => {
     const onSocialSignIn = vi.fn();
 
     const TestSignInEmailStep = () => {
-      const [form] = Form.useForm<{ email: string }>();
+      const form = useForm<{ email: string }>({ initialValues: { email: '' } });
 
       return (
         <SignInEmailStep
@@ -81,7 +81,6 @@ describe('SignInEmailStep', () => {
           loading={false}
           oAuthSSOProviders={['google']}
           socialLoading={null}
-          onCheckUser={vi.fn(async () => {})}
           onGoToPhone={vi.fn()}
           onGoToSignup={vi.fn()}
           onResetEmail={vi.fn()}

@@ -1,5 +1,4 @@
-import { Button,Flexbox, Text } from '@lobehub/ui';
-import { useThemeMode } from 'antd-style';
+import { Button, Flexbox, Text, useThemeMode } from '@lobehub/ui';
 import { ArrowLeft } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -1,7 +1,6 @@
 'use client';
 
-import { Button, confirmModal, Flexbox, Text, toast } from '@lobehub/ui';
-import { Input } from 'antd';
+import { Button, confirmModal, Flexbox, Input, Text, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

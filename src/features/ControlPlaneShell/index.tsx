@@ -1,7 +1,6 @@
 'use client';
 
 import { ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui';
-import { StyleProvider } from 'antd-style';
 import { memo, type PropsWithChildren } from 'react';
 
 import { DEFAULT_LANG } from '@/const/locale';
@@ -15,9 +14,7 @@ const ControlPlaneShell = memo<PropsWithChildren>(({ children }) => {
   return (
     <ControlPlaneLocale defaultLang={locale}>
       <ControlPlaneTheme>
-        <TooltipGroup layoutAnimation={false}>
-          <StyleProvider speedy={import.meta.env.PROD}>{children}</StyleProvider>
-        </TooltipGroup>
+        <TooltipGroup layoutAnimation={false}>{children}</TooltipGroup>
         <ModalHost />
         <ToastHost />
       </ControlPlaneTheme>

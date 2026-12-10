@@ -1,8 +1,15 @@
 'use client';
 
-import { Button, copyToClipboard, Flexbox, Text, toast, useModalContext } from '@lobehub/ui';
-import { Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import {
+  Button,
+  copyToClipboard,
+  createStaticStyles,
+  Flexbox,
+  Input,
+  Text,
+  toast,
+  useModalContext,
+} from '@lobehub/ui';
 import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 

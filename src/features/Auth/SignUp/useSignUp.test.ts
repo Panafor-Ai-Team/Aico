@@ -16,6 +16,10 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({
+  Checkbox: () => null,
+  Text: () => null,
+  confirmModal: vi.fn(),
+  createStaticStyles: () => ({}),
   toast: { error: mockMessageError, success: vi.fn() },
 }));
 

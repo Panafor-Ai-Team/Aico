@@ -1,11 +1,11 @@
-import { Button,InputPassword, Text } from '@lobehub/ui';
-import { type FormInstance } from 'antd';
-import { Form } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { useEffect, useRef } from 'react';
+import { Button, createStaticStyles,InputPassword, Text } from '@lobehub/ui';
+import { Form, type FormInstance } from '@lobehub/ui/form';
+import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthCard from '@/features/AuthCard';
+
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   fieldLabel: css`
@@ -41,7 +41,6 @@ export interface SignInPasswordStepProps {
   loading: boolean;
   onBackToEmail: () => void;
   onForgotPassword: () => Promise<void>;
-  onSubmit: (values: { password: string }) => Promise<void>;
 }
 
 export const SignInPasswordStep = ({
@@ -51,7 +50,6 @@ export const SignInPasswordStep = ({
   loading,
   onBackToEmail,
   onForgotPassword,
-  onSubmit,
 }: SignInPasswordStepProps) => {
   const { t } = useTranslation('auth');
   const passwordInputRef = useRef<HTMLInputElement>(null);
@@ -83,16 +81,12 @@ export const SignInPasswordStep = ({
         </Text>
       }
     >
-      <Form
-        form={form}
-        layout="vertical"
-        requiredMark={false}
-        onFinish={(values) => onSubmit(values as { password: string })}
-      >
-        <Form.Item
+      <Form form={form} gap={0} layout="vertical" variant="plain">
+        <Form.Field
           label={<span className={styles.fieldLabel}>{t('betterAuth.signin.passwordLabel')}</span>}
           name="password"
-          rules={[{ message: t('betterAuth.errors.passwordRequired'), required: true }]}
+          required={t('betterAuth.errors.passwordRequired')}
+          style={FIELD_STYLE}
         >
           <InputPassword
             autoComplete="current-password"
@@ -100,7 +94,7 @@ export const SignInPasswordStep = ({
             ref={passwordInputRef}
             size="large"
           />
-        </Form.Item>
+        </Form.Field>
         <Button block htmlType="submit" loading={loading} size="large" type="primary">
           {t('betterAuth.signin.submit')}
         </Button>

@@ -1,8 +1,6 @@
 'use client';
 
-import { Button,Flexbox, Icon, Text } from '@lobehub/ui';
-import { Divider } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles, Divider, Flexbox, Icon, Text } from '@lobehub/ui';
 import { Smartphone } from 'lucide-react';
 import { type CSSProperties, memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -121,7 +119,7 @@ export const AuthSocialButtons = memo<AuthSocialButtonsProps>(
           </Text>
         ) : null}
         {showDivider && (
-          <Divider plain className={styles.divider}>
+          <Divider className={styles.divider}>
             <Text fontSize={13} type="secondary">
               {t('betterAuth.signin.orContinueWith')}
             </Text>

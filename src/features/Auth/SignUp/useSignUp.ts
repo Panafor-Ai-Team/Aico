@@ -1,5 +1,5 @@
 import { toast } from '@lobehub/ui';
-import { Form } from 'antd';
+import { useForm } from '@lobehub/ui/form';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -9,6 +9,7 @@ import { useBusinessSignup } from '@/business/client/hooks/useBusinessSignup';
 import type { AuthFetchOptions } from '@/features/Auth/utils/authFetchOptions';
 import { withCaptchaToken } from '@/features/Auth/utils/authFetchOptions';
 import { useAuthServerConfigStore } from '@/features/AuthShell';
+import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { signIn, signUp } from '@/libs/better-auth/auth-client';
 import { normalizeProviderId } from '@/libs/better-auth/utils/client';
@@ -41,9 +42,23 @@ export const useSignUp = () => {
   const { t } = useTranslation(['auth', 'authError']);
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const [form] = Form.useForm<SignUpFormValues>();
+  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
   const [loading, setLoading] = useState(false);
   const [socialLoading, setSocialLoading] = useState<string | null>(null);
+  const form = useForm<SignUpFormValues>({
+    initialValues: {
+      confirmPassword: '',
+      email: '',
+      firstName: '',
+      lastName: '',
+      password: '',
+    },
+    onSubmit: (values) => {
+      continueWithAgreement(() => {
+        void handleSignUp(values);
+      });
+    },
+  });
   const { getCaptchaTokenOnError, getFetchOptions, preSocialSignupCheck, businessElement } =
     useBusinessSignup(form);
   const enableEmailVerification = useAuthServerConfigStore(
@@ -135,7 +150,7 @@ export const useSignUp = () => {
     });
 
     try {
-      if (enableBusinessFeatures && !(await preSocialSignupCheck(form.getFieldsValue()))) {
+      if (enableBusinessFeatures && !(await preSocialSignupCheck(form.getValues()))) {
         setSocialLoading(null);
         return;
       }
@@ -159,11 +174,14 @@ export const useSignUp = () => {
   };
 
   return {
+    agreementChecked,
     businessElement,
+    continueWithAgreement,
     form,
     loading,
     onSocialSignIn: handleSocialSignIn,
     onSubmit: handleSignUp,
+    setAgreementChecked,
     socialLoading,
   };
 };

@@ -1,4 +1,5 @@
-import { isReasoningBilledTwice, type Pricing } from 'model-bank';
+import { type Pricing } from 'model-bank/aiModel';
+import { isReasoningBilledTwice } from 'model-bank/utils';
 
 import {
   formatCvcCoefficient,

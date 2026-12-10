@@ -1,8 +1,8 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Button,Center, Empty, Flexbox, Text } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { Button, Center, Empty, Flexbox, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { FileClockIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,14 +14,14 @@ import SettingContainer from '@/features/Setting/SettingContainer';
 
 import { useChangelogIndex } from './useChangelogIndex';
 
-const styles = createStaticStyles(({ css }) => ({
-  title: css`
-    margin: 0;
-    font-size: 24px;
-    font-weight: 600;
-    line-height: 1.3;
-  `,
-}));
+const styles = stylex.create({
+  title: {
+    fontSize: 24,
+    fontWeight: 600,
+    lineHeight: 1.3,
+    margin: 0,
+  },
+});
 
 const ChangelogPage = memo(() => {
   const { t } = useTranslation(['changelog', 'common']);
@@ -32,7 +32,7 @@ const ChangelogPage = memo(() => {
     <SettingContainer {...containerProps}>
       <Flexbox gap={24} padding={16} width={'100%'}>
         <Flexbox gap={8}>
-          <h1 className={styles.title}>{t('title')}</h1>
+          <h1 {...stylex.props(styles.title)}>{t('title')}</h1>
           <Text type={'secondary'}>{t('description', { appName: BRANDING_NAME })}</Text>
         </Flexbox>
 

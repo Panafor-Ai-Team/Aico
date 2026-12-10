@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, Segmented, Slider } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles,Flexbox, Segmented, Slider } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { resolveDurationControl } from './durationControl';

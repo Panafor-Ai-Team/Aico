@@ -1,7 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Text, toast } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles,Flexbox, Text, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';

@@ -36,6 +36,10 @@ vi.mock('react-router', () => ({
 }));
 
 vi.mock('@lobehub/ui', () => ({
+  Checkbox: () => null,
+  Text: () => null,
+  confirmModal: vi.fn(),
+  createStaticStyles: () => ({}),
   toast: { error: mockMessageError, success: mockMessageSuccess },
 }));
 
@@ -88,29 +92,26 @@ vi.mock('@/features/AuthShell', () => ({
     }),
 }));
 
-const mockSetFieldValue = vi.fn();
-const mockGetFieldValue = vi.fn();
-const mockValidateFields = vi.fn();
-const mockSetFields = vi.fn();
-const mockResetFields = vi.fn();
+const mockSetValue = vi.fn();
+const mockGetValue = vi.fn();
+const mockValidate = vi.fn();
+const mockSetErrors = vi.fn();
+const mockReset = vi.fn();
+const mockResetField = vi.fn();
 const mockSubmit = vi.fn();
-vi.mock('antd', async () => {
-  const actual: any = await vi.importActual('antd');
+vi.mock('@lobehub/ui/form', async () => {
+  const actual: any = await vi.importActual('@lobehub/ui/form');
   return {
     ...actual,
-    Form: {
-      ...actual.Form,
-      useForm: () => [
-        {
-          getFieldValue: mockGetFieldValue,
-          resetFields: mockResetFields,
-          setFields: mockSetFields,
-          setFieldValue: mockSetFieldValue,
-          submit: mockSubmit,
-          validateFields: mockValidateFields,
-        },
-      ],
-    },
+    useForm: () => ({
+      getValue: mockGetValue,
+      reset: mockReset,
+      resetField: mockResetField,
+      setErrors: mockSetErrors,
+      setValue: mockSetValue,
+      submit: mockSubmit,
+      validate: mockValidate,
+    }),
   };
 });
 
@@ -338,9 +339,7 @@ describe('useSignIn', () => {
       });
 
       // Error is pinned inline on the password field, not shown as a toast
-      expect(mockSetFields).toHaveBeenCalledWith([
-        { errors: ['Invalid credentials'], name: 'password' },
-      ]);
+      expect(mockSetErrors).toHaveBeenCalledWith({ password: 'Invalid credentials' });
       expect(mockMessageError).not.toHaveBeenCalled();
     });
 
@@ -492,7 +491,7 @@ describe('useSignIn', () => {
       expect(result.current.isSocialOnly).toBe(false);
       // The shared form's password (+ any inline error) must be cleared so the
       // next email doesn't remount pre-filled with the previous account's value.
-      expect(mockResetFields).toHaveBeenCalledWith(['password']);
+      expect(mockResetField).toHaveBeenCalledWith('password');
     });
   });
 
@@ -667,7 +666,7 @@ describe('useSignIn', () => {
       expect(result.current.step).toBe('email');
       expect(result.current.email).toBe('');
       expect(result.current.sentInfo).toBeNull();
-      expect(mockResetFields).toHaveBeenCalledWith(['password']);
+      expect(mockResetField).toHaveBeenCalledWith('password');
     });
   });
 

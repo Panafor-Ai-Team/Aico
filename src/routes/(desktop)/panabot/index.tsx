@@ -1,12 +1,7 @@
 'use client';
 
 import PanaBotPage from '@/features/PanaBot';
-import AicoAntdCompatProvider from '@/libs/aicoCompat/AicoAntdCompatProvider';
 
-const PanaBotRoute = () => (
-  <AicoAntdCompatProvider>
-    <PanaBotPage />
-  </AicoAntdCompatProvider>
-);
+const PanaBotRoute = () => <PanaBotPage />;
 
 export default PanaBotRoute;

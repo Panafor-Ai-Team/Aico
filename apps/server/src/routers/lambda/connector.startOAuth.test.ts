@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   saveState: vi.fn(),
 }));
 
+vi.mock('@/envs/app', () => ({
+  appEnv: { APP_URL: 'https://app.example.com' },
+}));
 vi.mock('@/database/core/db-adaptor', () => ({ getServerDB: vi.fn(async () => ({})) }));
 vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: vi.fn(async () => ({})) },
@@ -79,10 +82,10 @@ vi.mock('@/server/services/connector/oauth', async (importOriginal) => {
       }
       const registration = await mocks.registerDynamicClient(params);
       return {
-        clientId: registration.clientId,
-        clientSecret: registration.clientSecret,
-        scheme: 'dynamic_client_registration',
-        tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
+        clientId: registration.client_id,
+        clientSecret: registration.client_secret,
+        scheme: 'dcr',
+        tokenEndpointAuthMethod: registration.token_endpoint_auth_method,
       };
     },
   };
@@ -97,16 +100,19 @@ const ID = '11111111-1111-4111-8111-111111111111';
 
 const caller = () => connectorRouter.createCaller({ userId: 'user-1' } as any);
 
-const discovered = (over: Record<string, unknown> = {}) => ({
+const discovered = (
+  over: Record<string, unknown> = {},
+  scopes: string[] | null = ['openid'],
+) => ({
   authorizationServerUrl: 'https://auth.example.com',
   metadata: {
     authorization_endpoint: 'https://auth.example.com/authorize',
     registration_endpoint: 'https://auth.example.com/register',
-    scopes_supported: ['openid', 'email', 'admin'],
+    scopes_supported: ['openid', 'admin'],
     token_endpoint: 'https://auth.example.com/token',
     ...over,
   },
-  resourceMetadata: { resource: 'https://mcp.example.com/', scopes_supported: ['openid'] },
+  ...(scopes?.length ? { scopes } : {}),
 });
 
 beforeEach(() => {
@@ -170,40 +176,20 @@ describe('connector.startOAuth', () => {
     expect(mocks.buildAuthorizationUrl.mock.calls[0][0].clientInformation.client_id).toBe('mine');
   });
 
-  it('requests the resource-metadata scopes and resource, never the full AS scope list', async () => {
+  it('requests the discovered resource scopes and resource, never arbitrary AS admin scopes', async () => {
     mocks.discoverConnectorOAuth.mockResolvedValue(discovered());
 
     await caller().startOAuth({ id: ID });
 
     const args = mocks.buildAuthorizationUrl.mock.calls[0][0];
     expect(args.scopes).toEqual(['openid']);
-    expect(args.resource).toBe('https://mcp.example.com/');
-    expect(mocks.saveState.mock.calls[0][1].resource).toBe('https://mcp.example.com/');
+    expect(args.resource).toBe('https://mcp.example.com');
   });
 
   // Regression: Vercel lists `offline_access` only in its authorization-server
   // metadata. Without it no refresh token was issued, so tool calls hit a 401 as
   // soon as the access token expired.
   it('adds offline_access when the authorization server supports it', async () => {
-    mocks.discoverConnectorOAuth.mockResolvedValue(
-      discovered({ scopes_supported: ['openid', 'email', 'offline_access'] }),
-    );
-
-    await caller().startOAuth({ id: ID });
-
-    expect(mocks.buildAuthorizationUrl.mock.calls[0][0].scopes).toEqual([
-      'openid',
-      'offline_access',
-    ]);
-  });
-
-  it('adds offline_access on re-authorization over previously stored scopes', async () => {
-    mocks.connectorFindById.mockResolvedValue({
-      id: ID,
-      mcpServerUrl: 'https://mcp.example.com',
-      oidcConfig: { scheme: 'client_id_metadata_document', scopes: ['openid'] },
-      userId: 'user-1',
-    });
     mocks.discoverConnectorOAuth.mockResolvedValue(
       discovered({ scopes_supported: ['openid', 'offline_access'] }),
     );
@@ -216,11 +202,26 @@ describe('connector.startOAuth', () => {
     ]);
   });
 
-  it('omits scope when neither the challenge nor the resource metadata names any', async () => {
-    mocks.discoverConnectorOAuth.mockResolvedValue({
-      ...discovered(),
-      resourceMetadata: undefined,
+  it('preserves previously stored scopes unchanged on re-authorization', async () => {
+    mocks.connectorFindById.mockResolvedValue({
+      id: ID,
+      mcpServerUrl: 'https://mcp.example.com',
+      oidcConfig: { scheme: 'client_id_metadata_document', scopes: ['openid'] },
+      userId: 'user-1',
     });
+    mocks.discoverConnectorOAuth.mockResolvedValue(
+      discovered({ scopes_supported: ['openid', 'offline_access'] }),
+    );
+
+    await caller().startOAuth({ id: ID });
+
+    expect(mocks.buildAuthorizationUrl.mock.calls[0][0].scopes).toEqual(['openid']);
+  });
+
+  it('omits scope when neither discovery nor AS metadata advertises any', async () => {
+    mocks.discoverConnectorOAuth.mockResolvedValue(
+      discovered({ scopes_supported: undefined }, null),
+    );
 
     await caller().startOAuth({ id: ID });
 

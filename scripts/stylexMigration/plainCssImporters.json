@@ -11,6 +11,7 @@
   "packages/style-equivalence/test/fixtures/mini-project/host.tsx",
   "scripts/stylexMigration/styleEquivalenceHost.tsx",
   "scripts/stylexMigration/verification/fixtures/FixtureHost.tsx",
+  "src/features/ControlPlaneShell/ControlPlaneTheme.tsx",
   "src/initialize.ts",
   "src/layout/GlobalProvider/AppTheme.tsx"
 ]

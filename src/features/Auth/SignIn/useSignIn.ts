@@ -1,5 +1,5 @@
 import { toast } from '@lobehub/ui';
-import { Form } from 'antd';
+import { useForm } from '@lobehub/ui/form';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -8,6 +8,7 @@ import type { CheckUserResponseData } from '@/app/(backend)/api/auth/check-user/
 import type { ResolveUsernameResponseData } from '@/app/(backend)/api/auth/resolve-username/route';
 import { useBusinessSignin } from '@/business/client/hooks/useBusinessSignin';
 import { useAuthServerConfigStore } from '@/features/AuthShell';
+import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import {
   phoneNumber as phoneNumberApi,
@@ -85,9 +86,7 @@ export const useSignIn = () => {
   const enableBusinessFeatures = useAuthServerConfigStore(
     (s) => s.serverConfig.enableBusinessFeatures || false,
   );
-  const [form] = Form.useForm<SignInFormValues>();
-  const [phoneForm] = Form.useForm<{ phoneNumber: string }>();
-  const [otpForm] = Form.useForm<{ code: string }>();
+  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
   const [loading, setLoading] = useState(false);
   // Locks the email-dispatch actions (magic link / password reset / resend) so a
   // slow network can't be double-clicked into multiple emails.
@@ -104,10 +103,36 @@ export const useSignIn = () => {
   const serverConfigInit = useAuthServerConfigStore((s) => s.serverConfigInit);
   const oAuthSSOProviders = useAuthServerConfigStore((s) => s.serverConfig.oAuthSSOProviders) || [];
   const { getAdditionalData, preSocialSigninCheck, ssoProviders } = useBusinessSignin();
+  const form = useForm<SignInFormValues>({
+    initialValues: { email: '', password: '' },
+    onSubmit: (values) => {
+      if (step === 'password') {
+        void handleSignIn(values);
+        return;
+      }
+      continueWithAgreement(() => {
+        void handleCheckUser(values);
+      });
+    },
+  });
+  const phoneForm = useForm<{ phoneNumber: string }>({
+    initialValues: { phoneNumber: '' },
+    onSubmit: (values) => {
+      continueWithAgreement(() => {
+        void handleSendPhoneOtp(values);
+      });
+    },
+  });
+  const otpForm = useForm<{ code: string }>({
+    initialValues: { code: '' },
+    onSubmit: (values) => {
+      void handleVerifyPhoneOtp(values);
+    },
+  });
 
   useEffect(() => {
     const emailParam = searchParams.get('email');
-    if (emailParam) form.setFieldValue('email', emailParam);
+    if (emailParam) form.setValue('email', emailParam);
   }, [searchParams, form]);
 
   useEffect(() => {
@@ -120,9 +145,8 @@ export const useSignIn = () => {
       const emailValue =
         targetEmail ||
         (await form
-          .validateFields(['email'])
-          .then((v) => v.email as string)
-          .catch(() => null));
+          .validate(['email'])
+          .then(({ valid }) => (valid ? form.getValue('email') : null)));
       if (!emailValue) return false;
 
       setSending(true);
@@ -247,15 +271,11 @@ export const useSignIn = () => {
             console.error('Sign in error:', ctx.error);
             const code = String(ctx.error.code || '').toUpperCase();
             if (ctx.error.status === 403 && (code === 'BANNED_USER' || code === 'USER_BANNED')) {
-              form.setFields([
-                {
-                  errors: [
-                    ctx.error.message ||
-                      'Your account has been deactivated. Please contact support.',
-                  ],
-                  name: 'password',
-                },
-              ]);
+              form.setErrors({
+                password:
+                  ctx.error.message ||
+                  'Your account has been deactivated. Please contact support.',
+              });
               return;
             }
             if (ctx.error.status === 403) {
@@ -278,12 +298,9 @@ export const useSignIn = () => {
           // Wrong password is the most common sign-in failure. Keep the error
           // pinned inline on the field (persistent, with retry context) rather
           // than a toast that vanishes in 3s (ux Read §1.1 / Same-Page Error).
-          form.setFields([
-            {
-              errors: [result.error.message || t('betterAuth.signin.error')],
-              name: 'password',
-            },
-          ]);
+          form.setErrors({
+            password: result.error.message || t('betterAuth.signin.error'),
+          });
         }
       }
     } catch (error) {
@@ -333,18 +350,18 @@ export const useSignIn = () => {
     setEmail('');
     setPhoneE164('');
     setIsSocialOnly(false);
-    otpForm.resetFields();
-    phoneForm.resetFields();
+    otpForm.reset();
+    phoneForm.reset();
     // Drop the previous account's password + any inline error. The form
     // instance is shared across steps and defaults to preserve, so without this
     // the next email's password step remounts pre-filled with the stale value.
-    form.resetFields(['password']);
+    form.resetField('password');
   };
 
   const handleGoToPhone = () => {
     setStep('phone');
     setPhoneE164('');
-    otpForm.resetFields();
+    otpForm.reset();
   };
 
   const sendPhoneOtp = async (rawPhone: string): Promise<boolean> => {
@@ -411,7 +428,7 @@ export const useSignIn = () => {
   };
 
   const handleGoToSignup = () => {
-    const currentEmail = form.getFieldValue('email');
+    const currentEmail = form.getValue('email');
     const callbackUrl = searchParams.get('callbackUrl') || '/';
     const params = new URLSearchParams();
     if (currentEmail) params.set('email', currentEmail);
@@ -474,6 +491,8 @@ export const useSignIn = () => {
   const resolvedProviders = enableBusinessFeatures ? ssoProviders : oAuthSSOProviders;
 
   return {
+    agreementChecked,
+    continueWithAgreement,
     disableEmailPassword,
     disableSignUp,
     email,
@@ -498,9 +517,10 @@ export const useSignIn = () => {
     phoneForm,
     resending,
     sending,
-    sessionExpired,
     sentInfo,
     serverConfigInit: enableBusinessFeatures ? true : serverConfigInit,
+    sessionExpired,
+    setAgreementChecked,
     socialLoading,
     step,
   };

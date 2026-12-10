@@ -1,4 +1,4 @@
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
 
 /** Shared responsive layout for Aico org / platform / wallet panels. */
 export const aicoPanelStyles = createStaticStyles(({ css, cssVar }) => ({

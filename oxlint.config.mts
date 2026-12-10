@@ -233,6 +233,7 @@ const legacyRawRedisClientConsumers = [
   'apps/server/src/services/bot/platforms/telegram/guestSession.ts',
   'apps/server/src/services/bot/platforms/wechat/service.ts',
   'apps/server/src/services/bot/reactionState.ts',
+  'apps/server/src/services/connector/panabotHooks.ts',
   'apps/server/src/services/connector/stateStore.ts',
   'apps/server/src/services/editLock/index.ts',
   'apps/server/src/services/gateway/GatewayManager.ts',
@@ -878,35 +879,5 @@ export default defineConfig(
   {
     files: ['**/*.cjs', 'apps/desktop/shell/**/*.js'],
     rules: { 'typescript/no-require-imports': 'off' },
-  },
-  // Stage 1 Compatibility Shim exemptions for standalone Aico/PanaBot modules
-  // (removed in Stage 2 after migrating them to native @lobehub/ui v6, StyleX, and MCP client v2).
-  {
-    files: [
-      'src/features/AicoBilling/**/*.{ts,tsx}',
-      'src/features/AicoWallet/**/*.{ts,tsx}',
-      'src/features/ControlPlaneShell/**/*.{ts,tsx}',
-      'src/features/OrgAdmin/**/*.{ts,tsx}',
-      'src/features/PanaBot/**/*.{ts,tsx}',
-      'src/features/PlatformAdmin/**/*.{ts,tsx}',
-      'src/features/Auth/**/*.{ts,tsx}',
-      'src/features/AuthShell/**/*.{ts,tsx}',
-      'src/libs/aicoCompat/**/*.{ts,tsx}',
-      'src/components/AntdStaticMethods/**/*.{ts,tsx}',
-      'src/components/NeuralNetworkLoading/**/*.{ts,tsx}',
-      'src/components/Branding/Branded*.tsx',
-      'src/features/ModelSwitchPanel/rowCoefficient.ts',
-      'src/utils/locale.ts',
-      'apps/desktop/src/main/modules/panabot/**/*.{ts,tsx}',
-      'apps/server/src/services/connector/panabotHooks.ts',
-      'apps/server/src/services/taskLifecycle/index.ts',
-      'apps/server/src/routers/lambda/connector.startOAuth.test.ts',
-    ],
-    rules: {
-      'eslint-core/no-restricted-imports': 'off',
-      'eslint-core/no-restricted-syntax': 'off',
-      'stylex-migration/no-emotion-styles': 'off',
-      'stylex-migration/no-plain-css': 'off',
-    },
   },
 );

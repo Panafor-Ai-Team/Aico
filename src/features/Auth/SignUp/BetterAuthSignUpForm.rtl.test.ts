@@ -14,9 +14,9 @@ describe('BetterAuthSignUpForm RTL field alignment', () => {
     'utf8',
   );
 
-  it('does not put type=email on the email Input (keeps inputMode + rule validation)', () => {
+  it('does not put type=email on the email Input (keeps inputMode + email validation)', () => {
     expect(source).toContain('inputMode="email"');
-    expect(source).toContain("type: 'email'");
+    expect(source).toContain('EMAIL_REGEX.test');
     expect(source).not.toMatch(/<Input[\s\S]*?type=["']email["']/);
   });
 
@@ -29,8 +29,8 @@ describe('BetterAuthSignUpForm RTL field alignment', () => {
   it('keeps name inputs RTL under dir=rtl and prevents grid overflow clipping', () => {
     expect(source).toContain('nameInput');
     expect(source).toContain('min-width: 0');
-    expect(source).toMatch(/\.ant-form-item-label\s*\{[\s\S]*?text-align:\s*start/);
-    expect(source).toMatch(/\.ant-form-item-label > label\s*\{[\s\S]*?width:\s*100%/);
+    expect(source).toMatch(/label\s*\{[\s\S]*?text-align:\s*start/);
+    expect(source).toMatch(/label\s*\{[\s\S]*?width:\s*100%/);
   });
 
   it('uses one primary label color and does not show Optional on field titles', () => {
