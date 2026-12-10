@@ -52,7 +52,6 @@ const alias = {
   // though the control plane's own tsconfig declares it. Mirror the mapping here
   // so control-plane tests can import server services the way the app does.
   '@/server': resolve(__dirname, './apps/server/src'),
-  '@lobehub/ui/base-ui': resolve(__dirname, './src/libs/aicoCompat/lobehubBaseUi.tsx'),
   '~base-ui-stubs': resolve(__dirname, './tests/mocks/baseUiStubs.tsx'),
   '~test-utils': resolve(__dirname, './tests/utils.tsx'),
   'lru_map': resolve(__dirname, './tests/mocks/lru_map'),

@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Segmented, Slider } from '@lobehub/ui/base-ui';
+import { Flexbox, Segmented, Slider } from '@lobehub/ui';
 import { createStaticStyles } from 'antd-style';
 import { memo } from 'react';
 

@@ -304,6 +304,9 @@ describe('CheapVibeCode generation models', () => {
 
     const models = byId(await new OpenRouterModelCatalogModel(db).listAsProviderModels());
 
-    expect(models['gpt-5.6-terra'].settings?.extendParams).toContain('reasoningEffort');
+    expect(models['gpt-5.6-terra'].settings?.reasoningEffort).toEqual({
+      default: 'medium',
+      levels: ['low', 'medium', 'high'],
+    });
   });
 });

@@ -1,7 +1,6 @@
 'use client';
 
-import { Input, InputPassword, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button,Input, InputPassword, Text } from '@lobehub/ui';
 import { Form } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { useEffect, useRef } from 'react';

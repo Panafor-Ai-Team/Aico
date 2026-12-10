@@ -6,8 +6,7 @@
  */
 
 import { uuid } from '@lobechat/utils';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, Select, Switch, Tabs, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Select, Switch, Tabs, Tag, Text, toast } from '@lobehub/ui';
 import { Form, Input, InputNumber, Table } from 'antd';
 import { Building2Icon, RefreshCwIcon, ShieldIcon, WalletIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';

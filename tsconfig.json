@@ -28,7 +28,6 @@
       "@/business/server/*": ["./packages/business-server/src/*", "./src/business/server/*"],
       "@/server/*": ["./apps/server/src/*"],
       "@/*": ["./src/*"],
-      "@lobehub/ui/base-ui": ["./src/libs/aicoCompat/lobehubBaseUi.tsx"],
       "~base-ui-stubs": ["./tests/mocks/baseUiStubs.tsx"],
       "~test-utils": ["./tests/utils.tsx"]
     },

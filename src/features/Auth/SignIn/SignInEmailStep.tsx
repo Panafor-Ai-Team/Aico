@@ -1,5 +1,4 @@
-import { Alert, Input, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Alert, Button,Input, Text } from '@lobehub/ui';
 import { type FormInstance } from 'antd';
 import { Form } from 'antd';
 import { createStaticStyles } from 'antd-style';

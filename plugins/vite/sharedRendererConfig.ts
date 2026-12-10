@@ -551,13 +551,9 @@ export const isReactProfilingBuild = () => process.env.LOBE_REACT_PROFILING === 
  * API and still imports `react-dom` for the shared internals, so `createPortal`
  * and `flushSync` callers keep using the same renderer instance.
  */
-export const sharedRendererAlias = () => [
-  // Stage 1 Compat Shim #2: @lobehub/ui v6 folded base-ui onto the root export.
-  { find: /^@lobehub\/ui\/base-ui$/, replacement: '@lobehub/ui' },
-  ...(isReactProfilingBuild()
+export const sharedRendererAlias = () => (isReactProfilingBuild()
     ? [{ find: /^react-dom\/client$/, replacement: 'react-dom/profiling' }]
-    : []),
-];
+    : []);
 
 export function sharedRendererDefine(options: { isElectron: boolean; isMobile: boolean }) {
   const nextPublicDefine = Object.fromEntries(

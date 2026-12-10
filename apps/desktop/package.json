@@ -93,7 +93,6 @@
     "@lobechat/utils": "workspace:*",
     "@lobehub/i18n-cli": "^1.27.0",
     "@modelcontextprotocol/client": "~2.4.0",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@radix-ui/react-dropdown-menu": "2.2.1",
     "@sentry/electron": "7.20.0",
     "@sentry/vite-plugin": "5.4.0",

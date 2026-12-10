@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CreateVideoOptions } from '../../core/openaiCompatibleFactory';
+import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import {
   createCheapVibeCodeVideo,
   DEFAULT_CVC_VIDEO_BASE_URL,
@@ -47,7 +47,7 @@ describe('createCheapVibeCodeVideo', () => {
       mockOptions,
     );
 
-    expect(result).toEqual({ inferenceId: 'req-1' });
+    expect(result).toEqual({ completionMode: 'polling', inferenceId: 'req-1' });
     const [url, init] = (global.fetch as any).mock.calls[0];
     expect(url).toBe(`${DEFAULT_CVC_VIDEO_BASE_URL}/videos/generations`);
     expect(JSON.parse(init.body)).toEqual({

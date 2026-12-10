@@ -1,6 +1,5 @@
 import { type ModelPerformance, type ModelUsage } from '@lobechat/types';
-import { Center, Flexbox, Icon } from '@lobehub/ui';
-import { Popover } from '@lobehub/ui/base-ui';
+import { Center, Flexbox, Icon, Popover } from '@lobehub/ui';
 import { createStaticStyles } from 'antd-style';
 import { CoinsIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';

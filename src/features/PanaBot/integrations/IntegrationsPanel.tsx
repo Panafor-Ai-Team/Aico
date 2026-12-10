@@ -1,5 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, Input, Select } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Input, Select,Text } from '@lobehub/ui';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

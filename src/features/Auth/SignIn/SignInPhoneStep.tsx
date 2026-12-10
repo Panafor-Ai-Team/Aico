@@ -1,8 +1,7 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Flexbox, Icon, Input, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button,Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { Form, type FormInstance } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { Smartphone } from 'lucide-react';

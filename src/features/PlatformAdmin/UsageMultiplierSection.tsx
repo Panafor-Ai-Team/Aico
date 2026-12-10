@@ -12,8 +12,7 @@
  * one is still editable so a switch does not need a deploy to set its rate.
  */
 
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { InputNumber } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';

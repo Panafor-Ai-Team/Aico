@@ -1,7 +1,6 @@
 'use client';
 
-import { Block, Flexbox, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Text, toast } from '@lobehub/ui';
 import { Form, Input } from 'antd';
 import { ShieldIcon } from 'lucide-react';
 import { useState } from 'react';

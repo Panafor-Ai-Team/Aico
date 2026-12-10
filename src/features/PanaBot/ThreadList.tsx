@@ -1,5 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, Input } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Input,Text } from '@lobehub/ui';
 import { MessageSquareIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -6,8 +6,7 @@
  * keys after the provider's secret format changes.
  */
 import { uuid } from '@lobechat/utils';
-import { Block, Flexbox, Text } from '@lobehub/ui';
-import { Button, confirmModal, Select, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, confirmModal, Flexbox, Select, Text, toast } from '@lobehub/ui';
 import { Form, InputNumber } from 'antd';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';

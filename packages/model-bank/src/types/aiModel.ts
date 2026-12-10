@@ -382,14 +382,6 @@ export const isFreeAiModel = (model: {
 };
 
 /**
- * Legacy compatibility map for Aico/PanaBot callers (e.g. managedModel.ts) that
- * read `MODEL_REASONING_PARAM_LEVELS.reasoningEffort`.
- */
-export const MODEL_REASONING_PARAM_LEVELS = {
-  reasoningEffort: ['low', 'medium', 'high'] as const,
-} as const;
-
-/**
  * User-level reasoning picks for a model instance (userId + providerId + modelId),
  * stored under `ai_models.config.chatConfig` on the personal-scope row (workspaceId IS NULL).
  * Topic pins and sub-agent overrides use the same shape.
@@ -428,11 +420,6 @@ export const MODEL_REASONING_CONFIG_KEYS = Object.keys(
   AiModelReasoningConfigSchema.shape,
 ) as (keyof AiModelReasoningConfig)[];
 
-/** Stage 1 compat alias for legacy callers (e.g. aiModel selectors). */
-export const MODEL_REASONING_EXTEND_PARAMS = Object.keys(
-  MODEL_REASONING_PARAM_LEVELS,
-) as (keyof typeof MODEL_REASONING_PARAM_LEVELS)[];
-
 export const REASONING_MODES = ['standard', 'pro'] as const;
 
 export interface AiModelConfig {
@@ -456,7 +443,6 @@ export interface AiModelConfig {
 export type ModelSearchImplementType = 'tool' | 'params' | 'internal';
 
 export type ExtendParamsType =
-  | 'reasoningEffort'
   | 'reasoningBudgetToken'
   | 'reasoningBudgetToken32k'
   | 'reasoningBudgetToken80k'

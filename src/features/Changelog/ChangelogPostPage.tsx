@@ -1,7 +1,6 @@
 'use client';
 
-import { Center, Empty, Flexbox, Text, Typography } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button,Center, Empty, Flexbox, Text, Typography } from '@lobehub/ui';
 import { Image } from '@lobehub/ui/mdx';
 import { createStaticStyles } from 'antd-style';
 import { FileClockIcon } from 'lucide-react';

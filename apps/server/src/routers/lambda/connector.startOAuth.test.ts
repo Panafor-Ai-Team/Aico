@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { ServerError } from '@modelcontextprotocol/sdk/server/auth/errors.js';
+import { OAuthError, OAuthErrorCode } from '@modelcontextprotocol/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { connectorRouter } from './connector';
@@ -19,22 +19,74 @@ vi.mock('@/server/modules/KeyVaultsEncrypt', () => ({
   KeyVaultsGateKeeper: { initWithEnvKey: vi.fn(async () => ({})) },
 }));
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn().mockImplementation(() => ({
-    findById: mocks.connectorFindById,
-    update: mocks.connectorUpdate,
-  })),
+  ConnectorModel: vi.fn(function () {
+    return {
+      findById: mocks.connectorFindById,
+      update: mocks.connectorUpdate,
+    };
+  }),
 }));
-vi.mock('@/database/models/connectorTool', () => ({ ConnectorToolModel: vi.fn() }));
-vi.mock('@/database/models/plugin', () => ({ PluginModel: vi.fn() }));
-vi.mock('@/database/models/agent', () => ({ AgentModel: vi.fn() }));
-vi.mock('@/server/services/connector/oauth', async (importOriginal) => ({
-  withOfflineAccessScope: (await importOriginal<Record<string, any>>()).withOfflineAccessScope,
-  buildAuthorizationUrl: mocks.buildAuthorizationUrl,
-  discoverConnectorOAuth: mocks.discoverConnectorOAuth,
-  getConnectorClientMetadataUrl: mocks.getClientMetadataUrl,
-  getConnectorRedirectUri: () => 'https://app.example.com/oauth/connector/callback',
-  registerDynamicClient: mocks.registerDynamicClient,
+vi.mock('@/database/models/connectorLink', () => ({
+  ConnectorLinkModel: vi.fn(function () {
+    return {
+      listByConnectorIds: vi.fn(async () => []),
+    };
+  }),
 }));
+vi.mock('@/database/models/connectorTool', () => ({ ConnectorToolModel: vi.fn(function () {}) }));
+vi.mock('@/database/models/plugin', () => ({ PluginModel: vi.fn(function () {}) }));
+vi.mock('@/database/models/agent', () => ({ AgentModel: vi.fn(function () {}) }));
+vi.mock('@/server/services/connector/oauth', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, any>>();
+  return {
+    ...actual,
+    buildAuthorizationUrl: mocks.buildAuthorizationUrl,
+    discoverConnectorOAuth: mocks.discoverConnectorOAuth,
+    getConnectorClientMetadataUrl: mocks.getClientMetadataUrl,
+    getConnectorRedirectUri: () => 'https://app.example.com/oauth/connector/callback',
+    registerDynamicClient: mocks.registerDynamicClient,
+    resolveConnectorClient: async (params: {
+      existing: {
+        clientId?: string;
+        clientSecret?: string;
+        scheme?: string;
+        tokenEndpointAuthMethod?: string;
+      };
+      metadata: {
+        client_id_metadata_document_supported?: boolean;
+        registration_endpoint?: string;
+      };
+    }) => {
+      if (params.existing.clientId && params.existing.scheme !== 'client_id_metadata_document') {
+        return {
+          clientId: params.existing.clientId,
+          clientSecret: params.existing.clientSecret,
+          scheme: params.existing.scheme,
+          tokenEndpointAuthMethod: params.existing.tokenEndpointAuthMethod,
+        };
+      }
+      const cimdUrl = mocks.getClientMetadataUrl();
+      if (
+        params.metadata.client_id_metadata_document_supported === true &&
+        cimdUrl &&
+        cimdUrl.startsWith('https://')
+      ) {
+        return {
+          clientId: cimdUrl,
+          scheme: 'client_id_metadata_document',
+          tokenEndpointAuthMethod: 'none',
+        };
+      }
+      const registration = await mocks.registerDynamicClient(params);
+      return {
+        clientId: registration.clientId,
+        clientSecret: registration.clientSecret,
+        scheme: 'dynamic_client_registration',
+        tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
+      };
+    },
+  };
+});
 vi.mock('@/server/services/connector/stateStore', () => ({
   generateConnectorOAuthState: () => 'state-1',
   saveConnectorOAuthState: mocks.saveState,
@@ -178,7 +230,7 @@ describe('connector.startOAuth', () => {
   it('turns an authorization-server rejection into a BAD_REQUEST carrying its reason', async () => {
     mocks.discoverConnectorOAuth.mockResolvedValue(discovered());
     mocks.registerDynamicClient.mockRejectedValue(
-      new ServerError('The provided redirect URIs are not approved'),
+      new OAuthError(OAuthErrorCode.ServerError, 'The provided redirect URIs are not approved'),
     );
 
     await expect(caller().startOAuth({ id: ID })).rejects.toMatchObject({

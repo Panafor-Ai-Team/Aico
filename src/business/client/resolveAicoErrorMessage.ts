@@ -3,7 +3,7 @@ import {
   type AicoErrorCode,
   resolveAicoErrorCode,
 } from '@lobechat/business-const';
-import { toast } from '@lobehub/ui/base-ui';
+import { toast } from '@lobehub/ui';
 
 import { buildPhoneVerifyRedirectUrl } from '@/libs/better-auth/phone';
 

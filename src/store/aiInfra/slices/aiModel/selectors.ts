@@ -1,10 +1,6 @@
 import { MANAGED_PROVIDER_IDS } from '@lobechat/business-const';
 import type { AiProviderModelListItem, ExtendParamsType } from 'model-bank';
-import {
-  AiModelSourceEnum,
-  MODEL_REASONING_EXTEND_PARAMS,
-  resolveReasoningEffortSettings,
-} from 'model-bank/aiModel';
+import { AiModelSourceEnum, resolveReasoningEffortSettings } from 'model-bank/aiModel';
 
 import { type AIProviderStoreState } from '@/store/aiInfra/initialState';
 import { ModelSearchImplement } from '@/types/search';

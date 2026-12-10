@@ -1,8 +1,7 @@
 'use client';
 
 import { BarChart, BarList } from '@lobehub/charts';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, Select, Tabs, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Select, Tabs, Tag, Text, toast } from '@lobehub/ui';
 import { DatePicker, Form, Input, InputNumber, Table } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import dayjs from 'dayjs';

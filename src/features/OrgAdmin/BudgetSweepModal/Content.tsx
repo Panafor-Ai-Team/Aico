@@ -1,7 +1,6 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, useModalContext } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Text, useModalContext } from '@lobehub/ui';
 import { Input } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { type FC, useEffect, useRef, useState } from 'react';

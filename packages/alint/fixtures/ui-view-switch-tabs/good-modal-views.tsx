@@ -1,5 +1,4 @@
-import { Flexbox, Segmented, Tabs } from '@lobehub/ui';
-import { createModal } from '@lobehub/ui/base-ui';
+import { createModal,Flexbox, Segmented, Tabs } from '@lobehub/ui';
 import { useState } from 'react';
 
 import ConnectorCatalog from './ConnectorCatalog';

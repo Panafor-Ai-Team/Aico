@@ -1,8 +1,7 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
+import { Block, Button, Flexbox, Tag, Text, toast } from '@lobehub/ui';
 import { Form, Table } from 'antd';
 import { createStaticStyles } from 'antd-style';
 import { CheckIcon, WalletIcon } from 'lucide-react';

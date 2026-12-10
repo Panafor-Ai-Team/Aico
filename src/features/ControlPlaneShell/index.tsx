@@ -1,6 +1,6 @@
 'use client';
 
-import { ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui/base-ui';
+import { ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui';
 import { StyleProvider } from 'antd-style';
 import { memo, type PropsWithChildren } from 'react';
 

@@ -1,7 +1,7 @@
 import { ModelProvider } from 'model-bank';
 
-import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatibleFactory';
-import { createOpenAICompatibleRuntime } from '../../core/openaiCompatibleFactory';
+import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
+import { createOpenAICompatibleRuntime } from '../../core/openaiCompatible';
 import { resolveAutoModel } from './autoRouting';
 import { createCheapVibeCodeVideo, pollCheapVibeCodeVideoStatus } from './createVideo';
 import { fetchCheapVibeCodeModels } from './modelFetch';
