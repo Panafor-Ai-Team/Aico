@@ -141,6 +141,10 @@ export const useUserStateRedirect = () =>
       return;
     }
 
+    // Unfinished users who stayed put (already on `/onboarding`, Desktop local
+    // setup, or a deferred route) must not fall through to the finished-user bounce.
+    if (onboardingSelectors.needsOnboarding(state)) return;
+
     // Phone OTP (and similar flows) always target `/onboarding` for new-user
     // safety. Finished users who land there should continue to their destination
     // instead of re-entering the flow.

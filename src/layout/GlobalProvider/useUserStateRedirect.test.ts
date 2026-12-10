@@ -1,5 +1,5 @@
 import { renderHook } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { type UserInitializationState } from '@/types/user';
 
@@ -59,10 +59,12 @@ describe('useUserStateRedirect on Web', () => {
 
   const openPage = (url: string) => {
     const { pathname, search } = new URL(url, 'https://app.example.com');
+    const replace = vi.fn();
     Object.defineProperty(window, 'location', {
       configurable: true,
-      value: { href: url, pathname, search },
+      value: { href: url, pathname, replace, search },
     });
+    return { replace };
   };
 
   const notOnboarded = { onboarding: { currentStep: 1, version: 1 } } as UserInitializationState;
@@ -95,12 +97,51 @@ describe('useUserStateRedirect on Web', () => {
   });
 
   it('still lets an un-onboarded user accept a workspace invite first', () => {
-    openPage('/invite/abc');
+    const { replace } = openPage('/invite/abc');
 
     const { result } = renderHook(() => useUserStateRedirect());
     result.current(notOnboarded);
 
     expect(window.location.href).toBe('/invite/abc');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps an un-onboarded user on /onboarding instead of bouncing them back to /', () => {
+    const { replace } = openPage('/onboarding');
+
+    const { result } = renderHook(() => useUserStateRedirect());
+    result.current(notOnboarded);
+
+    expect(window.location.href).toBe('/onboarding');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('keeps an un-onboarded user on /onboarding even when callbackUrl is present', () => {
+    const { replace } = openPage('/onboarding?callbackUrl=%2Fsettings');
+
+    const { result } = renderHook(() => useUserStateRedirect());
+    result.current(notOnboarded);
+
+    expect(window.location.href).toBe('/onboarding?callbackUrl=%2Fsettings');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('bounces a finished user landing on /onboarding back to /', () => {
+    const { replace } = openPage('/onboarding');
+
+    const { result } = renderHook(() => useUserStateRedirect());
+    result.current(onboarded);
+
+    expect(replace).toHaveBeenCalledWith('/');
+  });
+
+  it('bounces a finished user landing on /onboarding to a safe callbackUrl', () => {
+    const { replace } = openPage('/onboarding?callbackUrl=%2Fsettings');
+
+    const { result } = renderHook(() => useUserStateRedirect());
+    result.current(onboarded);
+
+    expect(replace).toHaveBeenCalledWith('/settings');
   });
 });
 
