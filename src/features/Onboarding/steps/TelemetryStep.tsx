@@ -1,7 +1,6 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
-import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
+import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
 import { type IconProps } from '@lobehub/ui';
 import {
   Block,
@@ -14,13 +13,12 @@ import {
   Switch,
   Text,
 } from '@lobehub/ui';
-import { TypewriterEffect } from '@lobehub/ui/awesome';
-import { LoadingDots } from '@lobehub/ui/chat';
 import { BrainIcon, HeartHandshakeIcon, PencilRulerIcon, ShieldCheck } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import ScriptAwareTypewriter from '@/components/ScriptAwareTypewriter';
 import { PRIVACY_URL, TERMS_URL } from '@/const/url';
 import { useUserStore } from '@/store/user';
 
@@ -40,7 +38,8 @@ interface TelemetryStepProps {
 
 const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
   const { t, i18n } = useTranslation('onboarding');
-  const locale = i18n.language;
+  const brandName = getLocalizedBrandingName(i18n.language);
+  const brandInboxName = getLocalizedBrandingInboxName(i18n.language);
   const [check, setCheck] = useState(true);
   const [isNavigating, setIsNavigating] = useState(false);
   const isNavigatingRef = useRef(false);
@@ -79,17 +78,14 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
       <ProductLogo size={64} />
       <Flexbox style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
-          <TypewriterEffect
-            cursorCharacter={<LoadingDots size={28} variant={'pulse'} />}
-            cursorFade={false}
+          <ScriptAwareTypewriter
             deletePauseDuration={1000}
             deletingSpeed={32}
-            hideCursorWhileTyping={'afterTyping'}
-            key={locale}
+            fontSize={28}
             pauseDuration={16_000}
             typingSpeed={64}
             sentences={[
-              t('telemetry.title', { name: DEFAULT_INBOX_TITLE }),
+              t('telemetry.title', { name: brandInboxName }),
               t('telemetry.title2'),
               t('telemetry.title3'),
             ]}
@@ -145,12 +141,12 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
       />
       <Flexbox gap={8}>
         <Text as={'p'} color={cssVar.colorTextSecondary}>
-          {t('telemetry.rows.privacy.desc', { appName: BRANDING_NAME })}
+          {t('telemetry.rows.privacy.desc', { appName: brandName })}
         </Text>
         <Flexbox horizontal align="center" gap={8}>
           <Switch checked={check} size={'small'} onChange={(v) => setCheck(v)} />
           <Text fontSize={12} type={check ? undefined : 'secondary'}>
-            {t('telemetry.rows.privacy.title', { appName: BRANDING_NAME })}
+            {t('telemetry.rows.privacy.title', { appName: brandName })}
           </Text>
         </Flexbox>
       </Flexbox>

@@ -1,15 +1,14 @@
 'use client';
 
-import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
+import { getLocalizedBrandingInboxName } from '@lobechat/business-const';
 import { type IconProps } from '@lobehub/ui';
 import { Block, Button, cssVar, Flexbox, Icon, Steps, Text } from '@lobehub/ui';
-import { TypewriterEffect } from '@lobehub/ui/awesome';
-import { LoadingDots } from '@lobehub/ui/chat';
 import { BrainIcon, HeartHandshakeIcon, PencilRulerIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
+import ScriptAwareTypewriter from '@/components/ScriptAwareTypewriter';
 import { useUserStore } from '@/store/user';
 
 interface WelcomeStepProps {
@@ -18,7 +17,7 @@ interface WelcomeStepProps {
 
 const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
   const { t, i18n } = useTranslation('onboarding');
-  const locale = i18n.language;
+  const brandInboxName = getLocalizedBrandingInboxName(i18n.language);
   const updateGeneralConfig = useUserStore((s) => s.updateGeneralConfig);
 
   const handleNext = () => {
@@ -49,17 +48,14 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
       <ProductLogo size={64} />
       <Flexbox align="center" gap={16} justify="center" style={{ marginBottom: 16 }}>
         <Text as={'h1'} fontSize={28} weight={'bold'}>
-          <TypewriterEffect
-            cursorCharacter={<LoadingDots size={28} variant={'pulse'} />}
-            cursorFade={false}
+          <ScriptAwareTypewriter
             deletePauseDuration={1000}
             deletingSpeed={32}
-            hideCursorWhileTyping={'afterTyping'}
-            key={locale}
+            fontSize={28}
             pauseDuration={16_000}
             typingSpeed={64}
             sentences={[
-              t('telemetry.title', { name: DEFAULT_INBOX_TITLE }),
+              t('telemetry.title', { name: brandInboxName }),
               t('telemetry.title2'),
               t('telemetry.title3'),
             ]}

@@ -1,3 +1,4 @@
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { type AiModelForSelect, type Pricing } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -47,5 +48,11 @@ describe('resolveMetaColumns', () => {
     expect(resolveMetaColumns([singleItem('lobehub')], resolvePricing, resolveRating).price).toBe(
       true,
     );
+  });
+
+  it('keeps the price column for managed branding provider models', () => {
+    expect(
+      resolveMetaColumns([singleItem(BRANDING_PROVIDER)], resolvePricing, resolveRating).price,
+    ).toBe(true);
   });
 });

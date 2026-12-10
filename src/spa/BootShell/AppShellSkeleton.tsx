@@ -1,5 +1,6 @@
 'use client';
 
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- StyleX cannot target the shell from a body :has() condition without a universal selector
@@ -13,7 +14,7 @@ import { memo, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { retainSkeleton } from '@/components/Skeleton/skeletonHandover';
-import { isDesktop } from '@/const/version';
+import { isCustomBranding, isDesktop } from '@/const/version';
 import {
   getInnerCssVariables,
   getOuterCssVariables,
@@ -90,6 +91,12 @@ const styles = stylex.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  customBrandText: {
+    fontSize: '27px',
+    fontWeight: 'bolder',
+    lineHeight: '40px',
+    userSelect: 'none',
+  },
   dragRegion: {
     pointerEvents: 'auto',
     flexShrink: 0,
@@ -133,10 +140,19 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
 
   useLayoutEffect(retainSkeleton, []);
 
+  const customBrandLocale =
+    typeof document !== 'undefined' ? document.documentElement.lang : undefined;
+
   const brand = (
     <div {...stylex.props(styles.contentBrand)}>
       <div {...stylex.props(styles.brand)}>
-        <LobeHub size={40} type={'text'} />
+        {isCustomBranding ? (
+          <span {...stylex.props(styles.customBrandText)}>
+            {getLocalizedBrandingName(customBrandLocale)}
+          </span>
+        ) : (
+          <LobeHub size={40} type={'text'} />
+        )}
         {hint && <LoadingHint enter={hint === 'enter'} />}
       </div>
     </div>

@@ -6,6 +6,7 @@ import { createContext, useContext } from 'react';
 import { type BusinessModelPricingParams } from '@/business/client/hooks/useBusinessModelPricing';
 import { type BusinessModelRatingParams } from '@/business/client/hooks/useBusinessModelRating';
 
+import { getRowCoefficient } from '../../rowCoefficient';
 import { type ListItem } from '../../types';
 import { getInputPriceMultiplier } from '../../utils';
 
@@ -67,7 +68,9 @@ export const resolveMetaColumns = (
   for (const { model, provider } of items.flatMap(listItemModels)) {
     if (!columns.price) {
       const pricing = resolvePricing({ model: model.id, pricing: model.pricing, provider });
-      columns.price = getRowPriceMultiplier(provider, pricing) !== undefined;
+      columns.price =
+        getRowCoefficient(pricing, provider, model.id) !== undefined ||
+        getRowPriceMultiplier(provider, pricing) !== undefined;
     }
     if (!columns.rating) {
       const rating = resolveRating({ model: model.id, provider });

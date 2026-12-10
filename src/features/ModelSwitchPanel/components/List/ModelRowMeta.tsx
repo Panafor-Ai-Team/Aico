@@ -1,4 +1,4 @@
-import { createStaticStyles, cssVar, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { createStaticStyles, cssVar, Flexbox, Icon, Tag, Tooltip } from '@lobehub/ui';
 import { LucideImage } from 'lucide-react';
 import { type AiModelForSelect } from 'model-bank';
 import { memo, useMemo } from 'react';
@@ -6,8 +6,10 @@ import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
+import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 
-import { getPrice } from '../../hooks/useModelDetailPanel';
+import { getPrice, hasSingleTextRate } from '../../hooks/useModelDetailPanel';
+import { getRowCoefficient } from '../../rowCoefficient';
 import { formatPriceMultiplier } from '../../utils';
 import {
   getRowPriceMultiplier,
@@ -37,12 +39,13 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   price: css`
     flex: none;
 
-    width: ${PRICE_COLUMN_WIDTH}px;
+    min-width: ${PRICE_COLUMN_WIDTH}px;
 
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: ${cssVar.colorTextSecondary};
     text-align: end;
+    white-space: nowrap;
   `,
 }));
 
@@ -75,17 +78,43 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
     [resolveRating, model.id, provider],
   );
 
+  // Subscribe to the server's CVC rate so managed row coefficients update once loaded.
+  useCvcTokensPerUsd();
+
   const columns = useMetaColumns();
-  const multiplier = getRowPriceMultiplier(provider, pricing);
+  const rowCoefficient = getRowCoefficient(pricing, provider, model.id);
+  const multiplier = rowCoefficient ? undefined : getRowPriceMultiplier(provider, pricing);
   const bars = RATING_KEYS.map((key) => {
     const score = rating?.[key]?.score;
     return { key, score: typeof score === 'number' ? score : undefined };
   });
 
   let priceTooltip: React.ReactNode;
-  if (pricing && multiplier !== undefined) {
+  if (pricing && rowCoefficient) {
+    const price = getPrice(pricing, true);
+    priceTooltip = (
+      <Flexbox gap={2}>
+        <span>
+          {hasSingleTextRate(pricing)
+            ? t('ModelSwitchPanel.detail.pricing.credits.coefficient', {
+                amount: price.input.current,
+              })
+            : [
+                t('ModelSwitchPanel.detail.pricing.credits.input', {
+                  amount: price.input.current,
+                }),
+                t('ModelSwitchPanel.detail.pricing.credits.output', {
+                  amount: price.output.current,
+                }),
+              ].join(' · ')}
+        </span>
+        {rowCoefficient.billedTwice && (
+          <span>{t('ModelSwitchPanel.detail.pricing.reasoningBilledTwiceHint')}</span>
+        )}
+      </Flexbox>
+    );
+  } else if (pricing && multiplier !== undefined) {
     const price = getPrice(pricing);
-    const unitPrefix = 'ModelSwitchPanel.detail.pricing';
     priceTooltip = (
       <Flexbox gap={2}>
         <span>
@@ -93,8 +122,8 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
         </span>
         <span>
           {[
-            t(`${unitPrefix}.input` as any, { amount: price.input.current }),
-            t(`${unitPrefix}.output` as any, { amount: price.output.current }),
+            t('ModelSwitchPanel.detail.pricing.input', { amount: price.input.current }),
+            t('ModelSwitchPanel.detail.pricing.output', { amount: price.output.current }),
           ].join(' · ')}
         </span>
       </Flexbox>
@@ -131,7 +160,17 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
           ),
         )}
       {columns.price &&
-        (multiplier === undefined ? (
+        (rowCoefficient ? (
+          <Tooltip title={priceTooltip}>
+            <Tag
+              color={rowCoefficient.billedTwice ? 'warning' : undefined}
+              size={'small'}
+              style={{ flex: 'none' }}
+            >
+              {rowCoefficient.label}
+            </Tag>
+          </Tooltip>
+        ) : multiplier === undefined ? (
           <div className={styles.price}>{pricePlaceholder}</div>
         ) : (
           <Tooltip title={priceTooltip}>

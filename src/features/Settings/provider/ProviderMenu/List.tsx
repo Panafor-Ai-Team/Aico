@@ -1,5 +1,6 @@
 'use client';
 
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import {
   AccordionHeader,
   AccordionItem,
@@ -12,7 +13,6 @@ import {
   cx,
   type DropdownItem,
   Flexbox,
-  Text,
 } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { ArrowDownUpIcon } from 'lucide-react';
@@ -20,6 +20,8 @@ import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
 import { aiProviderSelectors } from '@/store/aiInfra';
 import { useAiInfraStore } from '@/store/aiInfra/store';
 import { useGlobalStore } from '@/store/global';
@@ -82,8 +84,15 @@ const ProviderList = (props: {
   onProviderSelect: (providerKey: string) => void;
 }) => {
   const { onProviderSelect, mobile } = props;
-  const { t } = useTranslation('modelProvider');
+  const { t, i18n } = useTranslation('modelProvider');
+  const brandName = getLocalizedBrandingName(i18n.language);
   const [open, setOpen] = useState(false);
+
+  const { data: managedStatus } = useClientDataSWR('aico-provider-status', () =>
+    lambdaClient.aicoBilling.getManagedProviderStatus.query(),
+  );
+  // Fail-closed: hide BYOK catalog until API says unmanaged.
+  const aicoManaged = managedStatus?.managed ?? true;
 
   // Accordion states - using array of active keys
   const [expandedKeys, setExpandedKeys] = useState<string[]>(['enabled', 'custom', 'disabled']);
@@ -120,6 +129,21 @@ const ProviderList = (props: {
     isEqual,
   );
 
+  const brandEnabled = useMemo(() => {
+    if (!aicoManaged) return enabledModelProviderList;
+    const openrouter = enabledModelProviderList.find((p) => p.id === 'openrouter');
+    if (openrouter) {
+      return [{ ...openrouter, name: brandName }];
+    }
+    return [
+      {
+        enabled: true,
+        id: 'openrouter',
+        name: brandName,
+      } as (typeof enabledModelProviderList)[number],
+    ];
+  }, [aicoManaged, brandName, enabledModelProviderList]);
+
   // Sort model providers based on sort type
   const sortedDisabledProviders = useMemo(() => {
     const providers = [...disabledModelProviderList];
@@ -149,10 +173,10 @@ const ProviderList = (props: {
 
   return (
     <Flexbox gap={4} paddingInline={4} style={{ paddingBottom: 32 }}>
-      {!mobile && <All onClick={onProviderSelect} />}
+      {!mobile && !aicoManaged && <All onClick={onProviderSelect} />}
       {open && (
         <SortProviderModal
-          defaultItems={enabledModelProviderList}
+          defaultItems={brandEnabled}
           open={open}
           onCancel={() => {
             setOpen(false);
@@ -166,23 +190,25 @@ const ProviderList = (props: {
       >
         <ProviderSection
           contextMenuItems={[]}
-          title={t('menu.list.enabled')}
+          title={aicoManaged ? brandName : t('menu.list.enabled')}
           value="enabled"
           action={
-            <ActionIcon
-              icon={ArrowDownUpIcon}
-              size={'small'}
-              title={t('menu.sort')}
-              onClick={() => setOpen(true)}
-            />
+            aicoManaged ? undefined : (
+              <ActionIcon
+                icon={ArrowDownUpIcon}
+                size={'small'}
+                title={t('menu.sort')}
+                onClick={() => setOpen(true)}
+              />
+            )
           }
         >
-          {enabledModelProviderList.map((item) => (
+          {brandEnabled.map((item) => (
             <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
           ))}
         </ProviderSection>
 
-        {disabledCustomProviderList.length > 0 && (
+        {!aicoManaged && disabledCustomProviderList.length > 0 && (
           <ProviderSection contextMenuItems={[]} title={t('menu.list.custom')} value="custom">
             {disabledCustomProviderList.map((item) => (
               <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
@@ -190,16 +216,18 @@ const ProviderList = (props: {
           </ProviderSection>
         )}
 
-        <ProviderSection
-          action={canSortDisabled ? <Actions dropdownMenu={dropdownMenu} /> : undefined}
-          contextMenuItems={canSortDisabled ? dropdownMenu : []}
-          title={t('menu.list.disabled')}
-          value="disabled"
-        >
-          {sortedDisabledProviders.map((item) => (
-            <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
-          ))}
-        </ProviderSection>
+        {!aicoManaged && (
+          <ProviderSection
+            action={canSortDisabled ? <Actions dropdownMenu={dropdownMenu} /> : undefined}
+            contextMenuItems={canSortDisabled ? dropdownMenu : []}
+            title={t('menu.list.disabled')}
+            value="disabled"
+          >
+            {sortedDisabledProviders.map((item) => (
+              <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
+            ))}
+          </ProviderSection>
+        )}
       </AccordionRoot>
     </Flexbox>
   );
