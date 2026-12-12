@@ -140,6 +140,7 @@
   "telemetry.rows.evolve.title": "Évoluer · Plus vous m’utilisez, mieux je vous connais",
   "telemetry.rows.privacy.desc": "Nous utilisons des données anonymisées pour améliorer continuellement l’expérience. Vous pouvez modifier cela à tout moment dans vos préférences de confidentialité.",
   "telemetry.rows.privacy.title": "Améliorons {{appName}} ensemble",
+  "telemetry.saveFailed": "Impossible d’enregistrer votre choix. Veuillez réessayer.",
   "telemetry.terms": "Conditions Générales",
   "telemetry.title": "Bonjour, je suis {{name}}",
   "telemetry.title2": "Ravi de vous rencontrer~",

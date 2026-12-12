@@ -283,24 +283,15 @@ html.desktop[data-window-fullscreen] body {
     font-size: var(--lobe-density-page-title-font-size);
   }
 
-  /*
-   * RTL fixes for @lobehub/ui Switch / Tabs / Segmented and directional Lucide icons.
-   */
-  :dir(rtl) [role='switch'],
-  html[dir='rtl'] [role='switch'] {
+  /* v6 handles RTL switches and indicators. Its ancestor selector also matches
+     LTR controls inside an RTL page, so let the control's own direction win. */
+  .lobe-switch:dir(ltr) {
     --switch-dir: 1;
-
-    direction: ltr;
   }
 
-  :dir(rtl) [role='tablist'] > [role='presentation'],
-  html[dir='rtl'] [role='tablist'] > [role='presentation'] {
-    --active-tab-left: var(--active-tab-right) !important;
-  }
-
-  :dir(rtl) [data-orientation='horizontal'] > [aria-hidden='true']:first-of-type,
-  html[dir='rtl'] [data-orientation='horizontal'] > [aria-hidden='true']:first-of-type {
-    inset-inline-start: calc(100% - var(--active-item-left) - var(--active-item-width));
+  /* The default container-colored thumb blends into the unselected track. */
+  .lobe-switch[data-unchecked] > .lobe-switch__thumb {
+    background-color: var(--lobe-color-text-secondary);
   }
 
   svg[class*='lucide-panel-left']:dir(rtl),

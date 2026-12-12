@@ -19,7 +19,7 @@ describe('Persian font rendering assets and CSS overrides', () => {
     const css = readFileSync(path.join(REPO_ROOT, 'src/styles/global.css'), 'utf8');
 
     expect(css).toContain(':is(:root, [data-theme]):lang(fa)');
-    expect(css).toContain('Vazirmatn,');
+    expect(css).toMatch(/:lang\(fa\)\s*\{\s*--lobe-font-family:\s*vazirmatn,/i);
     expect(css).toContain("'Vazirmatn Persian'");
     expect(css).toContain('@layer lobe-density');
     expect(css).toContain('letter-spacing: normal;');

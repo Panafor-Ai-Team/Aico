@@ -1,4 +1,3 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
 import { Flexbox, Skeleton } from '@lobehub/ui';
 import { Clock3Icon, ClockArrowUp } from 'lucide-react';
 import { memo } from 'react';
@@ -50,7 +49,6 @@ const Welcome = memo<{ mobile?: boolean }>(({ mobile }) => {
             ),
           }}
           values={{
-            appName: BRANDING_NAME,
             days:
               i18n.language === 'en-US'
                 ? formatEnglishNumber(Number(data?.duration || 1))

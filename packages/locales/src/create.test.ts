@@ -61,17 +61,27 @@ describe('createI18nNext', () => {
     expect(emit.mock.calls.filter(([event]) => event === 'languageChanged')).toHaveLength(1);
   });
 
-  it('refreshes consumers once after the dev English overlay landed', async () => {
+  it('reloads the bundled namespaces once for English in development', async () => {
     vi.stubEnv('NODE_ENV', 'development');
 
     await createI18nNext('en-US').init();
-    await vi.waitFor(() => expect(addResourceBundle).toHaveBeenCalledTimes(4));
+    await vi.waitFor(() => expect(reloadResources).toHaveBeenCalledOnce());
+    expect(reloadResources).toHaveBeenCalledWith(['en-US'], ['chat', 'common', 'error', 'home']);
 
     expect(emit.mock.calls.filter(([event]) => event === 'languageChanged')).toHaveLength(1);
   });
 
-  it('skips the refresh when the app already runs the default language', async () => {
-    await createI18nNext('en-US').init();
+  it('renders the bundled Persian default without a refresh', async () => {
+    await createI18nNext().init();
+    expect(init.mock.calls[0]![0]).toMatchObject({
+      fallbackLng: 'fa-IR',
+      lng: 'fa-IR',
+      resources: {
+        'fa-IR': {
+          chat: { 'agentDeliveries.loadError': 'کارهای تحویل‌شده بارگیری نشدند.' },
+        },
+      },
+    });
     await new Promise((r) => setTimeout(r, 0));
 
     expect(reloadResources).not.toHaveBeenCalled();

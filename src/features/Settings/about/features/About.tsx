@@ -5,7 +5,7 @@ import SiGithub from '@icons-pack/react-simple-icons/icons/SiGithub';
 import SiRss from '@icons-pack/react-simple-icons/icons/SiRss';
 import SiX from '@icons-pack/react-simple-icons/icons/SiX';
 import SiYoutube from '@icons-pack/react-simple-icons/icons/SiYoutube';
-import { BRANDING_EMAIL, BRANDING_NAME, SOCIAL_URL } from '@lobechat/business-const';
+import { BRANDING_EMAIL, getLocalizedBrandingName, SOCIAL_URL } from '@lobechat/business-const';
 import { isDesktop } from '@lobechat/const';
 import { Divider, Flexbox } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
@@ -32,7 +32,7 @@ const styles = stylex.create({
 });
 
 const About = memo<{ mobile?: boolean }>(({ mobile }) => {
-  const { t } = useTranslation('common');
+  const { t, i18n } = useTranslation('common');
 
   // SOCIAL_URL entries are undefined unless a deployment configures them, so
   // filter before rendering — an unbranded build must not show dead links to
@@ -74,7 +74,7 @@ const About = memo<{ mobile?: boolean }>(({ mobile }) => {
     <Form.Group
       collapsible={false}
       style={{ maxWidth: '1024px', width: '100%' }}
-      title={`${t('about')} ${BRANDING_NAME}`}
+      title={`${t('about')} ${getLocalizedBrandingName(i18n.language)}`}
       variant={'filled'}
     >
       <Flexbox gap={20} paddingBlock={20} width={'100%'}>

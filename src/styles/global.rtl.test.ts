@@ -10,31 +10,24 @@ import { describe, expect, it } from 'vitest';
  */
 describe('global RTL control fixes', () => {
   const source = readFileSync(
-    path.join(path.dirname(fileURLToPath(import.meta.url)), 'global.ts'),
+    path.join(path.dirname(fileURLToPath(import.meta.url)), 'global.css'),
     'utf8',
   );
 
-  it('keeps switches LTR under dir=rtl', () => {
-    expect(source).toContain("html[dir='rtl'] [role='switch']");
-    expect(source).toContain(":dir(rtl) [role='switch']");
-    expect(source).toContain('--switch-dir: 1');
-    expect(source).toContain('direction: ltr');
+  it('lets v6 mirror RTL switches and keeps nested LTR tracks moving forward', () => {
+    expect(source).not.toContain("[role='switch']");
+    expect(source).toMatch(/\.lobe-switch:dir\(ltr\)\s*\{\s*--switch-dir: 1;/);
   });
 
-  it('feeds Tabs indicators the right-edge offset under RTL', () => {
-    expect(source).toContain(":dir(rtl) [role='tablist'] > [role='presentation']");
-    expect(source).toContain("html[dir='rtl'] [role='tablist'] > [role='presentation']");
-    // Must override the inline-styled var, hence !important.
-    expect(source).toContain('--active-tab-left: var(--active-tab-right) !important;');
+  it('keeps the off thumb visible on a container-colored surface', () => {
+    expect(source).toMatch(
+      /\.lobe-switch\[data-unchecked\] > \.lobe-switch__thumb\s*\{\s*background-color: var\(--lobe-color-text-secondary\)/,
+    );
   });
 
-  it('mirrors Segmented indicators against the list padding box under RTL', () => {
-    expect(source).toContain(
-      "html[dir='rtl'] [data-orientation='horizontal'] > [aria-hidden='true']:first-of-type",
-    );
-    expect(source).toContain(
-      'inset-inline-start: calc(100% - var(--active-item-left) - var(--active-item-width));',
-    );
+  it('leaves the v6 tabs and segmented indicators to their native direction-aware offsets', () => {
+    expect(source).not.toContain('--active-tab-left');
+    expect(source).not.toContain('--active-item-left');
   });
 
   it('mirrors every lucide panel icon under RTL by its svg class', () => {
@@ -71,15 +64,5 @@ describe('global RTL control fixes', () => {
       expect(file).toContain('icon={ArrowLeft}');
       expect(file).not.toMatch(/ArrowRight\s*:\s*ArrowLeft/);
     }
-  });
-
-  it('does not rely on approaches that cannot work for absolutely positioned indicators', () => {
-    // `direction: ltr` on the indicator itself is ignored: logical insets map
-    // through the containing block's direction.
-    expect(source).not.toMatch(
-      /\[role='tablist'\] > \[role='presentation'\][\s\S]*?direction:\s*ltr/,
-    );
-    // inset-inline: auto wiped the physical left offset under RTL.
-    expect(source).not.toContain('inset-inline: auto');
   });
 });

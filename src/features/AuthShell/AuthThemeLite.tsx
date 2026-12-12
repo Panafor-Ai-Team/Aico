@@ -10,6 +10,7 @@ import * as m from 'motion/react-m';
 import { memo, type PropsWithChildren, useEffect } from 'react';
 
 import { useLocaleThemeFont } from '@/hooks/useLocaleThemeFont';
+import { useUILocale } from '@/hooks/useUILocale';
 import Image from '@/libs/next/Image';
 import Link from '@/libs/next/Link';
 
@@ -20,6 +21,7 @@ interface AuthThemeLiteProps extends PropsWithChildren {
 
 const AuthThemeLite = memo<AuthThemeLiteProps>(({ children }) => {
   const { fontFamily, fontURL } = useLocaleThemeFont();
+  const ui = useUILocale();
 
   useEffect(() => {
     const { style } = document.documentElement;
@@ -29,6 +31,7 @@ const AuthThemeLite = memo<AuthThemeLiteProps>(({ children }) => {
 
   return (
     <ConfigProvider
+      {...ui}
       enableCustomFonts={false}
       motion={m}
       config={{

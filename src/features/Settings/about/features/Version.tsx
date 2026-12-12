@@ -1,4 +1,4 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import {
   getElectronIpc,
   type UpdaterState,
@@ -63,7 +63,7 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
       s.useCheckServerVersion,
       s.useCheckLatestVersion,
     ]);
-  const { t } = useTranslation(['common', 'setting', 'electron']);
+  const { t, i18n } = useTranslation(['common', 'setting', 'electron']);
 
   useCheckServerVersion();
 
@@ -247,7 +247,9 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
           </Block>
         </a>
         <Flexbox align={'flex-start'} gap={6}>
-          <div style={{ fontSize: 18, fontWeight: 'bolder' }}>{BRANDING_NAME}</div>
+          <div style={{ fontSize: 18, fontWeight: 'bolder' }}>
+            {getLocalizedBrandingName(i18n.language)}
+          </div>
           <Flexbox gap={6} horizontal={!mobile}>
             <Tag
               style={{ cursor: devDockGestureEnabled ? 'pointer' : 'default' }}

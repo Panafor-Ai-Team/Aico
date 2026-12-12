@@ -14,6 +14,7 @@ import { memo, type PropsWithChildren, useEffect } from 'react';
 
 import { useIsDark } from '@/hooks/useIsDark';
 import { useLocaleThemeFont } from '@/hooks/useLocaleThemeFont';
+import { useUILocale } from '@/hooks/useUILocale';
 import Image from '@/libs/next/Image';
 import Link from '@/libs/next/Link';
 import { sx } from '@/styles/sx';
@@ -32,6 +33,7 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
   const isDark = useIsDark();
   const appearance = isDark ? 'dark' : 'light';
   const { fontFamily, fontURL } = useLocaleThemeFont();
+  const ui = useUILocale();
 
   useEffect(() => {
     const { style } = document.documentElement;
@@ -64,6 +66,7 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
     <div {...sx(styles.root, 'control-plane-layout')}>
       {!!fontURL && <FontLoader url={fontURL} />}
       <ConfigProvider
+        {...ui}
         enableCustomFonts={false}
         motion={m}
         config={{

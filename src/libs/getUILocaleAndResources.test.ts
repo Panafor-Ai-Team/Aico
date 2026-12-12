@@ -8,6 +8,20 @@ const translateFromUILocaleResources = (
 ) => Object.assign({}, ...Object.values(resources))[key];
 
 describe('getUILocaleAndResources', () => {
+  it('uses Persian controls instead of the built-in English labels', async () => {
+    const { resources, locale } = await getUILocaleAndResources('fa-IR');
+    expect(locale).toBe('fa-IR');
+    expect(resources.app).toMatchObject({
+      'combobox.search': 'جستجو',
+      'datePicker.placeholder': 'انتخاب تاریخ',
+      'image.download': 'دانلود',
+      'modal.cancel': 'لغو',
+      'progress.ofTotal': '{value} از {total}',
+      'table.searchRows': 'جستجو در ردیف‌ها',
+      'video.play': 'پخش',
+    });
+  });
+
   it('should return zh-CN locale and zhCn resources for zh-CN', async () => {
     const result = await getUILocaleAndResources('zh-CN');
     expect(result.locale).toBe('zh-CN');
@@ -76,13 +90,20 @@ describe('getUILocaleAndResources', () => {
     expect(result.resources).toBeDefined();
   });
 
+  it('uses the Persian product default for unsupported locale tags', async () => {
+    const result = await getUILocaleAndResources('unknown-locale');
+    expect(result.locale).toBe('fa-IR');
+    expect(result.resources.app['modal.cancel']).toBe('لغو');
+  });
+
   it('should fallback to @lobehub/ui builtin resources if business ui.json is missing', async () => {
     vi.resetModules();
     vi.doMock('@/../locales/en-US/ui.json', () => ({ default: null }));
 
     const { getUILocaleAndResources: getWithFallback } = await import('./getUILocaleAndResources');
-    const result = await getWithFallback('unknown-locale');
+    const result = await getWithFallback('en-US');
     expect(result.locale).toBe('en-US');
-    expect(result.resources).toBeDefined();
+    expect(result.resources.app['modal.cancel']).toBe('Cancel');
+    vi.doUnmock('@/../locales/en-US/ui.json');
   });
 });

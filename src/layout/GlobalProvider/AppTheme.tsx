@@ -10,14 +10,12 @@ import { ConfigProvider, FontLoader, setLobeTheme } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import * as m from 'motion/react-m';
 import { type ReactNode } from 'react';
-import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo } from 'react';
 
 import Link from '@/components/Link';
 import { LOBE_THEME_NEUTRAL_COLOR, LOBE_THEME_PRIMARY_COLOR } from '@/const/theme';
 import { useLocaleThemeFont } from '@/hooks/useLocaleThemeFont';
-import { getUILocaleAndResources } from '@/libs/getUILocaleAndResources';
-import type { UILocaleResources } from '@/libs/getUILocaleAndResources.utils';
-import { resolveUILocale } from '@/libs/getUILocaleAndResources.utils';
+import { useUILocale } from '@/hooks/useUILocale';
 import Image from '@/libs/next/Image';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -83,29 +81,10 @@ const AppTheme = memo<AppThemeProps>(
         }),
       [customFontFamily, language, localePrimaryFontFamily, userFontFamily, userFontFamilyCode],
     );
-    const [uiResources, setUIResources] = useState<UILocaleResources>();
-    const [uiLocale, setUILocale] = useState(() => resolveUILocale(language).uiLocale);
+    const ui = useUILocale(language);
 
     useEffect(() => {
       applyDocumentDirection(language);
-    }, [language]);
-
-    useEffect(() => {
-      let mounted = true;
-      setUILocale(resolveUILocale(language).uiLocale);
-      getUILocaleAndResources(language)
-        .then(({ locale, resources }) => {
-          if (mounted) {
-            setUILocale(locale);
-            setUIResources(resources);
-          }
-        })
-        .catch((error) => {
-          console.error('Failed to load UI locale resources:', error);
-        });
-      return () => {
-        mounted = false;
-      };
     }, [language]);
 
     useEffect(() => {
@@ -149,10 +128,9 @@ const AppTheme = memo<AppThemeProps>(
 
     return (
       <ConfigProvider
+        {...ui}
         enableCustomFonts={false}
-        locale={uiLocale}
         motion={m}
-        resources={uiResources}
         config={{
           aAs: Link,
           imgAs: Image,

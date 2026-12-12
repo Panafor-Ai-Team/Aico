@@ -28,7 +28,7 @@ describe('branding env configuration', () => {
     expect(BRANDING_LOGO_URL).toBe('/app-icons/icon-192x192.png');
     expect(getLocalizedBrandingName('fa-IR')).toBe('پاناچت');
     expect(getLocalizedBrandingName('en-US')).toBe('Panachat');
-    expect(getLocalizedBrandingInboxName('fa-IR')).toBe('پاناچت AI');
+    expect(getLocalizedBrandingInboxName('fa-IR')).toBe('دستیار هوشمند پاناچت');
     expect(getLocalizedBrandingInboxName('en-US')).toBe('Panachat AI');
   });
 
@@ -38,13 +38,19 @@ describe('branding env configuration', () => {
     vi.stubEnv('NEXT_PUBLIC_BRANDING_CLOUD_NAME', 'Custom Cloud');
     vi.stubEnv('NEXT_PUBLIC_BRANDING_NAME_FA', 'اپ سفارشی');
 
-    const { BRANDING_NAME, ORG_NAME, BRANDING_CLOUD_NAME, BRANDING_NAME_FA } =
-      await import('./branding');
+    const {
+      BRANDING_NAME,
+      ORG_NAME,
+      BRANDING_CLOUD_NAME,
+      BRANDING_NAME_FA,
+      getLocalizedBrandingInboxName,
+    } = await import('./branding');
 
     expect(BRANDING_NAME).toBe('Custom App');
     expect(ORG_NAME).toBe('Custom Org');
     expect(BRANDING_CLOUD_NAME).toBe('Custom Cloud');
     expect(BRANDING_NAME_FA).toBe('اپ سفارشی');
+    expect(getLocalizedBrandingInboxName('fa')).toBe('دستیار هوشمند اپ سفارشی');
   });
 
   it('leaves Reply-To unset by default for self-hosted deployments', async () => {

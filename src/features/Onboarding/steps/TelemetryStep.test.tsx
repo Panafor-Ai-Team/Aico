@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import TelemetryStep from './TelemetryStep';
 
@@ -14,7 +14,7 @@ vi.mock('react-i18next', () => ({
     t: (key: string, opts?: Record<string, string>) => {
       if (key === 'telemetry.title') return `سلام، من ${opts?.name ?? ''} هستم`;
       if (key === 'telemetry.rows.privacy.title')
-        return `بیاین با هم ${opts?.appName ?? ''} رو بهتر کنیم`;
+        return `ارسال داده‌های ناشناس برای بهبود ${opts?.appName ?? ''}`;
       return key;
     },
   }),
@@ -31,12 +31,63 @@ vi.mock('@/components/ScriptAwareTypewriter', () => ({
   },
 }));
 
+const updateGeneralConfig = vi.fn();
+let savedTelemetry = true;
+
+vi.mock('@/store/user/selectors', () => ({
+  userGeneralSettingsSelectors: { telemetry: () => savedTelemetry },
+}));
+
 vi.mock('@/store/user', () => ({
-  useUserStore: (selector: (s: { updateGeneralConfig: () => void }) => unknown) =>
-    selector({ updateGeneralConfig: vi.fn() }),
+  useUserStore: (selector: (s: { updateGeneralConfig: typeof updateGeneralConfig }) => unknown) =>
+    selector({ updateGeneralConfig }),
 }));
 
 describe('TelemetryStep', () => {
+  beforeEach(() => {
+    updateGeneralConfig.mockReset().mockResolvedValue(undefined);
+    savedTelemetry = true;
+  });
+
+  it('keeps an opt-out when returning and saves the final choice after toggling twice', async () => {
+    savedTelemetry = false;
+    const onNext = vi.fn();
+    render(<TelemetryStep onNext={onNext} />);
+    const label = screen.getByText(/ارسال داده‌های ناشناس/);
+    const control = screen.getByRole('switch', { name: label.textContent! });
+    const notice = screen.getByText('telemetry.agreement');
+
+    expect(control).toHaveAttribute('aria-checked', 'false');
+    expect(notice).not.toBeVisible();
+    fireEvent.click(label);
+    expect(control).toHaveAttribute('aria-checked', 'true');
+    expect(notice).toBeVisible();
+    fireEvent.click(control);
+    expect(control).toHaveAttribute('aria-checked', 'false');
+    expect(notice).not.toBeVisible();
+    expect(updateGeneralConfig).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText('telemetry.next'));
+    await waitFor(() => expect(onNext).toHaveBeenCalledOnce());
+    expect(updateGeneralConfig).toHaveBeenCalledWith({ telemetry: false });
+  });
+
+  it('lets the user retry a failed save without losing their choice or advancing early', async () => {
+    const onNext = vi.fn();
+    render(<TelemetryStep onNext={onNext} />);
+    const control = screen.getByRole('switch');
+    expect(control).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(control);
+    updateGeneralConfig.mockRejectedValueOnce(new Error('offline'));
+    fireEvent.click(screen.getByText('telemetry.next'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('telemetry.saveFailed');
+    expect(onNext).not.toHaveBeenCalled();
+    expect(control).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(screen.getByText('telemetry.next'));
+    await waitFor(() => expect(onNext).toHaveBeenCalledOnce());
+    expect(updateGeneralConfig).toHaveBeenLastCalledWith({ telemetry: false });
+  });
+
   it('uses ScriptAwareTypewriter with localized branding for RTL languages', () => {
     capturedSentences.length = 0;
 
@@ -48,6 +99,6 @@ describe('TelemetryStep', () => {
     expect(screen.getByTestId('script-aware-typewriter').textContent).toBe(
       `سلام، من ${expectedInbox} هستم`,
     );
-    expect(screen.getByText(`بیاین با هم ${expectedBrand} رو بهتر کنیم`)).toBeTruthy();
+    expect(screen.getByText(`ارسال داده‌های ناشناس برای بهبود ${expectedBrand}`)).toBeTruthy();
   });
 });

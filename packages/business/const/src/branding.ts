@@ -171,7 +171,7 @@ export const getLocalizedBrandingName = (locale?: string | null) =>
 export const BRANDING_INBOX_NAME = `${BRANDING_NAME} AI`;
 
 /** Persian inbox assistant title for fa-* locales. */
-export const BRANDING_INBOX_NAME_FA = `${BRANDING_NAME_FA} AI`;
+export const BRANDING_INBOX_NAME_FA = `دستیار هوشمند ${BRANDING_NAME_FA}`;
 
 /** Inbox assistant display name for the given locale. */
 export const getLocalizedBrandingInboxName = (locale?: string | null) =>

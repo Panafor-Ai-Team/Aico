@@ -1,6 +1,5 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
 import { Button, confirmModal, Icon, Switch, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { HardDriveDownload } from 'lucide-react';
@@ -106,7 +105,7 @@ const AdvancedActions = () => {
             }}
           />
         ),
-        desc: t('analytics.telemetry.desc', { appName: BRANDING_NAME }),
+        desc: t('analytics.telemetry.desc'),
         label: (
           <SettingsSearchAnchor id={'storage-telemetry'}>
             {t('analytics.telemetry.title')}
