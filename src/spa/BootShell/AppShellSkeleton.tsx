@@ -68,11 +68,14 @@ const styles = stylex.create({
   },
   // Floated rather than stacked in flow: a caption that joins the column would
   // push the brand mark off the center it shares with the app that replaces it.
+  // Use flex centering across `insetInline: 0` instead of `insetInlineStart: '50%'`
+  // + `translateX(-50%)`, which misaligns to the left in RTL.
   hint: {
     position: 'absolute',
     insetBlockStart: 'calc(100% + 8px)',
-    insetInlineStart: '50%',
-    transform: 'translateX(-50%)',
+    insetInline: 0,
+    display: 'flex',
+    justifyContent: 'center',
     fontSize: '13px',
     whiteSpace: 'nowrap',
   },

@@ -1,4 +1,7 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
 import { getLocalizedBrandingName } from '@lobechat/business-const';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -41,5 +44,15 @@ describe('AppShellSkeleton custom branding', () => {
 
     expect(screen.queryByTestId('lobehub-brand')).toBeNull();
     expect(screen.getByText(getLocalizedBrandingName('fa-IR'))).toBeTruthy();
+  });
+
+  it('centers the loading hint without RTL-broken insetInlineStart + translateX(-50%)', () => {
+    const src = readFileSync(path.join(__dirname, 'AppShellSkeleton.tsx'), 'utf8');
+    const hintBlock = src.match(/hint:\s*\{[^}]+\}/)?.[0] ?? '';
+
+    expect(hintBlock).toMatch(/insetInline:\s*0/);
+    expect(hintBlock).toMatch(/justifyContent:\s*'center'/);
+    expect(hintBlock).not.toMatch(/insetInlineStart/);
+    expect(hintBlock).not.toMatch(/translateX/);
   });
 });
