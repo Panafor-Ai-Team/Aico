@@ -3,72 +3,240 @@
  * excluded: browsers download only the weights they use with static files. */
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Thin.woff2') format('woff2');
   font-weight: 100;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Thin.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-ExtraLight.woff2') format('woff2');
   font-weight: 200;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-ExtraLight.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Light.woff2') format('woff2');
   font-weight: 300;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Light.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Regular.woff2') format('woff2');
   font-weight: 400;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Regular.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Medium.woff2') format('woff2');
   font-weight: 500;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Medium.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-SemiBold.woff2') format('woff2');
   font-weight: 600;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-SemiBold.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Bold.woff2') format('woff2');
   font-weight: 700;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Bold.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-ExtraBold.woff2') format('woff2');
   font-weight: 800;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-ExtraBold.woff2') format('woff2');
 }
 
 @font-face {
   font-family: Vazirmatn;
-  src: url('./Vazirmatn-Black.woff2') format('woff2');
   font-weight: 900;
   font-style: normal;
+
   font-display: swap;
+  src: url('./Vazirmatn-Black.woff2') format('woff2');
+}
+
+/* Script-scoped alias so non-Persian UI locales (en-US, fr-FR) keep their Latin
+ * font stack while rendering any Arabic/Persian characters in Vazirmatn.
+ * Browsers only fetch these woff2 files when a glyph in unicode-range is used. */
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 100;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Thin.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 200;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-ExtraLight.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 300;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Light.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 400;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Regular.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 500;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Medium.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 600;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-SemiBold.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 700;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Bold.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 800;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-ExtraBold.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+@font-face {
+  font-family: 'Vazirmatn Persian';
+  font-weight: 900;
+  font-style: normal;
+
+  font-display: swap;
+  src: url('./Vazirmatn-Black.woff2') format('woff2');
+  unicode-range:
+    U+0600-06FF, U+0750-077F, U+08A0-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF,
+    U+FE70-FEFF;
+}
+
+/* Also ensure auth / error / standalone shells (which don't import src/styles/global.css)
+ * get Vazirmatn on :root / [data-theme] and script-scoped Persian fallback from first paint. */
+:root,
+[data-theme] {
+  --lobe-font-family:
+    geist, -apple-system, blinkmacsystemfont, 'Segoe UI Variable Display', 'Segoe UI', roboto,
+    'Helvetica Neue', arial, 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic',
+    tahoma, 'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui,
+    sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --lobe-font-family-code:
+    'Geist Mono', ui-monospace, sfmono-regular, 'SF Mono', menlo, 'Cascadia Code', consolas,
+    'Liberation Mono', 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+:is(:root, [data-theme]):lang(fa) {
+  --lobe-font-family:
+    vazirmatn, geist, -apple-system, blinkmacsystemfont, 'Segoe UI Variable Display', 'Segoe UI',
+    roboto, 'Helvetica Neue', arial, 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --lobe-font-family-code:
+    'Geist Mono', ui-monospace, sfmono-regular, 'SF Mono', menlo, 'Cascadia Code', consolas,
+    'Liberation Mono', 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+@layer lobe-density {
+  :is(html:lang(fa), [dir='rtl'])
+    :is(h1, h2, h3, h4, h5, h6, p, li, a, button, label, span, div):not(
+      code,
+      pre,
+      kbd,
+      input,
+      textarea,
+      [dir='ltr'],
+      [dir='ltr'] *
+    ) {
+    letter-spacing: normal;
+  }
 }

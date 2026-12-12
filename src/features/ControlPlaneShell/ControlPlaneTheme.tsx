@@ -64,6 +64,7 @@ const ControlPlaneTheme = memo<PropsWithChildren>(({ children }) => {
     <div {...sx(styles.root, 'control-plane-layout')}>
       {!!fontURL && <FontLoader url={fontURL} />}
       <ConfigProvider
+        enableCustomFonts={false}
         motion={m}
         config={{
           aAs: Link,

@@ -18,7 +18,7 @@ interface AuthThemeLiteProps extends PropsWithChildren {
   globalCDN?: boolean;
 }
 
-const AuthThemeLite = memo<AuthThemeLiteProps>(({ children, globalCDN }) => {
+const AuthThemeLite = memo<AuthThemeLiteProps>(({ children }) => {
   const { fontFamily, fontURL } = useLocaleThemeFont();
 
   useEffect(() => {
@@ -29,6 +29,7 @@ const AuthThemeLite = memo<AuthThemeLiteProps>(({ children, globalCDN }) => {
 
   return (
     <ConfigProvider
+      enableCustomFonts={false}
       motion={m}
       config={{
         aAs: Link,

@@ -79,6 +79,12 @@
         var rtl = ['ar', 'arc', 'dv', 'fa', 'ha', 'he', 'khw', 'ks', 'ku', 'ps', 'ur', 'yi'];
         document.documentElement.dir =
           rtl.indexOf(locale.split('-')[0].toLowerCase()) >= 0 ? 'rtl' : 'ltr';
+        if (document.head) {
+          var fl = document.createElement('link');
+          fl.rel = 'stylesheet';
+          fl.href = '/fonts/vazirmatn/font-face.css';
+          document.head.appendChild(fl);
+        }
       })();
     </script>
     <script>

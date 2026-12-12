@@ -161,7 +161,7 @@ export const ErrorBoundary = ({ resetPath }: ErrorBoundaryProps) => {
   }, [error]);
 
   return (
-    <ConfigProvider motion={m}>
+    <ConfigProvider enableCustomFonts={false} motion={m}>
       <ThemeScope appearance={appearance}>
         <ErrorCapture error={error} resetPath={resetPath} />
       </ThemeScope>

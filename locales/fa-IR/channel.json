@@ -174,5 +174,7 @@
   "unarchiveSuccess": "کانال از بایگانی خارج شد",
   "unarchiveThread": "خارج کردن موضوع از بایگانی",
   "unarchiveThreadSuccess": "موضوع از بایگانی خارج شد",
-  "unnamedAgent": "عامل بدون نام"
+  "unnamedAgent": "عامل بدون نام",
+  "userCard.lobotNotOpened": "اپلیکیشن دسکتاپ باز نشد. ابتدا این صفحه را در مرورگر باز کنید یا اپلیکیشن دسکتاپ را نصب کنید.",
+  "userCard.openInLobot": "باز کردن در اپلیکیشن دسکتاپ"
 }

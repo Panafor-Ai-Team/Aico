@@ -56,16 +56,9 @@ export interface AppThemeProps {
 }
 
 const AppTheme = memo<AppThemeProps>(
-  ({
-    children,
-    defaultPrimaryColor,
-    defaultNeutralColor,
-    globalCDN,
-    customFontURL,
-    customFontFamily,
-  }) => {
+  ({ children, defaultPrimaryColor, defaultNeutralColor, customFontURL, customFontFamily }) => {
     const language = useGlobalStore(systemStatusSelectors.language);
-    const { fontFamily: localeFontFamily, fontURL } = useLocaleThemeFont({
+    const { primaryFontFamily: localePrimaryFontFamily, fontURL } = useLocaleThemeFont({
       customFontFamily,
       customFontURL,
       language,
@@ -83,12 +76,12 @@ const AppTheme = memo<AppThemeProps>(
     const { fontFamily, fontFamilyCode } = useMemo(
       () =>
         resolveFontFamilyOverride({
-          customFontFamily: localeFontFamily ?? customFontFamily,
+          customFontFamily: localePrimaryFontFamily ?? customFontFamily,
           locale: resolveLang(language),
           userFontFamily,
           userFontFamilyCode,
         }),
-      [customFontFamily, language, localeFontFamily, userFontFamily, userFontFamilyCode],
+      [customFontFamily, language, localePrimaryFontFamily, userFontFamily, userFontFamilyCode],
     );
     const [uiResources, setUIResources] = useState<UILocaleResources>();
     const [uiLocale, setUILocale] = useState(() => resolveUILocale(language).uiLocale);
@@ -156,6 +149,7 @@ const AppTheme = memo<AppThemeProps>(
 
     return (
       <ConfigProvider
+        enableCustomFonts={false}
         locale={uiLocale}
         motion={m}
         resources={uiResources}

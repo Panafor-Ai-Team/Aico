@@ -34,5 +34,25 @@ describe('resolveFontFamilyOverride', () => {
     expect(fontFamily).toBeUndefined();
     expect(fontFamilyCode?.startsWith('"JetBrains Mono","Geist Mono",')).toBe(true);
     expect(fontFamilyCode).toContain('"Hiragino Sans"');
+    expect(fontFamilyCode).toContain('"Vazirmatn Persian"');
+  });
+
+  it('keeps Vazirmatn first without duplication for fa-IR', () => {
+    const { fontFamily } = resolveFontFamilyOverride({
+      customFontFamily: 'Vazirmatn',
+      locale: 'fa-IR',
+    });
+
+    expect(fontFamily?.startsWith('Vazirmatn,Geist,')).toBe(true);
+    expect(fontFamily?.split('Vazirmatn')).toHaveLength(2);
+  });
+
+  it('preserves Vazirmatn Persian fallback ahead of system Arabic fonts for custom Latin fonts', () => {
+    const { fontFamily } = resolveFontFamilyOverride({
+      locale: 'fa-IR',
+      userFontFamily: 'Inter',
+    });
+
+    expect(fontFamily).toContain('"Vazirmatn Persian","SF Arabic"');
   });
 });

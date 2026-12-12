@@ -408,7 +408,7 @@ export default {
   'channel.slack.webhookMigrationDesc':
     'Socket Mode provides real-time event delivery via WebSocket without exposing a public HTTP endpoint. To migrate, enable Socket Mode in your Slack app settings, generate an App-Level Token, then switch the Connection Mode to WebSocket under Connection options on the Connect tab.',
   'channel.secretTokenHint':
-    "Used to verify webhook requests from Telegram. Leave blank and {{appName}} derives one for this bot — verification is always on.",
+    'Used to verify webhook requests from Telegram. Leave blank and {{appName}} derives one for this bot — verification is always on.',
   'channel.secretTokenPlaceholder': 'Leave blank to auto-generate',
   'channel.telegram.description': 'Connect this agent to Telegram for private and group chats.',
   'channel.testConnection': 'Test Connection',
@@ -990,11 +990,11 @@ export default {
   'share.settings.link.modelDisabledTitle': 'Switch model providers to enable sharing',
   'share.settings.link.changeModel': 'Change model',
   'share.settings.modelRestriction.title':
-    "Sharing is on: models are limited to the {{appName}} provider",
+    'Sharing is on: models are limited to the {{appName}} provider',
   'share.settings.modelRestriction.description':
     'To choose a model from another provider, turn off sharing first.',
   'share.settings.link.modelDisabled':
-    "Your current model uses another provider. Choose a model provided by {{appName}}, then turn on sharing.",
+    'Your current model uses another provider. Choose a model provided by {{appName}}, then turn on sharing.',
   'share.settings.link.slugError.invalid':
     'Use lowercase letters, numbers and hyphens only, and don’t start or end with a hyphen.',
   'share.settings.link.slugError.reserved': 'This word is reserved. Please pick another one.',
@@ -1240,10 +1240,10 @@ export default {
   'share.visitor.profile.freeNote': 'Free · paid for by the creator',
   'share.visitor.profile.freeNoteWorkspace': 'Free · paid for by the Workspace',
   'share.visitor.profile.lobotFallback.description':
-    'If Lobot is not installed yet, download it to chat with this Agent from your desktop, or keep chatting in the browser.',
-  'share.visitor.profile.lobotFallback.download': 'Download Lobot',
-  'share.visitor.profile.lobotFallback.title': 'Lobot didn’t open',
-  'share.visitor.profile.openInLobot': 'Open in Lobot',
+    'If the desktop app is not installed yet, download it to chat with this Agent from your desktop, or keep chatting in the browser.',
+  'share.visitor.profile.lobotFallback.download': 'Download Desktop App',
+  'share.visitor.profile.lobotFallback.title': 'Desktop app didn’t open',
+  'share.visitor.profile.openInLobot': 'Open in Desktop App',
   'share.visitor.profile.metrics.conversations': 'Topics',
   'share.visitor.profile.metrics.conversationsCaption': 'started so far',
   'share.visitor.profile.metrics.tools': 'Open tools',
@@ -1290,7 +1290,7 @@ export default {
   'share.visitor.tip.tipped': 'You’ve tipped {{amount}} so far',
   'share.visitor.tip.title': 'Tip this Agent',
   'share.visitor.tip.unavailable': 'This Agent isn’t accepting tips right now.',
-  'share.visitor.topBar.home': "Go to my {{appName}}",
+  'share.visitor.topBar.home': 'Go to my {{appName}}',
   'share.visitor.upload.creatorStorageBlocked':
     "This Agent's upload space is full. Ask its creator to free up room or raise the cap.",
   'share.visitor.upload.fileTooLarge': 'Files must be under {{max}}.',

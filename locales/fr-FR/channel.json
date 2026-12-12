@@ -333,6 +333,8 @@
   "unarchiveThreadSuccess": "Fil désarchivé",
   "unnamedAgent": "Agent sans nom",
   "unreadMentions": "Mentions non lues : {{count}}",
+  "userCard.lobotNotOpened": "L'application de bureau ne s'est pas ouverte. Ouvrez d'abord cette page dans votre navigateur ou installez l'application de bureau.",
+  "userCard.openInLobot": "Ouvrir dans l'application de bureau",
   "visibilityFailed": "Impossible de modifier qui peut voir le canal. Réessayez.",
   "visibilityForbidden": "Seul le propriétaire du canal ou un administrateur peut modifier qui peut le voir."
 }

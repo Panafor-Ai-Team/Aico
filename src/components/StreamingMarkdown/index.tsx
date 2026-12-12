@@ -43,7 +43,13 @@ const StreamingMarkdown = memo<StreamingMarkdownProps>(({ children, maxHeight = 
         onScroll: handleScroll,
       }}
     >
-      <Markdown animated style={{ overflow: 'unset' }} variant={'chat'}>
+      {/* Per-character stream spans break Arabic/Persian cursive joining. */}
+      <Markdown
+        animated
+        streamAnimationGranularity={'word'}
+        style={{ overflow: 'unset' }}
+        variant={'chat'}
+      >
         {children}
       </Markdown>
     </ScrollArea>

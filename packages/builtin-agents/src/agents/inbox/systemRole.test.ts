@@ -1,19 +1,25 @@
+import { promptAssistantName } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
-import { getAgentRuntimeConfig } from '../../index';
+import { getAgentRuntimeConfig, PERSIAN_NATURAL_TONE_INSTRUCTION } from '../../index';
 import { createSystemRole } from './systemRole';
 
+const DEFAULT_ASSISTANT = promptAssistantName('Lobe');
+
 describe('inbox createSystemRole', () => {
-  it('defaults to Lobe when the assistant has no custom name', () => {
-    expect(createSystemRole()).toContain('You are Lobe, an AI Agent');
-    expect(createSystemRole()).not.toMatch(/language/i);
+  it('defaults to the branded assistant name when the assistant has no custom name', () => {
+    const prompt = createSystemRole();
+
+    expect(prompt).toContain(`You are ${DEFAULT_ASSISTANT}, an AI Agent`);
+    expect(prompt).not.toMatch(/Preferred reply language/i);
+    expect(prompt).toContain(PERSIAN_NATURAL_TONE_INSTRUCTION);
   });
 
   it('introduces the user-given name instead of the product default', () => {
     const result = createSystemRole({ name: '芙莉莲' });
 
     expect(result).toContain('You are 芙莉莲, an AI Agent');
-    expect(result).not.toContain('You are Lobe');
+    expect(result).not.toContain(`You are ${DEFAULT_ASSISTANT}`);
   });
 
   it('carries the role title alongside the name', () => {
@@ -24,12 +30,14 @@ describe('inbox createSystemRole', () => {
 
   it('uses the title as identity when there is no name', () => {
     expect(createSystemRole({ title: 'Health Assistant' })).toContain(
-      'You are Lobe (Health Assistant), an AI Agent',
+      `You are ${DEFAULT_ASSISTANT} (Health Assistant), an AI Agent`,
     );
   });
 
   it('treats blank identity values as absent', () => {
-    expect(createSystemRole({ name: '  ', title: '' })).toContain('You are Lobe, an AI Agent');
+    expect(createSystemRole({ name: '  ', title: '' })).toContain(
+      `You are ${DEFAULT_ASSISTANT}, an AI Agent`,
+    );
   });
 
   it('uses the explicitly selected reply language', () => {

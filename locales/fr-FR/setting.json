@@ -1072,6 +1072,7 @@
   "hotkey.updateError": "Échec de la mise à jour du raccourci : erreur réseau ou système",
   "hotkey.updateErrorRetry": "Impossible d’enregistrer ce raccourci. Réessayez.",
   "hotkey.updateSuccess": "Raccourci mis à jour avec succès",
+  "identity.mail.desc": "Une boîte e-mail dédiée sur laquelle l'agent peut recevoir des e-mails et y répondre.",
   "llm.aesGcm": "Vos clés et l'adresse du proxy seront chiffrées à l'aide de l'algorithme <1>AES-GCM</1>",
   "llm.apiKey.desc": "Veuillez saisir votre clé API {{name}}",
   "llm.apiKey.placeholder": "Clé API {{name}}",

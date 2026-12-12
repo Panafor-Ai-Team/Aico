@@ -62,7 +62,7 @@ export default {
   'environment.configurationFailed': 'Could not load this Agent’s settings. Try again.',
   'environment.configurationLoading': 'Loading this Agent’s settings…',
   'environment.connectorUpgradeRequired':
-    "This device’s {{appName}} connector needs an update. Update {{appName}} Desktop or the {{appName}} CLI on that device, then reconnect and try again.",
+    'This device’s {{appName}} connector needs an update. Update {{appName}} Desktop or the {{appName}} CLI on that device, then reconnect and try again.',
   'environment.deviceLabel': 'Device for {{name}}',
   'environment.deviceOffline': 'This device is offline. Reconnect it or choose another device.',
   'environment.deviceUnreachable':
@@ -397,13 +397,13 @@ export default {
   'userCard.action.requestSent': 'Request sent',
   'userCard.backHome': 'Back to home',
   'userCard.lobotNotOpened':
-    "Lobot didn't open. In WeChat, open this page in your browser first; otherwise install Lobot.",
+    "The desktop app didn't open. Open this page in your browser first, or install the desktop app.",
   'userCard.notFound.description': 'The link may be wrong, or this account no longer exists.',
   'userCard.notFound.title': 'User not found',
-  'userCard.openInLobot': 'Open in Lobot app',
+  'userCard.openInLobot': 'Open in Desktop App',
   'userCard.requestReceived': 'Wants to add you as a contact',
   'userCard.self': 'This is you',
   'userCard.unavailable.description': 'Contacts are not available for your account yet.',
   'userCard.unavailable.title': 'Contacts unavailable',
-  'userCard.unnamed': "{{appName}} user",
+  'userCard.unnamed': '{{appName}} user',
 };

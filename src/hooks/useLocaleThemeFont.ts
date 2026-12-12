@@ -6,6 +6,7 @@ import { resolveUILocale } from '@/libs/getUILocaleAndResources.utils';
 import {
   getLocaleFontConfig,
   mergeThemeFontFamily,
+  PERSIAN_FONT_URL,
 } from '@/utils/client/localeFont';
 
 export interface UseLocaleThemeFontOptions {
@@ -18,6 +19,7 @@ export interface UseLocaleThemeFontOptions {
 export interface LocaleThemeFontResult {
   fontFamily: string | undefined;
   fontURL: string | undefined;
+  primaryFontFamily: string | undefined;
 }
 
 export const useLocaleThemeFont = (
@@ -45,6 +47,11 @@ export const useLocaleThemeFont = (
 
   return {
     fontFamily: mergeThemeFontFamily(primaryFontFamily, antdTheme.fontFamily),
-    fontURL: customFontURL ?? localeFont?.fontURL,
+    // Always load the self-hosted Vazirmatn stylesheet so Persian text renders in
+    // Vazirmatn even when the UI locale is en-US or fr-FR (non-fa locales use the
+    // unicode-range-scoped `Vazirmatn Persian` alias and download 0 bytes unless
+    // Arabic/Persian glyphs appear on screen).
+    fontURL: customFontURL ?? localeFont?.fontURL ?? PERSIAN_FONT_URL,
+    primaryFontFamily,
   };
 };

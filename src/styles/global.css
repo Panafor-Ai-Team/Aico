@@ -322,4 +322,53 @@ html.desktop[data-window-fullscreen] body {
     ):dir(rtl):not(kbd *) {
     scale: -1 1;
   }
+
+  /* Neutralize non-zero letter-spacing from @layer lobe-ui on Persian/RTL prose so HarfBuzz
+     cursive joining never detaches Persian glyphs, while preserving inline OTP/code tracking. */
+  :is(html:lang(fa), [dir='rtl'])
+    :is(h1, h2, h3, h4, h5, h6, p, li, a, button, label, span, div):not(
+      code,
+      pre,
+      kbd,
+      input,
+      textarea,
+      [dir='ltr'],
+      [dir='ltr'] *
+    ) {
+    letter-spacing: normal;
+  }
+}
+
+/* Override @lobehub/ui/theme.css font stacks so Vazirmatn stays active on both :root and nested
+   [data-theme] scopes (e.g. ThemeScope / PrintTranscript), and Persian text inside non-fa locales
+   or code blocks falls back to script-scoped 'Vazirmatn Persian'. */
+:root,
+[data-theme] {
+  --lobe-font-family:
+    geist, -apple-system, blinkmacsystemfont, 'Segoe UI Variable Display', 'Segoe UI', roboto,
+    'Helvetica Neue', arial, 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic',
+    tahoma, 'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI',
+    'Microsoft YaHei', 'Source Han Sans SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui,
+    sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --lobe-font-family-code:
+    'Geist Mono', ui-monospace, sfmono-regular, 'SF Mono', menlo, 'Cascadia Code', consolas,
+    'Liberation Mono', 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
+}
+
+:is(:root, [data-theme]):lang(fa) {
+  --lobe-font-family:
+    vazirmatn, geist, -apple-system, blinkmacsystemfont, 'Segoe UI Variable Display', 'Segoe UI',
+    roboto, 'Helvetica Neue', arial, 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', ui-sans-serif, system-ui, sans-serif,
+    'Apple Color Emoji', 'Segoe UI Emoji', 'Segoe UI Symbol', 'Noto Color Emoji';
+  --lobe-font-family-code:
+    'Geist Mono', ui-monospace, sfmono-regular, 'SF Mono', menlo, 'Cascadia Code', consolas,
+    'Liberation Mono', 'Vazirmatn Persian', 'SF Arabic', 'Geeza Pro', 'Noto Sans Arabic', tahoma,
+    'HarmonyOS Sans SC', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei UI', 'Microsoft YaHei',
+    'Source Han Sans SC', 'Noto Sans CJK SC', monospace, 'Apple Color Emoji', 'Segoe UI Emoji',
+    'Segoe UI Symbol', 'Noto Color Emoji';
 }

@@ -1385,7 +1385,7 @@
   "identity.inbox.title": "Inbox",
   "identity.inbox.unread": "{{count}} unread",
   "identity.loadFailed": "Couldn't load the addresses.",
-  "identity.mail.desc": "A @lobe.id inbox the agent can receive mail at and reply from.",
+  "identity.mail.desc": "A dedicated email inbox the agent can receive mail at and reply from.",
   "identity.mail.title": "Email",
   "identity.more": "More actions",
   "identity.noAgent": "Select an agent to see the addresses it owns.",
