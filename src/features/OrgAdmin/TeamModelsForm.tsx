@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, SearchBar, Text } from '@lobehub/ui';
-import { Button, Select, Switch, Tabs } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, createStaticStyles, cssVar,Flexbox, SearchBar, Select, Switch, Tabs, Text } from '@lobehub/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

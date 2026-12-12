@@ -3,6 +3,7 @@ import type {
   ChatCompletionTool,
   GenerateObjectPayload,
   GenerateObjectSchema,
+  ModelRuntime,
 } from '@lobechat/model-runtime';
 import { SpanStatusCode } from '@lobechat/observability-otel/api';
 import {
@@ -20,6 +21,8 @@ import type {
   MemoryExtractionAgent,
   TemplateProps,
 } from '../types';
+import { parseLenient } from '../utils/lenientParse';
+import { withTransientRetry } from '../utils/transientRetry';
 import { buildGenerateObjectSchema } from '../utils/zod';
 
 const serializeForSpan = (value: unknown, limit = 4000) => {
@@ -35,13 +38,43 @@ const serializeForSpan = (value: unknown, limit = 4000) => {
   }
 };
 
-export type BaseMemoryExtractorConfig = BaseExtractorDependencies;
-
 export class InvalidMemoryOutputError extends Error {
   constructor(cause: Error) {
     super('The memory analysis model returned an invalid response.', { cause });
     this.name = 'InvalidMemoryOutputError';
   }
+}
+
+/**
+ * Validates an extractor's answer, repairing what models get slightly wrong (see
+ * {@link parseLenient}) and logging what was repaired, so new kinds of drift show up in the
+ * logs rather than as failed topics.
+ */
+export const parseModelOutput = <T>(
+  schema: z.ZodType<T, unknown>,
+  output: unknown,
+  agent: string,
+  model: string,
+): T => {
+  const { data, repairs } = parseLenient(schema, output);
+  if (repairs.length > 0) {
+    console.info(
+      JSON.stringify({
+        agent,
+        event: 'memory.output.repaired',
+        model,
+        repairs: repairs.slice(0, 20),
+        total: repairs.length,
+      }),
+    );
+  }
+  return data;
+};
+
+export interface BaseMemoryExtractorConfig {
+  agent: MemoryExtractionAgent;
+  model: string;
+  modelRuntime: BaseExtractorDependencies['modelRuntime'];
 }
 
 export abstract class BaseMemoryExtractor<
@@ -125,6 +158,20 @@ export abstract class BaseMemoryExtractor<
     return parsed.data;
   }
 
+  /**
+   * The system prompt already renders the whole instruction template, including the dynamic
+   * context (conversation and retrieved memories). Rendering the same template again as the user
+   * message sent the entire payload twice on every extraction call, so the user turn only
+   * restates the task now.
+   */
+  protected buildTaskPrompt(layer: string, emptyReturn: string): string {
+    return [
+      `Extract the **${layer}** layer information from the conversation in the context above.`,
+      'Follow the system instructions and the output contract exactly.',
+      emptyReturn,
+    ].join('\n');
+  }
+
   async structuredCall(options?: TExtractorOptions, forceToolCalling?: boolean): Promise<TOutput> {
     return tracer.startActiveSpan(`structuredCall: ${this.getPromptName()}`, async (span) => {
       await this.ensurePromptTemplate();
@@ -173,17 +220,21 @@ export abstract class BaseMemoryExtractor<
               }
 
               span.addEvent('gen_ai.request.send');
-              const result = await this.runtime.generateObject(payload, {
-                metadata: {
-                  // Optional backlink to the job-level memory trace blob; the
-                  // llm_generation_tracing hook persists it under metadata so a
-                  // per-call row can be traced back to the job-level dump.
-                  ...(options?.parentMemoryTraceKey
-                    ? { parent_memory_trace_key: options.parentMemoryTraceKey }
-                    : {}),
-                  trigger: RequestTrigger.Memory,
-                },
-              });
+              const result = await withTransientRetry(() =>
+                this.runtime.generateObject(payload, {
+                  metadata: {
+                    // Optional backlink to the job-level memory trace blob; the
+                    // llm_generation_tracing hook persists it under metadata so a
+                    // per-call row can be traced back to the job-level dump.
+                    ...(options?.parentMemoryTraceKey
+                      ? { parent_memory_trace_key: options.parentMemoryTraceKey }
+                      : {}),
+                    ...(options?.taskId ? { taskId: options.taskId } : {}),
+                    ...(options?.topicId ? { topicId: options.topicId } : {}),
+                    trigger: RequestTrigger.Memory,
+                  },
+                }),
+              );
               span.addEvent('gen_ai.response.receive');
 
               span.setAttributes({
@@ -199,7 +250,10 @@ export abstract class BaseMemoryExtractor<
                 // ignore
               }
 
-              const parsedResult = this.parseOutput(result);
+              const schema = this.getResultSchema();
+              const parsedResult = (
+                schema ? parseModelOutput(schema, result, this.agent, this.model) : result
+              ) as TOutput;
 
               span.setStatus({ code: SpanStatusCode.OK });
 

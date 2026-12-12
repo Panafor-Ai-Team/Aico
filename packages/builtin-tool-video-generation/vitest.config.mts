@@ -1,15 +1,18 @@
-import { dirname, resolve } from 'node:path';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { defineConfig } from 'vitest/config';
 
-const packageDir = dirname(fileURLToPath(import.meta.url));
-const repoRoot = resolve(packageDir, '../..');
+import { stylexPluginForVitest } from '../../plugins/vite/stylex';
+
+const packageDir = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(packageDir, '../..');
 
 export default defineConfig({
+  plugins: [stylexPluginForVitest()],
   resolve: {
     alias: {
-      '@': resolve(repoRoot, 'src'),
+      '@': path.resolve(repoRoot, 'src'),
     },
   },
   test: {

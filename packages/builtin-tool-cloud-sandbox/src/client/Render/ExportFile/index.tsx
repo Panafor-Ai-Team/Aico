@@ -1,25 +1,17 @@
 'use client';
 
-import { CheckCircleFilled, CloseCircleFilled, DownloadOutlined } from '@ant-design/icons';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { ActionIcon, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
+import { CircleCheckIcon, CircleXIcon, DownloadIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import type { ExportFileState } from '../../../types';
-import { triggerFileDownload } from './triggerDownload';
 
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    overflow: hidden;
-    padding-inline: 8px 0;
-  `,
-  statusIcon: css`
-    font-size: 12px;
-  `,
-}));
+const styles = stylex.create({
+  container: { overflow: 'hidden', paddingInlineStart: '8px', paddingInlineEnd: '0' },
+});
 
 interface ExportFileParams {
   path: string;
@@ -27,36 +19,53 @@ interface ExportFileParams {
 
 const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
   ({ args, pluginState }) => {
-    const { t } = useTranslation('plugin');
     const isSuccess = pluginState?.success;
-    const filename = pluginState?.filename || args.path;
 
-    const handleDownload = useCallback(() => {
+    const handleDownload = useCallback(async () => {
       if (!pluginState?.downloadUrl || !pluginState?.filename) return;
 
-      void triggerFileDownload(pluginState.downloadUrl, pluginState.filename);
+      try {
+        // Fetch the file content to bypass cross-origin download restrictions
+        const response = await fetch(pluginState.downloadUrl);
+        const blob = await response.blob();
+
+        // Create a blob URL and trigger download
+        const blobUrl = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = pluginState.filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+
+        // Clean up the blob URL
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        // Fallback: open in new tab if fetch fails
+        window.open(pluginState.downloadUrl, '_blank');
+      }
     }, [pluginState?.downloadUrl, pluginState?.filename]);
 
     return (
-      <Flexbox className={styles.container} gap={8}>
+      <Flexbox className={stylex.props(styles.container).className} gap={8}>
         <Flexbox horizontal align={'center'} gap={8}>
           {pluginState === undefined ? null : isSuccess ? (
-            <CheckCircleFilled
-              className={styles.statusIcon}
-              style={{ color: cssVar.colorSuccess }}
-            />
+            <Icon color={cssVar.colorSuccess} icon={CircleCheckIcon} size={12} />
           ) : (
-            <CloseCircleFilled className={styles.statusIcon} style={{ color: cssVar.colorError }} />
+            <Icon color={cssVar.colorError} icon={CircleXIcon} size={12} />
           )}
           <Text code as={'span'} fontSize={12}>
             {isSuccess
-              ? t('builtins.lobe-cloud-sandbox.exportFile.exported', { filename })
-              : t('builtins.lobe-cloud-sandbox.exportFile.failed', { path: args.path })}
+              ? `Exported: ${pluginState?.filename || args.path}`
+              : `Failed to export ${args.path}`}
           </Text>
           {isSuccess && pluginState?.downloadUrl && (
-            <Button icon={<DownloadOutlined />} size={'small'} onClick={handleDownload}>
-              {t('builtins.lobe-cloud-sandbox.exportFile.download')}
-            </Button>
+            <ActionIcon
+              icon={DownloadIcon}
+              size={'small'}
+              title="Download"
+              onClick={handleDownload}
+            />
           )}
         </Flexbox>
       </Flexbox>

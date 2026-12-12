@@ -5,8 +5,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
-import { BrandedModelTag } from '@/components/Branding/BrandedModelTag';
-import { BrandedProviderIcon } from '@/components/Branding/BrandedProviderIcon';
+import { ModelTag, ProviderIcon } from '@/components/LobeIcons';
 import { OFFICIAL_URL } from '@/const/url';
 
 import ShareButton from '../../../../features/ShareButton';
@@ -21,15 +20,17 @@ const ActionButton = memo(() => {
       <ProviderConfig />
       <ShareButton
         meta={{
-          avatar: <BrandedProviderIcon provider={identifier} size={64} type={'avatar'} />,
-          desc: t(`${identifier}.description`, { defaultValue: description }),
+          avatar: <ProviderIcon provider={identifier} size={64} type={'avatar'} />,
+          desc: description
+            ? t(`${identifier}.description`, { defaultValue: description })
+            : undefined,
           tags: (
             <Flexbox horizontal align={'center'} gap={4} justify={'center'} wrap={'wrap'}>
               {models
                 .slice(0, 4)
                 .filter(Boolean)
                 .map((item) => (
-                  <BrandedModelTag key={item.id} model={item.id} style={{ margin: 0 }} />
+                  <ModelTag key={item.id} model={item.id} style={{ margin: 0 }} />
                 ))}
               {models.length > 3 && <Tag>+{models.length - 3}</Tag>}
             </Flexbox>

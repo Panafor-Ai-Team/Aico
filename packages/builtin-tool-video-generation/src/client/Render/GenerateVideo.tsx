@@ -1,15 +1,13 @@
 'use client';
 
-import type { BuiltinRenderProps } from '@lobechat/types';
-import { Alert, Block, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import type { BuiltinRenderProps, VideoGenerationAsset } from '@lobechat/types';
+import { Alert, Block, Button, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { GenerationCostBadge } from '@/components/GenerationCostBadge';
-import { GenerationElapsedTime } from '@/components/GenerationElapsedTime';
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import MessageVideo from '@/components/MessageVideo';
 import { useClientDataSWR } from '@/libs/swr';
 import { videoKeys } from '@/libs/swr/keys';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
@@ -19,126 +17,138 @@ import type {
   GeneratedVideoTask,
   GenerateVideoParams,
   GenerateVideoState,
+  GetVideoGenerationStatusParams,
   GetVideoGenerationStatusState,
 } from '../../types';
-import { getVideoAssetUrl, getVideoPosterUrl } from '../../videoAsset';
+import { clearGenerationProgressStart, GenerationProgress } from '../components/GenerationProgress';
+import { resolveGenerationDisplayState } from '../utils/resolveGenerationDisplayState';
 
-const POLLING_INTERVAL = 5000;
+const POLLING_INTERVAL = 3000;
 
-export const styles = createStaticStyles(({ css, cssVar }) => ({
-  body: css`
-    position: relative;
-
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    margin: 12px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 8px;
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  header: css`
-    display: flex;
-    gap: 8px;
-    align-items: center;
-    justify-content: space-between;
-
-    min-width: 0;
-    padding-block: 8px;
-    padding-inline: 12px;
-    border-block-end: 1px solid ${cssVar.colorBorderSecondary};
-  `,
-  meta: css`
-    overflow: hidden;
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    gap: 2px;
-
-    min-width: 0;
-  `,
-  model: css`
-    overflow: hidden;
-
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextTertiary};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  placeholder: css`
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    align-items: center;
-    justify-content: center;
-
-    aspect-ratio: 16 / 9;
-    width: 100%;
-    max-width: 360px;
-    padding: 12px;
-
-    text-align: center;
-  `,
-  prompt: css`
-    overflow: hidden;
-
-    font-size: 13px;
-    font-weight: 500;
-    color: ${cssVar.colorText};
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  `,
-  status: css`
-    flex-shrink: 0;
-
-    padding-block: 2px;
-    padding-inline: 8px;
-    border-radius: 999px;
-
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-
-    background: ${cssVar.colorFillTertiary};
-  `,
-  video: css`
-    display: block;
-    max-width: 100%;
-    max-height: 50vh;
-  `,
-}));
+const styles = stylex.create({
+  body: {
+    overflow: 'hidden',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '180px',
+    padding: '12px',
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+  error: { color: cssVar.colorError },
+  header: {
+    display: 'flex',
+    gap: '8px',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    minWidth: '0',
+    paddingBlock: '8px',
+    paddingInline: '12px',
+    borderBlockEndWidth: '1px',
+    borderBlockEndStyle: 'solid',
+    borderBlockEndColor: cssVar.colorBorderSecondary,
+  },
+  meta: {
+    overflow: 'hidden',
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: '2px',
+    minWidth: '0',
+  },
+  model: {
+    overflow: 'hidden',
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: '12px',
+    color: cssVar.colorTextTertiary,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  prompt: {
+    overflow: 'hidden',
+    fontSize: '13px',
+    fontWeight: 500,
+    color: cssVar.colorText,
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
+  statusBody: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: '8px',
+    alignItems: 'center',
+    justifyContent: 'center',
+    minHeight: '180px',
+    padding: '20px',
+    textAlign: 'center',
+  },
+  statusChip: {
+    flexShrink: 0,
+    paddingBlock: '2px',
+    paddingInline: '8px',
+    borderRadius: '999px',
+    fontSize: '12px',
+    color: cssVar.colorTextSecondary,
+    backgroundColor: cssVar.colorFillTertiary,
+    backgroundImage: 'none',
+  },
+});
 
 const isTerminalStatus = (status?: string) => status === 'success' || status === 'error';
 
-const isRunningStatus = (status?: string) => status === 'pending' || status === 'processing';
+const getAssetUrl = (state?: GetVideoGenerationStatusState) => {
+  const asset = state?.generation?.asset;
+  return asset?.url || asset?.originalUrl;
+};
 
-const errorDetailOf = (error?: GeneratedVideoTask['error']) => {
+const getPosterUrl = (state?: GetVideoGenerationStatusState) => {
+  const asset = state?.generation?.asset as null | VideoGenerationAsset | undefined;
+  return asset?.coverUrl || asset?.thumbnailUrl;
+};
+
+const getTaskAssetUrl = (task: GeneratedVideoTask) => task.asset?.url || task.asset?.originalUrl;
+
+const getTaskPosterUrl = (task: GeneratedVideoTask) =>
+  (task.asset as null | VideoGenerationAsset | undefined)?.coverUrl || task.asset?.thumbnailUrl;
+
+const getErrorDetail = (state?: GetVideoGenerationStatusState) => {
+  const error = state?.error;
   if (!error) return;
   const body = error.body;
   if (typeof body === 'string') return body;
   return body.detail;
 };
 
-const useVideoGenerationStatus = (task: GeneratedVideoTask, enabled: boolean) => {
+const getTaskErrorDetail = (task: GeneratedVideoTask) => {
+  const error = task.error;
+  if (!error) return;
+  const body = error.body;
+  if (typeof body === 'string') return body;
+  return body.detail;
+};
+
+const useGenerationStatus = (params: GetVideoGenerationStatusParams, enabled: boolean) => {
   const [pollingStopped, setPollingStopped] = useState(false);
 
   useEffect(() => {
     setPollingStopped(false);
-  }, [task.asyncTaskId, task.generationId]);
+  }, [params.asyncTaskId, params.generationId]);
 
   const result = useClientDataSWR<GetVideoGenerationStatusState>(
-    enabled && task.asyncTaskId
-      ? videoKeys.generationStatus(task.generationId, task.asyncTaskId)
+    enabled && params.asyncTaskId
+      ? videoKeys.generationStatus(params.generationId, params.asyncTaskId)
       : null,
     async () => {
-      const status = await generationService.getGenerationStatus(
-        task.generationId,
-        task.asyncTaskId,
+      const result = await generationService.getGenerationStatus(
+        params.generationId,
+        params.asyncTaskId,
       );
-      return { ...status, asyncTaskId: task.asyncTaskId, generationId: task.generationId };
+      return {
+        ...result,
+        asyncTaskId: params.asyncTaskId,
+        generationId: params.generationId,
+      };
     },
     {
       onError: () => setPollingStopped(true),
@@ -158,74 +168,24 @@ const useVideoGenerationStatus = (task: GeneratedVideoTask, enabled: boolean) =>
   return { ...result, retry };
 };
 
-/**
- * Plays the finished video, or keeps polling while it renders — the tool call
- * may return before the provider finishes, so the card finishes the wait.
- */
-export const VideoGenerationResult = memo<{ task: GeneratedVideoTask }>(({ task }) => {
-  const { t } = useTranslation('plugin');
-  const { data, error, isLoading, isValidating, retry } = useVideoGenerationStatus(
-    task,
-    !isTerminalStatus(task.status),
-  );
-
-  const asset = data?.generation?.asset ?? task.asset;
-  const status =
-    (error ? 'error' : undefined) ||
-    data?.status ||
-    task.status ||
-    (isLoading ? 'processing' : 'pending');
-  const url = getVideoAssetUrl(asset);
-  const errorDetail =
-    error instanceof Error ? error.message : errorDetailOf(data?.error ?? task.error);
-  const canRetry = Boolean(error) && normalizeAsyncError(error).retryable;
-
-  return (
-    <div className={styles.body}>
-      {url ? (
-        <video
-          controls
-          loop
-          playsInline
-          className={styles.video}
-          poster={getVideoPosterUrl(asset)}
-          src={url}
-        />
-      ) : isRunningStatus(status) ? (
-        <div className={styles.placeholder}>
-          <NeuralNetworkLoading size={48} />
-          <GenerationElapsedTime isActive timerKey={task.generationId} />
-        </div>
-      ) : (
-        <div className={styles.placeholder}>
-          <Text
-            as={'span'}
-            color={status === 'error' ? cssVar.colorError : cssVar.colorTextSecondary}
-            fontSize={12}
-          >
-            {status === 'error'
-              ? errorDetail || t('builtins.lobe-video-generation.render.status.error')
-              : t(`builtins.lobe-video-generation.render.status.${status}`)}
-          </Text>
-          {canRetry && (
-            <Button loading={isValidating} size={'small'} onClick={retry}>
-              {t('builtins.lobe-video-generation.render.retry')}
-            </Button>
-          )}
-        </div>
-      )}
-      <GenerationCostBadge costUsd={asset?.costUsd} namespace={'video'} />
-    </div>
-  );
-});
-
-VideoGenerationResult.displayName = 'VideoGenerationResult';
-
 export const GenerateVideoRender = memo<
   BuiltinRenderProps<GenerateVideoParams, GenerateVideoState>
->(({ args, pluginError, pluginState }) => {
+>(({ args, pluginError, pluginState, toolCallId }) => {
   const { t } = useTranslation('plugin');
   const task = pluginState?.generation;
+  const shouldFetchStatus = Boolean(task && !isTerminalStatus(task.status));
+  const { data, error, isLoading, isValidating, retry } = useGenerationStatus(
+    {
+      asyncTaskId: task?.asyncTaskId ?? '',
+      generationId: task?.generationId ?? '',
+    },
+    shouldFetchStatus,
+  );
+  const taskStatus = data?.status || task?.status;
+
+  useEffect(() => {
+    if (pluginError || isTerminalStatus(taskStatus)) clearGenerationProgressStart(toolCallId);
+  }, [pluginError, taskStatus, toolCallId]);
 
   if (pluginError && !task) {
     return (
@@ -240,25 +200,74 @@ export const GenerateVideoRender = memo<
 
   if (!task) return null;
 
-  const model = pluginState?.model || args?.model;
-  const prompt = pluginState?.prompt || args?.prompt;
-  const settings = pluginState?.settings;
-  const details = [
-    model,
-    settings?.duration ? `${settings.duration}s` : undefined,
-    settings?.resolution,
-    settings?.aspectRatio,
-  ].filter(Boolean);
+  const { status, statusCheckFailed } = resolveGenerationDisplayState({
+    generationStatus: taskStatus,
+    isLoading,
+    statusRequestError: error,
+  });
+  const url = getTaskAssetUrl(task) || getAssetUrl(data);
+  const poster = getTaskPosterUrl(task) || getPosterUrl(data);
+  const errorDetail = getTaskErrorDetail(task) || getErrorDetail(data);
+  const canRetry = Boolean(error) && normalizeAsyncError(error).retryable;
+  const provider = pluginState.provider || args?.provider;
+  const model = pluginState.model || args?.model;
+  const prompt = pluginState.prompt || args?.prompt;
+  const estimatedDurationMs = pluginState.estimatedDurationMs || args?.estimatedDurationMs;
+  const isGenerating = status === 'pending' || status === 'processing';
 
   return (
     <Block variant={'outlined'} width={'100%'}>
-      <div className={styles.header}>
-        <div className={styles.meta}>
-          <div className={styles.prompt}>{prompt}</div>
-          {details.length > 0 && <div className={styles.model}>{details.join(' · ')}</div>}
+      <div {...stylex.props(styles.header)}>
+        <div {...stylex.props(styles.meta)}>
+          <div {...stylex.props(styles.prompt)}>{prompt}</div>
+          <div {...stylex.props(styles.model)}>{[provider, model].filter(Boolean).join('/')}</div>
         </div>
+        <span {...stylex.props(styles.statusChip)}>
+          {t(`builtins.lobe-video-generation.render.status.${status}`)}
+        </span>
       </div>
-      <VideoGenerationResult key={`${task.generationId}-${task.asyncTaskId}`} task={task} />
+      {url ? (
+        <div {...stylex.props(styles.body)}>
+          <MessageVideo maxHeight={560} poster={poster} src={url} />
+        </div>
+      ) : (
+        <div {...stylex.props(styles.statusBody)}>
+          {isGenerating ? (
+            <>
+              <GenerationProgress
+                estimatedDurationMs={estimatedDurationMs}
+                toolCallId={toolCallId}
+              />
+              {statusCheckFailed && (
+                <Text
+                  as={'span'}
+                  className={stylex.props(styles.error).className}
+                  color={cssVar.colorError}
+                  fontSize={12}
+                >
+                  {t('builtins.lobe-video-generation.render.statusCheckFailed')}
+                </Text>
+              )}
+            </>
+          ) : (
+            <Text
+              as={'span'}
+              className={stylex.props(status === 'error' ? styles.error : undefined).className}
+              color={status === 'error' ? cssVar.colorError : cssVar.colorTextSecondary}
+              fontSize={12}
+            >
+              {status === 'error'
+                ? errorDetail || t('builtins.lobe-video-generation.render.status.error')
+                : t(`builtins.lobe-video-generation.render.status.${status}`)}
+            </Text>
+          )}
+          {canRetry && (
+            <Button loading={isValidating} size={'small'} onClick={retry}>
+              {t('builtins.lobe-video-generation.render.retry')}
+            </Button>
+          )}
+        </div>
+      )}
     </Block>
   );
 });

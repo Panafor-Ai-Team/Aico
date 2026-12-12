@@ -36,6 +36,12 @@ export const BRANDING_NAME_FA = brandingValue(
   'پاناچت',
 );
 
+/**
+ * Display name of the built-in default assistant (the inbox agent).
+ * Drives `DEFAULT_INBOX_TITLE` and the i18n brand post-processor.
+ */
+export const BRANDING_INBOX_TITLE = `${BRANDING_NAME} AI`;
+
 /** Brand mark / emoji used in auth emails and similar surfaces. */
 export const BRANDING_EMOJI = brandingValue(
   process.env.BRANDING_EMOJI ?? process.env.NEXT_PUBLIC_BRANDING_EMOJI,
@@ -142,6 +148,12 @@ export const BRANDING_PROVIDER = brandingValue(
   'official',
 );
 
+/**
+ * Model ids the product provides itself rather than a model vendor. Model icons show the inbox
+ * agent's avatar (`DEFAULT_INBOX_AVATAR`) for them instead of a vendor mark. None by default.
+ */
+export const BRANDING_MODEL_IDS: readonly string[] = [];
+
 export const APPLE_APP_STORE_ID = '';
 
 export const COPYRIGHT = `© ${new Date().getFullYear()} ${ORG_NAME}`;
@@ -159,7 +171,7 @@ export const getLocalizedBrandingName = (locale?: string | null) =>
 export const BRANDING_INBOX_NAME = `${BRANDING_NAME} AI`;
 
 /** Persian inbox assistant title for fa-* locales. */
-export const BRANDING_INBOX_NAME_FA = `${BRANDING_NAME_FA} AI`;
+export const BRANDING_INBOX_NAME_FA = `دستیار هوشمند ${BRANDING_NAME_FA}`;
 
 /** Inbox assistant display name for the given locale. */
 export const getLocalizedBrandingInboxName = (locale?: string | null) =>

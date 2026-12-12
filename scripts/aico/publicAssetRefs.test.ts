@@ -19,11 +19,11 @@ const ASSET_REF = /["'`(]\/((?:app-)?(?:icons|images)\/[\w./-]+\.(?:gif|ico|jpe?
 const sourceFiles = execFileSync(
   'git',
   ['ls-files', '--', 'index.html', 'src', 'packages', 'scripts', '.github/workflows'],
-  { cwd: repoRoot, encoding: 'utf8' },
+  { cwd: repoRoot, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 },
 )
   .split('\n')
   .filter((file) => /\.(?:html|mts|sh|ts|tsx|ya?ml)$/.test(file))
-  .filter((file) => !/(?:^|\/)(?:__tests__|__fixtures__)\/|\.test\.tsx?$/.test(file));
+  .filter((file) => !/(?:^|\/)(?:__tests__|__fixtures__|fixtures)\/|\.test\.tsx?$/.test(file));
 
 describe('public asset references', () => {
   it('scans the app sources', () => {

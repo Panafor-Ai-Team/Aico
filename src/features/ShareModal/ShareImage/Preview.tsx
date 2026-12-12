@@ -1,18 +1,25 @@
-import { BRANDING_INBOX_NAME, BRANDING_SITE_URL } from '@lobechat/business-const';
-import { agentDisplayName, type ConversationContext, type UIChatMessage } from '@lobechat/types';
-import { Avatar, Flexbox, Markdown, Text } from '@lobehub/ui';
-import { cx } from 'antd-style';
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
+import {
+  agentDisplayName,
+  type ConversationContext,
+  getOptedInPluginIds,
+  type UIChatMessage,
+} from '@lobechat/types';
+import { cx, Flexbox, Markdown, Text } from '@lobehub/ui';
 import { memo } from 'react';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import { ProductLogo } from '@/components/Branding';
-import { BrandedModelTag } from '@/components/Branding/BrandedModelTag';
+import { ModelTag } from '@/components/LobeIcons';
 import PluginTag from '@/features/PluginTag';
 import { filterToolIds } from '@/helpers/toolFilters';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 
+import pkg from '../../../../package.json';
 import { containerStyles } from '../style';
 import ChatList from './ChatList';
+import { resolveHeaderAvatar } from './resolveHeaderAvatar';
 import { styles } from './style';
 import { type FieldType } from './type';
 import { WidthMode } from './type';
@@ -39,6 +46,7 @@ const Preview = memo<PreviewProps>(
     widthMode,
   }) => {
     const [
+      activeAgentId,
       currentModel,
       currentPlugins,
       systemRole,
@@ -55,8 +63,9 @@ const Preview = memo<PreviewProps>(
         headerAgentId && s.agentMap[headerAgentId] ? headerAgentId : undefined;
 
       return [
+        s.activeAgentId,
         agentSelectors.currentAgentModel(s),
-        agentSelectors.displayableAgentPlugins(s),
+        filterToolIds(getOptedInPluginIds(agentSelectors.currentAgentConfig(s)?.plugins)),
         agentSelectors.currentAgentSystemRole(s),
         builtinAgentSelectors.isInboxAgent(s),
         agentSelectors.currentAgentDisplayName(s),
@@ -69,7 +78,11 @@ const Preview = memo<PreviewProps>(
           ? agentByIdSelectors.getAgentModelById(resolvedHeaderAgentId)(s)
           : undefined,
         resolvedHeaderAgentId
-          ? filterToolIds(agentByIdSelectors.getAgentPluginsById(resolvedHeaderAgentId)(s))
+          ? filterToolIds(
+              getOptedInPluginIds(
+                agentSelectors.getAgentConfigById(resolvedHeaderAgentId)(s)?.plugins,
+              ),
+            )
           : undefined,
         resolvedHeaderAgentId
           ? builtinAgentSelectors.inboxAgentId(s) === resolvedHeaderAgentId
@@ -78,10 +91,12 @@ const Preview = memo<PreviewProps>(
     });
 
     const displayTitle =
-      (isHeaderInbox ?? isInbox)
-        ? BRANDING_INBOX_NAME
-        : agentDisplayName(headerMeta) || title || currentTitle;
-    const displayAvatar = headerMeta?.avatar || currentAvatar;
+      agentDisplayName(headerMeta) ||
+      title ||
+      currentTitle ||
+      ((isHeaderInbox ?? isInbox) ? DEFAULT_INBOX_TITLE : undefined);
+    const resolvedAgentId = (headerMeta && headerAgentId) || activeAgentId;
+    const displayAvatar = resolveHeaderAvatar(headerMeta, currentAvatar);
     const displayBackgroundColor = headerMeta?.backgroundColor || currentBackgroundColor;
     const displayModel = headerModel || currentModel;
     const displayPlugins = headerPlugins || currentPlugins;
@@ -102,10 +117,11 @@ const Preview = memo<PreviewProps>(
           >
             <div className={styles.header}>
               <Flexbox horizontal align={'center'} gap={12}>
-                <Avatar
+                <AgentAvatar
+                  agentId={resolvedAgentId}
                   avatar={displayAvatar}
                   background={displayBackgroundColor}
-                  shape={'square'}
+                  name={displayTitle}
                   size={28}
                   title={displayTitle ?? undefined}
                 />
@@ -113,7 +129,7 @@ const Preview = memo<PreviewProps>(
                   {displayTitle}
                 </Text>
                 <Flexbox horizontal gap={4}>
-                  <BrandedModelTag model={displayModel} />
+                  <ModelTag model={displayModel} />
                   {withPluginInfo && displayPlugins?.length > 0 && (
                     <PluginTag plugins={displayPlugins} />
                   )}
@@ -129,7 +145,7 @@ const Preview = memo<PreviewProps>(
             {withFooter ? (
               <Flexbox align={'center'} className={styles.footer} gap={4}>
                 <ProductLogo type={'combine'} />
-                {BRANDING_SITE_URL ? <div className={styles.url}>{BRANDING_SITE_URL}</div> : null}
+                <div className={styles.url}>{pkg.homepage}</div>
               </Flexbox>
             ) : (
               <div />

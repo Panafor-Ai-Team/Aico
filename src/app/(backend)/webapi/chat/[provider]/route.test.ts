@@ -36,11 +36,15 @@ const { getUserRemaining, recordUsage, syncMemberCycleUsage } = vi.hoisted(() =>
 }));
 
 vi.mock('@/database/models/aicoBilling', () => ({
-  AicoBillingModel: vi.fn(() => ({ recordUsage })),
+  AicoBillingModel: vi.fn(function () {
+    return { recordUsage };
+  }),
 }));
 
 vi.mock('@/server/services/openrouter/keyService', () => ({
-  AicoOpenRouterKeyService: vi.fn(() => ({ getUserRemaining, syncMemberCycleUsage })),
+  AicoOpenRouterKeyService: vi.fn(function () {
+    return { getUserRemaining, syncMemberCycleUsage };
+  }),
 }));
 
 // Hits the database for the platform multiplier; irrelevant to this route's logic.

@@ -1,7 +1,6 @@
 'use client';
 
-import { Alert, Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Alert, Button,Flexbox } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { createElement, memo } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -1,4 +1,4 @@
-import { getSandboxProviderKind } from './config';
+import { getSandboxProviderKind } from './deployment';
 import { MarketSandboxProvider } from './providers/market';
 import { OnlyboxesSandboxProvider } from './providers/onlyboxes';
 import { SandboxMiddlewareService } from './service';

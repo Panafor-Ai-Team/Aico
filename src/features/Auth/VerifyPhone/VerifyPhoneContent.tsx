@@ -1,6 +1,6 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Form, Input } from 'antd';
+import { Button, Flexbox, Input, Text } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
+import { type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OtpCodeInput } from '@/features/Auth/OtpCodeInput';
@@ -8,13 +8,14 @@ import { isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 
 import { useVerifyPhone } from './useVerifyPhone';
 
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
+
 interface VerifyPhoneContentProps {
   callbackUrl: string;
 }
 
 export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => {
   const { t } = useTranslation('auth');
-  const [form] = Form.useForm<{ phoneNumber: string; code: string }>();
   const {
     handleBackToPhone,
     handleResend,
@@ -25,6 +26,18 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
     resending,
     step,
   } = useVerifyPhone({ callbackUrl });
+  const phoneForm = useForm<{ phoneNumber: string }>({
+    initialValues: { phoneNumber: '' },
+    onSubmit: (values) => {
+      void handleSendOtp(values);
+    },
+  });
+  const otpForm = useForm<{ code: string }>({
+    initialValues: { code: '' },
+    onSubmit: (values) => {
+      void handleVerify(values);
+    },
+  });
 
   if (step === 'otp') {
     return (
@@ -32,16 +45,17 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
         <Text type="secondary">
           {t('betterAuth.verifyPhone.otp.description', { phone: phoneDisplay })}
         </Text>
-        <Form form={form} layout="vertical" onFinish={handleVerify}>
-          <Form.Item
+        <Form form={otpForm} gap={0} layout="vertical" variant="plain">
+          <Form.Field
             name="code"
-            rules={[
-              { message: t('betterAuth.verifyPhone.otp.required'), required: true },
-              { len: 6, message: t('betterAuth.verifyPhone.otp.length') },
-            ]}
+            style={FIELD_STYLE}
+            validate={(value: string) => {
+              if (!value) return t('betterAuth.verifyPhone.otp.required');
+              if (value.length !== 6) return t('betterAuth.verifyPhone.otp.length');
+            }}
           >
             <OtpCodeInput autoFocus />
-          </Form.Item>
+          </Form.Field>
           <Button block htmlType="submit" loading={loading} size="large" type="primary">
             {t('betterAuth.verifyPhone.otp.submit')}
           </Button>
@@ -54,7 +68,7 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
           size="large"
           type="text"
           onClick={() => {
-            form.resetFields(['code']);
+            otpForm.resetField('code');
             handleBackToPhone();
           }}
         >
@@ -65,18 +79,16 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
   }
 
   return (
-    <Form form={form} layout="vertical" onFinish={handleSendOtp}>
-      <Form.Item
+    <Form form={phoneForm} gap={0} layout="vertical" variant="plain">
+      <Form.Field
         name="phoneNumber"
-        rules={[
-          { message: t('betterAuth.verifyPhone.phone.required'), required: true },
-          {
-            validator: async (_, value) => {
-              if (!value || isValidIranianPhoneNumber(value)) return;
-              throw new Error(t('betterAuth.verifyPhone.phone.invalid'));
-            },
-          },
-        ]}
+        style={FIELD_STYLE}
+        validate={(value: string) => {
+          if (!value) return t('betterAuth.verifyPhone.phone.required');
+          if (!isValidIranianPhoneNumber(value)) {
+            return t('betterAuth.verifyPhone.phone.invalid');
+          }
+        }}
       >
         <Input
           autoFocus
@@ -85,7 +97,7 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
           placeholder={t('betterAuth.verifyPhone.phone.placeholder')}
           size="large"
         />
-      </Form.Item>
+      </Form.Field>
       <Button block htmlType="submit" loading={loading} size="large" type="primary">
         {t('betterAuth.verifyPhone.phone.submit')}
       </Button>

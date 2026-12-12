@@ -1,14 +1,12 @@
+import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_INBOX_TITLE } from '@/const/meta';
 import { useAgentStore } from '@/store/agent';
 
 import type * as ConversationStoreModule from '../store';
 import { useConversationStore } from '../store';
 import { useAgentMeta, useIsBuiltinAgent } from './useAgentMeta';
-
-vi.mock('zustand/traditional');
 
 // Mock the ConversationStore
 vi.mock('../store', async (importOriginal) => {
@@ -51,8 +49,6 @@ describe('useAgentMeta', () => {
     const { result } = renderHook(() => useAgentMeta());
 
     expect(result.current).toEqual(mockMeta);
-    expect(result.current.title).toBe('My Custom Agent');
-    expect(result.current.avatar).toBe('agent-avatar.png');
   });
 
   it('should preserve custom title for builtin inbox agent when set via onboarding', () => {

@@ -1,18 +1,15 @@
 'use client';
 
 import { SendButton } from '@lobehub/editor/react';
-import { Flexbox, Icon, Input } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
-import { SignatureIcon } from 'lucide-react';
+import { Button, cssVar, Flexbox, Icon, Input } from '@lobehub/ui';
+import { SignatureIcon, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { resolveOnboardingFullNameSeed } from '@/libs/better-auth/phone';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import LobeMessage from '../components/LobeMessage';
-import OnboardingBackButton from './OnboardingBackButton';
 
 interface FullNameStepProps {
   onBack: () => void;
@@ -24,7 +21,7 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
   const existingFullName = useUserStore(userProfileSelectors.fullName);
   const updateFullName = useUserStore((s) => s.updateFullName);
 
-  const [value, setValue] = useState(() => resolveOnboardingFullNameSeed(existingFullName));
+  const [value, setValue] = useState(existingFullName || '');
   const [isNavigating, setIsNavigating] = useState(false);
   const isNavigatingRef = useRef(false);
 
@@ -53,6 +50,7 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
           autoFocus
           placeholder={t('username.placeholder')}
           size="large"
+          style={{ paddingBlock: 8 }}
           title={t('username.hint')}
           value={value}
           prefix={
@@ -86,7 +84,17 @@ const FullNameStep = memo<FullNameStepProps>(({ onBack, onNext }) => {
         />
       </Flexbox>
       <Flexbox horizontal justify={'flex-start'} style={{ marginTop: 32 }}>
-        <OnboardingBackButton disabled={isNavigating} onClick={handleBack} />
+        <Button
+          disabled={isNavigating}
+          icon={Undo2Icon}
+          variant={'ghost'}
+          style={{
+            color: cssVar.colorTextDescription,
+          }}
+          onClick={handleBack}
+        >
+          {t('back')}
+        </Button>
       </Flexbox>
     </Flexbox>
   );

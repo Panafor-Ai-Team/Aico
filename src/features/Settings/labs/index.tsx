@@ -1,36 +1,26 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { type FormGroupItemType, type FormItemProps } from '@lobehub/ui';
-import { Flexbox, Form, Skeleton, Tag, Tooltip } from '@lobehub/ui';
-import { Alert, Switch } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Alert, Flexbox, Switch, Tag, Tooltip } from '@lobehub/ui';
+import { Form, type FormFieldProps, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { FlaskConicalIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
+import { LabsFormSkeleton } from '@/components/Skeleton/Settings/tabs/Labs';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import SettingHeader from '@/features/Settings/features/SettingHeader';
-import { capabilitySelectors, useServerConfigStore } from '@/store/serverConfig';
+import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
+import {
+  capabilitySelectors,
+  serverConfigSelectors,
+  useServerConfigStore,
+} from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { labPreferSelectors, preferenceSelectors } from '@/store/user/selectors';
-import { type UserLab } from '@/types/user';
 
-const styles = createStaticStyles(({ css }) => ({
-  labItem: css`
-    .ant-form-item-row {
-      align-items: center !important;
-    }
-  `,
-}));
-
-/**
- * Maturity stage of a lab experiment:
- * - alpha: internal testing only, not recommended for daily use yet
- * - beta: relatively usable — core flow works, details still being polished
- */
-type LabStage = 'alpha' | 'beta';
+import { LAB_FEATURES, type LabFeatureItem, type LabStage } from './features';
 
 const StageTag = memo<{ stage: LabStage }>(({ stage }) => {
   const { t } = useTranslation('labs');
@@ -44,57 +34,40 @@ const StageTag = memo<{ stage: LabStage }>(({ stage }) => {
   );
 });
 
-interface LabToggle {
-  checked: boolean;
-  desc: string;
-  flag: keyof UserLab;
-  stage: LabStage;
-  title: string;
-}
-
 const LabsForm = memo(() => {
   const { t: tLabs } = useTranslation('labs');
 
   const projectsCapability = useServerConfigStore(capabilitySelectors.projects);
-  const [
-    isPreferenceInit,
-    isUserStateInit,
-    isUserStateInitError,
-    refreshUserState,
-    enableAgentGraphConfig,
-    enableInputMarkdown,
-    enableImessage,
-    enableClaudeCodeSdk,
-    enableCodexAppServer,
-    enableDesktopSplitView,
-    enableHeteroSessionImport,
-    enableMessageTextSelectionActions,
-    enableOAuthApps,
-    enableProjects,
-    enableInAppBrowser,
-    enableArtifactDeployment,
-    enableTopicAcceptance,
-    updateLab,
-  ] = useUserStore((s) => [
-    preferenceSelectors.isPreferenceInit(s),
-    s.isUserStateInit,
-    s.isUserStateInitError,
-    s.refreshUserState,
-    labPreferSelectors.enableAgentGraphConfig(s),
-    labPreferSelectors.enableInputMarkdown(s),
-    labPreferSelectors.enableImessage(s),
-    labPreferSelectors.enableClaudeCodeSdk(s),
-    labPreferSelectors.enableCodexAppServer(s),
-    labPreferSelectors.enableDesktopSplitView(s),
-    labPreferSelectors.enableHeteroSessionImport(s),
-    labPreferSelectors.enableMessageTextSelectionActions(s),
-    labPreferSelectors.enableOAuthApps(s),
-    labPreferSelectors.enableProjects(s),
-    labPreferSelectors.enableInAppBrowser(s),
-    labPreferSelectors.enableArtifactDeployment(s),
-    labPreferSelectors.enableTopicAcceptance(s),
-    s.updateLab,
-  ]);
+  const [isPreferenceInit, isUserStateInit, isUserStateInitError, refreshUserState, updateLab] =
+    useUserStore((s) => [
+      preferenceSelectors.isPreferenceInit(s),
+      s.isUserStateInit,
+      s.isUserStateInitError,
+      s.refreshUserState,
+      s.updateLab,
+    ]);
+  const labChecked = useUserStore((s) =>
+    LAB_FEATURES.map(({ flag }) => labPreferSelectors[flag](s)),
+  );
+  // Workspaces exist wherever business features are enabled.
+  const enableWorkspace = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
+  const form = useForm();
+
+  // Cross-surface experiments. Platform-specific ones (Electron main-process
+  // features) live in the Desktop group; workspace experiments only show to
+  // users with workspace access. Everything else is General.
+  const generalItems = LAB_FEATURES.filter(
+    (feature) =>
+      !feature.desktopOnly &&
+      !feature.workspaceOnly &&
+      (projectsCapability || feature.flag !== 'enableProjects'),
+  );
+  const workspaceItems = enableWorkspace
+    ? LAB_FEATURES.filter((feature) => feature.workspaceOnly)
+    : [];
+  // Desktop-only experiments: local agent runtimes, iMessage bridge, and the
+  // in-app browser (renderer-retained Electron webviews).
+  const desktopItems = LAB_FEATURES.filter((feature) => feature.desktopOnly);
 
   if (!isUserStateInit) {
     // A failed user-state init must show error + Retry, not a permanent skeleton
@@ -106,142 +79,54 @@ const LabsForm = memo(() => {
           onRetry={() => refreshUserState()}
         />
       );
-    return <Skeleton active paragraph={{ rows: 5 }} title={false} />;
+    // Only the form waits for user state; the alert above it is already settled.
+    return <LabsFormSkeleton />;
   }
 
-  const toFormItem = ({ checked, desc, flag, stage, title }: LabToggle): FormItemProps => ({
+  const checkedByFlag = Object.fromEntries(
+    LAB_FEATURES.map(({ flag }, index) => [flag, labChecked[index]]),
+  );
+
+  const toFormItem = ({ flag, i18nKey, noteI18nKey, stage }: LabFeatureItem): FormFieldProps => ({
     children: (
       <Switch
-        checked={checked}
+        checked={checkedByFlag[flag]}
         loading={!isPreferenceInit}
         onChange={(next: boolean) => updateLab({ [flag]: next })}
       />
     ),
-    className: styles.labItem,
-    desc,
-    label: (
-      <Flexbox horizontal align={'center'} gap={8}>
-        {title}
-        <StageTag stage={stage} />
+    desc: noteI18nKey ? (
+      <Flexbox>
+        <span>{tLabs(`features.${i18nKey}.desc`)}</span>
+        <span>{tLabs(`features.${noteI18nKey}.note`)}</span>
       </Flexbox>
+    ) : (
+      tLabs(`features.${i18nKey}.desc`)
+    ),
+    label: (
+      <SettingsSearchAnchor id={`labs-${flag}`}>
+        <Flexbox horizontal align={'center'} gap={8}>
+          {tLabs(`features.${i18nKey}.title`)}
+          <StageTag stage={stage} />
+        </Flexbox>
+      </SettingsSearchAnchor>
     ),
     minWidth: undefined,
   });
 
-  // Cross-surface experiments. Platform-specific ones (Electron main-process
-  // features) live in the Desktop group below; everything else is General.
-  const generalItems: LabToggle[] = [
-    {
-      checked: enableAgentGraphConfig,
-      desc: tLabs('features.agentGraphConfig.desc'),
-      flag: 'enableAgentGraphConfig',
-      stage: 'alpha',
-      title: tLabs('features.agentGraphConfig.title'),
-    },
-    {
-      checked: enableInputMarkdown,
-      desc: tLabs('features.inputMarkdown.desc'),
-      flag: 'enableInputMarkdown',
-      stage: 'beta',
-      title: tLabs('features.inputMarkdown.title'),
-    },
-    {
-      checked: enableMessageTextSelectionActions,
-      desc: tLabs('features.messageTextSelectionActions.desc'),
-      flag: 'enableMessageTextSelectionActions',
-      stage: 'alpha',
-      title: tLabs('features.messageTextSelectionActions.title'),
-    },
-    {
-      checked: enableTopicAcceptance,
-      desc: tLabs('features.topicAcceptance.desc'),
-      flag: 'enableTopicAcceptance',
-      stage: 'alpha',
-      title: tLabs('features.topicAcceptance.title'),
-    },
-    // Aico capability gate: the Projects toggle exists only while the operator enabled it.
-    ...(projectsCapability
-      ? [
-          {
-            checked: enableProjects,
-            desc: tLabs('features.projects.desc'),
-            flag: 'enableProjects',
-            stage: 'alpha',
-            title: tLabs('features.projects.title'),
-          } satisfies LabToggle,
-        ]
-      : []),
-    {
-      checked: enableOAuthApps,
-      desc: tLabs('features.oauthApps.desc'),
-      flag: 'enableOAuthApps',
-      stage: 'beta',
-      title: tLabs('features.oauthApps.title'),
-    },
-    {
-      checked: enableArtifactDeployment,
-      desc: tLabs('features.artifactDeployment.desc'),
-      flag: 'enableArtifactDeployment',
-      stage: 'beta',
-      title: tLabs('features.artifactDeployment.title'),
-    },
-  ];
-
-  // Desktop-only experiments: local agent runtimes, iMessage bridge, and the
-  // in-app browser (renderer-retained Electron webviews).
-  const desktopItems: LabToggle[] = [
-    {
-      checked: enableDesktopSplitView,
-      desc: tLabs('features.desktopSplitView.desc'),
-      flag: 'enableDesktopSplitView',
-      stage: 'alpha',
-      title: tLabs('features.desktopSplitView.title'),
-    },
-    {
-      checked: enableImessage,
-      desc: tLabs('features.imessage.desc'),
-      flag: 'enableImessage',
-      stage: 'alpha',
-      title: tLabs('features.imessage.title'),
-    },
-    {
-      checked: enableClaudeCodeSdk,
-      desc: tLabs('features.claudeCodeSdk.desc'),
-      flag: 'enableClaudeCodeSdk',
-      stage: 'alpha',
-      title: tLabs('features.claudeCodeSdk.title'),
-    },
-    {
-      checked: enableCodexAppServer,
-      desc: tLabs('features.codexAppServer.desc'),
-      flag: 'enableCodexAppServer',
-      stage: 'alpha',
-      title: tLabs('features.codexAppServer.title'),
-    },
-    // rides on the Claude Code hetero-agent stack: scans local CLI
-    // transcripts via the Electron main process — desktop only
-    {
-      checked: enableHeteroSessionImport,
-      desc: tLabs('features.heteroSessionImport.desc'),
-      flag: 'enableHeteroSessionImport',
-      stage: 'beta',
-      title: tLabs('features.heteroSessionImport.title'),
-    },
-    {
-      checked: enableInAppBrowser,
-      desc: tLabs('features.inAppBrowser.desc'),
-      flag: 'enableInAppBrowser',
-      stage: 'beta',
-      title: tLabs('features.inAppBrowser.title'),
-    },
-  ];
-
-  const items: FormGroupItemType[] = [
+  const items: FormGroupItem[] = [
     {
       children: generalItems.map((item) => toFormItem(item)),
       title: tLabs('group.general'),
     },
   ];
+
+  if (workspaceItems.length > 0) {
+    items.push({
+      children: workspaceItems.map((item) => toFormItem(item)),
+      title: tLabs('group.workspace'),
+    });
+  }
 
   // The Desktop group only renders in the Electron shell — all its experiments
   // are main-process features that do not exist on web.
@@ -255,6 +140,7 @@ const LabsForm = memo(() => {
   return (
     <Form
       collapsible={false}
+      form={form}
       items={items}
       itemsType={'group'}
       variant={'filled'}

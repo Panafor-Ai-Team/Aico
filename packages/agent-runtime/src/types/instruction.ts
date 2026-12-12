@@ -122,6 +122,11 @@ export interface Agent {
 export interface CallLLMPayload {
   additionalContexts?: readonly RuntimeAdditionalContextFragment[];
   allowedToolNames?: string[];
+  /**
+   * Attachments the context engine sends as a preview plus file id, planned by
+   * `shouldCompress` so attachment text fits under the compression threshold.
+   */
+  attachmentPreviewFileIds?: string[];
   isFirstMessage?: boolean;
   messages: any[];
   model: string;
@@ -299,12 +304,39 @@ export interface AgentInstructionResolveBlockedTools extends AgentInstructionBas
   payload: {
     /** Optional message to write into blocked tool result content */
     blockedContent?: string;
+    /**
+     * Per-call override of {@link blockedContent}, keyed by tool call id, for
+     * rejections whose message must name the specific call (tool + call id).
+     * A plain record so the instruction stays serializable.
+     */
+    blockedContentByCallId?: Record<string, string>;
     /** Optional machine-readable blocked reason */
     blockedReason?: string;
+    /**
+     * Appended to the parent assistant's stored text, in the same write that
+     * advertises the tools when {@link unresolvedToolNames} is set. Used when
+     * the run stops on these calls, so the reply itself says why.
+     */
+    parentNote?: string;
     /** Parent message ID (assistant message) */
     parentMessageId: string;
     /** Tool calls that were blocked and need tool results */
     toolsCalling: ChatToolPayload[];
+    /**
+     * These calls named tools that resolved to nothing, so the parent assistant
+     * was persisted without any `tools` of its own. Two consequences the
+     * executor has to handle:
+     *
+     * - The tool rows must be advertised on the parent, or the next step loses
+     *   them: state messages are rebuilt from the DB every step, and
+     *   conversation-flow only collects a tool row when its parent assistant
+     *   lists the matching call. An unadvertised rejection never reaches the
+     *   model, which is the feedback this whole path exists to deliver.
+     * - The instruction counts as one round against
+     *   {@link AgentState.unresolvedToolFeedbackRounds}, which a later
+     *   resolved tool call resets.
+     */
+    unresolvedToolNames?: boolean;
   };
   type: 'resolve_blocked_tools';
 }
@@ -355,15 +387,22 @@ export interface AgentInstructionRequestHumanApprove extends AgentInstructionBas
    * creates pending tool rows should set it, so those rows land under their real
    * owner — see the parent resolution comment in `executors/humanApprove.ts`.
    *
-   * Optional for the `skipCreateToolMessage` (resume) paths, which create no
-   * rows, and for backwards compatibility with producers that omit it: the
-   * executor still falls back to scanning `state.messages`, which is accurate
-   * only within a single step.
+   * Required by `skipCreateToolMessage` (resume) paths so an unresolved subset
+   * can be rebound to its authoritative assistant owner. Optional only for
+   * backwards compatibility with fresh producers that omit it: the executor
+   * still falls back to scanning `state.messages`, which is accurate only
+   * within a single step.
    */
   parentMessageId?: string;
   pendingToolsCalling: ChatToolPayload[];
   reason?: string;
   skipCreateToolMessage?: boolean;
+  /** Previous sealed batch for a partial-decision re-park. */
+  supersedes?: {
+    batchId: string;
+    operationId: string;
+    toolCallIds: string[];
+  };
   type: 'request_human_approve';
 }
 

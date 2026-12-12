@@ -1,69 +1,77 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as ComposioLib from '@/libs/composio';
-
-import type * as CurateModule from './curate';
-import { COMPOSIO_TOOLS_VERSION } from './curate';
 import { ComposioService } from './index';
 
 const mocks = vi.hoisted(() => ({
+  connectorPickLegacyMirrors: vi.fn(),
   connectorQuery: vi.fn(),
   connectorQueryByIdentifiers: vi.fn(),
-  connectorToolDeleteNotIn: vi.fn(),
   connectorToolQueryAll: vi.fn(),
-  connectorToolUpsertMany: vi.fn(),
-  connectorUpdate: vi.fn(),
-  fetchCurated: vi.fn(),
   isClientAvailable: vi.fn(),
   isComposioNotFound: vi.fn(),
   markComposioUnavailable: vi.fn(),
-  pluginFindById: vi.fn(),
   pluginQuery: vi.fn(),
-  pluginUpdate: vi.fn(),
   toolsExecute: vi.fn(),
 }));
 
 vi.mock('@/database/models/connector', () => ({
-  ConnectorModel: vi.fn().mockImplementation(() => ({
-    // Runtime resolution goes through the agent-aware resolvers; map them to the
-    // same fixtures (the priority/dedup logic itself is covered by the model's
-    // own connectorAgentScope tests).
-    resolveAll: mocks.connectorQuery,
-    resolveByIdentifiers: mocks.connectorQueryByIdentifiers,
-    markComposioConnectionUnavailable: mocks.markComposioUnavailable,
-    update: mocks.connectorUpdate,
-  })),
+  ConnectorModel: vi.fn().mockImplementation(function () {
+    return {
+      // Runtime resolution goes through the agent-aware resolvers; map them to the
+      // same fixtures (the priority/dedup logic itself is covered by the model's
+      // own connectorAgentScope tests).
+      resolveAll: mocks.connectorQuery,
+      resolveByIdentifiers: mocks.connectorQueryByIdentifiers,
+      // Health writes follow the resolved row's own scope; the scoped model is
+      // an implementation detail here, the call itself is what the test asserts.
+      forRow: () => ({ markComposioConnectionUnavailable: mocks.markComposioUnavailable }),
+      pickLegacyComposioMirrors: mocks.connectorPickLegacyMirrors,
+      markComposioConnectionUnavailable: mocks.markComposioUnavailable,
+    };
+  }),
 }));
 
 vi.mock('@/database/models/connectorTool', () => ({
-  ConnectorToolModel: vi.fn().mockImplementation(() => ({
-    deleteToolsNotIn: mocks.connectorToolDeleteNotIn,
-    queryAllByConnectorIds: mocks.connectorToolQueryAll,
-    upsertMany: mocks.connectorToolUpsertMany,
-  })),
+  ConnectorToolModel: vi.fn().mockImplementation(function () {
+    return {
+      queryAllByConnectorIds: mocks.connectorToolQueryAll,
+    };
+  }),
 }));
 
 vi.mock('@/database/models/plugin', () => ({
-  PluginModel: vi.fn().mockImplementation(() => ({
-    findById: mocks.pluginFindById,
-    query: mocks.pluginQuery,
-    update: mocks.pluginUpdate,
-  })),
+  PluginModel: vi.fn().mockImplementation(function () {
+    return { queryComposioMirrors: mocks.pluginQuery };
+  }),
 }));
 
-vi.mock('@/libs/composio', async (importOriginal) => ({
-  ...(await importOriginal<typeof ComposioLib>()),
+vi.mock('@/libs/composio', () => ({
   getComposioClient: () => ({ tools: { execute: mocks.toolsExecute } }),
   isComposioClientAvailable: mocks.isClientAvailable,
   isComposioConnectedAccountNotFoundError: mocks.isComposioNotFound,
 }));
 
-vi.mock('./curate', async (importOriginal) => ({
-  ...(await importOriginal<typeof CurateModule>()),
-  fetchCuratedComposioTools: mocks.fetchCurated,
-}));
-
 const service = () => new ComposioService({ db: {} as any, userId: 'user-1' });
+
+/** Legacy plugin-projection rows; the query filters by identifier like the SQL does. */
+const mockPlugins = (rows: Record<string, any>[]) =>
+  mocks.pluginQuery.mockImplementation(async (identifiers?: string[]) =>
+    rows.filter((row) => !identifiers || identifiers.includes(row.identifier)),
+  );
+
+const pluginRow = (
+  identifier: string,
+  composio: Record<string, unknown> = {},
+  overrides: Record<string, any> = {},
+) => ({
+  customParams: {
+    composio: { connectedAccountId: `ca-${identifier}`, status: 'ACTIVE', ...composio },
+  },
+  identifier,
+  manifest: { api: [{ name: `${identifier.toUpperCase()}_TOOL` }], meta: {} },
+  userId: 'owner-plugin',
+  ...overrides,
+});
 
 const activeConnectorRow = (overrides: Record<string, any> = {}) => ({
   id: 'conn-gmail',
@@ -71,12 +79,7 @@ const activeConnectorRow = (overrides: Record<string, any> = {}) => ({
   isEnabled: true,
   metadata: {
     avatar: '🔌',
-    composio: {
-      appSlug: 'GMAIL',
-      connectedAccountId: 'ca-connector',
-      status: 'ACTIVE',
-      toolsVersion: COMPOSIO_TOOLS_VERSION,
-    },
+    composio: { appSlug: 'GMAIL', connectedAccountId: 'ca-connector', status: 'ACTIVE' },
   },
   name: 'Gmail',
   ...overrides,
@@ -85,22 +88,20 @@ const activeConnectorRow = (overrides: Record<string, any> = {}) => ({
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.isClientAvailable.mockReturnValue(true);
-  mocks.isComposioNotFound.mockImplementation(
-    (error: unknown) =>
+  mocks.isComposioNotFound.mockImplementation(function (error: unknown) {
+    return (
       typeof error === 'object' &&
       error !== null &&
       'code' in error &&
-      error.code === 'CONNECTED_ACCOUNT_NOT_FOUND',
-  );
+      error.code === 'CONNECTED_ACCOUNT_NOT_FOUND'
+    );
+  });
   mocks.markComposioUnavailable.mockResolvedValue(false);
+  mocks.connectorPickLegacyMirrors.mockImplementation(async (mirrors: unknown[]) => mirrors);
   mocks.connectorQuery.mockResolvedValue([]);
   mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
   mocks.connectorToolQueryAll.mockResolvedValue([]);
-  mocks.pluginQuery.mockResolvedValue([]);
-  mocks.pluginFindById.mockResolvedValue(undefined);
-  mocks.connectorToolUpsertMany.mockResolvedValue(undefined);
-  mocks.connectorToolDeleteNotIn.mockResolvedValue(undefined);
-  mocks.connectorUpdate.mockResolvedValue(undefined);
+  mockPlugins([]);
 });
 
 describe('ComposioService.getComposioManifests', () => {
@@ -126,17 +127,46 @@ describe('ComposioService.getComposioManifests', () => {
     expect(mocks.pluginQuery).toHaveBeenCalledTimes(1); // called, but yields nothing new
   });
 
+  it('reads only the requested identifiers', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([activeConnectorRow()]);
+    mocks.connectorToolQueryAll.mockResolvedValue([
+      { description: 'Send', toolName: 'GMAIL_SEND_EMAIL', userConnectorId: 'conn-gmail' },
+    ]);
+    mockPlugins([pluginRow('slack')]);
+
+    const manifests = await service().getComposioManifests('agent-1', {
+      identifiers: ['gmail', 'not-composio'],
+    });
+
+    expect(mocks.connectorQuery).not.toHaveBeenCalled();
+    expect(mocks.connectorQueryByIdentifiers).toHaveBeenCalledWith(['gmail'], 'agent-1');
+    expect(manifests.map((m) => m.identifier)).toEqual(['gmail']);
+  });
+
+  it('reads nothing when no requested identifier is a Composio app', async () => {
+    const manifests = await service().getComposioManifests('agent-1', {
+      identifiers: ['deepwiki'],
+    });
+
+    expect(manifests).toEqual([]);
+    expect(mocks.connectorQuery).not.toHaveBeenCalled();
+    expect(mocks.connectorQueryByIdentifiers).not.toHaveBeenCalled();
+    expect(mocks.pluginQuery).not.toHaveBeenCalled();
+  });
+
   it('falls back to plugin table for identifiers without a connector projection', async () => {
     mocks.connectorQuery.mockResolvedValue([]);
-    mocks.pluginQuery.mockResolvedValue([
-      {
-        customParams: { composio: { status: 'ACTIVE' } },
-        identifier: 'slack',
-        manifest: {
-          api: [{ description: 'post', name: 'SLACK_POST', parameters: { type: 'object' } }],
-          meta: { avatar: '☁️', title: 'Slack' },
+    mockPlugins([
+      pluginRow(
+        'slack',
+        {},
+        {
+          manifest: {
+            api: [{ description: 'post', name: 'SLACK_POST', parameters: { type: 'object' } }],
+            meta: { avatar: '☁️', title: 'Slack' },
+          },
         },
-      },
+      ),
     ]);
 
     const manifests = await service().getComposioManifests();
@@ -146,24 +176,56 @@ describe('ComposioService.getComposioManifests', () => {
     expect(manifests[0].api[0].name).toBe('SLACK_POST');
   });
 
+  it('does not fall back to the plugin projection when a connector row exists but the run cannot see it', async () => {
+    // A shared Composio connector switched to private: runtime resolution leaves
+    // it out, and the mirrored plugin row must not serve it instead.
+    mocks.connectorQuery.mockResolvedValue([]);
+    mocks.connectorPickLegacyMirrors.mockResolvedValue([]);
+    mockPlugins([pluginRow('gmail', { linkedByUserId: 'creator' })]);
+
+    const manifests = await service().getComposioManifests();
+
+    expect(manifests).toEqual([]);
+    expect(mocks.connectorPickLegacyMirrors).toHaveBeenCalledWith([
+      expect.objectContaining({
+        connectedAccountId: 'ca-gmail',
+        identifier: 'gmail',
+        ownerUserId: 'creator',
+      }),
+    ]);
+  });
+
+  it('advertises a legacy connection next to a projection row a connector claims', async () => {
+    // A teammate's private Composio connection leaves its own projection row
+    // for the same app. Only that row is the connector's mirror; the
+    // workspace's legacy connection stays available to everyone else.
+    const claimed = pluginRow(
+      'gmail',
+      { connectedAccountId: 'ca-teammate-private' },
+      { manifest: { api: [{ name: 'GMAIL_PRIVATE' }], meta: {} }, userId: 'teammate' },
+    );
+    const legacy = pluginRow('gmail', { connectedAccountId: 'ca-legacy' });
+    mockPlugins([claimed, legacy]);
+    mocks.connectorPickLegacyMirrors.mockImplementation(async (mirrors: any[]) =>
+      mirrors.filter((mirror) => mirror.plugin !== claimed),
+    );
+
+    const manifests = await service().getComposioManifests();
+
+    expect(manifests).toHaveLength(1);
+    expect(manifests[0].api[0].name).toBe('GMAIL_TOOL');
+  });
+
   it('unions both sources and dedupes by identifier (connector wins)', async () => {
     mocks.connectorQuery.mockResolvedValue([activeConnectorRow()]);
     mocks.connectorToolQueryAll.mockResolvedValue([
       { toolName: 'GMAIL_SEND_EMAIL', userConnectorId: 'conn-gmail' },
     ]);
-    mocks.pluginQuery.mockResolvedValue([
+    mockPlugins([
       // Same identifier as the connector → must be dropped (connector wins).
-      {
-        customParams: { composio: { status: 'ACTIVE' } },
-        identifier: 'gmail',
-        manifest: { api: [{ name: 'GMAIL_OLD' }], meta: {} },
-      },
+      pluginRow('gmail', {}, { manifest: { api: [{ name: 'GMAIL_OLD' }], meta: {} } }),
       // Distinct identifier → included via fallback.
-      {
-        customParams: { composio: { status: 'ACTIVE' } },
-        identifier: 'slack',
-        manifest: { api: [{ name: 'SLACK_POST' }], meta: {} },
-      },
+      pluginRow('slack', {}, { manifest: { api: [{ name: 'SLACK_POST' }], meta: {} } }),
     ]);
 
     const manifests = await service().getComposioManifests();
@@ -185,164 +247,37 @@ describe('ComposioService.getComposioManifests', () => {
     expect(manifests).toHaveLength(0);
   });
 
+  /** @example Legacy GitHub Composio rows are not exposed after Market becomes canonical. */
+  it('ignores connector rows removed from the Composio catalog', async () => {
+    mocks.connectorQuery.mockResolvedValue([
+      activeConnectorRow({ id: 'conn-github', identifier: 'github', name: 'GitHub' }),
+    ]);
+
+    await expect(service().getComposioManifests()).resolves.toEqual([]);
+    expect(mocks.connectorToolQueryAll).not.toHaveBeenCalled();
+  });
+
   it('returns empty when there are no composio connections in either source', async () => {
     const manifests = await service().getComposioManifests();
     expect(manifests).toEqual([]);
   });
 });
 
-describe('ComposioService.getComposioManifests tool re-sync', () => {
-  const staleGithub = (overrides: Record<string, any> = {}) =>
-    activeConnectorRow({
-      id: 'conn-github',
-      identifier: 'github',
-      metadata: {
-        avatar: '🔌',
-        composio: { appSlug: 'GITHUB', connectedAccountId: 'ca-gh', status: 'ACTIVE' },
-      },
-      name: 'GitHub',
-      ...overrides,
-    });
-
-  it('re-syncs an ACTIVE connector saved before the tool set was versioned', async () => {
-    mocks.connectorQuery.mockResolvedValue([staleGithub()]);
-    mocks.fetchCurated.mockResolvedValue([
-      {
-        description: 'List my repos',
-        inputParameters: { properties: {}, type: 'object' },
-        slug: 'GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER',
-      },
-      { description: 'Create an issue', slug: 'GITHUB_CREATE_AN_ISSUE' },
-    ]);
-
-    await service().getComposioManifests();
-
-    expect(mocks.fetchCurated).toHaveBeenCalledWith(expect.anything(), 'GITHUB');
-    const [connectorId, rows] = mocks.connectorToolUpsertMany.mock.calls[0];
-    expect(connectorId).toBe('conn-github');
-    expect(rows.map((r: any) => [r.toolName, r.defaultPermission])).toEqual([
-      ['GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER', 'auto'],
-      ['GITHUB_CREATE_AN_ISSUE', 'needs_approval'],
-    ]);
-    expect(mocks.connectorToolDeleteNotIn).toHaveBeenCalledWith('conn-github', [
-      'GITHUB_LIST_REPOSITORIES_FOR_THE_AUTHENTICATED_USER',
-      'GITHUB_CREATE_AN_ISSUE',
-    ]);
-    expect(mocks.connectorUpdate).toHaveBeenCalledWith('conn-github', {
-      metadata: expect.objectContaining({
-        composio: expect.objectContaining({ toolsVersion: COMPOSIO_TOOLS_VERSION }),
-      }),
-    });
-  });
-
-  // Regression: the browser builds its Composio tools from the plugin row's
-  // manifest, so re-syncing only the connector tool rows never reached it.
-  it("refreshes the plugin row's manifest with the re-synced tools", async () => {
-    mocks.connectorQuery.mockResolvedValue([staleGithub({ id: 'conn-github-plugin' })]);
-    mocks.pluginFindById.mockResolvedValue({
-      identifier: 'github',
-      manifest: { api: [{ name: 'OLD' }], identifier: 'github', meta: { title: 'GitHub' } },
-    });
-    mocks.fetchCurated.mockResolvedValue([
-      { description: 'Find files', inputParameters: { type: 'object' }, slug: 'GITHUB_FIND_FILE' },
-    ]);
-
-    await service().getComposioManifests();
-
-    expect(mocks.pluginUpdate).toHaveBeenCalledWith('github', {
-      manifest: expect.objectContaining({
-        api: [
-          { description: 'Find files', name: 'GITHUB_FIND_FILE', parameters: { type: 'object' } },
-        ],
-        meta: { title: 'GitHub' },
-      }),
-    });
-  });
-
-  it('does not re-sync a connector already on the current tool version', async () => {
-    mocks.connectorQuery.mockResolvedValue([activeConnectorRow()]);
-
-    await service().getComposioManifests();
-
-    expect(mocks.fetchCurated).not.toHaveBeenCalled();
-    expect(mocks.connectorToolUpsertMany).not.toHaveBeenCalled();
-  });
-
-  it('keeps the saved tools when the re-sync fails, and does not stamp the version', async () => {
-    mocks.connectorQuery.mockResolvedValue([staleGithub({ id: 'conn-github-fail' })]);
-    mocks.connectorToolQueryAll.mockResolvedValue([
-      { toolName: 'GITHUB_OLD_TOOL', userConnectorId: 'conn-github-fail' },
-    ]);
-    mocks.fetchCurated.mockRejectedValue(new Error('composio down'));
-
-    const manifests = await service().getComposioManifests();
-
-    expect(manifests).toHaveLength(1);
-    expect(manifests[0].api[0].name).toBe('GITHUB_OLD_TOOL');
-    expect(mocks.connectorToolDeleteNotIn).not.toHaveBeenCalled();
-    expect(mocks.connectorUpdate).not.toHaveBeenCalled();
-  });
-
-  it('never wipes the saved tools when Composio returns an empty list', async () => {
-    mocks.connectorQuery.mockResolvedValue([staleGithub({ id: 'conn-github-empty' })]);
-    mocks.fetchCurated.mockResolvedValue([]);
-
-    await service().getComposioManifests();
-
-    expect(mocks.connectorToolDeleteNotIn).not.toHaveBeenCalled();
-    expect(mocks.connectorUpdate).not.toHaveBeenCalled();
-  });
-
-  it("tells the model the integration is the user's own connected account", async () => {
-    mocks.connectorQuery.mockResolvedValue([activeConnectorRow()]);
-    mocks.connectorToolQueryAll.mockResolvedValue([
-      { toolName: 'GMAIL_SEND_EMAIL', userConnectorId: 'conn-gmail' },
-    ]);
-
-    const [manifest] = await service().getComposioManifests();
-
-    expect(manifest.meta.description).toContain("user's own Gmail account");
-    expect(manifest.meta.description).toContain('do not use web search');
-  });
-});
-
-describe('ComposioService.resyncStaleConnections', () => {
-  it('re-syncs only ACTIVE, enabled connectors that are behind', async () => {
-    const stale = (id: string, overrides: Record<string, any> = {}) =>
-      activeConnectorRow({
-        id,
-        identifier: id,
-        metadata: {
-          composio: { appSlug: id.toUpperCase(), connectedAccountId: `ca-${id}`, status: 'ACTIVE' },
-        },
-        ...overrides,
-      });
-    mocks.connectorQuery.mockResolvedValue([
-      stale('googledrive'),
-      stale('airtable', { isEnabled: false }),
-      stale('zendesk', {
-        metadata: {
-          composio: { appSlug: 'ZENDESK', connectedAccountId: 'ca-z', status: 'PENDING' },
-        },
-      }),
-    ]);
-    mocks.fetchCurated.mockResolvedValue([{ slug: 'GOOGLEDRIVE_FIND_FILE' }]);
-
-    await service().resyncStaleConnections();
-
-    expect(mocks.fetchCurated).toHaveBeenCalledTimes(1);
-    expect(mocks.fetchCurated).toHaveBeenCalledWith(expect.anything(), 'GOOGLEDRIVE');
-  });
-
-  it('never throws when the connector lookup fails', async () => {
-    mocks.connectorQuery.mockRejectedValue(new Error('db down'));
-
-    await expect(service().resyncStaleConnections()).resolves.toBeUndefined();
-  });
-});
-
 describe('ComposioService.executeComposioTool', () => {
   const params = { args: { to: 'a@b.c' }, identifier: 'gmail', toolSlug: 'GMAIL_SEND_EMAIL' };
+
+  /** @example Legacy GitHub Composio tools cannot execute after Market becomes canonical. */
+  it('rejects apps removed from the Composio catalog', async () => {
+    const result = await service().executeComposioTool({
+      args: {},
+      identifier: 'github',
+      toolSlug: 'GITHUB_GET_REPOSITORY',
+    });
+
+    expect(result).toMatchObject({ error: { code: 'COMPOSIO_APP_UNSUPPORTED' }, success: false });
+    expect(mocks.connectorQueryByIdentifiers).not.toHaveBeenCalled();
+    expect(mocks.toolsExecute).not.toHaveBeenCalled();
+  });
 
   it('returns COMPOSIO_NOT_CONFIGURED when the client is unavailable', async () => {
     mocks.isClientAvailable.mockReturnValue(false);
@@ -367,7 +302,7 @@ describe('ComposioService.executeComposioTool', () => {
       expect.objectContaining({ connectedAccountId: 'ca-connector', userId: 'user-1' }),
     );
     // connector hit → plugin fallback not consulted
-    expect(mocks.pluginFindById).not.toHaveBeenCalled();
+    expect(mocks.pluginQuery).not.toHaveBeenCalled();
   });
 
   /**
@@ -407,20 +342,6 @@ describe('ComposioService.executeComposioTool', () => {
 
     expect(result.success).toBe(false);
     expect(mocks.markComposioUnavailable).not.toHaveBeenCalled();
-  });
-
-  // Regression: Composio resolves a failed upstream call (e.g. GitHub 404) as
-  // `{ successful: false, error }`; it was returned as a success with the error
-  // text dropped, so the model only saw an opaque "not found".
-  it("returns a failure with Composio's error when the tool call was not successful", async () => {
-    mocks.connectorQueryByIdentifiers.mockResolvedValue([activeConnectorRow()]);
-    mocks.toolsExecute.mockResolvedValue({ data: {}, error: 'Not Found', successful: false });
-
-    const result = await service().executeComposioTool(params);
-
-    expect(result.success).toBe(false);
-    expect(result.content).toBe('Not Found');
-    expect(result.error).toEqual({ code: 'COMPOSIO_TOOL_FAILED', message: 'Not Found' });
   });
 
   it('executes under the account OWNER entity, not the caller (workspace-shared connector)', async () => {
@@ -473,10 +394,7 @@ describe('ComposioService.executeComposioTool', () => {
 
   it('falls back to plugin customParams when the connector has no account', async () => {
     mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
-    mocks.pluginFindById.mockResolvedValue({
-      customParams: { composio: { connectedAccountId: 'ca-plugin' } },
-      userId: 'owner-plugin',
-    });
+    mockPlugins([pluginRow('gmail', { connectedAccountId: 'ca-plugin' })]);
     mocks.toolsExecute.mockResolvedValue({ data: 'sent' });
 
     const result = await service().executeComposioTool(params);
@@ -488,9 +406,35 @@ describe('ComposioService.executeComposioTool', () => {
     );
   });
 
+  it('runs the legacy connection, not a projection row a connector claims', async () => {
+    mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
+    const claimed = pluginRow(
+      'gmail',
+      { connectedAccountId: 'ca-teammate-private', linkedByUserId: 'teammate' },
+      { userId: 'teammate' },
+    );
+    mockPlugins([
+      claimed,
+      pluginRow('gmail', { connectedAccountId: 'ca-pending', status: 'PENDING' }),
+      pluginRow('gmail', { connectedAccountId: 'ca-legacy', linkedByUserId: 'linker' }),
+    ]);
+    mocks.connectorPickLegacyMirrors.mockImplementation(async (mirrors: any[]) =>
+      mirrors.filter((mirror) => mirror.plugin !== claimed),
+    );
+    mocks.toolsExecute.mockResolvedValue({ data: 'sent' });
+
+    const result = await service().executeComposioTool(params);
+
+    expect(result.success).toBe(true);
+    // An active legacy connection wins over a pending one.
+    expect(mocks.toolsExecute).toHaveBeenCalledWith(
+      'GMAIL_SEND_EMAIL',
+      expect.objectContaining({ connectedAccountId: 'ca-legacy', userId: 'linker' }),
+    );
+  });
+
   it('returns COMPOSIO_CONFIG_NOT_FOUND when neither source has an account', async () => {
     mocks.connectorQueryByIdentifiers.mockResolvedValue([]);
-    mocks.pluginFindById.mockResolvedValue(undefined);
 
     const result = await service().executeComposioTool(params);
 

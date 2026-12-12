@@ -1,7 +1,6 @@
 'use client';
 
-import { AutoComplete, type AutoCompleteOption } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { AutoComplete, type AutoCompleteOption, createStaticStyles } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { mutate as globalMutate } from 'swr';

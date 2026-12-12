@@ -26,8 +26,8 @@ export const parseGroupedNumberInput = (value: string | undefined): string => {
   return value.replaceAll(ARABIC_DECIMAL, '.').replaceAll(GROUP_SEP, '');
 };
 
-/** Spread onto Ant Design `InputNumber` for thousand-separated display. */
+/** Spread onto `@lobehub/ui` `InputNumber` for Latin-digit thousand-separated display. */
 export const groupedNumberInputProps = {
-  formatter: formatGroupedNumberInput,
-  parser: parseGroupedNumberInput,
+  format: { useGrouping: true },
+  locale: 'en-US',
 } as const;

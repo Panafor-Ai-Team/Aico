@@ -2,18 +2,36 @@
 
 import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
 import { type IconProps } from '@lobehub/ui';
-import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button, Switch } from '@lobehub/ui/base-ui';
-import { Steps } from 'antd';
-import { cssVar } from 'antd-style';
+import {
+  Block,
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Icon,
+  Steps,
+  Switch,
+  Text,
+} from '@lobehub/ui';
 import { BrainIcon, HeartHandshakeIcon, PencilRulerIcon, ShieldCheck } from 'lucide-react';
-import { memo, useCallback, useRef, useState } from 'react';
+import { memo, useCallback, useId, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding';
 import ScriptAwareTypewriter from '@/components/ScriptAwareTypewriter';
 import { PRIVACY_URL, TERMS_URL } from '@/const/url';
 import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
+
+// `&&` outranks base-ui's own vertical connector rule so the rail centres under the 32px icons.
+const styles = createStaticStyles(({ css }) => ({
+  steps: css`
+    && > li > span[aria-hidden] {
+      inset-block-start: 36px;
+      inset-inline-start: 16px;
+    }
+  `,
+}));
 
 interface TelemetryStepProps {
   onNext: () => void;
@@ -23,21 +41,29 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
   const { t, i18n } = useTranslation('onboarding');
   const brandName = getLocalizedBrandingName(i18n.language);
   const brandInboxName = getLocalizedBrandingInboxName(i18n.language);
-  const [check, setCheck] = useState(true);
+  const switchId = useId();
+  const savedTelemetry = useUserStore(userGeneralSettingsSelectors.telemetry);
+  const [telemetryEnabled, setTelemetryEnabled] = useState(savedTelemetry);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [isNavigating, setIsNavigating] = useState(false);
   const isNavigatingRef = useRef(false);
   const updateGeneralConfig = useUserStore((s) => s.updateGeneralConfig);
 
-  const handleChoice = useCallback(
-    (enabled: boolean) => {
-      if (isNavigatingRef.current) return;
-      isNavigatingRef.current = true;
-      setIsNavigating(true);
-      updateGeneralConfig({ telemetry: enabled });
-      onNext();
-    },
-    [updateGeneralConfig, onNext],
-  );
+  const handleChoice = async () => {
+    if (isNavigatingRef.current) return;
+    isNavigatingRef.current = true;
+    setIsNavigating(true);
+    setSaveFailed(false);
+    try {
+      await updateGeneralConfig({ telemetry: telemetryEnabled });
+    } catch {
+      isNavigatingRef.current = false;
+      setIsNavigating(false);
+      setSaveFailed(true);
+      return;
+    }
+    onNext();
+  };
 
   // eslint-disable-next-line @eslint-react/no-nested-component-definitions
   const IconAvatar = useCallback(({ icon }: { icon: IconProps['icon'] }) => {
@@ -77,8 +103,9 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
         <Text as={'p'}>{t('telemetry.desc')}</Text>
       </Flexbox>
       <Steps
-        current={null as any}
-        direction={'vertical'}
+        className={styles.steps}
+        orientation={'vertical'}
+        styles={{ indicator: { border: 'none', height: 32, width: 32 } }}
         items={[
           {
             description: (
@@ -126,57 +153,74 @@ const TelemetryStep = memo<TelemetryStepProps>(({ onNext }) => {
           {t('telemetry.rows.privacy.desc', { appName: brandName })}
         </Text>
         <Flexbox horizontal align="center" gap={8}>
-          <Switch checked={check} size={'small'} onChange={(v) => setCheck(v)} />
-          <Text fontSize={12} type={check ? undefined : 'secondary'}>
-            {t('telemetry.rows.privacy.title', { appName: brandName })}
-          </Text>
+          <Switch
+            checked={telemetryEnabled}
+            disabled={isNavigating}
+            id={switchId}
+            onChange={setTelemetryEnabled}
+          />
+          <label htmlFor={switchId} style={{ cursor: 'pointer' }}>
+            <Text>{t('telemetry.rows.privacy.title', { appName: brandName })}</Text>
+          </label>
         </Flexbox>
       </Flexbox>
+      {saveFailed && (
+        <Text color={cssVar.colorError} role="alert">
+          {t('telemetry.saveFailed')}
+        </Text>
+      )}
       <Button
         disabled={isNavigating}
+        loading={isNavigating}
         size={'large'}
-        type="primary"
+        variant="primary"
         style={{
           marginBlock: 8,
           maxWidth: 240,
         }}
-        onClick={() => handleChoice(check)}
+        onClick={handleChoice}
       >
         {t('telemetry.next')}
       </Button>
-      {check && (
-        <Block horizontal align="flex-start" gap={8} variant={'borderless'}>
-          <Icon
-            icon={ShieldCheck}
-            size={16}
-            style={{ color: cssVar.colorSuccess, flexShrink: 0 }}
+      {/* Keep the centered controls stationary when the notice is hidden. */}
+      <Block
+        horizontal
+        align="flex-start"
+        gap={8}
+        style={{ visibility: telemetryEnabled ? 'visible' : 'hidden' }}
+        variant={'borderless'}
+      >
+        <Icon icon={ShieldCheck} size={16} style={{ color: cssVar.colorSuccess, flexShrink: 0 }} />
+        <Text fontSize={12} type="secondary">
+          {/* New window: Desktop hands it to the system browser, Web keeps onboarding progress */}
+          <Trans
+            i18nKey={'telemetry.agreement'}
+            ns={'onboarding'}
+            components={{
+              privacy: (
+                <a
+                  href={PRIVACY_URL}
+                  rel="noopener noreferrer"
+                  style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                  target="_blank"
+                >
+                  {t('telemetry.privacy')}
+                </a>
+              ),
+              terms: (
+                <a
+                  href={TERMS_URL}
+                  rel="noopener noreferrer"
+                  style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
+                  target="_blank"
+                >
+                  {t('telemetry.terms')}
+                </a>
+              ),
+            }}
           />
-          <Text fontSize={12} type="secondary">
-            <Trans
-              i18nKey={'telemetry.agreement'}
-              ns={'onboarding'}
-              components={{
-                privacy: (
-                  <a
-                    href={PRIVACY_URL}
-                    style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
-                  >
-                    {t('telemetry.terms')}
-                  </a>
-                ),
-                terms: (
-                  <a
-                    href={TERMS_URL}
-                    style={{ color: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}
-                  >
-                    {t('telemetry.privacy')}
-                  </a>
-                ),
-              }}
-            />
-          </Text>
-        </Block>
-      )}
+        </Text>
+      </Block>
     </Flexbox>
   );
 });

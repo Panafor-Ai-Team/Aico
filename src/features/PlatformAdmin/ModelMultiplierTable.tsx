@@ -12,9 +12,7 @@
  * multiplier an admin sets (Overview tab); there are no per-model overrides.
  */
 
-import { Block, Flexbox, Text } from '@lobehub/ui';
-import { Button, Switch, toast } from '@lobehub/ui/base-ui';
-import { Table } from 'antd';
+import { Block, Button, Flexbox, Switch, Table, Text, toast } from '@lobehub/ui';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

@@ -1,5 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, confirmModal, Input, Select, TextArea } from '@lobehub/ui/base-ui';
+import { Button, confirmModal, Flexbox, Input, Select, Text, TextArea } from '@lobehub/ui';
 import {
   ArchiveIcon,
   BotIcon,

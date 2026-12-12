@@ -1,6 +1,6 @@
-import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { BotIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
@@ -11,23 +11,23 @@ import { useElectronStore } from '@/store/electron';
 
 import type { DesktopModeEntryProps } from './DesktopModeEntry';
 
-const styles = createStaticStyles(({ css }) => ({
-  option: css`
-    justify-content: flex-start;
-
-    width: 100%;
-    height: auto;
-    padding-block: 8px;
-    padding-inline: 8px;
-
-    text-align: start;
-  `,
-  icon: css`
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorBgElevated};
-  `,
-}));
+const styles = stylex.create({
+  icon: {
+    backgroundColor: cssVar.colorBgElevated,
+    borderColor: cssVar.colorBorderSecondary,
+    borderRadius: cssVar.borderRadius,
+    borderStyle: 'solid',
+    borderWidth: 1,
+  },
+  option: {
+    height: 'auto',
+    justifyContent: 'flex-start',
+    paddingBlock: 8,
+    paddingInline: 8,
+    textAlign: 'start',
+    width: '100%',
+  },
+});
 
 export default function DesktopModeEntry({ onSelect, placement = 'menu' }: DesktopModeEntryProps) {
   const { t, ready } = useTranslation('panabot');
@@ -54,9 +54,9 @@ export default function DesktopModeEntry({ onSelect, placement = 'menu' }: Deskt
     );
 
   return (
-    <Button className={styles.option} role="menuitem" type="text" onClick={open}>
+    <Button {...stylex.props(styles.option)} role="menuitem" type="text" onClick={open}>
       <Flexbox horizontal align="center" gap={12}>
-        <Flexbox align="center" className={styles.icon} height={32} justify="center" width={32}>
+        <Flexbox align="center" height={32} justify="center" width={32} {...stylex.props(styles.icon)}>
           <Icon icon={BotIcon} size={16} />
         </Flexbox>
         <Flexbox>

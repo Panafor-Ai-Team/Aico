@@ -1,5 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, TextArea } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Text, TextArea } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

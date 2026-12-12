@@ -1,12 +1,7 @@
 'use client';
 
-import type {
-  AgentTemplate,
-  MarketplaceCategory,
-} from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
-import { getTemplatesByCategoryPriority } from '@lobechat/builtin-tool-web-onboarding/agentMarketplace';
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, cssVar, Flexbox, Text } from '@lobehub/ui';
+import { Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -21,15 +16,16 @@ import {
 } from '@/services/onboardingMetrics';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import type { AgentTemplate, MarketplaceCategory } from '@/types/agentTemplate';
 import { resolvePostOnboardingTargetUrl } from '@/utils/onboardingRedirect';
 
 import LobeMessage from '../../components/LobeMessage';
 import { interestsToCategoryHints } from '../../interestCategoryMap';
-import OnboardingBackButton from '../OnboardingBackButton';
 import AgentCard from './AgentCard';
 import CategoryFilter, { type ActiveCategory } from './CategoryFilter';
 import AgentPickerSkeleton from './Skeleton';
 import { styles } from './style';
+import { getTemplatesByCategoryPriority } from './templatePriority';
 
 interface AgentPickerStepProps {
   onBack: () => void;
@@ -190,18 +186,26 @@ const AgentPickerStep = memo<AgentPickerStepProps>(({ onBack }) => {
 
       <div className={styles.footer}>
         {showBack ? (
-          <OnboardingBackButton disabled={!!pending} onClick={handleBack} />
+          <Button
+            disabled={!!pending}
+            icon={Undo2Icon}
+            style={{ color: cssVar.colorTextDescription }}
+            variant={'ghost'}
+            onClick={handleBack}
+          >
+            {t('back')}
+          </Button>
         ) : (
           <span />
         )}
         <div className={styles.footerActions}>
-          <Button disabled={!!pending} type={'text'} onClick={() => void handleSkip()}>
+          <Button disabled={!!pending} variant={'ghost'} onClick={() => void handleSkip()}>
             {t('agentPicker.skip')}
           </Button>
           <Button
             disabled={selected.size === 0 || pending === 'skip'}
             loading={pending === 'continue'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => void handleContinue()}
           >
             {`${t('agentPicker.continue')} (${selected.size})`}

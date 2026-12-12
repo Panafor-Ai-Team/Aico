@@ -6,9 +6,9 @@ import {
   consumeOnboardingCallbackUrl,
   isSafeRedirectPath,
   peekOnboardingCallbackUrl,
-  POST_ONBOARDING_HOME_TASK_URL,
   resolvePostOnboardingTargetUrl,
   stashOnboardingCallbackUrl,
+  toAbsoluteAuthCallbackUrl,
 } from './onboardingRedirect';
 
 beforeEach(() => {
@@ -34,6 +34,26 @@ describe('isSafeRedirectPath', () => {
   });
 });
 
+describe('toAbsoluteAuthCallbackUrl', () => {
+  const authOrigin = 'https://auth.example.com';
+
+  it('should bind safe relative paths to the current auth origin', () => {
+    expect(toAbsoluteAuthCallbackUrl('/', authOrigin)).toBe(`${authOrigin}/`);
+    expect(toAbsoluteAuthCallbackUrl('/workspace?tab=members', authOrigin)).toBe(
+      `${authOrigin}/workspace?tab=members`,
+    );
+  });
+
+  it.each([
+    'https://app.example.com/workspace',
+    'com.lobehub.app:///auth/callback',
+    '//evil.com/callback',
+    '/\\evil.com',
+  ])('should preserve non-relative callback %s', (callbackUrl) => {
+    expect(toAbsoluteAuthCallbackUrl(callbackUrl, authOrigin)).toBe(callbackUrl);
+  });
+});
+
 describe('buildOnboardingRedirectUrl', () => {
   it('should return plain onboarding path for default or missing callbackUrl', () => {
     expect(buildOnboardingRedirectUrl()).toBe('/onboarding');
@@ -50,6 +70,23 @@ describe('buildOnboardingRedirectUrl', () => {
   it('should not nest when the target is already an onboarding path', () => {
     expect(buildOnboardingRedirectUrl('/onboarding')).toBe('/onboarding');
     expect(buildOnboardingRedirectUrl('/onboarding/agent')).toBe('/onboarding/agent');
+  });
+
+  it('should send Lobot sign-ups straight back to the authorization', () => {
+    const desktop = '/oidc/auth?client_id=lobot-desktop&response_type=code&state=s';
+    expect(buildOnboardingRedirectUrl(desktop)).toBe(desktop);
+    expect(buildOnboardingRedirectUrl(`${window.location.origin}${desktop}`)).toBe(desktop);
+    const mobile = '/oidc/auth?client_id=lobot-mobile&state=s';
+    expect(buildOnboardingRedirectUrl(mobile)).toBe(mobile);
+  });
+
+  it('should keep onboarding for other OIDC clients and unsafe Lobot targets', () => {
+    expect(buildOnboardingRedirectUrl('/oidc/auth?client_id=lobehub-desktop')).toBe(
+      '/onboarding?callbackUrl=%2Foidc%2Fauth%3Fclient_id%3Dlobehub-desktop',
+    );
+    expect(buildOnboardingRedirectUrl('https://evil.com/oidc/auth?client_id=lobot-desktop')).toBe(
+      '/onboarding',
+    );
   });
 
   it('should drop unsafe external targets', () => {
@@ -101,6 +138,13 @@ describe('stash/peek/consumeOnboardingCallbackUrl', () => {
 });
 
 describe('resolvePostOnboardingTargetUrl', () => {
+  it('should preserve an explicit task-mode callback', () => {
+    stashOnboardingCallbackUrl('?callbackUrl=%2F%3Fonboarding%3Dtask');
+
+    expect(resolvePostOnboardingTargetUrl()).toBe('/?onboarding=task');
+    expect(peekOnboardingCallbackUrl()).toBeUndefined();
+  });
+
   it('should use the stashed callbackUrl when one exists', () => {
     stashOnboardingCallbackUrl('?callbackUrl=%2Fagent%2Fabc%3Fmessage%3Dhi');
 
@@ -108,8 +152,8 @@ describe('resolvePostOnboardingTargetUrl', () => {
     expect(peekOnboardingCallbackUrl()).toBeUndefined();
   });
 
-  it('should mark the home entry for task mode when no callbackUrl exists', () => {
-    expect(resolvePostOnboardingTargetUrl()).toBe(POST_ONBOARDING_HOME_TASK_URL);
+  it('should return the default home without opting into task mode when no callbackUrl exists', () => {
+    expect(resolvePostOnboardingTargetUrl()).toBe('/');
   });
 });
 

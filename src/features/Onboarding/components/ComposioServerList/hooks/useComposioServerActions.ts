@@ -1,6 +1,6 @@
+import { toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@lobehub/ui/base-ui';
 
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer, ComposioServerStatus } from '@/store/tool/slices/composioStore';

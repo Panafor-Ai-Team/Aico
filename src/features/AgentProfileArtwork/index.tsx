@@ -5,24 +5,40 @@ import {
   type AgentArtworkStyle,
   DEFAULT_AGENT_ARTWORK_STYLE,
 } from '@lobechat/prompts';
-import { ActionIcon, Avatar, Center, Flexbox, Icon, Text, Tooltip } from '@lobehub/ui';
-import { Button, type DropdownItem, DropdownMenu, toast } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Button,
+  Center,
+  createStaticStyles,
+  cssVar,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Spin,
+  Text,
+  toast,
+  Tooltip,
+} from '@lobehub/ui';
 import { Check, ImageIcon, MoreHorizontal, Trash2, UploadIcon, WandSparkles } from 'lucide-react';
 import { memo, useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import { createAgentCharacterTab } from '@/components/AgentAvatar/pickerTab';
 import EmojiPicker from '@/components/EmojiPicker';
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import {
   openAgentArtworkStudio,
   styleReferencesForArtworkStyle,
 } from '@/features/AgentArtworkStudio';
+import { useAppOrigin } from '@/hooks/useAppOrigin';
+import { resolveArtworkReferenceSource } from '@/services/artworkGeneration';
 import { useAgentStore } from '@/store/agent';
 import { agentArtworkSelectors } from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { aiProviderSelectors } from '@/store/aiInfra/selectors';
 import { useFileStore } from '@/store/file';
+import { densityVars } from '@/styles/densityVars';
 
 import { avatarRemountKey, openFilePicker, resolveAgentBackground } from './utils';
 
@@ -39,10 +55,6 @@ const styles = createStaticStyles(({ css }) => ({
     border-radius: calc(${cssVar.borderRadiusLG} + 4px);
 
     background: ${cssVar.colorBgContainer};
-
-    .ant-avatar:focus {
-      outline: none;
-    }
   `,
   avatarGenerating: css`
     pointer-events: none;
@@ -88,11 +100,6 @@ const styles = createStaticStyles(({ css }) => ({
       opacity: 1;
     }
   `,
-  avatarPicker: css`
-    .ant-tabs-tab:has([id$='-tab-generate']) {
-      order: -1;
-    }
-  `,
   compactBackground: css`
     height: 80px;
   `,
@@ -115,7 +122,7 @@ const styles = createStaticStyles(({ css }) => ({
     z-index: 3;
     inset: 0;
 
-    padding: 16px;
+    padding: ${densityVars.cardPadding};
 
     color: ${cssVar.colorText};
 
@@ -192,6 +199,7 @@ interface AgentProfileArtworkProps {
   name?: string | null;
   onAvatarChange: (avatar: string | null) => void;
   onBackgroundChange: (background: string | null) => void;
+  storedAvatar?: string | null;
   systemRole?: string | null;
   title?: string | null;
 }
@@ -205,12 +213,14 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
     description,
     locale,
     name,
+    storedAvatar,
     systemRole,
     title,
     onAvatarChange,
     onBackgroundChange,
   }) => {
     const { t } = useTranslation('setting');
+    const appOrigin = useAppOrigin();
     const uploadWithProgress = useFileStore((s) => s.uploadWithProgress);
     const canGenerate = useAiInfraStore(
       (state) => aiProviderSelectors.enabledImageModelList(state).length > 0,
@@ -265,15 +275,21 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
       async (kind: 'avatar' | 'background', style: AgentArtworkStyle) => {
         if (!canEdit || !canGenerate) return;
 
+        const avatarSource = resolveArtworkReferenceSource(storedAvatar, appOrigin);
+        const backgroundSource = resolveArtworkReferenceSource(background, appOrigin);
+
         try {
           await generateAgentArtwork({
+            avatarIdentity: avatarSource.text,
+            backgroundIdentity: backgroundSource.text,
             description,
             id: agentId,
             kind,
             name,
-            referenceImageUrl: kind === 'background' ? avatar : backgroundUrl,
+            referenceImageUrl:
+              kind === 'background' ? avatarSource.imageUrl : backgroundSource.imageUrl,
             style,
-            styleReferenceImageUrls: styleReferencesForArtworkStyle(style),
+            styleReferenceImageUrls: styleReferencesForArtworkStyle(style, appOrigin),
             systemRole,
             title,
           });
@@ -283,13 +299,14 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
       },
       [
         agentId,
-        avatar,
-        backgroundUrl,
+        appOrigin,
+        background,
         canEdit,
         canGenerate,
         description,
         generateAgentArtwork,
         name,
+        storedAvatar,
         systemRole,
         title,
       ],
@@ -304,7 +321,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
         AGENT_ARTWORK_STYLES.map((style) => ({
           icon: style === artworkStyle ? Check : undefined,
           key: style,
-          label: t(`settingAgent.artwork.style.${style}`),
+          label: t(`artworkStudio.style.${style}`),
           onClick: () => {
             setArtworkStyle(style);
             void generateArtwork(kind, style);
@@ -367,7 +384,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           {generating === 'background' ? (
             <Center className={styles.generationFeedback}>
               <Flexbox align={'center'} gap={10}>
-                <NeuralNetworkLoading size={32} />
+                <Spin size="large" variant="network" />
                 <Flexbox align={'center'} gap={4}>
                   <Text className={styles.generationTitle}>
                     {t('settingAgent.artwork.background.generating')}
@@ -378,7 +395,7 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                   <Button
                     className={styles.generationActions}
                     size={'small'}
-                    type={'fill'}
+                    variant={'secondary'}
                     onClick={() => void cancelAgentArtworkGeneration(agentId)}
                   >
                     {t('settingAgent.artwork.cancel')}
@@ -462,26 +479,35 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
           ) : null}
         </div>
         <div className={`${styles.avatar} agent-avatar-entry`}>
-          {/* Uploading an image lives in the studio, so the picker keeps only
-              emoji plus the studio launcher tab; the launcher tab is ordered
-              first and auto-selected on open, preserving the old generate-tab
-              position. */}
-          {/* Keyed by the url for the same reason as the studio preview: the
-              underlying Avatar latches its image-error state, so without a
-              remount a newly generated avatar stays invisible whenever the
-              previous one failed to load. */}
+          {/* Uploading an image lives in the studio, so the picker keeps the
+              character tab (first, and where it opens), emoji and the studio
+              launcher tab. */}
+          {/* Not keyed by the avatar: a remount would close the popup on every
+              character pick. The trigger's AgentAvatar resets a broken image
+              itself when the url changes. */}
           <EmojiPicker
             allowModelAvatar
             allowDelete={canEdit && !!avatar}
-            key={avatarRemountKey(avatar)}
             locale={locale}
             open={canEdit ? undefined : false}
-            popupClassName={`${styles.avatarPicker} agent-avatar-artwork-picker`}
+            popupClassName="agent-avatar-artwork-picker"
             popupProps={{ placement: 'bottomLeft' }}
             shape={'square'}
             size={72}
             value={avatar || undefined}
+            // Without an avatar of its own the trigger shows the agent's generated
+            // character, the same one every other agent avatar draws.
+            customRender={() => (
+              <AgentAvatar
+                agentId={agentId}
+                avatar={avatar}
+                className={'lobe-emoji-picker-avatar'}
+                name={name || title}
+                size={72}
+              />
+            )}
             customTabs={[
+              createAgentCharacterTab(agentId),
               {
                 label: (
                   <Tooltip title={t('settingAgent.artwork.avatar.image')}>
@@ -491,16 +517,17 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
                 render: () => (
                   <Flexbox gap={16} padding={20} width={348}>
                     <Center className={styles.generatedPreview} height={156}>
-                      <Avatar
-                        avatar={avatar || undefined}
+                      <AgentAvatar
+                        agentId={agentId}
+                        avatar={avatar}
                         key={avatarRemountKey(avatar)}
-                        shape={'square'}
+                        name={name || title}
                         size={112}
                       />
                     </Center>
                     <Button
                       icon={WandSparkles}
-                      type={'primary'}
+                      variant={'primary'}
                       onClick={() => openAgentArtworkStudio(agentId)}
                     >
                       {t('settingAgent.artwork.studio.openAction')}
@@ -512,18 +539,10 @@ export const AgentProfileArtwork = memo<AgentProfileArtworkProps>(
             ]}
             onChange={(value) => onAvatarChange(value)}
             onDelete={() => onAvatarChange(null)}
-            onOpenChange={(open) => {
-              if (!open) return;
-
-              requestAnimationFrame(() => {
-                const tabs = document.querySelectorAll('.agent-avatar-artwork-picker [role="tab"]');
-                (tabs.item(tabs.length - 1) as HTMLElement | null)?.click();
-              });
-            }}
           />
           {generating === 'avatar' ? (
             <Center className={styles.avatarGenerating}>
-              <NeuralNetworkLoading size={28} />
+              <Spin size="middle" variant="network" />
             </Center>
           ) : null}
           {/* Hover-revealed corner badge as the direct studio entry. */}

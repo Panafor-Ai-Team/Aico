@@ -76,7 +76,7 @@ describe('MCPClient HTTP transport', () => {
 
     const error = await client.initialize().catch((e) => e);
 
-    expect(errorChain(error)).toContain('SSRF blocked');
+    expect(errorChain(error)).toContain('SSRF protection');
     expect(requests).toEqual([]);
   });
 

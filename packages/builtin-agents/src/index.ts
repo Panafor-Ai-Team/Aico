@@ -12,6 +12,11 @@ import { SKILL_MANAGEMENT } from './agents/skill-management';
 import { TASK_AGENT } from './agents/task-agent';
 import { VERIFY_AGENT } from './agents/verify-agent';
 import { WEB_ONBOARDING } from './agents/web-onboarding';
+import {
+  getBaseReplyLanguageInstruction,
+  getReplyLanguageInstruction,
+  PERSIAN_NATURAL_TONE_INSTRUCTION,
+} from './replyLanguage';
 import type { BuiltinAgentDefinition, BuiltinAgentSlug, RuntimeContext } from './types';
 import { BUILTIN_AGENT_SLUGS } from './types';
 
@@ -82,6 +87,13 @@ export const getAgentPersistConfig = (slug: string) => {
   return { ...agent.persist, slug: agent.slug };
 };
 
+export {
+  getBaseReplyLanguageInstruction,
+  getReplyLanguageInstruction,
+  isPersianLocale,
+  PERSIAN_NATURAL_TONE_INSTRUCTION,
+} from './replyLanguage';
+
 /**
  * Get runtime config for a builtin agent
  * @param slug - The builtin agent slug
@@ -94,5 +106,15 @@ export const getAgentRuntimeConfig = (slug: string, ctx: RuntimeContext) => {
 
   // Handle both function and plain object forms
   const runtime = agent.runtime;
-  return typeof runtime === 'function' ? runtime(ctx) : runtime;
+  const config = typeof runtime === 'function' ? runtime(ctx) : runtime;
+  if (!ctx.userLocale) return config;
+
+  const replyInstruction = config.systemRole?.includes(PERSIAN_NATURAL_TONE_INSTRUCTION)
+    ? getBaseReplyLanguageInstruction(ctx.userLocale)
+    : getReplyLanguageInstruction(ctx.userLocale);
+
+  return {
+    ...config,
+    systemRole: [config.systemRole, replyInstruction].filter(Boolean).join('\n\n'),
+  };
 };

@@ -8,7 +8,7 @@ import {
 } from '@lobechat/business-const';
 import { parseToolCalls } from '@lobechat/model-runtime/helpers/parseToolCalls';
 import { getLines, getMessages } from '@lobechat/utils/client/fetchEventSource/parse';
-import { isAiModelVisible, isFreeAiModel, MODEL_REASONING_PARAM_LEVELS } from 'model-bank/aiModel';
+import { isAiModelVisible, isFreeAiModel } from 'model-bank/aiModel';
 import { z } from 'zod';
 
 import type {
@@ -1177,8 +1177,9 @@ export class PanabotManagedModel {
               }),
             provider: modelProvider(row.id),
             // The managed Auto route accepts reasoning_effort even on older catalog rows.
-            ...((auto || row.settings?.extendParams?.includes('reasoningEffort')) && {
-              reasoningEfforts: MODEL_REASONING_PARAM_LEVELS.reasoningEffort,
+            ...((auto || row.settings?.reasoningEffort?.levels?.length) && {
+              reasoningEfforts:
+                row.settings?.reasoningEffort?.levels ?? (['low', 'medium', 'high'] as const),
             }),
           };
         })

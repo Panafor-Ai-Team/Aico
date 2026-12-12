@@ -23,8 +23,9 @@ export class QQApiClient {
   }
 
   webhookHeaders(body: string) {
-    const timestamp = String(Math.floor(Date.now() / 1000));
+    const timestamp = Math.floor(Date.now() / 1000).toString();
     return {
+      'Content-Type': 'application/json',
       'X-Signature-Ed25519': signWebhookResponse(timestamp, body, this.clientSecret),
       'X-Signature-Timestamp': timestamp,
     };

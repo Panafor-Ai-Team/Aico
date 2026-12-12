@@ -1,20 +1,28 @@
 'use client';
 
-import { AgentRuntimeErrorType } from '@lobechat/model-runtime';
-import { ActionIcon, Block, Flexbox, Icon, SortableList, Tag, Text, TextArea } from '@lobehub/ui';
+import { AgentRuntimeErrorType } from '@lobechat/types';
 import {
+  ActionIcon,
+  Block,
   Button,
   confirmModal,
-  Drawer,
+  createStaticStyles,
+  cssVar,
   type DropdownItem,
   DropdownMenu,
+  Flexbox,
+  Icon,
   Select,
+  Spin,
+  Tag,
+  Text,
+  TextArea,
   toast,
-} from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+} from '@lobehub/ui';
 import {
   ChevronRight,
   ChevronUp,
+  CircleDashed,
   MoreHorizontal,
   Pencil,
   Plus,
@@ -26,21 +34,22 @@ import {
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
-import { openVerifyCriterionModal } from '@/features/AgentTasks/AgentTaskDetail/VerifyCriterionModal';
-import { VerifyCriterionEditor } from '@/features/AgentTasks/AgentTaskDetail/VerifyCriterionModal/VerifyCriterionForm';
-import { useRubrics } from '@/features/Verify/hooks';
+import {
+  CriterionList,
+  CriterionRequiredChip,
+  CriterionRow,
+  openCriterionEditModal,
+} from '@/features/Acceptance/CriterionList';
+import { useRubrics } from '@/features/Acceptance/hooks';
 import { usePermission } from '@/hooks/usePermission';
 import { useSingleton } from '@/hooks/useSingleton';
 import { type VerifyCriterionDraft, verifyService } from '@/services/verify';
-import { useAgentStore } from '@/store/agent';
-import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
 import { useTaskStore } from '@/store/task';
 import { taskDetailSelectors } from '@/store/task/selectors';
+import { densityVars } from '@/styles/densityVars';
 
-import { PendingAcceptanceCheckList } from './PendingAcceptanceCheckList';
 import { resolveTaskAcceptanceGoal } from './resolveTaskAcceptanceGoal';
-import { TaskAcceptanceHeader } from './TaskAcceptanceHeader';
+import TaskSectionHeader from './TaskSectionHeader';
 
 const SAVE_DEBOUNCE_MS = 600;
 
@@ -56,8 +65,8 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
   row: css`
     cursor: pointer;
-    padding-block: 10px;
-    padding-inline: 12px;
+    padding-block: 8px;
+    padding-inline: ${densityVars.contentGap};
 
     & + & {
       border-block-start: 1px solid ${cssVar.colorBorderSecondary};
@@ -71,10 +80,46 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     flex: 1;
   `,
   section: css`
-    padding-inline: 12px;
+    padding-block: ${densityVars.contentGap};
+    padding-inline: ${densityVars.contentGap};
   `,
   subtitle: css`
     color: ${cssVar.colorTextSecondary};
+  `,
+  // Empty state under the heading: one muted line whose two actions are
+  // inline text buttons, so it never outweighs sections that hold content.
+  emptyLine: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    align-items: center;
+
+    font-size: 12px;
+    line-height: 20px;
+    color: ${cssVar.colorTextTertiary};
+  `,
+  emptyLink: css`
+    cursor: pointer;
+
+    padding: 0;
+    border: 0;
+    border-radius: 4px;
+
+    font: inherit;
+    color: ${cssVar.colorTextSecondary};
+    text-decoration: underline;
+    text-underline-offset: 3px;
+
+    background: none;
+
+    &:hover {
+      color: ${cssVar.colorText};
+    }
+
+    &:focus-visible {
+      outline: 2px solid ${cssVar.colorPrimary};
+      outline-offset: 2px;
+    }
   `,
 }));
 
@@ -131,24 +176,6 @@ const TaskVerifyConfig = memo(() => {
   const taskInstruction = useTaskStore(taskDetailSelectors.activeTaskInstruction);
   const taskName = useTaskStore(taskDetailSelectors.activeTaskName);
   const verify = useTaskStore(taskDetailSelectors.activeTaskVerifyConfig);
-  const taskModel = useTaskStore(taskDetailSelectors.activeTaskModel);
-  const taskProvider = useTaskStore(taskDetailSelectors.activeTaskProvider);
-  const assigneeAgentId = useTaskStore(taskDetailSelectors.activeTaskAgentId);
-
-  // Resolve model/provider the same way TaskModelConfig does: task override first,
-  // then the assignee agent's model, then the active agent for unassigned tasks.
-  const agentModel = useAgentStore((s) =>
-    assigneeAgentId
-      ? agentByIdSelectors.getAgentModelById(assigneeAgentId)(s)
-      : agentSelectors.currentAgentModel(s),
-  );
-  const agentProvider = useAgentStore((s) =>
-    assigneeAgentId
-      ? agentByIdSelectors.getAgentModelProviderById(assigneeAgentId)(s)
-      : agentSelectors.currentAgentModelProvider(s),
-  );
-  const model = taskModel || agentModel || '';
-  const provider = taskProvider || agentProvider || '';
   const taskAcceptanceGoal = resolveTaskAcceptanceGoal({
     description: taskDescription,
     instruction: taskInstruction,
@@ -156,7 +183,7 @@ const TaskVerifyConfig = memo(() => {
   });
   const savedCount = verify?.verifyCriteriaIds?.length ?? 0;
 
-  const { data: rubrics } = useRubrics();
+  const { data: rubrics, mutate: refreshRubrics } = useRubrics();
 
   // ---- local working state ----
   const [requirement, setRequirement] = useState(verify?.requirement ?? '');
@@ -168,10 +195,6 @@ const TaskVerifyConfig = memo(() => {
   // Collapsed by default — the section is revealed by clicking the "+" trigger,
   // so it never sits open and noisy on a task that hasn't configured acceptance.
   const [expanded, setExpanded] = useState(false);
-  // Configured view defaults to a read-only preview; structural editing (reorder,
-  // delete, add, requirement rewrite) is revealed only after clicking "Edit".
-  const [editing, setEditing] = useState(false);
-  const [selectedCriterionId, setSelectedCriterionId] = useState<string | null>(null);
 
   // Hydrate the working list once per task from the persisted criterion ids.
   const hydratedTaskRef = useRef<string | null>(null);
@@ -359,7 +382,7 @@ const TaskVerifyConfig = memo(() => {
   // ---- actions ----
   const generateCriteria = useCallback(
     async (goal: string) => {
-      if (!goal || generating || !model || !provider) return;
+      if (!goal || generating) return;
       setExpanded(true);
       setRequirement(goal);
       setGenerating(true);
@@ -368,7 +391,6 @@ const TaskVerifyConfig = memo(() => {
           context: taskName?.trim() ? `Task: ${taskName.trim()}` : undefined,
           goal,
           maxCriteria: 8,
-          modelConfig: { model, provider },
         });
         if (generated.length === 0) throw new Error('No acceptance criteria were generated.');
         const items = generated.map((draft) => toDraftItem(draft));
@@ -377,24 +399,25 @@ const TaskVerifyConfig = memo(() => {
         console.error('[TaskVerifyConfig] generate failed:', error);
         toast.error(
           isInvalidProviderApiKeyError(error)
-            ? t('verifyConfig.generateInvalidProviderAPIKey', { model, provider })
+            ? t('verifyConfig.generateInvalidPlanModelKey')
             : t('verifyConfig.generateFailed'),
         );
       } finally {
         setGenerating(false);
       }
     },
-    [commit, generating, model, provider, t, taskName],
+    [commit, generating, t, taskName],
   );
 
   const handleGenerate = useCallback(async () => {
     const goal = requirement.trim();
-    if (!goal || generating || !model || !provider) return;
+    if (!goal || generating) return;
     await generateCriteria(goal);
-  }, [generateCriteria, generating, model, provider, requirement]);
+  }, [generateCriteria, generating, requirement]);
 
   const handleCollapsedClick = useCallback(() => {
-    if (savedCount > 0 || requirement.trim()) {
+    // Configured, or nothing to draft from: open the editor instead of generating.
+    if (savedCount > 0 || requirement.trim() || !taskAcceptanceGoal) {
       setExpanded(true);
       return;
     }
@@ -416,7 +439,6 @@ const TaskVerifyConfig = memo(() => {
       okButtonProps: { danger: true },
       okText: t('taskDetail.acceptance.removeConfirm.ok'),
       onOk: () => {
-        setEditing(false);
         setExpanded(false);
         commit([], { enabled: false, requirement: '' });
       },
@@ -427,17 +449,26 @@ const TaskVerifyConfig = memo(() => {
   // New criteria are authored in the detail modal, not via an inline empty row —
   // so a half-typed criterion never leaks into the read-only preview.
   const handleManualAdd = useCallback(() => {
-    openVerifyCriterionModal({
-      initial: { required: true, title: '', verifierType: 'llm' },
+    openCriterionEditModal({
+      criterion: { required: true, title: '', verifierType: 'llm' },
+      isNew: true,
       onSubmit: (next) => commit([...drafts, toDraftItem(next)]),
     });
   }, [drafts, commit]);
 
-  // Open the per-criterion detail editor in the same right-side reading position
-  // used by a completed Acceptance check.
-  const openCriterionDetail = useCallback((item: DraftItem) => {
-    setSelectedCriterionId(item.id);
-  }, []);
+  // Every row edits itself through the shared criterion modal — the same
+  // interaction goal creation uses, so the two entries stay consistent.
+  const openCriterionDetail = useCallback(
+    (item: DraftItem) => {
+      openCriterionEditModal({
+        criterion: item,
+        onDelete: () => handleRemove(item.id),
+        onSubmit: (next) =>
+          commit(drafts.map((draft) => (draft.id === item.id ? { ...draft, ...next } : draft))),
+      });
+    },
+    [commit, drafts, handleRemove],
+  );
 
   const handlePickTemplate = useCallback(
     async (rubricId: string) => {
@@ -458,13 +489,6 @@ const TaskVerifyConfig = memo(() => {
       } catch (e) {
         console.error('[TaskVerifyConfig] template pick failed:', e);
       }
-    },
-    [commit],
-  );
-
-  const handleSortEnd = useCallback(
-    (items: DraftItem[]) => {
-      commit(items);
     },
     [commit],
   );
@@ -496,11 +520,13 @@ const TaskVerifyConfig = memo(() => {
         rubric.id,
         templateCriterionIds.map((criterionId) => ({ criterionId })),
       );
+      // The template list is persisted: list the new template now, not after a reload.
+      void refreshRubrics();
       toast.success(t('verifyConfig.saveAsTemplateSuccess'));
     } catch (e) {
       console.error('[TaskVerifyConfig] save as template failed:', e);
     }
-  }, [drafts, verify?.verifyCriteriaIds, requirement, t]);
+  }, [drafts, verify?.verifyCriteriaIds, refreshRubrics, requirement, t]);
 
   const rubricOptions = useMemo(
     () => (rubrics ?? []).map((r) => ({ label: r.title, value: r.id })),
@@ -513,48 +539,53 @@ const TaskVerifyConfig = memo(() => {
 
   const hasConfig = drafts.length > 0;
 
-  // ---- Collapsed trigger (default): a "+" row; reveals the editor on click ----
+  // ---- Collapsed (default) ----
   if (!expanded) {
     // A task may have verify configured via the natural-language requirement only
     // (config.verify.requirement) without ever materializing structured criteria.
     // Treat that as "configured" too, so the panel never reads as "never set".
     const requirementPreview = requirement.trim();
     const isConfigured = savedCount > 0 || requirementPreview.length > 0;
-    // When the gate is a requirement sentence (no structured criteria), render the
-    // requirement as flat body text BELOW the trigger — it's readable content, not
-    // a clickable target. Only the compact title row stays clickable-to-expand, so
-    // hovering the requirement doesn't light up a big clickable block.
-    const showRequirement = savedCount === 0 && requirementPreview.length > 0;
+
+    // Nothing configured: a plain heading like every other section, with the
+    // empty state and its two ways in underneath — not a toggle that hides them.
+    if (!isConfigured) {
+      return (
+        <Flexbox gap={4}>
+          <TaskSectionHeader icon={ShieldCheck} title={t('verifyConfig.empty.title')} />
+          <div className={styles.emptyLine}>
+            <span>{t('verifyConfig.emptyState')}</span>
+            <button className={styles.emptyLink} type={'button'} onClick={handleCollapsedClick}>
+              {t('verifyConfig.collapsedHint')}
+            </button>
+            <span aria-hidden>·</span>
+            <button
+              className={styles.emptyLink}
+              type={'button'}
+              onClick={() => {
+                setExpanded(true);
+                handleManualAdd();
+              }}
+            >
+              {t('verifyConfig.manualAdd')}
+            </button>
+          </div>
+        </Flexbox>
+      );
+    }
+
     const trigger = (
-      <Block
-        clickable
-        horizontal
-        align={'center'}
-        gap={8}
-        paddingBlock={4}
-        paddingInline={8}
-        style={{ width: 'fit-content' }}
-        variant={'borderless'}
-        onClick={handleCollapsedClick}
-      >
-        <Icon
-          color={cssVar.colorTextDescription}
-          icon={isConfigured ? ShieldCheck : Plus}
-          size={16}
-        />
-        <Text color={cssVar.colorTextSecondary} fontSize={13} weight={500}>
-          {t('verifyConfig.empty.title')}
-        </Text>
-        {savedCount > 0 ? (
-          <Tag>{t('verifyConfig.criteriaCount', { count: savedCount })}</Tag>
-        ) : showRequirement ? null : (
-          <Text className={styles.subtitle} fontSize={12}>
-            {t('verifyConfig.collapsedHint')}
-          </Text>
-        )}
-      </Block>
+      <TaskSectionHeader
+        count={savedCount > 0 ? t('verifyConfig.criteriaCount', { count: savedCount }) : undefined}
+        icon={ShieldCheck}
+        isOpen={false}
+        title={t('verifyConfig.empty.title')}
+        onToggle={handleCollapsedClick}
+      />
     );
-    if (!showRequirement) return trigger;
+    // A requirement sentence without structured criteria is readable content:
+    // flat body text below the heading, not part of the clickable toggle.
+    if (savedCount > 0) return trigger;
     return (
       <Flexbox gap={2}>
         {trigger}
@@ -570,7 +601,7 @@ const TaskVerifyConfig = memo(() => {
     return (
       <Block className={styles.section} variant={'outlined'}>
         <Flexbox horizontal align={'center'} gap={12}>
-          <NeuralNetworkLoading size={20} />
+          <Spin size="middle" variant="network" />
           <Text className={styles.subtitle}>{t('verifyConfig.generating')}</Text>
         </Flexbox>
       </Block>
@@ -601,8 +632,8 @@ const TaskVerifyConfig = memo(() => {
         <Flexbox gap={12}>
           <Flexbox horizontal align={'center'} justify={'space-between'}>
             <Flexbox horizontal align={'center'} gap={8}>
-              <Icon icon={ShieldCheck} size={18} />
-              <Text weight={600}>{t('verifyConfig.empty.title')}</Text>
+              <Icon color={cssVar.colorTextDescription} icon={ShieldCheck} size={16} />
+              <Text weight={500}>{t('verifyConfig.empty.title')}</Text>
             </Flexbox>
             {/* Actions live top-right, de-emphasized, so they never outweigh the
                 requirement input that is the empty state's primary focus. */}
@@ -660,7 +691,9 @@ const TaskVerifyConfig = memo(() => {
   const requirementText = requirement.trim();
 
   // Reviewer contract: the configured header exposes ONE overflow trigger; enable,
-  // edit, and remove all live inside it so the title row stays a single affordance.
+  // regenerate, and remove all live inside it so the title row stays a single
+  // affordance. There is no edit *mode* — every row edits itself through the
+  // shared criterion modal, the same interaction goal creation uses.
   const headerMenuItems: DropdownItem[] = [
     {
       checked: enabled,
@@ -670,10 +703,17 @@ const TaskVerifyConfig = memo(() => {
       type: 'checkbox',
     },
     {
-      icon: <Icon icon={Pencil} />,
-      key: 'edit',
-      label: t('verifyConfig.edit'),
-      onClick: () => setEditing(true),
+      disabled: !requirementText,
+      icon: <Icon icon={RotateCcw} />,
+      key: 'regenerate',
+      label: t('verifyConfig.regenerate'),
+      onClick: handleGenerate,
+    },
+    {
+      disabled: !hydrated || (verify?.verifyCriteriaIds?.length ?? 0) === 0,
+      key: 'save-as-template',
+      label: t('verifyConfig.saveAsTemplate'),
+      onClick: () => void handleSaveAsTemplate(),
     },
     { type: 'divider' },
     {
@@ -685,33 +725,18 @@ const TaskVerifyConfig = memo(() => {
     },
   ];
 
-  // Title + verifier/required tags — the shared meta shown in both preview and edit rows.
-  const renderCriterionMeta = (item: DraftItem) => (
-    <>
-      <Text ellipsis className={styles.rowTitle}>
-        {item.title || t('verifyConfig.criterionTitlePlaceholder')}
-      </Text>
-      {item.verifierType ? (
-        <Tag>{t(`verifyConfig.verifierType.${item.verifierType}` as const)}</Tag>
-      ) : null}
-      <Tag>{item.required === false ? t('verifyConfig.optional') : t('verifyConfig.required')}</Tag>
-    </>
-  );
-
   return (
-    <Flexbox className={styles.section}>
+    // No inset of its own: the header must start on the same edge as every other
+    // section heading on the page.
+    <Flexbox>
       <Flexbox gap={12}>
         {/* Definition and result modes share one title contract. Mode-specific
             controls stay on the right without changing the information hierarchy. */}
-        <Flexbox horizontal align={'center'} justify={'space-between'}>
-          <TaskAcceptanceHeader isOpen count={drafts.length} onToggle={() => setExpanded(false)} />
-          {editing ? (
-            // Editing is a mode, not a menu action — finishing it stays a visible
-            // button instead of hiding the only exit inside the overflow.
-            <Button size={'small'} type={'text'} onClick={() => setEditing(false)}>
-              {t('verifyConfig.done')}
-            </Button>
-          ) : (
+        <TaskSectionHeader
+          count={drafts.length || undefined}
+          icon={ShieldCheck}
+          title={t('verifyConfig.empty.title')}
+          extra={
             <DropdownMenu items={headerMenuItems} placement={'bottomRight'}>
               <ActionIcon
                 icon={MoreHorizontal}
@@ -719,128 +744,80 @@ const TaskVerifyConfig = memo(() => {
                 title={t('verifyConfig.moreActions')}
               />
             </DropdownMenu>
-          )}
-        </Flexbox>
+          }
+          onToggle={() => setExpanded(false)}
+        />
 
-        {/* requirement: read-only sentence by default; TextArea + regenerate in edit mode */}
         <Flexbox gap={6}>
-          <Flexbox horizontal align={'center'} justify={'space-between'}>
-            <Text className={styles.subtitle} fontSize={12}>
-              {t('taskDetail.acceptance.goal')}
-            </Text>
-            {editing ? (
-              <Button
-                disabled={!requirementText}
-                icon={RotateCcw}
-                size={'small'}
-                type={'text'}
-                onClick={handleGenerate}
-              >
-                {t('verifyConfig.regenerate')}
-              </Button>
-            ) : null}
-          </Flexbox>
-          {editing ? (
-            <TextArea
-              autoSize={{ maxRows: 4, minRows: 1 }}
-              placeholder={t('verifyConfig.requirementPlaceholder')}
-              value={requirement}
-              onBlur={() => commit(drafts, { requirement })}
-              onChange={(e) => handleRequirementChange(e.target.value)}
-            />
-          ) : (
-            <Text type={requirementText ? undefined : 'secondary'}>
-              {requirementText || t('verifyConfig.requirementEmpty')}
-            </Text>
-          )}
+          <Text className={styles.subtitle} fontSize={12}>
+            {t('taskDetail.acceptance.goal')}
+          </Text>
+          <Text type={requirementText ? undefined : 'secondary'}>
+            {requirementText || t('verifyConfig.requirementEmpty')}
+          </Text>
         </Flexbox>
 
-        {/* Editing keeps ordering controls, while the normal reading state mirrors
-            the canonical Acceptance grouped check list. */}
-        {editing ? (
-          <SortableList
-            className={styles.list}
-            items={drafts}
-            renderItem={(item: DraftItem) => (
-              <SortableList.Item className={styles.row} id={item.id} variant={'filled'}>
-                <SortableList.DragHandle />
-                <Block
-                  clickable
-                  horizontal
-                  align={'center'}
-                  className={styles.rowTitle}
-                  gap={8}
-                  paddingBlock={2}
-                  paddingInline={4}
-                  onClick={() => openCriterionDetail(item)}
-                >
-                  {renderCriterionMeta(item)}
-                </Block>
-                <ActionIcon
-                  icon={Trash}
-                  size={'small'}
-                  title={t('verifyConfig.removeCriterion')}
-                  onClick={() => handleRemove(item.id)}
-                />
-              </SortableList.Item>
-            )}
-            onChange={handleSortEnd}
-          />
-        ) : (
-          <PendingAcceptanceCheckList
-            groupLabel={t('acceptance.group.uncategorized', { ns: 'verify' })}
-            items={drafts.map((item) => ({
-              id: item.id,
-              title: item.title || t('verifyConfig.criterionTitlePlaceholder'),
-            }))}
-            onOpen={(selected) => {
-              const item = drafts.find((draft) => draft.id === selected.id);
-              if (item) openCriterionDetail(item);
-            }}
-          />
-        )}
-
-        {/* footer actions: only meaningful in edit mode */}
-        {editing ? (
-          <Flexbox horizontal align={'center'} gap={8}>
-            <Button icon={Plus} size={'small'} type={'text'} onClick={handleManualAdd}>
-              {t('verifyConfig.addCriterion')}
-            </Button>
-            <Button
-              disabled={!hydrated || (verify?.verifyCriteriaIds?.length ?? 0) === 0}
-              size={'small'}
-              type={'text'}
-              onClick={handleSaveAsTemplate}
-            >
-              {t('verifyConfig.saveAsTemplate')}
-            </Button>
-          </Flexbox>
-        ) : null}
-      </Flexbox>
-      <Drawer
-        open={Boolean(selectedCriterionId)}
-        placement={'right'}
-        styles={{ bodyContent: { padding: 0 } }}
-        title={t('verifyConfig.detail.title')}
-        width={'min(92vw, 440px)'}
-        onClose={() => setSelectedCriterionId(null)}
-      >
-        {drafts
-          .filter((item) => item.id === selectedCriterionId)
-          .map((item) => (
-            <VerifyCriterionEditor
-              initial={item}
+        <CriterionList>
+          {drafts.map((item, index) => (
+            <CriterionRow
               key={item.id}
-              onClose={() => setSelectedCriterionId(null)}
-              onDelete={() => handleRemove(item.id)}
-              onSubmit={(next) =>
-                commit(
-                  drafts.map((draft) => (draft.id === item.id ? { ...draft, ...next } : draft)),
-                )
+              seq={index + 1}
+              title={item.title || t('verifyConfig.criterionTitlePlaceholder')}
+              actions={
+                // Edit and delete both fold into one per-row overflow, so the
+                // row at rest shows a single quiet trigger.
+                <DropdownMenu
+                  placement={'bottomRight'}
+                  items={[
+                    {
+                      icon: <Icon icon={Pencil} />,
+                      key: 'edit',
+                      label: t('verifyConfig.edit'),
+                      onClick: () => openCriterionDetail(item),
+                    },
+                    {
+                      danger: true,
+                      icon: <Icon icon={Trash} />,
+                      key: 'remove',
+                      label: t('verifyConfig.removeCriterion'),
+                      onClick: () => handleRemove(item.id),
+                    },
+                  ]}
+                >
+                  <ActionIcon
+                    icon={MoreHorizontal}
+                    size={'small'}
+                    title={t('verifyConfig.moreActions')}
+                    onClick={(event) => event.stopPropagation()}
+                  />
+                </DropdownMenu>
               }
-            />
+              icon={
+                <Icon
+                  color={cssVar.colorTextQuaternary}
+                  icon={CircleDashed}
+                  size={16}
+                  style={{ flex: 'none' }}
+                />
+              }
+              onOpen={() => openCriterionDetail(item)}
+            >
+              {item.verifierType ? (
+                <Tag>
+                  {t(`criterion.verifierType.${item.verifierType}` as const, { ns: 'verify' })}
+                </Tag>
+              ) : null}
+              <CriterionRequiredChip required={item.required !== false} />
+            </CriterionRow>
           ))}
-      </Drawer>
+        </CriterionList>
+
+        <Flexbox horizontal align={'center'} gap={8}>
+          <Button icon={Plus} size={'small'} variant={'ghost'} onClick={handleManualAdd}>
+            {t('verifyConfig.addCriterion')}
+          </Button>
+        </Flexbox>
+      </Flexbox>
     </Flexbox>
   );
 });

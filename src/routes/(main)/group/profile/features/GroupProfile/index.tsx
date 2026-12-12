@@ -1,9 +1,15 @@
 'use client';
 
-import { ActionIcon, DropdownMenu, Flexbox, Icon } from '@lobehub/ui';
-import { Button, type ModalInstance } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { useTheme } from 'antd-style';
+import {
+  ActionIcon,
+  Button,
+  Divider,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  type ModalInstance,
+  useTheme,
+} from '@lobehub/ui';
 import { MoreHorizontalIcon, PlayIcon, Settings2Icon, UsersIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,6 +17,7 @@ import { useParams } from 'react-router';
 import urlJoin from 'url-join';
 
 import { useAgentGroupTransferMenuItem } from '@/business/client/hooks/useAgentGroupTransferMenuItem';
+import { useAgentGroupTransferToMemberMenuItem } from '@/business/client/hooks/useAgentGroupTransferToMemberMenuItem';
 import { useHasActiveWorkspace } from '@/business/client/hooks/useHasActiveWorkspace';
 import { EditingIndicator, type EditLockClient, useEditLock } from '@/features/EditLock';
 import { EditorCanvas } from '@/features/EditorCanvas';
@@ -54,6 +61,7 @@ const GroupProfile = memo(() => {
   // tabs, so navigate without carrying the query over (unlike `router.push`).
   const navigate = useWorkspaceAwareNavigate();
   const transferMenuItems = useAgentGroupTransferMenuItem(groupId ?? undefined);
+  const transferToMemberItem = useAgentGroupTransferToMemberMenuItem(groupId ?? undefined);
   // A workspace member whose General access on this group is view/use level
   // can't edit it (defaults permissive while loading — server enforces).
   const { canEditResource } = useResourceAccess(
@@ -86,10 +94,21 @@ const GroupProfile = memo(() => {
 
     return [
       permissionMenuItem,
-      permissionMenuItem && transferMenuItems?.length ? ({ type: 'divider' } as const) : null,
+      permissionMenuItem && (transferMenuItems?.length || transferToMemberItem)
+        ? ({ type: 'divider' } as const)
+        : null,
       ...(transferMenuItems ?? []),
+      transferToMemberItem,
     ].filter(Boolean);
-  }, [canEdit, groupId, navigate, showPermissionPageEntry, t, transferMenuItems]);
+  }, [
+    canEdit,
+    groupId,
+    navigate,
+    showPermissionPageEntry,
+    t,
+    transferMenuItems,
+    transferToMemberItem,
+  ]);
 
   const settingsModalRef = useRef<ModalInstance | null>(null);
   useEffect(
@@ -202,7 +221,7 @@ const GroupProfile = memo(() => {
         >
           <Button
             icon={PlayIcon}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => {
               if (!groupId) return;
               router.push(urlJoin('/group', groupId));
@@ -224,7 +243,7 @@ const GroupProfile = memo(() => {
             icon={Settings2Icon}
             size={'small'}
             style={{ color: theme.colorTextSecondary }}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => {
               if (!canEdit) return;
 
@@ -236,7 +255,7 @@ const GroupProfile = memo(() => {
           </Button>
         </Flexbox>
       </Flexbox>
-      <Divider />
+      <Divider style={{ marginBlock: 24 }} />
       {/* Group Content Editor */}
       <EditingIndicator
         holderId={lock.lockedByOther ? lock.holderId : null}

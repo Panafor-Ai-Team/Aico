@@ -1,12 +1,19 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import { FILE_PROMPT_CONTENT_BUDGET } from '@lobechat/prompts';
-import type { ChatAudioItem, ChatFileItem, ChatImageItem, ChatVideoItem } from '@lobechat/types';
+import type {
+  ChatAudioItem,
+  ChatFileItem,
+  ChatImageItem,
+  ChatVideoItem,
+  FileAccessScope,
+} from '@lobechat/types';
+import { ordinaryFileAccessScope } from '@lobechat/types';
 import { readAudioDurationMs } from '@lobechat/utils/audio';
 import debug from 'debug';
 
 import { FileModel } from '@/database/models/file';
+import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { DocumentService } from '@/server/services/document';
-import { FileService } from '@/server/services/file';
+import { FileService, getFileProxyUrl } from '@/server/services/file';
 
 const log = debug('lobe-server:resolveAttachments');
 
@@ -26,6 +33,7 @@ export interface ResolvedAttachments {
 
 interface ResolveArgs {
   db: LobeChatDatabase;
+  fileAccessScope?: FileAccessScope;
   fileIds: string[];
   userId: string;
   workspaceId?: string;
@@ -61,6 +69,7 @@ const getAudioMetadata = (
  */
 export const resolveAttachmentsByFileIds = async ({
   db,
+  fileAccessScope = ordinaryFileAccessScope,
   fileIds,
   userId,
   workspaceId,
@@ -78,7 +87,7 @@ export const resolveAttachmentsByFileIds = async ({
   const dedupedFileIds = dedupe(fileIds);
   const fileModel = new FileModel(db, userId, workspaceId);
   const fileService = new FileService(db, userId, workspaceId);
-  const fileRecords = await fileModel.findByIds(dedupedFileIds);
+  const fileRecords = await fileModel.findByIds(dedupedFileIds, fileAccessScope);
   if (fileRecords.length === 0) {
     log('no file records found for fileIds=%O', dedupedFileIds);
     return result;
@@ -106,22 +115,16 @@ export const resolveAttachmentsByFileIds = async ({
         return { file, fileType, id, resolvedUrl };
       }
       let content: string | undefined;
+      let originalCharCount: number | undefined;
       let parseError: unknown;
       try {
-        const parseStart = Date.now();
-        const document = await documentService.parseFile(file.id);
+        const document = await documentService.parseFile(file.id, fileAccessScope);
         content = document.content ?? undefined;
-        log(
-          '[PERF] parseFile id=%s name=%s took=%dms contentChars=%d',
-          id,
-          file.name,
-          Date.now() - parseStart,
-          content?.length ?? 0,
-        );
+        originalCharCount = readOriginalCharCount(document.metadata);
       } catch (error) {
         parseError = error;
       }
-      return { content, file, fileType, id, parseError, resolvedUrl };
+      return { content, file, fileType, id, originalCharCount, parseError, resolvedUrl };
     }),
   );
 
@@ -133,7 +136,12 @@ export const resolveAttachmentsByFileIds = async ({
     const { file, fileType, resolvedUrl } = entry;
     result.orderedFileIds.push(file.id);
     if (fileType.startsWith('image')) {
-      result.imageList.push({ alt: file.name || 'image', id: file.id, url: resolvedUrl });
+      result.imageList.push({
+        alt: file.name || 'image',
+        id: file.id,
+        mimeType: fileType,
+        url: resolvedUrl,
+      });
       continue;
     }
     if (fileType.startsWith('video')) {
@@ -155,16 +163,12 @@ export const resolveAttachmentsByFileIds = async ({
         `File "${file.name || 'unknown'}" was attached but its contents could not be extracted.`,
       );
     }
-    if ('content' in entry && entry.content && entry.content.length > FILE_PROMPT_CONTENT_BUDGET) {
-      result.warnings.push(
-        `File "${file.name || 'unknown'}" is large; only the first ${FILE_PROMPT_CONTENT_BUDGET} characters were shown to the agent.`,
-      );
-    }
     result.fileList.push({
       content: entry.content,
       fileType: fileType || 'application/octet-stream',
       id: file.id,
       name: file.name || 'file',
+      originalCharCount: entry.originalCharCount,
       size: file.size ?? 0,
       url: resolvedUrl,
     });
@@ -211,11 +215,12 @@ export const resolveAttachmentMetadata = async ({
   const fileService = signUrls ? new FileService(db, userId, workspaceId) : null;
   const recordById = new Map(fileRecords.map((f) => [f.id, f]));
   const items = await Promise.all(
-    dedupedFileIds.map(async (id) => {
+    dedupedFileIds.map(async (id): Promise<ChatFileItem | undefined> => {
       const file = recordById.get(id);
       if (!file) return undefined;
       const url = fileService ? (await fileService.getFullFileUrl(file.url)) || file.url : file.url;
       return {
+        downloadUrl: getFileProxyUrl(file.id),
         fileType: file.fileType || 'application/octet-stream',
         id: file.id,
         name: file.name || 'file',

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MAX_CRAWLED_DOCUMENT_LENGTH, WebBrowsingDocumentService } from '../index';
+import { WebBrowsingDocumentService } from '../index';
 
 const mocks = vi.hoisted(() => ({
   documentModel: {
@@ -16,19 +16,25 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/database/models/document', () => ({
-  DocumentModel: vi.fn(() => mocks.documentModel),
+  DocumentModel: vi.fn(function () {
+    return mocks.documentModel;
+  }),
 }));
 
 vi.mock('@/database/models/topicDocument', () => ({
-  TopicDocumentModel: vi.fn(() => mocks.topicDocumentModel),
+  TopicDocumentModel: vi.fn(function () {
+    return mocks.topicDocumentModel;
+  }),
 }));
 
 vi.mock('@/server/services/document', () => ({
-  DocumentService: vi.fn(() => mocks.documentService),
+  DocumentService: vi.fn(function () {
+    return mocks.documentService;
+  }),
 }));
 
 vi.mock('@/server/services/agentDocuments/headlessEditor', () => ({
-  createMarkdownEditorSnapshot: vi.fn(async (content: string) => ({
+  createAgentMarkdownSnapshot: vi.fn(async (content: string) => ({
     content,
     editorData: { root: { fakeNodeFor: content } },
   })),
@@ -123,6 +129,7 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument ()', () => {
       editorData: { root: { fakeNodeFor: 'new body' } },
       saveSource: 'llm_call',
       title: 'Updated title',
+      writeSource: 'system',
     });
     expect(result).toEqual({ id: 'doc-existing', status: 'updated' });
   });
@@ -239,49 +246,116 @@ describe('WebBrowsingDocumentService.upsertCrawledDocument ()', () => {
     expect(result).toEqual({ id: 'doc-legacy', status: 'updated' });
   });
 
-  // A crawled REST API dump reached the server as 6.2 MB and the editor conversion
-  // blocked the event loop for 15+ minutes, taking production down.
-  it('caps the content it converts and stores, noting the truncation', async () => {
+  // T-775: upsertCrawledDocument routes through the guarded agent snapshot, so
+  // a body Markdown parsing empties (raw HTML/XML crawl pages) rejects the save
+  // instead of persisting an empty-parse shell (content='' + childless root
+  // editorData) that later reads as Lexical error #38 and blocks cleanup.
+  // The guard's own parsing behavior is covered by headlessEditor tests; here we
+  // verify the service wiring propagates the rejection without touching storage.
+  it('routes create through the guarded agent markdown snapshot and propagates its rejection', async () => {
     mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
-    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-1' });
+    const { createAgentMarkdownSnapshot } =
+      await import('@/server/services/agentDocuments/headlessEditor');
+    vi.mocked(createAgentMarkdownSnapshot).mockRejectedValueOnce(
+      new Error(
+        'Document content produced an empty document after Markdown parsing; nothing was saved. Send the document body as Markdown.',
+      ),
+    );
 
-    await service.upsertCrawledDocument({
-      content: 'a'.repeat(MAX_CRAWLED_DOCUMENT_LENGTH * 3),
-      title: 'Huge',
-      url: 'https://example.com/huge',
-    });
+    await expect(
+      service.upsertCrawledDocument({
+        content: '<html><body>shell-prone body</body></html>',
+        title: 'Shell page',
+        url: 'https://example.com/shell',
+      }),
+    ).rejects.toThrow(/empty document after Markdown parsing/i);
 
-    const { content } = mocks.documentModel.create.mock.calls[0][0];
-    expect(content.startsWith('a'.repeat(MAX_CRAWLED_DOCUMENT_LENGTH))).toBe(true);
-    expect(content).not.toContain('a'.repeat(MAX_CRAWLED_DOCUMENT_LENGTH + 1));
-    expect(content).toContain(`of ${MAX_CRAWLED_DOCUMENT_LENGTH * 3} characters`);
+    expect(createAgentMarkdownSnapshot).toHaveBeenCalledWith(
+      '<html><body>shell-prone body</body></html>',
+    );
+    expect(mocks.documentModel.create).not.toHaveBeenCalled();
+    expect(mocks.documentService.updateDocument).not.toHaveBeenCalled();
   });
 
-  it('stores JSON pages inside a code fence', async () => {
+  // Codex P1 on #20914: the naive crawler returns raw JSON for
+  // `application/json` responses (a supported crawl), but the guarded agent
+  // snapshot rejects raw JSON. The persistence boundary must wrap JSON bodies
+  // in a fenced code block — fenced code is stored byte-exact, so the JSON
+  // stays parseable and the guard's own fence handling covers it.
+  it('wraps a json crawl body in a fenced code block before the snapshot guard', async () => {
     mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
-    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-1' });
+    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-json' });
 
-    await service.upsertCrawledDocument({
-      content: JSON.stringify([{ content: '```nested fence```', id: 1 }], null, 2),
-      title: 'API',
-      url: 'https://example.com/wp-json/wp/v2/posts',
+    const raw = '{"url":"https://example.com/data","items":[1,2],"nested":{"a":"b"}}';
+
+    const result = await service.upsertCrawledDocument({
+      content: raw,
+      contentType: 'json',
+      title: 'JSON endpoint',
+      url: 'https://example.com/data.json',
     });
 
-    const { content } = mocks.documentModel.create.mock.calls[0][0];
-    expect(content.startsWith('````json\n[')).toBe(true);
-    expect(content.endsWith(']\n````')).toBe(true);
+    const expected = '```json\n' + raw + '\n```';
+    expect(mocks.documentModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expected,
+        editorData: { root: { fakeNodeFor: expected } },
+      }),
+    );
+    expect(result).toEqual({ id: 'doc-json', status: 'created' });
   });
 
-  it('leaves ordinary page content unchanged', async () => {
-    mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
-    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-1' });
+  it('hashes the fenced json body so an unchanged json re-crawl short-circuits', async () => {
+    const raw = '{"same":true}';
+    const fenced = '```json\n' + raw + '\n```';
+    mocks.documentModel.findBySource.mockResolvedValueOnce({
+      content: fenced,
+      id: 'doc-json',
+    } as any);
 
-    await service.upsertCrawledDocument({
-      content: '[not json] # Title',
-      title: 'Page',
-      url: 'https://example.com/p',
+    const result = await service.upsertCrawledDocument({
+      content: raw,
+      contentType: 'json',
+      title: 'JSON endpoint',
+      url: 'https://example.com/data.json',
     });
 
-    expect(mocks.documentModel.create.mock.calls[0][0].content).toBe('[not json] # Title');
+    expect(result).toEqual({ id: 'doc-json', status: 'unchanged' });
+    expect(mocks.documentModel.create).not.toHaveBeenCalled();
+    expect(mocks.documentService.updateDocument).not.toHaveBeenCalled();
+  });
+
+  it('strips NUL characters, which PostgreSQL text and jsonb columns reject', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce(undefined);
+    mocks.documentModel.create.mockResolvedValueOnce({ id: 'doc-nul' });
+
+    await service.upsertCrawledDocument({
+      content: 'before\u0000after\u0000',
+      title: 'Page with NUL',
+      url: 'https://example.com/nul',
+    });
+
+    expect(mocks.documentModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: 'beforeafter',
+        editorData: { root: { fakeNodeFor: 'beforeafter' } },
+      }),
+    );
+  });
+
+  it('compares the NUL-stripped body so an unchanged re-crawl short-circuits', async () => {
+    mocks.documentModel.findBySource.mockResolvedValueOnce({
+      content: 'beforeafter',
+      id: 'doc-nul',
+    } as any);
+
+    const result = await service.upsertCrawledDocument({
+      content: 'before\u0000after',
+      title: 'Page with NUL',
+      url: 'https://example.com/nul',
+    });
+
+    expect(result).toEqual({ id: 'doc-nul', status: 'unchanged' });
+    expect(mocks.documentService.updateDocument).not.toHaveBeenCalled();
   });
 });

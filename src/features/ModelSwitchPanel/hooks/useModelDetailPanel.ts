@@ -28,7 +28,7 @@ import type {
   PricingUnitName,
   TieredPricingUnit,
 } from 'model-bank';
-import { isReasoningBilledTwice } from 'model-bank';
+import { isReasoningBilledTwice } from 'model-bank/utils';
 import { useCallback, useMemo } from 'react';
 
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
@@ -127,7 +127,7 @@ const getFormattedUnitPrice = (
   };
 };
 
-const getPrice = (pricing: Pricing, isCreditPricing: boolean): TextPriceSummary => {
+export const getPrice = (pricing: Pricing, isCreditPricing = false): TextPriceSummary => {
   return {
     cachedInput: getFormattedUnitPrice(pricing, 'textInput_cacheRead', isCreditPricing),
     input: getFormattedUnitPrice(pricing, 'textInput', isCreditPricing),
@@ -145,6 +145,7 @@ const UNIT_GROUP_MAP: Record<PricingUnitName, PricingGroup> = {
   imageInput: 'image',
   imageInput_cacheRead: 'image',
   imageOutput: 'image',
+  musicGeneration: 'audio',
   textInput: 'text',
   textInput_cacheRead: 'text',
   textInput_cacheWrite: 'text',
@@ -196,6 +197,7 @@ const UNIT_SORT_ORDER: Record<PricingUnitName, number> = {
   audioInput: 0,
   audioOutput: 1,
   audioInput_cacheRead: 2,
+  musicGeneration: 3,
   videoInput: 0,
   videoGeneration: 1,
 };

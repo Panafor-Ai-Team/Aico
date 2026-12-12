@@ -1,9 +1,7 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
-import { type FormGroupItemType } from '@lobehub/ui';
-import { Form } from '@lobehub/ui';
-import { Switch } from '@lobehub/ui/base-ui';
+import { Switch } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -15,8 +13,9 @@ const Analytics = memo(() => {
   const { t } = useTranslation('setting');
   const checked = useUserStore(userGeneralSettingsSelectors.telemetry);
   const updateGeneralConfig = useUserStore((s) => s.updateGeneralConfig);
+  const form = useForm();
 
-  const items: FormGroupItemType = {
+  const items: FormGroupItem = {
     children: [
       {
         children: (
@@ -27,10 +26,9 @@ const Analytics = memo(() => {
             }}
           />
         ),
-        desc: t('analytics.telemetry.desc', { appName: BRANDING_NAME }),
+        desc: t('analytics.telemetry.desc'),
         label: t('analytics.telemetry.title'),
         minWidth: undefined,
-        valuePropName: 'checked',
       },
     ],
     title: t('analytics.title'),
@@ -39,6 +37,7 @@ const Analytics = memo(() => {
   return (
     <Form
       collapsible={false}
+      form={form}
       items={[items]}
       itemsType={'group'}
       variant={'filled'}

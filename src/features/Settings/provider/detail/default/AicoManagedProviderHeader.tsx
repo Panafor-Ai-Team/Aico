@@ -1,8 +1,7 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
-import { Alert, Flexbox, Text } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { getLocalizedBrandingName } from '@lobechat/business-const';
+import { Alert, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -26,7 +25,7 @@ const styles = createStaticStyles(({ css }) => ({
  * Replaces ProviderConfig so BYOK fields / OpenRouter docs never appear.
  */
 const AicoManagedProviderHeader = memo(() => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const { data: billingSources } = useAicoBillingSources();
   const hasOrgMembership = (billingSources?.sources ?? []).some(
     (source) => source.source === 'organization',
@@ -38,11 +37,11 @@ const AicoManagedProviderHeader = memo(() => {
         <Flexbox horizontal align={'center'} gap={10}>
           <ProductLogo size={28} type={'flat'} />
           <Text strong style={{ fontSize: 18 }}>
-            {BRANDING_NAME}
+            {getLocalizedBrandingName(i18n.language)}
           </Text>
         </Flexbox>
         <Text className={styles.desc} fontSize={13}>
-          {t('provider.managed.desc', { brandName: BRANDING_NAME })}
+          {t('provider.managed.desc', { brandName: getLocalizedBrandingName(i18n.language) })}
         </Text>
       </Flexbox>
       {hasOrgMembership && (

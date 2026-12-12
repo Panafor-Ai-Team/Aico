@@ -5,10 +5,10 @@ import {
   type RuntimeVideoGenParams,
   type VideoModelParamsSchema,
 } from 'model-bank';
-import { limitVideoParamsToSingleImage } from 'model-bank/videoParameters';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useVideoStore } from '@/store/video';
+import { videoGenerationConfigSelectors } from '@/store/video/selectors';
 
 const modelASchema: VideoModelParamsSchema = {
   prompt: { default: '' },
@@ -24,9 +24,16 @@ const modelBSchema: VideoModelParamsSchema = {
   duration: { default: 3, min: 1, max: 10 },
 };
 
-const multiImageSchema: VideoModelParamsSchema = {
+const seedanceSchema: VideoModelParamsSchema = {
   prompt: { default: '' },
   imageUrls: { default: [], maxCount: 9 },
+  endImageUrl: { default: null },
+};
+
+const minimaxH3Schema: VideoModelParamsSchema = {
+  prompt: { default: '' },
+  imageUrl: { default: null },
+  imageUrls: { default: [], maxCount: 7 },
   endImageUrl: { default: null },
 };
 
@@ -46,11 +53,18 @@ const testVideoModels: AIVideoModelCard[] = [
     releasedAt: '2025-01-02',
   },
   {
-    id: 'video-model-multi',
-    displayName: 'Multi Image Model',
+    id: 'seedance-2-0',
+    displayName: 'Seedance 2.0',
     type: 'video',
-    parameters: multiImageSchema,
-    releasedAt: '2025-01-03',
+    parameters: seedanceSchema,
+    releasedAt: '2026-01-01',
+  },
+  {
+    id: 'minimax-h3',
+    displayName: 'MiniMax H3',
+    type: 'video',
+    parameters: minimaxH3Schema,
+    releasedAt: '2026-07-31',
   },
 ];
 
@@ -63,7 +77,7 @@ const mockProviders = [
   {
     id: 'provider-b',
     name: 'Provider B',
-    children: [testVideoModels[1], testVideoModels[2]],
+    children: [testVideoModels[1], testVideoModels[3]],
   },
 ];
 
@@ -74,12 +88,13 @@ vi.mock('@/store/aiInfra', () => ({
   getAiInfraStoreState: vi.fn(() => ({})),
 }));
 
-const modelBDefaultValues = extractVideoDefaultValues(limitVideoParamsToSingleImage(modelBSchema));
+const modelBDefaultValues = extractVideoDefaultValues(modelBSchema);
 
 beforeEach(() => {
   vi.clearAllMocks();
 
   useVideoStore.setState({
+    editingGenerationId: 'generation-source',
     isInit: true,
     model: 'video-model-a',
     provider: 'provider-a',
@@ -98,7 +113,7 @@ afterEach(() => {
 });
 
 describe('video generationConfig actions', () => {
-  it('should preserve prompt and the start frame when switching model, but not an end frame', () => {
+  it('should preserve prompt and frame images when switching model', () => {
     const { result } = renderHook(() => useVideoStore());
 
     act(() => {
@@ -116,27 +131,160 @@ describe('video generationConfig actions', () => {
       ...modelBDefaultValues,
       prompt: 'cinematic sunset',
       imageUrl: 'start-custom.png',
+      endImageUrl: 'end-custom.png',
     });
-    expect(result.current.parametersSchema.endImageUrl).toBeUndefined();
     expect(result.current.parameters?.duration).toBe(modelBDefaultValues.duration);
+    expect(result.current.editingGenerationId).toBeUndefined();
   });
 
-  it('accepts only one image even for models that take a reference list', () => {
+  it('should clamp preserved reference images to the next model limit', () => {
+    const imageUrls = Array.from({ length: 9 }, (_, index) => `reference-${index}.png`);
+    useVideoStore.setState({
+      model: 'seedance-2-0',
+      parameters: {
+        endImageUrl: 'end-frame.png',
+        imageUrls,
+        prompt: 'preserve references',
+      } as RuntimeVideoGenParams,
+      parametersSchema: seedanceSchema,
+      provider: 'provider-a',
+    });
+
     const { result } = renderHook(() => useVideoStore());
 
     act(() => {
-      result.current.setModelAndProviderOnSelect('video-model-multi', 'provider-b');
+      result.current.setModelAndProviderOnSelect('minimax-h3', 'provider-b');
     });
 
-    expect(result.current.parametersSchema.imageUrls).toMatchObject({ maxCount: 1 });
-    expect(result.current.parametersSchema.endImageUrl).toBeUndefined();
+    // References switch MiniMax H3 into reference mode, where the end frame joins the pool
+    expect(result.current.imageInputMode).toBe('reference');
+    expect(result.current.parameters).toEqual({
+      endImageUrl: null,
+      imageUrl: null,
+      imageUrls: imageUrls.slice(0, 7),
+      prompt: 'preserve references',
+    });
+  });
+});
+
+describe('image input mode', () => {
+  const setMinimaxH3 = (parameters: RuntimeVideoGenParams) =>
+    useVideoStore.setState({
+      editingGenerationId: undefined,
+      imageInputMode: 'frames',
+      model: 'minimax-h3',
+      parameters,
+      parametersSchema: minimaxH3Schema,
+      provider: 'provider-b',
+      stashedImageInputs: {},
+    });
+
+  it('keeps frames mode when switching to a model with frames and references', () => {
+    const { result } = renderHook(() => useVideoStore());
 
     act(() => {
-      result.current.setParamOnInput('imageUrls', ['a.png', 'b.png', 'c.png']);
-      result.current.setModelAndProviderOnSelect('video-model-multi', 'provider-b');
+      result.current.setModelAndProviderOnSelect('minimax-h3', 'provider-b');
     });
 
-    expect(result.current.parameters?.imageUrls).toEqual(['a.png']);
+    expect(result.current.imageInputMode).toBe('frames');
+    expect(result.current.parameters).toMatchObject({
+      endImageUrl: 'end-frame.png',
+      imageUrl: 'start-frame.png',
+      imageUrls: [],
+    });
+  });
+
+  it('submits only the active mode images and restores the other mode on switch back', () => {
+    setMinimaxH3({
+      endImageUrl: 'end.png',
+      imageUrl: 'start.png',
+      imageUrls: [],
+      prompt: 'p',
+    } as RuntimeVideoGenParams);
+    const { result } = renderHook(() => useVideoStore());
+
+    act(() => {
+      result.current.setImageInputMode('reference');
+    });
+    expect(result.current.parameters).toMatchObject({
+      endImageUrl: null,
+      imageUrl: null,
+      imageUrls: [],
+    });
+
+    act(() => {
+      result.current.setParamOnInput('imageUrls', ['ref.png']);
+      result.current.setImageInputMode('frames');
+    });
+    expect(result.current.parameters).toMatchObject({
+      endImageUrl: 'end.png',
+      imageUrl: 'start.png',
+      imageUrls: [],
+    });
+
+    act(() => {
+      result.current.setImageInputMode('reference');
+    });
+    expect(result.current.parameters).toMatchObject({
+      endImageUrl: null,
+      imageUrl: null,
+      imageUrls: ['ref.png'],
+    });
+  });
+
+  it('lands an upload that finishes after a mode switch in the mode it started in', () => {
+    setMinimaxH3({ imageUrl: null, imageUrls: [], prompt: 'p' } as RuntimeVideoGenParams);
+    const { result } = renderHook(() => useVideoStore());
+
+    act(() => {
+      result.current.setImageInputMode('reference');
+    });
+    // The user switches to Frames while a References upload is still in flight.
+    act(() => {
+      result.current.setImageInputMode('frames');
+      result.current.setImageInputForMode('reference', 'imageUrls', ['late-ref.png']);
+    });
+    expect(result.current.parameters).toMatchObject({ imageUrl: null, imageUrls: [] });
+    expect(
+      videoGenerationConfigSelectors.imageInputsOfMode('reference')(useVideoStore.getState()),
+    ).toEqual({ imageUrls: ['late-ref.png'] });
+
+    act(() => {
+      result.current.setImageInputForMode('frames', 'imageUrl', 'start.png');
+      result.current.setImageInputMode('reference');
+    });
+    expect(result.current.parameters).toMatchObject({
+      imageUrl: null,
+      imageUrls: ['late-ref.png'],
+    });
+  });
+
+  it('reuses settings in the mode their images imply', () => {
+    const { result } = renderHook(() => useVideoStore());
+
+    act(() => {
+      result.current.reuseVideoSettings('minimax-h3', 'provider-b', {
+        imageUrl: 'start.png',
+        imageUrls: ['ref.png'],
+        prompt: 'reuse',
+      } as RuntimeVideoGenParams);
+    });
+    expect(result.current.imageInputMode).toBe('reference');
+    expect(result.current.parameters).toMatchObject({
+      imageUrl: null,
+      imageUrls: ['start.png', 'ref.png'],
+      prompt: 'reuse',
+    });
+
+    act(() => {
+      result.current.reuseVideoSettings('minimax-h3', 'provider-b', {
+        imageUrl: 'start.png',
+        imageUrls: [],
+        prompt: 'reuse frames',
+      } as RuntimeVideoGenParams);
+    });
+    expect(result.current.imageInputMode).toBe('frames');
+    expect(result.current.parameters).toMatchObject({ imageUrl: 'start.png', imageUrls: [] });
   });
 });
 

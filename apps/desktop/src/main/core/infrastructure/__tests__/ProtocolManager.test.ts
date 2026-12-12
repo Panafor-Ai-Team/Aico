@@ -12,27 +12,17 @@ const { mockApp, mockGetProtocolScheme, mockParseProtocolUrl } = vi.hoisted(() =
     getPath: vi.fn().mockReturnValue('/mock/exe/path'),
     isDefaultProtocolClient: vi.fn().mockReturnValue(true),
     isReady: vi.fn().mockReturnValue(true),
-    name: 'Panachat',
+    name: 'LobeHub',
     on: vi.fn(),
     setAsDefaultProtocolClient: vi.fn().mockReturnValue(true),
   },
-  mockGetProtocolScheme: vi.fn().mockReturnValue('panachat'),
+  mockGetProtocolScheme: vi.fn().mockReturnValue('lobehub'),
   mockParseProtocolUrl: vi.fn(),
 }));
 
 // Mock electron app
 vi.mock('electron', () => ({
   app: mockApp,
-}));
-
-// Mock logger
-vi.mock('@/utils/logger', () => ({
-  createLogger: () => ({
-    debug: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-  }),
 }));
 
 // Mock protocol utils
@@ -54,6 +44,7 @@ describe('ProtocolManager', () => {
 
   // Store event handlers
   let openUrlHandler: ((event: any, url: string) => void) | undefined;
+  let openFileHandler: ((event: any, filePath: string) => void) | undefined;
   let secondInstanceHandler: ((event: any, commandLine: string[]) => void) | undefined;
 
   beforeEach(() => {
@@ -66,10 +57,13 @@ describe('ProtocolManager', () => {
 
     // Capture event handlers
     openUrlHandler = undefined;
+    openFileHandler = undefined;
     secondInstanceHandler = undefined;
     mockApp.on.mockImplementation((event: string, handler: any) => {
       if (event === 'open-url') {
         openUrlHandler = handler;
+      } else if (event === 'open-file') {
+        openFileHandler = handler;
       } else if (event === 'second-instance') {
         secondInstanceHandler = handler;
       }
@@ -77,7 +71,7 @@ describe('ProtocolManager', () => {
     });
 
     // Reset protocol utils mock
-    mockGetProtocolScheme.mockReturnValue('panachat');
+    mockGetProtocolScheme.mockReturnValue('lobehub');
     mockParseProtocolUrl.mockReturnValue({
       action: 'install',
       params: { url: 'https://example.com' },
@@ -98,10 +92,26 @@ describe('ProtocolManager', () => {
     manager = new ProtocolManager(mockAppCore);
   });
 
+  it('queues deep links while the startup update window is blocking entry', async () => {
+    mockAppCore.startupUpdatePending = true;
+    manager.initialize();
+    // The runner's own argv is not part of what this test asserts.
+    manager['pendingTargets'] = [];
+    openUrlHandler!(
+      { preventDefault: vi.fn() },
+      'lobehub://plugin/install?url=https://example.com',
+    );
+    expect(mockShowMainWindow).not.toHaveBeenCalled();
+    expect(mockHandleProtocolRequest).not.toHaveBeenCalled();
+    mockAppCore.startupUpdatePending = false;
+    await manager.processPendingTargets();
+    expect(mockHandleProtocolRequest).toHaveBeenCalledOnce();
+  });
+
   describe('constructor', () => {
     it('should initialize with protocol scheme from getProtocolScheme', () => {
       expect(getProtocolScheme).toHaveBeenCalled();
-      expect(manager.getScheme()).toBe('panachat');
+      expect(manager.getScheme()).toBe('lobehub');
     });
   });
 
@@ -109,7 +119,7 @@ describe('ProtocolManager', () => {
     it('should register protocol handlers', () => {
       manager.initialize();
 
-      expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('panachat');
+      expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('lobehub');
     });
 
     it('should set up event listeners', () => {
@@ -121,12 +131,6 @@ describe('ProtocolManager', () => {
   });
 
   describe('protocol registration', () => {
-    it('should use simple registration in production mode', () => {
-      manager.initialize();
-
-      expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith('panachat');
-    });
-
     it('should use explicit parameters in development mode', async () => {
       vi.doMock('@/const/env', () => ({ isDev: true }));
       vi.resetModules();
@@ -137,7 +141,7 @@ describe('ProtocolManager', () => {
 
       // In dev mode, should be called with additional arguments
       expect(app.setAsDefaultProtocolClient).toHaveBeenCalledWith(
-        'panachat',
+        'lobehub',
         expect.any(String),
         expect.any(Array),
       );
@@ -146,59 +150,105 @@ describe('ProtocolManager', () => {
     it('should verify registration status after registering', () => {
       manager.initialize();
 
-      expect(app.isDefaultProtocolClient).toHaveBeenCalledWith('panachat');
+      expect(app.isDefaultProtocolClient).toHaveBeenCalledWith('lobehub');
     });
   });
 
-  describe('getProtocolUrlFromArgs', () => {
+  describe('parseLaunchTarget', () => {
     beforeEach(() => {
       manager.initialize();
     });
 
     it('should extract protocol URL from command line arguments', () => {
       // Access private method through prototype
-      const result = manager['getProtocolUrlFromArgs']([
+      const result = manager['parseLaunchTarget']([
         '/path/to/app',
-        'panachat://plugin/install?url=https://example.com',
+        'lobehub://plugin/install?url=https://example.com',
       ]);
 
-      expect(result).toBe('panachat://plugin/install?url=https://example.com');
+      expect(result).toEqual({
+        kind: 'url',
+        url: 'lobehub://plugin/install?url=https://example.com',
+      });
     });
 
-    it('should return null when no matching URL found', () => {
-      const result = manager['getProtocolUrlFromArgs'](['/path/to/app', '--some-flag']);
+    it('should return null when no target found', () => {
+      const result = manager['parseLaunchTarget'](['/path/to/app', '--some-flag']);
 
       expect(result).toBeNull();
     });
 
     it('should return first matching URL when multiple exist', () => {
-      const result = manager['getProtocolUrlFromArgs']([
-        'panachat://first/action',
-        'panachat://second/action',
+      const result = manager['parseLaunchTarget']([
+        '/path/to/app',
+        'lobehub://first/action',
+        'lobehub://second/action',
       ]);
 
-      expect(result).toBe('panachat://first/action');
+      expect(result).toEqual({ kind: 'url', url: 'lobehub://first/action' });
+    });
+
+    it('should read a directory argument instead of dropping it', () => {
+      // Regression: only `scheme://` URLs were scanned, so `LobeHub .` started
+      // a window that knew nothing about the directory it was launched from.
+      const result = manager['parseLaunchTarget'](['/path/to/app', process.cwd()]);
+
+      expect(result).toMatchObject({ kind: 'path', newWindow: false, path: process.cwd() });
+    });
+
+    it('should carry --new-window with a directory target', () => {
+      const result = manager['parseLaunchTarget'](['/path/to/app', '--new-window', process.cwd()]);
+
+      expect(result).toMatchObject({ kind: 'path', newWindow: true });
     });
   });
 
-  describe('handleProtocolUrl', () => {
+  describe('open-file event', () => {
     beforeEach(() => {
       manager.initialize();
     });
 
-    it('should store URL when app is not ready', () => {
+    it('should open a directory dropped on the app', async () => {
+      expect(openFileHandler).toBeDefined();
+
+      const mockEvent = { preventDefault: vi.fn() };
+      openFileHandler!(mockEvent, process.cwd());
+
+      expect(mockEvent.preventDefault).toHaveBeenCalled();
+      await vi.waitFor(() => {
+        expect(mockHandleProtocolRequest).toHaveBeenCalledWith('open', 'path', {
+          newWindow: false,
+          path: process.cwd(),
+        });
+      });
+    });
+
+    it('should ignore a dropped file that is not a directory', () => {
+      const mockEvent = { preventDefault: vi.fn() };
+      openFileHandler!(mockEvent, '/definitely/not/a/real/path/file.txt');
+
+      expect(mockHandleProtocolRequest).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('handleLaunchTarget', () => {
+    beforeEach(() => {
+      manager.initialize();
+    });
+
+    it('should store target when app is not ready', () => {
       mockApp.isReady.mockReturnValue(false);
 
-      manager['handleProtocolUrl']('panachat://plugin/install');
+      manager['handleLaunchTarget']({ kind: 'url', url: 'lobehub://plugin/install' });
 
-      expect(manager['pendingUrls']).toContain('panachat://plugin/install');
+      expect(manager['pendingTargets']).toEqual([{ kind: 'url', url: 'lobehub://plugin/install' }]);
       expect(mockShowMainWindow).not.toHaveBeenCalled();
     });
 
     it('should process URL immediately when app is ready', async () => {
       mockApp.isReady.mockReturnValue(true);
 
-      manager['handleProtocolUrl']('panachat://plugin/install');
+      manager['handleLaunchTarget']({ kind: 'url', url: 'lobehub://plugin/install' });
 
       // Allow async processing
       await vi.waitFor(() => {
@@ -206,10 +256,23 @@ describe('ProtocolManager', () => {
       });
     });
 
+    it('should dispatch a directory to the open:path handler', async () => {
+      manager['handleLaunchTarget']({ kind: 'path', newWindow: true, path: process.cwd() });
+
+      await vi.waitFor(() => {
+        expect(mockHandleProtocolRequest).toHaveBeenCalledWith('open', 'path', {
+          newWindow: true,
+          path: process.cwd(),
+        });
+      });
+      expect(mockShowMainWindow).toHaveBeenCalled();
+    });
+
     it('should ignore URLs with invalid protocol scheme', async () => {
       mockApp.isReady.mockReturnValue(true);
+      vi.mocked(parseProtocolUrl).mockReturnValue(null);
 
-      manager['handleProtocolUrl']('invalid://plugin/install');
+      manager['handleLaunchTarget']({ kind: 'url', url: 'invalid://plugin/install' });
 
       await Promise.resolve(); // Allow any async work
 
@@ -226,7 +289,7 @@ describe('ProtocolManager', () => {
       expect(openUrlHandler).toBeDefined();
 
       const mockEvent = { preventDefault: vi.fn() };
-      openUrlHandler!(mockEvent, 'panachat://plugin/install');
+      openUrlHandler!(mockEvent, 'lobehub://plugin/install');
 
       expect(mockEvent.preventDefault).toHaveBeenCalled();
       await vi.waitFor(() => {
@@ -238,7 +301,7 @@ describe('ProtocolManager', () => {
       expect(secondInstanceHandler).toBeDefined();
 
       const mockEvent = {};
-      secondInstanceHandler!(mockEvent, ['/path/to/app', 'panachat://plugin/install']);
+      secondInstanceHandler!(mockEvent, ['/path/to/app', 'lobehub://plugin/install']);
 
       await vi.waitFor(() => {
         expect(mockShowMainWindow).toHaveBeenCalled();
@@ -255,41 +318,38 @@ describe('ProtocolManager', () => {
     });
   });
 
-  describe('processPendingUrls', () => {
+  describe('processPendingTargets', () => {
     beforeEach(() => {
       manager.initialize();
     });
 
-    it('should process all pending URLs', async () => {
-      // Add pending URLs
-      manager['pendingUrls'] = ['panachat://action1', 'panachat://action2'];
+    it('should process all pending targets', async () => {
+      // Add pending targets
+      manager['pendingTargets'] = [
+        { kind: 'url', url: 'lobehub://action1' },
+        { kind: 'url', url: 'lobehub://action2' },
+      ];
 
-      await manager.processPendingUrls();
+      await manager.processPendingTargets();
 
-      // Should have shown main window for each URL
+      // Should have shown main window for each target
       expect(mockShowMainWindow).toHaveBeenCalledTimes(2);
     });
 
-    it('should clear pending URLs after processing', async () => {
-      manager['pendingUrls'] = ['panachat://action1'];
+    it('should clear pending targets after processing', async () => {
+      manager['pendingTargets'] = [{ kind: 'url', url: 'lobehub://action1' }];
 
-      await manager.processPendingUrls();
+      await manager.processPendingTargets();
 
-      expect(manager['pendingUrls']).toHaveLength(0);
+      expect(manager['pendingTargets']).toHaveLength(0);
     });
 
-    it('should skip when no pending URLs', async () => {
-      manager['pendingUrls'] = [];
+    it('should skip when no pending targets', async () => {
+      manager['pendingTargets'] = [];
 
-      await manager.processPendingUrls();
+      await manager.processPendingTargets();
 
       expect(mockShowMainWindow).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('getScheme', () => {
-    it('should return the protocol scheme', () => {
-      expect(manager.getScheme()).toBe('panachat');
     });
   });
 
@@ -312,17 +372,16 @@ describe('ProtocolManager', () => {
       manager.initialize();
     });
 
-    it('should show main window and dispatch to handler', async () => {
+    it('should dispatch the parsed request to its handler', async () => {
       vi.mocked(parseProtocolUrl).mockReturnValue({
         action: 'install',
-        originalUrl: 'panachat://plugin/install?url=https://example.com',
+        originalUrl: 'lobehub://plugin/install?url=https://example.com',
         params: { url: 'https://example.com' },
         urlType: 'plugin',
       });
 
-      await manager['processProtocolUrl']('panachat://plugin/install');
+      await manager['processProtocolUrl']('lobehub://plugin/install');
 
-      expect(mockShowMainWindow).toHaveBeenCalled();
       expect(mockHandleProtocolRequest).toHaveBeenCalledWith('plugin', 'install', {
         url: 'https://example.com',
       });
@@ -331,9 +390,8 @@ describe('ProtocolManager', () => {
     it('should warn and return when parseProtocolUrl returns null', async () => {
       vi.mocked(parseProtocolUrl).mockReturnValue(null);
 
-      await manager['processProtocolUrl']('panachat://invalid');
+      await manager['processProtocolUrl']('lobehub://invalid');
 
-      expect(mockShowMainWindow).toHaveBeenCalled();
       expect(mockHandleProtocolRequest).not.toHaveBeenCalled();
     });
 
@@ -342,7 +400,7 @@ describe('ProtocolManager', () => {
 
       // Should not throw
       await expect(
-        manager['processProtocolUrl']('panachat://plugin/install'),
+        manager['processProtocolUrl']('lobehub://plugin/install'),
       ).resolves.not.toThrow();
     });
   });

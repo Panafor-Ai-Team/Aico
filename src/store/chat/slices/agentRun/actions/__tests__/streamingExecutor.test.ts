@@ -1,7 +1,9 @@
 import type { AgentState } from '@lobechat/agent-runtime';
 import * as agentRuntime from '@lobechat/agent-runtime';
+import { LocalSystemManifest } from '@lobechat/builtin-tool-local-system';
 import type * as LobeChatConst from '@lobechat/const';
-import { type UIChatMessage } from '@lobechat/types';
+import { FILE_PREVIEW_CHARS } from '@lobechat/prompts';
+import { type LobeChatPluginApi, type UIChatMessage } from '@lobechat/types';
 import { act, renderHook } from '@testing-library/react';
 import { type EnabledAiModel, ModelProvider } from 'model-bank';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -9,10 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as toolEngineering from '@/helpers/toolEngineering';
 import { chatService } from '@/services/chat';
 import * as agentConfigResolver from '@/services/chat/mecha/agentConfigResolver';
+import { messageService } from '@/services/message';
+import { workService } from '@/services/work';
 import { useAgentStore } from '@/store/agent';
 import { useAiInfraStore } from '@/store/aiInfra';
-import { useToolStore } from '@/store/tool';
-import { pageAgentRuntime } from '@/store/tool/slices/builtin/executors/pageAgentRuntime';
 
 import { useChatStore } from '../../../../store';
 import { messageMapKey } from '../../../../utils/messageMapKey';
@@ -94,8 +96,6 @@ const createMockRuntimeState = (operationId: string, status: AgentState['status'
   },
 });
 
-// Keep zustand mock as it's needed globally
-vi.mock('zustand/traditional');
 vi.mock('@/store/chat/slices/agentRun/actions/lifecycle/agentSignalBridge', () => ({
   emitClientAgentSignalSourceEvent: agentSignalBridgeMock.emitClientAgentSignalSourceEvent,
 }));
@@ -104,6 +104,10 @@ vi.mock('@/store/chat/slices/agentRun/actions/lifecycle/agentSignalBridge', () =
 // the notification branch. The service is dynamically imported inside executeClientAgent.
 const desktopFlag = vi.hoisted(() => ({ value: false }));
 const desktopNotificationMock = vi.hoisted(() => ({ showNotification: vi.fn() }));
+const completionSoundMock = vi.hoisted(() => ({
+  getNotificationSoundFile: vi.fn(),
+  play: vi.fn(),
+}));
 vi.mock('@lobechat/const', async (importOriginal) => {
   const actual = await importOriginal<typeof LobeChatConst>();
   return {
@@ -116,16 +120,17 @@ vi.mock('@lobechat/const', async (importOriginal) => {
 vi.mock('@/services/electron/desktopNotification', () => ({
   desktopNotificationService: desktopNotificationMock,
 }));
+vi.mock('@/services/electron/completionSound', () => ({
+  completionSoundService: completionSoundMock,
+}));
 vi.mock('@/store/serverConfig', () => ({
-  isClientCapabilityEnabled: () => false,
   getServerConfigStoreState: () => ({
     serverConfig: { enableMultimodalUnderstanding: serverConfigMock.enableMultimodalUnderstanding },
   }),
   serverConfigSelectors: {
-    enableComposio: () => false,
-    enableMultimodalUnderstanding: (state: {
-      serverConfig: { enableMultimodalUnderstanding?: boolean };
-    }) => !!state.serverConfig.enableMultimodalUnderstanding,
+    // Tool name resolution reads it once a run snapshot is passed; these runs keep MCP Apps off
+    enableMcpApps: () => false,
+    enableMultimodalUnderstanding: () => !!serverConfigMock.enableMultimodalUnderstanding,
   },
 }));
 
@@ -154,6 +159,7 @@ const spyOnClientLLMStream = (
     async (params, options) => ({
       options: options ?? {},
       params: { ...params, messages: params.messages as any } as any,
+      replayAssistantReasoning: false,
     }),
   );
 
@@ -191,6 +197,10 @@ beforeEach(() => {
   resetTestEnvironment();
   setupMockSelectors();
   spyOnMessageService();
+  vi.spyOn(workService, 'listByRootOperation').mockResolvedValue([]);
+  desktopFlag.value = false;
+  completionSoundMock.getNotificationSoundFile.mockReset().mockResolvedValue(undefined);
+  completionSoundMock.play.mockReset().mockResolvedValue(undefined);
   serverConfigMock.enableMultimodalUnderstanding = false;
 
   act(() => {
@@ -198,8 +208,6 @@ beforeEach(() => {
     // executeClientAgent waits for the aiProvider runtime-state before building
     // tools; mark it ready so that guard is a no-op in these tests.
     useAiInfraStore.setState({ isInitAiProviderRuntimeState: true });
-    // Same for the tool state (installed plugins / connected apps).
-    useToolStore.setState({ isComposioServersInit: true, loadingInstallPlugins: false });
     useChatStore.setState({
       refreshMessages: vi.fn(),
       executeClientAgent: vi.fn(),
@@ -213,61 +221,179 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const createUserMessage = () =>
+  ({
+    id: TEST_IDS.USER_MESSAGE_ID,
+    role: 'user',
+    content: TEST_CONTENT.USER_MESSAGE,
+    sessionId: TEST_IDS.SESSION_ID,
+    topicId: TEST_IDS.TOPIC_ID,
+  }) as UIChatMessage;
+
 describe('StreamingExecutor actions', () => {
+  it('keeps the original source message when initializing and resuming a run', () => {
+    const params = {
+      agentId: TEST_IDS.SESSION_ID,
+      messages: [],
+      parentMessageId: TEST_IDS.USER_MESSAGE_ID,
+      topicId: TEST_IDS.TOPIC_ID,
+    };
+    const { state } = useChatStore.getState().internal_createAgentState(params);
+    expect(state.metadata?.sourceMessageId).toBe(TEST_IDS.USER_MESSAGE_ID);
+    const resumed = useChatStore.getState().internal_createAgentState({
+      ...params,
+      initialState: state,
+      parentMessageId: 'intermediate-assistant',
+    });
+    expect(resumed.state.metadata?.sourceMessageId).toBe(TEST_IDS.USER_MESSAGE_ID);
+  });
+
   describe('executeClientAgent', () => {
-    it('should handle the core AI message processing', async () => {
+    it.each([false, true])(
+      'completes the reply and anchors only registered Works (hasWork=%s)',
+      async (hasWork) => {
+        if (hasWork) {
+          vi.mocked(workService.listByRootOperation).mockResolvedValue([
+            { id: 'registered-work' } as Awaited<
+              ReturnType<typeof workService.listByRootOperation>
+            >[number],
+          ]);
+        }
+        act(() => {
+          useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
+        });
+
+        const { result } = renderHook(() => useChatStore());
+        const userMessage = createUserMessage();
+        const messages = [userMessage];
+        seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, messages);
+
+        const streamSpy = spyOnClientLLMStream(async ({ onFinish }) => {
+          await onFinish?.(TEST_CONTENT.AI_RESPONSE, {} as any);
+        });
+
+        await act(async () => {
+          await result.current.executeClientAgent({
+            context: { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
+            messages,
+            parentMessageId: userMessage.id,
+            parentMessageType: 'user',
+          });
+        });
+
+        // Verify agent runtime executed successfully
+        expect(streamSpy).toHaveBeenCalled();
+        expect(result.current.refreshMessages).toHaveBeenCalledWith({
+          agentId: TEST_IDS.SESSION_ID,
+          topicId: TEST_IDS.TOPIC_ID,
+        });
+
+        // Verify operation was completed
+        const operations = Object.values(result.current.operations);
+        const execOperation = operations.find((op) => op.type === 'execAgentRuntime');
+        expect(execOperation?.status).toBe('completed');
+        expect(workService.listByRootOperation).toHaveBeenCalledWith({
+          limit: 1,
+          rootOperationId: execOperation?.id,
+        });
+        const anchorWrites = vi
+          .mocked(messageService.updateMessageMetadata)
+          .mock.calls.filter(([, metadata]) => metadata.work);
+        expect(anchorWrites).toHaveLength(hasWork ? 1 : 0);
+        if (hasWork) {
+          expect(anchorWrites[0]).toEqual([
+            expect.any(String),
+            { work: { rootOperationId: execOperation?.id, userMessageId: userMessage.id } },
+            { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
+          ]);
+          expect(
+            vi.mocked(messageService.updateMessageMetadata).mock.invocationCallOrder[0],
+          ).toBeLessThan(vi.mocked(result.current.refreshMessages).mock.invocationCallOrder[0]);
+        }
+        expect(agentSignalBridgeMock.emitClientAgentSignalSourceEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            payload: expect.objectContaining({
+              parentMessageId: userMessage.id,
+              parentMessageType: 'user',
+              triggerMessageId: userMessage.id,
+            }),
+            sourceId: `${execOperation?.id}:client:start`,
+            sourceType: 'client.runtime.start',
+          }),
+        );
+
+        streamSpy.mockRestore();
+      },
+    );
+
+    it('restores projected tool payloads before the first client LLM call', async () => {
       act(() => {
         useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
       });
-
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
-      const messages = [userMessage];
-      seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, messages);
+      const context = { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID };
+      const toolCall = {
+        apiName: 'search',
+        arguments: '{}',
+        id: 'call-1',
+        identifier: 'web',
+        type: 'default',
+      } as const;
 
-      const streamSpy = spyOnClientLLMStream(async ({ onFinish }) => {
-        await onFinish?.(TEST_CONTENT.AI_RESPONSE, {} as any);
-      });
+      // The store holds a list read while Gateway mode projected tool payloads.
+      seedDbMessages(context, [
+        { content: 'find it', id: 'user-1', role: 'user' } as UIChatMessage,
+        { content: '', id: 'assistant-1', role: 'assistant', tools: [toolCall] } as UIChatMessage,
+        {
+          content: 'view-model summary',
+          id: 'tool-1',
+          payloadOmitted: 'detail',
+          role: 'tool',
+          tool_call_id: 'call-1',
+        } as UIChatMessage,
+        { content: 'and now?', id: TEST_IDS.USER_MESSAGE_ID, role: 'user' } as UIChatMessage,
+      ]);
+      const payloadSpy = vi
+        .spyOn(messageService, 'getToolResultPayloads')
+        .mockResolvedValue({ 'tool-1': { content: 'FULL STORED TOOL BODY' } });
+      const streamSpy = spyOnClientLLMStream();
 
+      // The send path hands over FOLDED display messages: the tool result sits
+      // inside the assistant group and carries no `payloadOmitted` marker.
       await act(async () => {
         await result.current.executeClientAgent({
-          context: { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
-          messages,
-          parentMessageId: userMessage.id,
+          context,
+          messages: [
+            { content: 'find it', id: 'user-1', role: 'user' } as UIChatMessage,
+            {
+              children: [
+                {
+                  content: '',
+                  id: 'assistant-1',
+                  tools: [
+                    {
+                      ...toolCall,
+                      result: { content: 'view-model summary', id: 'tool-1' },
+                      result_msg_id: 'tool-1',
+                    },
+                  ],
+                },
+              ],
+              content: '',
+              id: 'assistant-1',
+              role: 'assistantGroup',
+            } as UIChatMessage,
+            { content: 'and now?', id: TEST_IDS.USER_MESSAGE_ID, role: 'user' } as UIChatMessage,
+          ],
+          parentMessageId: TEST_IDS.USER_MESSAGE_ID,
           parentMessageType: 'user',
         });
       });
 
-      // Verify agent runtime executed successfully
-      expect(streamSpy).toHaveBeenCalled();
-      expect(result.current.refreshMessages).toHaveBeenCalledWith({
-        agentId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      });
-
-      // Verify operation was completed
-      const operations = Object.values(result.current.operations);
-      const execOperation = operations.find((op) => op.type === 'execAgentRuntime');
-      expect(execOperation?.status).toBe('completed');
-      expect(agentSignalBridgeMock.emitClientAgentSignalSourceEvent).toHaveBeenCalledWith(
-        expect.objectContaining({
-          payload: expect.objectContaining({
-            parentMessageId: userMessage.id,
-            parentMessageType: 'user',
-            triggerMessageId: userMessage.id,
-          }),
-          sourceId: `${execOperation?.id}:client:start`,
-          sourceType: 'client.runtime.start',
-        }),
-      );
-
-      streamSpy.mockRestore();
+      expect(payloadSpy).toHaveBeenCalledWith(['tool-1']);
+      const firstPayload = JSON.stringify(streamSpy.mock.calls[0][0].messages);
+      expect(firstPayload).toContain('FULL STORED TOOL BODY');
+      expect(firstPayload).not.toContain('view-model summary');
     });
 
     it('writes topics.status=running at run start so off-conversation surfaces see it', async () => {
@@ -289,15 +415,7 @@ describe('StreamingExecutor actions', () => {
       await act(async () => {
         await result.current.executeClientAgent({
           context: { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
-          messages: [
-            {
-              id: TEST_IDS.USER_MESSAGE_ID,
-              role: 'user',
-              content: TEST_CONTENT.USER_MESSAGE,
-              sessionId: TEST_IDS.SESSION_ID,
-              topicId: TEST_IDS.TOPIC_ID,
-            } as UIChatMessage,
-          ],
+          messages: [createUserMessage()],
           parentMessageId: TEST_IDS.USER_MESSAGE_ID,
           parentMessageType: 'user',
         });
@@ -335,15 +453,7 @@ describe('StreamingExecutor actions', () => {
         await result.current.executeClientAgent({
           context: { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
           isSubAgent: true,
-          messages: [
-            {
-              id: TEST_IDS.USER_MESSAGE_ID,
-              role: 'user',
-              content: TEST_CONTENT.USER_MESSAGE,
-              sessionId: TEST_IDS.SESSION_ID,
-              topicId: TEST_IDS.TOPIC_ID,
-            } as UIChatMessage,
-          ],
+          messages: [createUserMessage()],
           parentMessageId: TEST_IDS.USER_MESSAGE_ID,
           parentMessageType: 'user',
         });
@@ -363,13 +473,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
       let streamCallCount = 0;
@@ -419,13 +523,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
       let streamCallCount = 0;
@@ -508,13 +606,7 @@ describe('StreamingExecutor actions', () => {
 
       const stepSpy = vi.spyOn(agentRuntime.AgentRuntime.prototype, 'step');
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
       const streamSpy = spyOnClientLLMStream(async ({ onFinish }) => {
@@ -553,13 +645,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
       const streamSpy = spyOnClientLLMStream(async ({ onFinish }) => {
@@ -583,19 +669,78 @@ describe('StreamingExecutor actions', () => {
       streamSpy.mockRestore();
     });
 
+    // https://github.com/lobehub/lobehub/issues/17723 — Stop during a retry
+    // backoff kept the spinner until the delay elapsed, then saved the last
+    // provider error on the reply as if the run had failed.
+    it('ends at once without a provider error when stopped during a retry backoff', async () => {
+      act(() => {
+        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
+      });
+
+      // The branded provider is excluded from client retries; use one that retries.
+      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
+        agentConfig: createMockAgentConfig({ model: 'gpt-4o-mini', provider: 'openai' }),
+        chatConfig: createMockChatConfig(),
+        isBuiltinAgent: false,
+        plugins: [],
+      });
+
+      const { result } = renderHook(() => useChatStore());
+      const userMessage = createUserMessage();
+
+      seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
+      const updateMessageErrorSpy = vi.spyOn(messageService, 'updateMessageError');
+      const streamSpy = spyOnClientLLMStream();
+      let streamCallCount = 0;
+      streamSpy.mockImplementation(async (_params, options) => {
+        streamCallCount++;
+        options?.onErrorHandle?.({
+          message: 'tokens per minute exceeded',
+          type: 'RateLimitExceeded',
+        } as any);
+        // The first backoff is 1s; Stop lands while it is still waiting.
+        setTimeout(() => {
+          const execOperation = Object.values(result.current.operations).find(
+            (op) => op.type === 'execAgentRuntime',
+          );
+          if (execOperation) result.current.cancelOperation(execOperation.id, 'user_cancelled');
+        }, 20);
+        return new Response();
+      });
+
+      const startedAt = Date.now();
+      await act(async () => {
+        await result.current.executeClientAgent({
+          context: { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID },
+          messages: [userMessage],
+          parentMessageId: userMessage.id,
+          parentMessageType: 'user',
+        });
+      });
+
+      expect(Date.now() - startedAt).toBeLessThan(800);
+      expect(streamCallCount).toBe(1);
+      expect(
+        Object.values(result.current.operations).find((op) => op.type === 'execAgentRuntime')
+          ?.status,
+      ).toBe('cancelled');
+      expect(updateMessageErrorSpy).not.toHaveBeenCalled();
+      const assistantMessages = Object.values(result.current.messagesMap)
+        .flat()
+        .filter((message) => message.role === 'assistant');
+      expect(assistantMessages.length).toBeGreaterThan(0);
+      for (const message of assistantMessages) expect(message.error).toBeFalsy();
+
+      streamSpy.mockRestore();
+    });
+
     it('should resolve aborted tools when cancelled after LLM returns tool calls', async () => {
       act(() => {
         useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       seedDbMessages({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }, [userMessage]);
       let cancelledAfterLLM = false;
@@ -706,6 +851,50 @@ describe('StreamingExecutor actions', () => {
   });
 
   describe('afterCompletion hooks', () => {
+    const createEmptyStateResult = (
+      operationId: string,
+    ): ReturnType<typeof realCreateAgentState> => ({
+      state: {
+        status: 'done' as const,
+        operationId,
+        messages: [],
+        maxSteps: 10,
+        stepCount: 0,
+        createdAt: new Date().toISOString(),
+        lastModified: new Date().toISOString(),
+        toolManifestMap: {},
+        userInterventionConfig: { approvalMode: 'manual', allowList: [] },
+        usage: {
+          llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
+          tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
+          humanInteraction: {
+            approvalRequests: 0,
+            promptRequests: 0,
+            selectRequests: 0,
+            totalWaitingTimeMs: 0,
+          },
+        },
+        cost: {
+          calculatedAt: new Date().toISOString(),
+          currency: 'USD',
+          total: 0,
+          llm: { byModel: [], currency: 'USD', total: 0 },
+          tools: { byTool: [], currency: 'USD', total: 0 },
+        },
+      },
+      context: {
+        phase: 'init',
+        payload: { model: 'gpt-4o-mini', provider: 'openai' },
+        session: {
+          sessionId: TEST_IDS.SESSION_ID,
+          messageCount: 0,
+          status: 'done',
+          stepCount: 0,
+        },
+      },
+      agentConfig: createMockResolvedAgentConfig(),
+    });
+
     it('should execute afterCompletion callbacks after runtime completes', async () => {
       const { result } = renderHook(() => useChatStore());
 
@@ -747,47 +936,9 @@ describe('StreamingExecutor actions', () => {
       ).toHaveLength(2);
 
       // Mock internal_createAgentState to return minimal state
-      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue({
-        state: {
-          status: 'done' as const,
-          operationId: operationId!,
-          messages: [],
-          maxSteps: 10,
-          stepCount: 0,
-          createdAt: new Date().toISOString(),
-          lastModified: new Date().toISOString(),
-          toolManifestMap: {},
-          userInterventionConfig: { approvalMode: 'manual', allowList: [] },
-          usage: {
-            llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
-            tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
-            humanInteraction: {
-              approvalRequests: 0,
-              promptRequests: 0,
-              selectRequests: 0,
-              totalWaitingTimeMs: 0,
-            },
-          },
-          cost: {
-            calculatedAt: new Date().toISOString(),
-            currency: 'USD',
-            total: 0,
-            llm: { byModel: [], currency: 'USD', total: 0 },
-            tools: { byTool: [], currency: 'USD', total: 0 },
-          },
-        },
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 0,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue(
+        createEmptyStateResult(operationId!),
+      );
 
       // Execute executeClientAgent with the pre-created operationId
       await act(async () => {
@@ -843,47 +994,9 @@ describe('StreamingExecutor actions', () => {
       });
 
       // Mock internal_createAgentState to return minimal state
-      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue({
-        state: {
-          status: 'done' as const,
-          operationId: operationId!,
-          messages: [],
-          maxSteps: 10,
-          stepCount: 0,
-          createdAt: new Date().toISOString(),
-          lastModified: new Date().toISOString(),
-          toolManifestMap: {},
-          userInterventionConfig: { approvalMode: 'manual', allowList: [] },
-          usage: {
-            llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
-            tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
-            humanInteraction: {
-              approvalRequests: 0,
-              promptRequests: 0,
-              selectRequests: 0,
-              totalWaitingTimeMs: 0,
-            },
-          },
-          cost: {
-            calculatedAt: new Date().toISOString(),
-            currency: 'USD',
-            total: 0,
-            llm: { byModel: [], currency: 'USD', total: 0 },
-            tools: { byTool: [], currency: 'USD', total: 0 },
-          },
-        },
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 0,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue(
+        createEmptyStateResult(operationId!),
+      );
 
       // Suppress console.error for this test
       const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -944,47 +1057,9 @@ describe('StreamingExecutor actions', () => {
       });
 
       // Mock internal_createAgentState to return minimal state
-      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue({
-        state: {
-          status: 'done' as const,
-          operationId: operationId!,
-          messages: [],
-          maxSteps: 10,
-          stepCount: 0,
-          createdAt: new Date().toISOString(),
-          lastModified: new Date().toISOString(),
-          toolManifestMap: {},
-          userInterventionConfig: { approvalMode: 'manual', allowList: [] },
-          usage: {
-            llm: { apiCalls: 0, processingTimeMs: 0, tokens: { input: 0, output: 0, total: 0 } },
-            tools: { byTool: [], totalCalls: 0, totalTimeMs: 0 },
-            humanInteraction: {
-              approvalRequests: 0,
-              promptRequests: 0,
-              selectRequests: 0,
-              totalWaitingTimeMs: 0,
-            },
-          },
-          cost: {
-            calculatedAt: new Date().toISOString(),
-            currency: 'USD',
-            total: 0,
-            llm: { byModel: [], currency: 'USD', total: 0 },
-            tools: { byTool: [], currency: 'USD', total: 0 },
-          },
-        },
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 0,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      vi.spyOn(result.current, 'internal_createAgentState').mockReturnValue(
+        createEmptyStateResult(operationId!),
+      );
 
       // Should not throw
       await act(async () => {
@@ -1012,13 +1087,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       // Track initialContext passed to chatService across multiple calls
       const capturedInitialContexts: any[] = [];
@@ -1045,11 +1114,7 @@ describe('StreamingExecutor actions', () => {
 
       // Mock internal_createAgentState to include initialContext
       const mockInitialContext = {
-        pageEditor: {
-          markdown: '# Test Document',
-          xml: '<root><h1>Test</h1></root>',
-          metadata: { title: 'Test Doc', charCount: 15, lineCount: 1 },
-        },
+        selectedSkills: [{ identifier: 'user_memory', name: 'User Memory' }],
       };
 
       const originalCreateAgentState = result.current.internal_createAgentState;
@@ -1091,13 +1156,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       const capturedInitialContexts: any[] = [];
       let streamCallCount = 0;
@@ -1126,11 +1185,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const mockInitialContext = {
-        pageEditor: {
-          markdown: '# Preserved Context',
-          xml: '<doc>preserved</doc>',
-          metadata: { title: 'Preserved', charCount: 20, lineCount: 1 },
-        },
+        selectedTools: [{ identifier: 'lobe-notebook', name: 'Notebook' }],
       };
 
       const originalCreateAgentState = result.current.internal_createAgentState;
@@ -1164,19 +1219,13 @@ describe('StreamingExecutor actions', () => {
       streamSpy.mockRestore();
     });
 
-    it('should merge provided initialContext with runtime page editor context', () => {
+    it('should not put the page document into initialContext in page scope', () => {
       act(() => {
         useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
         agentConfig: createMockAgentConfig(),
@@ -1191,12 +1240,6 @@ describe('StreamingExecutor actions', () => {
           tools: [],
         }),
       } as any);
-      vi.spyOn(pageAgentRuntime, 'isReady').mockReturnValue(true);
-      vi.spyOn(pageAgentRuntime, 'getPageContentContext').mockReturnValue({
-        markdown: '# Test Document',
-        xml: '<root><h1>Test</h1></root>',
-        metadata: { title: 'Test Doc', charCount: 15, lineCount: 1 },
-      });
       const { operationId } = result.current.startOperation({
         context: {
           agentId: TEST_IDS.SESSION_ID,
@@ -1222,63 +1265,46 @@ describe('StreamingExecutor actions', () => {
       });
 
       expect(context.initialContext).toEqual({
-        pageEditor: {
-          markdown: '# Test Document',
-          xml: '<root><h1>Test</h1></root>',
-          metadata: { title: 'Test Doc', charCount: 15, lineCount: 1 },
-        },
         selectedSkills: [{ identifier: 'user_memory', name: 'User Memory' }],
         selectedTools: [{ identifier: 'lobe-notebook', name: 'Notebook' }],
       });
     });
 
-    it('should not inject page editor context outside page scope', () => {
-      act(() => {
-        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
-      });
+    it('should attach the local system manifest for the local execution environment', () => {
+      desktopFlag.value = true;
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
+      const createToolsEngineSpy = vi
+        .spyOn(toolEngineering, 'createAgentToolsEngine')
+        .mockImplementation(() => {
+          return {
+            generateToolsDetailed: vi.fn().mockReturnValue({
+              enabledManifests: [LocalSystemManifest],
+              enabledToolIds: [LocalSystemManifest.identifier],
+              tools: [],
+            }),
+          } as any;
+        });
 
-      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
-        agentConfig: createMockAgentConfig(),
-        chatConfig: createMockChatConfig(),
-        isBuiltinAgent: false,
-        plugins: ['lobe-page-agent'],
-      });
-      vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
-        generateToolsDetailed: vi.fn().mockReturnValue({
-          enabledManifests: [],
-          enabledToolIds: ['lobe-page-agent'],
-          tools: [],
-        }),
-      } as any);
-      const pageContextSpy = vi.spyOn(pageAgentRuntime, 'getPageContentContext');
-      const { operationId } = result.current.startOperation({
-        context: {
-          agentId: TEST_IDS.SESSION_ID,
-          scope: 'main',
-          topicId: TEST_IDS.TOPIC_ID,
-        },
-        type: 'execAgentRuntime',
-      });
-
-      const { context } = result.current.internal_createAgentState({
+      const { state } = result.current.internal_createAgentState({
         messages: [userMessage],
         parentMessageId: userMessage.id,
         agentId: TEST_IDS.SESSION_ID,
         topicId: TEST_IDS.TOPIC_ID,
-        operationId,
       });
 
-      expect(context.initialContext?.pageEditor).toBeUndefined();
-      expect(pageContextSpy).not.toHaveBeenCalled();
+      expect(createToolsEngineSpy).toHaveBeenCalledWith(
+        expect.any(Object),
+        undefined,
+        expect.objectContaining({ executionEnv: 'local' }),
+        expect.objectContaining({ hasOversizedFiles: false }),
+      );
+      const localSystem = state.operationToolSet?.manifestMap['lobe-local-system'];
+      const readFile = localSystem?.api.find((api: LobeChatPluginApi) => api.name === 'readFile');
+
+      expect(readFile?.description).toContain('base64');
+      expect(localSystem?.systemRole).toContain('Image files are uploaded as visual tool results');
     });
 
     it('should merge selectedTools into generated tools when provided', () => {
@@ -1287,13 +1313,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       const generateToolsDetailed = vi.fn().mockReturnValue({
         enabledManifests: [],
@@ -1452,144 +1472,35 @@ describe('StreamingExecutor actions', () => {
         }),
       );
     });
-
-    it('should use excludeDefaultToolIds (not skipDefaultTools) in manual mode for builtin agents', () => {
-      act(() => {
-        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
-      });
-
-      const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
-
-      const generateToolsDetailed = vi.fn().mockReturnValue({
-        enabledManifests: [],
-        enabledToolIds: [],
-        tools: [],
-      });
-
-      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
-        agentConfig: createMockAgentConfig(),
-        chatConfig: createMockChatConfig({ skillActivateMode: 'manual' }),
-        isBuiltinAgent: true,
-        plugins: [],
-      });
-      vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
-        generateToolsDetailed,
-      } as any);
-
-      result.current.internal_createAgentState({
-        messages: [userMessage],
-        parentMessageId: userMessage.id,
-        agentId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      });
-
-      expect(generateToolsDetailed).toHaveBeenCalledWith(
-        expect.objectContaining({
-          // Must NOT use skipDefaultTools for builtin agents in manual mode
-          skipDefaultTools: undefined,
-          // Must use excludeDefaultToolIds to only exclude discovery tools
-          excludeDefaultToolIds: expect.arrayContaining(['lobe-activator', 'lobe-skill-store']),
-        }),
-      );
-    });
-
-    it('should use excludeDefaultToolIds in manual mode for regular agents', () => {
-      act(() => {
-        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
-      });
-
-      const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
-
-      const generateToolsDetailed = vi.fn().mockReturnValue({
-        enabledManifests: [],
-        enabledToolIds: [],
-        tools: [],
-      });
-
-      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
-        agentConfig: createMockAgentConfig(),
-        chatConfig: createMockChatConfig({ skillActivateMode: 'manual' }),
-        isBuiltinAgent: false,
-        plugins: [],
-      });
-      vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
-        generateToolsDetailed,
-      } as any);
-
-      result.current.internal_createAgentState({
-        messages: [userMessage],
-        parentMessageId: userMessage.id,
-        agentId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      });
-
-      expect(generateToolsDetailed).toHaveBeenCalledWith(
-        expect.objectContaining({
-          skipDefaultTools: undefined,
-          excludeDefaultToolIds: expect.arrayContaining(['lobe-activator', 'lobe-skill-store']),
-        }),
-      );
-    });
-
-    it('should not set excludeDefaultToolIds in auto mode', () => {
-      act(() => {
-        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
-      });
-
-      const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
-
-      const generateToolsDetailed = vi.fn().mockReturnValue({
-        enabledManifests: [],
-        enabledToolIds: [],
-        tools: [],
-      });
-
-      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
-        agentConfig: createMockAgentConfig(),
-        chatConfig: createMockChatConfig(),
-        isBuiltinAgent: true,
-        plugins: [],
-      });
-      vi.spyOn(toolEngineering, 'createAgentToolsEngine').mockReturnValue({
-        generateToolsDetailed,
-      } as any);
-
-      result.current.internal_createAgentState({
-        messages: [userMessage],
-        parentMessageId: userMessage.id,
-        agentId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      });
-
-      // In auto mode, no tools should be excluded from defaults
-      expect(generateToolsDetailed).toHaveBeenCalledWith(
-        expect.objectContaining({
-          skipDefaultTools: undefined,
-          excludeDefaultToolIds: undefined,
-        }),
-      );
-    });
+    it.each([
+      { isBuiltinAgent: true, skillActivateMode: 'manual' },
+      { isBuiltinAgent: false, skillActivateMode: 'manual' },
+      { isBuiltinAgent: true, skillActivateMode: 'auto' },
+      { isBuiltinAgent: false, skillActivateMode: 'auto' },
+    ] as const)(
+      'keeps the activator and skill loader callable with $skillActivateMode preferences (builtin: $isBuiltinAgent)',
+      ({ isBuiltinAgent, skillActivateMode }) => {
+        const chatConfig = createMockChatConfig({ skillActivateMode });
+        const plugins = ['lobe-skill-store'];
+        vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
+          agentConfig: createMockAgentConfig({ plugins }),
+          chatConfig,
+          isBuiltinAgent,
+          plugins,
+        });
+        useAiInfraStore.setState({ isInitAiProviderRuntimeState: false });
+        const userMessage = createUserMessage();
+        const { agentConfig } = useChatStore.getState().internal_createAgentState({
+          agentId: TEST_IDS.SESSION_ID,
+          messages: [userMessage],
+          parentMessageId: userMessage.id,
+          uninstalledBuiltinTools: [],
+        });
+        expect(agentConfig.enabledToolIds).toContain('lobe-skill-store');
+        expect(agentConfig.enabledToolIds).toContain('lobe-skills');
+        expect(agentConfig.enabledToolIds).toContain('lobe-activator');
+      },
+    );
 
     it('should preserve default model/provider payload when initialContext is provided', () => {
       act(() => {
@@ -1597,13 +1508,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
         agentConfig: createMockAgentConfig({
@@ -1650,13 +1555,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
         agentConfig: createMockAgentConfig(),
@@ -1720,6 +1619,48 @@ describe('StreamingExecutor actions', () => {
     });
   });
 
+  describe('internal_createAgentState attachment reading', () => {
+    const createState = (content: string) => {
+      act(() => {
+        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
+      });
+      const { result } = renderHook(() => useChatStore());
+      const userMessage = {
+        content: TEST_CONTENT.USER_MESSAGE,
+        fileList: [{ content, fileType: 'text/plain', id: 'file-1', name: 'paper.txt', size: 1 }],
+        id: TEST_IDS.USER_MESSAGE_ID,
+        role: 'user',
+        sessionId: TEST_IDS.SESSION_ID,
+        topicId: TEST_IDS.TOPIC_ID,
+      } as UIChatMessage;
+
+      return result.current.internal_createAgentState({
+        agentId: TEST_IDS.SESSION_ID,
+        messages: [userMessage],
+        parentMessageId: userMessage.id,
+        topicId: TEST_IDS.TOPIC_ID,
+      });
+    };
+
+    // Regression: The attachment budget can send any attachment longer than a
+    // preview as one, so the client must offer `readAttachment` to page it, like the server.
+    it('enables readAttachment when an attachment is longer than a preview', () => {
+      const spy = vi.spyOn(toolEngineering, 'createAgentToolsEngine');
+
+      createState('x'.repeat(FILE_PREVIEW_CHARS + 1));
+
+      expect(spy.mock.calls.at(-1)?.[3]).toMatchObject({ hasOversizedFiles: true });
+    });
+
+    it('does not enable readAttachment for short attachments', () => {
+      const spy = vi.spyOn(toolEngineering, 'createAgentToolsEngine');
+
+      createState('short note');
+
+      expect(spy.mock.calls.at(-1)?.[3]).toMatchObject({ hasOversizedFiles: false });
+    });
+  });
+
   describe('internal_createAgentState with disableTools', () => {
     it('should return empty toolManifestMap when disableTools is true', async () => {
       act(() => {
@@ -1727,13 +1668,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       // Get actual internal_createAgentState result with disableTools: true
       const { state } = result.current.internal_createAgentState({
@@ -1744,8 +1679,9 @@ describe('StreamingExecutor actions', () => {
         disableTools: true,
       });
 
-      // toolManifestMap should be empty when disableTools is true
-      expect(state.toolManifestMap).toEqual({});
+      // The run's tool set lives on the operation slot, and it holds nothing.
+      expect(state.operationToolSet?.manifestMap).toEqual({});
+      expect(state.operationToolSet?.tools).toEqual([]);
     });
 
     it('should return empty tools in agentConfig when disableTools is true', async () => {
@@ -1754,13 +1690,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       // Get actual internal_createAgentState result with disableTools: true
       const { agentConfig } = result.current.internal_createAgentState({
@@ -1783,13 +1713,7 @@ describe('StreamingExecutor actions', () => {
       });
 
       const { result } = renderHook(() => useChatStore());
-      const userMessage = {
-        id: TEST_IDS.USER_MESSAGE_ID,
-        role: 'user',
-        content: TEST_CONTENT.USER_MESSAGE,
-        sessionId: TEST_IDS.SESSION_ID,
-        topicId: TEST_IDS.TOPIC_ID,
-      } as UIChatMessage;
+      const userMessage = createUserMessage();
 
       // Mock resolveAgentConfig to return plugins
       vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
@@ -1828,6 +1752,23 @@ describe('StreamingExecutor actions', () => {
   });
 
   describe('operation status handling', () => {
+    const createCompletedStateResult = (
+      operationId: string,
+    ): ReturnType<typeof realCreateAgentState> => ({
+      state: createMockRuntimeState(operationId, 'done'),
+      context: {
+        phase: 'init',
+        payload: { model: 'gpt-4o-mini', provider: 'openai' },
+        session: {
+          sessionId: TEST_IDS.SESSION_ID,
+          messageCount: 0,
+          status: 'done',
+          stepCount: 1,
+        },
+      },
+      agentConfig: createMockResolvedAgentConfig(),
+    });
+
     it('emits client.runtime.complete with the latest assistant message id', async () => {
       const { result } = renderHook(() => useChatStore());
 
@@ -1869,20 +1810,7 @@ describe('StreamingExecutor actions', () => {
         }));
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -1947,20 +1875,7 @@ describe('StreamingExecutor actions', () => {
         }));
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -2044,20 +1959,7 @@ describe('StreamingExecutor actions', () => {
         }));
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -2130,20 +2032,7 @@ describe('StreamingExecutor actions', () => {
         }));
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -2205,20 +2094,7 @@ describe('StreamingExecutor actions', () => {
         operationId = res.operationId;
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -2264,20 +2140,7 @@ describe('StreamingExecutor actions', () => {
         result.current.cancelOperation(operationId, 'user_cancelled');
       });
 
-      mockInternalCreateAgentState({
-        state: createMockRuntimeState(operationId!, 'done'),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            sessionId: TEST_IDS.SESSION_ID,
-            messageCount: 0,
-            status: 'done',
-            stepCount: 1,
-          },
-        },
-        agentConfig: createMockResolvedAgentConfig(),
-      });
+      mockInternalCreateAgentState(createCompletedStateResult(operationId!));
 
       await act(async () => {
         await result.current.executeClientAgent({
@@ -2483,128 +2346,6 @@ describe('StreamingExecutor actions', () => {
 
       // Operation should be failed
       expect(result.current.operations[operationId!].status).toBe('failed');
-    });
-
-    it('saves a step error on the failing assistant message of a multi-step run', async () => {
-      const { result } = renderHook(() => useChatStore());
-      const { updateMessageErrorSpy } = spyOnMessageService();
-
-      act(() => {
-        useChatStore.setState({ executeClientAgent: realExecAgentRuntime });
-      });
-      vi.spyOn(agentConfigResolver, 'resolveAgentConfig').mockReturnValue({
-        agentConfig: createMockAgentConfig(),
-        chatConfig: createMockChatConfig(),
-        isBuiltinAgent: false,
-        plugins: [],
-      });
-
-      const context = { agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID };
-      const at = (second: number) => new Date(Date.UTC(2026, 0, 1, 0, 0, second)).getTime();
-      // One agent run: a tool-calling step, its tool result, then the empty
-      // assistant row created for the final step whose LLM call failed.
-      const runMessages = [
-        { content: 'question', createdAt: at(0), id: 'msg-user', meta: {}, role: 'user' },
-        {
-          content: '',
-          createdAt: at(1),
-          id: 'msg-step-1',
-          meta: {},
-          parentId: 'msg-user',
-          role: 'assistant',
-          tools: [
-            {
-              apiName: 'readFile',
-              arguments: '{}',
-              id: 'call_1',
-              identifier: 'lobe-cloud-sandbox',
-              type: 'builtin',
-            },
-          ],
-        },
-        {
-          content: 'file content',
-          createdAt: at(2),
-          id: 'msg-tool-1',
-          meta: {},
-          parentId: 'msg-step-1',
-          role: 'tool',
-          tool_call_id: 'call_1',
-        },
-        {
-          content: '',
-          createdAt: at(3),
-          id: 'msg-final',
-          meta: {},
-          parentId: 'msg-tool-1',
-          role: 'assistant',
-        },
-      ] as unknown as UIChatMessage[];
-
-      act(() => {
-        result.current.replaceMessages(runMessages, { context });
-      });
-      // The display list folds the run into one `assistantGroup` row, so it
-      // holds no plain `assistant` message to attach the error to.
-      expect(
-        result.current.messagesMap[messageMapKey(context)].some((m) => m.role === 'assistant'),
-      ).toBe(false);
-
-      let operationId!: string;
-      act(() => {
-        operationId = result.current.startOperation({
-          context,
-          type: 'execAgentRuntime',
-        }).operationId;
-      });
-
-      mockInternalCreateAgentState({
-        agentConfig: createMockResolvedAgentConfig(),
-        context: {
-          phase: 'init',
-          payload: { model: 'gpt-4o-mini', provider: 'openai' },
-          session: {
-            messageCount: runMessages.length,
-            sessionId: TEST_IDS.SESSION_ID,
-            status: 'running',
-            stepCount: 1,
-          },
-        },
-        state: createMockRuntimeState(operationId, 'running'),
-      });
-
-      const stepError = {
-        message: 'Chat start timed out: upstream-headers',
-        type: 'InternalServerError',
-      };
-      vi.spyOn(agentRuntime.AgentRuntime.prototype, 'step').mockResolvedValue({
-        events: [{ error: stepError, type: 'error' } as any],
-        newState: createMockRuntimeState(operationId, 'error'),
-        nextContext: undefined,
-      });
-
-      const serverMessages = runMessages.map((message) =>
-        message.id === 'msg-final' ? { ...message, error: stepError } : message,
-      ) as UIChatMessage[];
-      updateMessageErrorSpy.mockResolvedValue({ messages: serverMessages, success: true } as any);
-
-      await act(async () => {
-        await result.current.executeClientAgent({
-          context,
-          messages: runMessages,
-          operationId,
-          parentMessageId: 'msg-tool-1',
-          parentMessageType: 'tool',
-        });
-      });
-
-      expect(updateMessageErrorSpy).toHaveBeenCalledWith(
-        'msg-final',
-        stepError,
-        expect.objectContaining({ agentId: TEST_IDS.SESSION_ID, topicId: TEST_IDS.TOPIC_ID }),
-      );
-      // The raw bucket takes the server's echo, never the grouped display list.
-      expect(result.current.dbMessagesMap[messageMapKey(context)]).toEqual(serverMessages);
     });
   });
 

@@ -21,11 +21,19 @@ const Ollama = dynamic(() => import('./ollama'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
+const Unsloth = dynamic(() => import('./unsloth'), {
+  loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
+  ssr: false,
+});
 const ComfyUI = dynamic(() => import('./comfyui'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
 const Cloudflare = dynamic(() => import('./cloudflare'), {
+  loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
+  ssr: false,
+});
+const DoubaoSpeech = dynamic(() => import('./doubaospeech'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
@@ -95,6 +103,9 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
       content = <ComfyUI />;
       break;
     }
+    case 'doubaospeech': {
+      return <DoubaoSpeech />;
+    }
     case 'github': {
       content = <GitHub />;
       break;
@@ -114,6 +125,9 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
     case 'vertexai': {
       content = <VertexAI />;
       break;
+    }
+    case 'unsloth': {
+      return <Unsloth />;
     }
     default: {
       content = <DefaultPage id={id} />;

@@ -2,8 +2,7 @@
 
 import { DESKTOP_HEADER_ICON_SMALL_SIZE, isDesktop } from '@lobechat/const';
 import { exportFile } from '@lobechat/utils/client';
-import { ActionIcon } from '@lobehub/ui';
-import { toast } from '@lobehub/ui/base-ui';
+import { ActionIcon, toast } from '@lobehub/ui';
 import { DownloadIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -44,10 +43,10 @@ const DownloadAction = () => {
     try {
       if (isDesktop) {
         const { desktopExportService } = await import('@/services/electron/desktopExportService');
-        await desktopExportService.exportMarkdown({
+        await desktopExportService.exportFile({
           content,
           fileName: filename,
-          filters: [{ extensions: [extension], name: extension.toUpperCase() }],
+          filter: { extensions: [extension], name: extension.toUpperCase() },
         });
       } else {
         exportFile(content, filename, mimeType);

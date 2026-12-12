@@ -1,10 +1,12 @@
 import type { ImporterEntryData, ImportPgDataStructure, ImportResultData } from '@lobechat/types';
 import { and, eq, inArray } from 'drizzle-orm';
 
+import { clampToolIdentifier } from '@/utils/clampToolIdentifier';
 import { uuid } from '@/utils/uuid';
 
 import * as EXPORT_TABLES from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { getUniqueViolation } from '../../utils/uniqueViolation';
 import { buildWorkspaceWhere } from '../../utils/workspace';
 import { DeprecatedDataImporterRepos } from './deprecated';
 
@@ -177,6 +179,10 @@ const IMPORT_TABLE_CONFIG: TableImportConfig[] = [
   },
   {
     conflictStrategy: 'skip',
+    fieldProcessors: {
+      apiName: (value) => clampToolIdentifier(value),
+      identifier: (value) => clampToolIdentifier(value),
+    },
     preserveId: true, // Uses message ID as primary key
     relations: [
       {
@@ -335,9 +341,9 @@ export class DataImporterRepos {
    * Extract detailed information from error
    */
   private extractErrorDetails(error: any) {
-    if (error.code === '23505') {
-      // PostgreSQL unique constraint error code
-      const match = error.detail?.match(/Key \((.+?)\)=\((.+?)\) already exists/);
+    const violation = getUniqueViolation(error);
+    if (violation) {
+      const match = violation.detail?.match(/Key \((.+?)\)=\((.+?)\) already exists/);
       if (match) {
         return {
           constraintType: 'unique',
@@ -433,6 +439,17 @@ export class DataImporterRepos {
         const clientIds = tableData.map((item) => item.clientId || item.id).filter(Boolean);
 
         if (clientIds.length > 0) {
+          const workspaceFilter =
+            'workspaceId' in table
+              ? buildWorkspaceWhere(
+                  {
+                    includeTrashed: true,
+                    userId: this.userId,
+                    workspaceId: this.workspaceId,
+                  },
+                  table as any,
+                )
+              : eq(table.userId, this.userId);
           existingRecords = await trx.query[tableName].findMany({
             where: and(workspaceFilter, inArray(table.clientId, clientIds)),
           });
@@ -586,7 +603,22 @@ export class DataImporterRepos {
             .map((field) => eq(table[field], record.newRecord[field]));
 
           // Add userId/workspaceId condition (if table has these fields)
-          if (workspaceFilter) whereConditions.push(workspaceFilter);
+          if ('userId' in table) {
+            if ('workspaceId' in table) {
+              whereConditions.push(
+                buildWorkspaceWhere(
+                  {
+                    includeTrashed: true,
+                    userId: this.userId,
+                    workspaceId: this.workspaceId,
+                  },
+                  table as any,
+                ),
+              );
+            } else {
+              whereConditions.push(eq(table.userId, this.userId));
+            }
+          }
 
           if (whereConditions.length > 0) {
             const exists = await trx.query[tableName].findFirst({
@@ -750,8 +782,9 @@ export class DataImporterRepos {
           console.error(`Error batch inserting ${tableName}:`, error);
 
           // Handle error and record
-          if ((error as any).code === '23505') {
-            const match = (error as any).detail?.match(/Key \((.+?)\)=\((.+?)\) already exists/);
+          const violation = getUniqueViolation(error);
+          if (violation) {
+            const match = violation.detail?.match(/Key \((.+?)\)=\((.+?)\) already exists/);
             if (match) {
               const conflictField = match[1];
 

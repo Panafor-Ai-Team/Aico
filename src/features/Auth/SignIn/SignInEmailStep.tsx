@@ -1,14 +1,13 @@
-import { Alert, Input, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { type FormInstance, type InputRef } from 'antd';
-import { Form } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { useEffect, useRef } from 'react';
+import { Alert, Button, createStaticStyles,Input, Text } from '@lobehub/ui';
+import { Form, type FormInstance } from '@lobehub/ui/form';
+import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthSocialButtons from '@/features/Auth/AuthSocialButtons';
 import AuthCard from '@/features/AuthCard';
 import { AuthAgreement, useAuthAgreement } from '@/features/AuthShell';
+
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   fieldLabel: css`
@@ -37,13 +36,14 @@ export const EMAIL_REGEX = /^[^\s@]+@[^\s@][^\s.@]*\.[^\s@]+$/;
 export const USERNAME_REGEX = /^\w+$/;
 
 export interface SignInEmailStepProps {
+  agreementChecked?: boolean;
+  continueWithAgreement?: (continueAction: () => void) => void;
   disableEmailPassword?: boolean;
   disableSignUp?: boolean;
   form: FormInstance<{ email: string }>;
   isSocialOnly: boolean;
   loading: boolean;
   oAuthSSOProviders: string[];
-  onCheckUser: (values: { email: string }) => Promise<void>;
   onGoToPhone: () => void;
   onGoToSignup: () => void;
   onResetEmail: () => void;
@@ -51,10 +51,13 @@ export interface SignInEmailStepProps {
   onSocialSignIn: (provider: string) => void;
   serverConfigInit: boolean;
   sessionExpired?: boolean;
+  setAgreementChecked?: (checked: boolean) => void;
   socialLoading: string | null;
 }
 
 export const SignInEmailStep = ({
+  agreementChecked: agreementCheckedProp,
+  continueWithAgreement: continueWithAgreementProp,
   disableEmailPassword,
   disableSignUp,
   form,
@@ -63,8 +66,8 @@ export const SignInEmailStep = ({
   oAuthSSOProviders,
   serverConfigInit,
   sessionExpired,
+  setAgreementChecked: setAgreementCheckedProp,
   socialLoading,
-  onCheckUser,
   onGoToPhone,
   onGoToSignup,
   onResetEmail,
@@ -72,8 +75,11 @@ export const SignInEmailStep = ({
   onSocialSignIn,
 }: SignInEmailStepProps) => {
   const { t } = useTranslation('auth');
-  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
-  const emailInputRef = useRef<InputRef>(null);
+  const localAgreement = useAuthAgreement();
+  const agreementChecked = agreementCheckedProp ?? localAgreement.agreementChecked;
+  const continueWithAgreement = continueWithAgreementProp ?? localAgreement.continueWithAgreement;
+  const setAgreementChecked = setAgreementCheckedProp ?? localAgreement.setAgreementChecked;
+  const emailInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     emailInputRef.current?.focus();
@@ -112,32 +118,17 @@ export const SignInEmailStep = ({
         <Alert showIcon description={t('betterAuth.signin.ssoOnlyNoProviders')} type="warning" />
       )}
       {showEmailForm && (
-        <Form
-          form={form}
-          layout="vertical"
-          requiredMark={false}
-          onFinish={(values) =>
-            continueWithAgreement(() => {
-              void onCheckUser(values as { email: string });
-            })
-          }
-        >
-          <Form.Item
+        <Form form={form} gap={0} layout="vertical" variant="plain">
+          <Form.Field
             label={<span className={styles.fieldLabel}>{t('betterAuth.signin.emailLabel')}</span>}
             name="email"
-            rules={[
-              { message: t('betterAuth.errors.emailRequired'), required: true },
-              {
-                validator: (_, value) => {
-                  if (!value) return Promise.resolve();
-                  const trimmedValue = (value as string).trim();
-                  if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) {
-                    return Promise.resolve();
-                  }
-                  return Promise.reject(new Error(t('betterAuth.errors.emailInvalid')));
-                },
-              },
-            ]}
+            style={FIELD_STYLE}
+            validate={(value: string) => {
+              const trimmedValue = (value || '').trim();
+              if (!trimmedValue) return t('betterAuth.errors.emailRequired');
+              if (EMAIL_REGEX.test(trimmedValue) || USERNAME_REGEX.test(trimmedValue)) return;
+              return t('betterAuth.errors.emailInvalid');
+            }}
           >
             <Input
               autoComplete="username"
@@ -146,7 +137,7 @@ export const SignInEmailStep = ({
               ref={emailInputRef}
               size="large"
             />
-          </Form.Item>
+          </Form.Field>
           <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
           <Button block htmlType="submit" loading={loading} size="large" type="primary">
             {t('betterAuth.signin.nextStep')}

@@ -1,8 +1,9 @@
 'use client';
 
-import { Flexbox, Skeleton } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createStaticStyles, cssVar, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
+
+import { SkeletonBar } from '@/components/Skeleton';
 
 import WideScreenContainer from '../../WideScreenContainer';
 import SkeletonList from './SkeletonList';
@@ -31,7 +32,7 @@ const ConversationLayoutSkeleton = memo(() => (
     <WideScreenContainer flex={'none'} paddingBlock={'0 8px'} paddingInline={16}>
       <Flexbox className={styles.composer} data-testid={'conversation-composer-skeleton'}>
         <Flexbox flex={1} paddingBlock={'12px 8px'} paddingInline={12}>
-          <Skeleton.Button active size="small" style={{ height: 14, minWidth: 0, width: '38%' }} />
+          <SkeletonBar height={14} width={'38%'} />
         </Flexbox>
         <Flexbox
           horizontal
@@ -41,15 +42,10 @@ const ConversationLayoutSkeleton = memo(() => (
           paddingInline={8}
         >
           <Flexbox horizontal gap={6}>
-            <Skeleton.Button active shape="circle" size="small" style={{ height: 28, width: 28 }} />
-            <Skeleton.Button active shape="circle" size="small" style={{ height: 28, width: 28 }} />
+            <SkeletonBar height={28} radius={14} width={28} />
+            <SkeletonBar height={28} radius={14} width={28} />
           </Flexbox>
-          <Skeleton.Button
-            active
-            shape="round"
-            size="small"
-            style={{ height: 32, minWidth: 64, width: 64 }}
-          />
+          <SkeletonBar height={32} radius={16} width={64} />
         </Flexbox>
       </Flexbox>
     </WideScreenContainer>

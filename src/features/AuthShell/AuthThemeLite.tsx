@@ -1,18 +1,16 @@
 'use client';
 
-import 'antd/dist/reset.css';
+import '@lobehub/ui/theme.css';
+import '@lobehub/ui/global.css';
+import '@lobehub/ui/style.css';
 
-import { ConfigProvider, FontLoader, ThemeProvider } from '@lobehub/ui';
-import { ToastHost } from '@lobehub/ui/base-ui';
-import { App } from 'antd';
+import { ConfigProvider, FontLoader, ToastHost } from '@lobehub/ui';
 import { domMax, LazyMotion } from 'motion/react';
 import * as m from 'motion/react-m';
-import { type PropsWithChildren } from 'react';
-import { memo } from 'react';
+import { memo, type PropsWithChildren, useEffect } from 'react';
 
-import AntdStaticMethods from '@/components/AntdStaticMethods';
-import { useIsDark } from '@/hooks/useIsDark';
 import { useLocaleThemeFont } from '@/hooks/useLocaleThemeFont';
+import { useUILocale } from '@/hooks/useUILocale';
 import Image from '@/libs/next/Image';
 import Link from '@/libs/next/Link';
 
@@ -21,43 +19,35 @@ interface AuthThemeLiteProps extends PropsWithChildren {
   globalCDN?: boolean;
 }
 
-const AuthThemeLite = memo<AuthThemeLiteProps>(({ children, globalCDN }) => {
-  const isDark = useIsDark();
-  const currentAppearance = isDark ? 'dark' : 'light';
+const AuthThemeLite = memo<AuthThemeLiteProps>(({ children }) => {
   const { fontFamily, fontURL } = useLocaleThemeFont();
+  const ui = useUILocale();
+
+  useEffect(() => {
+    const { style } = document.documentElement;
+    if (fontFamily) style.setProperty('--lobe-font-family', fontFamily);
+    else style.removeProperty('--lobe-font-family');
+  }, [fontFamily]);
 
   return (
-    <ThemeProvider
-      appearance={currentAppearance}
-      className={'auth-layout'}
-      defaultAppearance={currentAppearance}
-      defaultThemeMode={currentAppearance}
-      style={{ height: '100%' }}
-      theme={{
-        cssVar: { key: 'lobe-vars' },
-        token: {
-          fontFamily,
-        },
+    <ConfigProvider
+      {...ui}
+      enableCustomFonts={false}
+      motion={m}
+      config={{
+        aAs: Link,
+        imgAs: Image,
+        imgUnoptimized: true,
+        // Self-hosted fonts only: 'unpkg'/npmmirror are unreachable from Iran.
+        proxy: undefined,
       }}
     >
-      {!!fontURL && <FontLoader url={fontURL} />}
-      <App style={{ height: '100%' }}>
-        <AntdStaticMethods />
-        <ConfigProvider
-          motion={m}
-          config={{
-            aAs: Link,
-            imgAs: Image,
-            imgUnoptimized: true,
-            // Self-hosted fonts only: 'unpkg'/npmmirror are unreachable from Iran.
-            proxy: undefined,
-          }}
-        >
-          <LazyMotion features={domMax}>{children}</LazyMotion>
-          <ToastHost />
-        </ConfigProvider>
-      </App>
-    </ThemeProvider>
+      <div className={'auth-layout'} style={{ height: '100%' }}>
+        {!!fontURL && <FontLoader url={fontURL} />}
+        <LazyMotion features={domMax}>{children}</LazyMotion>
+        <ToastHost />
+      </div>
+    </ConfigProvider>
   );
 });
 

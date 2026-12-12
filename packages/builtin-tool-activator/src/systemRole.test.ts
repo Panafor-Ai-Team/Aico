@@ -1,18 +1,35 @@
 import { describe, expect, it } from 'vitest';
 
-import { systemPrompt } from './systemRole';
+import { getSystemPromptForShareVisitor, systemPrompt } from './systemRole';
 
-describe('activator systemPrompt', () => {
-  it('sends already-connected services to activateTools instead of re-connecting or web search', () => {
-    expect(systemPrompt).toContain('Already-connected services come first');
-    expect(systemPrompt).toContain("never use web search to look up the user's own account data");
+describe('builtin-tool-activator systemRole', () => {
+  it('includes upfront batch activation, skill activation, and skill store discovery in default prompt', () => {
+    expect(systemPrompt).toContain('activateTools');
+    expect(systemPrompt).toContain('<available_tools>');
+    expect(systemPrompt).toContain('reason');
+    expect(systemPrompt).toContain('activateSkill');
+    expect(systemPrompt).toContain('<selected_skill_context>');
+    expect(systemPrompt).toContain('<skill_store_discovery>');
+    expect(systemPrompt).toContain('lobe-skill-store');
   });
 
-  it('does not route GitHub through the Market OAuth flow', () => {
-    const marketLine = systemPrompt
-      .split('\n')
-      .find((line) => line.includes('OAuth services offered by'));
-    expect(marketLine).toBeDefined();
-    expect(marketLine).not.toMatch(/GitHub|Twitter/);
+  it('gates Skill Store activation on availability and directs active stores to their API', () => {
+    expect(systemPrompt).toContain('If lobe-skill-store is in <available_tools>, activate it');
+    expect(systemPrompt).toContain('If already active, call it directly.');
+  });
+
+  it('omits skill store discovery for share visitors and gates activateSkill on withSkills', () => {
+    const withoutSkills = getSystemPromptForShareVisitor({ withSkills: false });
+    expect(withoutSkills).toContain('activateTools');
+    expect(withoutSkills).not.toContain('lobe-skill-store');
+    expect(withoutSkills).not.toContain('<skill_store_discovery>');
+    expect(withoutSkills).not.toContain('activateSkill');
+
+    const withSkills = getSystemPromptForShareVisitor({ withSkills: true });
+    expect(withSkills).toContain('activateTools');
+    expect(withSkills).toContain('activateSkill');
+    expect(withSkills).toContain('<selected_skill_context>');
+    expect(withSkills).not.toContain('lobe-skill-store');
+    expect(withSkills).not.toContain('<skill_store_discovery>');
   });
 });

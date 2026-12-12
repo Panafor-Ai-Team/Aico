@@ -1,12 +1,10 @@
-import { ActionIcon, Avatar, Flexbox } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { ActionIcon, Avatar, cssVar, Flexbox } from '@lobehub/ui';
 import { MaximizeIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
-import { BrandedProviderIcon } from '@/components/Branding/BrandedProviderIcon';
 import ImperativeModal from '@/components/ImperativeModal';
+import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
 import StatisticCard from '@/components/StatisticCard';
 import TitleWithPercentage from '@/components/StatisticCard/TitleWithPercentage';
 import { type UsageLog } from '@/types/usage/usageRecord';
@@ -90,9 +88,9 @@ const ActiveModels = memo<UsageChartProps>(({ data, isLoading, groupBy, resolveU
       );
     }
     return groupBy === GroupBy.Provider ? (
-      <BrandedProviderIcon key={item} provider={item} size={18} style={baseStyle} />
+      <ProviderIcon key={item} provider={item} size={18} style={baseStyle} />
     ) : (
-      <BrandedModelIcon key={item} model={item} size={18} style={baseStyle} />
+      <ModelIcon key={item} model={item} size={18} style={baseStyle} />
     );
   };
 

@@ -1,7 +1,13 @@
 import debug from 'debug';
+import { NextRequest } from 'next/server';
 
 import { FileModel } from '@/database/models/file';
 import { getServerDB } from '@/database/server';
+import { createLambdaContext } from '@/libs/trpc/lambda/context';
+import {
+  resolveEnterpriseContentScopes,
+  resolveManagedContentReader,
+} from '@/server/services/enterpriseKnowledge/contentAccess';
 import { FileService } from '@/server/services/file';
 
 const log = debug('lobe-file:proxy');
@@ -17,16 +23,14 @@ type Params = Promise<{ id: string }>;
  * - Generate a temporary S3 presigned preview URL
  * - Return 302 redirect
  *
- * NOTE: This endpoint is intentionally unauthenticated. The proxy URL is
+ * Non-enterprise links remain public by id. The proxy URL is
  * embedded in bare `<img>` tags, download links, and links shared to AI — none
  * of which can attach auth headers/cookies. Adding `checkAuth` here would break
- * every previously-shared `/f/:id` link, so access stays public by id.
+ * every previously-shared `/f/:id` link. Distribution-managed enterprise
+ * content requires the current authenticated caller's library access.
  * S3 objects are private (`S3_SET_ACL=0`); this handler mints a short-lived
- * presigned GET. Knowing `/f/:id` is the permission (capability URL).
- *
- * `?download` (any value) redirects to a presigned GET with
- * `Content-Disposition: attachment`, so a plain link saves the file under its
- * stored name instead of opening it in the browser.
+ * presigned GET. `?download` (or `?download=1`) redirects to a presigned GET
+ * with `Content-Disposition: attachment`.
  */
 export const GET = async (req: Request, segmentData: { params: Params }) => {
   try {
@@ -48,19 +52,30 @@ export const GET = async (req: Request, segmentData: { params: Params }) => {
       });
     }
 
+    // Classify with the owner's scope, then authorize the actual request. No
+    // storage URL may be created before the enterprise policy has passed.
+    try {
+      const scopes = await resolveEnterpriseContentScopes({ serverDB: db, userId: file.userId }, [
+        id,
+      ]);
+      if (scopes.has(id)) {
+        const reader = resolveManagedContentReader(await createLambdaContext(new NextRequest(req)));
+        if (!reader) return new Response('File not found', { status: 404 });
+        await resolveEnterpriseContentScopes({ serverDB: db, userId: reader }, [id]);
+      }
+    } catch {
+      return new Response('File not found', { status: 404 });
+    }
+
     // Create file service with file owner's userId
     const fileService = new FileService(db, file.userId);
 
-    if (new URL(req.url).searchParams.has('download')) {
-      const downloadUrl = await fileService.createPreSignedUrlForDownload(file.url, file.name);
-      log('Web S3 presigned download URL generated');
-
-      return Response.redirect(downloadUrl, 302);
-    }
-
-    // Web: Generate a cached S3 presigned URL, normalizing legacy full S3 URLs.
-    const redirectUrl = await fileService.createCachedPreSignedUrlForPreview(file.url);
-    log('Web S3 presigned URL generated');
+    const searchParams = new URL(req.url).searchParams;
+    const isDownload = searchParams.has('download') && searchParams.get('download') !== '0';
+    const redirectUrl = isDownload
+      ? await fileService.createDownloadUrl(file.url, file.name)
+      : await fileService.createCachedPreSignedUrlForPreview(file.url);
+    log('Web S3 presigned URL generated (%s)', isDownload ? 'download' : 'preview');
 
     // Return 302 redirect
     return Response.redirect(redirectUrl, 302);

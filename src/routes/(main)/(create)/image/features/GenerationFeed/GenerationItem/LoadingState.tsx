@@ -1,10 +1,9 @@
 'use client';
 
-import { Block, Center } from '@lobehub/ui';
+import { Block, Center, Spin } from '@lobehub/ui';
 import React, { memo } from 'react';
 
-import { GenerationElapsedTime } from '@/components/GenerationElapsedTime';
-import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import GenerationElapsedTime from '@/components/GenerationElapsedTime';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
 import { ActionButtons } from './ActionButtons';
@@ -32,7 +31,7 @@ export const LoadingState = memo<LoadingStateProps>(
       >
         <div className={`${styles.placeholderContainer} ${styles.placeholderContainerLoading}`} />
         <Center gap={8} style={{ zIndex: 2 }}>
-          <NeuralNetworkLoading size={48} />
+          <Spin size="large" variant="network" />
           <GenerationElapsedTime isActive={isGenerating} timerKey={generation.id} />
         </Center>
         <ActionButtons onDelete={onDelete} />

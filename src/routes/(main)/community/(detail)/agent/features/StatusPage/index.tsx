@@ -1,10 +1,7 @@
 'use client';
 
-import { ExclamationCircleOutlined, FolderOpenOutlined } from '@ant-design/icons';
-import { BRANDING_EMAIL } from '@lobechat/business-const';
-import { FluentEmoji, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Result } from 'antd';
+import { Button, FluentEmoji, Result, Text } from '@lobehub/ui';
+import { CircleAlertIcon, FolderOpenIcon } from 'lucide-react';
 import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -19,12 +16,10 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
   const { t } = useTranslation('discover');
 
   const handleBackToMarket = () => {
-    navigate('/community/agent');
+    navigate('/marketplace/agent');
   };
 
-  const supportEmail = BRANDING_EMAIL.support;
-  const supportLink = <a href={`mailto:${supportEmail}`}>{supportEmail}</a>;
-
+  // Under review status
   if (status === 'unpublished') {
     return (
       <div
@@ -40,22 +35,19 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         <Result
           icon={<FluentEmoji emoji={'⌛'} size={96} type={'anim'} />}
           extra={
-            <Button size={'large'} type="primary" onClick={handleBackToMarket}>
+            <Button size={'large'} variant="primary" onClick={handleBackToMarket}>
               {t('assistants.status.backToMarket')}
             </Button>
           }
           subTitle={
             <Text fontSize={16} type={'secondary'}>
-              {supportEmail ? (
-                <Trans
-                  components={{ email: supportLink }}
-                  i18nKey="assistants.status.unpublished.subtitle"
-                  ns="discover"
-                  values={{ supportEmail }}
-                />
-              ) : (
-                t('assistants.status.unpublished.message')
-              )}
+              <Trans
+                i18nKey="assistants.status.unpublished.subtitle"
+                ns="discover"
+                components={{
+                  email: <a href="mailto:support@lobehub.com">support@lobehub.com</a>,
+                }}
+              />
             </Text>
           }
           title={
@@ -72,9 +64,9 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
   const isArchived = status === 'archived';
   const statusKey = isArchived ? 'archived' : 'deprecated';
   const statusIcon = isArchived ? (
-    <FolderOpenOutlined style={{ color: '#8c8c8c' }} />
+    <FolderOpenIcon color={'#8c8c8c'} />
   ) : (
-    <ExclamationCircleOutlined style={{ color: '#ff4d4f' }} />
+    <CircleAlertIcon color={'#ff4d4f'} />
   );
 
   return (
@@ -92,7 +84,7 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
         icon={statusIcon}
         title={t(`assistants.status.${statusKey}.title`)}
         extra={
-          <Button type="primary" onClick={handleBackToMarket}>
+          <Button variant="primary" onClick={handleBackToMarket}>
             {t('assistants.status.backToMarket')}
           </Button>
         }
@@ -103,16 +95,15 @@ const StatusPage = memo<StatusPageProps>(({ status }) => {
               <li>{t(`assistants.status.${statusKey}.reasons.owner`)}</li>
               <li>{t(`assistants.status.${statusKey}.reasons.official`)}</li>
             </ul>
-            {supportEmail && (
-              <p>
-                <Trans
-                  components={{ email: supportLink }}
-                  i18nKey="assistants.status.support"
-                  ns="discover"
-                  values={{ supportEmail }}
-                />
-              </p>
-            )}
+            <p>
+              <Trans
+                i18nKey="assistants.status.support"
+                ns="discover"
+                components={{
+                  email: <a href="mailto:support@lobehub.com">support@lobehub.com</a>,
+                }}
+              />
+            </p>
           </div>
         }
       />

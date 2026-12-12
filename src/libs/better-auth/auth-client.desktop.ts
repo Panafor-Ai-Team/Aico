@@ -1,6 +1,5 @@
 import {
   adminClient,
-  genericOAuthClient,
   inferAdditionalFields,
   magicLinkClient,
   phoneNumberClient,
@@ -8,21 +7,25 @@ import {
 import { createAuthClient } from 'better-auth/react';
 
 import { type auth } from '@/auth';
-import { electronSyncSelectors } from '@/store/electron/selectors/sync';
-import { getElectronStoreState } from '@/store/electron/store';
 
 let _client: any = null;
 
+const desktopAuthFetch: typeof fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : input.toString());
+  return fetch(`${url.pathname}${url.search}`, init);
+};
+
 function getClient() {
   if (!_client) {
-    const baseURL = electronSyncSelectors.remoteServerUrl(getElectronStoreState());
-
     _client = createAuthClient({
-      baseURL,
+      // better-auth getBaseURL only accepts http(s); app://renderer throws.
+      baseURL: 'http://lobehub.invalid',
+      fetchOptions: {
+        customFetchImpl: desktopAuthFetch,
+      },
       plugins: [
         adminClient(),
         inferAdditionalFields<typeof auth>(),
-        genericOAuthClient(),
         phoneNumberClient(),
         magicLinkClient(),
       ],
@@ -40,7 +43,8 @@ function lazyProp(key: string): any {
     get(_t, prop, receiver) {
       const target = getClient()[key];
       const value = Reflect.get(target, prop, receiver);
-      return typeof value === 'function' ? value.bind(target) : value;
+      // Nested Better Auth proxies treat `.bind` as an endpoint, not Function.bind.
+      return typeof value === 'function' ? Function.prototype.bind.call(value, target) : value;
     },
   });
 }
@@ -48,7 +52,6 @@ function lazyProp(key: string): any {
 export const changeEmail = lazyProp('changeEmail');
 export const getSession = lazyProp('getSession');
 export const linkSocial = lazyProp('linkSocial');
-export const oauth2 = lazyProp('oauth2');
 export const accountInfo = lazyProp('accountInfo');
 export const listAccounts = lazyProp('listAccounts');
 export const phoneNumber = lazyProp('phoneNumber');

@@ -1,5 +1,5 @@
 import { Ollama } from '@lobehub/icons';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button } from '@lobehub/ui';
 import { memo } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 
@@ -19,7 +19,7 @@ const OllamaDesktopSetupGuide = memo<{ id?: string }>(({ id }) => {
       title={t('OllamaSetupGuide.install.title')}
       action={
         <Button
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             if (id) delAndRegenerateMessage(id);
           }}

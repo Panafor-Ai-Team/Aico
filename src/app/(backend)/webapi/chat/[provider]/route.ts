@@ -1,6 +1,7 @@
 import { toLiveManagedModelId } from '@lobechat/business-const';
+import { REQUEST_TOPIC_ID_HEADER } from '@lobechat/const';
 import { type ChatCompletionErrorPayload } from '@lobechat/model-runtime';
-import { AGENT_RUNTIME_ERROR_SET } from '@lobechat/model-runtime';
+import { AGENT_RUNTIME_ERROR_SET, awaitFirstResponseChunk } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 import debug from 'debug';
 
@@ -9,7 +10,9 @@ import { AicoBillingModel } from '@/database/models/aicoBilling';
 import { OrganizationModel } from '@/database/models/organization';
 import type { LobeChatDatabase } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
-import { createTraceOptions, initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
+import { runRouteWithLlmRelayRequest } from '@/server/modules/AgentRuntime/llmRelay/requestScope';
+import { createTraceOptions } from '@/server/modules/ModelRuntime';
 import {
   AICO_BILLING_CONTEXT_HEADER,
   type AicoBillingContext,
@@ -264,7 +267,9 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
     const { aicoBilling: _aicoBilling, ...data } = body;
     // A browser bundle sends OpenRouter's default ids (mini, sub-agent) even
     // while another gateway is live; translate before policy and pricing see them.
-    data.model = toLiveManagedModelId(data.model);
+    if (data.model !== undefined) {
+      data.model = toLiveManagedModelId(data.model);
+    }
 
     let billingContext: AicoBillingContext;
     try {
@@ -277,116 +282,132 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
       throw new AicoManagedPolicyError(code);
     }
 
-    // ============  1. init chat model   ============ //
-    // Timed so the next first-token stall can be attributed to pre-LLM setup
-    // vs mid-stream from logs alone (production saw 5+ min partial stalls).
-    const chatSetupStartedAt = Date.now();
-    // Single policy boundary: `AicoManagedPolicy` resolves the funded
-    // wallet/budget, runs the model allow-list check (assertModelAllowed),
-    // and injects the managed key — no env/BYOK fallback.
-    const modelRuntime = await withSetupTimeout(
-      initModelRuntimeFromDB(serverDB, userId, provider, workspaceId, {
-        billingContext,
-        modelId: data.model,
-      }),
-      'init-runtime',
-    );
-    const initMs = Date.now() - chatSetupStartedAt;
-
-    // ============  2. create chat completion   ============ //
-
-    const tracePayload = getTracePayload(req);
-
-    let traceOptions = {};
-    // If user enable trace
-    if (tracePayload?.enabled) {
-      traceOptions = createTraceOptions(data, { provider, trace: tracePayload });
-    }
-
-    // Fail fast when upstream sends no headers (gateway stall). The timer is
-    // cleared once chat() resolves at stream start, so the body can stream up
-    // to maxDuration without being cut. The race rejects on its own: a hung
-    // upstream that ignores abort signals still resolves to an error here.
-    const startController = new AbortController();
-    let startTimer: ReturnType<typeof setTimeout> | undefined;
-    const startTimeout = new Promise<never>((_, reject) => {
-      startTimer = setTimeout(() => {
-        startController.abort(new Error('Chat start timed out: upstream-headers'));
-        reject(createTimeoutError('Chat start timed out: upstream-headers'));
-      }, CHAT_START_TIMEOUT_MS);
-    });
-    const chatSignal = req.signal
-      ? AbortSignal.any([req.signal, startController.signal])
-      : startController.signal;
-    let response;
-    // Catalog-resolved pricing so dynamic model ids (missing from the static
-    // bank) still stream a usage.cost. Best-effort: lookup failure falls back
-    // to today's static-bank behavior.
-    const pricingStartedAt = Date.now();
-    const managedPricing = await getManagedChatPricingForPayload(serverDB, data).catch((error) => {
-      console.warn('[aico] managed chat pricing lookup failed', error?.message);
-      return undefined;
-    });
-    const pricingMs = Date.now() - pricingStartedAt;
-    const chatCallStartedAt = Date.now();
-    try {
-      response = await Promise.race([
-        modelRuntime.chat(data, {
-          user: userId,
-          ...traceOptions,
-          // Managed traffic is resold capacity: the cost reported alongside the
-          // stream must already carry the platform multiplier.
-          pricingContext: {
-            ...(await resolveManagedPricingContext(serverDB)),
-            ...(managedPricing && data.model
-              ? { resolvedPricing: { modelId: data.model, pricing: managedPricing } }
-              : {}),
-          },
-          signal: chatSignal,
+    // A provider only the user's device reaches is relayed back to the
+    // requesting tab (one-shot relay); the channel stays open while the
+    // response streams.
+    return await runRouteWithLlmRelayRequest(req, userId, async () => {
+      // ============  1. init chat model   ============ //
+      // Timed so the next first-token stall can be attributed to pre-LLM setup
+      // vs mid-stream from logs alone (production saw 5+ min partial stalls).
+      const chatSetupStartedAt = Date.now();
+      // Single policy boundary: `AicoManagedPolicy` resolves the funded
+      // wallet/budget, runs the model allow-list check (assertModelAllowed),
+      // and injects the managed key — no env/BYOK fallback.
+      const modelRuntime = await withSetupTimeout(
+        initModelRuntimeForRequest(serverDB, userId, provider, {
+          billingContext,
+          modelId: data.model,
+          workspaceId,
         }),
-        startTimeout,
-      ]);
-    } finally {
-      clearTimeout(startTimer);
-    }
-
-    const chatSetupMs = Date.now() - chatSetupStartedAt;
-    if (chatSetupMs > 10_000) {
-      console.warn(`Route: [${provider}] slow pre-LLM setup: ${chatSetupMs}ms model=${data.model}`);
-    }
-
-    const guardedResponse =
-      response instanceof Response
-        ? withStreamInactivityGuard(response, provider, data.model, {
-            // modelRuntime.chat resolves at response headers, so this covers
-            // billing hold + upstream time to first byte.
-            chatCallMs: Date.now() - chatCallStartedAt,
-            initMs,
-            model: data.model,
-            pricingMs,
-            provider,
-          })
-        : response;
-
-    // Under ledger enforce, `usage_logs` is written when the hold settles and the
-    // hold is the spend. Under shadow the settle still writes the priced row, but
-    // the key read below is what moves the balance, so it keeps running.
-    const ledgerMode = getLedgerConfig().mode;
-    if (billingContext && ledgerMode !== 'enforce') {
-      // Best-effort and non-blocking. With the ledger off, the row's cost stays
-      // 0/`pending`; the gateway's key counter is the source of truth for spend.
-      void recordManagedUsage({
-        billing: billingContext,
-        db: serverDB,
-        logRow: ledgerMode === 'off',
-        modelId: data.model || provider,
-        userId,
-      }).catch((err) =>
-        console.error(`[aico] post-chat usage recording failed for [${provider}]:`, err),
+        'init-runtime',
       );
-    }
+      const initMs = Date.now() - chatSetupStartedAt;
 
-    return guardedResponse;
+      // ============  2. create chat completion   ============ //
+
+      const tracePayload = getTracePayload(req);
+
+      let traceOptions = {};
+      // If user enable trace
+      if (tracePayload?.enabled) {
+        traceOptions = createTraceOptions(data, { provider, trace: tracePayload });
+      }
+
+      // Fail fast when upstream sends no headers (gateway stall). The timer is
+      // cleared once chat() resolves at stream start, so the body can stream up
+      // to maxDuration without being cut. The race rejects on its own: a hung
+      // upstream that ignores abort signals still resolves to an error here.
+      const startController = new AbortController();
+      let startTimer: ReturnType<typeof setTimeout> | undefined;
+      const startTimeout = new Promise<never>((_, reject) => {
+        startTimer = setTimeout(() => {
+          startController.abort(new Error('Chat start timed out: upstream-headers'));
+          reject(createTimeoutError('Chat start timed out: upstream-headers'));
+        }, CHAT_START_TIMEOUT_MS);
+      });
+      const chatSignal = req.signal
+        ? AbortSignal.any([req.signal, startController.signal])
+        : startController.signal;
+      let response;
+      // Catalog-resolved pricing so dynamic model ids (missing from the static
+      // bank) still stream a usage.cost. Best-effort: lookup failure falls back
+      // to today's static-bank behavior.
+      const pricingStartedAt = Date.now();
+      const managedPricing = await getManagedChatPricingForPayload(serverDB, data).catch((error) => {
+        console.warn('[aico] managed chat pricing lookup failed', error?.message);
+        return undefined;
+      });
+      const pricingMs = Date.now() - pricingStartedAt;
+      const chatCallStartedAt = Date.now();
+      const managedPricingContext = await resolveManagedPricingContext(serverDB);
+      const topicId = req.headers.get(REQUEST_TOPIC_ID_HEADER) ?? undefined;
+      try {
+        response = await Promise.race([
+          modelRuntime.chat(data, {
+            user: userId,
+            ...traceOptions,
+            ...(topicId ? { metadata: { topicId } } : {}),
+            // Managed traffic is resold capacity: the cost reported alongside the
+            // stream must already carry the platform multiplier.
+            pricingContext: {
+              ...managedPricingContext,
+              ...(managedPricing && data.model
+                ? { resolvedPricing: { modelId: data.model, pricing: managedPricing } }
+                : {}),
+            },
+            signal: chatSignal,
+          }),
+          startTimeout,
+        ]);
+      } finally {
+        clearTimeout(startTimer);
+      }
+
+      const chatSetupMs = Date.now() - chatSetupStartedAt;
+      if (chatSetupMs > 10_000) {
+        console.warn(
+          `Route: [${provider}] slow pre-LLM setup: ${chatSetupMs}ms model=${data.model}`,
+        );
+      }
+
+      // A routed chat can fail before its first byte (e.g. an empty completion); surface that
+      // as the structured error below instead of the framework's 500 page.
+      const checkedResponse =
+        response instanceof Response ? await awaitFirstResponseChunk(response) : response;
+
+      const guardedResponse =
+        checkedResponse instanceof Response
+          ? withStreamInactivityGuard(checkedResponse, provider, data.model, {
+              // modelRuntime.chat resolves at response headers, so this covers
+              // billing hold + upstream time to first byte.
+              chatCallMs: Date.now() - chatCallStartedAt,
+              initMs,
+              model: data.model,
+              pricingMs,
+              provider,
+            })
+          : checkedResponse;
+
+      // Under ledger enforce, `usage_logs` is written when the hold settles and the
+      // hold is the spend. Under shadow the settle still writes the priced row, but
+      // the key read below is what moves the balance, so it keeps running.
+      const ledgerMode = getLedgerConfig().mode;
+      if (billingContext && ledgerMode !== 'enforce') {
+        // Best-effort and non-blocking. With the ledger off, the row's cost stays
+        // 0/`pending`; the gateway's key counter is the source of truth for spend.
+        void recordManagedUsage({
+          billing: billingContext,
+          db: serverDB,
+          logRow: ledgerMode === 'off',
+          modelId: data.model || provider,
+          userId,
+        }).catch((err) =>
+          console.error(`[aico] post-chat usage recording failed for [${provider}]:`, err),
+        );
+      }
+
+      return guardedResponse;
+    });
   } catch (e) {
     if (e instanceof AicoManagedPolicyError) {
       return createErrorResponse(e.errorType as any, {

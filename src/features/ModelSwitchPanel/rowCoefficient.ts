@@ -1,4 +1,11 @@
-import { isReasoningBilledTwice, type Pricing } from 'model-bank';
+import {
+  BRANDING_PROVIDER,
+  DEFAULT_MANAGED_PROVIDER_ID,
+  MANAGED_PROVIDER_IDS,
+  type ManagedProviderId,
+} from '@lobechat/business-const';
+import { type Pricing } from 'model-bank';
+import { isReasoningBilledTwice } from 'model-bank/utils';
 
 import {
   formatCvcCoefficient,
@@ -8,7 +15,12 @@ import {
 } from '@/features/AicoBilling/piToken';
 import { getUnitRateByName } from '@/utils/index';
 
-import { isPiPricingProvider } from './hooks/useModelDetailPanel';
+const isPiPricingProvider = (provider?: string): boolean => {
+  if (!provider) return false;
+  if (provider === BRANDING_PROVIDER) return true;
+  if (provider === DEFAULT_MANAGED_PROVIDER_ID) return true;
+  return MANAGED_PROVIDER_IDS.includes(provider as ManagedProviderId);
+};
 
 export interface RowCoefficient {
   /** CVC counts thinking tokens twice for this model: the real cost exceeds `label`. */

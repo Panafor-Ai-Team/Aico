@@ -221,7 +221,7 @@ const withManagedGenerationCards = (
 
 /**
  * CheapVibeCode reasoning models expose thinking level as `reasoning_effort`.
- * Catalogs synced before that tagging lack `settings.extendParams`, so Params
+ * Catalogs synced before that tagging lack `settings.reasoningEffort`, so Params
  * would hide the control until the next cron. Inject on the serve path when the
  * live gateway is CVC and the row already claims reasoning ability.
  */
@@ -234,14 +234,16 @@ const withCheapVibeCodeReasoningEffort = (
     if (model.type && model.type !== 'chat') return model;
     if (!model.abilities?.reasoning) return model;
 
-    const extendParams = model.settings?.extendParams ?? [];
-    if (extendParams.includes('reasoningEffort')) return model;
+    if (model.settings?.reasoningEffort) return model;
 
     return {
       ...model,
       settings: {
         ...model.settings,
-        extendParams: [...extendParams, 'reasoningEffort'],
+        reasoningEffort: {
+          default: 'medium',
+          levels: ['low', 'medium', 'high'],
+        },
       },
     };
   });

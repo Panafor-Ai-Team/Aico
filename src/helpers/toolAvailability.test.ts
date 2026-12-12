@@ -59,6 +59,7 @@ describe('toolAvailability', () => {
         isDesktop: false,
       }),
     ).toBe(false);
+    expect(isToolAvailableInCurrentEnv('lobe-computer-use')).toBe(false);
   });
 
   // Regression: on a deployment with no sandbox backend every cloud sandbox

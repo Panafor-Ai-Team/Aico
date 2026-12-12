@@ -37,7 +37,10 @@ const cvcPricing = (coefficient: number) => ({
 
 /** CVC uses a single OpenAI-shaped `reasoning_effort` field for thinking level. */
 const reasoningEffortSettings = {
-  extendParams: ['reasoningEffort' as const],
+  reasoningEffort: {
+    default: 'medium' as const,
+    levels: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[],
+  },
 };
 
 // Served abilities are stamped at serve time (`withCheapVibeCodeChatAbilities`)

@@ -1,7 +1,6 @@
 'use client';
 
-import { Highlighter, HtmlPreview, Mermaid, Snippet } from '@lobehub/ui';
-import { createStaticStyles, cx } from 'antd-style';
+import { createStaticStyles, cx,Highlighter, HtmlPreview, Mermaid, Snippet } from '@lobehub/ui';
 import { type CSSProperties, memo, type ReactElement, useMemo } from 'react';
 
 import { ensurePreviewableHtmlDocument, shouldPreviewHtmlCodeBlock } from './detectHtml';

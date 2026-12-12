@@ -1,11 +1,11 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
 import type { TaskTemplateConnectorReference } from '@lobechat/const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE } from '@/const/skillConnection';
+import { isDesktop } from '@/const/version';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
-import { getServerConfigStoreState } from '@/store/serverConfig';
+import { electronSystemService } from '@/services/electron/system';
 import { useToolStore } from '@/store/tool';
 import { composioStoreSelectors } from '@/store/tool/slices/composioStore/selectors';
 import { ComposioServerStatus } from '@/store/tool/slices/composioStore/types';
@@ -14,7 +14,7 @@ import { LobehubSkillStatus } from '@/store/tool/slices/lobehubSkillStore/types'
 import { useUserStore } from '@/store/user';
 
 import type { ConnectorProviderMeta } from './providerMeta';
-import { findNextUnconnectedSpec, resolveConnectorSource } from './providerMeta';
+import { findNextUnconnectedSpec } from './providerMeta';
 
 // Re-exported for callers that prefer a single import surface for the hook +
 // its types/helpers. The pure helpers themselves live in `./providerMeta` so
@@ -39,7 +39,7 @@ export class ConnectorConnectionPopupBlockedError extends Error {
 /** Thrown when connecting a LobeHub connector first needs Market auth. */
 export class ConnectorConnectionMarketAuthRequiredError extends Error {
   constructor() {
-    super(`Market auth required before connecting ${BRANDING_NAME} connector`);
+    super('Market auth required before connecting LobeHub connector');
     this.name = 'ConnectorConnectionMarketAuthRequiredError';
   }
 }
@@ -55,16 +55,6 @@ const isMarketUnauthorizedError = (error: unknown): boolean => {
 };
 
 type ConnectTarget = Pick<ConnectorProviderMeta, 'identifier' | 'source'>;
-
-/**
- * Prefer Composio over LobeHub Market when this deployment runs Composio but
- * has no Market credentials — otherwise Market-tagged specs (e.g. GitHub) still
- * open the Market sign-in flow and fail with MARKET_AUTH_ERROR.
- */
-const shouldPreferComposio = () => {
-  const config = getServerConfigStoreState()?.serverConfig;
-  return !!config?.enableComposio && !config?.enableLobehubSkill;
-};
 
 export interface UseConnectorConnectionResult {
   connect: () => Promise<void>;
@@ -86,8 +76,7 @@ export const useIsConnectorConnected = () => {
 
   return useCallback(
     (spec: TaskTemplateConnectorReference): boolean => {
-      const source = resolveConnectorSource(spec, { preferComposio: shouldPreferComposio() });
-      if (source === 'lobehub') {
+      if (spec.source === 'lobehub') {
         return lobehubServers.some(
           (s) => s.identifier === spec.identifier && s.status === LobehubSkillStatus.CONNECTED,
         );
@@ -112,10 +101,7 @@ export const useConnectorConnection = (
   const isConnectedFor = useIsConnectorConnected();
 
   const nextUnconnected = useMemo(
-    () =>
-      findNextUnconnectedSpec(specs, isConnectedFor, {
-        preferComposio: shouldPreferComposio(),
-      }),
+    () => findNextUnconnectedSpec(specs, isConnectedFor),
     [specs, isConnectedFor],
   );
 
@@ -125,6 +111,8 @@ export const useConnectorConnection = (
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isWaitingAuth, setIsWaitingAuth] = useState(false);
+
+  const [externalTarget, setExternalTarget] = useState<ConnectTarget>();
 
   const oauthWindowRef = useRef<Window | null>(null);
   const windowCheckIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -161,17 +149,57 @@ export const useConnectorConnection = (
     if (isWaitingAuth && !nextUnconnected) cleanup();
   }, [isWaitingAuth, nextUnconnected, cleanup]);
 
+  const refreshStatus = useCallback(
+    async (target: ConnectTarget) => {
+      if (target.source === 'lobehub') {
+        await checkLobehubStatus(target.identifier);
+      } else {
+        await refreshComposioConnectionStatus(target.identifier);
+      }
+    },
+    [checkLobehubStatus, refreshComposioConnectionStatus],
+  );
+
+  // The system browser has no opener. Reconcile with the provider on return,
+  // and periodically in case consent completes while the desktop stays focused.
+  const externalConnected = !!externalTarget && isConnectedFor(externalTarget);
+  useEffect(() => {
+    if (!externalTarget) return;
+    if (externalConnected) {
+      setExternalTarget(undefined);
+      return;
+    }
+
+    let checking = false;
+    const check = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        await refreshStatus(externalTarget);
+      } catch {
+        // A transient status error can be retried until the authorization expires.
+      } finally {
+        checking = false;
+      }
+    };
+
+    window.addEventListener('focus', check);
+    const interval = setInterval(check, 5000);
+    const timeout = setTimeout(() => setExternalTarget(undefined), OAUTH_OVERALL_TIMEOUT_MS);
+    return () => {
+      window.removeEventListener('focus', check);
+      clearInterval(interval);
+      clearTimeout(timeout);
+    };
+  }, [externalTarget, externalConnected, refreshStatus]);
+
   const startFallbackPolling = useCallback(
     (target: ConnectTarget) => {
       if (pollIntervalRef.current) return;
 
       pollIntervalRef.current = setInterval(async () => {
         try {
-          if (target.source === 'lobehub') {
-            await checkLobehubStatus(target.identifier);
-          } else {
-            await refreshComposioConnectionStatus(target.identifier);
-          }
+          await refreshStatus(target);
         } catch {
           // Polling failure is expected until auth completes — suppress noise.
         }
@@ -185,7 +213,7 @@ export const useConnectorConnection = (
         setIsWaitingAuth(false);
       }, POLL_TIMEOUT_MS);
     },
-    [checkLobehubStatus, refreshComposioConnectionStatus],
+    [refreshStatus],
   );
 
   const startWindowMonitor = useCallback(
@@ -210,11 +238,7 @@ export const useConnectorConnection = (
           // can advance to the next provider immediately, instead of waiting up
           // to 15s for fallback polling to release isWaitingAuth.
           try {
-            if (target.source === 'lobehub') {
-              await checkLobehubStatus(target.identifier);
-            } else {
-              await refreshComposioConnectionStatus(target.identifier);
-            }
+            await refreshStatus(target);
           } catch {
             // Status check failure isn't actionable; release waiting state regardless.
           }
@@ -239,12 +263,20 @@ export const useConnectorConnection = (
         setIsWaitingAuth(false);
       }, OAUTH_OVERALL_TIMEOUT_MS);
     },
-    [checkLobehubStatus, refreshComposioConnectionStatus, startFallbackPolling],
+    [refreshStatus, startFallbackPolling],
   );
 
   const openOAuthWindow = useCallback(
-    (url: string, target: ConnectTarget) => {
+    async (url: string, target: ConnectTarget) => {
       cleanup();
+      if (isDesktop) {
+        const parsed = new URL(url);
+        if (!['https:', 'http:'].includes(parsed.protocol)) throw new Error('Invalid OAuth URL');
+        await electronSystemService.openExternalLink(parsed.href);
+        setExternalTarget(target);
+        return;
+      }
+
       setIsWaitingAuth(true);
 
       const oauthWindow = window.open(url, '_blank', 'width=600,height=700');
@@ -265,7 +297,7 @@ export const useConnectorConnection = (
     const handler = (event: MessageEvent) => {
       if (event.origin !== window.location.origin) return;
       // Reject same-origin iframes / other tabs forging the success event.
-      if (event.source !== oauthWindowRef.current) return;
+      if (!oauthWindowRef.current || event.source !== oauthWindowRef.current) return;
       if (event.data?.type !== LOBEHUB_SKILL_AUTH_SUCCESS_MESSAGE) return;
       const provider = event.data?.provider;
       if (!provider) return;
@@ -277,7 +309,7 @@ export const useConnectorConnection = (
   }, [checkLobehubStatus, cleanup]);
 
   const connect = useCallback(async () => {
-    if (isConnectingRef.current || isWaitingAuth) return;
+    if (isConnectingRef.current || isWaitingAuth || externalTarget) return;
     const next = nextUnconnected;
     if (!next) return;
 
@@ -294,11 +326,12 @@ export const useConnectorConnection = (
           throw new ConnectorConnectionMarketAuthRequiredError();
         }
         // Skip redirectUri on desktop (app:// protocol) since the system browser can't navigate to it
-        const redirectUri = window.location.protocol.startsWith('http')
-          ? `${window.location.origin}/oauth/callback/success?provider=${encodeURIComponent(next.identifier)}`
-          : undefined;
+        const redirectUri =
+          !isDesktop && window.location.protocol.startsWith('http')
+            ? `${window.location.origin}/oauth/callback/success?provider=${encodeURIComponent(next.identifier)}`
+            : undefined;
         const { authorizeUrl } = await getLobehubAuth(next.identifier, { redirectUri });
-        openOAuthWindow(authorizeUrl, next);
+        await openOAuthWindow(authorizeUrl, next);
         return;
       }
 
@@ -315,7 +348,7 @@ export const useConnectorConnection = (
       if (newServer.status === ComposioServerStatus.ACTIVE) {
         await refreshComposioConnectionStatus(newServer.identifier);
       } else if (newServer.redirectUrl) {
-        openOAuthWindow(newServer.redirectUrl, next);
+        await openOAuthWindow(newServer.redirectUrl, next);
       } else {
         throw new Error('Composio server is missing an OAuth URL');
       }
@@ -333,6 +366,7 @@ export const useConnectorConnection = (
   }, [
     nextUnconnected,
     isWaitingAuth,
+    externalTarget,
     isMarketAuthenticated,
     signInMarket,
     getLobehubAuth,
@@ -344,7 +378,7 @@ export const useConnectorConnection = (
   return {
     connect,
     isAllConnected,
-    isConnecting: isConnecting || isWaitingAuth,
+    isConnecting: isConnecting || isWaitingAuth || !!externalTarget,
     needsConnect,
     nextUnconnected,
   };

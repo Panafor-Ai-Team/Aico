@@ -1,24 +1,22 @@
-import { Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { InputOTP } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import type { FocusEventHandler } from 'react';
 
-const styles = createStaticStyles(({ css }) => ({
-  otp: css`
-    direction: ltr;
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-
-    .ant-otp-input-wrapper {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .ant-otp-input {
-      width: 100%;
-    }
-  `,
-}));
+const styles = stylex.create({
+  input: {
+    flexBasis: 0,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    width: '100%',
+  },
+  otp: {
+    direction: 'ltr',
+    display: 'flex',
+    justifyContent: 'space-between',
+    width: '100%',
+  },
+});
 
 interface OtpCodeInputProps {
   autoFocus?: boolean;
@@ -34,8 +32,8 @@ interface OtpCodeInputProps {
 }
 
 /**
- * Form.Item-compatible OTP input. Must forward value/onChange so Ant Design
- * Form can read the entered code (otherwise submit always fails "required").
+ * Form.Item-compatible OTP input. Must forward value/onChange so the form can
+ * read the entered code (otherwise submit always fails "required").
  */
 export const OtpCodeInput = ({
   autoFocus,
@@ -44,17 +42,16 @@ export const OtpCodeInput = ({
   onBlur,
   onChange,
   size = 'large',
-  status,
   value,
 }: OtpCodeInputProps) => (
-  <Input.OTP
+  <InputOTP
     autoFocus={autoFocus}
-    className={styles.otp}
+    className={stylex.props(styles.otp).className}
+    classNames={{ input: stylex.props(styles.input).className }}
     disabled={disabled}
     id={id}
     length={6}
     size={size}
-    status={status}
     value={value}
     onBlur={onBlur}
     onChange={onChange}

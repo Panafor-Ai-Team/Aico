@@ -9,8 +9,6 @@ import RepoIcon from '@/components/LibIcon';
 import { openAttachKnowledgeModal } from '@/features/LibraryModal';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import { fileChatSelectors, useFileStore } from '@/store/file';
-import { resolvePersistedFileMime } from '@/store/file/slices/chat/persistedFile';
 
 import { useAgentId } from '../../hooks/useAgentId';
 import { useChatInputResourceAccess } from '../../hooks/useChatInputResourceAccess';
@@ -49,19 +47,12 @@ export const useKnowledgeMenuItems = ({
     isEqual,
   );
 
-  const toggleKnowledgeBase = useAgentStore((s) => s.toggleKnowledgeBase);
-
-  // Files are attached to the current draft (chip row + send path), not toggled as
-  // agent-wide knowledge — only libraries keep the agent-level toggle.
-  const attachedFileIds = useFileStore(fileChatSelectors.chatUploadFileIds, isEqual);
-  const [attachChatFile, detachChatFile] = useFileStore((s) => [
-    s.attachChatFile,
-    s.detachChatFile,
+  const [toggleFile, toggleKnowledgeBase] = useAgentStore((s) => [
+    s.toggleFile,
+    s.toggleKnowledgeBase,
   ]);
 
-  if (!enabled) return [];
-
-  if (!canConfigureResource) return [];
+  if (!enabled || !canConfigureResource) return [];
 
   const items: ItemType[] = [];
 
@@ -70,22 +61,17 @@ export const useKnowledgeMenuItems = ({
       children: [
         // first the files
         ...files.map((item) => ({
-          icon: (
-            <FileIcon
-              fileName={item.name}
-              fileType={resolvePersistedFileMime(item)}
-              size={MENU_ICON_SIZE}
-            />
-          ),
+          icon: <FileIcon fileName={item.name} fileType={item.type} size={MENU_ICON_SIZE} />,
           key: item.id,
           label: (
             <CheckboxItem
-              checked={attachedFileIds.includes(item.id)}
+              checked={item.enabled}
               id={item.id}
               label={item.name}
-              onUpdate={async (id, attached) => {
-                if (attached) attachChatFile(item);
-                else detachChatFile(id);
+              onUpdate={async (id, enabled) => {
+                onUpdatingChange(true);
+                await toggleFile(id, enabled);
+                onUpdatingChange(false);
               }}
             />
           ),

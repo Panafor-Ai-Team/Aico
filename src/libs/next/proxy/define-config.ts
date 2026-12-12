@@ -13,7 +13,8 @@ import { parseBrowserLanguage, resolveAutoLanguage } from '@/utils/locale';
 import { DEFAULT_LANG, locales, RouteVariants } from '@/utils/server/routeVariants';
 
 import { authSpaRoutes, nextjsOnlyRoutes } from '../nextjsOnlyRoutes';
-import { isWorkbenchSpaRoute } from '../workbenchRoutes';
+import { isShareSpaRoute } from '../shareRoutes';
+import { isAlwaysWorkbenchSpaRoute, isWorkbenchSpaRoute } from '../workbenchRoutes';
 import { createRouteMatcher } from './createRouteMatcher';
 
 // Create debug logger instances
@@ -47,14 +48,17 @@ const persistLocaleCookie = (
 };
 
 export function defineConfig() {
-  // `/oauth/connector` is a backend route handler (custom connector OAuth callback);
-  // the rest of `/oauth/*` (e.g. /oauth/callback/success) are SPA pages, so scope
-  // the passthrough to the connector subtree only.
+  // `/oauth/connector` holds backend route handlers (custom connector OAuth callback
+  // and client metadata document); the rest of `/oauth/*` (e.g. /oauth/callback/success)
+  // are SPA pages, so scope the passthrough to the connector subtree only.
   const backendApiEndpoints = ['/api', '/trpc', '/webapi', '/oidc', '/oauth/connector'];
 
   const defaultMiddleware = (request: NextRequest) => {
     const url = new URL(request.url);
     logDefault('Processing request: %s %s', request.method, request.url);
+
+    // Public installation instructions must remain readable by coding agents.
+    if (url.pathname === '/acceptance/skill.md') return NextResponse.next();
 
     // skip all api requests
     if (backendApiEndpoints.some((path) => url.pathname.startsWith(path))) {
@@ -95,18 +99,11 @@ export function defineConfig() {
       locale,
     });
 
-    // These pages are responsive on their own; always serve the desktop bundle
-    // so mobile UA does not land on mobile-specific routes.
-    const desktopOnlyPaths = ['/share', '/verify', '/acceptance'];
-    const isDesktopOnlyPath = desktopOnlyPaths.some(
-      (path) => url.pathname === path || url.pathname.startsWith(`${path}/`),
-    );
-
     const safeLocale = toSafeLocale(locale);
 
     // 2. Create normalized preference values
     const route = RouteVariants.serializeVariants({
-      isMobile: !isDesktopOnlyPath && device.type === 'mobile',
+      isMobile: device.type === 'mobile',
       locale: safeLocale,
     });
 
@@ -151,7 +148,23 @@ export function defineConfig() {
       return response;
     }
 
-    if (device.type === 'mobile' && isWorkbenchSpaRoute(url.pathname)) {
+    // Share pages are responsive on their own, so they get one bundle for every
+    // device rather than a mobile variant.
+    if (isShareSpaRoute(url.pathname)) {
+      const sharePath = `/spa-share/${safeLocale}${url.pathname}`;
+      logDefault('Share SPA route, rewriting to: %s', sharePath);
+      url.pathname = sharePath;
+
+      const response = NextResponse.rewrite(url);
+      persistLocaleCookie(response, request, explicitlyLocale);
+
+      return response;
+    }
+
+    if (
+      isAlwaysWorkbenchSpaRoute(url.pathname) ||
+      (device.type === 'mobile' && isWorkbenchSpaRoute(url.pathname))
+    ) {
       const workbenchPath = `/spa-workbench/${safeLocale}${url.pathname}`;
       logDefault('Workbench SPA route, rewriting to: %s', workbenchPath);
       url.pathname = workbenchPath;
@@ -207,6 +220,7 @@ export function defineConfig() {
     '/api/webhooks(.*)',
     '/api/workflows(.*)',
     '/api/agent(.*)',
+    '/api/acceptance-review(.*)',
     '/api/dev(.*)',
     '/webapi(.*)',
     '/trpc(.*)',
@@ -233,11 +247,26 @@ export function defineConfig() {
     // Custom connector OAuth callback — hit via a cross-site redirect from the
     // provider, carries its own code+state, so it must not be session-gated.
     '/oauth/connector/callback',
-    // CIMD document fetched server-to-server by the authorization server.
+    // Client ID Metadata Document — fetched by the provider's authorization server.
     '/oauth/connector/client-metadata',
+    '/oauth/connector/client-metadata.json',
     '/oidc/handoff',
     '/oidc/device/auth',
     '/oidc/token',
+    // RFC 7009 / RFC 7662: native clients revoke (sign out) and introspect with
+    // their client_id and token; a session gate sent them to the sign-in page.
+    '/oidc/token/revocation',
+    '/oidc/token/introspection',
+    // OIDC protocol endpoints a client reads before (or without) any browser
+    // session: discovery and JWKS are public by spec, and userinfo authenticates
+    // with the bearer access token the provider itself checks. Session-gating them
+    // redirects non-browser callers to the sign-in HTML, which is what a
+    // third-party app registered through Settings → OAuth Apps hits first.
+    '/oidc/.well-known/openid-configuration',
+    '/oidc/jwks',
+    '/oidc/me',
+    // The review popup's last page: a code or a refusal for the opener, never a session read.
+    '/oidc/acceptance/callback',
     // Interaction details for the consent/login page — must be reachable
     // before the user has a session, so it cannot be session-gated.
     '/oidc/interaction/(.*)',
@@ -245,12 +274,14 @@ export function defineConfig() {
     '/market-auth-callback',
     // public share pages
     '/share(.*)',
-    // standalone verification report viewer — the run id in the URL is the
-    // read-only capability for viewing the report without a signed-in session.
+    // retired standalone report links (/verify/:runId) — they now redirect to
+    // the run's acceptance round, and must stay reachable without a session:
+    // the run id is still the read capability, enforced by the run's own
+    // `visibility` in `verify.getRunAcceptanceRound`.
     '/verify/(.*)',
-    // acceptance decision page — same shape as /verify/:id: the id is the
-    // capability; the tRPC layer enforces the aggregate's `visibility` (a
-    // private aggregate 404s for anyone but the owner / workspace members).
+    // acceptance decision page — the id is the capability; the tRPC layer
+    // enforces the aggregate's `visibility` (a private aggregate 404s for
+    // anyone but the owner / workspace members).
     '/acceptance/(.*)',
     // messenger verify-im — page itself handles unauth (in-page sign-in CTA)
     // and the random_id token is the actual capability check; no need for

@@ -1,5 +1,8 @@
+import { randomBytes } from 'node:crypto';
+
 import type {
   BlobStore,
+  ContextBuildOutput,
   LLMAttemptExecution,
   LLMAttemptInput,
   LLMAttemptOutput,
@@ -12,11 +15,16 @@ import type {
   LLMTraceInput,
   LLMTransport,
 } from '@lobechat/agent-runtime';
-import { resolveLLMMaxAttempts, resolveLLMRetryBudget } from '@lobechat/agent-runtime';
+import {
+  resolveLLMMaxAttempts,
+  resolveLLMRetryBudget,
+  shouldRetryLLM,
+} from '@lobechat/agent-runtime';
 import { BRANDING_PROVIDER, toLiveManagedModelId } from '@lobechat/business-const';
 import {
   type ChatStreamPayload,
   consumeStreamUntilDone,
+  ModelEmptyError,
   type ModelRuntime,
 } from '@lobechat/model-runtime';
 import {
@@ -29,13 +37,18 @@ import {
   buildChatRequestAttributes,
   buildChatResponseAttributes,
   chatSpanName,
-  recordChatTtftPhase,
   tracer as agentRuntimeTracer,
 } from '@lobechat/observability-otel/modules/agent-runtime';
+import { RequestTrigger, toAgentShareVisitorIds } from '@lobechat/types';
+import { type AiModelConfig, ModelProvider } from 'model-bank';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
-import { aicoEnv } from '@/envs/aico';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { AiModelModel } from '@/database/models/aiModel';
+import {
+  initModelRuntimeFromDB,
+  resolveProviderResponseApiMode,
+  resolveServerModel,
+} from '@/server/modules/ModelRuntime';
 import type { AicoBillingContext } from '@/server/services/aico/billingContext';
 import { resolvePreferredGenerationBilling } from '@/server/services/aico/generationBilling';
 import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
@@ -43,7 +56,19 @@ import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
 import { classifyLLMError } from '../llmErrorClassification';
-import { createServerCallLlmAttempt } from './serverCallLlmAttempt';
+import {
+  createClientLlmExecutorUnavailableError,
+  isClientLlmRelayError,
+  resolveLlmRelayRetryBudget,
+} from '../llmRelay/errors';
+import { buildLlmRelayCallId } from '../llmRelay/protocol';
+import { RelayModelRuntime } from '../llmRelay/RelayModelRuntime';
+import type { LlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
+import { resolveLlmExecutionSite } from '../llmRelay/resolveLlmExecutionSite';
+import { getAgentRuntimeRedisClient } from '../redis';
+import type { IStreamEventManager } from '../types';
+import { createServerCallLlmAttempt, isLlmStepTimeoutError } from './serverCallLlmAttempt';
+import { resolveStepMaxTokens } from './stepOutputCap';
 
 const getErrorMessage = (error: unknown): string => {
   if (error instanceof Error && error.message) return error.message;
@@ -59,37 +84,74 @@ const SERVER_LLM_RETRY_POLICY = {
   noRetryProviders: [BRANDING_PROVIDER],
 };
 
-// Bound for time-to-first-chunk of one LLM attempt. Attempts that produce no
-// chunk at all (tool-call-only turns, fast failures) settle on their own; a
-// hung upstream that sends nothing fails here instead of riding the OpenAI
-// SDK default (10 min) and multiplying across the 6-attempt retry policy.
-// The message carries "timed out" so the retry classifier keeps it retryable.
-// Tunable through AICO_LLM_START_TIMEOUT_SECONDS (default 60).
-const LLM_FIRST_BYTE_TIMEOUT_MS = aicoEnv.AICO_LLM_START_TIMEOUT_SECONDS * 1000;
+/**
+ * Providers that address the request model by the card's
+ * `config.deploymentName` (their adapters read the field and build the final
+ * request model from it). Gating the injected field to this set keeps the
+ * internal mapping from leaking upstream through adapters that don't consume
+ * it (OpenAI-compatible factories forward unknown payload fields).
+ */
+const DEPLOYMENT_NAME_PROVIDERS = new Set<string>([
+  ModelProvider.Azure,
+  ModelProvider.Spark,
+  ModelProvider.Volcengine,
+]);
 
-// Cumulative first-byte budget for one call_llm step across its attempts.
-// Per-attempt caps alone still sum to minutes during a full outage; once the
-// budget is spent, remaining attempts fail immediately so the run ends fast.
-// Healthy and flapping upstreams finish inside the budget and never notice it.
-// Never less than two full attempts, so a raised start timeout keeps its retry.
-const LLM_FIRST_BYTE_BUDGET_MS = Math.max(120_000, 2 * LLM_FIRST_BYTE_TIMEOUT_MS);
+const NETWORK_EMPTY_COMPLETION_MAX_RETRIES = 3;
+const NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS = NETWORK_EMPTY_COMPLETION_MAX_RETRIES + 1;
 
-// Marks our own stall-guard timeouts. Neutral to the error classifier (keeps
-// them retryable via "timed out") but lets the retry policy skip backoff
-// sleeps: spacing retries helps rate limits, which fail fast — not hangs.
-const STALL_GUARD_MARKER = '[stall-guard]';
+/**
+ * A stream that died on the transport before the model produced anything: no
+ * content, no reasoning, no image, no tool call and — decisively — neither cost
+ * nor output tokens, so the attempt billed nothing.
+ *
+ * `ModelEmptyCompletion` is non-retryable by spec precisely because "a retry is
+ * a new, potentially billable provider request". That reasoning is what these
+ * diagnostics rule out, which is why this narrow shape may retry while every
+ * other empty completion still surfaces immediately.
+ *
+ * Deliberately provider-independent: the zero-output, zero-cost diagnostics
+ * carry the whole safety argument on their own. A BYOK stream dropping
+ * mid-flight is the same failure, and nothing about a first-party route makes
+ * an unbilled network drop more retryable than a third-party one.
+ */
+const isRetryableNetworkEmptyCompletion = (error: unknown) => {
+  if (!(error instanceof ModelEmptyError)) return false;
+
+  const diagnostics = error.diagnostics;
+  return (
+    diagnostics?.finishReason === 'network_error' &&
+    diagnostics.contentLength === 0 &&
+    diagnostics.reasoningLength === 0 &&
+    diagnostics.imageCount === 0 &&
+    diagnostics.toolCallCount === 0 &&
+    diagnostics.cost === undefined &&
+    diagnostics.outputTokens === undefined
+  );
+};
 
 class ServerLLMRetryPolicy implements LLMRetryPolicy {
-  private lastFailureWasStall = false;
-
   constructor(private readonly ctx: RuntimeExecutorContext) {}
 
   classifyError(error: unknown) {
-    return classifyLLMError(error);
+    const classified = classifyLLMError(error);
+    return isRetryableNetworkEmptyCompletion(error)
+      ? { ...classified, kind: 'retry' as const }
+      : classified;
   }
 
+  /**
+   * The executor fixes the attempt ceiling before any error exists, so it has to
+   * leave room for the error-driven network-empty budget below. Providers that
+   * already allow more keep their own ceiling; only a no-retry provider is
+   * lifted, and `resolveRetryBudget` still refuses every other error of theirs
+   * at the first attempt.
+   */
   maxAttempts(provider: string) {
-    return resolveLLMMaxAttempts(provider, SERVER_LLM_RETRY_POLICY);
+    return Math.max(
+      resolveLLMMaxAttempts(provider, SERVER_LLM_RETRY_POLICY),
+      NETWORK_EMPTY_COMPLETION_MAX_ATTEMPTS,
+    );
   }
 
   onError({ error }: LLMCallErrorInput) {
@@ -109,23 +171,32 @@ class ServerLLMRetryPolicy implements LLMRetryPolicy {
       maxAttempts,
       delayMs,
     );
-    this.lastFailureWasStall = error.message?.includes(STALL_GUARD_MARKER) ?? false;
   }
 
-  resolveRetryBudget(provider: string, error?: unknown) {
-    return resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY, error);
+  resolveRetryBudget(provider: string, error: unknown) {
+    if (isRetryableNetworkEmptyCompletion(error)) return NETWORK_EMPTY_COMPLETION_MAX_RETRIES;
+    return (
+      resolveLlmRelayRetryBudget(error) ?? resolveLLMRetryBudget(provider, SERVER_LLM_RETRY_POLICY)
+    );
   }
 
   async waitForRetry(delayMs: number): Promise<void> {
-    // A hung gateway will not recover during backoff; retry at once instead
-    // of adding up to a minute of dead sleep across attempts.
-    if (this.lastFailureWasStall) {
-      this.lastFailureWasStall = false;
-      return;
-    }
     await sleep(delayMs);
   }
 }
+
+/**
+ * The streaming mode the request really uses: the built context carries the
+ * agent's chat-config decision (with an explicit operation-level `stream`
+ * already folded in), so the payload and the trace must read the same value.
+ */
+const resolveRequestStream = (
+  ctx: RuntimeExecutorContext,
+  context: ContextBuildOutput | undefined,
+): boolean => {
+  const fromContext = (context?.modelParameters as { stream?: boolean } | undefined)?.stream;
+  return fromContext ?? ctx.stream ?? true;
+};
 
 class ServerLLMTrace implements LLMTrace {
   private readonly chatContext: ReturnType<typeof otelTrace.setSpan>;
@@ -152,7 +223,7 @@ class ServerLLMTrace implements LLMTrace {
         provider: input.provider,
         requestModel: input.model,
         stepIndex: ctx.stepIndex,
-        stream: ctx.stream ?? true,
+        stream: resolveRequestStream(ctx, input.context),
       }),
       kind: SpanKind.CLIENT,
     });
@@ -173,7 +244,6 @@ class ServerLLMTrace implements LLMTrace {
   onFirstChunk() {
     if (this.firstChunkAt === undefined) {
       this.firstChunkAt = Date.now() - this.llmStartTime;
-      recordChatTtftPhase('provider_ttft', this.firstChunkAt);
     }
   }
 
@@ -199,25 +269,73 @@ class ServerLLMTrace implements LLMTrace {
 }
 
 /**
+ * The step's stream manager, with every chunk it re-publishes for a relayed
+ * attempt tagged by the attempt's call id, so the executor client can skip
+ * the echo of output it already rendered locally.
+ */
+const tagRelayChunks = (streamManager: IStreamEventManager, callId: string): IStreamEventManager =>
+  new Proxy(streamManager, {
+    get(target, property, receiver) {
+      if (property === 'publishStreamChunk') {
+        const publish: IStreamEventManager['publishStreamChunk'] = (operationId, stepIndex, data) =>
+          target.publishStreamChunk(operationId, stepIndex, { ...data, relayCallId: callId });
+        return publish;
+      }
+      const value = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  });
+
+/**
  * Server {@link LLMTransport} adapter — wraps model-runtime streaming and
  * returns the aggregated content/usage that package executors need.
  */
 export class ServerLLMTransport implements LLMTransport {
   readonly retryPolicy: LLMRetryPolicy;
 
+  private readonly executionSitePromises = new Map<string, Promise<LlmExecutionSite>>();
+
+  /**
+   * Provider-level Responses API preference (`ai_providers.config.enableResponseApi`),
+   * resolved once per provider. The run's attempts share it, exactly like
+   * {@link modelRuntimePromises} — a gateway run makes the provider call here, so
+   * without it the browser-side `apiMode` never reaches the wire.
+   */
+  private readonly responseApiModePromises = new Map<
+    string,
+    ReturnType<ServerLLMTransport['loadResponseApiMode']>
+  >();
+
   /** Keyed by provider + model: a managed runtime is authorized for one model. */
+  private billingContextPromise?: Promise<AicoBillingContext>;
+
   private readonly modelRuntimePromises = new Map<
     string,
     ReturnType<ServerLLMTransport['createModelRuntime']>
   >();
 
-  private billingContextPromise?: Promise<AicoBillingContext>;
+  /**
+   * Deployment names the live catalog resolved for a run's model, per
+   * provider:model. The run's attempts share one resolution (retries included)
+   * instead of paying a catalog read per attempt; a resolution failure is not
+   * cached — a later attempt may succeed after a transient catalog error.
+   */
+  private readonly resolvedDeploymentNames = new Map<string, Promise<string | undefined>>();
 
-  // Cumulative first-byte budget tracking for the current call_llm step.
-  // Attempt numbers restart at 1 on every step, which is the reset signal.
-  private firstByteBudgetKey?: string;
-  private firstByteBudgetStartedAt = 0;
-  private lastAttemptNumber = 0;
+  /**
+   * Output of the latest relayed attempt that failed after producing some,
+   * per assistant message. A re-dispatch that never gets claimed (the tab that
+   * ran the attempt is gone) ends the step with nothing of its own to keep.
+   */
+  private readonly relayPartials = new Map<
+    string,
+    Pick<LLMAttemptExecution['output'], 'content' | 'thinkingContent'>
+  >();
+
+  private relayStreamCount = 0;
+
+  /** Keeps a redriven step's call ids apart from the execution it replaces. */
+  private readonly relayGeneration = randomBytes(6).toString('base64url');
 
   constructor(
     private readonly ctx: RuntimeExecutorContext,
@@ -231,36 +349,142 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   async runAttempt(input: LLMAttemptInput): Promise<LLMAttemptExecution> {
+    const site = await this.getExecutionSite(input.provider, input.state);
+
+    if (site.site === 'unavailable') {
+      throw createClientLlmExecutorUnavailableError(input.provider, site.reason);
+    }
+
+    if (site.site === 'client') {
+      const callId = buildLlmRelayCallId(
+        this.ctx.operationId,
+        this.ctx.stepIndex,
+        this.relayGeneration,
+        input.attempt,
+      );
+      const relayRuntime = this.createRelayRuntime(input.provider, site, {
+        assistantMessageId: input.assistantMessageId,
+        attempt: input.attempt,
+        callId,
+      });
+      const execution = await this.runAttemptWithRuntime(input, relayRuntime, {
+        ...this.ctx,
+        streamManager: tagRelayChunks(this.ctx.streamManager, callId),
+      });
+      execution.output.executionSite = 'client';
+      if (relayRuntime.result.usageEstimated) execution.output.usageEstimated = true;
+
+      if (!execution.ok) await this.keepRelayPartialOnTerminalError(input, execution);
+      return execution;
+    }
+
     const modelRuntime = await this.getModelRuntime(input.provider, input.model);
-    return this.runAttemptWithRuntime(input, modelRuntime);
+    const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
+      enforceInvocationDeadline: true,
+    });
+    if (!execution.ok && isLlmStepTimeoutError(execution.error)) {
+      await this.keepPartialOnStepTimeout(input, execution);
+    }
+    return execution;
+  }
+
+  /**
+   * A call stopped at the invocation deadline already streamed its reasoning
+   * and text to the user. Keep it on the message,
+   * marked as cut short, instead of replacing it with only the error.
+   */
+  private async keepPartialOnStepTimeout(
+    input: LLMAttemptInput,
+    execution: Extract<LLMAttemptExecution, { ok: false }>,
+  ) {
+    const messageId = input.assistantMessageId;
+    const { content, thinkingContent } = execution.output;
+    if (!messageId || (!content && !thinkingContent)) return;
+
+    try {
+      await this.ctx.messageModel.update(messageId, {
+        content,
+        metadata: { interruptedMidStream: true } as any,
+        ...(thinkingContent && { reasoning: { content: thinkingContent } }),
+      });
+    } catch (error) {
+      console.error(
+        '[ServerLLMTransport] Failed to keep partial output after step timeout:',
+        error,
+      );
+    }
   }
 
   async stream(
     payload: LLMStreamPayload,
     handlers?: Parameters<LLMTransport['stream']>[1],
   ): Promise<LLMStreamResult> {
-    const runtime = await this.createModelRuntime(payload.provider, payload.model);
+    const { runtime, state } = await this.createStreamRuntime(payload.provider, payload.model);
+    // `stream()` only serves context compression. Deployment-catalog providers
+    // (Azure, Volcengine Ark, Spark) address the request model by the card's
+    // `config.deploymentName` — the same mapping `runAttemptWithRuntime`
+    // applies from the run's frozen cards. The snapshot is authoritative once
+    // it applies: a frozen card without a `deploymentName` freezes that
+    // absence, so steps in the same run never disagree about the endpoint
+    // (`readFrozenModelFacts` already merged the user alias into the card at
+    // freeze time). Only a snapshot with no matching card resolves the
+    // deployment catalog live, and an unresolvable one keeps the bare id.
+    const frozenCard = state?.modelRuntimeConfig?.modelFacts?.cards.find(
+      (card) =>
+        card.providerId === payload.provider &&
+        (card.id === payload.model || card.deploymentName === payload.model),
+    );
+    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(payload.provider)
+      ? undefined
+      : frozenCard
+        ? frozenCard.deploymentName
+        : await this.resolveStreamDeploymentName(payload.provider, payload.model);
     const { provider: _provider, ...runtimePayload } = payload;
+    // Compression shares the run's provider, so it must share the same wire protocol:
+    // the browser resolved `apiMode` from the provider switch, a server run has to as well.
+    const apiMode = await this.getResponseApiMode(payload.provider);
     let content = '';
     let usage: LLMStreamResult['usage'];
     let streamError: unknown;
 
-    const response = await runtime.chat(runtimePayload as any, {
-      callback: {
-        onCompletion: async (data: any) => {
-          if (data.usage) usage = data.usage;
+    const response = await runtime.chat(
+      {
+        ...runtimePayload,
+        ...(deploymentName && { deploymentName }),
+        ...(apiMode && { apiMode }),
+      } as any,
+      {
+        callback: {
+          onCompletion: async (data: any) => {
+            if (data.usage) usage = data.usage;
+          },
+          onError: async (errorData: unknown) => {
+            streamError = errorData;
+            handlers?.onError?.(errorData);
+          },
+          onText: async (text: string) => {
+            content += text;
+            handlers?.onText?.(text);
+          },
         },
-        onError: async (errorData: unknown) => {
-          streamError = errorData;
-          handlers?.onError?.(errorData);
+        // `stream()` only serves context compression. Without a trigger, RouterRuntime
+        // rejects the call in development (skipping compression) and bills it as
+        // trigger=null in production.
+        // A share-visitor run bills its share, like the run's own LLM calls;
+        // any other run bills its root agent.
+        metadata: {
+          topicId: this.ctx.topicId,
+          trigger: RequestTrigger.ContextCompression,
+          ...(this.ctx.agentShareVisitor
+            ? {
+                agentShare: toAgentShareVisitorIds(this.ctx.agentShareVisitor),
+                trigger: RequestTrigger.AgentShare,
+              }
+            : { billingAgentId: this.ctx.billingAgentId }),
         },
-        onText: async (text: string) => {
-          content += text;
-          handlers?.onText?.(text);
-        },
+        user: this.ctx.userId,
       },
-      user: this.ctx.userId,
-    });
+    );
 
     await consumeStreamUntilDone(response);
 
@@ -274,16 +498,190 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   /**
-   * Aico: a managed provider refuses any call without an explicit billing
-   * context and model (`BILLING_CONTEXT_REQUIRED` / `MODEL_ID_REQUIRED`). Server
-   * runs — task runs, scheduled ticks — have no browser request to carry one,
-   * so bill the user's preferred source, as background generation and memory
-   * work already do.
+   * Lightweight calls (context compression) follow the same execution site as
+   * the run's attempts; a relayed one gets its own call id outside the attempt
+   * numbering.
    */
+  private async createStreamRuntime(provider: string, model: string) {
+    const state = (await this.ctx.loadAgentState?.(this.ctx.operationId)) ?? undefined;
+    const site = await this.getExecutionSite(provider, state);
+
+    if (site.site === 'unavailable') {
+      throw createClientLlmExecutorUnavailableError(provider, site.reason);
+    }
+    if (site.site === 'client') {
+      this.relayStreamCount += 1;
+      return {
+        runtime: this.createRelayRuntime(provider, site, {
+          attempt: 1,
+          callId: `${buildLlmRelayCallId(this.ctx.operationId, this.ctx.stepIndex, this.relayGeneration, 1)}:stream${this.relayStreamCount}`,
+        }),
+        state,
+      };
+    }
+
+    return { runtime: await this.createModelRuntime(provider, model), state };
+  }
+
+  /**
+   * Live deployment-name resolution for a compression model outside the run's
+   * frozen cards. Best effort: compression is an optimization, so an unknown
+   * model keeps the bare id instead of failing the run.
+   */
+  private async resolveStreamDeploymentName(provider: string, model: string) {
+    // The user's own model row first — a user-configured deployment alias
+    // (`ai_models.config.deploymentName`) must win over the bundled card, and
+    // a custom model has no bundled card at all. The deployment-owned catalog
+    // behind `resolveServerModel` never sees this row, so without the read a
+    // custom alias is replaced by the bundled alias or dropped, and the
+    // request 404s on the user's endpoint.
+    if (this.ctx.serverDB && this.ctx.userId) {
+      try {
+        const row = await new AiModelModel(
+          this.ctx.serverDB,
+          this.ctx.userId,
+          this.ctx.workspaceId,
+        ).findByIdAndProvider(model, provider);
+        const userAlias = (row?.config as AiModelConfig | null)?.deploymentName;
+        if (userAlias) return userAlias;
+      } catch (error) {
+        // A user-row read failure must not kill the catalog fallback below,
+        // but the fallback can yield a bundled alias (or fail) and 404
+        // downstream, so the failed lookup must stay diagnosable.
+        log(
+          '[%s] deploymentName user-row lookup failed for %s:%s; falling back to the global catalog: %s',
+          `${this.ctx.operationId}:${this.ctx.stepIndex}`,
+          provider,
+          model,
+          getErrorMessage(error),
+        );
+      }
+    }
+    try {
+      const resolved = await resolveServerModel(provider, model);
+      return resolved.deploymentName;
+    } catch (error) {
+      log(
+        '[%s] deploymentName catalog resolution failed for %s:%s; keeping the bare model id: %s',
+        `${this.ctx.operationId}:${this.ctx.stepIndex}`,
+        provider,
+        model,
+        getErrorMessage(error),
+      );
+      return undefined;
+    }
+  }
+
+  /**
+   * Live deployment-name resolution for a run attempt whose operation has no
+   * frozen `modelFacts` snapshot (agent-signal memory actions, persisted
+   * operations predating `modelFacts`). Same best-effort contract as
+   * `resolveStreamDeploymentName`: an unresolvable model keeps the bare id.
+   * The run's attempts share one resolution per provider:model (retries
+   * included) instead of paying a catalog read per attempt.
+   */
+  private resolveAttemptDeploymentName(provider: string, model: string) {
+    const key = `${provider}:${model}`;
+    let promise = this.resolvedDeploymentNames.get(key);
+    if (!promise) {
+      promise = this.resolveStreamDeploymentName(provider, model).finally(() => {
+        // Keep failures out of the cache so a transient catalog error doesn't
+        // pin the bare id for the rest of the run.
+        if (promise) {
+          promise.then(
+            (resolved) => {
+              if (!resolved) this.resolvedDeploymentNames.delete(key);
+            },
+            () => this.resolvedDeploymentNames.delete(key),
+          );
+        }
+      });
+      this.resolvedDeploymentNames.set(key, promise);
+    }
+    return promise;
+  }
+
+  private createRelayRuntime(
+    provider: string,
+    site: Extract<LlmExecutionSite, { site: 'client' }>,
+    call: { assistantMessageId?: string; attempt: number; callId: string },
+  ) {
+    const redis = getAgentRuntimeRedisClient();
+    if (!redis) throw createClientLlmExecutorUnavailableError(provider, 'relay_unsupported');
+
+    return new RelayModelRuntime({
+      ...call,
+      channelOperationId: site.channelOperationId,
+      operationId: this.ctx.operationId,
+      preferredClientId: site.preferredClientId,
+      provider,
+      redis,
+      runtimeProvider: site.runtimeProvider,
+      stepIndex: this.ctx.stepIndex,
+      streamManager: this.ctx.streamManager,
+      userId: this.ctx.userId!,
+    });
+  }
+
+  private getExecutionSite(provider: string, state?: LLMAttemptInput['state']) {
+    let promise = this.executionSitePromises.get(provider);
+    if (!promise) {
+      promise = resolveLlmExecutionSite({
+        db: this.ctx.serverDB,
+        provider,
+        state,
+        userId: this.ctx.userId!,
+        workspaceId: this.ctx.workspaceId,
+      });
+      this.executionSitePromises.set(provider, promise);
+    }
+    return promise;
+  }
+
+  /**
+   * When a relayed attempt fails for good — the executor vanished and the
+   * re-dispatch budget is spent, or the total deadline passed — keep what the
+   * device had already produced on the message, marked as cut short, rather
+   * than dropping it with the error (U4b). Retried attempts start over, so
+   * their partial output is discarded as usual — unless the last re-dispatch
+   * produced nothing, in which case the latest earlier partial is kept.
+   */
+  private async keepRelayPartialOnTerminalError(
+    input: LLMAttemptInput,
+    execution: Extract<LLMAttemptExecution, { ok: false }>,
+  ) {
+    const { error } = execution;
+    const messageId = input.assistantMessageId;
+    if (!messageId || !isClientLlmRelayError(error)) return;
+
+    let output: Pick<LLMAttemptExecution['output'], 'content' | 'thinkingContent'> =
+      execution.output;
+    if (output.content || output.thinkingContent) {
+      this.relayPartials.set(messageId, output);
+    } else {
+      const earlier = this.relayPartials.get(messageId);
+      if (!earlier) return;
+      output = earlier;
+    }
+
+    const classified = this.retryPolicy.classifyError(error);
+    const budget = this.retryPolicy.resolveRetryBudget(input.provider, error);
+    if (shouldRetryLLM(classified.kind, input.attempt, budget)) return;
+
+    try {
+      await this.ctx.messageModel.update(messageId, {
+        content: output.content,
+        metadata: { executionSite: 'client', interruptedMidStream: true } as any,
+        ...(output.thinkingContent && { reasoning: { content: output.thinkingContent } }),
+      });
+    } catch (error) {
+      console.error('[ServerLLMTransport] Failed to keep relayed partial output:', error);
+    }
+  }
+
   private async createModelRuntime(provider: string, model: string) {
     const { serverDB, workspaceId } = this.ctx;
     const userId = this.ctx.userId!;
-
     if (!AicoManagedPolicy.isManagedProvider(provider)) {
       return initModelRuntimeFromDB(serverDB, userId, provider, workspaceId);
     }
@@ -301,12 +699,29 @@ export class ServerLLMTransport implements LLMTransport {
         async (uid) => (await billingModel.getUserWallet(uid)) ?? null,
         this.ctx.userId!,
       );
-      // Don't cache a failed lookup: the next attempt should retry it.
       this.billingContextPromise.catch(() => {
         this.billingContextPromise = undefined;
       });
     }
     return this.billingContextPromise;
+  }
+
+  private async loadResponseApiMode(provider: string) {
+    return resolveProviderResponseApiMode(
+      this.ctx.serverDB,
+      this.ctx.userId!,
+      provider,
+      this.ctx.workspaceId,
+    );
+  }
+
+  private getResponseApiMode(provider: string) {
+    let promise = this.responseApiModePromises.get(provider);
+    if (!promise) {
+      promise = this.loadResponseApiMode(provider);
+      this.responseApiModePromises.set(provider, promise);
+    }
+    return promise;
   }
 
   private getModelRuntime(provider: string, model: string) {
@@ -321,113 +736,102 @@ export class ServerLLMTransport implements LLMTransport {
 
   private async runAttemptWithRuntime(
     input: LLMAttemptInput,
-    modelRuntime: Pick<ModelRuntime, 'chat'>,
+    modelRuntime: Pick<ModelRuntime, 'chat' | 'handleChatStreamError'>,
+    ctx: RuntimeExecutorContext = this.ctx,
+    options: { enforceInvocationDeadline?: boolean } = {},
   ): Promise<LLMAttemptExecution> {
     const resolved = input.context.resolvedTools;
     if (!resolved) throw new Error('Resolved tools are required for a server LLM attempt');
 
     const tools = resolved.tools.length > 0 ? resolved.tools : undefined;
+    // Providers that address models by a deployment/catalog name (Azure,
+    // Volcengine Ark, Spark) resolve the request model from the card's
+    // `config.deploymentName`. The run froze the matching card at operation
+    // creation, so the mapping needs no bank or DB read per attempt. The
+    // snapshot is authoritative once it applies: a frozen card without a
+    // `deploymentName` freezes that absence, so attempts in the same run
+    // never disagree about the endpoint. Live resolution serves only
+    // operations whose snapshot has no matching card (agent-signal memory
+    // actions, persisted operations predating `modelFacts`) — the same
+    // mapping `stream()` applies for compression models. Frozen and live
+    // aliases sit behind the same provider gate: adapters that don't consume
+    // the field (OpenAI-compatible factories forward unknown payload fields)
+    // must never see the internal mapping on the wire.
+    const frozenCard = input.state.modelRuntimeConfig?.modelFacts?.cards.find(
+      (card) =>
+        card.providerId === input.provider &&
+        (card.id === input.model || card.deploymentName === input.model),
+    );
+    const deploymentName = !DEPLOYMENT_NAME_PROVIDERS.has(input.provider)
+      ? undefined
+      : frozenCard
+        ? frozenCard.deploymentName
+        : await this.resolveAttemptDeploymentName(input.provider, input.model);
+    const apiMode = await this.getResponseApiMode(input.provider);
+    const modelParameters = input.context.modelParameters as Partial<ChatStreamPayload> | undefined;
+    const stepMaxTokens = resolveStepMaxTokens({
+      cards: input.state.modelRuntimeConfig?.modelFacts?.cards,
+      model: input.model,
+      provider: input.provider,
+      requested: modelParameters?.max_tokens,
+    });
     const chatPayload = {
       messages: input.context.messages as ChatStreamPayload['messages'],
-      // Agent configs and sub-agent overrides may carry another gateway's default id.
-      model: toLiveManagedModelId(input.model),
-      stream: this.ctx.stream ?? true,
+      model: input.model,
+      stream: resolveRequestStream(this.ctx, input.context),
       tools,
-      ...(input.context.modelParameters as Partial<ChatStreamPayload>),
+      ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
+      ...(apiMode && { apiMode }),
+      ...modelParameters,
+      // After the agent's parameters: they carry `max_tokens: undefined` when
+      // the user has not enabled a limit.
+      ...(stepMaxTokens && { max_tokens: stepMaxTokens }),
       ...(typeof input.context.preserveThinking === 'boolean' && {
         preserveThinking: input.context.preserveThinking,
       }),
+      ...(deploymentName && { deploymentName }),
     };
     const operationLogId = `${this.ctx.operationId}:${this.ctx.stepIndex}`;
-    // New step (attempts restart at 1) or new operation: restart the budget.
-    if (this.firstByteBudgetKey !== operationLogId || input.attempt <= this.lastAttemptNumber) {
-      this.firstByteBudgetKey = operationLogId;
-      this.firstByteBudgetStartedAt = Date.now();
-    }
-    this.lastAttemptNumber = input.attempt;
-    const firstByteCapMs = Math.max(
-      0,
-      Math.min(
-        LLM_FIRST_BYTE_TIMEOUT_MS,
-        LLM_FIRST_BYTE_BUDGET_MS - (Date.now() - this.firstByteBudgetStartedAt),
-      ),
-    );
-    let notifyFirstChunk!: () => void;
-    const firstChunkPromise = new Promise<void>((resolve) => {
-      notifyFirstChunk = resolve;
-    });
-    let firstByteTimer: ReturnType<typeof setTimeout> | undefined;
-    const firstByteTimeout = new Promise<never>((_, reject) => {
-      if (firstByteCapMs <= 0) {
-        // Budget spent by earlier attempts: fail at once so the remaining
-        // attempts exhaust immediately instead of burning another minute each.
-        reject(
-          new Error(
-            `LLM attempt timed out: first-byte budget of ${LLM_FIRST_BYTE_BUDGET_MS}ms spent (model ${input.model}) ${STALL_GUARD_MARKER}`,
-          ),
-        );
-        return;
-      }
-      firstByteTimer = setTimeout(() => {
-        reject(
-          new Error(
-            `LLM attempt timed out: no chunk within ${firstByteCapMs}ms (model ${input.model}) ${STALL_GUARD_MARKER}`,
-          ),
-        );
-      }, firstByteCapMs);
-    });
     const attempt = createServerCallLlmAttempt({
       attempt: input.attempt,
+      billingAgentId: ctx.billingAgentId,
       blobStore: this.blobStore,
       chatPayload,
-      ctx: this.ctx,
+      getToolActivationContext: input.context.getToolActivationContext,
+      ctx,
+      // Relayed attempts size their own deadlines to the invocation
+      // (`fitLlmRelayDeadlines`) and keep their partials themselves.
+      enforceInvocationDeadline: options.enforceInvocationDeadline,
       events: input.events,
       maxAttempts: input.maxAttempts,
       messageCount: chatPayload.messages.length,
       model: input.model,
       modelRuntime,
-      onFirstChunk: () => {
-        notifyFirstChunk();
-        input.onFirstChunk?.();
-      },
+      onFirstChunk: input.onFirstChunk ?? (() => {}),
       operationLogId,
       provider: input.provider,
       resolved,
       // Carry the originating request's client IP / user agent from the run's
       // state.metadata into the attempt so the LLM-call metadata can surface them
       // for auditing and spend attribution.
-      clientIp: input.state.metadata?.clientIp,
-      topicId: input.state.metadata?.topicId,
-      trigger: input.state.metadata?.trigger,
-      userAgent: input.state.metadata?.userAgent,
+      clientIp: input.state.principal?.audit?.clientIp,
+      // Projected, not spread: `state.principal.actor.shareVisitor` also carries
+      // the run's tool/memory restrictions, which have no place in billing
+      // metadata. Only the three attribution ids travel.
+      agentShareVisitorIds: input.state.principal?.actor?.shareVisitor
+        ? toAgentShareVisitorIds(input.state.principal?.actor?.shareVisitor)
+        : undefined,
+      topicId: input.state.origin?.topicId,
+      trigger: input.state.origin?.trigger,
+      userAgent: input.state.principal?.audit?.userAgent,
     });
 
-    // A hung upstream loses at the first-byte cap; an attempt that settles on
-    // its own (fast failure, tool-call-only turn with no text chunks) resolves
-    // through `executing`; once the first chunk lands the cap is disarmed and
-    // the remainder streams unbounded so long generations are never cut.
-    const executing = attempt.execute();
     try {
-      const firstByteOrSettled = await Promise.race([
-        firstByteTimeout,
-        executing.then(
-          () => 'settled' as const,
-          (error: unknown) => {
-            throw error;
-          },
-        ),
-        firstChunkPromise.then(() => 'first-byte' as const),
-      ]);
-      if (firstByteOrSettled === 'first-byte') {
-        clearTimeout(firstByteTimer);
-        await executing;
-      }
+      await attempt.execute();
       return { ok: true, output: attempt.snapshot() };
     } catch (error) {
       attempt.clearBuffers();
       return { error, ok: false, output: attempt.snapshot() };
-    } finally {
-      clearTimeout(firstByteTimer);
     }
   }
 }

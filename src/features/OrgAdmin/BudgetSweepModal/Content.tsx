@@ -1,11 +1,10 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button, useModalContext } from '@lobehub/ui/base-ui';
-import { Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { type FC, useEffect, useRef, useState } from 'react';
+import { Button, createStaticStyles, Flexbox, Input, Text, useModalContext } from '@lobehub/ui';
+import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { useSingleton } from '@/hooks/useSingleton';
 
 import { SweepPreviewTable } from './SweepPreviewTable';
 import { SweepResultTable } from './SweepResultTable';
@@ -58,7 +57,7 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
   const [running, setRunning] = useState(false);
   const [confirmName, setConfirmName] = useState('');
   /** Stable across retries so a failed-then-retried sweep is not counted twice. */
-  const batchIdRef = useRef<string>(newBatchId());
+  const batchId = useSingleton(newBatchId);
 
   useEffect(() => {
     let cancelled = false;
@@ -83,7 +82,7 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
     setRunning(true);
     setError(null);
     try {
-      setResult(await executeSweep(batchIdRef.current));
+      setResult(await executeSweep(batchId));
       onCompleted?.();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

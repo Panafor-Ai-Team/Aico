@@ -1,9 +1,16 @@
 'use client';
 
-import { ConfigProvider, ThemeProvider } from '@lobehub/ui';
+import { ConfigProvider, ThemeScope } from '@lobehub/ui';
 import * as m from 'motion/react-m';
-import { type ComponentType, type ReactElement, type ReactNode, useEffect } from 'react';
-import { lazy, memo, Suspense } from 'react';
+import {
+  type ComponentType,
+  lazy,
+  memo,
+  type ReactElement,
+  type ReactNode,
+  Suspense,
+  useEffect,
+} from 'react';
 import type { RouteObject } from 'react-router';
 import { Navigate, Outlet, useRouteError } from 'react-router';
 
@@ -154,16 +161,11 @@ export const ErrorBoundary = ({ resetPath }: ErrorBoundaryProps) => {
   }, [error]);
 
   return (
-    <ThemeProvider
-      appearance={appearance}
-      defaultAppearance={appearance}
-      defaultThemeMode={appearance}
-      theme={{ cssVar: { key: 'lobe-vars' } }}
-    >
-      <ConfigProvider motion={m}>
+    <ConfigProvider enableCustomFonts={false} motion={m}>
+      <ThemeScope appearance={appearance}>
         <ErrorCapture error={error} resetPath={resetPath} />
-      </ConfigProvider>
-    </ThemeProvider>
+      </ThemeScope>
+    </ConfigProvider>
   );
 };
 

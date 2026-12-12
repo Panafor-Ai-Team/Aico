@@ -1,6 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { useThemeMode } from 'antd-style';
+import { Button, Flexbox, Text, useThemeMode } from '@lobehub/ui';
 import { ArrowLeft } from 'lucide-react';
 import { use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,12 +58,9 @@ const accountMemoryKeys = [
   userMemoryKeys.activities.root,
   userMemoryKeys.contexts.root,
   userMemoryKeys.experiences.root,
-  userMemoryKeys.identities.root,
-  userMemoryKeys.identityList.root,
   userMemoryKeys.preferences.root,
   userMemoryKeys.retrieve.root,
   userMemoryKeys.tags.root,
-  userMemoryKeys.topicMemories.root,
 ];
 
 function WorkspaceHeader() {

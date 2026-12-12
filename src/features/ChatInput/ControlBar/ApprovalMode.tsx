@@ -1,7 +1,7 @@
-import { type MenuProps } from '@lobehub/ui';
-import { Center, DropdownMenu, Flexbox, Icon, Tooltip } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { type DropdownItem } from '@lobehub/ui';
+import { Button, Center, DropdownMenu, Flexbox, Icon, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Check, ChevronDown, Hand, ListChecks, Zap } from 'lucide-react';
 import { type LucideIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
@@ -9,51 +9,41 @@ import { useTranslation } from 'react-i18next';
 
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
 import { usePermission } from '@/hooks/usePermission';
-import { useChatStore } from '@/store/chat';
 import { useUserStore } from '@/store/user';
 import { toolInterventionSelectors } from '@/store/user/selectors';
 import { type ApprovalMode } from '@/store/user/slices/settings/selectors';
+import { densityTokens } from '@/styles/density.stylex';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  desc: css`
-    font-size: 12px;
-    line-height: 1.4;
-    color: ${cssVar.colorTextDescription};
-  `,
-  icon: css`
-    border: 1px solid ${cssVar.colorFillTertiary};
-    border-radius: ${cssVar.borderRadius};
-    background: ${cssVar.colorBgElevated};
-  `,
-  modeButton: css`
-    font-size: ${cssVar.fontSizeSM};
-    color: ${cssVar.colorTextSecondary};
-  `,
-  modeButtonDisabled: css`
-    cursor: not-allowed;
-    opacity: 0.5;
-  `,
-  title: css`
-    font-size: 14px;
-    font-weight: 500;
-    line-height: 1.4;
-    color: ${cssVar.colorText};
-  `,
-  trigger: css`
-    overflow: hidden;
-    border-radius: ${cssVar.borderRadius};
-  `,
-}));
+const styles = stylex.create({
+  desc: { fontSize: '12px', lineHeight: 1.4, color: cssVar.colorTextDescription },
+  icon: {
+    borderWidth: '1px',
+    borderStyle: 'solid',
+    borderColor: cssVar.colorFillTertiary,
+    borderRadius: cssVar.borderRadius,
+    backgroundColor: cssVar.colorBgElevated,
+    backgroundImage: 'none',
+  },
+  modeButton: { fontSize: cssVar.fontSizeSM, color: cssVar.colorTextSecondary },
+  modeButtonDisabled: { cursor: 'not-allowed', opacity: 0.5 },
+  title: {
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    lineHeight: 1.4,
+    color: cssVar.colorText,
+  },
+  trigger: { overflow: 'hidden', borderRadius: cssVar.borderRadius },
+});
 
 const ModeItemLabel = memo<{ desc: string; icon: LucideIcon; title: string }>(
   ({ desc, icon, title }) => (
     <Flexbox horizontal align={'flex-start'} gap={12}>
-      <Center className={styles.icon} flex={'none'} height={32} width={32}>
+      <Center className={stylex.props(styles.icon).className} flex={'none'} height={32} width={32}>
         <Icon icon={icon} />
       </Center>
       <Flexbox flex={1} style={{ minWidth: 120 }}>
-        <div className={styles.title}>{title}</div>
-        <div className={styles.desc}>{desc}</div>
+        <div {...stylex.props(styles.title)}>{title}</div>
+        <div {...stylex.props(styles.desc)}>{desc}</div>
       </Flexbox>
     </Flexbox>
   ),
@@ -69,10 +59,6 @@ const ModeSelector = memo(() => {
   const disabled = !canCreateContent || !canUseResource;
   const approvalMode = useUserStore(toolInterventionSelectors.approvalMode);
   const updateHumanIntervention = useUserStore((s) => s.updateHumanIntervention);
-  // "Always approve in this chat" overrides the mode for the active topic only.
-  const activeTopicId = useChatStore((s) => s.activeTopicId);
-  const isChatAutoApproved = useChatStore((s) => s.isChatToolApprovalGranted(s.activeTopicId));
-  const revokeChatToolApproval = useChatStore((s) => s.revokeChatToolApproval);
 
   const modeLabels = useMemo(
     () => ({
@@ -102,26 +88,7 @@ const ModeSelector = memo(() => {
   );
 
   const menuItems = useCallback(
-    (): MenuProps['items'] => [
-      ...(isChatAutoApproved && activeTopicId
-        ? [
-            {
-              key: 'chat-auto-approve',
-              label: (
-                <ModeItemLabel
-                  desc={t('tool.intervention.chatAutoApprove.turnOff')}
-                  icon={Zap}
-                  title={t('tool.intervention.chatAutoApprove.active')}
-                />
-              ),
-              onClick: () => {
-                if (disabled) return;
-                void revokeChatToolApproval(activeTopicId);
-              },
-            },
-            { key: 'chat-auto-approve-divider', type: 'divider' as const },
-          ]
-        : []),
+    (): DropdownItem[] => [
       {
         extra: approvalMode === 'auto-run' ? <Icon icon={Check} /> : undefined,
         key: 'auto-run',
@@ -159,28 +126,19 @@ const ModeSelector = memo(() => {
         onClick: () => handleModeChange('manual'),
       },
     ],
-    [
-      activeTopicId,
-      approvalMode,
-      disabled,
-      handleModeChange,
-      isChatAutoApproved,
-      modeLabels,
-      revokeChatToolApproval,
-      t,
-    ],
+    [approvalMode, modeLabels, handleModeChange, t],
   );
 
   const button = (
     <Button
-      className={styles.modeButton}
+      className={stylex.props(styles.modeButton).className}
       disabled={disabled}
       icon={ChevronDown}
       iconPosition="end"
       size="small"
-      type={'text'}
+      variant={'ghost'}
     >
-      {isChatAutoApproved ? modeLabels['auto-run'] : modeLabels[approvalMode]}
+      {modeLabels[approvalMode]}
     </Button>
   );
 
@@ -193,7 +151,7 @@ const ModeSelector = memo(() => {
             : t(isGroupContext ? 'input.viewOnlyGroup' : 'input.viewOnlyAgent')
         }
       >
-        <div className={styles.modeButtonDisabled}>{button}</div>
+        <div {...stylex.props(styles.modeButtonDisabled)}>{button}</div>
       </Tooltip>
     );
 
@@ -204,19 +162,11 @@ const ModeSelector = memo(() => {
       placement="bottomRight"
       onOpenChange={handleOpenChange}
     >
-      <div className={styles.trigger}>
+      <div {...stylex.props(styles.trigger)}>
         {dropdownOpen ? (
           button
         ) : (
-          <Tooltip
-            title={
-              isChatAutoApproved
-                ? t('tool.intervention.chatAutoApprove.active')
-                : t('tool.intervention.approvalMode')
-            }
-          >
-            {button}
-          </Tooltip>
+          <Tooltip title={t('tool.intervention.approvalMode')}>{button}</Tooltip>
         )}
       </div>
     </DropdownMenu>

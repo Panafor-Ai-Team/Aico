@@ -1,5 +1,4 @@
-import { Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button,Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
 import { type DictationProps, useNativeDictation } from './useNativeDictation';

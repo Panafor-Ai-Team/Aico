@@ -14,7 +14,7 @@ import aicoSource from '../../../packages/locales/src/default/aico';
 
 const mockToastError = vi.hoisted(() => vi.fn());
 
-vi.mock('@lobehub/ui/base-ui', () => ({
+vi.mock('@lobehub/ui', () => ({
   toast: {
     error: (...args: unknown[]) => mockToastError(...args),
   },

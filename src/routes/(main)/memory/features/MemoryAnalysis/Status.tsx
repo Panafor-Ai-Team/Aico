@@ -1,16 +1,13 @@
 'use client';
 
 import { AsyncTaskStatus } from '@lobechat/types';
-import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
-import { Progress } from 'antd';
+import { Alert, Flexbox, Icon, Progress, Text } from '@lobehub/ui';
 import { Loader2Icon, TriangleAlertIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { type MemoryExtractionTask } from '@/services/userMemory/extraction';
 
-import { getMemoryAnalysisErrorText } from './errorText';
 import { useMemoryAnalysisAsyncTask } from './useTask';
 
 interface StatusProps {
@@ -40,7 +37,13 @@ export const MemoryAnalysisStatus = memo<StatusProps>(({ task }) => {
       })
     : t('analysis.status.progressUnknown', { completed: progress.completedTopics });
 
-  const errorText = getMemoryAnalysisErrorText(data.error) ?? t('analysis.status.errorTitle');
+  const body = data.error?.body;
+  const errorText =
+    typeof body === 'string'
+      ? body
+      : body && typeof body === 'object' && 'detail' in body && typeof body.detail === 'string'
+        ? body.detail
+        : (data.error?.name ?? t('analysis.status.errorTitle'));
 
   return (
     <Alert
@@ -53,16 +56,17 @@ export const MemoryAnalysisStatus = memo<StatusProps>(({ task }) => {
           <Flexbox horizontal align="center" gap={12} wrap="wrap">
             <Progress
               percent={percent ?? 30}
-              showInfo={Boolean(percent)}
+              showInfo={false}
               status={isError ? 'exception' : 'active'}
               style={{ flex: 1, minWidth: 220 }}
             />
-            <Text
-              fontSize={13}
-              style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}
-              type={isError ? 'danger' : 'secondary'}
-            >
-              {isError ? errorText : progressText}
+            {percent !== undefined && !isError && (
+              <Text fontSize={13} type="secondary">
+                {percent}%
+              </Text>
+            )}
+            <Text fontSize={13} type={isError ? 'danger' : 'secondary'}>
+              {isError ? (errorText ?? t('analysis.status.errorTitle')) : progressText}
             </Text>
           </Flexbox>
         </Flexbox>

@@ -2,19 +2,24 @@
 
 import { getLocalizedBrandingName } from '@lobechat/business-const';
 import {
-  Accordion,
+  AccordionHeader,
   AccordionItem,
+  AccordionPanel,
+  AccordionRoot,
+  accordionStyles,
+  AccordionTrigger,
   ActionIcon,
   ContextMenuTrigger,
+  cx,
+  type DropdownItem,
   Flexbox,
-  stopPropagation,
-  Text,
 } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { ArrowDownUpIcon } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import SectionTitle, { useSectionTriggerStyle } from '@/features/NavPanel/components/SectionTitle';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 import { aiProviderSelectors } from '@/store/aiInfra';
@@ -27,6 +32,52 @@ import All from './All';
 import ProviderItem from './Item';
 import SortProviderModal from './SortProviderModal';
 import { SortType, useProviderDropdownMenu } from './useDropdownMenu';
+
+interface ProviderSectionProps {
+  action?: ReactNode;
+  children: ReactNode;
+  contextMenuItems: DropdownItem[];
+  title: string;
+  value: string;
+}
+
+const ProviderSection = ({
+  action,
+  children,
+  contextMenuItems,
+  title,
+  value,
+}: ProviderSectionProps) => {
+  const sectionTriggerStyle = useSectionTriggerStyle();
+
+  return (
+    <AccordionItem value={value}>
+      <ContextMenuTrigger items={contextMenuItems}>
+        <AccordionHeader>
+          <AccordionTrigger style={sectionTriggerStyle}>
+            <SectionTitle>{title}</SectionTitle>
+          </AccordionTrigger>
+          {action && (
+            <div
+              className={cx(
+                'accordion-action',
+                accordionStyles.action,
+                accordionStyles.actionBorderless,
+              )}
+            >
+              {action}
+            </div>
+          )}
+        </AccordionHeader>
+      </ContextMenuTrigger>
+      <AccordionPanel>
+        <Flexbox gap={4} paddingBlock={1}>
+          {children}
+        </Flexbox>
+      </AccordionPanel>
+    </AccordionItem>
+  );
+};
 
 const ProviderList = (props: {
   mobile?: boolean;
@@ -86,16 +137,15 @@ const ProviderList = (props: {
     }
     return [
       {
+        enabled: true,
         id: 'openrouter',
         name: brandName,
-        enabled: true,
       } as (typeof enabledModelProviderList)[number],
     ];
   }, [aicoManaged, brandName, enabledModelProviderList]);
 
   // Sort model providers based on sort type
   const sortedDisabledProviders = useMemo(() => {
-    if (aicoManaged) return [];
     const providers = [...disabledModelProviderList];
     const currentSortType = (sortType || SortType.Default) as SortType;
     switch (currentSortType) {
@@ -117,7 +167,9 @@ const ProviderList = (props: {
         return providers;
       }
     }
-  }, [aicoManaged, disabledModelProviderList, sortType]);
+  }, [disabledModelProviderList, sortType]);
+
+  const canSortDisabled = disabledModelProviderList.length > 1;
 
   return (
     <Flexbox gap={4} paddingInline={4} style={{ paddingBottom: 32 }}>
@@ -131,92 +183,52 @@ const ProviderList = (props: {
           }}
         />
       )}
-      <Accordion
-        expandedKeys={expandedKeys}
-        onExpandedChange={(keys) => setExpandedKeys(keys as string[])}
+      <AccordionRoot
+        indicatorPlacement="inline"
+        value={expandedKeys}
+        onValueChange={(keys) => setExpandedKeys(keys as string[])}
       >
-        {/* Enabled Providers */}
-        <AccordionItem
-          headerWrapper={(header) => <ContextMenuTrigger items={[]}>{header}</ContextMenuTrigger>}
-          itemKey="enabled"
-          paddingBlock={4}
-          paddingInline={'8px 4px'}
+        <ProviderSection
+          contextMenuItems={[]}
+          title={aicoManaged ? brandName : t('menu.list.enabled')}
+          value="enabled"
           action={
             aicoManaged ? undefined : (
-              <div onClick={stopPropagation}>
-                <ActionIcon
-                  icon={ArrowDownUpIcon}
-                  size={'small'}
-                  title={t('menu.sort')}
-                  onClick={() => setOpen(true)}
-                />
-              </div>
+              <ActionIcon
+                icon={ArrowDownUpIcon}
+                size={'small'}
+                title={t('menu.sort')}
+                onClick={() => setOpen(true)}
+              />
             )
           }
-          title={
-            <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-              {aicoManaged ? brandName : t('menu.list.enabled')}
-            </Text>
-          }
         >
-          <Flexbox gap={4} paddingBlock={1}>
-            {brandEnabled.map((item) => (
+          {brandEnabled.map((item) => (
+            <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
+          ))}
+        </ProviderSection>
+
+        {!aicoManaged && disabledCustomProviderList.length > 0 && (
+          <ProviderSection contextMenuItems={[]} title={t('menu.list.custom')} value="custom">
+            {disabledCustomProviderList.map((item) => (
               <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
             ))}
-          </Flexbox>
-        </AccordionItem>
-
-        {/* Custom Providers */}
-        {!aicoManaged && disabledCustomProviderList.length > 0 && (
-          <AccordionItem
-            headerWrapper={(header) => <ContextMenuTrigger items={[]}>{header}</ContextMenuTrigger>}
-            itemKey="custom"
-            paddingBlock={4}
-            paddingInline={'8px 4px'}
-            title={
-              <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                {t('menu.list.custom')}
-              </Text>
-            }
-          >
-            <Flexbox gap={4} paddingBlock={1}>
-              {disabledCustomProviderList.map((item) => (
-                <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
-              ))}
-            </Flexbox>
-          </AccordionItem>
+          </ProviderSection>
         )}
 
-        {/* Disabled Providers */}
         {!aicoManaged && (
-          <AccordionItem
-            itemKey="disabled"
-            paddingBlock={4}
-            paddingInline={'8px 4px'}
-            action={
-              disabledModelProviderList.length > 1 ? (
-                <Actions dropdownMenu={dropdownMenu} />
-              ) : undefined
-            }
-            headerWrapper={(header) => (
-              <ContextMenuTrigger items={disabledModelProviderList.length > 1 ? dropdownMenu : []}>
-                {header}
-              </ContextMenuTrigger>
-            )}
-            title={
-              <Text ellipsis fontSize={12} type={'secondary'} weight={500}>
-                {t('menu.list.disabled')}
-              </Text>
-            }
+          <ProviderSection
+            action={canSortDisabled ? <Actions dropdownMenu={dropdownMenu} /> : undefined}
+            contextMenuItems={canSortDisabled ? dropdownMenu : []}
+            title={t('menu.list.disabled')}
+            value="disabled"
           >
-            <Flexbox gap={4} paddingBlock={1}>
-              {sortedDisabledProviders.map((item) => (
-                <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
-              ))}
-            </Flexbox>
-          </AccordionItem>
+            {sortedDisabledProviders.map((item) => (
+              <ProviderItem {...item} key={item.id} onClick={onProviderSelect} />
+            ))}
+          </ProviderSection>
         )}
-      </Accordion>
+      </AccordionRoot>
     </Flexbox>
   );
 };

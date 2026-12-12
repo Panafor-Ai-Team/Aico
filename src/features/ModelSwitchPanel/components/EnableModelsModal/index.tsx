@@ -1,9 +1,7 @@
 'use client';
 
 import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { Flexbox, SearchBar, Text } from '@lobehub/ui';
-import { Switch, createModal } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { createModal, createStaticStyles, cssVar,Flexbox, SearchBar, Switch, Text } from '@lobehub/ui';
 import { t } from 'i18next';
 import { type AiProviderModelListItem } from 'model-bank';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';

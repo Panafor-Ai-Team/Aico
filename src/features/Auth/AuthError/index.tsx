@@ -1,8 +1,6 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
@@ -27,7 +25,7 @@ const AuthErrorPage = memo(() => {
       footer={
         <Flexbox gap={12} justify="center" wrap="wrap">
           <Link to="/signin">
-            <Button block size={'large'} type="primary">
+            <Button block size={'large'} variant="primary">
               {t('actions.retry')}
             </Button>
           </Link>
@@ -36,6 +34,7 @@ const AuthErrorPage = memo(() => {
               {t('actions.home')}
             </Button>
           </a>
+
         </Flexbox>
       }
     >

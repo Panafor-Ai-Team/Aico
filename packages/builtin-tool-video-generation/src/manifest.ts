@@ -8,7 +8,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        'List currently available video generation providers and models. Use only when the user asks for model choices or needs a specific capability, quality, speed, or price tradeoff.',
+        'List currently available video generation providers and models, including recent average generation latency when available. Use when the user asks for model choices or the request needs a specific provider, capability, quality, duration, audio, speed, or price tradeoff.',
       name: VideoGenerationApiName.listVideoModels,
       parameters: {
         additionalProperties: false,
@@ -21,7 +21,8 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
             type: 'number',
           },
           provider: {
-            description: 'Optional provider id to inspect.',
+            description:
+              'Optional provider id to inspect, for example "lobehub", "volcengine", or "google".',
             type: 'string',
           },
         },
@@ -31,7 +32,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Get the parameter schema and default values for a specific video model. Call this before passing model-specific parameters to generateVideo.',
+        'Get the parameter schema, default values, and recent average generation latency for a specific video model. Call this before passing model-specific parameters to generateVideo.',
       name: VideoGenerationApiName.getVideoModelParameters,
       parameters: {
         additionalProperties: false,
@@ -52,7 +53,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
     {
       defaultTimeoutMs: 180_000,
       description:
-        'Generate a video with the same pipeline as Create → Video and wait for the result. Returns a still-processing result when rendering takes longer than the wait window; the video then appears in the chat automatically.',
+        'Generate one video and wait by default until its final URL is available. Only use getVideoGenerationStatus if this returns a still-processing result or if waitUntilComplete is false.',
       /**
        * Interactive chats confirm every generation on a card where the user picks
        * quality, frame shape and duration (see `videoGenerationSettingsConfirmAudit`);
@@ -65,52 +66,53 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
       parameters: {
         additionalProperties: false,
         properties: {
-          aspectRatio: {
+          endImageUrl: {
             description:
-              'Frame shape such as "16:9", "9:16" or "1:1". Pass it when the user asks for one (vertical → "9:16"). Omit to use the model default.',
-            type: 'string',
-          },
-          duration: {
-            description:
-              'Video length in seconds. Always pass it when the user asks for a specific length (for example "2 seconds" → 2); the runtime fits it to what the model supports. Omit to use the model default.',
-            minimum: 1,
-            type: 'number',
+              'Accessible final-frame image URL for models that support first-and-last-frame generation.',
+            type: ['string', 'null'],
           },
           imageUrl: {
-            description:
-              'The one accessible image URL to animate (for example an image the user attached in this chat). Video generation takes a single image. Omit for text-to-video.',
+            description: 'Accessible first-frame or reference image URL. Omit for text-to-video.',
             type: ['string', 'null'],
+          },
+          imageUrls: {
+            description:
+              'Accessible reference image URLs for models that support multiple references.',
+            items: { type: 'string' },
+            type: 'array',
+          },
+          estimatedDurationMs: {
+            description:
+              'Expected end-to-end generation duration in milliseconds. Copy avgLatencyMs exactly from listVideoModels or getVideoModelParameters; never estimate it yourself. Used only for estimated UI progress.',
+            maximum: 600_000,
+            minimum: 1000,
+            type: 'number',
           },
           model: {
             description:
-              'Video model id. When omitted, the runtime selects the default enabled video model.',
+              'Video model id. When omitted, the runtime selects an available enabled video model, optionally within the requested provider.',
             type: 'string',
           },
           parameters: {
             additionalProperties: true,
             description:
-              'Model-specific parameters. Call getVideoModelParameters first and only pass supported keys such as duration, aspectRatio, resolution, generateAudio, or seed.',
+              'Model-specific generation parameters. Call getVideoModelParameters first and only pass supported keys such as aspectRatio, resolution, size, duration, cameraFixed, generateAudio, promptExtend, watermark, webSearch, or seed.',
             type: 'object',
           },
           prompt: {
             description:
-              'The video prompt. Describe subjects, action, camera movement, style, and mood.',
+              'The video prompt. Describe the subject, action, camera movement, scene, style, pacing, and constraints.',
             type: 'string',
           },
           provider: {
             description:
-              'Video provider id. When omitted, the runtime resolves it from the requested model or the default selection.',
-            type: 'string',
-          },
-          resolution: {
-            description:
-              'Output quality such as "480p" or "720p". Always pass it when the user asks for a quality; the runtime fits it to what the model supports. Omit to use the model default.',
+              'Video provider id. When omitted, the runtime resolves it from the requested model or its available model selection.',
             type: 'string',
           },
           waitTimeoutMs: {
-            default: 170_000,
+            default: 120_000,
             description:
-              'Maximum time in milliseconds to wait for the final video URL. Defaults to 170000; max is 175000.',
+              'Maximum time in milliseconds to wait for the final video URL when waitUntilComplete is enabled. Defaults to 120000; max is 175000.',
             maximum: 175_000,
             minimum: 1000,
             type: 'number',
@@ -118,7 +120,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
           waitUntilComplete: {
             default: true,
             description:
-              'Whether to wait for the video before returning. Defaults to true. Set false only when explicitly starting a background task.',
+              'Whether to wait for the final video URL before returning. Defaults to true. Set false only when explicitly starting a background video task.',
             type: 'boolean',
           },
         },
@@ -129,7 +131,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Check a video generation returned by generateVideo. Use at most once, and only when the user asks for an update on a video that was still processing.',
+        'Check the video generation item returned by generateVideo. Use only after generateVideo says it is still pending/processing, or after calling generateVideo with waitUntilComplete=false.',
       name: VideoGenerationApiName.getVideoGenerationStatus,
       parameters: {
         additionalProperties: false,
@@ -155,8 +157,8 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
   meta: {
     avatar: '🎬',
     description:
-      'Generate videos from chat through the built-in Create → Video pipeline, with optional reference images.',
-    title: 'Video Generation Assistant',
+      'Generate videos from chat through LobeHub video generation models, with optional reference frames and model-specific controls.',
+    title: 'Video Generation',
   },
   systemRole: systemPrompt,
   type: 'builtin',

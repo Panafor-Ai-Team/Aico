@@ -1,5 +1,5 @@
 import type * as LobechatConst from '@lobechat/const';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -25,6 +25,8 @@ vi.mock('react-i18next', () => ({
 
 interface RenderFooterOptions {
   billboardItems?: unknown[];
+  bugReportItem?: unknown;
+  bugReportLab?: boolean;
   desktop?: boolean;
   enableBusinessFeatures?: boolean;
   hideGitHub?: boolean;
@@ -36,12 +38,13 @@ let mockUserState: Record<string, unknown>;
 
 const renderFooter = async ({
   billboardItems = [],
+  bugReportItem = null,
+  bugReportLab = false,
   desktop = false,
   enableBusinessFeatures = false,
   homeSidebar = false,
   hideGitHub = true,
 }: RenderFooterOptions = {}) => {
-  cleanup();
   vi.resetModules();
   analyticsTrack.mockReset();
   vi.stubGlobal('localStorage', {
@@ -55,7 +58,8 @@ const renderFooter = async ({
   };
   mockUserState = {
     defaultSettings: {},
-    settings: { general: { isDevMode: false } },
+    preference: { lab: { enableTopicBugReport: bugReportLab } },
+    settings: { general: {} },
   };
 
   vi.doMock('@lobechat/const', async (importOriginal) => {
@@ -71,7 +75,7 @@ const renderFooter = async ({
       analytics: { track: analyticsTrack },
     };
   }
-  vi.doMock('@lobehub/analytics/react', () => ({
+  vi.doMock('@/libs/analytics/client', () => ({
     useAnalytics: createAnalyticsApi,
   }));
   vi.doMock('@/components/ChangelogModal', () => ({
@@ -81,6 +85,12 @@ const renderFooter = async ({
   vi.doMock('@/components/FeedbackModal', () => ({
     default: vi.fn(),
     openFeedbackModal: vi.fn(),
+  }));
+  function provideBugReportItem() {
+    return bugReportItem;
+  }
+  vi.doMock('@/business/client/hooks/useHelpMenuBugReportItem', () => ({
+    useHelpMenuBugReportItem: provideBugReportItem,
   }));
   vi.doMock('@/features/Billboard', () => ({
     default: () => null,
@@ -108,7 +118,6 @@ const renderFooter = async ({
         showEvalEntry: false,
         showSettingsEntry: true,
       },
-      showDownloads: false,
       topNavItems: [],
       userPanel: {
         showDataImporter: false,
@@ -137,7 +146,7 @@ const renderFooter = async ({
 
   const { default: Footer } = await import('./index');
 
-  return render(
+  render(
     <MemoryRouter initialEntries={['/']}>
       <Routes>
         <Route element={<Footer />} path="/" />
@@ -151,9 +160,10 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.doUnmock('@lobechat/const');
-  vi.doUnmock('@lobehub/analytics/react');
+  vi.doUnmock('@/libs/analytics/client');
   vi.doUnmock('@/components/ChangelogModal');
   vi.doUnmock('@/components/FeedbackModal');
+  vi.doUnmock('@/business/client/hooks/useHelpMenuBugReportItem');
   vi.doUnmock('@/features/Billboard');
   vi.doUnmock('@/features/Billboard/MenuItems');
   vi.doUnmock('@/features/NavPanel');
@@ -164,31 +174,55 @@ afterEach(() => {
   vi.doUnmock('@/store/user');
 });
 
-describe('Footer help menu tracking', () => {
-  it('does not show Get App when downloads are hidden', async () => {
+describe('Footer settings entry', () => {
+  // Settings is a frequent destination, so the compact footer gives it its own
+  // icon instead of burying it in the Help menu. It opens the `/settings`
+  // index, which lands on the current space's own settings (Workspace ›
+  // General, or the personal space's first tab), not account settings.
+  it('shows Settings as its own icon, not inside the Help menu', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({ hideGitHub: false });
+    await renderFooter({ hideGitHub: false });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    expect(screen.getByRole('button', { name: 'Settings' }).closest('a')).toHaveAttribute(
+      'href',
+      '/settings',
+    );
 
-    expect(screen.queryByRole('link', { name: 'Get App' })).not.toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'GitHub' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    const menu = (await screen.findByText('Docs')).closest('[role="menu"]')!;
+
+    expect(menu.textContent).not.toContain('Settings');
+  }, 20000);
+});
+
+describe('Footer help menu tracking', () => {
+  it('shows Get App before GitHub on web', async () => {
+    const user = userEvent.setup();
+    await renderFooter({ hideGitHub: false });
+
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+
+    const getApp = await screen.findByRole('link', { name: 'Get App' });
+    const github = screen.getByRole('link', { name: 'GitHub' });
+
+    expect(getApp).toHaveAttribute('href', '/apps');
+    expect(getApp.compareDocumentPosition(github) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   }, 20000);
 
-  it('does not show Get App in desktop builds', async () => {
+  it('shows Get App in desktop builds too', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({ desktop: true, hideGitHub: false });
+    await renderFooter({ desktop: true, hideGitHub: false });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    await user.click(screen.getByRole('button', { name: 'Help' }));
 
-    expect(screen.queryByRole('link', { name: 'Get App' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Get App' })).toHaveAttribute('href', '/apps');
   }, 20000);
 
   it('tracks menu open with the visible item keys', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({ enableBusinessFeatures: true });
+    await renderFooter({ enableBusinessFeatures: true });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    await user.click(screen.getByRole('button', { name: 'Help' }));
 
     const openedCall = analyticsTrack.mock.calls.find(
       ([event]) => event?.name === 'home_footer_menu_opened',
@@ -199,9 +233,9 @@ describe('Footer help menu tracking', () => {
 
   it('tracks a unified click event when the invite friend entry is clicked', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({ enableBusinessFeatures: true });
+    await renderFooter({ enableBusinessFeatures: true });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    await user.click(screen.getByRole('button', { name: 'Help' }));
     await user.click(await screen.findByText('Invite a friend'));
 
     expect(analyticsTrack).toHaveBeenCalledWith({
@@ -212,22 +246,22 @@ describe('Footer help menu tracking', () => {
 
   it('does not render the invite friend entry without business features', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({ enableBusinessFeatures: false });
+    await renderFooter({ enableBusinessFeatures: false });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    await user.click(screen.getByRole('button', { name: 'Help' }));
 
     expect(screen.queryByText('Invite a friend')).not.toBeInTheDocument();
   }, 20000);
 
   it('excludes billboard items from the opened keys to keep per-key CTR aligned', async () => {
     const user = userEvent.setup();
-    const view = await renderFooter({
+    await renderFooter({
       billboardItems: [{ key: 'billboard-promo', label: 'Promo', onClick: vi.fn() }],
       enableBusinessFeatures: true,
       homeSidebar: true,
     });
 
-    await user.click(within(view.container).getByRole('button', { name: 'Help' }));
+    await user.click(screen.getByRole('button', { name: 'Help' }));
 
     const openedCall = analyticsTrack.mock.calls.find(
       ([event]) => event?.name === 'home_footer_menu_opened',
@@ -238,5 +272,55 @@ describe('Footer help menu tracking', () => {
     // ...but billboard items (which emit their own billboard_* events) are not,
     // so their CTR denominator never gets an orphaned exposure.
     expect(keys).not.toContain('billboard-promo');
+  }, 20000);
+
+  it.each([
+    ['shows', true],
+    ['hides', false],
+  ])(
+    '%s the deployment bug report entry by the lab',
+    async (_case, bugReportLab) => {
+      const user = userEvent.setup();
+      await renderFooter({
+        bugReportItem: { key: 'reportBug', label: 'Report Bug', onClick: vi.fn() },
+        bugReportLab,
+      });
+
+      await user.click(screen.getByRole('button', { name: 'Help' }));
+      await screen.findByText('Feedback');
+
+      expect(!!screen.queryByText('Report Bug')).toBe(bugReportLab);
+    },
+    20000,
+  );
+
+  it('groups help, product and community entries, each separated once', async () => {
+    const user = userEvent.setup();
+    await renderFooter({
+      bugReportItem: { key: 'reportBug', label: 'Report Bug', onClick: vi.fn() },
+      bugReportLab: true,
+      enableBusinessFeatures: true,
+      hideGitHub: false,
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Help' }));
+    const menu = (await screen.findByText('Docs')).closest('[role="menu"]')!;
+    const sequence = [...menu.querySelectorAll('[role="menuitem"], [role="separator"]')].map(
+      (node) => (node.getAttribute('role') === 'separator' ? '|' : node.textContent),
+    );
+
+    expect(sequence).toEqual([
+      'Invite a friend',
+      '|',
+      'Docs',
+      'Report Bug',
+      'Feedback',
+      '|',
+      'Changelog',
+      'Get App',
+      '|',
+      'Discord',
+      'GitHub',
+    ]);
   }, 20000);
 });

@@ -1,6 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import { ssrfSafeFetch } from '@lobechat/ssrf-safe-fetch';
-import { type FetchLike } from '@modelcontextprotocol/sdk/shared/transport.js';
+import { type FetchLike } from '@modelcontextprotocol/client';
 
 /**
  * Fetch for every server-side request to a user-supplied MCP endpoint (transport, OAuth

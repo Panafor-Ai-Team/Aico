@@ -1,4 +1,3 @@
-import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { z } from 'zod';
 
@@ -6,6 +5,8 @@ import { publicProcedure, router } from '@/libs/trpc/lambda';
 import { marketUserInfo, serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { MarketService } from '@/server/services/market';
 import { SkillSorts } from '@/types/discover';
+
+import { mapMarketError } from './marketError';
 
 const log = debug('lambda-router:market:skill');
 
@@ -18,7 +19,6 @@ const marketProcedure = publicProcedure
       ctx: {
         marketService: new MarketService({
           accessToken: ctx.marketAccessToken,
-          db: ctx.serverDB,
           userInfo: ctx.marketUserInfo,
         }),
       },
@@ -39,13 +39,10 @@ export const skillRouter = router({
       log('getSkillCategories input: %O', input);
 
       try {
-        return await ctx.marketService.getSkillCategories();
+        return await ctx.marketService.getSkillCategories(input);
       } catch (error) {
         log('Error fetching skill categories: %O', error);
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to fetch skill categories',
-        });
+        throw mapMarketError(error, 'Failed to fetch skill categories');
       }
     }),
 
@@ -67,10 +64,7 @@ export const skillRouter = router({
         return await ctx.marketService.getSkillComments(identifier, params);
       } catch (error) {
         log('Error fetching skill comments: %O', error);
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to fetch skill comments',
-        });
+        throw mapMarketError(error, 'Failed to fetch skill comments');
       }
     }),
 
@@ -101,10 +95,7 @@ export const skillRouter = router({
         };
       } catch (error) {
         log('Error fetching skill detail: %O', error);
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to fetch skill detail',
-        });
+        throw mapMarketError(error, 'Failed to fetch skill detail');
       }
     }),
 
@@ -129,10 +120,7 @@ export const skillRouter = router({
         return await ctx.marketService.searchSkill(input ?? {});
       } catch (error) {
         log('Error fetching skill list: %O', error);
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to fetch skill list',
-        });
+        throw mapMarketError(error, 'Failed to fetch skill list');
       }
     }),
 
@@ -145,10 +133,7 @@ export const skillRouter = router({
         return await ctx.marketService.getSkillRatingDistribution(input.identifier);
       } catch (error) {
         log('Error fetching skill rating distribution: %O', error);
-        throw new TRPCError({
-          code: 'INTERNAL_SERVER_ERROR',
-          message: 'Failed to fetch skill rating distribution',
-        });
+        throw mapMarketError(error, 'Failed to fetch skill rating distribution');
       }
     }),
 });

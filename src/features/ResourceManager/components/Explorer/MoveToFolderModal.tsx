@@ -1,13 +1,22 @@
 import { CUSTOM_FOLDER_FILE_TYPE } from '@lobechat/const';
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button, createModal, ModalFooter, toast, useModalContext } from '@lobehub/ui/base-ui';
+import {
+  Button,
+  createModal,
+  Flexbox,
+  Icon,
+  ModalFooter,
+  toast,
+  useModalContext,
+} from '@lobehub/ui';
 import { t as translate } from 'i18next';
 import { FolderIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type FolderTreeItem } from '@/features/ResourceManager/components/FolderTree';
+import InlineErrorText from '@/components/InlineErrorText';
+import { type InlineErrorState, toInlineError } from '@/components/InlineErrorText/errorDetail';
 import FolderTree from '@/features/ResourceManager/components/FolderTree';
+import { type FolderTreeItem } from '@/features/ResourceManager/components/FolderTree';
 import { fileService } from '@/services/file';
 import { useFileStore } from '@/store/file';
 import { useTreeStore } from '@/store/tree';
@@ -28,6 +37,7 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
     const [loadedFolders, setLoadedFolders] = useState<Set<string>>(() => new Set());
     const [isCreatingFolder, setIsCreatingFolder] = useState(false);
+    const [createFolderError, setCreateFolderError] = useState<InlineErrorState | null>(null);
 
     const createFolder = useFileStore((s) => s.createFolder);
     const moveItem = useTreeStore((s) => s.moveItem);
@@ -42,6 +52,7 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
       setLoading(true);
       try {
         const response = await fileService.getKnowledgeItems({
+          includeContentPreview: false,
           knowledgeBaseId,
           parentId: null,
           showFilesInKnowledgeBase: false,
@@ -76,6 +87,7 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
 
         try {
           const response = await fileService.getKnowledgeItems({
+            includeContentPreview: false,
             knowledgeBaseId,
             parentId: folderId,
             showFilesInKnowledgeBase: false,
@@ -96,9 +108,8 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
           setFolders((prevFolders) => {
             const updateFolder = (folders: FolderTreeItem[]): FolderTreeItem[] => {
               return folders.map((folder) => {
-                // Callers pass either the slug or the id (a new folder is
-                // selected by id), so match both.
-                if (folder.slug === folderId || folder.id === folderId) {
+                const folderKey = folder.slug || folder.id;
+                if (folderKey === folderId) {
                   return { ...folder, children: sortedChildren };
                 }
                 if (folder.children) {
@@ -123,6 +134,7 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
       async (folderId: string) => {
         try {
           const response = await fileService.getKnowledgeItems({
+            includeContentPreview: false,
             knowledgeBaseId,
             parentId: folderId,
             showFilesInKnowledgeBase: false,
@@ -143,9 +155,8 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
           setFolders((prevFolders) => {
             const updateFolder = (folders: FolderTreeItem[]): FolderTreeItem[] => {
               return folders.map((folder) => {
-                // Callers pass either the slug or the id (a new folder is
-                // selected by id), so match both.
-                if (folder.slug === folderId || folder.id === folderId) {
+                const folderKey = folder.slug || folder.id;
+                if (folderKey === folderId) {
                   return { ...folder, children: sortedChildren };
                 }
                 if (folder.children) {
@@ -183,6 +194,7 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
     const handleCreateNewFolder = useCallback(async () => {
       try {
         setIsCreatingFolder(true);
+        setCreateFolderError(null);
 
         // Create folder with default "Untitled" name
         const newFolderId = await createFolder(
@@ -205,7 +217,9 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
         setSelectedFolderId(newFolderId);
       } catch (error) {
         console.error('Failed to create folder:', error);
-        toast.error(t('header.actions.createFolderError', { ns: 'file' }));
+        setCreateFolderError(
+          toInlineError(t('FileManager.actions.createFolderFailedRetry'), error),
+        );
       } finally {
         setIsCreatingFolder(false);
       }
@@ -218,7 +232,8 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
       t,
     ]);
 
-    const moveTo = async (targetFolderId: string) => {
+    const handleMove = () => {
+      if (!selectedFolderId) return;
       const { children } = useTreeStore.getState();
       let fromParent = '';
       for (const [parentKey, items] of Object.entries(children)) {
@@ -228,24 +243,28 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
         }
       }
 
-      close();
-      try {
-        // The server also refuses a move under the folder's own subfolder.
-        await moveItem(fileId, fromParent, targetFolderId);
-        toast.success(t('FileManager.actions.moveSuccess'));
-      } catch {
+      void moveItem(fileId, fromParent, selectedFolderId).catch(() => {
         toast.error(t('FileManager.actions.moveError'));
-      }
-    };
-
-    const handleMove = () => {
-      // A folder cannot be moved into itself.
-      if (!selectedFolderId || selectedFolderId === fileId) return;
-      void moveTo(selectedFolderId);
+      });
+      toast.success(t('FileManager.actions.moveSuccess'));
+      close();
     };
 
     const handleMoveToRoot = () => {
-      void moveTo('');
+      const { children } = useTreeStore.getState();
+      let fromParent = '';
+      for (const [parentKey, items] of Object.entries(children)) {
+        if (items.some((i) => i.id === fileId)) {
+          fromParent = parentKey;
+          break;
+        }
+      }
+
+      void moveItem(fileId, fromParent, '').catch(() => {
+        toast.error(t('FileManager.actions.moveError'));
+      });
+      toast.success(t('FileManager.actions.moveSuccess'));
+      close();
     };
 
     return (
@@ -256,7 +275,6 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
               icon={<Icon icon={FolderIcon} />}
               loading={isCreatingFolder}
               size="small"
-              type="default"
               onClick={handleCreateNewFolder}
             >
               {t('header.actions.newFolder', { ns: 'file' })}
@@ -283,17 +301,18 @@ const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
               />
             )}
           </Flexbox>
+          {createFolderError && (
+            <div style={{ marginTop: 12 }}>
+              <InlineErrorText detail={createFolderError.detail}>
+                {createFolderError.summary}
+              </InlineErrorText>
+            </div>
+          )}
         </Flexbox>
         <ModalFooter>
           <Button onClick={close}>{t('cancel', { ns: 'common' })}</Button>
-          <Button type="default" onClick={handleMoveToRoot}>
-            {t('FileManager.actions.moveToRoot')}
-          </Button>
-          <Button
-            disabled={!selectedFolderId || selectedFolderId === fileId}
-            type="primary"
-            onClick={handleMove}
-          >
+          <Button onClick={handleMoveToRoot}>{t('FileManager.actions.moveToRoot')}</Button>
+          <Button disabled={!selectedFolderId} variant="primary" onClick={handleMove}>
             {t('FileManager.actions.moveHere')}
           </Button>
         </ModalFooter>

@@ -1,7 +1,7 @@
 'use client';
 
 import { formatPriceByCurrency } from '@lobechat/utils';
-import { createStaticStyles } from 'antd-style';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
 import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
@@ -10,14 +10,14 @@ import {
   isPiPricingProvider,
 } from '@/features/ModelSwitchPanel/hooks/useModelDetailPanel';
 
-const styles = createStaticStyles(({ css }) => ({
-  amount: css`
-    display: inline-flex;
-    gap: 3px;
-    align-items: center;
-    font-variant-numeric: tabular-nums;
-  `,
-}));
+const styles = stylex.create({
+  amount: {
+    alignItems: 'center',
+    display: 'inline-flex',
+    fontVariantNumeric: 'tabular-nums',
+    gap: 3,
+  },
+});
 
 /**
  * Pre-generation estimate: π for managed / branding providers (what the wallet
@@ -28,12 +28,12 @@ export const GenerationCostEstimate = memo<{ costUsd?: number; provider?: string
     if (typeof costUsd !== 'number' || !Number.isFinite(costUsd) || costUsd <= 0) return null;
 
     return isPiPricingProvider(provider) ? (
-      <span className={styles.amount}>
+      <span {...stylex.props(styles.amount)}>
         ~ {formatPiRate(costUsd)}
         <PiTokenIcon size={12} />
       </span>
     ) : (
-      <span className={styles.amount}>~ ${formatPriceByCurrency(costUsd)}</span>
+      <span {...stylex.props(styles.amount)}>~ ${formatPriceByCurrency(costUsd)}</span>
     );
   },
 );

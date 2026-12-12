@@ -4,7 +4,7 @@ import type { ProviderResponseDiagnostics } from '../../types/providerDiagnostic
 import {
   recordOpenAIChatCompletionChunk,
   recordOpenAIChatCompletionResponse,
-} from '../openaiCompatibleFactory/providerDiagnostics';
+} from '../openaiCompatible/providerDiagnostics';
 import {
   appendRawProviderEvent,
   captureRawProviderResponse,

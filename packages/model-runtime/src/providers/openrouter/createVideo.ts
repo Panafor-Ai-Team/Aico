@@ -1,7 +1,7 @@
 import { BRANDING_NAME, OFFICIAL_URL } from '@lobechat/const';
 import createDebug from 'debug';
 
-import type { CreateVideoOptions } from '../../core/openaiCompatibleFactory';
+import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import { readProviderReportedCost } from '../../core/usageConverters/openai';
 import type {
   CreateVideoPayload,
@@ -153,5 +153,5 @@ export const createOpenRouterVideo = async (
     throw new Error('Invalid response: missing id');
   }
 
-  return { inferenceId: data.id };
+  return { completionMode: 'polling', inferenceId: data.id };
 };

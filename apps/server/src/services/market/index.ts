@@ -1,21 +1,53 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
 import { type LobeToolManifest } from '@lobechat/context-engine';
-import { type LobeChatDatabase } from '@lobechat/database';
-import { MarketSDK, type OrgRef, orgRefToPathSegment } from '@lobehub/market-sdk';
+import { CacheRevalidate, CacheTag } from '@lobechat/types';
+import {
+  MarketSDK,
+  type OrgRef,
+  orgRefToPathSegment,
+  type RunBuildInToolsContext,
+} from '@lobehub/market-sdk';
 import debug from 'debug';
 import { type NextRequest } from 'next/server';
+import pMap from 'p-map';
 
 import { type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { generateTrustedClientToken, getTrustedClientTokenForSession } from '@/libs/trusted-client';
+import { redisService } from '@/server/services/redis';
+import {
+  createSandboxStorageClient,
+  type SandboxStorageClient,
+} from '@/server/services/sandbox/storageFiles';
+import { getToolAccessDeniedError } from '@/server/services/toolExecution/errorClassification';
 
-import { listSkillToolsWithLiveFallback } from './listSkillToolsWithLiveFallback';
-import { getSkillCategoriesFromCatalog, getSkillFromCatalog, searchSkills } from './skillCatalog';
+import {
+  listSkillToolsWithLiveFallback,
+  type SkillToolsClient,
+} from './listSkillToolsWithLiveFallback';
 
 const log = debug('lobe-server:market-service');
 
 const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
+/** Applies to `listConnections` and to each provider's tool-list request. */
 export const LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS = 3_000;
+/** Max providers whose tool lists are fetched at once during discovery. */
+export const LOBEHUB_SKILL_DISCOVERY_CONCURRENCY = 5;
 export const LOBEHUB_SKILL_EXECUTION_TIMEOUT_MS = 120_000;
+
+/**
+ * Provider display names for skill manifests. `connection.providerName` is the
+ * *user's* display name on that provider (e.g. "LiJian" instead of "Linear"),
+ * not the provider's own name. Static map — importing LOBEHUB_SKILL_PROVIDERS
+ * pulls in react-icons (client-side only). Keep in sync with lobehubSkill.ts.
+ */
+const LOBEHUB_SKILL_PROVIDER_LABELS: Record<string, string> = {
+  github: 'GitHub',
+  linear: 'Linear',
+  microsoft: 'Outlook Calendar',
+  notion: 'Notion',
+  posthog: 'PostHog',
+  twitter: 'X',
+  vercel: 'Vercel',
+};
 
 // ============================== Helper Functions ==============================
 
@@ -46,15 +78,47 @@ export interface LobehubSkillExecuteResult {
   success: boolean;
 }
 
+/** A query or header parameter forwarded through the Market OAuth proxy. */
+export interface MarketOAuthProxyParameter {
+  /** Where the provider request should receive the parameter. */
+  in: 'header' | 'query';
+  /** Provider request parameter name. */
+  name: string;
+  /** Provider request parameter value. */
+  value: number | string;
+}
+
+/** Input for one authenticated provider request through Market. */
+export interface MarketOAuthProxyRequest {
+  /** Optional JSON body forwarded to the provider. */
+  body?: unknown;
+  /** Relative provider API path. */
+  endpoint: string;
+  /** HTTP method used for the provider request. */
+  method: 'DELETE' | 'GET' | 'PATCH' | 'POST' | 'PUT';
+  /** Optional query and header parameters forwarded to the provider. */
+  parameters?: MarketOAuthProxyParameter[];
+  /** Market OAuth provider identifier. */
+  provider: string;
+  signal?: AbortSignal;
+}
+
+/** Provider response returned through the Market OAuth proxy. */
+export interface MarketOAuthProxyResponse {
+  /** Parsed provider response body. */
+  data: unknown;
+  /** Provider-compatible HTTP status returned by Market. */
+  status: number;
+}
+
 export interface MarketServiceOptions {
+  /** Access token from OIDC flow (user token) */
   accessToken?: string;
   /** Client credentials for M2M authentication */
   clientCredentials?: {
     clientId: string;
     clientSecret: string;
   };
-  /** Self-hosted skill catalog DB; when set, skill browse reads never hit market.lobehub.com */
-  db?: LobeChatDatabase;
   /**
    * Owner account id for organization-scoped operations.
    *
@@ -97,16 +161,31 @@ export interface MarketServiceOptions {
  */
 export class MarketService {
   market: MarketSDK;
-  private db?: LobeChatDatabase;
+
+  private readonly oauthProxyHeaders: Record<string, string>;
+
+  /**
+   * Who the cached skill tool lists belong to. A service built without a user
+   * (M2M credentials, a bare trusted token) has no scope and skips the cache.
+   */
+  private readonly skillCacheScope?: string;
 
   constructor(options: MarketServiceOptions = {}) {
     const { accessToken, userInfo, clientCredentials, trustedClientToken, ownerAccountId } =
       options;
-    this.db = options.db;
+    this.skillCacheScope = userInfo?.userId;
 
     // Use provided trustedClientToken or generate from userInfo
     const resolvedTrustedClientToken =
       trustedClientToken || (userInfo ? generateTrustedClientToken(userInfo) : undefined);
+
+    this.oauthProxyHeaders = {
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(ownerAccountId === undefined
+        ? {}
+        : { 'x-lobe-owner-account-id': String(ownerAccountId) }),
+      ...(resolvedTrustedClientToken ? { 'x-lobe-trust-token': resolvedTrustedClientToken } : {}),
+    };
 
     this.market = new MarketSDK({
       accessToken,
@@ -142,6 +221,78 @@ export class MarketService {
       trustedClientToken,
     });
   }
+
+  /**
+   * Proxies an authenticated HTTP request through a Market-owned OAuth connection.
+   *
+   * Use when:
+   * - A server feature needs a provider API endpoint not exposed as a Market skill tool
+   * - OAuth credentials must remain inside Market
+   *
+   * Expects:
+   * - The service was created with user or trusted-client authentication
+   * - `endpoint` is relative to the registered provider API base URL
+   *
+   * Returns:
+   * - The parsed provider body and provider-compatible HTTP status
+   */
+  proxyOAuthRequest = async ({
+    body,
+    endpoint,
+    method,
+    parameters,
+    provider,
+    signal,
+  }: MarketOAuthProxyRequest): Promise<MarketOAuthProxyResponse> => {
+    const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+    const url = new URL(
+      `/api/v1/proxy/${encodeURIComponent(provider)}${normalizedEndpoint}`,
+      MARKET_BASE_URL,
+    );
+    const forwardedHeaders: Record<string, string> = {};
+
+    for (const parameter of parameters ?? []) {
+      if (parameter.in === 'query') {
+        url.searchParams.set(parameter.name, String(parameter.value));
+      } else if (
+        !['authorization', 'x-lobe-owner-account-id', 'x-lobe-trust-token'].includes(
+          parameter.name.toLowerCase(),
+        )
+      ) {
+        forwardedHeaders[parameter.name] = String(parameter.value);
+      }
+    }
+
+    // Block identity headers case-insensitively above, then add only the
+    // server-resolved identity used to authenticate this request to Market.
+    Object.assign(forwardedHeaders, this.oauthProxyHeaders);
+
+    // NOTICE:
+    // Request an uncompressed Market response because the OAuth proxy currently preserves the
+    // provider's `content-encoding` header after its upstream body has already been decompressed.
+    // This makes Node surface `terminated` and Bun surface `ZlibError` while reading valid 200s.
+    // Source/context: local GitHub proxy verification on 2026-08-30 against
+    // `https://market.lobehub.com/api/v1/proxy/github/*`.
+    // Remove once Market strips stale upstream encoding headers or streams the encoded body intact.
+    forwardedHeaders['Accept-Encoding'] = 'identity';
+
+    // Market owns and injects the provider token. This request carries only the
+    // authenticated LobeHub caller identity plus the provider request payload.
+    if (
+      body !== undefined &&
+      !Object.keys(forwardedHeaders).some((key) => key.toLowerCase() === 'content-type')
+    ) {
+      forwardedHeaders['Content-Type'] = 'application/json';
+    }
+    const response = await fetch(url, {
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: forwardedHeaders,
+      method,
+      signal,
+    });
+
+    return { data: (await response.json()) as unknown, status: response.status };
+  };
 
   // ============================== Feedback Methods ==============================
 
@@ -267,12 +418,9 @@ export class MarketService {
   /**
    * List available tools for a provider
    */
-  async listSkillTools(providerId: string) {
+  async listSkillTools(providerId: string, options?: { timeoutMs?: number }) {
     return listSkillToolsWithLiveFallback(
-      this.market.skills as {
-        listLiveTools?: (providerId: string) => Promise<any>;
-        listTools: (providerId: string) => Promise<any>;
-      },
+      this.market.skills as SkillToolsClient,
       providerId,
       (error) => {
         log(
@@ -281,6 +429,33 @@ export class MarketService {
           error,
         );
       },
+      options?.timeoutMs,
+    );
+  }
+
+  /**
+   * The live tool list of one connected skill, remembered per connection for
+   * ten minutes.
+   *
+   * Discovery runs on every send and `tools/live` is a round trip to the
+   * provider's MCP server (150ms for GitHub, up to a second for Notion) for
+   * an answer that changes when the provider ships tools, not per turn. The
+   * key carries the connection's identity (`createdAt`, provider user), so a
+   * re-connected skill starts from a fresh read; an empty or failed list is
+   * never remembered. The connection list itself stays live so a newly
+   * connected skill shows up on the next send.
+   */
+  private async listSkillToolsForConnection(
+    connection: { createdAt?: string; providerUserId?: string },
+    providerId: string,
+  ) {
+    const read = () =>
+      this.listSkillTools(providerId, { timeoutMs: LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS });
+    if (!this.skillCacheScope) return read();
+
+    return redisService.skillTools.remember(
+      { connection, providerId, userId: this.skillCacheScope },
+      read,
     );
   }
 
@@ -319,14 +494,10 @@ export class MarketService {
   /**
    * Export file from sandbox to upload URL
    */
-  async exportFile(params: { path: string; topicId: string; uploadUrl: string; userId: string }) {
-    const { path, uploadUrl, topicId, userId } = params;
+  async exportFile(params: { path: string; uploadUrl: string }, context: RunBuildInToolsContext) {
+    const { path, uploadUrl } = params;
 
-    return this.market.plugins.runBuildInTool(
-      'exportFile',
-      { path, uploadUrl },
-      { topicId, userId },
-    );
+    return this.market.plugins.runBuildInTool('exportFile', { path, uploadUrl }, context);
   }
 
   /**
@@ -449,16 +620,18 @@ export class MarketService {
   }) {
     log('searchSkill: %O', params);
 
-    if (this.db) {
-      try {
-        return await searchSkills(this.db, params);
-      } catch (error) {
-        // Missing/empty skill_catalog (fresh deployment): serve upstream.
-        log('searchSkill: catalog unavailable, falling back to market: %O', error);
-      }
-    }
-
-    const result = await this.market.marketSkills.getSkillList(params);
+    // Cache the catalogue the same way every other discover list is cached
+    // (see DiscoverService.getMcpList). Without this the skill store was the one
+    // browse surface that hit Market on every open and every page, which is why
+    // it — alone among the store's tabs — went down whenever the upstream was
+    // throttled or a credential went stale. The MCP tab looked healthy through
+    // the same incidents only because it was being served from this cache.
+    const result = await this.market.marketSkills.getSkillList(params, {
+      next: {
+        revalidate: CacheRevalidate.List,
+        tags: [CacheTag.Discover, CacheTag.Skills],
+      },
+    });
 
     log('searchSkill response: %O', result);
 
@@ -470,15 +643,6 @@ export class MarketService {
    */
   async getSkillDetail(identifier: string, options?: { locale?: string; version?: string }) {
     log('getSkillDetail: %s, options: %O', identifier, options);
-
-    if (this.db) {
-      try {
-        const hit = await getSkillFromCatalog(this.db, identifier);
-        if (hit) return hit;
-      } catch (error) {
-        log('getSkillDetail: catalog unavailable, falling back to market: %O', error);
-      }
-    }
 
     const result = await this.market.marketSkills.getSkillDetail(identifier, options);
 
@@ -499,39 +663,25 @@ export class MarketService {
       sort?: 'createdAt' | 'upvotes';
     },
   ) {
-    log('getSkillComments: %s, params: %O (local catalog)', identifier, params);
+    log('getSkillComments: %s, params: %O', identifier, params);
 
-    // The catalog has no comments; an empty page keeps the store independent.
-    return {
-      currentPage: params?.page ?? 1,
-      items: [],
-      pageSize: params?.pageSize ?? 20,
-      totalCount: 0,
-      totalPages: 0,
-    };
+    return this.market.marketSkills.getComments(identifier, params);
   }
 
   /**
    * Get skill rating distribution from market
    */
   async getSkillRatingDistribution(identifier: string) {
-    log('getSkillRatingDistribution: %s (local catalog)', identifier);
+    log('getSkillRatingDistribution: %s', identifier);
 
-    // No ratings in the catalog; zeros instead of an upstream request.
-    return { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, totalCount: 0 };
+    return this.market.marketSkills.getRatingDistribution(identifier);
   }
 
   /**
-   * Get skill download URL.
-   *
-   * Points at our own route (`/market/skills/:id/download`), which serves the
-   * ZIP from the read-only `SKILL_ZIP_DIR` mount — no request to
-   * market.lobehub.com. `version` is accepted for signature compatibility; the
-   * catalog stores one archive per identifier.
+   * Get skill download URL from market
    */
-  getSkillDownloadUrl(identifier: string, _version?: string): string {
-    const base = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || '';
-    return `${base}/market/skills/${encodeURIComponent(identifier)}/download`;
+  getSkillDownloadUrl(identifier: string, version?: string): string {
+    return this.market.marketSkills.getDownloadUrl(identifier, version);
   }
 
   /**
@@ -546,18 +696,10 @@ export class MarketService {
   /**
    * Get skill categories
    */
-  async getSkillCategories() {
-    log('getSkillCategories');
+  async getSkillCategories(params?: { locale?: string; q?: string }) {
+    log('getSkillCategories: %O', params);
 
-    if (this.db) {
-      try {
-        return await getSkillCategoriesFromCatalog(this.db);
-      } catch (error) {
-        log('getSkillCategories: catalog unavailable, falling back to market: %O', error);
-      }
-    }
-
-    return this.market.marketSkills.getCategories();
+    return this.market.marketSkills.getCategories(params);
   }
 
   /**
@@ -576,9 +718,7 @@ export class MarketService {
     try {
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
-          const error = new Error(
-            `${BRANDING_NAME} Skill execution timed out after ${timeoutMs}ms`,
-          );
+          const error = new Error(`LobeHub Skill execution timed out after ${timeoutMs}ms`);
           error.name = 'TimeoutError';
           reject(error);
           abortController.abort(error);
@@ -610,8 +750,10 @@ export class MarketService {
           dataMessage = JSON.stringify(response.data);
         }
 
-        const message =
-          responseError?.message || dataMessage || `${BRANDING_NAME} Skill call failed`;
+        const message = responseError?.message || dataMessage || 'LobeHub Skill call failed';
+        const denial = getToolAccessDeniedError(responseError, message);
+        if (denial)
+          return { content: JSON.stringify({ error: denial }), error: denial, success: false };
 
         return {
           content: message,
@@ -644,6 +786,27 @@ export class MarketService {
       // Extract it so the content is not empty on failure.
       const errorBody = (err as any).errorBody;
       const skillError = errorBody?.error;
+      const denial = getToolAccessDeniedError(error, err.message);
+      if (denial)
+        return { content: JSON.stringify({ error: denial }), error: denial, success: false };
+
+      // Market's auth middleware answers with a flat OAuth-style body, e.g.
+      // `{ error: 'invalid_trust_token', error_description: 'Token expired' }`.
+      // Keep the description so the model can tell an expired token from a
+      // revoked authorization, and the code so callers can react to it.
+      if (typeof skillError === 'string') {
+        const description =
+          typeof errorBody.error_description === 'string' ? errorBody.error_description : undefined;
+        return {
+          content: JSON.stringify({ error: skillError, error_description: description }),
+          error: {
+            code: skillError,
+            message: description ? `${skillError}: ${description}` : skillError,
+          },
+          success: false,
+        };
+      }
+
       const content = skillError ? JSON.stringify(skillError) : err.message;
 
       return {
@@ -659,18 +822,41 @@ export class MarketService {
     }
   }
 
+  /** The provider ids of the user's LobeHub Skills connections, without listing their tools. */
+  async listLobehubSkillProviderIds(): Promise<string[]> {
+    const { connections } = await this.market.connect.listConnections({
+      signal: AbortSignal.timeout(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS),
+    });
+    return (connections ?? [])
+      .map((connection) => (connection as { providerId?: string }).providerId)
+      .filter((providerId): providerId is string => !!providerId);
+  }
+
   /**
    * Fetch LobeHub Skills manifests from Market API
    * Gets user's connected skills and builds tool manifests for agent execution
    *
+   * @param options.onError - Called for each failure the method absorbs: a
+   * provider whose tools could not be listed (with its `providerId`), or the
+   * connection lookup itself (without one). Lets callers tell degraded
+   * discovery apart from a user with no connected skills.
+   * @param options.providerIds - Only build manifests for these providers. The
+   * tool list of any other connection is never requested.
    * @returns Array of tool manifests for connected skills
    */
-  async getLobehubSkillManifests(): Promise<LobeToolManifest[]> {
+  async getLobehubSkillManifests(options?: {
+    onError?: (error: unknown, providerId?: string) => void;
+    providerIds?: string[];
+  }): Promise<LobeToolManifest[]> {
     try {
       // 1. Get user's connected skills
-      const { connections } = await this.market.connect.listConnections({
+      const { connections: allConnections } = await this.market.connect.listConnections({
         signal: AbortSignal.timeout(LOBEHUB_SKILL_DISCOVERY_TIMEOUT_MS),
       });
+      const providerIds = options?.providerIds && new Set(options.providerIds);
+      const connections = providerIds
+        ? allConnections?.filter((connection) => providerIds.has((connection as any).providerId))
+        : allConnections;
       if (!connections || connections.length === 0) {
         log('getLobehubSkillManifests: no connected skills found');
         return [];
@@ -678,69 +864,63 @@ export class MarketService {
 
       log('getLobehubSkillManifests: found %d connected skills', connections.length);
 
-      // 2. Fetch tools for each connection and build manifests
-      const manifests: LobeToolManifest[] = [];
-
-      for (const connection of connections) {
-        try {
+      // 2. Fetch tools for connections concurrently (bounded). This runs on the
+      // execAgent send path, so one slow provider must not serialize the rest;
+      // pMap keeps the manifests in connection order.
+      const manifests = await pMap(
+        connections,
+        async (connection): Promise<LobeToolManifest | undefined> => {
           // Connection returns providerId (e.g., 'twitter', 'linear'), not numeric id
           const providerId = (connection as any).providerId;
-          if (!providerId) {
-            log('getLobehubSkillManifests: connection missing providerId: %O', connection);
-            continue;
+          try {
+            if (!providerId) {
+              log('getLobehubSkillManifests: connection missing providerId: %O', connection);
+              return;
+            }
+            const icon = (connection as any).icon;
+            const providerLabel = LOBEHUB_SKILL_PROVIDER_LABELS[providerId] || providerId;
+
+            const { tools, instruction } = await this.listSkillToolsForConnection(
+              connection,
+              providerId,
+            );
+            if (!tools || tools.length === 0) return;
+
+            const manifest: LobeToolManifest = {
+              api: tools.map((tool: any) => ({
+                description: tool.description || '',
+                name: tool.name,
+                parameters: tool.inputSchema || { properties: {}, type: 'object' },
+              })),
+              identifier: providerId,
+              meta: {
+                avatar: icon || '🔗',
+                description: `LobeHub Skill: ${providerLabel}`,
+                tags: ['lobehub-skill', providerId],
+                title: providerLabel,
+              },
+              systemRole: instruction || undefined,
+              type: 'builtin',
+            };
+
+            log(
+              'getLobehubSkillManifests: built manifest for %s with %d tools',
+              providerId,
+              tools.length,
+            );
+            return manifest;
+          } catch (error) {
+            log('getLobehubSkillManifests: failed to fetch tools for connection: %O', error);
+            options?.onError?.(error, providerId);
           }
-          const icon = (connection as any).icon;
+        },
+        { concurrency: LOBEHUB_SKILL_DISCOVERY_CONCURRENCY },
+      );
 
-          // Look up the provider's display name from the static registry.
-          // connection.providerName is the *user's* display name on that provider,
-          // NOT the provider's own name (e.g., "LiJian" instead of "Linear").
-          // Static label map — avoids importing LOBEHUB_SKILL_PROVIDERS which
-          // pulls in react-icons (client-side only). Keep in sync with lobehubSkill.ts.
-          const PROVIDER_LABELS: Record<string, string> = {
-            github: 'GitHub',
-            linear: 'Linear',
-            microsoft: 'Outlook Calendar',
-            notion: 'Notion',
-            posthog: 'PostHog',
-            twitter: 'X',
-            vercel: 'Vercel',
-          };
-          const providerLabel = PROVIDER_LABELS[providerId] || providerId;
-
-          const { tools, instruction } = await this.listSkillTools(providerId);
-          if (!tools || tools.length === 0) continue;
-
-          const manifest: LobeToolManifest = {
-            api: tools.map((tool: any) => ({
-              description: tool.description || '',
-              name: tool.name,
-              parameters: tool.inputSchema || { properties: {}, type: 'object' },
-            })),
-            identifier: providerId,
-            meta: {
-              avatar: icon || '🔗',
-              description: `${BRANDING_NAME} Skill: ${providerLabel}`,
-              tags: ['lobehub-skill', providerId],
-              title: providerLabel,
-            },
-            systemRole: instruction || undefined,
-            type: 'builtin',
-          };
-
-          manifests.push(manifest);
-          log(
-            'getLobehubSkillManifests: built manifest for %s with %d tools',
-            providerId,
-            tools.length,
-          );
-        } catch (error) {
-          log('getLobehubSkillManifests: failed to fetch tools for connection: %O', error);
-        }
-      }
-
-      return manifests;
+      return manifests.filter((manifest): manifest is LobeToolManifest => !!manifest);
     } catch (error) {
       log('getLobehubSkillManifests: error fetching skills: %O', error);
+      options?.onError?.(error);
       return [];
     }
   }
@@ -826,6 +1006,21 @@ export class MarketService {
     const result = await response.json();
     log('uploadCredFile success: fileHashId=%s', result.fileHashId);
     return result;
+  }
+
+  /**
+   * Client for the persistent sandbox workspace's file API.
+   *
+   * Not on the SDK yet, so it is hand-written against the same endpoints; it
+   * lives in its own module and only borrows this service's auth headers, so
+   * replacing it with the generated client later is a deletion. The workspace it
+   * addresses is always the one the caller's signed entitlement names.
+   */
+  getSandboxStorageClient(): SandboxStorageClient {
+    return createSandboxStorageClient({
+      baseURL: MARKET_BASE_URL,
+      headers: this.oauthProxyHeaders,
+    });
   }
 
   // ============================== Direct SDK Access ==============================

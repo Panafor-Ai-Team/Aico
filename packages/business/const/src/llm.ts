@@ -1,5 +1,9 @@
 import { MANAGED_PROVIDER_ID, type ManagedProviderId } from './managedProvider';
 
+/** Decision model selecting the Agents that reply in a channel. */
+export const DEFAULT_CHANNEL_ROUTING_MODEL = 'jev-1.14.0';
+export const DEFAULT_CHANNEL_ROUTING_PROVIDER = 'typesafe';
+
 /**
  * Default embedding provider.
  *
@@ -87,3 +91,31 @@ export const toLiveManagedModelId = (
 /** Onboarding / first-agent defaults must stay on the managed surface. */
 export const DEFAULT_ONBOARDING_MODEL = DEFAULT_MODEL;
 export const DEFAULT_ONBOARDING_PROVIDER: ManagedProviderId = MANAGED_PROVIDER_ID;
+
+/** Bot wake decision model (upstream channel/bot feature). */
+export const DEFAULT_BOT_WAKE_ENGINE: 'chat' | 'decision' = 'decision';
+export const DEFAULT_BOT_WAKE_MODEL = 'gpt-6-luna:decision';
+export const DEFAULT_BOT_WAKE_PROVIDER = 'openai';
+
+/** Speech-to-text model for text-only heterogeneous runtimes. */
+export const DEFAULT_ASR_MODEL = 'gpt-4o-mini-transcribe';
+export const DEFAULT_ASR_PROVIDER = 'openai';
+
+/** Acceptance review prediction judge model (must be vision-capable). */
+export const DEFAULT_REVIEW_PREDICT_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_REVIEW_PREDICT_PROVIDER = 'google';
+
+/** Acceptance dispute arbitration panel. */
+export const DEFAULT_ACCEPTANCE_DISPUTE_PANEL: { model: string; provider: string }[] = [
+  { model: 'claude-sonnet-5', provider: 'anthropic' },
+  { model: 'gemini-3.8-flash', provider: 'google' },
+  { model: 'deepseek-v4-flash', provider: 'deepseek' },
+];
+
+/** Verify judge model (must be vision-capable). */
+export const DEFAULT_VERIFY_MODEL = 'glm-5.3-flash';
+export const DEFAULT_VERIFY_PROVIDER = 'zhipu';
+
+/** Acceptance requirement planner model. */
+export const DEFAULT_VERIFY_PLAN_MODEL = 'deepseek-flash';
+export const DEFAULT_VERIFY_PLAN_PROVIDER = 'deepseek';

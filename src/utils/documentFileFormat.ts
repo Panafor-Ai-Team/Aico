@@ -74,12 +74,18 @@ export const getDocumentFileFormat = (document: DocumentRenderModeFields): Docum
   }
 
   const extension = getExtension(basename) ?? 'txt';
+  const language =
+    renderMode.mode === 'highlight'
+      ? renderMode.language
+      : renderMode.mode === 'html'
+        ? 'html'
+        : extension;
 
   return {
     extension,
     filename: basename,
-    language: renderMode.language,
+    language,
     mimeType: withCharset(MIME_BY_EXTENSION[extension] ?? 'text/plain'),
-    previewKind: renderMode.language === 'html' ? 'html' : 'code',
+    previewKind: language === 'html' ? 'html' : 'code',
   };
 };

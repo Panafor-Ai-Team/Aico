@@ -17,7 +17,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/database/models/aicoBilling', () => ({
-  AicoBillingModel: vi.fn().mockImplementation(() => ({ getUserWallet: mocks.getUserWallet })),
+  AicoBillingModel: vi.fn().mockImplementation(function () {
+    return { getUserWallet: mocks.getUserWallet };
+  }),
 }));
 
 vi.mock('@/server/modules/ModelRuntime', () => ({

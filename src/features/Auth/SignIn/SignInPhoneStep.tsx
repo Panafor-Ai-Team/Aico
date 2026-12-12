@@ -1,18 +1,18 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Flexbox, Icon, Input, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Form, type FormInstance, type InputRef } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Button, createStaticStyles,Flexbox, Icon, Input, Text } from '@lobehub/ui';
+import { Form, type FormInstance } from '@lobehub/ui/form';
 import { Smartphone } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { OtpCodeInput } from '@/features/Auth/OtpCodeInput';
 import AuthCard from '@/features/AuthCard';
 import { AuthAgreement, useAuthAgreement } from '@/features/AuthShell';
 import { isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
+
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   inlineLink: css`
@@ -23,33 +23,35 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 export interface SignInPhoneStepProps {
+  agreementChecked?: boolean;
   loading: boolean;
   onBackToEmail: () => void;
   onResend: () => Promise<void>;
-  onSendOtp: (values: { phoneNumber: string }) => Promise<void>;
-  onVerifyOtp: (values: { code: string }) => Promise<void>;
   otpForm: FormInstance<{ code: string }>;
   phoneDisplay?: string;
   phoneForm: FormInstance<{ phoneNumber: string }>;
   resending: boolean;
+  setAgreementChecked?: (checked: boolean) => void;
   step: 'phone' | 'phoneOtp';
 }
 
 export const SignInPhoneStep = ({
+  agreementChecked: agreementCheckedProp,
   loading,
   onBackToEmail,
-  onSendOtp,
-  onVerifyOtp,
   onResend,
   otpForm,
   phoneDisplay,
   phoneForm,
   resending,
+  setAgreementChecked: setAgreementCheckedProp,
   step,
 }: SignInPhoneStepProps) => {
   const { t } = useTranslation('auth');
-  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
-  const phoneInputRef = useRef<InputRef>(null);
+  const localAgreement = useAuthAgreement();
+  const agreementChecked = agreementCheckedProp ?? localAgreement.agreementChecked;
+  const setAgreementChecked = setAgreementCheckedProp ?? localAgreement.setAgreementChecked;
+  const phoneInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (step === 'phone') phoneInputRef.current?.focus();
@@ -61,16 +63,17 @@ export const SignInPhoneStep = ({
         <Text style={{ marginBottom: 16 }} type="secondary">
           {t('betterAuth.signin.phone.otpDescription', { phone: phoneDisplay })}
         </Text>
-        <Form form={otpForm} layout="vertical" onFinish={(values) => void onVerifyOtp(values)}>
-          <Form.Item
+        <Form form={otpForm} gap={0} layout="vertical" variant="plain">
+          <Form.Field
             name="code"
-            rules={[
-              { message: t('betterAuth.verifyPhone.otp.required'), required: true },
-              { len: 6, message: t('betterAuth.verifyPhone.otp.length') },
-            ]}
+            style={FIELD_STYLE}
+            validate={(value: string) => {
+              if (!value) return t('betterAuth.verifyPhone.otp.required');
+              if (value.length !== 6) return t('betterAuth.verifyPhone.otp.length');
+            }}
           >
             <OtpCodeInput autoFocus />
-          </Form.Item>
+          </Form.Field>
           <Button block htmlType="submit" loading={loading} size="large" type="primary">
             {t('betterAuth.signin.phone.submitOtp')}
           </Button>
@@ -111,26 +114,16 @@ export const SignInPhoneStep = ({
       <Text style={{ marginBottom: 16 }} type="secondary">
         {t('betterAuth.signin.phone.description')}
       </Text>
-      <Form
-        form={phoneForm}
-        layout="vertical"
-        onFinish={(values) =>
-          continueWithAgreement(() => {
-            void onSendOtp(values);
-          })
-        }
-      >
-        <Form.Item
+      <Form form={phoneForm} gap={0} layout="vertical" variant="plain">
+        <Form.Field
           name="phoneNumber"
-          rules={[
-            { message: t('betterAuth.verifyPhone.phone.required'), required: true },
-            {
-              validator: async (_, value) => {
-                if (!value || isValidIranianPhoneNumber(String(value))) return;
-                throw new Error(t('betterAuth.verifyPhone.phone.invalid'));
-              },
-            },
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.verifyPhone.phone.required');
+            if (!isValidIranianPhoneNumber(String(value))) {
+              return t('betterAuth.verifyPhone.phone.invalid');
+            }
+          }}
         >
           <Input
             autoComplete="tel"
@@ -140,7 +133,7 @@ export const SignInPhoneStep = ({
             ref={phoneInputRef}
             size="large"
           />
-        </Form.Item>
+        </Form.Field>
         <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
         <Button block htmlType="submit" loading={loading} size="large" type="primary">
           {t('betterAuth.signin.phone.sendCode')}

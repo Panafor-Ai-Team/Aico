@@ -1,5 +1,5 @@
-import { Button } from '@lobehub/ui/base-ui';
-import { ModelProvider } from 'model-bank';
+import { Button } from '@lobehub/ui';
+import { ModelProvider } from 'model-bank/modelProvider';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
@@ -52,7 +52,7 @@ const ChatInvalidAPIKey = memo<ChatInvalidAPIKeyProps>(({ id, provider }) => {
       title={t(`unlock.apiKey.title`, { name: providerName, ns: 'error' })}
       action={
         <Button
-          type={'primary'}
+          variant={'primary'}
           onClick={() => {
             navigate(urlJoin('/settings/provider', provider || 'all'));
             deleteMessage(id);

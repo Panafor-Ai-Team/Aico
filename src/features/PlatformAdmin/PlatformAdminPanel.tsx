@@ -6,9 +6,22 @@
  */
 
 import { uuid } from '@lobechat/utils';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, Select, Switch, Tabs, toast } from '@lobehub/ui/base-ui';
-import { Form, Input, InputNumber, Table } from 'antd';
+import {
+  Block,
+  Button,
+  Flexbox,
+  Input,
+  InputNumber,
+  Select,
+  Switch,
+  Table,
+  Tabs,
+  Tag,
+  Text,
+  TextArea,
+  toast,
+} from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { Building2Icon, RefreshCwIcon, ShieldIcon, WalletIcon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -25,6 +38,7 @@ import {
 import { groupedNumberInputProps } from '@/features/AicoBilling/groupedNumberInput';
 import { formatIsolatedCoefficient } from '@/features/AicoBilling/piToken';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
+import { EMAIL_REGEX } from '@/features/Auth/SignIn/SignInEmailStep';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import {
   ManualReasonInput,
@@ -55,14 +69,6 @@ interface AuditRow {
 export const PlatformAdminPanel = () => {
   const { t } = useTranslation('aico');
   const [tab, setTab] = useState('overview');
-  const [createForm] = Form.useForm<{ managerEmail: string; name: string }>();
-  // Extra fields are optional so this stays assignable to
-  // `FormInstance<FxTopupFormValues>` for <FxTopupFields> — FormInstance is
-  // invariant, so a required extra field makes the whole instance incompatible
-  // even though the child only touches the shared amount fields. Matches
-  // userCreditForm below. `orgId` is enforced by the Form.Item rule and the
-  // guard in onFinish.
-  const [creditForm] = Form.useForm<FxTopupFormValues & { description?: string; orgId?: string }>();
   const [creditChargeField, setCreditChargeField] = useState<FxTopupChargeField>('toman');
   /**
    * FIN-013: one key per in-flight credit attempt, held until the credit is
@@ -70,25 +76,8 @@ export const PlatformAdminPanel = () => {
    * attempt resolves to the same transaction instead of crediting again.
    */
   const creditIdempotencyKeyRef = useRef<string | null>(null);
-  const [userCreditForm] = Form.useForm<
-    FxTopupFormValues & { description?: string; email?: string; userId?: string }
-  >();
   const [userCreditChargeField, setUserCreditChargeField] = useState<FxTopupChargeField>('toman');
   const userCreditIdempotencyKeyRef = useRef<string | null>(null);
-  const [assignForm] = Form.useForm<{
-    managerEmail: string;
-    orgId: string;
-    role: 'owner' | 'admin';
-  }>();
-  const [trialForm] = Form.useForm<{
-    allowedModelIds: string;
-    durationDays: number;
-    enabled: boolean;
-    maxRequests?: number | null;
-    trialBudgetUsd?: number;
-  }>();
-  const [deactivateForm] = Form.useForm<{ reason: string; userId: string }>();
-  const [fxForm] = Form.useForm<{ tomanPerUsd: number }>();
   const [busy, setBusy] = useState(false);
 
   const { data, error, isLoading, mutate } = useClientDataSWR('aico-platform-orgs', () =>
@@ -126,9 +115,195 @@ export const PlatformAdminPanel = () => {
     () => controlPlaneClient.platformAdmin.listOpenRouterModelSyncHistory.query({ limit: 15 }),
   );
 
+  const fxForm = useForm<{ tomanPerUsd?: number }>({
+    onSubmit: async (values) => {
+      if (values.tomanPerUsd == null) return;
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.updateFxRate.mutate({
+          tomanPerUsd: values.tomanPerUsd,
+        });
+        toast.success(t('platform.fxSaved'));
+        await Promise.all([mutateFx(), mutateFinancials()]);
+      } catch (err) {
+        toastAicoError(err, t, 'platform.fxFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const createForm = useForm<{ managerEmail: string; name: string }>({
+    initialValues: { managerEmail: '', name: '' },
+    onSubmit: async (values) => {
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.createOrganization.mutate(values);
+        toast.success(t('platform.created'));
+        createForm.reset();
+        await mutate();
+      } catch (err) {
+        toastAicoError(err, t, 'platform.createFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const assignForm = useForm<{
+    managerEmail: string;
+    orgId: string;
+    role: 'owner' | 'admin';
+  }>({
+    initialValues: { managerEmail: '', orgId: '', role: 'admin' },
+    onSubmit: async (values) => {
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.assignManager.mutate(values);
+        toast.success(t('platform.assigned'));
+        await mutate();
+      } catch (err) {
+        toastAicoError(err, t, 'platform.assignFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const trialForm = useForm<{
+    allowedModelIds: string;
+    durationDays: number;
+    enabled: boolean;
+    maxRequests?: number | null;
+    trialBudgetUsd?: number;
+  }>({
+    initialValues: {
+      allowedModelIds: '',
+      durationDays: 3,
+      enabled: false,
+      maxRequests: null,
+      trialBudgetUsd: undefined,
+    },
+    onSubmit: async (values) => {
+      setBusy(true);
+      try {
+        const allowedModelIds = (values.allowedModelIds || '')
+          .split(/[,\n]/)
+          .map((s: string) => s.trim())
+          .filter(Boolean);
+        await controlPlaneClient.platformAdmin.updateTrialConfig.mutate({
+          allowedModelIds,
+          durationDays: values.durationDays,
+          enabled: values.enabled,
+          maxRequests: values.maxRequests ?? null,
+          // updateTrialConfig takes `z.string().optional()` — sending the
+          // raw InputNumber value failed zod validation at runtime.
+          trialBudgetUsd:
+            values.trialBudgetUsd === undefined ? undefined : String(values.trialBudgetUsd),
+        });
+        toast.success(t('platform.trialSaved'));
+        await mutateTrial();
+      } catch (err) {
+        toastAicoError(err, t, 'platform.trialFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const deactivateForm = useForm<{ reason: string; userId: string }>({
+    initialValues: { reason: '', userId: '' },
+    onSubmit: async (values) => {
+      if (!window.confirm(t('platform.deactivateConfirm'))) return;
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.deactivateUser.mutate({
+          reason: values.reason,
+          userId: values.userId,
+        });
+        toast.success(t('platform.deactivateSuccess'));
+        deactivateForm.reset();
+        await mutateUserWallets();
+      } catch (err) {
+        toastAicoError(err, t, 'platform.deactivateConfirm');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const creditForm = useForm<FxTopupFormValues & { description?: string; orgId?: string }>({
+    onSubmit: async (values) => {
+      const payload = resolveFxTopupPayload(values, creditChargeField);
+      if (!payload || !values.orgId || !values.description) return;
+      creditIdempotencyKeyRef.current ??= uuid();
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.addManualCredit.mutate({
+          ...payload,
+          description: values.description,
+          idempotencyKey: creditIdempotencyKeyRef.current,
+          orgId: values.orgId,
+        });
+        toast.success(t('platform.credited'));
+        creditIdempotencyKeyRef.current = null;
+        creditForm.resetField('amountToman');
+        creditForm.resetField('amountUsd');
+        creditForm.resetField('description');
+        await Promise.all([mutate(), mutateFinancials(), refreshManualReasons('credit')]);
+      } catch (err) {
+        toastAicoError(err, t, 'platform.creditFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+    // Editing the form starts a new logical credit, so the held key
+    // cannot make the next submit resolve to the previous amount.
+    onValuesChange: () => {
+      creditIdempotencyKeyRef.current = null;
+    },
+  });
+
+  const userCreditForm = useForm<
+    FxTopupFormValues & { description?: string; email?: string; userId?: string }
+  >({
+    onSubmit: async (values) => {
+      if (!values.email && !values.userId) {
+        toast.error(t('platform.userCreditTargetRequired'));
+        return;
+      }
+      const payload = resolveFxTopupPayload(values, userCreditChargeField);
+      if (!payload || !values.description) return;
+      userCreditIdempotencyKeyRef.current ??= uuid();
+      setBusy(true);
+      try {
+        await controlPlaneClient.platformAdmin.addManualUserCredit.mutate({
+          ...payload,
+          description: values.description,
+          email: values.email || undefined,
+          idempotencyKey: userCreditIdempotencyKeyRef.current,
+          userId: values.userId || undefined,
+        });
+        toast.success(t('platform.userCredited'));
+        userCreditIdempotencyKeyRef.current = null;
+        userCreditForm.resetField('amountToman');
+        userCreditForm.resetField('amountUsd');
+        userCreditForm.resetField('description');
+        await Promise.all([mutateUserWallets(), mutateFinancials(), refreshManualReasons('credit')]);
+      } catch (err) {
+        toastAicoError(err, t, 'platform.userCreditFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+    onValuesChange: () => {
+      userCreditIdempotencyKeyRef.current = null;
+    },
+  });
+
   useEffect(() => {
     if (trialConfig) {
-      trialForm.setFieldsValue({
+      trialForm.setValues({
         allowedModelIds: (trialConfig.allowedModelIds || []).join(', '),
         durationDays: trialConfig.durationDays,
         enabled: trialConfig.enabled,
@@ -143,7 +318,7 @@ export const PlatformAdminPanel = () => {
 
   useEffect(() => {
     if (fx?.tomanPerUsd != null) {
-      fxForm.setFieldsValue({ tomanPerUsd: fx.tomanPerUsd });
+      fxForm.setValues({ tomanPerUsd: fx.tomanPerUsd });
     }
   }, [fx?.tomanPerUsd, fxForm]);
 
@@ -243,41 +418,27 @@ export const PlatformAdminPanel = () => {
           <Flexbox gap={12}>
             <Text strong>{t('platform.fxTitle')}</Text>
             <Text type="secondary">{t('platform.fxHint', { source: fx?.source ?? '—' })}</Text>
-            <Form
-              form={fxForm}
-              layout="inline"
-              onFinish={async (values) => {
-                setBusy(true);
-                try {
-                  await controlPlaneClient.platformAdmin.updateFxRate.mutate({
-                    tomanPerUsd: values.tomanPerUsd,
-                  });
-                  toast.success(t('platform.fxSaved'));
-                  await Promise.all([mutateFx(), mutateFinancials()]);
-                } catch (err) {
-                  toastAicoError(err, t, 'platform.fxFailed');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <Form.Item
-                label={t('platform.fxLabel')}
-                name="tomanPerUsd"
-                rules={[{ required: true, type: 'number', min: 1 }]}
-              >
-                <InputNumber
-                  {...groupedNumberInputProps}
-                  max={10_000_000}
-                  min={1}
-                  style={{ minWidth: 180 }}
-                />
-              </Form.Item>
-              <Form.Item>
+            <Form form={fxForm} layout="vertical" variant="plain">
+              <Flexbox horizontal align="end" gap={12} wrap="wrap">
+                <Form.Field
+                  required
+                  label={t('platform.fxLabel')}
+                  name="tomanPerUsd"
+                  validate={(value?: number) => {
+                    if (typeof value !== 'number' || value < 1) return t('platform.fxLabel');
+                  }}
+                >
+                  <InputNumber
+                    {...groupedNumberInputProps}
+                    max={10_000_000}
+                    min={1}
+                    style={{ minWidth: 180 }}
+                  />
+                </Form.Field>
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('platform.fxSave')}
                 </Button>
-              </Form.Item>
+              </Flexbox>
             </Form>
           </Flexbox>
         </Block>
@@ -354,40 +515,29 @@ export const PlatformAdminPanel = () => {
                 <Building2Icon size={18} />
                 <Text strong>{t('platform.createOrg')}</Text>
               </Flexbox>
-              <Form
-                form={createForm}
-                layout="vertical"
-                onFinish={async (values) => {
-                  setBusy(true);
-                  try {
-                    await controlPlaneClient.platformAdmin.createOrganization.mutate(values);
-                    toast.success(t('platform.created'));
-                    createForm.resetFields();
-                    await mutate();
-                  } catch (err) {
-                    toastAicoError(err, t, 'platform.createFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
+              <Form form={createForm} layout="vertical" variant="plain">
                 <div className={aicoPanelStyles.formRow}>
-                  <Form.Item
+                  <Form.Field
+                    required
                     label={t('platform.orgName')}
                     name="name"
-                    rules={[{ required: true }]}
                     style={{ flex: 1, minWidth: 200 }}
                   >
                     <Input />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={t('platform.managerEmail')}
                     name="managerEmail"
-                    rules={[{ required: true, type: 'email' }]}
                     style={{ flex: 1, minWidth: 220 }}
+                    validate={(value: string) => {
+                      if (!value || !EMAIL_REGEX.test(value.trim())) {
+                        return t('platform.managerEmail');
+                      }
+                    }}
                   >
                     <Input />
-                  </Form.Item>
+                  </Form.Field>
                 </div>
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('platform.createSubmit')}
@@ -399,28 +549,12 @@ export const PlatformAdminPanel = () => {
           <Block className={aicoPanelStyles.section} variant="outlined">
             <Flexbox gap={16}>
               <Text strong>{t('platform.assignManager')}</Text>
-              <Form
-                form={assignForm}
-                initialValues={{ role: 'admin' }}
-                layout="vertical"
-                onFinish={async (values) => {
-                  setBusy(true);
-                  try {
-                    await controlPlaneClient.platformAdmin.assignManager.mutate(values);
-                    toast.success(t('platform.assigned'));
-                    await mutate();
-                  } catch (err) {
-                    toastAicoError(err, t, 'platform.assignFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
+              <Form form={assignForm} layout="vertical" variant="plain">
                 <div className={aicoPanelStyles.formRow}>
-                  <Form.Item
+                  <Form.Field
+                    required
                     label={t('platform.orgId')}
                     name="orgId"
-                    rules={[{ required: true }]}
                     style={{ minWidth: 200 }}
                   >
                     <Select
@@ -430,16 +564,21 @@ export const PlatformAdminPanel = () => {
                         value: o.id,
                       }))}
                     />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={t('platform.managerEmail')}
                     name="managerEmail"
-                    rules={[{ required: true, type: 'email' }]}
                     style={{ minWidth: 220 }}
+                    validate={(value: string) => {
+                      if (!value || !EMAIL_REGEX.test(value.trim())) {
+                        return t('platform.managerEmail');
+                      }
+                    }}
                   >
                     <Input />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
                     label={t('platform.managerRole')}
                     name="role"
                     style={{ minWidth: 140 }}
@@ -450,7 +589,7 @@ export const PlatformAdminPanel = () => {
                         { label: 'admin', value: 'admin' },
                       ]}
                     />
-                  </Form.Item>
+                  </Form.Field>
                 </div>
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('platform.assignSubmit')}
@@ -679,57 +818,27 @@ export const PlatformAdminPanel = () => {
         <Block className={aicoPanelStyles.section} variant="outlined">
           <Flexbox gap={16}>
             <Text strong>{t('platform.trialTitle')}</Text>
-            <Form
-              form={trialForm}
-              layout="vertical"
-              onFinish={async (values) => {
-                setBusy(true);
-                try {
-                  const allowedModelIds = (values.allowedModelIds || '')
-                    .split(/[,\n]/)
-                    .map((s: string) => s.trim())
-                    .filter(Boolean);
-                  await controlPlaneClient.platformAdmin.updateTrialConfig.mutate({
-                    allowedModelIds,
-                    durationDays: values.durationDays,
-                    enabled: values.enabled,
-                    maxRequests: values.maxRequests ?? null,
-                    // updateTrialConfig takes `z.string().optional()` — sending the
-                    // raw InputNumber value failed zod validation at runtime.
-                    trialBudgetUsd:
-                      values.trialBudgetUsd === undefined
-                        ? undefined
-                        : String(values.trialBudgetUsd),
-                  });
-                  toast.success(t('platform.trialSaved'));
-                  await mutateTrial();
-                } catch (err) {
-                  toastAicoError(err, t, 'platform.trialFailed');
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <Form.Item label={t('platform.trialEnabled')} name="enabled" valuePropName="checked">
+            <Form form={trialForm} layout="vertical" variant="plain">
+              <Form.Field label={t('platform.trialEnabled')} name="enabled" valueProp="checked">
                 <Switch />
-              </Form.Item>
+              </Form.Field>
               <div className={aicoPanelStyles.formRow}>
-                <Form.Item
+                <Form.Field
+                  required
                   label={t('platform.trialDays')}
                   name="durationDays"
-                  rules={[{ required: true }]}
                   style={{ minWidth: 160 }}
                 >
                   <InputNumber max={90} min={1} style={{ width: '100%' }} />
-                </Form.Item>
-                <Form.Item
+                </Form.Field>
+                <Form.Field
                   label={t('platform.trialMaxRequests')}
                   name="maxRequests"
                   style={{ minWidth: 160 }}
                 >
                   <InputNumber {...groupedNumberInputProps} min={1} style={{ width: '100%' }} />
-                </Form.Item>
-                <Form.Item
+                </Form.Field>
+                <Form.Field
                   label={t('platform.trialBudgetUsd')}
                   name="trialBudgetUsd"
                   style={{ minWidth: 160 }}
@@ -740,14 +849,14 @@ export const PlatformAdminPanel = () => {
                     step={0.1}
                     style={{ width: '100%' }}
                   />
-                </Form.Item>
+                </Form.Field>
               </div>
-              <Form.Item label={t('platform.trialModels')} name="allowedModelIds">
-                <Input.TextArea
+              <Form.Field label={t('platform.trialModels')} name="allowedModelIds">
+                <TextArea
                   placeholder="glm-5.3-flash, deepseek-v4-flash (empty = all)"
                   rows={2}
                 />
-              </Form.Item>
+              </Form.Field>
               <Button htmlType="submit" loading={busy} type="primary">
                 {t('platform.trialSave')}
               </Button>
@@ -820,7 +929,7 @@ export const PlatformAdminPanel = () => {
                         <Button
                           size="small"
                           onClick={() => {
-                            userCreditForm.setFieldsValue({
+                            userCreditForm.setValues({
                               email: undefined,
                               userId: row.userId,
                             });
@@ -853,7 +962,7 @@ export const PlatformAdminPanel = () => {
                           <Button
                             size="small"
                             onClick={() => {
-                              deactivateForm.setFieldsValue({ reason: '', userId: row.userId });
+                              deactivateForm.setValues({ reason: '', userId: row.userId });
                               setTab('credits');
                             }}
                           >
@@ -875,32 +984,8 @@ export const PlatformAdminPanel = () => {
           <Block className={aicoPanelStyles.section} variant="outlined">
             <Flexbox gap={16}>
               <Text strong>{t('platform.deactivateUser')}</Text>
-              <Form
-                form={deactivateForm}
-                layout="vertical"
-                onFinish={async (values) => {
-                  if (!window.confirm(t('platform.deactivateConfirm'))) return;
-                  setBusy(true);
-                  try {
-                    await controlPlaneClient.platformAdmin.deactivateUser.mutate({
-                      reason: values.reason,
-                      userId: values.userId,
-                    });
-                    toast.success(t('platform.deactivateSuccess'));
-                    deactivateForm.resetFields();
-                    await mutateUserWallets();
-                  } catch (err) {
-                    toastAicoError(err, t, 'platform.deactivateConfirm');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <Form.Item
-                  label={t('platform.columns.userId')}
-                  name="userId"
-                  rules={[{ required: true }]}
-                >
+              <Form form={deactivateForm} layout="vertical" variant="plain">
+                <Form.Field required label={t('platform.columns.userId')} name="userId">
                   <Select
                     allowClear
                     showSearch
@@ -910,14 +995,14 @@ export const PlatformAdminPanel = () => {
                       value: w.userId,
                     }))}
                   />
-                </Form.Item>
-                <Form.Item
+                </Form.Field>
+                <Form.Field
                   label={t('platform.deactivateReason')}
                   name="reason"
-                  rules={[{ message: t('platform.deactivateReasonRequired'), required: true }]}
+                  required={t('platform.deactivateReasonRequired')}
                 >
-                  <Input.TextArea rows={2} />
-                </Form.Item>
+                  <TextArea rows={2} />
+                </Form.Field>
                 <Button danger htmlType="submit" loading={busy}>
                   {t('platform.deactivateUser')}
                 </Button>
@@ -929,42 +1014,8 @@ export const PlatformAdminPanel = () => {
             <Flexbox gap={16}>
               <Text strong>{t('platform.manualCredit')}</Text>
               <Text type="secondary">{t('platform.manualCreditHint')}</Text>
-              <Form
-                form={creditForm}
-                layout="vertical"
-                onFinish={async (values) => {
-                  const payload = resolveFxTopupPayload(values, creditChargeField);
-                  if (!payload || !values.orgId || !values.description) return;
-                  creditIdempotencyKeyRef.current ??= uuid();
-                  setBusy(true);
-                  try {
-                    await controlPlaneClient.platformAdmin.addManualCredit.mutate({
-                      ...payload,
-                      description: values.description,
-                      idempotencyKey: creditIdempotencyKeyRef.current,
-                      orgId: values.orgId,
-                    });
-                    toast.success(t('platform.credited'));
-                    creditIdempotencyKeyRef.current = null;
-                    creditForm.resetFields(['amountToman', 'amountUsd', 'description']);
-                    await Promise.all([
-                      mutate(),
-                      mutateFinancials(),
-                      refreshManualReasons('credit'),
-                    ]);
-                  } catch (err) {
-                    toastAicoError(err, t, 'platform.creditFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                // Editing the form starts a new logical credit, so the held key
-                // cannot make the next submit resolve to the previous amount.
-                onValuesChange={() => {
-                  creditIdempotencyKeyRef.current = null;
-                }}
-              >
-                <Form.Item label={t('platform.orgId')} name="orgId" rules={[{ required: true }]}>
+              <Form form={creditForm} layout="vertical" variant="plain">
+                <Form.Field required label={t('platform.orgId')} name="orgId">
                   <Select
                     style={{ width: '100%' }}
                     options={(data?.items || []).map((o) => ({
@@ -972,7 +1023,7 @@ export const PlatformAdminPanel = () => {
                       value: o.id,
                     }))}
                   />
-                </Form.Item>
+                </Form.Field>
                 <FxTopupFields
                   allowUsd
                   chargeField={creditChargeField}
@@ -985,13 +1036,16 @@ export const PlatformAdminPanel = () => {
                   usdLabelKey="platform.amountUsd"
                   onChargeFieldChange={setCreditChargeField}
                 />
-                <Form.Item
+                <Form.Field
+                  required
                   label={t('platform.description')}
                   name="description"
-                  rules={[{ required: true, whitespace: true }]}
+                  validate={(value?: string) => {
+                    if (!value || !value.trim()) return t('platform.description');
+                  }}
                 >
                   <ManualReasonInput kind="credit" />
-                </Form.Item>
+                </Form.Field>
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('platform.creditSubmit')}
                 </Button>
@@ -1003,54 +1057,21 @@ export const PlatformAdminPanel = () => {
             <Flexbox gap={16}>
               <Text strong>{t('platform.manualUserCredit')}</Text>
               <Text type="secondary">{t('platform.manualUserCreditHint')}</Text>
-              <Form
-                form={userCreditForm}
-                layout="vertical"
-                onFinish={async (values) => {
-                  if (!values.email && !values.userId) {
-                    toast.error(t('platform.userCreditTargetRequired'));
-                    return;
-                  }
-                  const payload = resolveFxTopupPayload(values, userCreditChargeField);
-                  if (!payload || !values.description) return;
-                  userCreditIdempotencyKeyRef.current ??= uuid();
-                  setBusy(true);
-                  try {
-                    await controlPlaneClient.platformAdmin.addManualUserCredit.mutate({
-                      ...payload,
-                      description: values.description,
-                      email: values.email || undefined,
-                      idempotencyKey: userCreditIdempotencyKeyRef.current,
-                      userId: values.userId || undefined,
-                    });
-                    toast.success(t('platform.userCredited'));
-                    userCreditIdempotencyKeyRef.current = null;
-                    userCreditForm.resetFields(['amountToman', 'amountUsd', 'description']);
-                    await Promise.all([
-                      mutateUserWallets(),
-                      mutateFinancials(),
-                      refreshManualReasons('credit'),
-                    ]);
-                  } catch (err) {
-                    toastAicoError(err, t, 'platform.userCreditFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-                onValuesChange={() => {
-                  userCreditIdempotencyKeyRef.current = null;
-                }}
-              >
+              <Form form={userCreditForm} layout="vertical" variant="plain">
                 <div className={aicoPanelStyles.formRow}>
-                  <Form.Item
+                  <Form.Field
                     label={t('platform.userEmail')}
                     name="email"
-                    rules={[{ type: 'email' }]}
                     style={{ flex: 1, minWidth: 220 }}
+                    validate={(value?: string) => {
+                      if (value && !EMAIL_REGEX.test(value.trim())) {
+                        return t('platform.userEmail');
+                      }
+                    }}
                   >
                     <Input placeholder={t('platform.userEmailPlaceholder')} />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
                     label={t('platform.userId')}
                     name="userId"
                     style={{ flex: 1, minWidth: 200 }}
@@ -1065,7 +1086,7 @@ export const PlatformAdminPanel = () => {
                         value: w.userId,
                       }))}
                     />
-                  </Form.Item>
+                  </Form.Field>
                 </div>
                 <FxTopupFields
                   allowUsd
@@ -1079,13 +1100,16 @@ export const PlatformAdminPanel = () => {
                   usdLabelKey="platform.amountUsd"
                   onChargeFieldChange={setUserCreditChargeField}
                 />
-                <Form.Item
+                <Form.Field
+                  required
                   label={t('platform.description')}
                   name="description"
-                  rules={[{ required: true, whitespace: true }]}
+                  validate={(value?: string) => {
+                    if (!value || !value.trim()) return t('platform.description');
+                  }}
                 >
                   <ManualReasonInput kind="credit" />
-                </Form.Item>
+                </Form.Field>
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('platform.userCreditSubmit')}
                 </Button>

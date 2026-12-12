@@ -1,20 +1,21 @@
 'use client';
 
-import { Input, InputPassword, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Form, type InputRef } from 'antd';
-import { createStaticStyles } from 'antd-style';
-import { useEffect, useRef } from 'react';
+import { Button, createStaticStyles,Input, InputPassword, Text } from '@lobehub/ui';
+import { Form } from '@lobehub/ui/form';
+import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import AuthSocialButtons from '@/features/Auth/AuthSocialButtons';
+import { EMAIL_REGEX } from '@/features/Auth/SignIn/SignInEmailStep';
 import { AuthCard } from '@/features/AuthCard';
-import { AuthAgreement, useAuthAgreement, useAuthServerConfigStore } from '@/features/AuthShell';
+import { AuthAgreement, useAuthServerConfigStore } from '@/features/AuthShell';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import { PASSWORD_MIN_LENGTH } from '@/libs/better-auth/plugins/password-policy';
 
 import { useSignUp } from './useSignUp';
+
+const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   /**
@@ -60,23 +61,18 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 12px;
 
     /* Avoid min-content overflow clipping Persian labels in half-width columns */
-    & > .ant-form-item {
+    & > * {
       min-width: 0;
     }
 
-    .ant-form-item-label {
-      overflow: visible;
-      max-width: 100%;
-      text-align: start;
-    }
-
-    .ant-form-item-label > label {
+    label {
       display: flex;
 
       width: 100%;
       max-width: 100%;
       height: auto;
 
+      text-align: start;
       white-space: normal;
     }
 
@@ -87,21 +83,29 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 }));
 
 const BetterAuthSignUpForm = () => {
-  const { form, loading, onSubmit, businessElement, socialLoading, onSocialSignIn } = useSignUp();
+  const {
+    agreementChecked,
+    businessElement,
+    continueWithAgreement,
+    form,
+    loading,
+    onSocialSignIn,
+    setAgreementChecked,
+    socialLoading,
+  } = useSignUp();
 
   const { t } = useTranslation('auth');
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { agreementChecked, continueWithAgreement, setAgreementChecked } = useAuthAgreement();
   const oAuthSSOProviders = useAuthServerConfigStore((s) => s.serverConfig.oAuthSSOProviders) || [];
 
-  const emailInputRef = useRef<InputRef>(null);
-  const passwordInputRef = useRef<InputRef>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+  const passwordInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const email = searchParams.get('email');
     if (email) {
-      form.setFieldsValue({ email });
+      form.setValue('email', email);
       passwordInputRef.current?.focus();
     } else {
       emailInputRef.current?.focus();
@@ -144,41 +148,41 @@ const BetterAuthSignUpForm = () => {
           })
         }
       />
-      <Form
-        form={form}
-        layout="vertical"
-        requiredMark={false}
-        onFinish={(values) =>
-          continueWithAgreement(() => {
-            void onSubmit(values);
-          })
-        }
-      >
+      <Form form={form} gap={0} layout="vertical" variant="plain">
         <div className={styles.nameRow}>
-          <Form.Item label={label(t('betterAuth.signup.firstNameLabel'))} name="firstName">
+          <Form.Field
+            label={label(t('betterAuth.signup.firstNameLabel'))}
+            name="firstName"
+            style={FIELD_STYLE}
+          >
             <Input
               autoComplete="given-name"
               className={styles.nameInput}
               placeholder={t('betterAuth.signup.firstNamePlaceholder')}
               size="large"
             />
-          </Form.Item>
-          <Form.Item label={label(t('betterAuth.signup.lastNameLabel'))} name="lastName">
+          </Form.Field>
+          <Form.Field
+            label={label(t('betterAuth.signup.lastNameLabel'))}
+            name="lastName"
+            style={FIELD_STYLE}
+          >
             <Input
               autoComplete="family-name"
               className={styles.nameInput}
               placeholder={t('betterAuth.signup.lastNamePlaceholder')}
               size="large"
             />
-          </Form.Item>
+          </Form.Field>
         </div>
-        <Form.Item
+        <Form.Field
           label={label(t('betterAuth.signup.emailLabel'))}
           name="email"
-          rules={[
-            { message: t('betterAuth.errors.emailRequired'), required: true },
-            { message: t('betterAuth.errors.emailInvalid'), type: 'email' },
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.errors.emailRequired');
+            if (!EMAIL_REGEX.test(value.trim())) return t('betterAuth.errors.emailInvalid');
+          }}
         >
           <Input
             autoComplete="email"
@@ -188,24 +192,21 @@ const BetterAuthSignUpForm = () => {
             ref={emailInputRef}
             size="large"
           />
-        </Form.Item>
-        <Form.Item
+        </Form.Field>
+        <Form.Field
           label={label(t('betterAuth.signup.passwordLabel'))}
           name="password"
-          rules={[
-            { message: t('betterAuth.errors.passwordRequired'), required: true },
-            { message: t('betterAuth.errors.passwordMinLength'), min: PASSWORD_MIN_LENGTH },
-            { max: 64, message: t('betterAuth.errors.passwordMaxLength') },
-            {
-              message: t('betterAuth.errors.passwordFormat'),
-              validator: (_, value) => {
-                if (!value) return Promise.resolve();
-                const hasLetter = /[a-z]/i.test(value);
-                const hasNumber = /\d/.test(value);
-                return hasLetter && hasNumber ? Promise.resolve() : Promise.reject();
-              },
-            },
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.errors.passwordRequired');
+            if (value.length < PASSWORD_MIN_LENGTH) {
+              return t('betterAuth.errors.passwordMinLength');
+            }
+            if (value.length > 64) return t('betterAuth.errors.passwordMaxLength');
+            const hasLetter = /[a-z]/i.test(value);
+            const hasNumber = /\d/.test(value);
+            if (!hasLetter || !hasNumber) return t('betterAuth.errors.passwordFormat');
+          }}
         >
           <InputPassword
             autoComplete="new-password"
@@ -213,38 +214,32 @@ const BetterAuthSignUpForm = () => {
             ref={passwordInputRef}
             size="large"
           />
-        </Form.Item>
-        <Form.Item
-          dependencies={['password']}
+        </Form.Field>
+        <Form.Field
+          deps={['password']}
           label={label(t('betterAuth.signup.confirmPasswordLabel'))}
           name="confirmPassword"
-          rules={[
-            { message: t('betterAuth.errors.confirmPasswordRequired'), required: true },
-            ({ getFieldValue }) => ({
-              validator(_, value) {
-                if (!value || getFieldValue('password') === value) {
-                  return Promise.resolve();
-                }
-                return Promise.reject(new Error(t('betterAuth.errors.passwordMismatch')));
-              },
-            }),
-          ]}
+          style={FIELD_STYLE}
+          validate={(value: string) => {
+            if (!value) return t('betterAuth.errors.confirmPasswordRequired');
+            if (form.getValue('password') !== value) {
+              return t('betterAuth.errors.passwordMismatch');
+            }
+          }}
         >
           <InputPassword
             autoComplete="new-password"
             placeholder={t('betterAuth.signup.confirmPasswordPlaceholder')}
             size="large"
           />
-        </Form.Item>
+        </Form.Field>
 
         {businessElement}
 
         <AuthAgreement checked={agreementChecked} onChange={setAgreementChecked} />
-        <Form.Item style={{ marginBottom: 0 }}>
-          <Button block htmlType="submit" loading={loading} size="large" type="primary">
-            {t('betterAuth.signup.submit')}
-          </Button>
-        </Form.Item>
+        <Button block htmlType="submit" loading={loading} size="large" type="primary">
+          {t('betterAuth.signup.submit')}
+        </Button>
       </Form>
     </AuthCard>
   );

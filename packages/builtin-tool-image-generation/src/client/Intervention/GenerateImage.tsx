@@ -1,9 +1,7 @@
 'use client';
 
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Select } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Block, Flexbox, Select, createStaticStyles } from '@lobehub/ui';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 

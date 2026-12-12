@@ -14,6 +14,8 @@ export type VideoGenerationApiName =
   (typeof VideoGenerationApiName)[keyof typeof VideoGenerationApiName];
 
 export interface VideoGenerationModelSummary {
+  approximatePricePerVideo?: number;
+  avgLatencyMs?: null | number;
   description?: string;
   displayName?: string;
   id: string;
@@ -35,7 +37,7 @@ export interface ListVideoModelsParams {
    */
   limit?: number;
   /**
-   * Provider id, for example `openrouter` or `aico`.
+   * Provider id, for example `lobehub`, `volcengine`, or `google`.
    */
   provider?: string;
 }
@@ -51,6 +53,7 @@ export interface GetVideoModelParametersParams {
 }
 
 export interface GetVideoModelParametersState {
+  avgLatencyMs?: null | number;
   defaultValues?: RuntimeVideoGenParams;
   displayName?: string;
   model: string;
@@ -60,32 +63,28 @@ export interface GetVideoModelParametersState {
 
 export interface GenerateVideoParams {
   /**
-   * Requested frame shape such as `9:16`; used when the model supports it.
-   */
-  aspectRatio?: string;
-  /**
-   * Requested length in seconds; fitted to the model's supported durations.
-   */
-  duration?: number;
-  /**
-   * Last-frame image URL for models that support start/end frames.
+   * Optional final-frame image URL. Use only URLs already accessible to LobeHub.
    */
   endImageUrl?: null | string;
   /**
-   * Start-frame image URL. Use only URLs already accessible to LobeHub.
+   * Expected end-to-end generation duration copied from avgLatencyMs returned by
+   * listVideoModels or getVideoModelParameters. Used only for estimated UI progress.
    */
+  estimatedDurationMs?: number;
+  /**
+   * Optional first-frame or reference image URL. Use only URLs already accessible to LobeHub.
+   */
+  aspectRatio?: string;
+  duration?: number;
   imageUrl?: null | string;
   /**
-   * Reference image URLs. Use only URLs already accessible to LobeHub.
+   * Optional reference image URLs for models that support multiple references.
    */
   imageUrls?: string[];
   model?: string;
   parameters?: Partial<RuntimeVideoGenParams> & Record<string, unknown>;
   prompt: string;
   provider?: string;
-  /**
-   * Requested output quality such as `480p`; fitted to the model's supported resolutions.
-   */
   resolution?: string;
   /**
    * Maximum time to wait for the final video URL when waitUntilComplete is enabled.
@@ -113,18 +112,28 @@ export interface GeneratedVideoSettings {
 
 export interface GenerateVideoState {
   batchId?: string;
+  estimatedDurationMs?: number;
   generation: GeneratedVideoTask;
   generationTopicId: string;
   model: string;
   prompt: string;
   provider: string;
-  /**
-   * Output settings actually sent to the provider.
-   */
+  /** Output settings actually sent to the provider. */
   settings?: GeneratedVideoSettings;
   waitError?: string;
   waitTimedOut?: boolean;
   waitUntilComplete?: boolean;
+}
+
+export interface VideoGenerationModelLatency {
+  avgLatencyMs: null | number;
+  model: string;
+  provider: string;
+}
+
+export interface VideoGenerationModelRef {
+  model: string;
+  provider: string;
 }
 
 export interface GetVideoGenerationStatusParams {

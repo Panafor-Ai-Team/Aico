@@ -1,24 +1,29 @@
 'use client';
 
 import { Flexbox } from '@lobehub/ui';
-import { memo } from 'react';
+import { ArrowRightIcon } from 'lucide-react';
+import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { useCreateNewModal } from '@/features/LibraryModal';
 import EmptyNavItem from '@/features/NavPanel/components/EmptyNavItem';
+import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import { useResourceManagerStore } from '@/features/ResourceManager/store';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
-import { useKnowledgeBaseStore } from '@/store/library';
+import { knowledgeBaseSelectors, useKnowledgeBaseStore } from '@/store/library';
 
+import { LIBRARY_INDEX_PATH } from '../../../paths';
+import { pickRecentLibraries, useLibraryVisits } from '../../../recentLibraries';
 import Item from './Item';
 import { getLibraryListAsyncState } from './state';
 
 /**
- * Show library list in the sidebar
+ * The sidebar's "Recent libraries" shortcut list: the few libraries opened most
+ * recently on this device. The full index is the library gallery.
  */
 const LibraryList = memo(() => {
   const { t } = useTranslation('file');
@@ -31,15 +36,16 @@ const LibraryList = memo(() => {
   const activeWorkspaceId = useActiveWorkspaceId();
 
   const useFetchKnowledgeBaseList = useKnowledgeBaseStore((s) => s.useFetchKnowledgeBaseList);
-  // `isValidating` catches the first fetch after switching mode — SWR's key
-  // has no cache yet, and because `useFetchKnowledgeBaseList` sets
-  // `fallbackData: []`, `isLoading` collapses to false immediately. Without
-  // this, the sidebar flashes the empty state for the network round-trip
-  // before the real list arrives.
-  // `fallbackData: []` keeps `data` an array even on failure, so a failed KB-list
-  // fetch used to render the "create your first library" empty (Read §1.1
-  // failure-as-empty). Read `error` / `mutate` and branch the failure before empty.
-  const { data, isLoading, isValidating, error, mutate } = useFetchKnowledgeBaseList(visibility);
+  // The rows are read from the local-first replica view, the hook only reports
+  // the sync flags. `!isHydrated` covers the window before the persisted row is
+  // read and `isValidating` the first network round-trip, so the sidebar shows
+  // the skeleton instead of flashing the empty state for the round-trip.
+  // A failed KB-list fetch must branch to the error state before empty (Read
+  // §1.1 failure-as-empty): read `error` / `revalidate` and branch first.
+  const { error, isHydrated, isValidating, revalidate } = useFetchKnowledgeBaseList(visibility);
+  const data = useKnowledgeBaseStore(knowledgeBaseSelectors.getKnowledgeBaseList(visibility));
+  const visits = useLibraryVisits();
+  const recent = useMemo(() => (data ? pickRecentLibraries(data, visits) : data), [data, visits]);
 
   const navigate = useWorkspaceAwareNavigate();
 
@@ -59,7 +65,7 @@ const LibraryList = memo(() => {
     boundaryData,
     isEmpty,
     isLoading: showSkeleton,
-  } = getLibraryListAsyncState({ data, isLoading, isValidating });
+  } = getLibraryListAsyncState({ data, isLoading: !isHydrated, isValidating });
 
   return (
     <AsyncBoundary
@@ -84,11 +90,12 @@ const LibraryList = memo(() => {
           onClick={handleCreate}
         />
       }
-      onRetry={() => mutate()}
+      onRetry={() => revalidate()}
     >
       <Flexbox gap={1} paddingInline={4}>
-        {data?.map((item) => (
+        {recent?.map((item) => (
           <Item
+            avatar={item.avatar}
             description={item.description}
             id={item.id}
             key={item.id}
@@ -99,6 +106,11 @@ const LibraryList = memo(() => {
             visibility={item.visibility}
           />
         ))}
+        <NavItem
+          icon={ArrowRightIcon}
+          title={t('docs.allLibraries')}
+          onClick={() => navigate(LIBRARY_INDEX_PATH)}
+        />
       </Flexbox>
     </AsyncBoundary>
   );
