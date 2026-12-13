@@ -4,11 +4,13 @@ import type { BuiltinRenderProps } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import { CheckCircle, XCircle } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { ImportSkillParams, ImportSkillState } from '../../../types';
 
 const ImportSkill = memo<BuiltinRenderProps<ImportSkillParams, ImportSkillState>>(
   ({ pluginState, content }) => {
+    const { t } = useTranslation('chat');
     const { name, status, success } = pluginState || {};
 
     if (success === undefined) return null;
@@ -18,7 +20,7 @@ const ImportSkill = memo<BuiltinRenderProps<ImportSkillParams, ImportSkillState>
         <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
           <XCircle size={14} style={{ color: 'var(--lobe-error-6)' }} />
           <span style={{ fontWeight: 500 }}>
-            Failed to import skill
+            {t('skillStore.importSkill.failed')}
             {content && (
               <>
                 :{' '}
@@ -41,7 +43,11 @@ const ImportSkill = memo<BuiltinRenderProps<ImportSkillParams, ImportSkillState>
     }
 
     const statusLabel =
-      status === 'created' ? 'Imported' : status === 'updated' ? 'Updated' : 'Already up to date';
+      status === 'created'
+        ? t('skillStore.importSkill.imported')
+        : status === 'updated'
+          ? t('skillStore.importSkill.updated')
+          : t('skillStore.importSkill.alreadyUpToDate');
 
     return (
       <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>

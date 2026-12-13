@@ -478,4 +478,12 @@ export default {
   'card.task': 'Task',
   'card.urgency': 'Urgency',
   'card.whatHappened': 'What happened',
+  'card.actor': 'Actor',
+  'card.app': 'App',
+  'card.applicableWhen': 'Applicable When',
+  'card.feature': 'Feature',
+  'card.notApplicableWhen': 'Not Applicable When',
+  'card.scenario': 'Scenario',
+  'card.surface': 'Surface',
+  'card.trigger': 'Trigger',
 };

@@ -4455,4 +4455,12 @@ export default {
   'githubTool.output': 'Output',
   'githubTool.stderr': 'Stderr',
   'workingPanel.localFile.closeDirty.content': '{{filename}} has unsaved changes. Close without saving?',
+  'agentBuilder.installPlugin.failedToInstall': 'Failed to install plugin',
+  'agentBuilder.installPlugin.oauthRequired': '(OAuth required)',
+  'agentBuilder.installPlugin.waitingForApproval': 'Waiting for installation approval',
+  'agentBuilder.installPlugin.waitingForAuth': 'Waiting for authorization',
+  'skillStore.importSkill.alreadyUpToDate': 'Already up to date',
+  'skillStore.importSkill.failed': 'Failed to import skill',
+  'skillStore.importSkill.imported': 'Imported',
+  'skillStore.importSkill.updated': 'Updated',
 };

@@ -4,11 +4,13 @@ import type { BuiltinRenderProps } from '@lobechat/types';
 import { Flexbox } from '@lobehub/ui';
 import { CheckCircle, Clock, XCircle } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { InstallPluginParams, InstallPluginState } from '../../types';
 
 const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPluginState>>(
   ({ pluginState }) => {
+    const { t } = useTranslation('chat');
     const {
       pluginId,
       pluginName,
@@ -28,7 +30,7 @@ const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPlugin
         <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
           <XCircle size={14} style={{ color: 'var(--lobe-error-6)' }} />
           <span style={{ fontWeight: 500 }}>
-            Failed to install plugin:{' '}
+            {t('agentBuilder.installPlugin.failedToInstall')}:{' '}
             <code
               style={{
                 background: 'var(--lobe-fill-tertiary)',
@@ -53,7 +55,7 @@ const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPlugin
           <span style={{ fontWeight: 500 }}>
             {isComposio || isLobehubSkill ? (
               <>
-                Waiting for authorization:{' '}
+                {t('agentBuilder.installPlugin.waitingForAuth')}:{' '}
                 <code
                   style={{
                     background: 'var(--lobe-fill-tertiary)',
@@ -67,13 +69,13 @@ const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPlugin
                 </code>
                 {serverStatus === 'pending_auth' && (
                   <span style={{ color: 'var(--lobe-text-tertiary)', marginLeft: 8 }}>
-                    (OAuth required)
+                    {t('agentBuilder.installPlugin.oauthRequired')}
                   </span>
                 )}
               </>
             ) : (
               <>
-                Waiting for installation approval:{' '}
+                {t('agentBuilder.installPlugin.waitingForApproval')}:{' '}
                 <code
                   style={{
                     background: 'var(--lobe-fill-tertiary)',
@@ -98,7 +100,10 @@ const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPlugin
         <Flexbox horizontal align={'center'} gap={8} style={{ fontSize: 13 }}>
           <CheckCircle size={14} style={{ color: 'var(--lobe-success-6)' }} />
           <span style={{ fontWeight: 500 }}>
-            {isComposio || isLobehubSkill ? 'Connected and enabled' : 'Installed and enabled'}:{' '}
+            {isComposio || isLobehubSkill
+              ? t('agentBuilder.installPlugin.connectedAndEnabled')
+              : t('agentBuilder.installPlugin.installedAndEnabled')}
+            :{' '}
             <code
               style={{
                 background: 'var(--lobe-fill-tertiary)',

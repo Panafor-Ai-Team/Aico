@@ -105,5 +105,24 @@ describe('Persian interface translations', () => {
     expect(components['ModelSwitchPanel.detail.rating.modal.rules.sources']).not.toContain(
       'تحلیل مصنوعی',
     );
+
+    const auth = loadPersian('auth');
+    expect(auth['stats.welcome']).toContain('<span>{{days}}</span>');
+
+    const subscription = loadPersian('subscription');
+    expect(subscription['plansModal.fileStorageLimit.desc']).toContain('<1>');
+    expect(subscription['plansModal.fileStorageLimit.desc']).toContain('</1>');
+
+    const strayLeaks = Object.keys(resources).flatMap((namespace) => {
+      const fa = loadPersian(namespace);
+      return Object.entries(fa)
+        .filter(
+          ([, value]) =>
+            typeof value === 'string' &&
+            (/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(value) || /\bAjan\b/.test(value)),
+        )
+        .map(([key]) => `${namespace}.${key}`);
+    });
+    expect(strayLeaks).toEqual([]);
   });
 });

@@ -112,17 +112,17 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
     return null;
 
   const contextItems = [
-    { avatar: '👤', content: originContext?.actor, title: 'Actor' },
-    { avatar: '🎯', content: originContext?.scenario, title: 'Scenario' },
-    { avatar: '⚡', content: originContext?.trigger, title: 'Trigger' },
-    { avatar: '✅', content: originContext?.applicableWhen, title: 'Applicable When' },
-    { avatar: '❌', content: originContext?.notApplicableWhen, title: 'Not Applicable When' },
+    { avatar: '👤', content: originContext?.actor, title: t('card.actor') },
+    { avatar: '🎯', content: originContext?.scenario, title: t('card.scenario') },
+    { avatar: '⚡', content: originContext?.trigger, title: t('card.trigger') },
+    { avatar: '✅', content: originContext?.applicableWhen, title: t('card.applicableWhen') },
+    { avatar: '❌', content: originContext?.notApplicableWhen, title: t('card.notApplicableWhen') },
   ].filter((item) => item.content);
 
   const appContextItems = [
-    { avatar: '📱', content: appContext?.app, title: 'App' },
-    { avatar: '🔧', content: appContext?.feature, title: 'Feature' },
-    { avatar: '📍', content: appContext?.surface, title: 'Surface' },
+    { avatar: '📱', content: appContext?.app, title: t('card.app') },
+    { avatar: '🔧', content: appContext?.feature, title: t('card.feature') },
+    { avatar: '📍', content: appContext?.surface, title: t('card.surface') },
   ].filter((item) => item.content);
 
   return (
