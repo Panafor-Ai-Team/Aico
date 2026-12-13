@@ -971,7 +971,7 @@
   "report.plan.requiredEvidence": "باید تولید شود",
   "report.plan.requiredEvidenceExecution": "از یک اجرای واقعی",
   "report.scope.branch": "شاخه",
-  "report.scope.commit": "تعهد",
+  "report.scope.commit": "کامیت",
   "report.scope.date": "تاریخ",
   "report.scope.entry": "ورودی",
   "report.scope.origin": "مکالمه‌ای را باز کنید که این گزارش را تولید کرده است",

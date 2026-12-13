@@ -414,7 +414,7 @@ export const ConnectAgentContent = memo<ConnectAgentContentProps>(
     showOpenChat = true,
     visibility: initialVisibility,
   }) => {
-    const { t } = useTranslation(['chat', 'device']);
+    const { t } = useTranslation(['chat', 'device', 'setting']);
     // Same "Private / Workspace" field as the create-agent form; the caller's
     // value is only where it starts.
     const visibilityState = useCreateVisibility({ groupId, visibility: initialVisibility });

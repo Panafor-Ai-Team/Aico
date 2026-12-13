@@ -5,6 +5,7 @@ import { Block, Flexbox, Markdown, Tag, useTheme } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
 
@@ -36,6 +37,7 @@ const styles = stylex.create({
 export const GetAgentDetailRender = memo<
   BuiltinRenderProps<GetAgentDetailParams, GetAgentDetailState>
 >(({ pluginState }) => {
+  const { t } = useTranslation('chat');
   const theme = useTheme();
   const meta = pluginState?.meta;
   const config = pluginState?.config;
@@ -55,14 +57,16 @@ export const GetAgentDetailRender = memo<
             title={meta.title || undefined}
           />
           <Flexbox gap={2}>
-            <span {...stylex.props(styles.title)}>{meta.title || 'Untitled'}</span>
+            <span {...stylex.props(styles.title)}>
+              {meta.title || t('agentManagement.fields.untitled')}
+            </span>
             {meta.description && <span {...stylex.props(styles.value)}>{meta.description}</span>}
           </Flexbox>
         </div>
       )}
       {(config?.model || config?.provider) && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Model</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.model')}</div>
           <div {...stylex.props(styles.value)}>
             {config.provider && `${config.provider}/`}
             {config.model}
@@ -71,7 +75,7 @@ export const GetAgentDetailRender = memo<
       )}
       {config?.plugins && config.plugins.length > 0 && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Plugins</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.plugins')}</div>
           <Flexbox horizontal gap={4} wrap={'wrap'}>
             {config.plugins.map((plugin) => (
               <Tag key={plugin}>{plugin}</Tag>
@@ -81,7 +85,7 @@ export const GetAgentDetailRender = memo<
       )}
       {meta?.tags && meta.tags.length > 0 && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Tags</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.tags')}</div>
           <Flexbox horizontal gap={4} wrap={'wrap'}>
             {meta.tags.map((tag) => (
               <Tag key={tag}>{tag}</Tag>
@@ -91,7 +95,7 @@ export const GetAgentDetailRender = memo<
       )}
       {config?.systemRole && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>System Prompt</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.systemPrompt')}</div>
           <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
             <Markdown fontSize={13} variant={'chat'}>
               {config.systemRole}

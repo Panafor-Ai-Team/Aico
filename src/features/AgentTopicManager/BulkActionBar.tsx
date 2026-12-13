@@ -52,7 +52,7 @@ interface BulkActionBarProps {
 }
 
 const BulkActionBar = memo<BulkActionBarProps>(({ topics }) => {
-  const { t } = useTranslation('topic');
+  const { t } = useTranslation(['topic', 'project']);
 
   const { allowed: canEditTopic } = usePermission('edit_own_content');
   const activeAgentId = useChatStore((s) => s.activeAgentId);

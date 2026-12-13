@@ -73,7 +73,7 @@ interface TaskLabelPickerProps {
  * exclusive — picking one swaps out its sibling, as the server enforces.
  */
 const TaskLabelPicker = memo<TaskLabelPickerProps>(({ children, disabled, onChange, value }) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['chat', 'setting']);
   const { allowed: canEdit, reason } = usePermission('create_content');
   const [search, setSearch] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);

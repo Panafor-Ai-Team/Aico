@@ -76,7 +76,7 @@ const LobehubSkillItem = memo<LobehubSkillItemProps>(
     showConnectLabel,
     summary,
   }) => {
-    const { t } = useTranslation('setting');
+    const { t } = useTranslation(['setting', 'discover']);
     const isPage = useSkillListVariant() === 'page';
     const { allowed: canCreate, reason: createReason } = usePermission('create_content');
     const { allowed: canEditContent, reason: editContentReason } =

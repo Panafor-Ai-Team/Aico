@@ -39,7 +39,7 @@ const ProjectTopicDeviceSwitcher = ({
   placement,
   topicId,
 }: DeviceSwitcherProps & { topicId: string }) => {
-  const { t } = useTranslation('chat');
+  const { t } = useTranslation(['chat', 'device']);
   const navigate = useWorkspaceAwareNavigate();
   const { directories, directoryId } = useProjectTopicDirectory(topicId);
   const moveTopic = useProjectDirectoryStore((s) => s.moveTopic);

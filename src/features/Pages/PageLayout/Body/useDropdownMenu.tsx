@@ -11,7 +11,7 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 import { usePageStore } from '@/store/page';
 
 export const useDropdownMenu = (): DropdownItem[] => {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['common', 'file']);
   const showOnlyPagesNotInLibrary = usePageStore((s) => s.showOnlyPagesNotInLibrary);
 
   const [pagePageSize, updateSystemStatus] = useGlobalStore((s) => [

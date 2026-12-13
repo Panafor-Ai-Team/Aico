@@ -110,7 +110,11 @@ export const SearchAgentRender = memo<BuiltinRenderProps<SearchAgentParams, Sear
                       {HETEROGENEOUS_TYPE_LABELS[agent.heteroType] ?? agent.heteroType}
                     </span>
                   )}
-                  {agent.isMarket && <span {...stylex.props(styles.marketBadge)}>Market</span>}
+                  {agent.isMarket && (
+                    <span {...stylex.props(styles.marketBadge)}>
+                      {t('agentManagement.market', { ns: 'chat' })}
+                    </span>
+                  )}
                 </Flexbox>
                 {agent.description && (
                   <span {...stylex.props(styles.description)}>{agent.description}</span>

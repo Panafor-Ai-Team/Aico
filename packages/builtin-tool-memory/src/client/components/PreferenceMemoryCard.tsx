@@ -4,6 +4,7 @@ import { Accordion, Avatar, Flexbox, Spin, Steps, Tag, Text } from '@lobehub/ui'
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
@@ -77,6 +78,7 @@ export interface PreferenceMemoryCardProps {
 }
 
 export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loading }) => {
+  const { t } = useTranslation('memory');
   const { summary, details, tags, title, withPreference } = data || {};
   const { conclusionDirectives, originContext, appContext, suggestions, type } =
     withPreference || {};
@@ -169,7 +171,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
                   key: 'summary',
                   title: (
                     <Text fontSize={12} type={'secondary'} weight={500}>
-                      Summary
+                      {t('card.summary')}
                     </Text>
                   ),
                 },
@@ -220,7 +222,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
                   key: 'context',
                   title: (
                     <Text fontSize={12} type={'secondary'} weight={500}>
-                      Origin Context
+                      {t('card.originContext')}
                     </Text>
                   ),
                 },
@@ -267,7 +269,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
                   key: 'appContext',
                   title: (
                     <Text fontSize={12} type={'secondary'} weight={500}>
-                      App Context
+                      {t('card.appContext')}
                     </Text>
                   ),
                 },
@@ -283,7 +285,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
               style={{ paddingBlock: 16, paddingInline: 12 }}
             >
               <Text fontSize={12} weight={500}>
-                <span className={highlightTextStyles.primary}>Directive</span>
+                <span className={highlightTextStyles.primary}>{t('card.directive')}</span>
               </Text>
               <div {...stylex.props(styles.directive)}>{conclusionDirectives}</div>
             </Flexbox>
@@ -297,7 +299,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
               style={{ paddingBlock: 16, paddingInline: 12 }}
             >
               <Text fontSize={12} weight={500}>
-                <span className={highlightTextStyles.info}>Suggestions</span>
+                <span className={highlightTextStyles.info}>{t('card.suggestions')}</span>
               </Text>
               <Flexbox gap={8}>
                 {safeSuggestions.map((suggestion, index) => (
@@ -321,7 +323,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
               {conclusionDirectives && (
                 <Flexbox gap={4} paddingBlock={8}>
                   <Text fontSize={12} weight={500}>
-                    <span className={highlightTextStyles.primary}>Directive</span>
+                    <span className={highlightTextStyles.primary}>{t('card.directive')}</span>
                   </Text>
                   <div {...stylex.props(styles.directive)}>{conclusionDirectives}</div>
                 </Flexbox>
@@ -329,7 +331,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
               {hasSuggestions && (
                 <Flexbox gap={8} paddingBlock={8}>
                   <Text fontSize={12} weight={500}>
-                    <span className={highlightTextStyles.info}>Suggestions</span>
+                    <span className={highlightTextStyles.info}>{t('card.suggestions')}</span>
                   </Text>
                   <Flexbox gap={8}>
                     {safeSuggestions.map((suggestion, index) => (

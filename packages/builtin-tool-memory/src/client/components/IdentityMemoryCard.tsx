@@ -4,6 +4,7 @@ import { Flexbox, Progress, Spin, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
@@ -37,7 +38,8 @@ export interface IdentityMemoryCardProps {
  * in the surrounding framing, not in how an identity itself reads.
  */
 export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
-  ({ data, fallbackTitle = 'Identity Memory', loading }) => {
+  ({ data, fallbackTitle, loading }) => {
+    const { t } = useTranslation('memory');
     const {
       confidence,
       description,
@@ -61,7 +63,7 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
       <Flexbox className={styles.container}>
         <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
           <Flexbox flex={1}>
-            <div className={styles.title}>{title || fallbackTitle}</div>
+            <div className={styles.title}>{title || fallbackTitle || t('card.identities')}</div>
           </Flexbox>
           {identityType && <Tag>{identityType}</Tag>}
           {relationship && <Tag color={'info'}>{relationship}</Tag>}
@@ -106,7 +108,7 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
                 {confidence !== undefined && (
                   <Flexbox horizontal align={'center'} gap={8}>
                     <Text fontSize={12} type={'secondary'} weight={500}>
-                      Confidence
+                      {t('card.confidence')}
                     </Text>
                     <Progress
                       percent={confidence}

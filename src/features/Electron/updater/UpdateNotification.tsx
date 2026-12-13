@@ -275,7 +275,7 @@ export const UpdateNotification: React.FC = () => {
       <div className={styles.installLaterToast}>
         {tElectron('updater.willInstallLater')}
         <button
-          aria-label="Close"
+          aria-label={tElectron('close', { ns: 'common' })}
           className={styles.installLaterCloseButton}
           type="button"
           onClick={() => setInstallConfirmMode(null)}

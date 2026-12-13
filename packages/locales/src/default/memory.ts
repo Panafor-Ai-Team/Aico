@@ -451,4 +451,17 @@ export default {
     "Couldn't upload the file. Try again or choose a different file.",
   'rules.saveFailedRetry':
     "Couldn't save. Your input is kept, check your connection and try again.",
+  'card.activities': 'Activities',
+  'card.appContext': 'App Context',
+  'card.confidence': 'Confidence',
+  'card.directive': 'Directive',
+  'card.identities': 'Identities',
+  'card.identityRemoved': 'Identity removed',
+  'card.keyLearning': 'Key Learning',
+  'card.originContext': 'Origin Context',
+  'card.suggestions': 'Suggestions',
+  'card.summary': 'Summary',
+  'card.updated': 'Updated',
+  'card.updatedIdentity': 'Updated Identity',
+  'persona.title': 'Persona',
 };

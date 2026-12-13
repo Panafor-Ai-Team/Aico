@@ -5893,4 +5893,8 @@ export default {
   'workspaceSetting.tab.members': 'Members',
   'workspaceSetting.tab.skill': 'Skills',
   'workspaceSetting.tab.teams': 'Teams',
+  'agentSkillDetail.noContent': 'No content',
+  'marketPublish.forkFrom.label': 'Forked from',
+  'tools.desktopOnly': 'Desktop Only',
+  'tools.installed.empty': 'No skills enabled',
 };

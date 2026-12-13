@@ -47,7 +47,7 @@ const openSkillDetailModal = (identifier: string) =>
 
 const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => {
   const styles = itemStyles;
-  const { t } = useTranslation('plugin');
+  const { t } = useTranslation(['plugin', 'setting']);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
 

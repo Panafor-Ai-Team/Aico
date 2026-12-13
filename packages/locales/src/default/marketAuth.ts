@@ -114,4 +114,5 @@ export default {
   'profileSetup.success': 'Profile updated successfully',
   'profileSetup.titleEdit': 'Edit Profile',
   'profileSetup.titleFirstTime': 'Complete Your Profile',
+  'claimResources.pluginSection': 'Plugins',
 };

@@ -173,7 +173,7 @@
   "credits.autoTopUp.monthlyLimitPlaceholder": "بدون محدودیت",
   "credits.autoTopUp.monthlyTopUpAmount": "مبلغ شارژ ماهانه",
   "credits.autoTopUp.noCustomerHint": "برای فعال‌سازی شارژ خودکار، ابتدا یک بار شارژ کنید تا روش پرداخت ذخیره شود.",
-  "credits.autoTopUp.noPaymentMethodHint": "هیچ روش پرداختی در پرونده موجود نیست. برای شارژ خودکار، نیاز به یک کارت ذخیره‌شده است که به‌طور خودکار شارژ شود.",
+  "credits.autoTopUp.noPaymentMethodHint": "هیچ روش پرداختی ثبت نشده است. برای شارژ خودکار، نیاز به یک کارت ذخیره‌شده است که به‌طور خودکار شارژ شود.",
   "credits.autoTopUp.purchaseCredits": "شارژ حساب",
   "credits.autoTopUp.recommended": "توصیه‌شده",
   "credits.autoTopUp.saveError": "ذخیره تنظیمات شارژ خودکار ناموفق بود",

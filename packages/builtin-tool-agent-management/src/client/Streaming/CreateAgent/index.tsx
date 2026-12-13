@@ -5,6 +5,7 @@ import { Block, Flexbox, Markdown, Tag } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { CreateAgentParams } from '../../../types';
 
@@ -16,6 +17,7 @@ const styles = stylex.create({
 });
 
 export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams>>(({ args }) => {
+  const { t } = useTranslation('chat');
   const { title, description, systemRole, plugins, model, provider } = args || {};
 
   if (!title && !description && !systemRole && !plugins?.length) return null;
@@ -24,19 +26,19 @@ export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams
     <div {...stylex.props(styles.container)}>
       {title && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Title</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.title')}</div>
           <div {...stylex.props(styles.value)}>{title}</div>
         </div>
       )}
       {description && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Description</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.description')}</div>
           <div {...stylex.props(styles.value)}>{description}</div>
         </div>
       )}
       {(model || provider) && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Model</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.model')}</div>
           <div {...stylex.props(styles.value)}>
             {provider && `${provider}/`}
             {model}
@@ -45,7 +47,7 @@ export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams
       )}
       {plugins && plugins.length > 0 && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Plugins</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.plugins')}</div>
           <Flexbox horizontal gap={4} wrap={'wrap'}>
             {plugins.map((plugin) => (
               <Tag key={plugin}>{plugin}</Tag>
@@ -55,7 +57,7 @@ export const CreateAgentStreaming = memo<BuiltinStreamingProps<CreateAgentParams
       )}
       {systemRole && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>System Prompt</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.systemPrompt')}</div>
           <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
             <Markdown animated variant={'chat'}>
               {systemRole}

@@ -28,7 +28,7 @@ interface MoveToFolderModalContentProps {
 
 const MoveToFolderModalContent = memo<MoveToFolderModalContentProps>(
   ({ fileId, knowledgeBaseId }) => {
-    const { t } = useTranslation('components');
+    const { t } = useTranslation(['components', 'file']);
     const { close } = useModalContext();
 
     const [folders, setFolders] = useState<FolderTreeItem[]>([]);

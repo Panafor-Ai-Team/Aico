@@ -15,7 +15,7 @@ interface PluginStatusProps {
   title?: string;
 }
 const PluginStatus = memo<PluginStatusProps>(({ title, id, deprecated }) => {
-  const { t } = useTranslation();
+  const { t } = useTranslation(['plugin', 'setting']);
   const [status, installError, isCustom] = useToolStore((s) => [
     toolSelectors.getManifestLoadingStatus(id)(s),
     toolSelectors.getPluginInstallError(id)(s),

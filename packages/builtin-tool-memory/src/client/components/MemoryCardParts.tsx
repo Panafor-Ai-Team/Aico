@@ -1,10 +1,9 @@
 'use client';
 
-import { Flexbox, Tooltip } from '@lobehub/ui';
-import { Accordion, Tag, Text } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { Accordion, createStaticStyles, Flexbox, Tag, Text, Tooltip } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { highlightTextStyles } from '@/styles';
 
@@ -146,6 +145,7 @@ interface SummaryAccordionProps {
  * richer layer-specific content to lead with instead.
  */
 export const SummaryAccordion = memo<SummaryAccordionProps>(({ details, summary, tags }) => {
+  const { t } = useTranslation('memory');
   if (!summary && tags.length === 0) return null;
 
   return (
@@ -169,7 +169,7 @@ export const SummaryAccordion = memo<SummaryAccordionProps>(({ details, summary,
           key: 'summary',
           title: (
             <Text fontSize={12} type={'secondary'} weight={500}>
-              Summary
+              {t('card.summary')}
             </Text>
           ),
         },

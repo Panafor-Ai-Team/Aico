@@ -51,7 +51,7 @@ interface ComposioSkillItemProps {
 
 const ComposioSkillItem = memo<ComposioSkillItemProps>(
   ({ catalogRow, hideConnectedStatus, serverType, server, isSelected, onSelect }) => {
-    const { t } = useTranslation('setting');
+    const { t } = useTranslation(['setting', 'discover']);
     const isPage = useSkillListVariant() === 'page';
     const { allowed: canCreate, reason: createReason } = usePermission('create_content');
     const { allowed: canEdit, reason: editReason } = usePermission('edit_own_content');

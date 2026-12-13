@@ -79,7 +79,7 @@ interface ToolSettingsProps {
 const PUSHED_DETAIL_STATE = 'skillDetailPushed';
 
 export const ToolSettings = memo<ToolSettingsProps>(({ headerExtra, viewMode }) => {
-  const { t } = useTranslation(['common', 'setting']);
+  const { t } = useTranslation(['common', 'setting', 'discover']);
   const mobile = isMobileSurface();
   const [searchParams, setSearchParams] = useSearchParams();
   const querySkillIdentifier = searchParams.get('skill');

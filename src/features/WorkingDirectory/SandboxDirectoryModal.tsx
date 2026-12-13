@@ -46,7 +46,7 @@ const SandboxDirectoryContent = ({
   isWorkspace,
   onPick,
 }: SandboxDirectoryContentProps) => {
-  const { t: tDevice } = useTranslation('device');
+  const { t: tDevice } = useTranslation(['device', 'file']);
   const { close } = useModalContext();
   const { entitled, migration } = useSandboxDriveEntitlement();
   const [saving, setSaving] = useState(false);

@@ -1,9 +1,9 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Tag, Text } from '@lobehub/ui';
+import { Flexbox, Tag, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { UpdateIdentityMemoryParams, UpdateIdentityMemoryState } from '../../../types';
 import { getUpdateIdentityViewModel, IdentityMemoryCard } from '../../components';
@@ -11,6 +11,7 @@ import { getUpdateIdentityViewModel, IdentityMemoryCard } from '../../components
 const UpdateIdentityMemoryRender = memo<
   BuiltinRenderProps<UpdateIdentityMemoryParams, UpdateIdentityMemoryState>
 >(({ args }) => {
+  const { t } = useTranslation('memory');
   const { changedFields, identity, isEmpty, mergeStrategy } = getUpdateIdentityViewModel(args);
 
   if (isEmpty) return null;
@@ -21,7 +22,7 @@ const UpdateIdentityMemoryRender = memo<
       {changedFields.length > 0 && (
         <Flexbox horizontal align={'center'} gap={8} wrap={'wrap'}>
           <Text fontSize={12} type={'secondary'}>
-            Updated
+            {t('card.updated')}
           </Text>
           {changedFields.map((field) => (
             <Tag key={field} size={'small'}>
@@ -35,7 +36,7 @@ const UpdateIdentityMemoryRender = memo<
           )}
         </Flexbox>
       )}
-      <IdentityMemoryCard data={identity} fallbackTitle={'Updated Identity'} />
+      <IdentityMemoryCard data={identity} fallbackTitle={t('card.updatedIdentity')} />
     </Flexbox>
   );
 });

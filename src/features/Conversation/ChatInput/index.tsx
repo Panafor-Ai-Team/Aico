@@ -219,7 +219,7 @@ const ChatInput = memo<ChatInputProps>(
     skipScrollMarginWithList,
   }) => {
     useRecoverClientMcpSteps();
-    const { t } = useTranslation('chat');
+    const { t } = useTranslation(['chat', 'device']);
     // ConversationStore state
     const storeApi = useConversationStoreApi();
     const dbMessages = useConversationStore(dataSelectors.dbMessages);
@@ -365,7 +365,14 @@ const ChatInput = memo<ChatInputProps>(
       const hasContextSelections =
         fileChatSelectors.chatContextSelections(liveContextKey)(fileStore).length > 0;
       return !hasText && !hasFiles && !hasContextSelections;
-    }, [billingSendDisabled, customDisabled, disableQueue, disableSend, isWorktreePending, storeApi]);
+    }, [
+      billingSendDisabled,
+      customDisabled,
+      disableQueue,
+      disableSend,
+      isWorktreePending,
+      storeApi,
+    ]);
     const businessAlerts = useBusinessChatInputAlerts();
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
 

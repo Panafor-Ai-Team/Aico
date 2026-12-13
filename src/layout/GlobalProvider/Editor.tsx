@@ -6,24 +6,20 @@
 import { EditorProvider } from '@lobehub/editor/react/EditorProvider';
 import { type PropsWithChildren } from 'react';
 import { memo, useMemo } from 'react';
-import { useTranslation } from 'react-i18next';
+
+import { useEditorLocalization } from './useEditorLocalization';
 
 const Editor = memo<PropsWithChildren>(({ children }) => {
-  const {
-    i18n: { language, getResourceBundle },
-  } = useTranslation('editor');
+  const localization = useEditorLocalization();
 
-  const localization = useMemo(() => getResourceBundle(language, 'editor'), [language]);
-
-  return (
-    <EditorProvider
-      config={{
-        locale: localization,
-      }}
-    >
-      {children}
-    </EditorProvider>
+  const config = useMemo(
+    () => ({
+      locale: localization,
+    }),
+    [localization],
   );
+
+  return <EditorProvider config={config}>{children}</EditorProvider>;
 });
 
 Editor.displayName = 'Editor';

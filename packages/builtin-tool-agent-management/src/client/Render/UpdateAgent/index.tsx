@@ -5,6 +5,7 @@ import { Block, Markdown } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { UpdateAgentParams } from '../../../types';
 
@@ -40,6 +41,7 @@ const safeParse = (val: unknown): Record<string, any> | undefined => {
 };
 
 export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ args }) => {
+  const { t } = useTranslation('chat');
   const config = safeParse(args?.config);
   const meta = safeParse(args?.meta);
 
@@ -52,19 +54,19 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
     <div {...stylex.props(styles.container)}>
       {meta?.title && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Title</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.title')}</div>
           <div {...stylex.props(styles.value)}>{meta.title}</div>
         </div>
       )}
       {meta?.description && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Description</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.description')}</div>
           <div {...stylex.props(styles.value)}>{meta.description}</div>
         </div>
       )}
       {config?.systemRole && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>System Prompt</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.systemPrompt')}</div>
           <Block paddingBlock={8} paddingInline={12} variant={'outlined'} width="100%">
             <Markdown fontSize={13} variant={'chat'}>
               {config.systemRole as string}
@@ -74,7 +76,7 @@ export const UpdateAgentRender = memo<BuiltinRenderProps<UpdateAgentParams>>(({ 
       )}
       {config?.model && (
         <div {...stylex.props(styles.field)}>
-          <div {...stylex.props(styles.label)}>Model</div>
+          <div {...stylex.props(styles.label)}>{t('agentManagement.fields.model')}</div>
           <div {...stylex.props(styles.value)}>{config.model as string}</div>
         </div>
       )}

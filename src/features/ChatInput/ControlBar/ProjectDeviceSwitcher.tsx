@@ -133,7 +133,7 @@ const ProjectDeviceSwitcher = ({
   projectId: projectIdProp,
   sandbox,
 }: ProjectDeviceSwitcherProps) => {
-  const { t } = useTranslation(['chat', 'device']);
+  const { t } = useTranslation(['chat', 'device', 'project']);
   const navigate = useWorkspaceAwareNavigate();
   const [open, setOpen] = useState(false);
   const [showOffline, setShowOffline] = useState(false);

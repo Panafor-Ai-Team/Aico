@@ -4,6 +4,7 @@ import { Accordion, Avatar, Flexbox, Spin, Steps, Tag, Text } from '@lobehub/ui'
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
@@ -67,6 +68,7 @@ export interface ExperienceMemoryCardProps {
 }
 
 export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loading }) => {
+  const { t } = useTranslation('memory');
   const { summary, details, tags, title, withExperience } = data || {};
   const { situation, reasoning, action, possibleOutcome, keyLearning } = withExperience || {};
 
@@ -132,7 +134,7 @@ export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loa
                   key: 'summary',
                   title: (
                     <Text fontSize={12} type={'secondary'} weight={500}>
-                      Summary
+                      {t('card.summary')}
                     </Text>
                   ),
                 },
@@ -197,7 +199,7 @@ export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loa
               style={{ paddingBlock: 16, paddingInline: 12 }}
             >
               <Text fontSize={12} weight={500}>
-                <span className={highlightTextStyles.gold}>Key Learning</span>
+                <span className={highlightTextStyles.gold}>{t('card.keyLearning')}</span>
               </Text>
               <div {...stylex.props(styles.keyLearning)}>{keyLearning}</div>
             </Flexbox>

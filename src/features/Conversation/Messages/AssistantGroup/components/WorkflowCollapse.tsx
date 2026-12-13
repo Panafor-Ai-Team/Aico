@@ -168,7 +168,7 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     suppressAutoCollapse = false,
     workflowChromeComplete = false,
   }) => {
-    const { t } = useTranslation('chat');
+    const { t } = useTranslation(['chat', 'plugin']);
     const { compact, density } = useDensity();
     const toolCallsUnit = t('task.metrics.toolCallsShort');
     const allTools = useMemo(() => collectTools(blocks), [blocks]);
@@ -198,7 +198,10 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
     const workingStartTime = segmentStartTime ?? opStartTime;
 
     const allComplete = toolsPhaseComplete && (workflowChromeComplete || !isGenerating);
-    const summaryText = useMemo(() => getWorkflowSummaryText(blocks), [blocks]);
+    const summaryText = useMemo(() => {
+      void t;
+      return getWorkflowSummaryText(blocks);
+    }, [blocks, t]);
     const completionStatus = useMemo(() => getWorkflowCompletionStatus(allTools), [allTools]);
 
     /** How long this fold actually occupied: last step (or tool result) minus

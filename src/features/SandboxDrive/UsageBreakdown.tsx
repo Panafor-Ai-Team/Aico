@@ -143,7 +143,7 @@ export const UsageBreakdown = memo<{
   /** `drives`: only these, to continue walks still under way; all when omitted. */
   onRefresh: (drives?: SandboxDrive[]) => Promise<DriveUsageRefreshResult | void>;
 }>(({ data, inPopover, onRefresh }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'device']);
   // Which refresh is running, and in which workspace: the spinner belongs to
   // that workspace, and only that refresh may clear it.
   const [busy, setBusy] = useState<{ token: object; workspaceId: string | null } | null>(null);

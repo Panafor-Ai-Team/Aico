@@ -6,6 +6,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { CircleCheckIcon, CircleXIcon, DownloadIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { ExportFileState } from '../../../types';
 
@@ -19,6 +20,7 @@ interface ExportFileParams {
 
 const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
   ({ args, pluginState }) => {
+    const { t } = useTranslation(['chat', 'common']);
     const isSuccess = pluginState?.success;
 
     const handleDownload = useCallback(async () => {
@@ -56,14 +58,14 @@ const ExportFile = memo<BuiltinRenderProps<ExportFileParams, ExportFileState>>(
           )}
           <Text code as={'span'} fontSize={12}>
             {isSuccess
-              ? `Exported: ${pluginState?.filename || args.path}`
-              : `Failed to export ${args.path}`}
+              ? t('cloudSandbox.exported', { name: pluginState?.filename || args.path })
+              : t('cloudSandbox.exportFailed', { path: args.path })}
           </Text>
           {isSuccess && pluginState?.downloadUrl && (
             <ActionIcon
               icon={DownloadIcon}
               size={'small'}
-              title="Download"
+              title={t('download', { ns: 'common' })}
               onClick={handleDownload}
             />
           )}

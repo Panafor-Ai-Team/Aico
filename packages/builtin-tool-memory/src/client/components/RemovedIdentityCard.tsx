@@ -5,6 +5,7 @@ import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { Trash2 } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { RemoveIdentityMemoryParams } from '../../types';
 import { getRemoveIdentityViewModel } from './identityMemoryViewModel';
@@ -24,6 +25,7 @@ export interface RemovedIdentityCardProps {
  * matters after the fact: why the identity was dropped.
  */
 export const RemovedIdentityCard = memo<RemovedIdentityCardProps>(({ data }) => {
+  const { t } = useTranslation('memory');
   const { id, isEmpty, reason } = getRemoveIdentityViewModel(data);
 
   if (isEmpty) return null;
@@ -34,7 +36,7 @@ export const RemovedIdentityCard = memo<RemovedIdentityCardProps>(({ data }) => 
         <Trash2 size={14} />
         <Flexbox flex={1}>
           <Text fontSize={13} weight={500}>
-            Identity removed
+            {t('card.identityRemoved')}
           </Text>
         </Flexbox>
         {id && <span {...stylex.props(localStyles.id)}>{id}</span>}

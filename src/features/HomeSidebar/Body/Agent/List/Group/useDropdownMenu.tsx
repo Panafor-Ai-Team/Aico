@@ -122,7 +122,7 @@ export const useGroupDropdownMenu = ({
                   );
                 } catch (error) {
                   console.error('Failed to publish group:', error);
-                  toast.error(t('error', { defaultValue: 'Operation failed' }));
+                  toast.error(t('operationFailed'));
                 }
               },
               title: t('sessionGroup.publishToWorkspace', {

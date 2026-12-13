@@ -255,7 +255,7 @@ export const LinearFileCard = memo<LinearFileCardProps>(({ node, uploadTracker }
       </div>
       <div className={styles.download} data-lobehub-file-download="">
         <ActionIcon
-          aria-label="Download"
+          aria-label={t('file.download')}
           icon={DownloadIcon}
           size={'small'}
           variant={'filled'}

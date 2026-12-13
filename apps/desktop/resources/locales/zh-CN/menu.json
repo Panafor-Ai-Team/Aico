@@ -1,6 +1,6 @@
 {
-  "common.checkUpdates": "检查更新…",
   "common.checkingUpdates": "正在检查更新…",
+  "common.checkUpdates": "检查更新…",
   "common.downloadingUpdate": "正在下载更新…",
   "common.isLatestVersion": "已是最新版本",
   "common.restartToUpdate": "重启以完成更新",

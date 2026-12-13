@@ -134,7 +134,7 @@ const SkillList = memo<SkillListProps>(
     viewMode = 'connector',
     visibility,
   }) => {
-    const { t } = useTranslation('setting');
+    const { t } = useTranslation(['setting', 'discover']);
     const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
     const [expanded, setExpanded] = useState<Set<string>>(new Set());
     const [refreshing, setRefreshing] = useState(false);

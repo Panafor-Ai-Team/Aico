@@ -74,7 +74,7 @@ MemoryItem.displayName = 'MemoryItem';
 
 const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, SearchUserMemoryState>>(
   ({ pluginState }) => {
-    const { t } = useTranslation('plugin');
+    const { t } = useTranslation(['plugin', 'memory']);
 
     const activities = pluginState?.activities || [];
     const contexts = pluginState?.contexts || [];
@@ -125,7 +125,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
         key: 'activities',
         title: (
           <Text className={stylex.props(styles.sectionHeader).className}>
-            <span>Activities</span>
+            <span>{t('card.activities', { ns: 'memory' })}</span>
             <Text as={'span'} type={'secondary'}>
               {' '}
               ({activities.length})
@@ -200,7 +200,7 @@ const SearchUserMemoryRender = memo<BuiltinRenderProps<SearchMemoryParams, Searc
         key: 'identities',
         title: (
           <Text className={stylex.props(styles.sectionHeader).className}>
-            <span>Identities</span>
+            <span>{t('card.identities', { ns: 'memory' })}</span>
             <Text as={'span'} type={'secondary'}>
               {' '}
               ({identities.length})

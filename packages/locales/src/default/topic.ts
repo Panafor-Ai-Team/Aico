@@ -368,4 +368,6 @@ export default {
   'taskManager.welcome': 'Ask me about your tasks',
   'temp': 'Temporary',
   'title': 'Topic',
+  'management.filters.clearAll': 'Clear all filters',
+  'untitled': 'Untitled',
 };

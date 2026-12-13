@@ -50,7 +50,7 @@ describe('Persian interface translations', () => {
         'connectAgent.create.switchDevice',
       ],
       common: ['cmdk.askLobeAI', 'messengerBanner.title'],
-      memory: ['rules.title', 'tab.rules'],
+      memory: ['rules.title', 'tab.rules', 'persona.title'],
       onboarding: [
         'modeSelection.lite.title',
         'modeSelection.pro.title',
@@ -65,5 +65,45 @@ describe('Persian interface translations', () => {
         expect(label).not.toMatch(/[a-z]/i);
       }
     }
+  });
+
+  it('covers desktop shell locales in Persian and French', () => {
+    const desktopLocalesDir = path.resolve(__dirname, '../../../apps/desktop/resources/locales');
+    for (const file of ['common.json', 'dialog.json', 'menu.json']) {
+      const english = JSON.parse(readFileSync(path.join(desktopLocalesDir, 'en', file), 'utf8'));
+      for (const locale of ['fa-IR', 'fr-FR']) {
+        const localized = JSON.parse(
+          readFileSync(path.join(desktopLocalesDir, locale, file), 'utf8'),
+        );
+        const missing = Object.keys(english).filter((key) => !Object.hasOwn(localized, key));
+        expect(missing, `${locale}/${file}`).toEqual([]);
+      }
+    }
+  });
+
+  it('guards against recurring Persian mistranslations in core namespaces', () => {
+    const ui = loadPersian('ui');
+    expect(ui['agentAvatar.shape.star']).toBe('ستاره');
+    expect(ui['agentAvatar.shapes']).toBe('شکل‌ها');
+    expect(ui['comparisonTable.feature']).toBe('ویژگی');
+
+    const chat = loadPersian('chat');
+    expect(chat['taskDetail.runtimeConfig.source.task']).not.toContain('لغو');
+    expect(chat['workingPanel.pr.section.commits']).not.toContain('تعهد');
+
+    const file = loadPersian('file');
+    expect(file['pageEditor.menu.export']).not.toContain('صادرات');
+    expect(file['tab.artifacts']).not.toContain('مصنوعات');
+
+    const plugin = loadPersian('plugin');
+    expect(plugin['builtins.shellCommand.commit']).not.toBe('تعهد');
+
+    const components = loadPersian('components');
+    expect(components['ModelSwitchPanel.detail.rating.modal.rules.sources']).not.toContain(
+      'دستیاریت',
+    );
+    expect(components['ModelSwitchPanel.detail.rating.modal.rules.sources']).not.toContain(
+      'تحلیل مصنوعی',
+    );
   });
 });

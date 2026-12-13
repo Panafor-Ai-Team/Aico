@@ -2,8 +2,7 @@
 
 import { resolveConnectorCatalogItem } from '@lobechat/const';
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Flexbox } from '@lobehub/ui';
-import { Avatar } from '@lobehub/ui';
+import { Avatar, Flexbox } from '@lobehub/ui';
 import { CheckCircle } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -164,7 +163,7 @@ const InstallPluginIntervention = memo<BuiltinInterventionProps<InstallPluginPar
                   {lobehubSkillProviderInfo?.label || identifier}
                 </span>
                 <span style={{ color: 'var(--lobe-text-tertiary)', fontSize: 12 }}>
-                  LobeHub Skill
+                  {t('agentBuilder.installPlugin.officialSkill')}
                 </span>
               </Flexbox>
               <span style={{ color: 'var(--lobe-text-secondary)', fontSize: 12 }}>
@@ -182,7 +181,10 @@ const InstallPluginIntervention = memo<BuiltinInterventionProps<InstallPluginPar
     // Note: The actual installation happens in ExecutionRuntime after user approves
     const pluginName = marketPlugin?.name || builtinTool?.manifest?.meta?.title || identifier;
     const pluginIcon = marketPlugin?.icon || builtinTool?.manifest?.meta?.avatar;
-    const pluginType = source === 'market' ? 'MCP Plugin' : 'Builtin Tool';
+    const pluginType =
+      source === 'market'
+        ? t('agentBuilder.installPlugin.mcpPlugin')
+        : t('agentBuilder.installPlugin.builtinTool');
 
     return (
       <Flexbox

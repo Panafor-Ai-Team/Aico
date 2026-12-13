@@ -40,7 +40,7 @@ export const RecommendationCard = memo<RecommendationCardProps>(
         await onAction();
       } catch (error) {
         console.error('[recommendations] action failed:', error);
-        toast.error(t('common.error', { defaultValue: 'Something went wrong' }));
+        toast.error(t('operationFailed', { ns: 'common' }));
       } finally {
         setLoading(false);
       }

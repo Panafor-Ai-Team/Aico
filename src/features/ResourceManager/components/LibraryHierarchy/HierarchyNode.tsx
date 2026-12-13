@@ -67,7 +67,7 @@ export const HierarchyNode = memo<HierarchyNodeProps>(
 
     const renameItem = useTreeStore((s) => s.renameItem);
 
-    const { t } = useTranslation('chat');
+    const { t } = useTranslation(['chat', 'components']);
     // Personal mode has no second audience, so `visibility` carries no meaning
     // there and every node would wear a lock for nothing.
     const activeWorkspaceId = useActiveWorkspaceId();

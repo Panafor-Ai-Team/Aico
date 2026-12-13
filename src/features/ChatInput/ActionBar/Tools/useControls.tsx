@@ -152,7 +152,7 @@ export const useControls = ({
   enabledOnly?: boolean;
   headerAction?: ReactNode;
 } = {}) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'plugin']);
   const agentId = useAgentId();
   const navigate = useWorkspaceAwareNavigate();
   const { updateAgentConfig } = useUpdateAgentConfig();

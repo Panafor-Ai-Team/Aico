@@ -44,7 +44,7 @@ const PersonaHeader = () => {
   return (
     <Flexbox horizontal align={'center'} gap={16} justify={'space-between'}>
       <Text as={'h1'} className={styles.title}>
-        Persona
+        {t('persona.title')}
       </Text>
       {!workspaceId && (
         <Button danger loading={loading} size={'small'} onClick={confirmDelete}>

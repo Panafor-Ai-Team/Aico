@@ -68,7 +68,7 @@ const openMarketSkillDetailModal = (identifier: string) =>
   });
 
 const MarketSkillItem = memo<DiscoverSkillItem>(({ name, icon, description, identifier }) => {
-  const { t } = useTranslation('plugin');
+  const { t } = useTranslation(['plugin', 'setting']);
   const { t: tc } = useTranslation('common');
   const [installing, setInstalling] = useState(false);
   const [loading, setLoading] = useState(false);

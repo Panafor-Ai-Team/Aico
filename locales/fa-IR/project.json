@@ -494,7 +494,7 @@
   "review.members.removeConfirmTitle": "عضو سابق حذف شود؟",
   "review.members.removeError": "عضو حذف نشد",
   "review.members.role": "نقش",
-  "review.members.roleInheritance": "نقش‌های فضای کاری به طور پیش‌فرض اعمال می‌شوند. برای لغو دسترسی یک عضو، نقش پروژه را در زیر تنظیم کنید، یا برای بازگرداندن ارث‌بری، «پیروی از نقش فضای کاری» را انتخاب کنید.",
+  "review.members.roleInheritance": "نقش‌های فضای کاری به‌طور پیش‌فرض اعمال می‌شوند. برای تعیین نقش متفاوت برای یک عضو، نقش او را در پروژه در زیر تنظیم کنید.",
   "review.members.roleOf": "نقش {{name}}",
   "review.members.search": "جستجو بر اساس نام یا ایمیل",
   "review.members.setRoleError": "نقش پروژه قابل به‌روزرسانی نیست",
