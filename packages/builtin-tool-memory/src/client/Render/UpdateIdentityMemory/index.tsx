@@ -38,9 +38,10 @@ const UpdateIdentityMemoryRender = memo<
   if (isEmpty) return null;
 
   const mergeStrategyKey = mergeStrategy ? MERGE_STRATEGY_I18N_MAP[mergeStrategy] : undefined;
-  const mergeStrategyLabel = mergeStrategyKey
-    ? t(mergeStrategyKey as any, { defaultValue: mergeStrategy })
-    : mergeStrategy;
+  const mergeStrategyLabel =
+    mergeStrategy && mergeStrategyKey
+      ? t(mergeStrategyKey as any, { defaultValue: mergeStrategy })
+      : mergeStrategy;
 
   return (
     <Flexbox gap={8}>
