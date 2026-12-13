@@ -1,4 +1,4 @@
-import { OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import { DEFAULT_MODEL } from '@lobechat/business-const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,7 +20,7 @@ const legacyGate: LedgerGate = { authoritative: true, mode: 'enforce', sharedKey
 const sharedGate: LedgerGate = { authoritative: true, mode: 'enforce', sharedKey: SHARED };
 
 const userId = 'ledger-policy-user';
-const personal = { billing: { source: 'personal' }, modelId: OPENROUTER_AUTO_MODEL_ID, userId };
+const personal = { billing: { source: 'personal' }, modelId: DEFAULT_MODEL, userId };
 
 let db: LobeChatDatabase;
 
@@ -43,7 +43,7 @@ const seedOrgBudget = async (values: Partial<typeof memberBudgets.$inferInsert>)
   });
   return {
     billing: { organizationId: org.id, source: 'organization' },
-    modelId: OPENROUTER_AUTO_MODEL_ID,
+    modelId: DEFAULT_MODEL,
     userId,
   };
 };
@@ -52,6 +52,7 @@ describe('AicoManagedPolicy under the usage ledger', () => {
   it('refuses a wallet whose ledger capacity is used up even with a positive balance', async () => {
     await db.insert(userWallets).values({
       balanceMicroUsd: 5_000_000,
+      managedKeyProviderId: 'cheapvibecode',
       openrouterKeyCiphertext: 'cipher',
       openrouterKeyId: 'key_1',
       rawCapacityMicroUsd: 1_000_000,
@@ -140,17 +141,16 @@ describe('AicoManagedPolicy under the usage ledger', () => {
   it('keeps the deposit-based check without a gate', async () => {
     await db.insert(userWallets).values({
       balanceMicroUsd: 5_000_000,
+      managedKeyProviderId: 'cheapvibecode',
       openrouterKeyCiphertext: 'cipher',
       openrouterKeyId: 'key_1',
       rawCapacityMicroUsd: 1_000_000,
       rawUsedMicroUsd: 1_000_000,
       userId,
     });
-    // Legacy keys minted before migration 0154 carry no provider stamp.
     const policy = new AicoManagedPolicy(db, async () => 'decrypted');
 
-    const outcome = await policy.authorize(personal).catch((error: { code?: string }) => error);
-    expect((outcome as { code?: string }).code).not.toBe('PERSONAL_FUNDS_UNAVAILABLE');
+    await expect(policy.authorize(personal)).resolves.toMatchObject({ apiKey: 'decrypted' });
   });
 
   it('without an authoritative ledger, refuses a wallet whose known usage has caught up with its deposits', async () => {
@@ -158,6 +158,7 @@ describe('AicoManagedPolicy under the usage ledger', () => {
     // still positive, every remaining dollar already spent.
     await db.insert(userWallets).values({
       balanceMicroUsd: 2_400_000,
+      managedKeyProviderId: 'cheapvibecode',
       openrouterKeyCiphertext: 'cipher',
       openrouterKeyId: 'key_1',
       rawCapacityMicroUsd: 2_000_000,
@@ -174,6 +175,7 @@ describe('AicoManagedPolicy under the usage ledger', () => {
   it('without an authoritative ledger, still authorizes a wallet with money left after known usage', async () => {
     await db.insert(userWallets).values({
       balanceMicroUsd: 2_400_000,
+      managedKeyProviderId: 'cheapvibecode',
       openrouterKeyCiphertext: 'cipher',
       openrouterKeyId: 'key_1',
       rawCapacityMicroUsd: 2_000_000,
@@ -182,8 +184,7 @@ describe('AicoManagedPolicy under the usage ledger', () => {
     });
     const policy = new AicoManagedPolicy(db, async () => 'decrypted');
 
-    const outcome = await policy.authorize(personal).catch((error: { code?: string }) => error);
-    expect((outcome as { code?: string }).code).not.toBe('PERSONAL_FUNDS_UNAVAILABLE');
+    await expect(policy.authorize(personal)).resolves.toMatchObject({ apiKey: 'decrypted' });
   });
 
   it('authorizes an organization member without a budget key under the shared key', async () => {

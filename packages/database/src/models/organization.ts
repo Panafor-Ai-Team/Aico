@@ -1968,18 +1968,13 @@ export class OrganizationModel {
   };
 
   updateMemberOpenRouterKey = async (params: {
-    /**
-     * Checkpoint fields, written in the same statement as the key.
-     *
-     * A provider whose key limits are immutable serves a budget change by
-     * minting a replacement key whose counter restarts at zero, which means the
-     * baseline has to move to zero at exactly the moment the new key id lands.
-     * Two statements could not both fail: a checkpoint without its key
-     * double-bills usage already carried into `billedUsageBefore…`, and a key
-     * without its checkpoint gives the member free spend up to the old baseline.
-     * Both rows live in `member_budgets`, so one UPDATE removes the choice.
-     */
     billedUsageBeforeBaselineMicroUsd?: number;
+    /**
+     * Write the rate, baseline and carried spend atomically with the new key.
+     * The replacement counter starts at zero. Using the previous key's rate or
+     * baseline would misprice usage before the next synchronization.
+     */
+    checkpointMultiplierBp?: number;
     ciphertext: string;
     keyId: string;
     /**
@@ -2004,6 +1999,7 @@ export class OrganizationModel {
     const [row] = await this.db
       .update(memberBudgets)
       .set({
+        checkpointMultiplierBp: params.checkpointMultiplierBp,
         openrouterKeyCiphertext: params.ciphertext,
         openrouterKeyId: params.keyId,
         ...('managedKeyLimitMicroUsd' in params
@@ -2078,6 +2074,7 @@ export class OrganizationModel {
   updateMemberBudgetCheckpoint = async (params: {
     billedUsageBeforeBaselineMicroUsd: number;
     checkpointMultiplierBp: number;
+    expectedKeyId?: string;
     /** D5: as on `syncMemberBudgetUsage` — only lands in the cycle it was computed for. */
     expectedLedgerEpoch?: number;
     orgMemberId: string;
@@ -2093,6 +2090,9 @@ export class OrganizationModel {
       .where(
         and(
           eq(memberBudgets.orgMemberId, params.orgMemberId),
+          params.expectedKeyId === undefined
+            ? undefined
+            : eq(memberBudgets.openrouterKeyId, params.expectedKeyId),
           params.expectedLedgerEpoch === undefined
             ? undefined
             : eq(memberBudgets.ledgerEpoch, params.expectedLedgerEpoch),
