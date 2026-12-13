@@ -404,7 +404,7 @@
   "deepseek-v4-pro-0813.description": "DeepSeek V4 Pro 0813 est l'instantané du 13 août du modèle phare V4 Pro. Il cible les flux de travail intensifs en raisonnement, codage, mathématiques et agentiques avec une fenêtre de contexte de 1M. Le prix de pointe est de 9/27 CNY par million de tokens ; hors pointe (22:00–08:00) est de 4.5/13.5.",
   "deepseek-v4-pro-ga.description": "DeepSeek-V4-Pro-GA est le modèle phare généralement disponible de DeepSeek sur Volcano Ark, avec des capacités d'Agent renforcées pour l'édition de code, l'utilisation d'outils et l'exécution de tâches multi-étapes. Il prend en charge les modes de pensée et non-pensée avec une fenêtre de contexte de 1M tokens.",
   "deepseek-v4-pro.description": "DeepSeek-V4-Pro est le modèle phare MoE de DeepSeek sur Volcano Ark, prenant en charge les modes de non-pensée et de pensée pour un raisonnement avancé, la génération de code et des flux de travail complexes d'agent.",
-  "deepseek-v4.1-flash-1017.description": "Modèle de raisonnement au tarif Flash. Les coûts mesurés dépassent d'environ 44 % le coefficient publié.",
+  "deepseek-v4.1-flash-1017.description": "Modèle de raisonnement rapide au tarif Flash.",
   "deepseek-v4.1-flash.description": "Modèle de raisonnement au tarif flash. Les frais réels sont environ 44 % supérieurs au coefficient publié.",
   "deepseek-vl2-small.description": "DeepSeek VL2 Small est une version multimodale légère, conçue pour les environnements à ressources limitées et les cas d'utilisation à forte concurrence.",
   "deepseek-vl2.description": "DeepSeek VL2 est un modèle multimodal pour la compréhension image-texte et les questions-réponses visuelles de précision.",

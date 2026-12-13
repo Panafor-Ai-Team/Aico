@@ -120,7 +120,6 @@ describe('getTrustedOrigins', () => {
 
     expect(getTrustedOrigins(['apple'])).toEqual([
       'https://app.example.com',
-      'com.lobehub.app://',
       'https://appleid.apple.com',
       'https://gateway.example.com',
     ]);
@@ -143,16 +142,10 @@ describe('getPasskeyOrigins', () => {
     mocks.appEnv.APP_URL = 'https://app.example.com';
   });
 
-  it('should trust the web app and Android certificates authorized for login credentials', async () => {
+  it('should trust only the web app origin and not upstream Android certificates', async () => {
     const { getPasskeyOrigins } = await import('./config');
 
-    expect(getPasskeyOrigins()).toEqual([
-      'https://app.example.com',
-      'android:apk-key-hash:11Tbo3jVi48gAe17mxjTsFvRIqqXK1nhpo4xJCFEDSs',
-      'android:apk-key-hash:-sYXRdwJA3hvue3mKpYrOZ9zSPC7b4mbgzJmdZEDO5w',
-      'android:apk-key-hash:GyE4XXJAZfUWIB3J0msEY8Mz8ZeragZmDj7wfmCCfuc',
-      'android:apk-key-hash:G77UoK5DVuVYAXTEuaALDlq5Xg-pwGUYaM8fqj6PT9s',
-    ]);
+    expect(getPasskeyOrigins()).toEqual(['https://app.example.com']);
   });
 
   it('should preserve inferred origins when the web app URL is unavailable', async () => {

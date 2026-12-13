@@ -81,7 +81,16 @@ export function isLocalMcpTool(name: string): boolean {
   return mcpToolNames.has(name);
 }
 
-const BLOCKED_MCP_HOSTS = new Set(['0.0.0.0', '169.254.169.254', '::', 'metadata.google.internal']);
+const BLOCKED_MCP_HOSTS = new Set([
+  '0.0.0.0',
+  '100.100.100.200',
+  '169.254.169.254',
+  '::',
+  '::ffff:169.254.169.254',
+  '::ffff:a9fe:a9fe',
+  'fd00:ec2::254',
+  'metadata.google.internal',
+]);
 const MCP_CLIENT_TIMEOUT_MS = 30_000;
 const MAX_SKILL_MD_BYTES = 256 * 1024;
 const ENCRYPTED_PREFIX = 'enc:v1:';
@@ -92,7 +101,14 @@ function isSafeMcpHttpUrl(rawUrl: string): boolean {
     if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
     if (parsed.username || parsed.password) return false;
     const host = parsed.hostname.toLowerCase().replaceAll(/^\[|\]$/gu, '');
-    if (BLOCKED_MCP_HOSTS.has(host)) return false;
+    if (
+      BLOCKED_MCP_HOSTS.has(host) ||
+      host.startsWith('169.254.') ||
+      host.startsWith('::ffff:169.254.') ||
+      host.startsWith('::ffff:a9fe:')
+    ) {
+      return false;
+    }
     return true;
   } catch {
     return false;

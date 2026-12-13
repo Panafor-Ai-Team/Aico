@@ -74,8 +74,7 @@ const cheapvibecodeChatModels: AIChatModelCard[] = [
   {
     abilities: { functionCall: true, reasoning: true, vision: true },
     contextWindowTokens: 1_050_000,
-    description:
-      'Reasoning model at flash pricing. Measured charges run ~44% above the published coefficient.',
+    description: 'Fast reasoning model at flash pricing.',
     displayName: 'DeepSeek V4.1 Flash',
     enabled: true,
     id: 'deepseek-v4.1-flash-1017',

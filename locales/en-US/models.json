@@ -404,7 +404,7 @@
   "deepseek-v4-pro-0813.description": "DeepSeek V4 Pro 0813 is the August 13 snapshot of the V4 Pro flagship. It targets high-intensity reasoning, coding, math, and agentic workflows with a 1M context window. Peak pricing is 9/27 CNY per million tokens; off-peak (22:00–08:00) is 4.5/13.5.",
   "deepseek-v4-pro-ga.description": "DeepSeek-V4-Pro-GA is DeepSeek’s generally available flagship model on Volcano Ark, with stronger Agent capabilities for code editing, tool use, and multi-step task execution. It supports both thinking and non-thinking modes with a 1M-token context window.",
   "deepseek-v4-pro.description": "DeepSeek-V4-Pro is DeepSeek’s flagship MoE model on Volcano Ark, supporting both non-thinking and thinking modes for advanced reasoning, code generation, and complex agent workflows.",
-  "deepseek-v4.1-flash-1017.description": "Reasoning model at flash pricing. Measured charges run ~44% above the published coefficient.",
+  "deepseek-v4.1-flash-1017.description": "Fast reasoning model at flash pricing.",
   "deepseek-v4.1-flash.description": "Reasoning model at flash pricing. Measured charges run ~44% above the published coefficient.",
   "deepseek-vl2-small.description": "DeepSeek VL2 Small is a lightweight multimodal version for resource-constrained and high-concurrency use.",
   "deepseek-vl2.description": "DeepSeek VL2 is a multimodal model for image-text understanding and fine-grained visual QA.",
