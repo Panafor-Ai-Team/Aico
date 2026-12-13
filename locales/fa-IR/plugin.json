@@ -1395,5 +1395,10 @@
   "store.tabs.old": "مهارت‌های پاناچت",
   "store.title": "فروشگاه مهارت",
   "unknownError": "خطای ناشناخته",
-  "unknownPlugin": "مهارت ناشناخته"
+  "unknownPlugin": "مهارت ناشناخته",
+  "builtins.lobe-claude-code.agent.prefix": "دستیار:",
+  "builtins.lobe-claude-code.agent.subagentType.explore": "کاوش",
+  "builtins.lobe-claude-code.agent.subagentType.generalPurpose": "عمومی",
+  "builtins.lobe-claude-code.agent.subagentType.plan": "برنامه‌ریزی",
+  "builtins.lobe-claude-code.agent.subagentType.statuslineSetup": "پیکربندی نوار وضعیت"
 }

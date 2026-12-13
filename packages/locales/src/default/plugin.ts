@@ -309,7 +309,12 @@ export default {
   'builtins.lobe-agent.subAgent.stopped': 'Stopped before finishing',
   'builtins.lobe-agent.title': 'Agent',
   'builtins.lobe-claude-code.agent.instruction': 'Instruction',
+  'builtins.lobe-claude-code.agent.prefix': 'Agent:',
   'builtins.lobe-claude-code.agent.result': 'Result',
+  'builtins.lobe-claude-code.agent.subagentType.explore': 'Explore',
+  'builtins.lobe-claude-code.agent.subagentType.generalPurpose': 'General purpose',
+  'builtins.lobe-claude-code.agent.subagentType.plan': 'Plan',
+  'builtins.lobe-claude-code.agent.subagentType.statuslineSetup': 'Statusline setup',
   'builtins.lobe-claude-code.askUserQuestion.noAnswer':
     'No answer received — model continued without their input.',
   'builtins.lobe-claude-code.askUserQuestion.notAnswered': 'Not answered',

@@ -1370,5 +1370,10 @@
   "store.tabs.old": "{{appName}} Skills",
   "store.title": "Skill Store",
   "unknownError": "Unknown error",
-  "unknownPlugin": "Unknown Tool"
+  "unknownPlugin": "Unknown Tool",
+  "builtins.lobe-claude-code.agent.prefix": "Agent:",
+  "builtins.lobe-claude-code.agent.subagentType.explore": "Explore",
+  "builtins.lobe-claude-code.agent.subagentType.generalPurpose": "General purpose",
+  "builtins.lobe-claude-code.agent.subagentType.plan": "Plan",
+  "builtins.lobe-claude-code.agent.subagentType.statuslineSetup": "Statusline setup"
 }

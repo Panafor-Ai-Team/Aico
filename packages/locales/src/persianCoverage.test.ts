@@ -119,7 +119,12 @@ describe('Persian interface translations', () => {
         .filter(
           ([, value]) =>
             typeof value === 'string' &&
-            (/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(value) || /\bAjan\b/.test(value)),
+            (/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(value) ||
+              /\bAjan\b/.test(value) ||
+              /(?:لاب|لوب)(?:‌| )?(?:هاب|چت)/.test(value) ||
+              /سیستم‌دستیار|مدیردستیار|مدستیارات|درخواست(?:‌| )?های? کشش|اعلان‌های فشاری/.test(
+                value,
+              )),
         )
         .map(([key]) => `${namespace}.${key}`);
     });

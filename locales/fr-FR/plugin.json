@@ -1271,5 +1271,10 @@
   "store.tabs.old": "Compétences Panachat",
   "store.title": "Boutique de compétences",
   "unknownError": "Erreur inconnue",
-  "unknownPlugin": "Compétence inconnue"
+  "unknownPlugin": "Compétence inconnue",
+  "builtins.lobe-claude-code.agent.prefix": "Agent :",
+  "builtins.lobe-claude-code.agent.subagentType.explore": "Exploration",
+  "builtins.lobe-claude-code.agent.subagentType.generalPurpose": "Polyvalent",
+  "builtins.lobe-claude-code.agent.subagentType.plan": "Planification",
+  "builtins.lobe-claude-code.agent.subagentType.statuslineSetup": "Configuration de la barre d'état"
 }

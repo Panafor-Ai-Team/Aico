@@ -447,5 +447,20 @@
   "tab.rules": "یادگیری خودکار",
   "tab.search": "جستجو",
   "viewMode.masonry": "چیدمان آجری",
-  "viewMode.timeline": "خط زمانی"
+  "viewMode.timeline": "خط زمانی",
+  "card.field.category": "دسته‌بندی",
+  "card.field.confidence": "اطمینان",
+  "card.field.date": "تاریخ",
+  "card.field.description": "توضیحات",
+  "card.field.details": "جزئیات",
+  "card.field.evidence": "شواهد",
+  "card.field.labels": "برچسب‌ها",
+  "card.field.relationship": "رابطه",
+  "card.field.role": "نقش",
+  "card.field.summary": "خلاصه",
+  "card.field.tags": "تگ‌ها",
+  "card.field.title": "عنوان",
+  "card.field.type": "نوع",
+  "card.mergeStrategy.merge": "ادغام",
+  "card.mergeStrategy.replace": "جایگزینی"
 }

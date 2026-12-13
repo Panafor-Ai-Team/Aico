@@ -558,7 +558,7 @@
   "work.createdAt": "ایجاد شده در {{date}}",
   "work.date.today": "امروز",
   "work.date.yesterday": "دیروز",
-  "work.empty.desc": "آثار تولید شده توسط دستیارها شما — وظایف، اسناد، آیتم‌های Linear و GitHub — در اینجا جمع‌آوری خواهند شد.",
+  "work.empty.desc": "آثار تولیدشده توسط دستیارهای شما — وظایف، اسناد، آیتم‌های Linear و GitHub — در اینجا جمع‌آوری خواهند شد.",
   "work.empty.title": "هنوز هیچ اثری وجود ندارد",
   "work.fromTopic": "{{topic}}",
   "work.group": "آثار",

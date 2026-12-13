@@ -1344,5 +1344,10 @@
   "builtins.lobe-video-generation.intervention.usesImage": "你上传的图片将作为视频首帧。",
   "builtins.lobe-video-generation.render.generating": "正在生成视频…",
   "dev.saveErrorWithReason": "安装失败：{{reason}}",
-  "error.mcpAuthRequired": "此服务器需要登录。请将身份验证设置为“OAuth”并完成授权。"
+  "error.mcpAuthRequired": "此服务器需要登录。请将身份验证设置为“OAuth”并完成授权。",
+  "builtins.lobe-claude-code.agent.prefix": "代理：",
+  "builtins.lobe-claude-code.agent.subagentType.explore": "探索",
+  "builtins.lobe-claude-code.agent.subagentType.generalPurpose": "通用",
+  "builtins.lobe-claude-code.agent.subagentType.plan": "规划",
+  "builtins.lobe-claude-code.agent.subagentType.statuslineSetup": "状态栏设置"
 }

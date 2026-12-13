@@ -447,5 +447,20 @@
   "tab.rules": "自进化",
   "tab.search": "搜索",
   "viewMode.masonry": "瀑布流",
-  "viewMode.timeline": "时间线"
+  "viewMode.timeline": "时间线",
+  "card.field.category": "分类",
+  "card.field.confidence": "置信度",
+  "card.field.date": "日期",
+  "card.field.description": "描述",
+  "card.field.details": "详情",
+  "card.field.evidence": "依据",
+  "card.field.labels": "标签",
+  "card.field.relationship": "关系",
+  "card.field.role": "角色",
+  "card.field.summary": "摘要",
+  "card.field.tags": "标签",
+  "card.field.title": "标题",
+  "card.field.type": "类型",
+  "card.mergeStrategy.merge": "合并",
+  "card.mergeStrategy.replace": "替换"
 }

@@ -447,5 +447,20 @@
   "tab.rules": "Auto-évolution",
   "tab.search": "Recherche",
   "viewMode.masonry": "Mosaïque",
-  "viewMode.timeline": "Chronologie"
+  "viewMode.timeline": "Chronologie",
+  "card.field.category": "Catégorie",
+  "card.field.confidence": "Confiance",
+  "card.field.date": "Date",
+  "card.field.description": "Description",
+  "card.field.details": "Détails",
+  "card.field.evidence": "Preuve",
+  "card.field.labels": "Étiquettes",
+  "card.field.relationship": "Relation",
+  "card.field.role": "Rôle",
+  "card.field.summary": "Résumé",
+  "card.field.tags": "Tags",
+  "card.field.title": "Titre",
+  "card.field.type": "Type",
+  "card.mergeStrategy.merge": "Fusionner",
+  "card.mergeStrategy.replace": "Remplacer"
 }

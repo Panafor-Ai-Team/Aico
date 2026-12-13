@@ -24,7 +24,7 @@
   "config.referenceImage.indexedLabel": "تصویر {{index}}",
   "config.referenceImage.label": "تصویر مرجع",
   "config.resolution.label": "وضوح تصویر",
-  "config.seed.label": "بذر (Seed)",
+  "config.seed.label": "مقدار اولیه (Seed)",
   "config.seed.random": "تصادفی",
   "config.size.label": "اندازه",
   "config.title": "پیکربندی",

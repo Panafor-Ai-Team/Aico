@@ -99,29 +99,83 @@
     </div>
 
     <script>
-      // 当按钮被点击时，通知主进程重试连接
+      const LOCALES = {
+        en: {
+          dir: 'ltr',
+          message:
+            'Unable to connect to the application, please check your network connection or confirm if the development server is running.',
+          pageTitle: 'Panachat · Connection Error',
+          retry: 'Retry',
+          retrying: 'Retrying...',
+          retryingMessage: 'Attempting to reconnect to the next server, please wait...',
+          title: 'Connection Error',
+        },
+        fa: {
+          dir: 'rtl',
+          message:
+            'اتصال به برنامه ممکن نیست. لطفاً اتصال اینترنت خود را بررسی کنید یا مطمئن شوید سرور در حال اجراست.',
+          pageTitle: 'پاناچت · خطای اتصال',
+          retry: 'تلاش مجدد',
+          retrying: 'در حال تلاش مجدد...',
+          retryingMessage: 'در حال تلاش برای اتصال مجدد به سرور، لطفاً کمی صبر کنید...',
+          title: 'خطای اتصال',
+        },
+        fr: {
+          dir: 'ltr',
+          message:
+            "Impossible de se connecter à l'application. Veuillez vérifier votre connexion réseau ou confirmer que le serveur est en cours d'exécution.",
+          pageTitle: 'Panachat · Erreur de connexion',
+          retry: 'Réessayer',
+          retrying: 'Nouvelle tentative...',
+          retryingMessage: 'Tentative de reconnexion au serveur, veuillez patienter...',
+          title: 'Erreur de connexion',
+        },
+        zh: {
+          dir: 'ltr',
+          message: '无法连接到应用，请检查您的网络连接或确认服务正在运行。',
+          pageTitle: 'Panachat · 连接错误',
+          retry: '重试',
+          retrying: '正在重试...',
+          retryingMessage: '正在尝试重新连接服务器，请稍候...',
+          title: '连接错误',
+        },
+      };
+
+      const rawLang = (navigator.language || 'fa').toLowerCase();
+      const langKey = rawLang.startsWith('fa')
+        ? 'fa'
+        : rawLang.startsWith('fr')
+          ? 'fr'
+          : rawLang.startsWith('zh')
+            ? 'zh'
+            : 'en';
+      const copy = LOCALES[langKey];
+
+      document.documentElement.lang = langKey;
+      document.documentElement.dir = copy.dir;
+      document.title = copy.pageTitle;
+
+      const errorTitle = document.querySelector('.error-title');
       const retryButton = document.getElementById('retry-button');
       const errorMessage = document.querySelector('.error-message');
 
+      if (errorTitle) errorTitle.textContent = copy.title;
+      if (errorMessage) errorMessage.textContent = copy.message;
+      if (retryButton) retryButton.textContent = copy.retry;
+
       if (retryButton) {
         retryButton.addEventListener('click', () => {
-          // 更新UI状态
           retryButton.disabled = true;
-          retryButton.textContent = 'Retrying...';
-          errorMessage.textContent = 'Attempting to reconnect to the next server, please wait...';
+          retryButton.textContent = copy.retrying;
+          if (errorMessage) errorMessage.textContent = copy.retryingMessage;
 
-          // 调用主进程的重试逻辑
           if (window.electron && window.electron.ipcRenderer) {
             window.electron.ipcRenderer.invoke('retry-connection').then((result) => {
-              if (result && result.success) {
-                // 连接成功，无需额外操作，页面会自动导航
-              } else {
-                // 连接失败，重置按钮状态
+              if (!result || !result.success) {
                 setTimeout(() => {
                   retryButton.disabled = false;
-                  retryButton.textContent = 'Retry';
-                  errorMessage.textContent =
-                    'Unable to connect to the application, please check your network connection or confirm if the development server is running.';
+                  retryButton.textContent = copy.retry;
+                  if (errorMessage) errorMessage.textContent = copy.message;
                 }, 1000);
               }
             });
