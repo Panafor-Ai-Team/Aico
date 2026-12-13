@@ -292,7 +292,10 @@ const WorkflowCollapse = memo<WorkflowCollapseProps>(
       }
     }, [pendingInterventionPresent, streaming]);
 
-    const headlineState = useMemo(() => getWorkflowStreamingHeadlineState(blocks), [blocks]);
+    const headlineState = useMemo(() => {
+      void t;
+      return getWorkflowStreamingHeadlineState(blocks);
+    }, [blocks, t]);
     const committedProse = useCommittedProseHeadline(
       headlineState.kind === 'prose' ? headlineState.proseSource : '',
       streaming,

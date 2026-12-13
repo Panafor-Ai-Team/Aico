@@ -28,6 +28,7 @@ interface PostItemProps extends ChangelogIndexItem {
 }
 
 const PostItem = ({ id, versionRange, locale, showDivider = true, linkTitle }: PostItemProps) => {
+  const { t } = useTranslation('common');
   const data = useChangelogModalPost(id, locale);
 
   if (!data || !data.title) return null;
@@ -55,7 +56,7 @@ const PostItem = ({ id, versionRange, locale, showDivider = true, linkTitle }: P
             }
           />
         )}
-        <Suspense fallback={<div>Loading...</div>}>
+        <Suspense fallback={<div>{t('loading')}</div>}>
           <CustomMDX
             components={{ 'collapsible-section': CollapsibleSection } as Components}
             remarkPlugins={[remarkCollapsibleSections]}

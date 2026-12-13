@@ -102,5 +102,7 @@
   "window.minimize": "Minimize",
   "window.title": "Window",
   "window.toggleFullscreen": "Toggle Fullscreen",
-  "window.zoom": "Zoom"
+  "window.zoom": "Zoom",
+  "common.updateUnsupported": "Download latest version...",
+  "help.processExplorer": "Open Process Explorer"
 }

@@ -462,5 +462,8 @@
   "card.field.title": "عنوان",
   "card.field.type": "نوع",
   "card.mergeStrategy.merge": "ادغام",
-  "card.mergeStrategy.replace": "جایگزینی"
+  "card.mergeStrategy.replace": "جایگزینی",
+  "card.experienceMemory": "حافظه تجربه",
+  "card.identityMemory": "حافظه هویت",
+  "card.preferenceMemory": "حافظه ترجیح"
 }

@@ -702,10 +702,19 @@ export default class Browser {
     return `${initUrl}${initUrl.includes('?') ? '&' : '?'}lng=${locale}`;
   }
 
+  private getErrorPageLoadOptions(): Electron.LoadFileOptions {
+    const locale = resolveUILocale(this.app.storeManager.get('locale', 'auto'));
+
+    return { query: { lng: locale } };
+  }
+
   private async handleLoadError(urlWithLocale: string): Promise<void> {
     try {
       logger.info(`[${this.identifier}] Attempting to load error page...`);
-      await this._browserWindow!.loadFile(path.join(resourcesDir, 'error.html'));
+      await this._browserWindow!.loadFile(
+        path.join(resourcesDir, 'error.html'),
+        this.getErrorPageLoadOptions(),
+      );
       logger.info(`[${this.identifier}] Error page loaded successfully.`);
 
       this.setupRetryHandler(urlWithLocale);
@@ -728,7 +737,10 @@ export default class Browser {
       } catch (err: any) {
         logger.error(`[${this.identifier}] Retry connection failed:`, err);
         try {
-          await this._browserWindow?.loadFile(path.join(resourcesDir, 'error.html'));
+          await this._browserWindow?.loadFile(
+            path.join(resourcesDir, 'error.html'),
+            this.getErrorPageLoadOptions(),
+          );
         } catch (loadErr) {
           logger.error(`[${this.identifier}] Failed to reload error page:`, loadErr);
         }
@@ -741,8 +753,38 @@ export default class Browser {
   private async loadFallbackError(): Promise<void> {
     try {
       logger.warn(`[${this.identifier}] Attempting to load fallback error HTML string...`);
+      const locale = resolveUILocale(this.app.storeManager.get('locale', 'auto')).toLowerCase();
+      const copy = locale.startsWith('fa')
+        ? {
+            body: 'اتصال به سرور ممکن نیست. لطفاً برنامه را مجدداً راه‌اندازی کنید.',
+            dir: 'rtl',
+            lang: 'fa',
+            title: 'بارگذاری ناموفق',
+          }
+        : locale.startsWith('fr')
+          ? {
+              body: "Impossible de se connecter au serveur. Veuillez redémarrer l'application.",
+              dir: 'ltr',
+              lang: 'fr',
+              title: 'Échec du chargement',
+            }
+          : locale.startsWith('zh')
+            ? {
+                body: '无法连接到服务器，请重启应用。',
+                dir: 'ltr',
+                lang: 'zh',
+                title: '加载失败',
+              }
+            : {
+                body: 'Unable to connect to server, please restart the application',
+                dir: 'ltr',
+                lang: 'en',
+                title: 'Loading Failed',
+              };
       await this._browserWindow!.loadURL(
-        'data:text/html,<html><body><h1>Loading Failed</h1><p>Unable to connect to server, please restart the application</p></body></html>',
+        `data:text/html;charset=utf-8,${encodeURIComponent(
+          `<html lang="${copy.lang}" dir="${copy.dir}"><body><h1>${copy.title}</h1><p>${copy.body}</p></body></html>`,
+        )}`,
       );
       logger.info(`[${this.identifier}] Fallback error HTML string loaded.`);
     } catch (finalErr) {

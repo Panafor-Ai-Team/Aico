@@ -4360,5 +4360,7 @@
   "worktreeRestore.failed": "无法恢复 worktree",
   "worktreeRestore.stillCleaning": "worktree 仍在清理中，请稍后再发送。",
   "worktreeRestore.waiting": "正在等待 worktree 清理完成后再恢复…",
-  "you": "你"
+  "you": "你",
+  "agentBuilder.availableModels.count_one": "{{count}} 个模型",
+  "agentBuilder.availableModels.count_other": "{{count}} 个模型"
 }

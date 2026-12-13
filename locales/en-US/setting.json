@@ -4569,7 +4569,7 @@
   "workspace.permission.topicShareRestricted": "This agent only lets its creator and workspace owners share topics. Ask them if you need a link.",
   "workspace.personalTag": "Personal",
   "workspace.slugBrandApply.button": "Apply",
-  "workspace.slugBrandApply.mailBody": "Hi {{appName}} team,\n\nI would like to request the workspace URL \"{{slug}}\".\n\n- Brand / organization I represent:\n- Official website / domain:\n- My role in the organization:\n- Organization email (please reply from this address):\n\nThanks!",
+  "workspace.slugBrandApply.mailBody": "Hi {{orgName}} team,\n\nI would like to request the workspace URL \"{{slug}}\".\n\n- Brand / organization I represent:\n- Official website / domain:\n- My role in the organization:\n- Organization email (please reply from this address):\n\nThanks!",
   "workspace.slugBrandApply.mailButton": "Apply via email",
   "workspace.slugBrandApply.mailSubject": "Workspace URL brand request: {{slug}}",
   "workspace.slugBrandApply.modalCreateTip": "You can also create your workspace with another URL now and email us at {{email}} from your organization email to request this one later.",

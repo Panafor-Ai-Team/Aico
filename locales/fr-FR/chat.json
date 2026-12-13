@@ -4403,5 +4403,7 @@
   "worktreeRestore.failed": "Impossible de restaurer le worktree",
   "worktreeRestore.stillCleaning": "Le worktree est encore en cours de nettoyage. Réessayez d'envoyer dans un instant.",
   "worktreeRestore.waiting": "En attente de la fin du nettoyage du worktree avant de le restaurer…",
-  "you": "Vous"
+  "you": "Vous",
+  "agentBuilder.availableModels.count_one": "{{count}} modèle",
+  "agentBuilder.availableModels.count_other": "{{count}} modèles"
 }

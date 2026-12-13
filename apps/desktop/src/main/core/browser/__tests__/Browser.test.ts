@@ -695,13 +695,27 @@ describe('Browser', () => {
       );
     });
 
-    it('should load error page on failure', async () => {
+    it('should load error page on failure with resolved locale query', async () => {
       autoLoadUrlSpy?.mockRestore();
       mockBrowserWindow.loadURL.mockRejectedValueOnce(new Error('Load failed'));
 
       await browser.loadUrl('/test-path');
 
-      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html');
+      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html', {
+        query: { lng: 'en-US' },
+      });
+    });
+
+    it('should pass stored Persian locale to error page on failure', async () => {
+      autoLoadUrlSpy?.mockRestore();
+      mockApp.storeManager.get.mockReturnValue('fa-IR');
+      mockBrowserWindow.loadURL.mockRejectedValueOnce(new Error('Load failed'));
+
+      await browser.loadUrl('/test-path');
+
+      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html', {
+        query: { lng: 'fa-IR' },
+      });
     });
 
     it('should setup retry handler on error', async () => {

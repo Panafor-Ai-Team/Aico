@@ -68,7 +68,7 @@ const InstallPlugin = memo<BuiltinRenderProps<InstallPluginParams, InstallPlugin
                   {pluginName || pluginId}
                 </code>
                 {serverStatus === 'pending_auth' && (
-                  <span style={{ color: 'var(--lobe-text-tertiary)', marginLeft: 8 }}>
+                  <span style={{ color: 'var(--lobe-text-tertiary)', marginInlineStart: 8 }}>
                     {t('agentBuilder.installPlugin.oauthRequired')}
                   </span>
                 )}

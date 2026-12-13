@@ -103,7 +103,7 @@
         en: {
           dir: 'ltr',
           message:
-            'Unable to connect to the application, please check your network connection or confirm if the development server is running.',
+            'Unable to connect to the application, please check your network connection or confirm if the server is running.',
           pageTitle: 'Panachat · Connection Error',
           retry: 'Retry',
           retrying: 'Retrying...',
@@ -141,7 +141,8 @@
         },
       };
 
-      const rawLang = (navigator.language || 'fa').toLowerCase();
+      const queryLang = new URLSearchParams(window.location.search).get('lng');
+      const rawLang = (queryLang || navigator.language || 'fa').toLowerCase();
       const langKey = rawLang.startsWith('fa')
         ? 'fa'
         : rawLang.startsWith('fr')
@@ -164,21 +165,32 @@
       if (retryButton) retryButton.textContent = copy.retry;
 
       if (retryButton) {
+        const resetRetryState = () => {
+          setTimeout(() => {
+            retryButton.disabled = false;
+            retryButton.textContent = copy.retry;
+            if (errorMessage) errorMessage.textContent = copy.message;
+          }, 1000);
+        };
+
         retryButton.addEventListener('click', () => {
           retryButton.disabled = true;
           retryButton.textContent = copy.retrying;
           if (errorMessage) errorMessage.textContent = copy.retryingMessage;
 
           if (window.electron && window.electron.ipcRenderer) {
-            window.electron.ipcRenderer.invoke('retry-connection').then((result) => {
-              if (!result || !result.success) {
-                setTimeout(() => {
-                  retryButton.disabled = false;
-                  retryButton.textContent = copy.retry;
-                  if (errorMessage) errorMessage.textContent = copy.message;
-                }, 1000);
-              }
-            });
+            window.electron.ipcRenderer
+              .invoke('retry-connection')
+              .then((result) => {
+                if (!result || !result.success) {
+                  resetRetryState();
+                }
+              })
+              .catch(() => {
+                resetRetryState();
+              });
+          } else {
+            resetRetryState();
           }
         });
       }

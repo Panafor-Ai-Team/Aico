@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import type { UpdateIdentityMemoryParams, UpdateIdentityMemoryState } from '../../../types';
 import { getUpdateIdentityViewModel, IdentityMemoryCard } from '../../components';
 
-const CHANGED_FIELD_I18N_MAP: Record<string, string> = {
+const CHANGED_FIELD_I18N_MAP = {
   Category: 'card.field.category',
   Confidence: 'card.field.confidence',
   Date: 'card.field.date',
@@ -22,12 +22,12 @@ const CHANGED_FIELD_I18N_MAP: Record<string, string> = {
   Tags: 'card.field.tags',
   Title: 'card.field.title',
   Type: 'card.field.type',
-};
+} as const;
 
-const MERGE_STRATEGY_I18N_MAP: Record<string, string> = {
+const MERGE_STRATEGY_I18N_MAP = {
   merge: 'card.mergeStrategy.merge',
   replace: 'card.mergeStrategy.replace',
-};
+} as const;
 
 const UpdateIdentityMemoryRender = memo<
   BuiltinRenderProps<UpdateIdentityMemoryParams, UpdateIdentityMemoryState>
@@ -37,10 +37,11 @@ const UpdateIdentityMemoryRender = memo<
 
   if (isEmpty) return null;
 
-  const mergeStrategyKey = mergeStrategy ? MERGE_STRATEGY_I18N_MAP[mergeStrategy] : undefined;
   const mergeStrategyLabel =
-    mergeStrategy && mergeStrategyKey
-      ? t(mergeStrategyKey as any, { defaultValue: mergeStrategy })
+    mergeStrategy && Object.hasOwn(MERGE_STRATEGY_I18N_MAP, mergeStrategy)
+      ? t(MERGE_STRATEGY_I18N_MAP[mergeStrategy as keyof typeof MERGE_STRATEGY_I18N_MAP], {
+          defaultValue: mergeStrategy,
+        })
       : mergeStrategy;
 
   return (
@@ -51,14 +52,15 @@ const UpdateIdentityMemoryRender = memo<
           <Text fontSize={12} type={'secondary'}>
             {t('card.updated')}
           </Text>
-          {changedFields.map((field) => {
-            const fieldKey = CHANGED_FIELD_I18N_MAP[field];
-            return (
-              <Tag key={field} size={'small'}>
-                {fieldKey ? t(fieldKey as any, { defaultValue: field }) : field}
-              </Tag>
-            );
-          })}
+          {changedFields.map((field) => (
+            <Tag key={field} size={'small'}>
+              {Object.hasOwn(CHANGED_FIELD_I18N_MAP, field)
+                ? t(CHANGED_FIELD_I18N_MAP[field as keyof typeof CHANGED_FIELD_I18N_MAP], {
+                    defaultValue: field,
+                  })
+                : field}
+            </Tag>
+          ))}
           {mergeStrategyLabel && (
             <Text fontSize={12} type={'secondary'}>
               · {mergeStrategyLabel}

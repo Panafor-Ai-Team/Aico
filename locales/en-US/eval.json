@@ -1073,5 +1073,9 @@
   "testCaseDetail.role.tool": "Tool",
   "testCaseDetail.role.user": "User",
   "testCaseDetail.saveFailed": "Could not save this case.",
-  "testCaseDetail.title": "Test case"
+  "testCaseDetail.title": "Test case",
+  "run.detail.config.chatConfig": "Chat Config",
+  "run.detail.config.params": "Params",
+  "run.detail.config.plugins": "Plugins",
+  "run.detail.config.systemRole": "System Role"
 }

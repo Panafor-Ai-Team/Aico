@@ -79,7 +79,7 @@
   "tray.moreAgents": "دستیارهای بیشتر",
   "tray.newChat": "گفت‌وگوی جدید",
   "tray.open": "باز کردن {{appName}}",
-  "tray.openMiniToolbar": "Quick Composer",
+  "tray.openMiniToolbar": "نوشتار سریع",
   "tray.pinned": "سنجاق‌شده‌ها",
   "tray.quickChat": "گفت‌وگوی سریع",
   "tray.quit": "خروج",
@@ -102,5 +102,7 @@
   "window.minimize": "کوچک کردن",
   "window.title": "پنجره",
   "window.toggleFullscreen": "تغییر به حالت تمام صفحه",
-  "window.zoom": "زوم"
+  "window.zoom": "زوم",
+  "common.updateUnsupported": "دانلود آخرین نسخه...",
+  "help.processExplorer": "باز کردن کاوشگر فرایندها"
 }

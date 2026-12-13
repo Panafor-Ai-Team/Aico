@@ -135,7 +135,7 @@ export const PreferenceMemoryCard = memo<PreferenceMemoryCardProps>(({ data, loa
         gap={8}
       >
         <Flexbox flex={1}>
-          <div {...stylex.props(styles.title)}>{title || 'Preference Memory'}</div>
+          <div {...stylex.props(styles.title)}>{title || t('card.preferenceMemory')}</div>
         </Flexbox>
         {type && <Tag>{type}</Tag>}
         {loading && <Spin size="middle" variant="network" />}

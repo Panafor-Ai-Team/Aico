@@ -63,7 +63,7 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
       <Flexbox className={styles.container}>
         <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
           <Flexbox flex={1}>
-            <div className={styles.title}>{title || fallbackTitle || t('card.identities')}</div>
+            <div className={styles.title}>{title || fallbackTitle || t('card.identityMemory')}</div>
           </Flexbox>
           {identityType && <Tag>{identityType}</Tag>}
           {relationship && <Tag color={'info'}>{relationship}</Tag>}

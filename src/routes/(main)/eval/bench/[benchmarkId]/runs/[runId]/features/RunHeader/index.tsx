@@ -400,7 +400,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
             {/* System Role */}
             {snapshot.systemRole && (
               <div className={styles.configSection}>
-                <div className={styles.configSectionLabel}>System Role</div>
+                <div className={styles.configSectionLabel}>{t('run.detail.config.systemRole')}</div>
                 <div className={styles.systemRole}>
                   <Markdown variant="chat">{snapshot.systemRole}</Markdown>
                 </div>
@@ -409,7 +409,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
             {/* Plugins */}
             {snapshot.plugins && snapshot.plugins.length > 0 && (
               <div className={styles.configSection}>
-                <div className={styles.configSectionLabel}>Plugins</div>
+                <div className={styles.configSectionLabel}>{t('run.detail.config.plugins')}</div>
                 <Flexbox horizontal gap={4} wrap="wrap">
                   {snapshot.plugins.map((plugin) => (
                     <Tag key={plugin}>{plugin}</Tag>
@@ -423,7 +423,9 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                 <Flexbox horizontal gap={12}>
                   {snapshot.chatConfig && (
                     <Flexbox flex={1} gap={0} style={{ minWidth: 0 }}>
-                      <div className={styles.configSectionLabel}>Chat Config</div>
+                      <div className={styles.configSectionLabel}>
+                        {t('run.detail.config.chatConfig')}
+                      </div>
                       <Highlighter
                         language="json"
                         style={{ fontSize: 12, maxHeight: 300, overflow: 'auto' }}
@@ -435,7 +437,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                   )}
                   {snapshot.params && (
                     <Flexbox flex={1} gap={0} style={{ minWidth: 0 }}>
-                      <div className={styles.configSectionLabel}>Params</div>
+                      <div className={styles.configSectionLabel}>{t('run.detail.config.params')}</div>
                       <Highlighter
                         language="json"
                         style={{ fontSize: 12, maxHeight: 300, overflow: 'auto' }}

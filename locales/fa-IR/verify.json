@@ -254,7 +254,7 @@
   "acceptance.filter.pending": "برای بازبینی {{count}}",
   "acceptance.filter.roundAll": "همه دورها",
   "acceptance.focus.back": "بازگشت به نمای کلی",
-  "acceptance.focus.enter": "بررسی بررسی‌ها",
+  "acceptance.focus.enter": "مرور بررسی‌ها",
   "acceptance.focus.evidenceCount": "{{count}} آیتم‌های شواهد",
   "acceptance.focus.evidenceHint": "معیار پذیرش، شواهد و بازخورد مربوط به این بررسی را مرور کنید.",
   "acceptance.focus.judgeLabel": "عامل قضاوت شده",

@@ -521,5 +521,9 @@
   "testCaseDetail.role.tool": "Outil",
   "testCaseDetail.role.user": "Utilisateur",
   "testCaseDetail.saveFailed": "Impossible d'enregistrer ce cas.",
-  "testCaseDetail.title": "Cas de test"
+  "testCaseDetail.title": "Cas de test",
+  "run.detail.config.chatConfig": "Configuration du chat",
+  "run.detail.config.params": "Paramètres",
+  "run.detail.config.plugins": "Plugins",
+  "run.detail.config.systemRole": "Rôle système"
 }

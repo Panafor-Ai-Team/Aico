@@ -79,7 +79,7 @@
   "tray.moreAgents": "Plus d’agents",
   "tray.newChat": "Nouvelle conversation",
   "tray.open": "Ouvrir {{appName}}",
-  "tray.openMiniToolbar": "Quick Composer",
+  "tray.openMiniToolbar": "Saisie rapide",
   "tray.pinned": "Épinglés",
   "tray.quickChat": "Conversation rapide",
   "tray.quit": "Quitter",
@@ -102,5 +102,7 @@
   "window.minimize": "Réduire",
   "window.title": "Fenêtre",
   "window.toggleFullscreen": "Basculer en plein écran",
-  "window.zoom": "Zoom"
+  "window.zoom": "Zoom",
+  "common.updateUnsupported": "Télécharger la dernière version...",
+  "help.processExplorer": "Ouvrir l’explorateur de processus"
 }

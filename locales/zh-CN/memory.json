@@ -462,5 +462,8 @@
   "card.field.title": "标题",
   "card.field.type": "类型",
   "card.mergeStrategy.merge": "合并",
-  "card.mergeStrategy.replace": "替换"
+  "card.mergeStrategy.replace": "替换",
+  "card.experienceMemory": "经验记忆",
+  "card.identityMemory": "身份记忆",
+  "card.preferenceMemory": "偏好记忆"
 }

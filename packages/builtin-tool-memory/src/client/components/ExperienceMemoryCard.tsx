@@ -99,7 +99,7 @@ export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loa
         gap={8}
       >
         <Flexbox flex={1}>
-          <div {...stylex.props(styles.title)}>{title || 'Experience Memory'}</div>
+          <div {...stylex.props(styles.title)}>{title || t('card.experienceMemory')}</div>
         </Flexbox>
         {loading && <Spin size="middle" variant="network" />}
       </Flexbox>

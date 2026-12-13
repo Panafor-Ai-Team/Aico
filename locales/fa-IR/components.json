@@ -227,7 +227,7 @@
   "ModelSwitchPanel.detail.pricing.suffix.millionCharacters": "/میلیون کاراکتر",
   "ModelSwitchPanel.detail.pricing.suffix.millionTokens": "/میلیون توکن",
   "ModelSwitchPanel.detail.pricing.suffix.second": "/ثانیه",
-  "ModelSwitchPanel.detail.pricing.suffix.song": "/song",
+  "ModelSwitchPanel.detail.pricing.suffix.song": "/آهنگ",
   "ModelSwitchPanel.detail.pricing.unit.audioInput": "ورودی صوتی",
   "ModelSwitchPanel.detail.pricing.unit.audioInput_cacheRead": "ورودی صوتی (کش‌شده)",
   "ModelSwitchPanel.detail.pricing.unit.audioOutput": "خروجی صوتی",

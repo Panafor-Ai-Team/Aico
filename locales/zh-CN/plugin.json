@@ -1035,7 +1035,7 @@
   "dev.meta.title.label": "标题",
   "dev.meta.title.placeholder": "搜索引擎",
   "dev.metaConfig": "连接器元信息配置",
-  "dev.modalDesc": "添加自定义连接器后，可用于连接器开发验证，也可直接在会话中使用。连接器开发请参考<1>开发文档↗</>",
+  "dev.modalDesc": "添加自定义连接器后，可用于连接器开发验证，也可直接在会话中使用。连接器开发请参考<1>开发文档↗</1>",
   "dev.oauthError.blocked": "无法打开授权窗口。请允许弹出窗口，或更新桌面客户端后重试。",
   "dev.oauthError.dismissed": "授权已取消。点击「授权并连接」可重试。",
   "dev.oauthError.failed": "授权失败。请检查 OAuth 配置后重试。",

@@ -4412,6 +4412,8 @@ export default {
   "worktreeRestore.waiting": "Waiting for the worktree cleanup to finish before restoring it…",
   "you": "You",
   'agentBuilder.availableModels.count': '{{count}} models',
+  'agentBuilder.availableModels.count_one': '{{count}} model',
+  'agentBuilder.availableModels.count_other': '{{count}} models',
   'agentBuilder.availableModels.empty': 'No available models found.',
   'agentBuilder.availableModels.reasoning': 'reasoning',
   'agentBuilder.availableModels.tools': 'tools',

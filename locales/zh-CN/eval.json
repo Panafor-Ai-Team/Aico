@@ -1073,5 +1073,9 @@
   "testCaseDetail.role.tool": "工具",
   "testCaseDetail.role.user": "用户",
   "testCaseDetail.saveFailed": "保存失败。",
-  "testCaseDetail.title": "测试用例"
+  "testCaseDetail.title": "测试用例",
+  "run.detail.config.chatConfig": "对话配置",
+  "run.detail.config.params": "参数",
+  "run.detail.config.plugins": "插件",
+  "run.detail.config.systemRole": "系统角色"
 }

@@ -444,7 +444,7 @@
   "createModal.skillSuggestion.actions.installing": "در حال نصب...",
   "createModal.skillSuggestion.actions.openSkills": "مشاهده در مهارت‌ها",
   "createModal.skillSuggestion.actions.tryInLobeAI": "استفاده در دستیار هوشمند پاناچت",
-  "createModal.skillSuggestion.description": "بخش‌های تکراری را به یک مهارت تبدیل کنید، سپس آن را در دستیارهای مختلف استفاده کنید.",
+  "createModal.skillSuggestion.description": "این شبیه یک جریان کاری تکرارپذیر است. مهارت را یک بار نصب کنید و سپس در دستیارهای مختلف از آن استفاده کنید.",
   "createModal.skillSuggestion.installed.description": "این مهارت را در دستیار هوشمند {{appName}} استفاده کنید یا به هر دستیار دیگری اضافه کنید.",
   "createModal.skillSuggestion.installed.ready": "آمادهٔ استفاده در دستیار هوشمند پاناچت",
   "createModal.skillSuggestion.installed.title": "مهارت نصب شد",
@@ -4475,5 +4475,7 @@
   "worktreeRestore.failed": "بازیابی worktree ممکن نشد",
   "worktreeRestore.stillCleaning": "worktree هنوز در حال پاک‌سازی است. لحظه‌ای دیگر دوباره ارسال کنید.",
   "worktreeRestore.waiting": "در انتظار پایان پاک‌سازی worktree پیش از بازیابی آن…",
-  "you": "شما"
+  "you": "شما",
+  "agentBuilder.availableModels.count_one": "{{count}} مدل",
+  "agentBuilder.availableModels.count_other": "{{count}} مدل"
 }

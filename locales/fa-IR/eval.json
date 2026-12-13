@@ -1073,5 +1073,9 @@
   "testCaseDetail.role.tool": "ابزار",
   "testCaseDetail.role.user": "کاربر",
   "testCaseDetail.saveFailed": "ذخیره‌ی این مورد شکست خورد.",
-  "testCaseDetail.title": "مورد آزمایشی"
+  "testCaseDetail.title": "مورد آزمایشی",
+  "run.detail.config.chatConfig": "پیکربندی گفتگو",
+  "run.detail.config.params": "پارامترها",
+  "run.detail.config.plugins": "افزونه‌ها",
+  "run.detail.config.systemRole": "نقش سیستمی"
 }

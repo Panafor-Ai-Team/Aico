@@ -69,14 +69,16 @@ describe('Persian interface translations', () => {
 
   it('covers desktop shell locales in Persian and French', () => {
     const desktopLocalesDir = path.resolve(__dirname, '../../../apps/desktop/resources/locales');
-    for (const file of ['common.json', 'dialog.json', 'menu.json']) {
-      const english = JSON.parse(readFileSync(path.join(desktopLocalesDir, 'en', file), 'utf8'));
-      for (const locale of ['fa-IR', 'fr-FR']) {
+    const desktopDefaultDir = path.resolve(__dirname, '../../../apps/desktop/src/main/locales/default');
+    for (const file of ['common', 'dialog', 'menu']) {
+      const tsSource = readFileSync(path.join(desktopDefaultDir, `${file}.ts`), 'utf8');
+      const englishKeys = [...tsSource.matchAll(/['"]([a-zA-Z0-9_.-]+)['"]\s*:/g)].map((m) => m[1]);
+      for (const locale of ['en', 'fa-IR', 'fr-FR']) {
         const localized = JSON.parse(
-          readFileSync(path.join(desktopLocalesDir, locale, file), 'utf8'),
+          readFileSync(path.join(desktopLocalesDir, locale, `${file}.json`), 'utf8'),
         );
-        const missing = Object.keys(english).filter((key) => !Object.hasOwn(localized, key));
-        expect(missing, `${locale}/${file}`).toEqual([]);
+        const missing = englishKeys.filter((key) => !Object.hasOwn(localized, key));
+        expect(missing, `${locale}/${file}.json`).toEqual([]);
       }
     }
   });
@@ -86,6 +88,16 @@ describe('Persian interface translations', () => {
     expect(ui['agentAvatar.shape.star']).toBe('ستاره');
     expect(ui['agentAvatar.shapes']).toBe('شکل‌ها');
     expect(ui['comparisonTable.feature']).toBe('ویژگی');
+
+    const editor = loadPersian('editor');
+    for (const key of [
+      'table.insertColumnLeft',
+      'table.insertColumnRight',
+      'table.insertRowAbove',
+      'table.insertRowBelow',
+    ]) {
+      expect(editor[key], `editor.${key}`).not.toContain('{{count}}');
+    }
 
     const chat = loadPersian('chat');
     expect(chat['taskDetail.runtimeConfig.source.task']).not.toContain('لغو');
@@ -105,6 +117,7 @@ describe('Persian interface translations', () => {
     expect(components['ModelSwitchPanel.detail.rating.modal.rules.sources']).not.toContain(
       'تحلیل مصنوعی',
     );
+    expect(components['ModelSwitchPanel.detail.pricing.suffix.song']).not.toBe('/song');
 
     const auth = loadPersian('auth');
     expect(auth['stats.welcome']).toContain('<span>{{days}}</span>');
@@ -122,7 +135,7 @@ describe('Persian interface translations', () => {
             (/[\u4E00-\u9FFF\u3040-\u30FF\uAC00-\uD7AF]/.test(value) ||
               /\bAjan\b/.test(value) ||
               /(?:لاب|لوب)(?:‌| )?(?:هاب|چت)/.test(value) ||
-              /سیستم‌دستیار|مدیردستیار|مدستیارات|درخواست(?:‌| )?های? کشش|اعلان‌های فشاری/.test(
+              /سیستم‌دستیار|مدیردستیار|مدستیارات|درخواست(?:‌| )?های? کشش|اعلان‌های فشاری|دستیارهای دستیار/.test(
                 value,
               )),
         )

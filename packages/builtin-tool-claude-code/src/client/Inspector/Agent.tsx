@@ -128,12 +128,12 @@ const useSubagentMetrics = (toolCallId: string | undefined): SubagentMetrics | n
  * users get a progress sense, and is hydrated from `thread.metadata` after
  * finalize. Model name lives in the tooltip to keep the inline row compact.
  */
-const SUBAGENT_TYPE_I18N_MAP: Record<string, string> = {
+const SUBAGENT_TYPE_I18N_MAP = {
   'Explore': 'builtins.lobe-claude-code.agent.subagentType.explore',
   'Plan': 'builtins.lobe-claude-code.agent.subagentType.plan',
   'general-purpose': 'builtins.lobe-claude-code.agent.subagentType.generalPurpose',
   'statusline-setup': 'builtins.lobe-claude-code.agent.subagentType.statuslineSetup',
-};
+} as const;
 
 export const AgentInspector = memo<BuiltinInspectorProps<AgentArgs>>(
   ({ args, partialArgs, isArgumentsStreaming, isLoading, toolCallId }) => {
@@ -149,10 +149,12 @@ export const AgentInspector = memo<BuiltinInspectorProps<AgentArgs>>(
 
     const resolved = resolveCCSubagentType(subagentType);
     const Icon = resolved?.icon ?? GroupBotIcon;
-    const subagentTypeKey = subagentType ? SUBAGENT_TYPE_I18N_MAP[subagentType] : undefined;
-    const labelText = subagentTypeKey
-      ? t(subagentTypeKey as any, { defaultValue: resolved?.label ?? fallbackLabel })
-      : (resolved?.label ?? fallbackLabel);
+    const labelText =
+      subagentType && Object.hasOwn(SUBAGENT_TYPE_I18N_MAP, subagentType)
+        ? t(SUBAGENT_TYPE_I18N_MAP[subagentType as keyof typeof SUBAGENT_TYPE_I18N_MAP], {
+            defaultValue: resolved?.label ?? fallbackLabel,
+          })
+        : (resolved?.label ?? fallbackLabel);
 
     const metrics = useSubagentMetrics(toolCallId);
 

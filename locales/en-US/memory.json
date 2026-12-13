@@ -462,5 +462,8 @@
   "card.field.title": "Title",
   "card.field.type": "Type",
   "card.mergeStrategy.merge": "Merge",
-  "card.mergeStrategy.replace": "Replace"
+  "card.mergeStrategy.replace": "Replace",
+  "card.experienceMemory": "Experience Memory",
+  "card.identityMemory": "Identity Memory",
+  "card.preferenceMemory": "Preference Memory"
 }
