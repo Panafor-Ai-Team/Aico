@@ -8,6 +8,9 @@ import { memo, type ReactNode, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import AsyncBoundary from '@/components/AsyncBoundary';
+import AsyncError from '@/components/AsyncError';
+import { useMarketSkillList } from '@/features/SkillStore/SkillList/MarketSkills/useMarketSkillList';
 import { SCROLL_PARENT_ID } from '@/routes/(main)/community/features/const';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
@@ -79,26 +82,6 @@ const useInstalledSkills = () => {
   );
 };
 
-/** A market query's rows, its total and the paging flags. */
-const useMarketSkills = (
-  params: { category?: string; q?: string },
-  pageSize: number,
-  enabled = true,
-) => {
-  const useSkillList = useDiscoverStore((s) => s.useFetchSkillList);
-  const { isLoading, queryKey } = useSkillList(
-    {
-      page: 1,
-      pageSize,
-      ...params,
-      sort: params.q ? SkillSorts.Relevance : SkillSorts.InstallCount,
-    },
-    { enabled },
-  );
-  const list = useDiscoverStore(skillSelectors.skillList(queryKey));
-  return { isLoading, items: list?.items ?? [], total: list?.totalCount ?? 0 };
-};
-
 const skillKey = (skill: SkillSummary) => skill.identifier;
 
 /**
@@ -125,6 +108,50 @@ const SkillGrid = memo<{ skills: SkillSummary[]; withAgents?: boolean }>(
 SkillGrid.displayName = 'MarketSkillGrid';
 
 const GridSkeleton = () => <RowGridSkeleton count={PREVIEW_COUNT} />;
+
+const MarketResults = ({
+  category,
+  enabled = true,
+  preview = false,
+  query,
+}: {
+  category?: string;
+  enabled?: boolean;
+  preview?: boolean;
+  query?: string;
+}) => {
+  const { t } = useTranslation('setting');
+  const { error, isConfirmed, isLoading, isValidating, items, loadMore, page, retry, totalPages } =
+    useMarketSkillList(query, {
+      category,
+      enabled,
+      pageSize: preview ? PREVIEW_COUNT : PAGE_SIZE,
+      sort: query ? SkillSorts.Relevance : SkillSorts.InstallCount,
+    });
+
+  if (!enabled || (!error && !items.length && (isLoading || !isConfirmed))) return <GridSkeleton />;
+  if (!error && !items.length)
+    return (
+      <Center paddingBlock={48}>
+        <Text type={'secondary'}>{t('market.skills.empty')}</Text>
+      </Center>
+    );
+
+  return (
+    <>
+      {items.length > 0 && <SkillGrid skills={items} />}
+      {error ? (
+        <AsyncError error={error} retrying={isValidating} variant={'inline'} onRetry={retry} />
+      ) : !preview && totalPages !== undefined && (isLoading || page < totalPages) ? (
+        <Center paddingBlock={8}>
+          <Button loading={isLoading} variant={'secondary'} onClick={loadMore}>
+            {t('market.skills.more')}
+          </Button>
+        </Center>
+      ) : null}
+    </>
+  );
+};
 
 /** A titled block of rows; with `onMore`, the header carries the arrow to the group's page. */
 const Group = ({
@@ -173,34 +200,34 @@ const seenCategories = new Set<string>();
  * One market category's preview. It asks for its rows only once scrolled near,
  * so the page does not fire a request per category up front.
  */
-const CategoryGroup = memo<{ category: string; count: number }>(({ category, count }) => {
-  const ref = useRef<HTMLDivElement>(null);
-  const [inViewport] = useInViewport(ref, { rootMargin: '200px' });
-  // Remembered across visits, so coming back paints the cached rows instead of a skeleton.
-  const [seen, setSeen] = useState(() => seenCategories.has(category));
-  if (inViewport && !seen) {
-    seenCategories.add(category);
-    setSeen(true);
-  }
-  const { isLoading, items } = useMarketSkills({ category }, PREVIEW_COUNT, seen);
-  const { setGroup: setSkillGroup } = useSkillsNav();
-  const categoryName = useCategoryName();
+const CategoryGroup = memo<{ category: string; count: number; eager: boolean }>(
+  ({ category, count, eager }) => {
+    const ref = useRef<HTMLDivElement>(null);
+    // Remembered across visits, so coming back paints the cached rows instead of a skeleton.
+    const [seen, setSeen] = useState(() => seenCategories.has(category));
+    useInViewport(ref, {
+      callback: (entry) => {
+        if (!entry.isIntersecting) return;
+        seenCategories.add(category);
+        setSeen(true);
+      },
+      rootMargin: '200px',
+    });
+    const { setGroup: setSkillGroup } = useSkillsNav();
+    const categoryName = useCategoryName();
 
-  return (
-    <div ref={ref}>
-      <Group
-        title={categoryName(category)}
-        onMore={count > PREVIEW_COUNT ? () => setSkillGroup(category) : undefined}
-      >
-        {!seen || (isLoading && items.length === 0) ? (
-          <GridSkeleton />
-        ) : (
-          <SkillGrid skills={items.slice(0, PREVIEW_COUNT)} />
-        )}
-      </Group>
-    </div>
-  );
-});
+    return (
+      <div ref={ref}>
+        <Group
+          title={categoryName(category)}
+          onMore={count > PREVIEW_COUNT ? () => setSkillGroup(category) : undefined}
+        >
+          <MarketResults preview category={category} enabled={eager || seen} />
+        </Group>
+      </div>
+    );
+  },
+);
 
 CategoryGroup.displayName = 'MarketSkillCategoryGroup';
 
@@ -212,11 +239,11 @@ const Catalog = memo(() => {
   const custom = useCustomSkills();
   const { setGroup: setSkillGroup } = useSkillsNav();
   const useSkillCategories = useDiscoverStore((s) => s.useSkillCategories);
-  const { isLoading, queryKey } = useSkillCategories();
+  const { error, isLoading, mutate, queryKey } = useSkillCategories();
   const categories = useDiscoverStore(skillSelectors.skillCategories(queryKey));
   const groups = useMemo(
     () =>
-      (categories ?? [])
+      categories
         .filter((item) => CATALOG_CATEGORIES.has(item.category) && item.count > 0)
         .toSorted((a, b) => b.count - a.count),
     [categories],
@@ -244,16 +271,26 @@ const Catalog = memo(() => {
           <CustomSkills items={custom} />
         </Group>
       )}
-      {isLoading && !categories ? (
-        <>
-          <SectionSkeleton count={PREVIEW_COUNT} />
-          <SectionSkeleton count={PREVIEW_COUNT} />
-        </>
-      ) : (
-        groups.map(({ category, count }) => (
-          <CategoryGroup category={category} count={count} key={category} />
-        ))
-      )}
+      <AsyncBoundary
+        data={categories.length > 0 ? categories : undefined}
+        error={error}
+        isLoading={isLoading}
+        loading={
+          <>
+            <SectionSkeleton count={PREVIEW_COUNT} />
+            <SectionSkeleton count={PREVIEW_COUNT} />
+          </>
+        }
+        onRetry={() => void mutate()}
+      >
+        {groups.length > 0 ? (
+          groups.map(({ category, count }, index) => (
+            <CategoryGroup category={category} count={count} eager={index < 2} key={category} />
+          ))
+        ) : (
+          <MarketResults />
+        )}
+      </AsyncBoundary>
     </>
   );
 });
@@ -263,13 +300,11 @@ Catalog.displayName = 'MarketSkillCatalog';
 /** Search results: matching skills in the library first, then the market's. */
 const SearchResults = memo<{ query: string }>(({ query }) => {
   const { t } = useTranslation('setting');
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
   const installed = useInstalledSkills().filter((skill) => matches(skill, query));
   const fromGithub = useInstalledGithubSkills(query);
   const custom = useCustomSkills(query);
   const address = parseGithubSource(query);
   const { setGithubUrl } = useSkillsNav();
-  const { isLoading, items, total } = useMarketSkills({ q: query }, pageSize, !address);
 
   // A pasted GitHub address is a repository to add, not words to search for.
   if (address)
@@ -300,26 +335,7 @@ const SearchResults = memo<{ query: string }>(({ query }) => {
         </Group>
       )}
       <Group title={t('market.skills.results')}>
-        {isLoading && items.length === 0 ? (
-          <GridSkeleton />
-        ) : items.length === 0 ? (
-          <Center paddingBlock={48}>
-            <Text type={'secondary'}>{t('market.skills.empty')}</Text>
-          </Center>
-        ) : (
-          <SkillGrid skills={items} />
-        )}
-        {items.length > 0 && items.length < total && (
-          <Center paddingBlock={8}>
-            <Button
-              loading={isLoading}
-              variant={'secondary'}
-              onClick={() => setPageSize((size) => size + PAGE_SIZE)}
-            >
-              {t('market.skills.more')}
-            </Button>
-          </Center>
-        )}
+        <MarketResults query={query} />
       </Group>
       <Group title={t('market.skills.github.group')}>
         <GithubSearchResults query={query} />
@@ -337,10 +353,6 @@ const GroupPage = memo<{ group: string }>(({ group }) => {
   const categoryName = useCategoryName();
   const installedGroup = group === INSTALLED_GROUP;
   const installed = useInstalledSkills();
-  const [pageSize, setPageSize] = useState(PAGE_SIZE);
-  const market = useMarketSkills({ category: group }, pageSize, !installedGroup);
-
-  const skills = installedGroup ? installed : market.items;
 
   return (
     <Flexbox gap={20}>
@@ -350,21 +362,10 @@ const GroupPage = memo<{ group: string }>(({ group }) => {
           {installedGroup ? t('market.skills.installedGroup') : categoryName(group)}
         </Text>
       </Flexbox>
-      {!installedGroup && market.isLoading && skills.length === 0 ? (
-        <GridSkeleton />
+      {installedGroup ? (
+        <SkillGrid withAgents skills={installed} />
       ) : (
-        <SkillGrid skills={skills} withAgents={installedGroup} />
-      )}
-      {!installedGroup && skills.length > 0 && skills.length < market.total && (
-        <Center paddingBlock={8}>
-          <Button
-            loading={market.isLoading}
-            variant={'secondary'}
-            onClick={() => setPageSize((size) => size + PAGE_SIZE)}
-          >
-            {t('market.skills.more')}
-          </Button>
-        </Center>
+        <MarketResults category={group} />
       )}
     </Flexbox>
   );

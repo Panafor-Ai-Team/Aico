@@ -1035,7 +1035,9 @@ describe('MarketService.getSkillCategories', () => {
       vi.mocked(service.market.marketSkills.getCategories).mockResolvedValue(categories);
 
       expect(await service.getSkillCategories(params)).toEqual(categories);
-      if (params) expect(service.market.marketSkills.getCategories).toHaveBeenCalledWith(params);
+      expect(service.market.marketSkills.getCategories).toHaveBeenCalledWith(params, {
+        signal: expect.any(AbortSignal),
+      });
     },
   );
 });

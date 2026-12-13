@@ -1,6 +1,4 @@
-import { NextResponse } from 'next/server';
-
-import { readSkillZip } from '@/server/services/market/skillZip';
+import { getSkillZipResponse } from '@/server/services/market/skillZip';
 
 type RouteContext = {
   params: Promise<{
@@ -19,19 +17,5 @@ type RouteContext = {
 export const GET = async (_req: Request, context: RouteContext) => {
   const { identifier } = await context.params;
 
-  const zip = await readSkillZip(identifier);
-
-  if (!zip) {
-    return NextResponse.json({ error: 'Skill archive not found' }, { status: 404 });
-  }
-
-  return new NextResponse(new Uint8Array(zip), {
-    headers: {
-      'Content-Disposition': `attachment; filename="${identifier}.zip"`,
-      'Content-Length': String(zip.length),
-      'Content-Type': 'application/zip',
-      // Catalog snapshots are immutable; skip re-reading the file per install.
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    },
-  });
+  return getSkillZipResponse(identifier);
 };

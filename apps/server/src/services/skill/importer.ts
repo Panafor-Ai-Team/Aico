@@ -22,6 +22,7 @@ import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
 import { AgentSkillModel } from '@/database/models/agentSkill';
+import { appEnv } from '@/envs/app';
 import {
   GitHub,
   GitHubError,
@@ -32,6 +33,7 @@ import {
 } from '@/server/modules/GitHub';
 import { FileService } from '@/server/services/file';
 import type { MarketService } from '@/server/services/market';
+import { getCatalogDownloadUrl, getSkillZipResponse } from '@/server/services/market/skillZip';
 import { redisService } from '@/server/services/redis';
 
 import { SkillImportError, SkillManifestError, SkillParseError } from './errors';
@@ -688,10 +690,19 @@ export class SkillImporter {
   ): Promise<SkillImportResult> {
     log('importFromUrl: starting with url=%s', input.url);
 
+    // Only the server's own market imports can use the mounted archive.
+    // Keep the original URL as provenance even when it is app-relative.
+    const catalogId =
+      options?.source === 'market' &&
+      options.identifier &&
+      input.url === getCatalogDownloadUrl(options.identifier)
+        ? options.identifier
+        : undefined;
+
     // 1. Validate URL
     let url: URL;
     try {
-      url = new URL(input.url);
+      url = new URL(input.url, catalogId ? appEnv.APP_URL : undefined);
     } catch {
       throw new SkillImportError('Invalid URL format', 'INVALID_URL');
     }
@@ -727,7 +738,9 @@ export class SkillImporter {
       // internal hosts / cloud metadata (SSRF), and the body is stored and returned to the
       // caller — a full-read SSRF. ssrfSafeFetch blocks private/link-local IPs at connect
       // time and re-checks every redirect hop. See GHSA-53h9-fmjf-frwr / #16536.
-      const response = await ssrfSafeFetch(input.url, { signal: controller.signal });
+      const response = catalogId
+        ? await getSkillZipResponse(catalogId)
+        : await ssrfSafeFetch(input.url, { signal: controller.signal });
 
       if (!response.ok) {
         // The error body is never read; release its connection now rather than at GC.

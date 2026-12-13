@@ -19,6 +19,7 @@ const marketProcedure = publicProcedure
       ctx: {
         marketService: new MarketService({
           accessToken: ctx.marketAccessToken,
+          db: ctx.serverDB,
           userInfo: ctx.marketUserInfo,
         }),
       },
@@ -82,7 +83,7 @@ export const skillRouter = router({
       try {
         // Keep this path lean: it also backs per-skill icon/metadata lookups
         // (e.g. the chat tools panel renders one detail query per installed
-        // skill), so it must stay a single upstream request. Related skills
+        // skill), so it must stay a single detail lookup. Related skills
         // are composed client-side from getSkillList (useFetchRelatedSkills).
         const detail = await ctx.marketService.getSkillDetail(input.identifier, {
           locale: input.locale,

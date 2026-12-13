@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { setImmediate } from 'node:timers/promises';
@@ -14,11 +14,14 @@ import { SkillImporter } from './importer';
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   downloadFileToLocal: vi.fn(),
+  fetchUrl: vi.fn(),
   parseZipPackage: vi.fn(),
 }));
+vi.mock('@lobechat/ssrf-safe-fetch', () => ({ ssrfSafeFetch: mocks.fetchUrl }));
 vi.mock('@/database/models/agentSkill', () => ({
   AgentSkillModel: class {
     create = mocks.create;
+    findByIdentifier = vi.fn();
     findByName = vi.fn().mockResolvedValue(undefined);
   },
 }));
@@ -47,6 +50,7 @@ beforeEach(async () => {
   manager = new TempFileManager(path.join(path.relative(tmpdir(), root), 'zip-'));
 });
 afterEach(async () => {
+  vi.unstubAllEnvs();
   await manager.cleanup();
   await rm(root, { force: true, recursive: true });
 });
@@ -111,4 +115,50 @@ describe('SkillImporter ZIP temp file cleanup', () => {
       expect(await readdir(root)).toEqual([]);
     },
   );
+});
+
+describe('catalog ZIP imports', () => {
+  it.each(['', 'https://catalog.example'])(
+    'reads mounted archives directly with origin "%s"',
+    async (base) => {
+      vi.stubEnv('APP_URL', base);
+      vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+      vi.stubEnv('SKILL_ZIP_DIR', root);
+      const bytes = Buffer.from('catalog archive');
+      await writeFile(path.join(root, 'acme.zip'), bytes);
+      mocks.parseZipPackage.mockResolvedValue({
+        content: 'Local skill',
+        manifest: { name: 'Acme' },
+        resources: new Map(),
+      });
+      mocks.create.mockImplementation((input) => input);
+      const importer = new SkillImporter({} as LobeChatDatabase, 'owner');
+      const url = `${base}/market/skills/acme/download`;
+      const result = await importer.importFromUrl(
+        { url },
+        { identifier: 'acme', source: 'market' },
+      );
+
+      expect(result.skill).toMatchObject({ identifier: 'acme', source: 'market' });
+      expect(mocks.parseZipPackage).toHaveBeenCalledWith(bytes, { fallbackName: 'acme' });
+      expect(mocks.fetchUrl).not.toHaveBeenCalled();
+
+      await expect(
+        importer.importFromUrl(
+          { url: `${base}/market/skills/missing/download` },
+          { identifier: 'missing', source: 'market' },
+        ),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(mocks.fetchUrl).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps user-provided URLs on the URL import path', async () => {
+    const url = 'https://catalog.example/market/skills/acme/download';
+    vi.stubEnv('APP_URL', 'https://catalog.example');
+    mocks.fetchUrl.mockResolvedValue(new Response(null, { status: 404 }));
+    const importer = new SkillImporter({} as LobeChatDatabase, 'owner');
+    await expect(importer.importFromUrl({ url })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(mocks.fetchUrl).toHaveBeenCalledWith(url, expect.anything());
+  });
 });

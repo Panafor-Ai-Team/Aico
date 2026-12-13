@@ -31,7 +31,18 @@ export class CatalogUnavailableError extends Error {
   }
 }
 
-interface CatalogRow {
+// Drizzle wraps the PostgreSQL error in `cause`. Only an undefined table
+// (42P01) or an unseeded catalog permits the remote fallback.
+export const isCatalogUnavailable = (error: unknown): boolean => {
+  if (error instanceof CatalogUnavailableError) return true;
+  const cause = error instanceof Error ? error.cause : undefined;
+  return [error, cause].some(
+    (value) =>
+      typeof value === 'object' && value !== null && 'code' in value && value.code === '42P01',
+  );
+};
+
+type CatalogRow = {
   author: { name?: string; url?: string } | null;
   category: string | null;
   content: string;
@@ -47,7 +58,7 @@ interface CatalogRow {
   total?: number;
   updated_at: string | null;
   version: string | null;
-}
+};
 
 const LIST_COLUMNS =
   'identifier, name, description, category, repo, stars, installs, version, updated_at, author, github';
@@ -107,58 +118,68 @@ export const toDetail = (row: CatalogRow): MarketSkillDetail => ({
 const catalogHasRows = async (db: LobeChatDatabase) =>
   (await db.execute(sql`SELECT 1 FROM skill_catalog LIMIT 1`)).rows.length > 0;
 
-/**
- * BM25 search over name+description; without a query it degrades to a filtered
- * catalog listing. `@@@` is ParadeDB's operator (pg_search ships with aico).
- */
+const requireSeededCatalog = async (db: LobeChatDatabase) => {
+  if (!(await catalogHasRows(db))) throw new CatalogUnavailableError('table is empty');
+};
+
+// Both the list and its category counts must use the same search. A plain
+// PostgreSQL install, or a term rejected by BM25, can still use literal text.
+async function withSkillSearch<T>(
+  query: string | undefined,
+  run: (filter: ReturnType<typeof sql>, ranked: boolean) => Promise<T>,
+): Promise<T> {
+  const q = query?.trim();
+  if (!q) return run(sql`TRUE`, false);
+
+  try {
+    return await run(sql`(name @@@ ${q} OR description @@@ ${q})`, true);
+  } catch (error) {
+    if (isCatalogUnavailable(error)) throw error;
+    const like = `%${q.replaceAll(/[%_\\]/g, (c) => `\\${c}`)}%`;
+    return run(sql`(name ILIKE ${like} OR description ILIKE ${like})`, false);
+  }
+}
+
 export async function searchSkills(
   db: LobeChatDatabase,
   params: SkillCatalogQuery = {},
 ): Promise<MarketSkillListResponse> {
   const page = Math.max(params.page ?? 1, 1);
   const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 100);
-  const q = params.q?.trim();
-  const relevance = !!q && (!params.sort || params.sort === 'relevance');
+  // The agent tool can call this directly, outside the router's enum validation.
+  const fallback =
+    params.sort && Object.hasOwn(ORDER_COLUMNS, params.sort)
+      ? ORDER_COLUMNS[params.sort]
+      : ORDER_COLUMNS.installCount;
+  const dir = params.order === 'asc' || params.order === 'desc' ? params.order : fallback.dir;
 
-  const fallback = ORDER_COLUMNS[params.sort ?? ''] ?? ORDER_COLUMNS.installCount;
-  const dir = params.order ?? fallback.dir;
-  const order = relevance
-    ? sql.raw('paradedb.score(identifier) DESC')
-    : sql.raw(`${fallback.column} ${dir} NULLS LAST`);
+  const { rows } = await withSkillSearch(params.q, (search, ranked) => {
+    const order =
+      ranked && (!params.sort || params.sort === 'relevance')
+        ? sql`paradedb.score(identifier) DESC`
+        : sql.raw(`${fallback.column} ${dir} NULLS LAST`);
+    const filter =
+      params.category && params.category !== 'all'
+        ? sql`category = ${params.category} AND ${search}`
+        : search;
 
-  const buildQuery = (search: ReturnType<typeof sql> | undefined) => {
-    const filters = [sql`TRUE`];
-    if (params.category) filters.push(sql`category = ${params.category}`);
-    if (search) filters.push(search);
-
-    return db.execute(sql`
-      SELECT ${sql.raw(LIST_COLUMNS)}, count(*) OVER () AS total
+    // Keep the count separate from the ordered page so the installs index
+    // can stop at LIMIT without buffering every row's JSON in a window.
+    return db.execute<CatalogRow>(sql`
+      SELECT ${sql.raw(LIST_COLUMNS)}, (SELECT count(*) FROM skill_catalog WHERE ${filter}) AS total
       FROM skill_catalog
-      WHERE ${sql.join(filters, sql` AND `)}
+      WHERE ${filter}
       ORDER BY ${order}, identifier ASC
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
     `);
-  };
+  });
 
-  let rows: unknown[];
-  try {
-    rows = (await buildQuery(q ? sql`(name @@@ ${q} OR description @@@ ${q})` : undefined)).rows;
-  } catch (error) {
-    // BM25 query syntax rejects user input like an unbalanced quote; plain
-    // substring matching keeps a bad query from turning into a 500.
-    if (!q) throw error;
-    const like = `%${q.replaceAll(/[%_\\]/g, (c) => `\\${c}`)}%`;
-    rows = (await buildQuery(sql`(name ILIKE ${like} OR description ILIKE ${like})`)).rows;
-  }
-
-  const items = (rows as CatalogRow[]).map(toListItem);
-  const totalCount = Number((rows[0] as CatalogRow | undefined)?.total ?? 0);
+  const items = rows.map(toListItem);
+  const totalCount = Number(rows[0]?.total ?? 0);
 
   // A migrated-but-empty table (fresh deployment) must not render an empty
   // market: treat it as "not seeded" so the caller falls back upstream.
-  if (totalCount === 0 && !(await catalogHasRows(db))) {
-    throw new CatalogUnavailableError('table is empty');
-  }
+  if (totalCount === 0) await requireSeededCatalog(db);
 
   return {
     currentPage: page,
@@ -173,30 +194,36 @@ export async function getSkillFromCatalog(
   db: LobeChatDatabase,
   identifier: string,
 ): Promise<MarketSkillDetail | undefined> {
-  const { rows } = await db.execute(sql`
+  const { rows } = await db.execute<CatalogRow>(sql`
     SELECT ${sql.raw(DETAIL_COLUMNS)} FROM skill_catalog WHERE identifier = ${identifier} LIMIT 1
   `);
-  const row = rows[0] as unknown as CatalogRow | undefined;
+  const row = rows[0];
 
-  return row ? toDetail(row) : undefined;
+  if (row) return toDetail(row);
+
+  await requireSeededCatalog(db);
+  return undefined;
 }
 
 export async function getSkillCategoriesFromCatalog(
   db: LobeChatDatabase,
+  q?: string,
 ): Promise<MarketSkillCategory[]> {
-  const { rows } = await db.execute(sql`
-    SELECT category, count(*)::int AS count
-    FROM skill_catalog
-    WHERE category IS NOT NULL
-    GROUP BY category
-    ORDER BY count DESC, category ASC
-  `);
+  const { rows } = await withSkillSearch(q, (search) =>
+    db.execute<{ category: string; count: number }>(sql`
+      SELECT category, count(*)::int AS count
+      FROM skill_catalog
+      WHERE category IS NOT NULL AND ${search}
+      GROUP BY category
+      ORDER BY count DESC, category ASC
+    `),
+  );
 
-  const categories = (rows as unknown as { category: string; count: number }[]).map((r) => ({
+  const categories = rows.map((r) => ({
     category: r.category,
     count: Number(r.count),
   }));
-  if (categories.length === 0) throw new CatalogUnavailableError('no categories');
+  if (categories.length === 0) await requireSeededCatalog(db);
 
   return categories;
 }

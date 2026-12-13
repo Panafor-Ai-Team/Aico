@@ -336,6 +336,7 @@ export const skillStoreRuntime: ServerRuntimeRegistration = {
     const importer = new SkillImporter(context.serverDB, context.userId, importWorkspaceId);
     const marketService = new MarketService({
       accessToken: marketAccessToken,
+      db: context.serverDB,
       userInfo: { userId: context.userId },
     });
 

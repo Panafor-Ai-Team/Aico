@@ -1,7 +1,9 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { type LobeToolManifest } from '@lobechat/context-engine';
+import type { LobeChatDatabase } from '@lobechat/database';
 import { CacheRevalidate, CacheTag } from '@lobechat/types';
 import {
+  MarketAPIError,
   MarketSDK,
   type OrgRef,
   orgRefToPathSegment,
@@ -24,8 +26,16 @@ import {
   listSkillToolsWithLiveFallback,
   type SkillToolsClient,
 } from './listSkillToolsWithLiveFallback';
+import {
+  getSkillCategoriesFromCatalog,
+  getSkillFromCatalog,
+  isCatalogUnavailable,
+  searchSkills,
+} from './skillCatalog';
+import { getCatalogDownloadUrl } from './skillZip';
 
 const log = debug('lobe-server:market-service');
+const SKILL_MARKET_TIMEOUT_MS = 8_000;
 
 const MARKET_BASE_URL = process.env.MARKET_BASE_URL || 'https://market.lobehub.com';
 /** Applies to `listConnections` and to each provider's tool-list request. */
@@ -120,6 +130,8 @@ export interface MarketServiceOptions {
     clientId: string;
     clientSecret: string;
   };
+  /** The self-hosted public skill catalog, when available. */
+  db?: LobeChatDatabase;
   /**
    * Owner account id for organization-scoped operations.
    *
@@ -163,6 +175,7 @@ export interface MarketServiceOptions {
 export class MarketService {
   market: MarketSDK;
 
+  private readonly db?: LobeChatDatabase;
   private readonly oauthProxyHeaders: Record<string, string>;
 
   /**
@@ -174,6 +187,7 @@ export class MarketService {
   constructor(options: MarketServiceOptions = {}) {
     const { accessToken, userInfo, clientCredentials, trustedClientToken, ownerAccountId } =
       options;
+    this.db = options.db;
     this.skillCacheScope = userInfo?.userId;
 
     // Use provided trustedClientToken or generate from userInfo
@@ -596,11 +610,23 @@ export class MarketService {
     await this.market.user.register(params);
   }
 
-  // ============================== Skills Methods (using SDK) ==============================
+  // ============================== Skills Methods ==============================
 
-  /**
-   * Search for skills in the LobeHub Market
-   */
+  private async readSkillCatalog<T>(
+    local: (db: LobeChatDatabase) => Promise<T>,
+    remote: (signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    if (this.db) {
+      try {
+        return await local(this.db);
+      } catch (error) {
+        if (!isCatalogUnavailable(error)) throw error;
+      }
+    }
+
+    return remote(AbortSignal.timeout(SKILL_MARKET_TIMEOUT_MS));
+  }
+
   async searchSkill(params: {
     category?: string;
     locale?: string;
@@ -621,35 +647,28 @@ export class MarketService {
   }) {
     log('searchSkill: %O', params);
 
-    // Cache the catalogue the same way every other discover list is cached
-    // (see DiscoverService.getMcpList). Without this the skill store was the one
-    // browse surface that hit Market on every open and every page, which is why
-    // it — alone among the store's tabs — went down whenever the upstream was
-    // throttled or a credential went stale. The MCP tab looked healthy through
-    // the same incidents only because it was being served from this cache.
-    const result = await this.market.marketSkills.getSkillList(params, {
-      next: {
-        revalidate: CacheRevalidate.List,
-        tags: [CacheTag.Discover, CacheTag.Skills],
-      },
-    });
-
-    log('searchSkill response: %O', result);
-
-    return result;
+    return this.readSkillCatalog(
+      (db) => searchSkills(db, params),
+      (signal) =>
+        this.market.marketSkills.getSkillList(params, {
+          next: {
+            revalidate: CacheRevalidate.List,
+            tags: [CacheTag.Discover, CacheTag.Skills],
+          },
+          signal,
+        }),
+    );
   }
 
-  /**
-   * Get skill detail from market
-   */
   async getSkillDetail(identifier: string, options?: { locale?: string; version?: string }) {
-    log('getSkillDetail: %s, options: %O', identifier, options);
-
-    const result = await this.market.marketSkills.getSkillDetail(identifier, options);
-
-    log('getSkillDetail response: %O', result);
-
-    return result;
+    return this.readSkillCatalog(
+      async (db) => {
+        const detail = await getSkillFromCatalog(db, identifier);
+        if (!detail) throw new MarketAPIError(404, 'Skill not found');
+        return detail;
+      },
+      (signal) => this.market.marketSkills.getSkillDetail(identifier, options, { signal }),
+    );
   }
 
   /**
@@ -666,6 +685,16 @@ export class MarketService {
   ) {
     log('getSkillComments: %s, params: %O', identifier, params);
 
+    // The self-hosted catalog does not collect reviews.
+    if (this.db)
+      return {
+        currentPage: params?.page ?? 1,
+        items: [],
+        pageSize: params?.pageSize ?? 20,
+        totalCount: 0,
+        totalPages: 0,
+      };
+
     return this.market.marketSkills.getComments(identifier, params);
   }
 
@@ -675,6 +704,8 @@ export class MarketService {
   async getSkillRatingDistribution(identifier: string) {
     log('getSkillRatingDistribution: %s', identifier);
 
+    if (this.db) return { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, totalCount: 0 };
+
     return this.market.marketSkills.getRatingDistribution(identifier);
   }
 
@@ -682,6 +713,8 @@ export class MarketService {
    * Get skill download URL from market
    */
   getSkillDownloadUrl(identifier: string, version?: string): string {
+    if (this.db) return getCatalogDownloadUrl(identifier);
+
     return this.market.marketSkills.getDownloadUrl(identifier, version);
   }
 
@@ -700,7 +733,10 @@ export class MarketService {
   async getSkillCategories(params?: { locale?: string; q?: string }) {
     log('getSkillCategories: %O', params);
 
-    return this.market.marketSkills.getCategories(params);
+    return this.readSkillCatalog(
+      (db) => getSkillCategoriesFromCatalog(db, params?.q),
+      (signal) => this.market.marketSkills.getCategories(params, { signal }),
+    );
   }
 
   /**

@@ -5,6 +5,7 @@ import { SWRConfig } from 'swr';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { discoverService } from '@/services/discover';
+import { SkillSorts } from '@/types/discover';
 
 import { useMarketSkillList } from './useMarketSkillList';
 
@@ -54,6 +55,59 @@ describe('useMarketSkillList', () => {
       await waitFor(() => expect(result.current.items[0]?.identifier).toBe(q || 'all'));
     }
     expect(discoverService.getSkillList).toHaveBeenCalledTimes(3);
+  });
+
+  it('loads past 100 skills with fixed-size pages and restarts when the category changes', async () => {
+    const list = vi.mocked(discoverService.getSkillList).mockImplementation(async (params) => {
+      const { category, page = 1, pageSize = 20 } = params ?? {};
+      const totalCount = 104;
+      return {
+        currentPage: page,
+        items: Array.from(
+          { length: Math.min(pageSize, totalCount - (page - 1) * pageSize) },
+          (_, i) => ({ identifier: [category, (page - 1) * pageSize + i].join('-') }),
+        ),
+        pageSize,
+        totalCount,
+        totalPages: Math.ceil(totalCount / pageSize),
+      } as any;
+    });
+    const { result, rerender } = renderHook(
+      (category) => useMarketSkillList(undefined, { category, pageSize: 40 }),
+      { initialProps: 'devops-cloud', wrapper: wrapper() },
+    );
+    await waitFor(() => expect(result.current.items).toHaveLength(40));
+    for (const count of [80, 104]) {
+      act(() => result.current.loadMore());
+      await waitFor(() => expect(result.current.items).toHaveLength(count));
+    }
+    expect(list.mock.calls.map(([args]) => [args?.category, args?.page, args?.pageSize])).toEqual([
+      ['devops-cloud', 1, 40],
+      ['devops-cloud', 2, 40],
+      ['devops-cloud', 3, 40],
+    ]);
+    expect(result.current.items.at(-1)?.identifier).toBe('devops-cloud-103');
+    rerender('productivity-tasks');
+    await waitFor(() => expect(result.current.items[0]?.identifier).toBe('productivity-tasks-0'));
+    expect(result.current.page).toBe(1);
+    expect(result.current.items).toHaveLength(40);
+  });
+
+  it('skips disabled previews and requests relevance for marketplace searches', async () => {
+    const getList = vi
+      .mocked(discoverService.getSkillList)
+      .mockResolvedValue(response('match') as any);
+    const { result, rerender } = renderHook(
+      (enabled) => useMarketSkillList('notes', { enabled, sort: SkillSorts.Relevance }),
+      { initialProps: false, wrapper: wrapper() },
+    );
+    expect(result.current.isLoading).toBe(false);
+    expect(getList).not.toHaveBeenCalled();
+    rerender(true);
+    await waitFor(() => expect(result.current.items[0]?.identifier).toBe('match'));
+    expect(getList).toHaveBeenCalledWith(
+      expect.objectContaining({ q: 'notes', sort: SkillSorts.Relevance }),
+    );
   });
 
   it('starts a new search on page one without carrying over accumulated pages', async () => {

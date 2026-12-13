@@ -162,6 +162,10 @@ jobs:
             S3_INTERNAL_ENDPOINT=http://rustfs:9000 CVC_KEY="$CVC_KEY" \
             bash scripts/preview/app-env.sh
 
+      # Create the ZIP directory as the runner before Compose mounts it read-only.
+      - name: Prepare the preview skill catalog
+        run: node scripts/preview/skill-catalog.mjs "$COMPOSE_DIR/skill-zips" > "$RUNNER_TEMP/skill-catalog.sql"
+
       - name: Boot the stack
         run: |
           set -euo pipefail
@@ -242,7 +246,7 @@ jobs:
           echo "preview wallet: $TOKENS tokens = $MICRO µUSD for $PREVIEW_EMAIL"
           echo "WALLET_MICRO_USD=$MICRO" >> "$GITHUB_ENV"
 
-      - name: Seed the managed model catalog
+      - name: Seed the managed model and preview skill catalogs
         run: |
           set -euo pipefail
           cd "$COMPOSE_DIR"
@@ -254,6 +258,12 @@ jobs:
             -f docker-compose.panachat.yml exec -T postgresql \
             psql -U postgres -d lobechat -q -v ON_ERROR_STOP=1 \
             < "$GITHUB_WORKSPACE/scripts/preview/model-catalog.sql"
+
+          docker compose -p panachat-preview \
+            --env-file "$INFRA_ENV_FILE" --env-file "$APP_ENV_FILE" \
+            -f docker-compose.panachat.yml exec -T postgresql \
+            psql -U postgres -d lobechat -q -v ON_ERROR_STOP=1 \
+            < "$RUNNER_TEMP/skill-catalog.sql"
 
       - name: Comment the preview URL
         continue-on-error: true

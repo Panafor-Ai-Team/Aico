@@ -112,7 +112,7 @@ const skillProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) =>
       githubToken,
       fileModel: new FileModel(ctx.serverDB, ctx.userId, workspaceId),
       fileService: new FileService(ctx.serverDB, ctx.userId, workspaceId),
-      marketService: new MarketService({ userInfo: { userId: ctx.userId } }),
+      marketService: new MarketService({ db: ctx.serverDB, userInfo: { userId: ctx.userId } }),
       skillImporter: new SkillImporter(ctx.serverDB, ctx.userId, workspaceId, {
         githubProxy,
         githubToken,
