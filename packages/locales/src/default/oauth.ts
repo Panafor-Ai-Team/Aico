@@ -102,4 +102,5 @@ export default {
   'consent.acceptanceReview.role.viewer': 'Read-only',
   'consent.acceptanceReview.role.member': 'Can edit',
   'consent.acceptanceReview.role.admin': 'Administrator',
+  'success.subTitleWithCountdown': 'You may close this page. Auto-closing in {{countdown}}s...',
 };

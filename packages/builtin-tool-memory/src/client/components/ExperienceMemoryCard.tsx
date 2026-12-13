@@ -83,10 +83,10 @@ export const ExperienceMemoryCard = memo<ExperienceMemoryCardProps>(({ data, loa
     return null;
 
   const starItems = [
-    { avatar: 'S', content: situation, title: 'Situation' },
-    { avatar: 'T', content: reasoning, title: 'Task' },
-    { avatar: 'A', content: action, title: 'Action' },
-    { avatar: 'R', content: possibleOutcome, title: 'Result' },
+    { avatar: 'S', content: situation, title: t('card.situation') },
+    { avatar: 'T', content: reasoning, title: t('card.task') },
+    { avatar: 'A', content: action, title: t('card.action') },
+    { avatar: 'R', content: possibleOutcome, title: t('card.result') },
   ].filter((item) => item.content);
 
   return (

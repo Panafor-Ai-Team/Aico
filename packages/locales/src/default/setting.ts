@@ -5897,4 +5897,8 @@ export default {
   'marketPublish.forkFrom.label': 'Forked from',
   'tools.desktopOnly': 'Desktop Only',
   'tools.installed.empty': 'No skills enabled',
+  'agentConnectors.empty': 'No connectors connected yet. Go to Connectors to add one.',
+  'agentConnectors.toolCount': '{{count}} tools',
+  'agentTab.connector': 'Connectors',
+  'marketPublish.forkFrom.tooltip': 'Forked from {{agent}}',
 };

@@ -32,8 +32,8 @@
   "consent.error.unsupportedInteraction.message": "不支持的交互类型：{{promptName}}",
   "consent.error.unsupportedInteraction.title": "不支持的交互类型",
   "consent.permissionsTitle": "请求以下权限：",
-  "consent.redirectUri": "授权成功后将重定向到",
   "consent.redirecting": "授权成功，跳转中…",
+  "consent.redirectUri": "授权成功后将重定向到",
   "consent.scope.acceptance-review": "在预览页上评论这张验收单，并通过或打回",
   "consent.scope.acceptance-review-site": "在站点上直接评论该站点的验收，有效期 8 小时",
   "consent.scope.email": "访问你的电子邮件地址",
@@ -82,5 +82,6 @@
   "login.title": "登录 {{clientName}}",
   "login.userWelcome": "欢迎回来，",
   "success.subTitle": "应用已获得授权。你可以关闭此页面了",
+  "success.subTitleWithCountdown": "你可以关闭此页面，{{countdown}} 秒后自动关闭…",
   "success.title": "授权完成"
 }

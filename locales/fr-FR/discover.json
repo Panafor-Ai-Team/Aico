@@ -253,6 +253,7 @@
   "groupAgents.details.systemRole.openingMessage": "Message d’accueil",
   "groupAgents.details.systemRole.openingQuestions": "Questions d’ouverture",
   "groupAgents.details.systemRole.title": "Rôle système",
+  "groupAgents.details.tokenUsage": "{{tokenUsage}} jetons",
   "groupAgents.details.version.empty": "Aucun historique de version disponible",
   "groupAgents.details.version.status.archived": "Archivé",
   "groupAgents.details.version.status.deprecated": "Obsolète",

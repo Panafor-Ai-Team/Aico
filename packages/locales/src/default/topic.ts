@@ -370,4 +370,6 @@ export default {
   'title': 'Topic',
   'management.filters.clearAll': 'Clear all filters',
   'untitled': 'Untitled',
+  'management.filters.add': 'Add filter',
+  'management.filters.label': 'Filter',
 };

@@ -907,4 +907,5 @@ export default {
   'groupAgents.noConfig': 'Group configuration not available',
   'groupAgents.status.unpublished.subtitle': 'This group agent is under review. Please contact support if you have questions.',
   'groupAgents.status.unpublished.title': 'Under Review',
+  'groupAgents.details.tokenUsage': '{{tokenUsage}} tokens',
 };

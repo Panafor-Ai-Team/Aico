@@ -253,6 +253,7 @@
   "groupAgents.details.systemRole.openingMessage": "开场白",
   "groupAgents.details.systemRole.openingQuestions": "开场问题",
   "groupAgents.details.systemRole.title": "系统角色",
+  "groupAgents.details.tokenUsage": "{{tokenUsage}} tokens",
   "groupAgents.details.version.empty": "暂无版本历史",
   "groupAgents.details.version.status.archived": "已归档",
   "groupAgents.details.version.status.deprecated": "已弃用",

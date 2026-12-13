@@ -180,7 +180,7 @@ const Footer = memo(() => {
             {
               icon: <Icon icon={FlaskConical} />,
               key: 'eval',
-              label: <WorkspaceLink to="/eval">Evaluation Lab</WorkspaceLink>,
+              label: <WorkspaceLink to="/eval">{t('userPanel.evalLab')}</WorkspaceLink>,
             },
           ]
         : []),
@@ -283,7 +283,11 @@ const Footer = memo(() => {
               </a>
             )}
             <WorkspaceLink to="/eval">
-              <ActionIcon icon={FlaskConical} size={FOOTER_ICON_SIZE} title="Evaluation Lab" />
+              <ActionIcon
+                icon={FlaskConical}
+                size={FOOTER_ICON_SIZE}
+                title={t('userPanel.evalLab')}
+              />
             </WorkspaceLink>
           </Flexbox>
           <ThemeButton placement={'topCenter'} size={16} />

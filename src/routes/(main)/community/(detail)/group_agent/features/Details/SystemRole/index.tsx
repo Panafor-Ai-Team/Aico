@@ -21,7 +21,10 @@ const SystemRole = memo(() => {
             tag={
               tokenUsage && (
                 <Tag>
-                  {t('groupAgents.details.tokenUsage', { defaultValue: `${tokenUsage} tokens` })}
+                  {t('groupAgents.details.tokenUsage', {
+                    defaultValue: `${tokenUsage} tokens`,
+                    tokenUsage,
+                  })}
                 </Tag>
               )
             }

@@ -582,9 +582,7 @@ const Toolbar = memo<ToolbarProps>(({ projects, statusCounts, botChannelOptions 
         <DropdownMenu items={addFilterItems}>
           <span className={styles.addPill}>
             <Icon icon={Plus} size={12} />
-            {t('management.filters.add', {
-              defaultValue: anyFilterApplied ? 'Add filter' : 'Filter',
-            })}
+            {anyFilterApplied ? t('management.filters.add') : t('management.filters.label')}
           </span>
         </DropdownMenu>
       )}

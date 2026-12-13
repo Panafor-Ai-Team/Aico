@@ -253,6 +253,7 @@
   "groupAgents.details.systemRole.openingMessage": "پیام آغازین",
   "groupAgents.details.systemRole.openingQuestions": "پرسش‌های آغازین",
   "groupAgents.details.systemRole.title": "نقش سیستمی",
+  "groupAgents.details.tokenUsage": "{{tokenUsage}} توکن",
   "groupAgents.details.version.empty": "تاریخچهٔ نسخه‌ای موجود نیست",
   "groupAgents.details.version.status.archived": "بایگانی‌شده",
   "groupAgents.details.version.status.deprecated": "منسوخ",

@@ -5,6 +5,7 @@ import { Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   getGithubOutput,
@@ -24,6 +25,7 @@ const styles = stylex.create({
 const GithubRunCommandRender = memo<
   BuiltinRenderProps<GithubRunCommandArgs, GithubRunCommandState>
 >(({ args, content, pluginState }) => {
+  const { t } = useTranslation('chat');
   const rawCommand = args?.command || '';
   const normalized = normalizeGhCommand(rawCommand);
 
@@ -47,14 +49,14 @@ const GithubRunCommandRender = memo<
       {normalized && (
         <div>
           <Text className={stylex.props(styles.sectionLabel).className}>
-            Command
+            {t('githubTool.command')}
             {success !== undefined && (
               <span
                 className={`${stylex.props(styles.exitCode).className} ${
                   stylex.props(success ? styles.exitCodeSuccess : styles.exitCodeError).className
                 }`}
               >
-                exit {exitCode ?? (success ? 0 : 1)}
+                {t('githubTool.exit', { code: exitCode ?? (success ? 0 : 1) })}
               </span>
             )}
           </Text>
@@ -71,7 +73,9 @@ const GithubRunCommandRender = memo<
       )}
       {outputBody && (
         <div>
-          <Text className={stylex.props(styles.sectionLabel).className}>Output</Text>
+          <Text className={stylex.props(styles.sectionLabel).className}>
+            {t('githubTool.output')}
+          </Text>
           <Highlighter
             wrap
             language={outputLanguage}
@@ -89,7 +93,7 @@ const GithubRunCommandRender = memo<
             className={stylex.props(styles.sectionLabel).className}
             style={{ color: cssVar.colorError }}
           >
-            Stderr
+            {t('githubTool.stderr')}
           </Text>
           <Highlighter
             wrap

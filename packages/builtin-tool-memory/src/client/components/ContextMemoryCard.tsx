@@ -1,9 +1,8 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Progress, Spin, Tag, Text } from '@lobehub/ui';
-import { cssVar } from '@lobehub/ui';
+import { cssVar, Flexbox, Progress, Spin, Tag, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
@@ -36,6 +35,7 @@ export interface ContextMemoryCardProps {
 }
 
 export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }) => {
+  const { t } = useTranslation('memory');
   const {
     contextType,
     description,
@@ -53,11 +53,11 @@ export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }
   } = getContextMemoryViewModel(data);
 
   const scoreItems = [
-    { percent: impact, title: 'Impact' },
+    { percent: impact, title: t('card.impact') },
     {
       percent: urgency,
       strokeColor: (urgency ?? 0) >= 70 ? cssVar.colorError : cssVar.colorWarning,
-      title: 'Urgency',
+      title: t('card.urgency'),
     },
   ].filter((item) => item.percent !== undefined);
 
@@ -67,7 +67,7 @@ export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }
     <Flexbox className={styles.container}>
       <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
         <Flexbox flex={1}>
-          <div className={styles.title}>{title || 'Context Memory'}</div>
+          <div className={styles.title}>{title || t('card.contextMemory')}</div>
         </Flexbox>
         {contextType && <Tag>{contextType}</Tag>}
         {status && <Tag color={STATUS_COLORS[status] || 'default'}>{status.replace('_', ' ')}</Tag>}
@@ -79,7 +79,7 @@ export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }
           <SummaryAccordion details={details} summary={summary} tags={tags} />
 
           {description && (
-            <MemorySection title={'Description'}>
+            <MemorySection title={t('card.description')}>
               <div className={styles.sectionBody}>
                 <StreamingMarkdown>{description}</StreamingMarkdown>
               </div>
@@ -116,7 +116,7 @@ export const ContextMemoryCard = memo<ContextMemoryCardProps>(({ data, loading }
           )}
 
           {entities.length > 0 && (
-            <MemorySection title={'Involved'} tone={'info'}>
+            <MemorySection title={t('card.involved')} tone={'info'}>
               <EntityChips entities={entities} />
             </MemorySection>
           )}

@@ -4450,4 +4450,9 @@ export default {
   'task.metrics.messagesShort': 'messages',
   'workingPanel.localFile.closeDirty.confirm': 'Close without saving',
   'workingPanel.localFile.closeDirty.title': 'Unsaved changes',
+  'githubTool.command': 'Command',
+  'githubTool.exit': 'exit {{code}}',
+  'githubTool.output': 'Output',
+  'githubTool.stderr': 'Stderr',
+  'workingPanel.localFile.closeDirty.content': '{{filename}} has unsaved changes. Close without saving?',
 };

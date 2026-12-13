@@ -679,4 +679,5 @@ export default {
   "visibilityFilter.private": "Private",
   "visibilityFilter.workspace": "Workspace",
   "zoom": "Zoom",
+  'userPanel.evalLab': 'Evaluation Lab',
 };

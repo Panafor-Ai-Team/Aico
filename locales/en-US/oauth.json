@@ -32,8 +32,8 @@
   "consent.error.unsupportedInteraction.message": "Unsupported interaction type: {{promptName}}",
   "consent.error.unsupportedInteraction.title": "Unsupported Interaction Type",
   "consent.permissionsTitle": "Requesting the following permissions:",
-  "consent.redirectUri": "You will be redirected to after successful authorization",
   "consent.redirecting": "Authorization successful, redirecting...",
+  "consent.redirectUri": "You will be redirected to after successful authorization",
   "consent.scope.acceptance-review": "Comment on this acceptance and accept or send it back from its preview page",
   "consent.scope.acceptance-review-site": "Comment on this site’s acceptance from the site itself, for 8 hours",
   "consent.scope.email": "Access your email address",
@@ -82,5 +82,6 @@
   "login.title": "Sign in to {{clientName}}",
   "login.userWelcome": "Welcome back, ",
   "success.subTitle": "You have successfully authorized the application to access your account. You may now close this page.",
+  "success.subTitleWithCountdown": "You may close this page. Auto-closing in {{countdown}}s...",
   "success.title": "Authorization Successful"
 }

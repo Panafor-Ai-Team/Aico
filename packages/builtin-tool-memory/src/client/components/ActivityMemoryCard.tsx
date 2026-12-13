@@ -1,8 +1,8 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Spin, Tag, Text } from '@lobehub/ui';
+import { Flexbox, Spin, Tag, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import BubblesLoading from '@/components/BubblesLoading';
 import StreamingMarkdown from '@/components/StreamingMarkdown';
@@ -35,6 +35,7 @@ export interface ActivityMemoryCardProps {
 }
 
 export const ActivityMemoryCard = memo<ActivityMemoryCardProps>(({ data, loading }) => {
+  const { t } = useTranslation('memory');
   const {
     activityType,
     details,
@@ -58,7 +59,7 @@ export const ActivityMemoryCard = memo<ActivityMemoryCardProps>(({ data, loading
     <Flexbox className={styles.container}>
       <Flexbox horizontal align={'center'} className={styles.header} gap={8}>
         <Flexbox flex={1}>
-          <div className={styles.title}>{title || 'Activity Memory'}</div>
+          <div className={styles.title}>{title || t('card.activityMemory')}</div>
         </Flexbox>
         {activityType && <Tag>{activityType}</Tag>}
         {status && <Tag color={STATUS_COLORS[status] || 'default'}>{status.replace('_', ' ')}</Tag>}
@@ -89,7 +90,7 @@ export const ActivityMemoryCard = memo<ActivityMemoryCardProps>(({ data, loading
           )}
 
           {narrative && (
-            <MemorySection title={'What happened'}>
+            <MemorySection title={t('card.whatHappened')}>
               <div className={styles.sectionBody}>
                 <StreamingMarkdown>{narrative}</StreamingMarkdown>
               </div>
@@ -97,19 +98,19 @@ export const ActivityMemoryCard = memo<ActivityMemoryCardProps>(({ data, loading
           )}
 
           {entities.length > 0 && (
-            <MemorySection title={'Involved'} tone={'info'}>
+            <MemorySection title={t('card.involved')} tone={'info'}>
               <EntityChips entities={entities} />
             </MemorySection>
           )}
 
           {notes && (
-            <MemorySection title={'Notes'} tone={'info'}>
+            <MemorySection title={t('card.notes')} tone={'info'}>
               <div className={styles.detail}>{notes}</div>
             </MemorySection>
           )}
 
           {feedback && (
-            <MemorySection title={'How it felt'} tone={'gold'}>
+            <MemorySection title={t('card.howItFelt')} tone={'gold'}>
               <div className={styles.sectionBody}>{feedback}</div>
             </MemorySection>
           )}

@@ -105,7 +105,7 @@ const Actions = memo<ActionsProps>(
         await createGroup(
           {
             config: Object.keys(config).length > 0 ? config : undefined,
-            title: 'New Group Chat',
+            title: t('defaultGroupChat'),
             groupId: id,
             pinned: isPinned,
             visibility,

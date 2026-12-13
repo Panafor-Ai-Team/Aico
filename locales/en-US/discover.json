@@ -253,6 +253,7 @@
   "groupAgents.details.systemRole.openingMessage": "Opening Message",
   "groupAgents.details.systemRole.openingQuestions": "Opening Questions",
   "groupAgents.details.systemRole.title": "System Role",
+  "groupAgents.details.tokenUsage": "{{tokenUsage}} tokens",
   "groupAgents.details.version.empty": "No version history available",
   "groupAgents.details.version.status.archived": "Archived",
   "groupAgents.details.version.status.deprecated": "Deprecated",

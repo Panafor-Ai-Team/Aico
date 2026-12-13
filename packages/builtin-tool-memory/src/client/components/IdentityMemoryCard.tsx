@@ -75,7 +75,7 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
             <SummaryAccordion details={details} summary={summary} tags={tags} />
 
             {description && (
-              <MemorySection title={'Description'}>
+              <MemorySection title={t('card.description')}>
                 <div className={styles.sectionBody}>
                   <StreamingMarkdown>{description}</StreamingMarkdown>
                 </div>
@@ -127,7 +127,7 @@ export const IdentityMemoryCard = memo<IdentityMemoryCardProps>(
             )}
 
             {sourceEvidence && (
-              <MemorySection title={'Evidence'} tone={'gold'}>
+              <MemorySection title={t('card.evidence')} tone={'gold'}>
                 <div {...stylex.props(localStyles.evidence)}>{sourceEvidence}</div>
               </MemorySection>
             )}
