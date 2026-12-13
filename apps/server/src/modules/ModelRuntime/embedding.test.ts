@@ -28,7 +28,6 @@ vi.mock('@/database/models/aiProvider', () => ({
   },
 }));
 
-
 const db = {} as any;
 
 describe('initEmbeddingRuntimeFromDB', () => {
@@ -48,6 +47,17 @@ describe('initEmbeddingRuntimeFromDB', () => {
       expect.objectContaining({ apiKey: 'sk-or-test' }),
     );
     spy.mockRestore();
+  });
+
+  it('rejects other managed embeddings before creating a runtime', async () => {
+    const create = vi.spyOn(ModelRuntime, 'createProviderRuntime');
+    await expect(
+      initEmbeddingRuntimeFromDB(db, 'user-1', 'openrouter', undefined, {
+        modelId: 'openai/text-embedding-3-small',
+      }),
+    ).rejects.toThrow('google/gemini-embedding-2');
+    expect(create).not.toHaveBeenCalled();
+    create.mockRestore();
   });
 
   it('fails clearly when no dedicated key is configured', async () => {

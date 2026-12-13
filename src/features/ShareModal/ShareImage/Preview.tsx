@@ -1,3 +1,4 @@
+import { BRANDING_SITE_URL } from '@lobechat/business-const';
 import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import {
   agentDisplayName,
@@ -16,7 +17,6 @@ import { filterToolIds } from '@/helpers/toolFilters';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 
-import pkg from '../../../../package.json';
 import { containerStyles } from '../style';
 import ChatList from './ChatList';
 import { resolveHeaderAvatar } from './resolveHeaderAvatar';
@@ -145,7 +145,7 @@ const Preview = memo<PreviewProps>(
             {withFooter ? (
               <Flexbox align={'center'} className={styles.footer} gap={4}>
                 <ProductLogo type={'combine'} />
-                <div className={styles.url}>{pkg.homepage}</div>
+                {BRANDING_SITE_URL ? <div className={styles.url}>{BRANDING_SITE_URL}</div> : null}
               </Flexbox>
             ) : (
               <div />

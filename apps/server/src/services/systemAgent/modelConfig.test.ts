@@ -3,6 +3,29 @@ import { describe, expect, it } from 'vitest';
 import { resolveSystemAgentModelConfig } from './modelConfig';
 
 describe('resolveSystemAgentModelConfig', () => {
+  it('uses CVC replacements for saved defaults and isolates custom providers', async () => {
+    const taskConfig = { model: 'openai/gpt-4o-mini', provider: 'openrouter' };
+    expect(await resolveSystemAgentModelConfig({ taskConfig, taskKey: 'topic' })).toEqual({
+      model: 'glm-5.3-flash',
+      provider: 'cheapvibecode',
+    });
+    expect(
+      await resolveSystemAgentModelConfig({
+        taskConfig: { ...taskConfig, provider: 'custom' },
+        taskKey: 'topic',
+      }),
+    ).toEqual({ ...taskConfig, provider: 'custom' });
+  });
+
+  it('pins managed embedding slots to Gemini even when old settings used another id', async () => {
+    expect(
+      await resolveSystemAgentModelConfig({
+        taskConfig: { model: 'openai/text-embedding-3-small', provider: 'openrouter' },
+        taskKey: 'userMemoryEmbedding',
+      }),
+    ).toEqual({ model: 'google/gemini-embedding-2', provider: 'openrouter' });
+  });
+
   it('should keep a configured LobeHub chat model', async () => {
     const result = await resolveSystemAgentModelConfig({
       taskConfig: {

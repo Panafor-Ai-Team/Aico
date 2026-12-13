@@ -232,7 +232,7 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
     }
 
     private shouldUseResponsesAPI(params: ShouldUseResponsesAPIParams) {
-      return shouldUseResponsesAPI(params, this.logPrefix);
+      return !factory.chatCompletionsOnly && shouldUseResponsesAPI(params, this.logPrefix);
     }
 
     /** What the protocol modules read; built per call so it always reflects current state. */
@@ -356,7 +356,9 @@ export const createOpenAICompatibleRuntime = <T extends Record<string, any> = an
           userApiMode,
         });
 
-        if (shouldUseResponses) {
+        if (factory.chatCompletionsOnly && userApiMode === 'responses') {
+          processedPayload = { ...payload, apiMode: 'chatCompletion' };
+        } else if (shouldUseResponses) {
           processedPayload = { ...payload, apiMode: 'responses' } as any;
         }
 

@@ -1,4 +1,4 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { BRANDING_NAME, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
@@ -553,7 +553,7 @@ export const aicoBillingRouter = router({
       hasCredit: hasPersonalCredit || trialActive || hasOrgCredit,
       managed: true,
       providerId: 'aico',
-      runtimeProviderId: 'openrouter',
+      runtimeProviderId: DEFAULT_PROVIDER,
     };
   }),
 });

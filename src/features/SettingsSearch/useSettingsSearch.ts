@@ -4,7 +4,10 @@ import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { toProviderRouteSegment } from '@/components/Branding/brandedProviderRoute';
 import { SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messenger/constants';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
 import { SettingsTabs } from '@/store/global/initialState';
 import {
   featureFlagsSelectors,
@@ -25,6 +28,7 @@ import {
 } from './items';
 import { createSettingsSearchFuse, searchSettingsIndex } from './matcher';
 import { containsHan, loadPinyinTexts, type PinyinTexts } from './pinyin';
+import { searchableProviders } from './searchableProviders';
 
 export interface SettingsSearchResult {
   /** Present on item-level results; used as the URL hash for scroll targeting */
@@ -139,6 +143,10 @@ export const useSettingsSearch = (
   const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
   const disableEmailPassword = useServerConfigStore(serverConfigSelectors.disableEmailPassword);
   const isLogin = useUserStore(authSelectors.isLogin);
+  const { data: status } = useClientDataSWR(isLogin ? 'aico-provider-status' : null, () =>
+    lambdaClient.aicoBilling.getManagedProviderStatus.query(),
+  );
+  const managed = status?.managed ?? true;
   const hasEmail = useUserStore((s) => !!userProfileSelectors.userProfile(s)?.email);
   const [pinyin, setPinyin] = useState<{ settled: boolean; texts: PinyinTexts | null }>({
     settled: false,
@@ -281,7 +289,7 @@ export const useSettingsSearch = (
     // are intentionally not indexed.
     const providerTab = getItemTab(SettingsTabs.Provider);
     if (providerTab)
-      for (const provider of DEFAULT_MODEL_PROVIDER_LIST) {
+      for (const provider of searchableProviders(DEFAULT_MODEL_PROVIDER_LIST, managed)) {
         entries.push({
           breadcrumb: `${providerTab.groupTitle} › ${providerTab.label}`,
           haystack: [provider.name.toLowerCase(), provider.id.toLowerCase()],
@@ -290,7 +298,7 @@ export const useSettingsSearch = (
           label: provider.name,
           pinyinBase: [],
           tab: SettingsTabs.Provider,
-          url: providerUrl(provider.id),
+          url: providerUrl(toProviderRouteSegment(provider.id)),
         });
       }
 
@@ -300,6 +308,7 @@ export const useSettingsSearch = (
     itemTabs,
     keywordOwnerTabs,
     mergedTabs,
+    managed,
     providerUrl,
     t,
     disableEmailPassword,

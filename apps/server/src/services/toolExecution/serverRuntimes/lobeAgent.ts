@@ -25,6 +25,7 @@ import {
 } from '@lobechat/builtin-tool-lobe-agent';
 import { PlanExecutionRuntime } from '@lobechat/builtin-tool-lobe-agent/planRuntime';
 import { UserInteractionExecutionRuntime } from '@lobechat/builtin-tool-user-interaction/executionRuntime';
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
 import { consumeStreamUntilDone } from '@lobechat/model-runtime';
@@ -759,9 +760,11 @@ class LobeAgentExecutionRuntime {
       }
 
       return buildError(
-        `Media analysis could not run: it uses the platform model "${provider}/${model}", which is billed to the user's LobeHub balance, and that balance is exhausted (${creditErrorType}). ` +
+        `Media analysis could not run: it uses the platform model "${provider}/${model}", which is billed to the user's ${BRANDING_NAME} balance, and that balance is exhausted (${creditErrorType}). ` +
           "The user's own API key for the chat model is not used by this tool, so retrying will not help. " +
-          'Tell the user to top up or upgrade their LobeHub plan, or to switch the conversation to a vision-capable model on their own API key.',
+          'Tell the user to top up or upgrade their ' +
+          BRANDING_NAME +
+          ' plan, or to switch the conversation to a vision-capable model on their own API key.',
         creditErrorType,
       );
     }

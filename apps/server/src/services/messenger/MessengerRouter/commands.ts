@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { Chat, SlashCommandEvent } from 'chat';
 import debug from 'debug';
 
@@ -37,7 +38,7 @@ const log = debug('lobe-server:messenger:router');
 export function buildCommands(deps: MessengerRouterDeps): MessengerCommand[] {
   return [
     {
-      description: 'Bind your account to LobeHub',
+      description: `Bind your account to ${BRANDING_NAME}`,
       handler: async (ctx) => {
         const strings = getMessengerSystemStrings(ctx.platform);
         // Already-linked short-circuit: re-running `/start` while bound
@@ -275,7 +276,7 @@ export function buildCommands(deps: MessengerRouterDeps): MessengerCommand[] {
       name: 'stop',
     },
     {
-      description: 'Send feedback directly to the LobeHub team (no AI reply)',
+      description: `Send feedback directly to the ${BRANDING_NAME} team (no AI reply)`,
       // Declaring the argument so Discord/Slack surface a `/feedback <message>`
       // prompt; without it the slash picker registers the command as zero-arg
       // and the user can't enter feedback text from the picker UI.

@@ -2,13 +2,43 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getCacheScope } from '@/libs/swr/useCacheScope';
 
+const identity = vi.hoisted(() => ({ scope: 'user-a:personal', trusted: true }));
+vi.mock('@/libs/swr/useCacheScope', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isScopeTrusted: () => identity.trusted,
+  getCacheScope: () => identity.scope,
+}));
 const PREFIX = 'lobechat:chat-message-queue:v1:';
 
 describe('chat store — durable queue hydration', () => {
   beforeEach(() => {
     vi.resetModules();
+    identity.scope = 'user-a:personal';
+    identity.trusted = true;
     localStorage.clear();
   });
+
+  it('isolates trusted identities and skips writes while identity is unresolved', async () => {
+    const { useChatStore, hydrateClientQueues } = await import('./store');
+    const msg = {
+      id: 'a',
+      content: 'private',
+      createdAt: Date.now(),
+      interruptMode: 'soft' as const,
+    };
+    useChatStore.getState().enqueueMessage('key', msg);
+    identity.scope = 'user-b:personal';
+    hydrateClientQueues();
+    expect(useChatStore.getState().queuedMessages).toEqual({});
+    identity.trusted = false;
+    useChatStore.getState().enqueueMessage('unverified', msg);
+    expect(localStorage.getItem(PREFIX + identity.scope + '|unverified')).toBeNull();
+    identity.scope = 'user-a:personal';
+    identity.trusted = true;
+    hydrateClientQueues();
+    expect(useChatStore.getState().queuedMessages).toMatchObject({ key: [msg] });
+    expect(useChatStore.getState().queuedMessages.unverified).toBeUndefined();
+  }, 60_000);
 
   it('restores persisted follow-ups on load, never auto-sends, and reset starts empty', async () => {
     localStorage.setItem(

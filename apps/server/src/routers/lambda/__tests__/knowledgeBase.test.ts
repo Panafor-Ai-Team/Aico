@@ -24,6 +24,7 @@ const routerMocks = vi.hoisted(() => ({
 const mockKnowledgeBaseModelCountFileUsage = vi.fn();
 const mockKnowledgeBaseModelAddFiles = vi.fn();
 const mockKnowledgeBaseModelCopyToWorkspace = vi.fn();
+const mockKnowledgeBaseModelDelete = vi.fn();
 const mockKnowledgeBaseModelDeleteWithFiles = vi.fn();
 const mockKnowledgeBaseModelFindById = vi.fn();
 const mockKnowledgeBaseModelQuery = vi.fn();
@@ -119,6 +120,7 @@ vi.mock('@/database/models/knowledgeBase', () => ({
       addFilesToKnowledgeBase: mockKnowledgeBaseModelAddFiles,
       copyToWorkspace: mockKnowledgeBaseModelCopyToWorkspace,
       countFileUsage: mockKnowledgeBaseModelCountFileUsage,
+      delete: mockKnowledgeBaseModelDelete,
       deleteWithFiles: mockKnowledgeBaseModelDeleteWithFiles,
       findById: mockKnowledgeBaseModelFindById,
       hasForeignLinkedRows: mockKnowledgeBaseModelHasForeignLinkedRows,
@@ -395,10 +397,10 @@ describe('knowledgeBaseRouter', () => {
 
       await caller.removeKnowledgeBase({ id: 'kb-1' });
 
-      expect(mockKnowledgeBaseModelDeleteWithFiles).toHaveBeenCalledWith(
-        'kb-1',
-        expect.any(Boolean),
-      );
+      // Aico keeps the library's files, as the confirm dialog says; upstream's
+      // `deleteWithFiles` would remove them.
+      expect(mockKnowledgeBaseModelDelete).toHaveBeenCalledWith('kb-1');
+      expect(mockKnowledgeBaseModelDeleteWithFiles).not.toHaveBeenCalled();
     });
 
     it("refuses to delete an agent's dedicated space", async () => {
@@ -410,6 +412,7 @@ describe('knowledgeBaseRouter', () => {
       await expect(caller.removeKnowledgeBase({ id: 'kb-1' })).rejects.toMatchObject({
         code: 'FORBIDDEN',
       });
+      expect(mockKnowledgeBaseModelDelete).not.toHaveBeenCalled();
       expect(mockKnowledgeBaseModelDeleteWithFiles).not.toHaveBeenCalled();
     });
   });

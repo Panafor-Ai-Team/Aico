@@ -14,8 +14,15 @@ vi.mock('../hooks/useConversationResourceAccess', () => ({
   useConversationResourceAccess: () => ({ canUseResource: true }),
 }));
 
+const editController = {
+  isEmpty: true,
+  getDocument: vi.fn(),
+  setDocument: vi.fn(),
+  focus: vi.fn(),
+};
 vi.mock('../store', () => ({
-  useConversationStore: (selector: (s: unknown) => unknown) => selector({ context, editor: null }),
+  useConversationStore: (selector: (s: unknown) => unknown) =>
+    selector({ context, editor: editController }),
 }));
 
 const serverQueued = (patch: Partial<QueuedMessage> = {}): QueuedMessage => ({
@@ -37,9 +44,50 @@ const actionLabels = ['inputQueue.edit', 'inputQueue.sendNow', 'inputQueue.delet
 
 describe('QueueTray', () => {
   beforeEach(() => {
+    editController.isEmpty = true;
+    editController.setDocument.mockClear();
     useChatStore.setState(useChatStore.getInitialState());
   });
 
+  it('leaves the draft and queue untouched if the editor already contains work', async () => {
+    setQueue([serverQueued()]);
+    editController.isEmpty = false;
+    editController.getDocument.mockReturnValue({ root: { children: [{ text: 'unsent draft' }] } });
+    const withdrawQueuedMessage = vi.fn().mockResolvedValue(true);
+    useChatStore.setState({ withdrawQueuedMessage });
+    render(<QueueTray />);
+    await act(async () => screen.getByLabelText('inputQueue.edit').click());
+    expect(withdrawQueuedMessage).not.toHaveBeenCalled();
+    expect(editController.setDocument).not.toHaveBeenCalled();
+  });
+
+  it('edits the withdrawn message when the draft remains empty', async () => {
+    setQueue([serverQueued()]);
+    editController.getDocument.mockReturnValue('');
+    useChatStore.setState({ withdrawQueuedMessage: async () => true });
+    render(<QueueTray />);
+    await act(async () => screen.getByLabelText('inputQueue.edit').click());
+    expect(editController.setDocument).toHaveBeenCalledWith('markdown', 'next step please');
+  });
+
+  it('preserves new typing and restores the withdrawn item to the local queue', async () => {
+    const item = serverQueued();
+    setQueue([item]);
+    editController.getDocument.mockReturnValue('first');
+    useChatStore.setState({
+      withdrawQueuedMessage: async () => {
+        useChatStore.setState({ queuedMessages: {} });
+        editController.getDocument.mockReturnValue('later');
+        return true;
+      },
+    });
+    render(<QueueTray />);
+    await act(async () => screen.getByLabelText('inputQueue.edit').click());
+    expect(editController.setDocument).not.toHaveBeenCalled();
+    const restored = useChatStore.getState().queuedMessages[key][0];
+    expect(restored.content).toBe(item.content);
+    expect(restored.serverDelivery).toBeUndefined();
+  });
   // ROOT CAUSE:
   //
   // A follow-up a live run already took (typed into a Claude Code session the
@@ -55,6 +103,19 @@ describe('QueueTray', () => {
     expect(screen.getAllByText('inputQueue.deliveringHint').length).toBeGreaterThan(0);
     expect(screen.queryByText('inputQueue.steerHint')).toBeNull();
     for (const label of actionLabels) expect(screen.queryByLabelText(label)).toBeNull();
+  });
+
+  it('keeps the delivery status visible when the selected wallet changes', () => {
+    setQueue([
+      serverQueued({
+        aicoBilling: { source: 'organization', organizationId: 'prior' },
+        serverDelivering: true,
+      }),
+    ]);
+    render(<QueueTray />);
+    expect(screen.queryByText('inputQueue.walletChanged')).toBeNull();
+    expect(screen.getAllByText('inputQueue.deliveringHint').length).toBeGreaterThan(0);
+    expect(screen.queryByLabelText('inputQueue.edit')).toBeNull();
   });
 
   it('offers the actions again once the server gives it back', () => {

@@ -39,6 +39,12 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   },
 }));
 
+// Managed-provider mode hides BYOK providers; these tests cover the BYOK
+// catalog, so report unmanaged. The real hook returns undefined until loaded.
+vi.mock('@/libs/swr', () => ({
+  useClientDataSWR: () => ({ data: { managed: false } }),
+}));
+
 vi.mock('@/business/client/hooks/useBusinessModelListGuard', () => ({
   useBusinessModelListGuard: () => guardState,
 }));

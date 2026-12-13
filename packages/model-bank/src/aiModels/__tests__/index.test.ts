@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { ModelProvider } from '../../const/modelProvider';
+import openRouterProvider from '../../modelProviders/openrouter';
 import { resolveReasoningEffortSettings } from '../../types/reasoningEffort';
 import { loadModels, LOBE_DEFAULT_MODEL_LIST } from '../index';
 
@@ -16,6 +17,37 @@ const resolvedEffortDefault = (providerId: string, id: string) => {
 };
 
 describe('loadModels', () => {
+  it('does not suggest an OpenRouter test chat or model download', () => {
+    expect(openRouterProvider.checkModel).toBeUndefined();
+    expect(openRouterProvider.settings).toMatchObject({
+      showChecker: false,
+      showModelFetcher: false,
+      showAddNewModel: false,
+    });
+  });
+
+  it('ships concrete chat defaults without the retired Auto entry', () => {
+    const chatIds = (provider: string) =>
+      LOBE_DEFAULT_MODEL_LIST.filter(
+        (m) => m.providerId === provider && m.enabled && m.type === 'chat',
+      ).map((m) => m.id);
+    expect(LOBE_DEFAULT_MODEL_LIST.some((m) => m.id === 'openrouter/auto')).toBe(false);
+    expect(
+      LOBE_DEFAULT_MODEL_LIST.filter((m) => m.providerId === 'openrouter' && m.enabled).map((m) => [
+        m.type,
+        m.id,
+      ]),
+    ).toEqual([['embedding', 'google/gemini-embedding-2']]);
+    expect(chatIds('cheapvibecode')).toEqual(
+      expect.arrayContaining([
+        'glm-5.3-flash',
+        'deepseek-v4.1-flash-1017',
+        'gemini-3.8-flash',
+        'claude-sonnet-5',
+      ]),
+    );
+  });
+
   it('returns the static model list by default', async () => {
     await expect(loadModels()).resolves.toBe(LOBE_DEFAULT_MODEL_LIST);
   });
@@ -456,7 +488,7 @@ describe('recent direct-provider models', () => {
 
     expect(model).toMatchObject({
       abilities: { functionCall: true, reasoning: true, vision: true },
-      enabled: true,
+      enabled: providerId !== 'openrouter',
       type: 'chat',
     });
     expect(resolvedEffortDefault(providerId, id)).toBe(defaultEffort);

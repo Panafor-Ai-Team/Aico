@@ -27,8 +27,8 @@ import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { GenerationModel } from '@/database/models/generation';
 import { appEnv } from '@/envs/app';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { createMusicTaskError } from '@/server/routers/lambda/music/error';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 import { GenerationService } from '@/server/services/generation';
 import { MusicGenerationService } from '@/server/services/generation/music';
 import { buildMusicGenerationFilePayload } from '@/server/services/generation/musicFile';
@@ -218,12 +218,13 @@ export const musicRouter = router({
           { concurrency: TASK_UPDATE_CONCURRENCY },
         );
 
-        const modelRuntime = await initModelRuntimeFromDB(
-          ctx.serverDB,
-          ctx.userId,
+        const modelRuntime = await initServerModelRuntime({
+          db: ctx.serverDB,
+          model: resolvedModelId,
           provider,
+          userId: ctx.userId,
           workspaceId,
-        );
+        });
 
         const callbackBaseUrl = appEnv.WEBHOOK_PROXY_URL || appEnv.APP_URL;
         const callbackUrl = new URL(

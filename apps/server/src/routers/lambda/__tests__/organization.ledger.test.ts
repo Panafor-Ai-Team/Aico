@@ -431,3 +431,16 @@ describe('N11/PH: history shows what the wallet did, on the right wallet', () =>
     expect(mine.map((r) => r.type)).toEqual(['topup']);
   });
 });
+
+it('rejects an empty bulk replacement without losing the existing grants', async () => {
+  const { orgId, orgModel } = await seedBudget();
+  const [team] = await orgModel.listTeams(orgId);
+  const caller = organizationRouter.createCaller(createTestContext(ownerId));
+  const scope = { orgId, teamId: team.id };
+  const modelIds = ['glm-5.3-flash', 'kling-video-v3'];
+  await caller.setTeamModels({ ...scope, modelIds });
+  await expect(caller.setTeamModels({ ...scope, modelIds: [] })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  expect((await caller.listTeams({ orgId }))[0].modelIds.sort()).toEqual(modelIds);
+});

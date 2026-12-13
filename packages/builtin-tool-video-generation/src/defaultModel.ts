@@ -1,22 +1,13 @@
-/**
- * Managed providers Create → Video lists in Aico mode (wallet-backed slots).
- * CheapVibeCode's generators stay behind the `openrouter` slot in production.
- */
-export const VIDEO_GENERATION_PROVIDERS = ['aico', 'openrouter'] as const;
+import { BRANDING_NAME, DEFAULT_PROVIDER, isManagedProviderId } from '@lobechat/business-const';
 
-/** Provider preferred when the caller does not name one. */
-export const DEFAULT_VIDEO_MODEL_PROVIDER = 'openrouter';
+export const VIDEO_GENERATION_PROVIDERS = [DEFAULT_PROVIDER] as const;
+export const DEFAULT_VIDEO_MODEL_PROVIDER = DEFAULT_PROVIDER;
+export const DEFAULT_VIDEO_MODEL_IDS = ['kling-video-v3', 'minimax-video-h3'];
 
-/**
- * Default video generators for chat, in preference order: Kling Video V3
- * (CheapVibeCode gateway), Grok Imagine Video (OpenRouter's `x-ai/…`), then
- * Create → Video's Seedance default.
- */
-export const DEFAULT_VIDEO_MODEL_IDS = [
-  'kling-video-v3',
-  'grok-imagine-video',
-  'dreamina-seedance-2-0-260128',
-];
+export const videoProviderLabel = (id: string, name?: string) =>
+  isManagedProviderId(id.toLowerCase()) || id.toLowerCase() === 'lobehub'
+    ? BRANDING_NAME
+    : name || id;
 
 export const isVideoGenerationProvider = (providerId: string) =>
   (VIDEO_GENERATION_PROVIDERS as readonly string[]).includes(providerId);

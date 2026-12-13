@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: vi.fn() }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: vi.fn(),
+}));
 
 const { findTTSModelCard, invalidProviderAPIKeyMessage, resolveTTSModelRef, TTSService } =
   await import('./index');
-const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
+const { initServerModelRuntime } = await import('@/server/services/aico/serverModelRuntime');
 const { default: modelRuntimeLocale } = await import('@/locales/default/modelRuntime');
 
 describe('resolveTTSModelRef', () => {
@@ -111,7 +113,7 @@ describe('TTSService with a custom provider whose model shares a Fish id', () =>
       format: 'mp3' as const,
       usage: { inputCharacters: 5000 },
     }));
-    vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ textToSpeech } as any);
+    vi.mocked(initServerModelRuntime).mockResolvedValue({ textToSpeech } as any);
 
     const input = 'a'.repeat(5000);
     await new TTSService({} as any, 'user-1').synthesize({

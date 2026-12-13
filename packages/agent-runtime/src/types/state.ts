@@ -597,6 +597,8 @@ export interface AgentState {
    * Used as fallback when call_llm instruction doesn't specify model/provider
    */
   modelRuntimeConfig?: {
+    /** Server-selected payer at submission. Authorization is repeated at execution. */
+    aicoBilling?: { source: 'personal' } | { source: 'organization'; organizationId: string };
     /**
      * Immutable operation snapshot shared by tool discovery and context processing.
      * Optional for operations created before this snapshot was introduced.

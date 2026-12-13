@@ -13,6 +13,7 @@ import {
   isMainWindowHidden,
   openNotificationTarget,
   showElectronNotification,
+  showPermissionNotification,
   toLoggableNotificationParams,
 } from './notificationShared';
 
@@ -38,12 +39,7 @@ export default class NotificationCtr extends ControllerModule {
       return;
     }
 
-    const notification = new Notification({
-      body: 'LobeHub can now send you notifications.',
-      title: 'Notification Permission',
-    });
-
-    notification.show();
+    showPermissionNotification(this.app);
   }
 
   afterAppReady() {

@@ -30,6 +30,7 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
       throw new Error('userId is required for Video Generation tool execution');
     }
 
+    let payer: ReturnType<typeof resolvePreferredGenerationBilling> | undefined;
     const callerContext = {
       clientIp: context.clientIp,
       spendOrigin: buildToolSpendOrigin(context),
@@ -59,11 +60,13 @@ export const videoGenerationRuntime: ServerRuntimeRegistration = {
        * returns.
        */
       createVideo: async (payload) => {
-        const billingModel = new AicoBillingModel(context.serverDB!);
-        const aicoBilling = await resolvePreferredGenerationBilling(
-          async (uid) => (await billingModel.getUserWallet(uid)) ?? null,
-          context.userId!,
-        );
+        const aicoBilling =
+          context.aicoBilling ??
+          (await (payer ??= resolvePreferredGenerationBilling(
+            async (uid) =>
+              (await new AicoBillingModel(context.serverDB!).getUserWallet(uid)) ?? null,
+            context.userId!,
+          )));
         return runWithScheduledWorkScope(() =>
           videoCaller.createVideo({ ...payload, aicoBilling } as any),
         );

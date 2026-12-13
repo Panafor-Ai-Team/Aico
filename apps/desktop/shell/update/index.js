@@ -4,6 +4,8 @@ const { app, BrowserWindow, ipcMain, nativeTheme, net } = require('electron');
 
 const { configureUpdater, resolveChannel, resolveFeedUrl } = require('../rescue');
 
+const { getShellLocale } = require('../locale');
+
 const ACTION = 'shell:update-action';
 const STATE = 'shell:update-state';
 const SHOW_DELAY = 600;
@@ -66,6 +68,7 @@ function createStartupUpdate({ userData, channel }) {
 // Security updates share this surface, but can never use the offline first-launch bypass.
 async function runUpdateWindow({ check, reason, updateChannel, validateInstaller }) {
   await app.whenReady();
+  const { language, strings } = getShellLocale(app.getLocale());
   const win = new BrowserWindow({
     autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#141414' : '#fafafa',
@@ -74,7 +77,7 @@ async function runUpdateWindow({ check, reason, updateChannel, validateInstaller
     minimizable: false,
     resizable: false,
     show: false,
-    title: 'LobeHub',
+    title: strings.appName,
     titleBarStyle: 'hidden',
     webPreferences: {
       contextIsolation: true,
@@ -108,8 +111,6 @@ async function runUpdateWindow({ check, reason, updateChannel, validateInstaller
   app.on('second-instance', focus);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.on('will-navigate', (event) => event.preventDefault());
-  const language = app.getLocale().startsWith('zh') ? 'zh-CN' : 'en-US';
-  const strings = require('./strings.json')[language];
   let state = { language, phase: 'checking', reason, strings };
   const update = (next) => {
     state = { language, reason, strings, ...next };

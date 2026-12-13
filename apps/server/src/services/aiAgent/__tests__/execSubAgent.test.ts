@@ -272,6 +272,11 @@ describe('AiAgentService.execSubAgent', () => {
     });
 
     it('should run deferred lobe-agent children through execVirtualSubAgent', async () => {
+      const aicoBilling = { source: 'organization', organizationId: 'team-1' };
+      mockOperationFindById.mockResolvedValueOnce({
+        trigger: 'cli',
+        modelRuntimeConfig: { aicoBilling },
+      });
       const execAgentSpy = vi
         .spyOn(service, 'execAgent')
         .mockResolvedValue(createSuccessfulExecAgentResult());
@@ -296,6 +301,7 @@ describe('AiAgentService.execSubAgent', () => {
             expect.objectContaining({ id: 'sub-agent-bridge', type: 'onComplete' }),
           ]),
           parentOperationId: 'parent-op-1',
+          aicoBilling,
           trigger: 'cli',
         }),
       );

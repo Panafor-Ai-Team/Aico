@@ -24,6 +24,8 @@
   "fullDiskAccess.openSettings": "باز کردن تنظیمات",
   "fullDiskAccess.skip": "بعداً",
   "fullDiskAccess.title": "دسترسی کامل به دیسک مورد نیاز است",
+  "notification.testBody": "اکنون می‌توانید اعلان‌های {{appName}} را دریافت کنید.",
+  "notification.testTitle": "اعلان‌ها فعال شدند",
   "permissionGuide.close": "بستن",
   "permissionGuide.confirming.subtitle": "از Touch ID یا گذرواژهٔ خود استفاده کنید",
   "permissionGuide.confirming.title": "در پنجرهٔ سیستم تأیید کنید",

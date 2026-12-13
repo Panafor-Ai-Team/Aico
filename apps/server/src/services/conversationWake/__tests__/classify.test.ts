@@ -6,7 +6,9 @@ import { createWakeClassify } from '../classify';
 const mockGenerateObject = vi.hoisted(() => vi.fn());
 const mockDecide = vi.hoisted(() => vi.fn());
 const mockInit = vi.hoisted(() => vi.fn());
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: mockInit }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: mockInit,
+}));
 
 const signal = { message: 'is the deploy done?', platformThreadId: 'discord:g:c', timestamp: 1 };
 
@@ -120,7 +122,17 @@ describe('createWakeClassify', () => {
   });
 });
 
-describe('createWakeClassify with a decision model (the default)', () => {
+describe('createWakeClassify with the decision engine', () => {
+  // Aico defaults to the chat engine (its managed gateway has no decision
+  // endpoint), so the decision path must be selected explicitly here.
+  const decisionOptions = {
+    db: {} as never,
+    engine: 'decision' as const,
+    model: 'gpt-6-luna:decision',
+    provider: 'openai',
+    userId: 'u1',
+  };
+
   const answer = (probability: number, choice = 'request') => ({
     answers: {
       addressed: { probability, type: 'boolean' },
@@ -138,7 +150,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
     mockDecide.mockResolvedValue(answer(0.93));
     const abort = new AbortController();
 
-    const result = await createWakeClassify({ db: {} as never, userId: 'u1' })(
+    const result = await createWakeClassify(decisionOptions)(
       {
         conversation: { botNames: ['Shadow Arvin'], recent: [] },
         signal: { ...signal, message: 'Shadow Arvin 听得到吗' },
@@ -149,7 +161,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
     expect(result).toMatchObject({ addressedToBot: 0.93, kind: 'request' });
     expect(mockGenerateObject).not.toHaveBeenCalled();
     const [payload, options] = mockDecide.mock.calls[0];
-    expect(mockInit.mock.calls[0][2]).toBe('openai');
+    expect(mockInit.mock.calls[0][0].provider).toBe('openai');
     expect(payload.model).toBe('gpt-6-luna:decision');
     expect(payload.questions.addressed.type).toBe('boolean');
     expect(payload.state).toContain('The assistant is called: Shadow Arvin');
@@ -162,7 +174,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
   it('writes the decision call to llm_generation_tracing like any other generation', async () => {
     mockDecide.mockResolvedValue(answer(0.5));
 
-    await createWakeClassify({ agentId: 'agt', db: {} as never, userId: 'u1' })(
+    await createWakeClassify({ ...decisionOptions, agentId: 'agt' })(
       { signal },
       new AbortController().signal,
     );
@@ -177,7 +189,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
 
   it('tells the model whose message a reply answers: the bot, the owner, the author or someone else', async () => {
     mockDecide.mockResolvedValue(answer(0.5));
-    const classify = createWakeClassify({ db: {} as never, userId: 'u1' });
+    const classify = createWakeClassify(decisionOptions);
     const stateFor = async (replyToAuthorId: string, replyToAuthorName?: string) => {
       mockDecide.mockClear();
       await classify(
@@ -208,7 +220,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
   it('tells the model a reply answers another bot, not a person, when that bot spoke in the log', async () => {
     mockDecide.mockResolvedValue(answer(0.5));
 
-    await createWakeClassify({ db: {} as never, userId: 'u1' })(
+    await createWakeClassify(decisionOptions)(
       {
         conversation: {
           botNames: ['Nasa'],
@@ -229,7 +241,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
   it('tells the model which agent the bot is and who owns it, and marks the owner’s lines', async () => {
     mockDecide.mockResolvedValue(answer(0.5));
 
-    await createWakeClassify({ db: {} as never, userId: 'u1' })(
+    await createWakeClassify(decisionOptions)(
       {
         conversation: {
           agent: {
@@ -269,7 +281,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
       userId: 'u1',
     })({ signal }, new AbortController().signal);
 
-    expect(mockInit.mock.calls[0][2]).toBe('deepseek');
+    expect(mockInit.mock.calls[0][0].provider).toBe('deepseek');
     expect(mockGenerateObject.mock.calls[0][0].model).toBe('deepseek-flash');
     expect(mockDecide).not.toHaveBeenCalled();
   });
@@ -284,10 +296,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
     });
 
     await expect(
-      createWakeClassify({ db: {} as never, userId: 'u1' })(
-        { signal },
-        new AbortController().signal,
-      ),
+      createWakeClassify(decisionOptions)({ signal }, new AbortController().signal),
     ).rejects.toThrow();
   });
 
@@ -298,10 +307,7 @@ describe('createWakeClassify with a decision model (the default)', () => {
     });
 
     await expect(
-      createWakeClassify({ db: {} as never, userId: 'u1' })(
-        { signal },
-        new AbortController().signal,
-      ),
+      createWakeClassify(decisionOptions)({ signal }, new AbortController().signal),
     ).resolves.toMatchObject({ addressedToBot: 0.2, kind: 'other' });
   });
 
@@ -311,17 +317,14 @@ describe('createWakeClassify with a decision model (the default)', () => {
       mockDecide.mockResolvedValue(answer(probability));
 
       await expect(
-        createWakeClassify({ db: {} as never, userId: 'u1' })(
-          { signal },
-          new AbortController().signal,
-        ),
+        createWakeClassify(decisionOptions)({ signal }, new AbortController().signal),
       ).rejects.toThrow();
     },
   );
 
   it('prepares the model runtime once for a burst of messages, not on every one', async () => {
     mockDecide.mockResolvedValue(answer(0.5));
-    const classify = createWakeClassify({ db: {} as never, userId: 'u1' });
+    const classify = createWakeClassify(decisionOptions);
 
     await classify({ signal }, new AbortController().signal);
     await classify({ signal }, new AbortController().signal);

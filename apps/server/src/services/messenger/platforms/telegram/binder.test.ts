@@ -216,7 +216,7 @@ describe('MessengerTelegramBinder.handleUnlinkedMessage', () => {
     expect(answerGuestArticle).toHaveBeenCalledWith(
       'gq-99',
       expect.stringContaining('send /start'),
-      expect.objectContaining({ title: 'Link LobeHub' }),
+      expect.objectContaining({ title: `Link ${BRANDING_NAME}` }),
     );
     expect(answerGuestArticle.mock.calls[0]?.[2]?.replyMarkup).toBeUndefined();
   });
@@ -240,13 +240,13 @@ describe('MessengerTelegramBinder.handleUnlinkedMessage', () => {
     expect(answerGuestArticle).toHaveBeenCalledTimes(1);
     const [guestQueryId, text, extra] = answerGuestArticle.mock.calls[0];
     expect(guestQueryId).toBe('gq-zh');
-    expect(text).toBe('请在私聊中继续，以完成 LobeHub 账户关联。');
+    expect(text).toBe(`请在私聊中继续，以完成 ${BRANDING_NAME} 账户关联。`);
     expect(text).not.toContain('private chat');
     expect(extra.replyMarkup.inline_keyboard[0][0]).toMatchObject({
       text: '打开机器人',
       url: 'https://t.me/lobehub_bot?start=link',
     });
-    expect(extra.title).toBe('关联 LobeHub');
+    expect(extra.title).toBe(`关联 ${BRANDING_NAME}`);
   });
 
   it('no-ops when telegram is not configured', async () => {

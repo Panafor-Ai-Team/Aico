@@ -140,17 +140,7 @@ declare global {
        * `AICO_BILLING_LEDGER_MODE=enforce`; any other combination refuses traffic.
        */
       AICO_MANAGED_INFERENCE_KEY?: string;
-      /**
-       * Which upstream gateway backs the managed (`BRANDING_PROVIDER`) experience:
-       * `openrouter` (default) or `cheapvibecode`. This is the rollback lever — both
-       * implementations stay live and switching is an env change, not a restore.
-       *
-       * Exactly ONE managed provider is live per deployment, and that is load-bearing:
-       * `user_wallets.raw_capacity_micro_usd` is a single blended pool denominated in
-       * the active provider's raw USD, bought at whatever multiplier was in force at
-       * top-up time. Never run two managed providers at once without first splitting
-       * wallet capacity per provider.
-       */
+      /** Managed generation is fixed to CVC. */
       AICO_MANAGED_PROVIDER?: string;
       /**
        * When `1`, managed-provider calls are mocked in-process (local QA).
@@ -246,7 +236,7 @@ export const getAicoConfig = () => {
         .max(200_000)
         .default(32_000),
       AICO_MANAGED_INFERENCE_KEY: z.enum(['per_subject', 'shared']).default('per_subject'),
-      AICO_MANAGED_PROVIDER: z.enum(['openrouter', 'cheapvibecode']).default('openrouter'),
+      AICO_MANAGED_PROVIDER: z.literal('cheapvibecode'),
       AICO_SHARED_INFERENCE_API_KEY: z.string().optional(),
       AICO_CVC_RESIZE_IN_PLACE: z.boolean().optional().default(false),
       AICO_FIX_R1_FROZEN_RECLAIM: z.boolean().default(true),
@@ -288,7 +278,7 @@ export const getAicoConfig = () => {
       AICO_MANAGED_DEFAULT_MAX_OUTPUT_TOKENS:
         process.env.AICO_MANAGED_DEFAULT_MAX_OUTPUT_TOKENS || undefined,
       AICO_MANAGED_INFERENCE_KEY: process.env.AICO_MANAGED_INFERENCE_KEY || 'per_subject',
-      AICO_MANAGED_PROVIDER: process.env.AICO_MANAGED_PROVIDER || 'openrouter',
+      AICO_MANAGED_PROVIDER: 'cheapvibecode',
       AICO_SHARED_INFERENCE_API_KEY: process.env.AICO_SHARED_INFERENCE_API_KEY || undefined,
       AICO_CVC_RESIZE_IN_PLACE: process.env.AICO_CVC_RESIZE_IN_PLACE === '1',
       AICO_FIX_R1_FROZEN_RECLAIM: process.env.AICO_FIX_R1_FROZEN_RECLAIM !== '0',

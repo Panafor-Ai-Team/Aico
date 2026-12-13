@@ -12,6 +12,8 @@ import {
 import os from 'node:os';
 import path from 'node:path';
 
+import { cliProductName } from '../pkg';
+
 export type DesktopChannel = 'beta' | 'nightly' | 'stable';
 
 export interface DesktopAppLocation {
@@ -30,9 +32,9 @@ const CHANNELS: DesktopChannel[] = ['stable', 'beta', 'nightly'];
 
 /** Matches `productName` in scripts/electronWorkflow/setDesktopVersion.ts. */
 const BUNDLE_NAMES: Record<DesktopChannel, string> = {
-  beta: 'LobeHub-Beta',
-  nightly: 'LobeHub-Nightly',
-  stable: 'LobeHub',
+  beta: `${cliProductName}-Beta`,
+  nightly: `${cliProductName}-Nightly`,
+  stable: cliProductName,
 };
 
 /** The shell command `lh app --install-cli` writes. */
@@ -76,8 +78,8 @@ const macExecutablePath = (bundlePath: string): null | string => {
  * Windows and Linux binary names are NOT derived from the channel's product
  * name. `electron-builder.mjs` pins `win.executableName` to a single constant
  * for every channel, while only the product (and therefore the install
- * directory) carries the suffix — so beta and nightly both ship
- * `LobeHub.exe` inside their own folder. Looking for `LobeHub-Beta.exe` finds
+ * directory) carries the suffix — so beta and nightly both ship the same
+ * `.exe` inside their own folder. Looking for a channel-suffixed binary finds
  * nothing and reports a missing installation.
  *
  * Linux leaves `executableName` unset, so the binary follows the product name;
@@ -87,7 +89,7 @@ export const platformExecutableNames = (
   channel: DesktopChannel,
   platform: NodeJS.Platform = process.platform,
 ): string[] => {
-  if (platform === 'win32') return ['LobeHub.exe'];
+  if (platform === 'win32') return [`${cliProductName}.exe`];
   if (platform === 'linux') return [BUNDLE_NAMES[channel], BUNDLE_NAMES[channel].toLowerCase()];
   return [];
 };
@@ -167,8 +169,10 @@ const locateFromOverride = (
  * Scheme the installed build answers to — a nightly and a stable install
  * coexist on one machine, and each handoff has to address its own.
  */
-export const schemeFor = (location: DesktopAppLocation): string =>
-  location.channel === 'stable' ? 'lobehub' : `lobehub-${location.channel}`;
+export const schemeFor = (location: DesktopAppLocation): string => {
+  const scheme = cliProductName.toLowerCase();
+  return location.channel === 'stable' ? scheme : `${scheme}-${location.channel}`;
+};
 
 /**
  * Start the app detached and return as soon as it is running.

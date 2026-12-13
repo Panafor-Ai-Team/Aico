@@ -26,6 +26,8 @@ import { GenerationModel } from '@/database/models/generation';
 import { generationBatches } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { parseAicoBillingContext } from '@/server/services/aico/billingContext';
+import { toManagedGenerationModelId } from '@/server/services/aico/generationBilling';
 import { GenerationService } from '@/server/services/generation';
 import { VideoGenerationService } from '@/server/services/generation/video';
 import { measureVideoOutputUsage } from '@/server/services/generation/videoOutputUsage';
@@ -182,11 +184,20 @@ export const videoWebhook = async (c: Context<BlankEnv, '/video/:provider'>) => 
         };
 
     if (webhookResult.status === 'completed') {
+      const taskMetadata = asyncTask.metadata as { aicoBilling?: unknown } | undefined;
+      const billingContext =
+        taskMetadata?.aicoBilling !== undefined
+          ? parseAicoBillingContext(taskMetadata.aicoBilling)
+          : undefined;
       const userRuntime = await initModelRuntimeFromDB(
         db,
         asyncTask.userId,
         provider,
         asyncTask.workspaceId ?? undefined,
+        {
+          billingContext,
+          modelId: toManagedGenerationModelId(resolvedModelId),
+        },
       );
       const pollResult = await userRuntime.handlePollVideoStatus(
         webhookResult.inferenceId,

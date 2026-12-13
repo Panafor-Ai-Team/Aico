@@ -1,4 +1,4 @@
-import { DEFAULT_MINI_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_MINI_PROVIDER, isManagedProviderId } from '@lobechat/business-const';
 import { DEFAULT_MINI_MODEL, DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 
 import {
@@ -196,9 +196,12 @@ const parseEmbeddingAgent = (
 ): MemoryAgentConfig => {
   const { model: defaultModel, provider: defaultProvider } =
     DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
-  const model = process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL || defaultModel;
-  const provider =
-    process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER || defaultProvider || DEFAULT_MINI_PROVIDER;
+  const requested = process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER || defaultProvider;
+  const managed = isManagedProviderId(requested);
+  const model = managed
+    ? defaultModel
+    : process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL || defaultModel;
+  const provider = managed ? defaultProvider : requested;
   // Reuse another agent's key only when it belongs to the same provider; otherwise a
   // chat-gateway key would be sent to the embedding provider.
   const sharedApiKey = credentialSources.find(

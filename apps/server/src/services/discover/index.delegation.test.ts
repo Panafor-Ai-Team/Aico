@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { AssistantCategory, AssistantSorts, McpCategory, McpSorts } from '@lobechat/types';
 import { MarketAPIError } from '@lobehub/market-sdk';
@@ -101,7 +102,7 @@ describe('DiscoverService delegation and market proxies', () => {
       });
       expect(market.registerClient).toHaveBeenCalledWith(
         expect.objectContaining({
-          clientName: 'LobeHub Web',
+          clientName: `${BRANDING_NAME} Web`,
           clientType: 'web',
           deviceId: 'project-1',
           platform: 'test-agent',

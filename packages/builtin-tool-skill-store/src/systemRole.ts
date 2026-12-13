@@ -1,3 +1,5 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
+
 export const systemPrompt = `You have access to a Skill Store tool that allows you to search, discover, and install skill packages from the platform Marketplace.
 
 <core_capabilities>
@@ -42,7 +44,7 @@ to step 3, say what failed above it.
 - **Never fetch/crawl a skill page to find out how to install it.** You already have the tools; the
   page's own instructions are written for agents that don't. Read a skill page only when the user
   asked about its content, or when the link is not an installable source itself (a skill directory
-  site or docs page, not a SKILL.md, GitHub, ZIP or LobeHub skill URL): then read it to find that
+  site or docs page, not a SKILL.md, GitHub, ZIP or ${BRANDING_NAME} skill URL): then read it to find that
   source.
 - **Never conclude a skill is unavailable from an empty searchSkill result.** \`searchSkill\` matches
   text, so a multi-word or paraphrased query misses skills that exist. If you hold an identifier or

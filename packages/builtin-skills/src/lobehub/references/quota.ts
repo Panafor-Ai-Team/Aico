@@ -1,11 +1,13 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
+
 const content = `# lh quota - Subscription Quota of Agent Runtimes
 
 Agents that run on Claude Code, Codex or Kimi Code spend the subscription account signed in on
-their device, not LobeHub credits. \`lh quota\` reads those accounts' quota windows (5-hour session,
+their device, not ${BRANDING_NAME} credits. \`lh quota\` reads those accounts' quota windows (5-hour session,
 weekly, model-scoped weekly) as last reported by the devices. Use it to tell whether an agent can
 take more work right now, or when its account gets quota back.
 
-\`lh usage\` is a different thing: LobeHub's own credits and spend.
+\`lh usage\` is a different thing: ${BRANDING_NAME}'s own credits and spend.
 
 ## Subcommands
 

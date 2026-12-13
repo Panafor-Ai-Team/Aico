@@ -1,4 +1,5 @@
 import { builtinTools } from '@lobechat/builtin-tools';
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { type ConnectorCatalogItem, getConnectorCatalog } from '@lobechat/const';
 import type { AvailablePluginInfo, OfficialToolItem } from '@lobechat/context-engine';
 
@@ -55,7 +56,7 @@ export const listOfficialTools = (params: {
   for (const item of catalog) {
     if (item.type === 'composio') {
       officialTools.push({
-        description: `LobeHub Mcp Server: ${item.serverType.label}`,
+        description: `${BRANDING_NAME} Mcp Server: ${item.serverType.label}`,
         enabled: enabledPlugins.includes(item.serverType.identifier),
         identifier: item.serverType.identifier,
         installed: connectedConnectorIds.has(item.serverType.identifier),
@@ -65,7 +66,7 @@ export const listOfficialTools = (params: {
       continue;
     }
     officialTools.push({
-      description: `LobeHub Skill Provider: ${item.provider.label}`,
+      description: `${BRANDING_NAME} Skill Provider: ${item.provider.label}`,
       enabled: enabledPlugins.includes(item.provider.id),
       identifier: item.provider.id,
       installed: connectedConnectorIds.has(item.provider.id),

@@ -2,6 +2,7 @@ import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { Avatar } from '@lobehub/ui';
 
 import { ProductLogo } from '@/components/Branding';
+import { isBrandedOpenRouterProvider } from '@/components/Branding/brandedModelId';
 import { ProviderIcon } from '@/components/LobeIcons';
 import { isCustomBranding } from '@/const/version';
 import { AiProviderSourceEnum, type AiProviderSourceType } from '@/types/aiProvider';
@@ -35,7 +36,10 @@ export const ProviderLogo = ({ id, logo, name, source }: ProviderLogoProps) => {
         style={AVATAR_STYLE}
       />
     );
-  if (isCustomBranding && id === BRANDING_PROVIDER)
+  if (
+    (isCustomBranding && id === BRANDING_PROVIDER) ||
+    (source !== AiProviderSourceEnum.Custom && isBrandedOpenRouterProvider(id))
+  )
     return <ProductLogo size={PRODUCT_LOGO_SIZE} type={'flat'} />;
 
   return (

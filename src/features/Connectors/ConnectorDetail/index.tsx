@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import {
   getComposioAppByIdentifier,
   getLobehubSkillProviderById,
@@ -525,7 +526,7 @@ const ConnectorDetail = memo<ConnectorDetailProps>(
     );
 
     // Built-in tools ship with LobeHub; other sources name no single author.
-    const author = isBuiltin ? 'LobeHub' : undefined;
+    const author = isBuiltin ? BRANDING_NAME : undefined;
 
     return (
       <div {...stylex.props(styles.root)}>

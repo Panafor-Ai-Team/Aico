@@ -65,10 +65,10 @@ export async function generateCliWrapper(): Promise<void> {
       `"${electronBin}" "${cliScript}" %*`,
     ].join('\r\n');
 
-    const cmdPath = path.join(wrapperDir, 'lobehub.cmd');
+    const cmdPath = path.join(wrapperDir, 'panachat.cmd');
     await atomicWrite(cmdPath, content);
 
-    // Create short aliases: lh.cmd, lobe.cmd (copies on Windows, symlinks unreliable)
+    // Create short aliases: lh.cmd, lobe.cmd → panachat.cmd (copies on Windows, symlinks unreliable)
     for (const alias of ['lh.cmd', 'lobe.cmd']) {
       await atomicWrite(path.join(wrapperDir, alias), content);
     }
@@ -80,15 +80,15 @@ export async function generateCliWrapper(): Promise<void> {
       `ELECTRON_RUN_AS_NODE=1 exec "${electronBin}" "${cliScript}" "$@"`,
     ].join('\n');
 
-    const wrapperPath = path.join(wrapperDir, 'lobehub');
+    const wrapperPath = path.join(wrapperDir, 'panachat');
     await atomicWrite(wrapperPath, content);
     await chmod(wrapperPath, 0o755);
 
-    // Create short aliases: lh, lobe → lobehub
+    // Create short aliases: lh, lobe → panachat
     for (const alias of ['lh', 'lobe']) {
       const linkPath = path.join(wrapperDir, alias);
       await unlink(linkPath).catch(() => {});
-      await symlink('lobehub', linkPath);
+      await symlink('panachat', linkPath);
     }
 
     logger.info(`CLI wrapper generated: ${wrapperPath}`);

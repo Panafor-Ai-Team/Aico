@@ -64,7 +64,7 @@
   "errors.managedKey.description": "Rechargez votre portefeuille ou utilisez le crédit de l'organisation pour qu'une clé gérée soit provisionnée. Vous n'avez pas besoin de saisir une clé API de fournisseur.",
   "errors.managedKey.title": "{{brandName}} utilise des clés API gérées",
   "errors.managedKey.wrongProviderAction": "Compris",
-  "errors.managedKey.wrongProviderDescription": "Cette conversation utilise un fournisseur direct (par ex. Google ou OpenAI) qui nécessite sa propre clé API. Passez à {{brandName}} Auto ou à un autre modèle {{brandName}} — le solde de votre portefeuille les couvre déjà.",
+  "errors.managedKey.wrongProviderDescription": "Ce fournisseur nécessite sa propre clé API. Pour utiliser le solde de votre portefeuille, choisissez un modèle {{brandName}} disponible.",
   "errors.managedKey.wrongProviderTitle": "Choisissez un modèle {{brandName}}",
   "errors.verifyPhoneAction": "Vérifier le téléphone",
   "invite.accept": "Accepter l'invitation",

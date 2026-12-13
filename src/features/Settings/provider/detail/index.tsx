@@ -1,3 +1,5 @@
+import { DEFAULT_PROVIDER } from '@lobechat/business-const';
+
 import SurfaceSkeleton from '@/components/Skeleton/Surface';
 import dynamic from '@/libs/next/dynamic';
 
@@ -78,9 +80,10 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
       content = <ProviderGrid onProviderSelect={onProviderSelect} />;
       break;
     }
+    case DEFAULT_PROVIDER:
     case 'aico':
     case 'openrouter': {
-      content = <DefaultPage id="openrouter" />;
+      content = <DefaultPage id={DEFAULT_PROVIDER} />;
       break;
     }
     case 'azure': {

@@ -8,12 +8,13 @@ vi.mock('@lobechat/business-const', () => ({
   DEFAULT_MINI_MODEL: 'swapped-mini-model',
   DEFAULT_MODEL: 'swapped-default-model',
   DEFAULT_PROVIDER: 'swapped-provider',
+  DEFAULT_SUB_AGENT_MODEL: 'swapped-sub-agent',
 }));
 
 describe('resolveSubAgentModel', () => {
   it('falls back to the default model of the same business-const build as the provider', () => {
     expect(resolveSubAgentModel(undefined)).toEqual({
-      model: 'swapped-default-model',
+      model: 'swapped-sub-agent',
       provider: 'swapped-provider',
     });
   });

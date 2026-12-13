@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
   getFileLinkCopyHref,
@@ -9,6 +9,12 @@ import {
   resolveAppOrigin,
 } from './parse';
 
+// Keep the two-host fixture independent of deployment branding.
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  OFFICIAL_URL: 'https://lobehub.com',
+  OFFICIAL_CLOUD_URL: 'https://app.lobehub.com',
+}));
 const ORIGIN = 'https://app.lobehub.com';
 
 describe('parseFileLinkHref', () => {
@@ -271,3 +277,10 @@ describe('resolveAppOrigin', () => {
     );
   });
 });
+
+it.each(['?download', '?download=1', '?x=1&download=true'])(
+  'preserves explicit downloads %s',
+  (query) => {
+    expect(parseFileLinkHref('/f/file_1' + query, ORIGIN)).toBeNull();
+  },
+);

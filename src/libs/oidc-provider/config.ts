@@ -112,7 +112,7 @@ const builtinClients: ClientMetadata[] = [
   {
     application_type: 'web',
     client_id: ACCEPTANCE_CLIENT_ID,
-    client_name: 'LobeHub Acceptance',
+    client_name: `${BRANDING_NAME} Acceptance`,
     grant_types: ['urn:ietf:params:oauth:grant-type:device_code', 'authorization_code'],
     scope: ACCEPTANCE_REVIEW_SCOPE,
     logo_uri: 'https://hub-apac-1.lobeobjects.space/lobehub-desktop-icon.png',
@@ -123,7 +123,7 @@ const builtinClients: ClientMetadata[] = [
   {
     application_type: 'web',
     client_id: ACCEPTANCE_EXTENSION_CLIENT_ID,
-    client_name: 'LobeHub Acceptance Extension',
+    client_name: `${BRANDING_NAME} Acceptance Extension`,
     grant_types: ['authorization_code', 'refresh_token'],
     logo_uri: 'https://hub-apac-1.lobeobjects.space/lobehub-desktop-icon.png',
     post_logout_redirect_uris: [],

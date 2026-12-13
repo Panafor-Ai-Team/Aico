@@ -78,6 +78,11 @@ const mockBrowserManager = {
 };
 
 const mockApp = {
+  i18n: {
+    getCurrentLanguage: () => 'en-US',
+    ns: () => (key: string, params?: { appName: string }) =>
+      key === 'notification.testBody' ? params?.appName + ' test' : 'Test',
+  },
   browserManager: mockBrowserManager,
 } as unknown as App;
 
@@ -89,6 +94,13 @@ describe('NotificationCtr', () => {
     ipcMainHandleMock.mockClear();
     vi.useFakeTimers();
     controller = new NotificationCtr(mockApp);
+  });
+
+  it('uses the product name in the desktop notification test', async () => {
+    const { Notification } = await import('electron');
+
+    await controller.requestNotificationPermission();
+    expect(Notification).toHaveBeenCalledWith(expect.objectContaining({ body: 'Panachat test' }));
   });
 
   afterEach(() => {

@@ -20,6 +20,9 @@ window.updateWindow.onState((state) => {
   const t = state.strings;
   const error = state.phase === 'error';
   document.documentElement.lang = state.language;
+  document.documentElement.dir = state.language.startsWith('fa') ? 'rtl' : 'ltr';
+  document.title = t.appName;
+  document.querySelector('.brand').alt = t.appName;
   document.body.dataset.phase = state.phase;
   document.querySelector('main').setAttribute('aria-busy', String(!error));
   required.hidden = state.reason !== 'required';

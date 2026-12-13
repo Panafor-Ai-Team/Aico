@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
@@ -39,7 +40,8 @@ export const AgentManagementManifest: BuiltinToolManifest = {
             type: 'string',
           },
           provider: {
-            description: 'Optional. Leave unset to use the default provider; set it only with a model the user named.',
+            description:
+              'Optional. Leave unset to use the default provider; set it only with a model the user named.',
             type: 'string',
           },
           plugins: {
@@ -221,8 +223,7 @@ export const AgentManagementManifest: BuiltinToolManifest = {
     },
 
     {
-      description:
-        "Search for tools (MCP plugins) in the LobeHub marketplace. Use this when the user wants a capability that no plugin in the injected context provides, then pass a result's identifier to installPlugin with source 'market'. Each result reports whether it is already installed.",
+      description: `Search for tools (MCP plugins) in the ${BRANDING_NAME} marketplace. Use this when the user wants a capability that no plugin in the injected context provides, then pass a result's identifier to installPlugin with source 'market'. Each result reports whether it is already installed.`,
       name: AgentManagementApiName.searchMarketTools,
       parameters: {
         properties: {

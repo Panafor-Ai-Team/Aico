@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { SandboxCapability } from '@lobechat/device-sandbox';
 import type {
   DesktopShellSettings,
@@ -41,8 +42,8 @@ const processManager = new ShellProcessManager();
  */
 const safeSegment = (value: string): string => value.replaceAll(/[^\w-]/g, '') || 'default';
 
-/** A command that starts with an `lh`/`lobe`/`lobehub` invocation (keyword + boundary). */
-const SIMPLE_LH_PREFIX = /^\s*(?:lh|lobe|lobehub)(?=\s|$)/;
+/** A command that starts with a branded CLI invocation (keyword + boundary). */
+const SIMPLE_LH_PREFIX = /^\s*(?:panachat|lh|lobe|lobehub)(?=\s|$)/;
 
 export default class ShellCommandCtr extends ControllerModule {
   static override readonly groupName = 'shellCommand';
@@ -198,7 +199,7 @@ export default class ShellCommandCtr extends ControllerModule {
   async ensureSandboxWorkspace({
     agentId,
   }: EnsureSandboxWorkspaceParams): Promise<EnsureSandboxWorkspaceResult> {
-    const target = path.join(os.homedir(), 'LobeHub', 'sandbox', safeSegment(agentId));
+    const target = path.join(os.homedir(), BRANDING_NAME, 'sandbox', safeSegment(agentId));
     try {
       fs.mkdirSync(target, { recursive: true });
       // Resolve symlinks now: this exact string becomes the fence root, and the

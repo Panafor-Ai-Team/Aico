@@ -24,6 +24,8 @@
   "fullDiskAccess.openSettings": "Ouvrir les paramètres",
   "fullDiskAccess.skip": "Plus tard",
   "fullDiskAccess.title": "Accès complet au disque requis",
+  "notification.testBody": "{{appName}} peut maintenant vous envoyer des notifications.",
+  "notification.testTitle": "Notifications activées",
   "permissionGuide.close": "Fermer",
   "permissionGuide.confirming.subtitle": "Utilisez Touch ID ou votre mot de passe",
   "permissionGuide.confirming.title": "Confirmez dans la boîte de dialogue système",

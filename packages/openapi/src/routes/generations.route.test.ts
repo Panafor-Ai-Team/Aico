@@ -177,8 +177,14 @@ const call = (
 
 const json = async (res: Response) => (await res.json()) as any;
 
+const personal = { source: 'personal' } as const;
+
 const generateImages = async (body: Record<string, unknown>, key: string = KEYS.ownerWrite) => {
-  const res = await call('/images/generations', { body, key, method: 'POST' });
+  const res = await call('/images/generations', {
+    body: { aicoBilling: personal, ...body },
+    key,
+    method: 'POST',
+  });
   expect(res.status).toBe(200);
   return GenerationBatchCreatedSchema.parse((await json(res)).data);
 };
@@ -230,7 +236,7 @@ describe('authentication and API-key scopes', () => {
       call('/generations/gen_x', { method: 'DELETE' }),
       call('/images/generations', { body: { prompt: 'a cat' }, method: 'POST' }),
       call('/videos/generations', {
-        body: { model: 'm', prompt: 'a cat', provider: 'p' },
+        body: { aicoBilling: personal, model: 'm', prompt: 'a cat', provider: 'p' },
         method: 'POST',
       }),
     ]);
@@ -246,7 +252,7 @@ describe('authentication and API-key scopes', () => {
       call('/generations', { key: KEYS.chatOnly }),
       call('/generations/gen_x', { key: KEYS.chatOnly }),
       call('/images/generations', {
-        body: { prompt: 'a cat' },
+        body: { aicoBilling: personal, prompt: 'a cat' },
         key: KEYS.chatOnly,
         method: 'POST',
       }),
@@ -268,7 +274,7 @@ describe('authentication and API-key scopes', () => {
     const refused = await Promise.all([
       call('/images/generations', { body: { prompt: 'x' }, key: KEYS.ownerRead, method: 'POST' }),
       call('/videos/generations', {
-        body: { model: 'm', prompt: 'x', provider: 'p' },
+        body: { aicoBilling: personal, model: 'm', prompt: 'x', provider: 'p' },
         key: KEYS.ownerRead,
         method: 'POST',
       }),
@@ -294,7 +300,7 @@ describe('request validation', () => {
 
     for (const body of bodies) {
       const res = await call('/images/generations', {
-        body,
+        body: { aicoBilling: personal, ...body },
         key: KEYS.ownerWrite,
         method: 'POST',
       });
@@ -304,10 +310,28 @@ describe('request validation', () => {
     expect(holder.createCalls).toEqual([]);
   });
 
+  it('rejects missing payer information before creating a topic', async () => {
+    for (const type of ['images', 'videos']) {
+      const response = await call('/' + type + '/generations', {
+        body: {
+          model: type === 'images' ? 'gpt-image-2' : 'kling-video-v3',
+          provider: 'cheapvibecode',
+          prompt: 'a cat',
+        },
+        key: KEYS.ownerWrite,
+        method: 'POST',
+      });
+      expect(response.status).toBe(400);
+      expect((await json(response)).code).toBe('validation_error');
+    }
+    expect(holder.createCalls).toEqual([]);
+    expect(await serverDB.select().from(generationTopics)).toEqual([]);
+  });
+
   it('requires a video model and provider', async () => {
     for (const body of [{ prompt: 'waves' }, { model: 'm', prompt: 'waves' }, { provider: 'p' }]) {
       const res = await call('/videos/generations', {
-        body,
+        body: { aicoBilling: personal, ...body },
         key: KEYS.ownerWrite,
         method: 'POST',
       });
@@ -327,14 +351,19 @@ describe('request validation', () => {
 
   it('refuses a topic of another kind', async () => {
     const video = await call('/videos/generations', {
-      body: { model: 'seedance', prompt: 'waves', provider: 'volcengine' },
+      body: {
+        aicoBilling: personal,
+        model: 'kling-video-v3',
+        prompt: 'waves',
+        provider: 'cheapvibecode',
+      },
       key: KEYS.ownerWrite,
       method: 'POST',
     });
     const { topicId } = (await json(video)).data;
 
     const res = await call('/images/generations', {
-      body: { prompt: 'a cat', topicId },
+      body: { aicoBilling: personal, prompt: 'a cat', topicId },
       key: KEYS.ownerWrite,
       method: 'POST',
     });
@@ -348,11 +377,11 @@ describe('request validation', () => {
 describe('image generation', () => {
   it('waits for the images and returns them with their URLs', async () => {
     const created = await generateImages({
-      model: 'gpt-image-1',
+      model: 'gpt-image-2',
       n: 2,
       params: { quality: 'high' },
       prompt: 'instant lighthouse at dawn',
-      provider: 'openai',
+      provider: 'cheapvibecode',
       width: 1024,
     });
 
@@ -366,9 +395,9 @@ describe('image generation', () => {
       },
       batchId: created.batchId,
       error: null,
-      model: 'gpt-image-1',
+      model: 'gpt-image-2',
       prompt: 'instant lighthouse at dawn',
-      provider: 'openai',
+      provider: 'cheapvibecode',
       status: 'success',
       topicId: created.topicId,
       type: 'image',
@@ -382,11 +411,12 @@ describe('image generation', () => {
       workspaceId: undefined,
     });
     expect(input).toEqual({
+      aicoBilling: personal,
       generationTopicId: created.topicId,
       imageNum: 2,
-      model: 'gpt-image-1',
+      model: 'gpt-image-2',
       params: { prompt: 'instant lighthouse at dawn', quality: 'high', width: 1024 },
-      provider: 'openai',
+      provider: 'cheapvibecode',
     });
 
     // A new topic named after the prompt holds the request, as on the Image page.
@@ -426,7 +456,7 @@ describe('image generation', () => {
 
   it('removes the topic it created when the request is refused', async () => {
     const res = await call('/images/generations', {
-      body: { prompt: 'reject this' },
+      body: { aicoBilling: personal, prompt: 'reject this' },
       key: KEYS.ownerWrite,
       method: 'POST',
     });
@@ -438,7 +468,7 @@ describe('image generation', () => {
     // A caller's own topic stays.
     const { topicId } = await generateImages({ prompt: 'instant keep' });
     const again = await call('/images/generations', {
-      body: { prompt: 'reject again', topicId },
+      body: { aicoBilling: personal, prompt: 'reject again', topicId },
       key: KEYS.ownerWrite,
       method: 'POST',
     });
@@ -461,11 +491,12 @@ describe('video generation', () => {
   it('answers 202 with the pending generation id', async () => {
     const res = await call('/videos/generations', {
       body: {
+        aicoBilling: { source: 'organization', organizationId: 'team-1' },
         aspectRatio: '16:9',
         duration: 5,
-        model: 'seedance-1-0-pro',
+        model: 'kling-video-v3',
         prompt: 'waves at sunset',
-        provider: 'volcengine',
+        provider: 'cheapvibecode',
       },
       key: KEYS.ownerWrite,
       method: 'POST',
@@ -476,6 +507,10 @@ describe('video generation', () => {
     expect(created.generations).toEqual([
       expect.objectContaining({ asset: null, status: 'pending', type: 'video' }),
     ]);
+    expect(holder.createCalls[0].input.aicoBilling).toEqual({
+      source: 'organization',
+      organizationId: 'team-1',
+    });
     expect(holder.createCalls[0].input.params).toEqual({
       aspectRatio: '16:9',
       duration: 5,
@@ -493,7 +528,7 @@ describe('listing and deleting', () => {
   it('pages newest first and filters by kind', async () => {
     await generateImages({ n: 3, prompt: 'instant set' });
     await call('/videos/generations', {
-      body: { model: 'm', prompt: 'a video', provider: 'p' },
+      body: { aicoBilling: personal, model: 'm', prompt: 'a video', provider: 'p' },
       key: KEYS.ownerWrite,
       method: 'POST',
     });
@@ -544,7 +579,7 @@ describe('ownership and workspace isolation', () => {
     const get = await call(`/generations/${id}`, { key: KEYS.stranger });
     const del = await call(`/generations/${id}`, { key: KEYS.stranger, method: 'DELETE' });
     const topic = await call('/images/generations', {
-      body: { prompt: 'a cat', topicId: created.topicId },
+      body: { aicoBilling: personal, prompt: 'a cat', topicId: created.topicId },
       key: KEYS.stranger,
       method: 'POST',
     });

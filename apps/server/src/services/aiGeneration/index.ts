@@ -13,9 +13,10 @@ import type { ModelUsage, OpenAIChatMessage, RequestTrigger } from '@lobechat/ty
 
 import type { LobeChatDatabase } from '@/database/type';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
 import {
   initServerModelRuntime,
+  resolveServerBillingContext,
   toServerCallModelId,
 } from '@/server/services/aico/serverModelRuntime';
 
@@ -105,11 +106,10 @@ export class AiGenerationService {
     options: AiGenerationObjectOptions,
   ): Promise<T> {
     const model = toServerCallModelId(input.provider, input.model);
-    const runtime = await initServerModelRuntime({
-      db: this.db,
-      model,
-      provider: input.provider,
-      userId: this.userId,
+    const managed = AicoManagedPolicy.isManagedProvider(input.provider);
+    const runtime = await initModelRuntimeForRequest(this.db, this.userId, input.provider, {
+      billingContext: managed ? await resolveServerBillingContext(this.db, this.userId) : undefined,
+      modelId: managed ? model : undefined,
       workspaceId: this.workspaceId,
     });
     return (await runtime.generateObject(
@@ -142,16 +142,18 @@ export class AiGenerationService {
     input: AiGenerationTextInput,
     options: AiGenerationObjectOptions,
   ): Promise<AiGenerationTextResult> {
-    const runtime = await initModelRuntimeFromDB(
-      this.db,
-      this.userId,
-      input.provider,
-      this.workspaceId,
-    );
+    const model = toServerCallModelId(input.provider, input.model);
+    const runtime = await initServerModelRuntime({
+      db: this.db,
+      model,
+      provider: input.provider,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
     const payload: ChatStreamPayload = {
       max_tokens: input.maxTokens,
       messages: input.messages as ChatStreamPayload['messages'],
-      model: input.model,
+      model,
       stream: true,
       temperature: input.temperature ?? 1,
     };
@@ -195,14 +197,16 @@ export class AiGenerationService {
     input: AiGenerationDecisionInput<Q>,
     options: AiGenerationObjectOptions,
   ): Promise<DecisionResponse<Q>> {
-    const runtime = await initModelRuntimeFromDB(
-      this.db,
-      this.userId,
-      input.provider,
-      this.workspaceId,
-    );
+    const model = toServerCallModelId(input.provider, input.model);
+    const runtime = await initServerModelRuntime({
+      db: this.db,
+      model,
+      provider: input.provider,
+      userId: this.userId,
+      workspaceId: this.workspaceId,
+    });
     return runtime.decide(
-      { model: input.model, questions: input.questions, state: input.state },
+      { model, questions: input.questions, state: input.state },
       { metadata: options.metadata, signal: options.signal, tracing: options.tracing },
     );
   }

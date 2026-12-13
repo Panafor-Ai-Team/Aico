@@ -1,3 +1,5 @@
+import { MANAGED_EMBEDDING_MODEL } from '@lobechat/business-const';
+
 import {
   nanoBanana2Parameters,
   nanoBananaParameters,
@@ -12,19 +14,6 @@ import { openrouterLegacyChatModels } from './legacyChat';
 
 // https://openrouter.ai/docs/api-reference/list-available-models
 const openrouterChatModels: AIChatModelCard[] = [
-  {
-    abilities: {
-      functionCall: true,
-      vision: true,
-    },
-    contextWindowTokens: 2_000_000,
-    description:
-      'Based on context length, topic, and complexity, your request is routed to Llama 3 70B Instruct, Claude 3.5 Sonnet (self-moderated), or GPT-4o.',
-    displayName: 'Auto',
-    enabled: true,
-    id: 'openrouter/auto',
-    type: 'chat',
-  },
   {
     abilities: {
       functionCall: true,
@@ -631,46 +620,29 @@ const openrouterImageModels: AIImageModelCard[] = [
   },
 ];
 
-/**
- * Embedding siblings for the managed OpenRouter surface.
- */
+// Keep disabled metadata for old messages. Only Gemini is selectable.
 const openrouterEmbeddingModels: AIEmbeddingModelCard[] = [
   {
     contextWindowTokens: 8192,
-    description:
-      'An efficient, cost-effective next-generation embedding model for retrieval and RAG scenarios.',
-    displayName: 'Text Embedding 3 Small',
+    description: 'Google Gemini embedding model for memory search and knowledge-base retrieval.',
+    displayName: 'Gemini Embedding 2',
     enabled: true,
-    id: 'openai/text-embedding-3-small',
-    maxDimension: 1536,
+    id: MANAGED_EMBEDDING_MODEL,
+    maxDimension: 1024,
     pricing: {
       currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.02, strategy: 'fixed', unit: 'millionTokens' }],
+      units: [{ name: 'textInput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' }],
     },
-    releasedAt: '2024-01-25',
-    type: 'embedding',
-  },
-  {
-    contextWindowTokens: 8192,
-    description: 'The most capable embedding model for English and non-English tasks.',
-    displayName: 'Text Embedding 3 Large',
-    enabled: true,
-    id: 'openai/text-embedding-3-large',
-    maxDimension: 3072,
-    pricing: {
-      currency: 'USD',
-      units: [{ name: 'textInput', rate: 0.13, strategy: 'fixed', unit: 'millionTokens' }],
-    },
-    releasedAt: '2024-01-25',
     type: 'embedding',
   },
 ];
 
-export const allModels = [
+const historicalModels = [
   ...openrouterChatModels,
   ...openrouterLegacyChatModels,
   ...openrouterDecisionModels,
   ...openrouterImageModels,
-  ...openrouterEmbeddingModels,
-];
+].map((model) => ({ ...model, enabled: false }));
+
+export const allModels = [...historicalModels, ...openrouterEmbeddingModels];
 export default allModels;

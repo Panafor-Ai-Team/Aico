@@ -3,7 +3,9 @@ import { createReplyOpener, normalizeReplyOpening } from '../opener';
 
 const mockGenerateObject = vi.hoisted(() => vi.fn());
 const mockInit = vi.hoisted(() => vi.fn());
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: mockInit }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: mockInit,
+}));
 
 describe('createReplyOpener', () => {
   beforeEach(() => {

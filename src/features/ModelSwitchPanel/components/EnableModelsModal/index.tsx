@@ -1,14 +1,22 @@
 'use client';
 
-import { DEFAULT_PROVIDER } from '@lobechat/business-const';
-import { createModal, createStaticStyles, cssVar,Flexbox, SearchBar, Switch, Text } from '@lobehub/ui';
+import { DEFAULT_PROVIDER, isCvcModelId } from '@lobechat/business-const';
+import {
+  createModal,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  SearchBar,
+  Switch,
+  Text,
+} from '@lobehub/ui';
 import { t } from 'i18next';
 import { type AiProviderModelListItem } from 'model-bank';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
-import { formatBrandedModelId } from '@/components/Branding/brandedModelId';
+import { formatBrandedModelId, getBrandedModelLabel } from '@/components/Branding/brandedModelId';
 import { aiModelService } from '@/services/aiModel';
 import { useAiInfraStore } from '@/store/aiInfra';
 
@@ -65,7 +73,9 @@ const EnableModelsContent = memo(() => {
     try {
       // Same as Settings → Provider: full managed catalog (no enabled filter).
       const list = await aiModelService.getAiProviderModelList(MANAGED_PROVIDER_ID);
-      setModels(list.filter((model) => (model.type || 'chat') === 'chat'));
+      setModels(
+        list.filter((model) => (model.type || 'chat') === 'chat' && isCvcModelId(model.id)),
+      );
     } finally {
       setLoading(false);
     }
@@ -79,11 +89,9 @@ const EnableModelsContent = memo(() => {
     const q = keyword.trim().toLowerCase();
     if (!q) return models;
     return models.filter((model) => {
-      const name = (model.displayName || model.id).toLowerCase();
+      const name = getBrandedModelLabel(model.id, model.displayName).toLowerCase();
       const brandedId = formatBrandedModelId(model.id).toLowerCase();
-      return (
-        name.includes(q) || model.id.toLowerCase().includes(q) || brandedId.includes(q)
-      );
+      return name.includes(q) || model.id.toLowerCase().includes(q) || brandedId.includes(q);
     });
   }, [keyword, models]);
 
@@ -91,9 +99,7 @@ const EnableModelsContent = memo(() => {
     async (model: AiProviderModelListItem, enabled: boolean) => {
       setTogglingIds((prev) => new Set(prev).add(model.id));
       // Optimistic update so the switch matches Settings behavior immediately.
-      setModels((prev) =>
-        prev.map((item) => (item.id === model.id ? { ...item, enabled } : item)),
-      );
+      setModels((prev) => prev.map((item) => (item.id === model.id ? { ...item, enabled } : item)));
       try {
         await toggleProviderModelEnabled({
           enabled,
@@ -104,9 +110,7 @@ const EnableModelsContent = memo(() => {
         });
       } catch {
         setModels((prev) =>
-          prev.map((item) =>
-            item.id === model.id ? { ...item, enabled: model.enabled } : item,
-          ),
+          prev.map((item) => (item.id === model.id ? { ...item, enabled: model.enabled } : item)),
         );
       } finally {
         setTogglingIds((prev) => {
@@ -144,7 +148,7 @@ const EnableModelsContent = memo(() => {
                 <Flexbox horizontal align="center" gap={10} style={{ minWidth: 0 }}>
                   <BrandedModelIcon model={model.id} size={24} />
                   <Flexbox style={{ minWidth: 0 }}>
-                    <Text ellipsis>{model.displayName || model.id}</Text>
+                    <Text ellipsis>{getBrandedModelLabel(model.id, model.displayName)}</Text>
                     <Text ellipsis fontSize={12} type="secondary">
                       {formatBrandedModelId(model.id)}
                     </Text>

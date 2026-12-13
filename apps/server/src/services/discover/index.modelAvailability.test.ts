@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { BRANDING_PROVIDER } from '@lobechat/business-const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DiscoverService } from './index';
@@ -74,7 +75,7 @@ describe('DiscoverService Market model availability', () => {
       model: {
         model: 'retired-model',
         parameters: { temperature: 1, top_p: 1 },
-        provider: 'lobehub',
+        provider: BRANDING_PROVIDER,
       },
       params: { temperature: 0.3 },
       systemRole: 'You parse documents.',
@@ -95,13 +96,17 @@ describe('DiscoverService Market model availability', () => {
   });
 
   it('keeps an official model that is still served', async () => {
-    const model = { model: 'live-model', parameters: { temperature: 1 }, provider: 'lobehub' };
+    const model = {
+      model: 'live-model',
+      parameters: { temperature: 1 },
+      provider: BRANDING_PROVIDER,
+    };
 
     await expect(detailConfig({ model })).resolves.toEqual({ model });
   });
 
   it('judges beta models for the reading user', async () => {
-    const config = { model: { model: 'beta-model', provider: 'lobehub' } };
+    const config = { model: { model: 'beta-model', provider: BRANDING_PROVIDER } };
 
     await expect(detailConfig(config)).resolves.not.toHaveProperty('model');
 
@@ -117,7 +122,7 @@ describe('DiscoverService Market model availability', () => {
 
   it('changes nothing without business features', async () => {
     business.enabled = false;
-    const config = { model: { model: 'retired-model', provider: 'lobehub' } };
+    const config = { model: { model: 'retired-model', provider: BRANDING_PROVIDER } };
 
     await expect(detailConfig(config)).resolves.toEqual(config);
   });
@@ -125,7 +130,11 @@ describe('DiscoverService Market model availability', () => {
   it('drops a retired model from group members', async () => {
     market.agentGroups.getAgentGroupDetail.mockResolvedValue(
       groupDetail({
-        model: { model: 'retired-model', parameters: { temperature: 1 }, provider: 'lobehub' },
+        model: {
+          model: 'retired-model',
+          parameters: { temperature: 1 },
+          provider: BRANDING_PROVIDER,
+        },
         systemRole: 'Lead the group.',
       }),
     );

@@ -144,6 +144,7 @@ export const parseFileLinkHref = (
   // Root-relative on purpose; see `ParsedFileLink.proxyHref`.
   const toProxyHref = (fileId: string) => `/f/${encodeURIComponent(fileId)}`;
 
+  if (url.searchParams.has('download')) return null;
   const proxyMatch = url.pathname.match(FILE_PROXY_PATH_REGEX);
   if (proxyMatch) {
     const fileId = safeDecode(proxyMatch[1]);

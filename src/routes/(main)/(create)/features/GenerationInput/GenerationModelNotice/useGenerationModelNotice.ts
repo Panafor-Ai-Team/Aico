@@ -74,14 +74,14 @@ export interface UseGenerationModelNoticeResult {
 export const useImageGenerationModelNotice = (): UseGenerationModelNoticeResult => {
   const model = useImageStore(imageGenerationConfigSelectors.model);
   const provider = useImageStore(imageGenerationConfigSelectors.provider);
-  const enabledModelList = useEnabledImageModels().list;
+  const { list: enabledModelList, isLoading } = useEnabledImageModels();
   const isModelConfigReady = useAiInfraStore((s) =>
     aiProviderSelectors.isInitAiProviderRuntimeState(s),
   );
 
   const notice = resolveGenerationModelNotice({
     enabledModelList,
-    isModelConfigReady,
+    isModelConfigReady: isModelConfigReady && !isLoading,
     model,
     provider,
   });
@@ -92,14 +92,14 @@ export const useImageGenerationModelNotice = (): UseGenerationModelNoticeResult 
 export const useVideoGenerationModelNotice = (): UseGenerationModelNoticeResult => {
   const model = useVideoStore(videoGenerationConfigSelectors.model);
   const provider = useVideoStore(videoGenerationConfigSelectors.provider);
-  const enabledModelList = useEnabledVideoModels().list;
+  const { list: enabledModelList, isLoading } = useEnabledVideoModels();
   const isModelConfigReady = useAiInfraStore((s) =>
     aiProviderSelectors.isInitAiProviderRuntimeState(s),
   );
 
   const notice = resolveGenerationModelNotice({
     enabledModelList,
-    isModelConfigReady,
+    isModelConfigReady: isModelConfigReady && !isLoading,
     model,
     provider,
   });

@@ -9,7 +9,12 @@ const ABI_FILE = 'apps/desktop/shell/abi.json';
 
 const TRACKED_INPUTS = [
   'apps/desktop/shell',
+  'apps/desktop/src/common/branding.json',
+  'apps/desktop/resources/brand-icon.png',
+  'apps/desktop/scripts/buildShellStrings.mjs',
   'locales/en-US/electron.json',
+  'locales/fa-IR/electron.json',
+  'locales/fr-FR/electron.json',
   'locales/zh-CN/electron.json',
   'apps/desktop/patches',
   'apps/desktop/build',

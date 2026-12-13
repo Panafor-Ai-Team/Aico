@@ -1,4 +1,4 @@
-import { BRANDING_PROVIDER } from '@lobechat/business-const';
+import { BRANDING_PROVIDER, getLocalizedBrandingName } from '@lobechat/business-const';
 import { type ChatModelCard } from '@lobechat/types';
 import { type IconAvatarProps } from '@lobehub/icons';
 import { LobeHub } from '@lobehub/icons';
@@ -21,8 +21,13 @@ import { type CSSProperties, type FC, type ReactNode } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
+import {
+  getBrandedModelLabel,
+  isBrandedOpenRouterProvider,
+} from '@/components/Branding/brandedModelId';
 import { ProductLogo } from '@/components/Branding/ProductLogo';
-import { ModelIcon, ProviderIcon } from '@/components/LobeIcons';
+import { ProviderIcon } from '@/components/LobeIcons';
 import { isCustomBranding } from '@/const/version';
 import { useDensityTokens, useInterfaceDensity } from '@/styles/density';
 import { type AiProviderSourceType } from '@/types/aiProvider';
@@ -287,7 +292,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
     const { mobile } = useResponsive();
     const compact = useInterfaceDensity() === 'compact';
     const { iconSize } = useDensityTokens();
-    const displayNameOrId = displayName || id;
+    const displayNameOrId = getBrandedModelLabel(id, displayName);
 
     return (
       <Flexbox
@@ -309,7 +314,7 @@ export const ModelItemRender = memo<ModelItemRenderProps>(
           gap={8}
           style={{ flexShrink: 1, minWidth: 0, overflow: 'hidden' }}
         >
-          <ModelIcon model={id} size={compact ? iconSize : 20} />
+          <BrandedModelIcon model={id} size={compact ? iconSize : 20} />
           <Text
             style={mobile ? { maxWidth: '60vw' } : { minWidth: 0, overflow: 'hidden' }}
             ellipsis={{
@@ -363,6 +368,8 @@ interface ProviderItemRenderProps {
 
 export const ProviderItemRender = memo<ProviderItemRenderProps>(
   ({ provider, name, source, logo, type = 'mono', size = 16 }) => {
+    const { i18n } = useTranslation('components');
+    const managed = source !== 'custom' && isBrandedOpenRouterProvider(provider);
     const isMono = type === 'mono';
     return (
       <Flexbox
@@ -382,7 +389,7 @@ export const ProviderItemRender = memo<ProviderItemRenderProps>(
             style={isMono ? { filter: 'grayscale(1)' } : {}}
             title={name}
           />
-        ) : isCustomBranding && provider === BRANDING_PROVIDER ? (
+        ) : managed || (isCustomBranding && provider === BRANDING_PROVIDER) ? (
           <ProductLogo size={size} type={isMono ? 'mono' : 'flat'} />
         ) : provider === 'lobehub' ? (
           <LobeHub.Morden size={size} />
@@ -390,7 +397,7 @@ export const ProviderItemRender = memo<ProviderItemRenderProps>(
           <ProviderIcon provider={provider} size={size} type={type} />
         )}
         <Text ellipsis color={'inherit'}>
-          {name}
+          {managed ? getLocalizedBrandingName(i18n.language) : name}
         </Text>
       </Flexbox>
     );

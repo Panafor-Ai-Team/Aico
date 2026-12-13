@@ -4,7 +4,9 @@ import path from 'node:path';
 import type { Command } from 'commander';
 import pc from 'picocolors';
 
+import { CLI_PRODUCT_NAME } from '../constants/identity';
 import {
+  CLI_SHIM_NAME,
   type DesktopAppLocation,
   type DesktopChannel,
   installShim,
@@ -49,10 +51,10 @@ export const resolveLaunchDirectory = (input = '.'): null | string => {
 const describeMissingApp = (channel?: DesktopChannel): string => {
   const where = channel ? `${channel} channel of ` : '';
   return [
-    `No ${where}LobeHub Desktop installation was found.`,
+    `No ${where}${CLI_PRODUCT_NAME} Desktop installation was found.`,
     '',
     '  Install the desktop app, or point at a build explicitly:',
-    `    ${pc.bold('LOBEHUB_DESKTOP_PATH=/path/to/LobeHub.app')} lh app .`,
+    `    ${pc.bold(`LOBEHUB_DESKTOP_PATH=/path/to/${CLI_PRODUCT_NAME}.app`)} lh app .`,
     '',
     `  Check what is installed: ${pc.bold('lh app --scheme')}`,
   ].join('\n');
@@ -66,13 +68,13 @@ const runInstallCli = (location: DesktopAppLocation, options: AppCommandOptions)
   }
 
   if (!result.written) {
-    log.error(`Refusing to overwrite ${result.path} — it was not written by LobeHub.`);
+    log.error(`Refusing to overwrite ${result.path} — it was not written by ${CLI_PRODUCT_NAME}.`);
     process.exitCode = 1;
     return;
   }
 
   console.log(`Installed ${pc.bold(result.path)} → ${pc.dim(location.executablePath)}`);
-  console.log(`\nNow run ${pc.bold('lobehub .')} to open a directory.`);
+  console.log(`\nNow run ${pc.bold(`${CLI_SHIM_NAME} .`)} to open a directory.`);
   if (!(process.env.PATH ?? '').split(path.delimiter).includes(path.dirname(result.path))) {
     console.log(
       pc.yellow(`\n  Note: ${path.dirname(result.path)} is not on your PATH.`),
@@ -84,12 +86,12 @@ const runInstallCli = (location: DesktopAppLocation, options: AppCommandOptions)
 export function registerAppCommand(program: Command) {
   program
     .command('app [path]')
-    .description('Open a directory in LobeHub Desktop (like `code .`)')
+    .description(`Open a directory in ${CLI_PRODUCT_NAME} Desktop (like \`code .\`)`)
     .option('-n, --new-window', 'Start a new conversation instead of revealing the existing one')
     .option('--channel <channel>', 'Which installed build to use (stable, beta, nightly)')
     .option('--scheme', 'Print the deep-link scheme of the installed build')
-    .option('--install-cli', 'Install the `lobehub` shell command')
-    .option('--uninstall-cli', 'Remove the `lobehub` shell command')
+    .option('--install-cli', `Install the \`${CLI_SHIM_NAME}\` shell command`)
+    .option('--uninstall-cli', `Remove the \`${CLI_SHIM_NAME}\` shell command`)
     .option('--dry-run', 'Print what would be launched without starting it')
     .option('--json [fields]', 'Output JSON')
     .action(async (pathArg: string | undefined, options: AppCommandOptions) => {
@@ -105,7 +107,11 @@ export function registerAppCommand(program: Command) {
       if (options.uninstallCli) {
         const removed = uninstallShim();
         if (options.json !== undefined) return outputJson({ removed }, options.json);
-        console.log(removed ? 'Removed the `lobehub` command.' : 'No `lobehub` command to remove.');
+        console.log(
+          removed
+            ? `Removed the \`${CLI_SHIM_NAME}\` command.`
+            : `No \`${CLI_SHIM_NAME}\` command to remove.`,
+        );
         return;
       }
 
@@ -161,6 +167,6 @@ export function registerAppCommand(program: Command) {
 
       if (options.json !== undefined)
         return outputJson({ channel: location.channel, opened: directory }, options.json);
-      log.info(`Opened ${pc.bold(directory)} in LobeHub Desktop`);
+      log.info(`Opened ${pc.bold(directory)} in ${CLI_PRODUCT_NAME} Desktop`);
     });
 }

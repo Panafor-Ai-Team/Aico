@@ -77,10 +77,11 @@ const getAiProviderSpecificConfig = () => {
       enabledKey: 'ENABLED_AWS_BEDROCK',
       modelListKey: 'AWS_BEDROCK_MODEL_LIST',
     },
-    // Native DeepSeek BYOK is not used — Aico chats via managed OpenRouter keys.
+    cheapvibecode: { enabled: true },
     deepseek: {
       enabledKey: 'ENABLED_DEEPSEEK',
     },
+    // Only the dedicated Gemini embedding model is served on this provider.
     openrouter: {
       enabled: true,
     },

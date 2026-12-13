@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { getConnectorCatalog, getConnectorCategory, OFFICIAL_MCP_SERVERS } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
@@ -144,7 +145,7 @@ describe('getAppFacts', () => {
 
   it('falls back to the integrator for an app without a known vendor', () => {
     expect(getAppFacts({ id: 'acme', name: 'Acme', tool: { type: 'lobehub' } as any })).toEqual({
-      vendor: 'LobeHub',
+      vendor: BRANDING_NAME,
     });
   });
 

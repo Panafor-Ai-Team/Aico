@@ -142,6 +142,18 @@ describe('MemoryExtractionExecutor.resolveRuntimeKeyVaults', () => {
     expect(config.extractorContextLimit).toBe(32768);
   });
 
+  it('normalizes a saved managed embedding override before building the runtime', () => {
+    const executor = createExecutor();
+    const config = (executor as any).resolveUserMemoryServiceConfig({
+      userMemoryEmbedding: { model: 'openai/text-embedding-3-small', provider: 'openrouter' },
+    });
+    expect(config.agents.embedding).toMatchObject({
+      model: 'google/gemini-embedding-2',
+      provider: 'openrouter',
+    });
+    expect(config.modelConfig.embeddingsModel).toBe('google/gemini-embedding-2');
+  });
+
   it('drops fallback credentials when user memory provider is overridden', () => {
     const executor = createExecutor({
       embedding: fallbackEmbeddingConfig(),

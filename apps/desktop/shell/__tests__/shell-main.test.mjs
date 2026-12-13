@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mainPath = fileURLToPath(new URL('../main.js', import.meta.url));
+const localePath = fileURLToPath(new URL('../locale.js', import.meta.url));
 const loaderPath = fileURLToPath(new URL('../core-loader.js', import.meta.url));
 const rescuePath = fileURLToPath(new URL('../rescue/index.js', import.meta.url));
 const updatePath = fileURLToPath(new URL('../update/index.js', import.meta.url));
@@ -80,7 +81,15 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const file of [electronPath, loaderPath, rescuePath, mainPath, coreMain, abiPath])
+  for (const file of [
+    electronPath,
+    loaderPath,
+    localePath,
+    rescuePath,
+    mainPath,
+    coreMain,
+    abiPath,
+  ])
     delete require.cache[file];
   if (wroteAbi) {
     fs.rmSync(abiPath, { force: true });
@@ -201,7 +210,7 @@ describe('shell main', () => {
     expect(core.markBroken).toHaveBeenCalled();
     expect(runRescue).toHaveBeenCalledWith(
       expect.objectContaining({
-        downloadUrl: 'https://lobehub.com/downloads',
+        downloadUrl: 'https://panachat.ir',
         error: expect.objectContaining({ message: 'builtin boom' }),
         log: ['a log line'],
       }),
@@ -240,22 +249,29 @@ describe('shell main', () => {
     );
   });
 
-  it('falls back to the download page when the rescue module itself fails', async () => {
-    const app = packagedApp();
-    const dialog = { showErrorBox: vi.fn() };
-    const shell = { openExternal: vi.fn(() => Promise.resolve()) };
-    const core = fakeCore('rescue');
-    loadMain({
-      app,
-      electron: { dialog, shell },
-      resolveCore: () => core,
-      runRescue: () => {
-        throw new Error('rescue boom');
-      },
-    });
+  it.each([true, false])(
+    'keeps the reinstall dialog usable when rescue fails (locale available: %s)',
+    async (hasLocale) => {
+      if (!hasLocale) stub(localePath, {});
+      const app = packagedApp({ getName: () => 'Panachat' });
+      const dialog = { showErrorBox: vi.fn() };
+      const shell = { openExternal: vi.fn(() => Promise.resolve()) };
+      const core = fakeCore('rescue');
+      loadMain({
+        app,
+        electron: { dialog, shell },
+        resolveCore: () => core,
+        runRescue: () => {
+          throw new Error('rescue boom');
+        },
+      });
 
-    await vi.waitFor(() => expect(app.exit).toHaveBeenCalledWith(1));
-    expect(dialog.showErrorBox).toHaveBeenCalled();
-    expect(shell.openExternal).toHaveBeenCalledWith('https://lobehub.com/downloads');
-  });
+      await vi.waitFor(() => expect(app.exit).toHaveBeenCalledWith(1));
+      expect(dialog.showErrorBox).toHaveBeenCalledWith(
+        'Panachat',
+        expect.stringContaining('Panachat failed to start'),
+      );
+      expect(shell.openExternal).toHaveBeenCalledWith('https://panachat.ir');
+    },
+  );
 });

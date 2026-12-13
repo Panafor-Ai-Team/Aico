@@ -1,4 +1,4 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { BRANDING_NAME, isRetiredManagedModel } from '@lobechat/business-const';
 import { Alert, Tooltip } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
+import { getBrandedModelLabel } from '@/components/Branding/brandedModelId';
 import { SkeletonBar } from '@/components/Skeleton';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import { resolveModelDisabledReason } from '@/features/ModelSwitchPanel/utils';
@@ -55,7 +56,9 @@ const ModelSwitch = memo(() => {
     />
   ) : undefined;
   const enabledModel = useAiInfraStore(aiModelSelectors.getEnabledModelById(model, provider));
-  const displayName = enabledModel?.displayName || model;
+  const displayName = isRetiredManagedModel(provider, model)
+    ? t('modelSelector.model')
+    : getBrandedModelLabel(model, enabledModel?.displayName);
   const lockTooltip = useModelLockTooltip(displayName, selectionLockReason);
   // The selected model may be one the viewer can no longer run (e.g. a workspace admin
   // lowered their tier): the chip says why, the way the panel row does.

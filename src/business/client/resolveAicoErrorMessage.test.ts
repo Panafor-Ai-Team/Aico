@@ -26,6 +26,15 @@ vi.mock('@/libs/better-auth/phone', () => ({
 }));
 
 describe('Aico error catalog', () => {
+  it('recommends available branded models without advertising a retired Auto option', () => {
+    const key = 'errors.managedKey.wrongProviderDescription';
+    expect(enUS[key]).toBe(aicoSource[key]);
+    for (const copy of [enUS, faIR, frFR, zhCN]) {
+      expect(copy[key]).toContain('{{brandName}}');
+      expect(copy[key]).not.toMatch(/\bauto\b/i);
+    }
+  });
+
   it('includes the three contract-required codes with Persian defaults', () => {
     expect(AICO_ERROR_MESSAGES_FA.BUDGET_EXCEEDED).toBe('سهمیه‌ی شما تمام شده است.');
     expect(AICO_ERROR_MESSAGES_FA.ORG_WALLET_EMPTY).toBe('موجودی کیف پول سازمان کافی نیست.');

@@ -1,6 +1,7 @@
 'use client';
 
 import { useAutoAnimate } from '@formkit/auto-animate/react';
+import { BRANDING_NAME } from '@lobechat/business-const';
 import {
   ActionIconGroup,
   Block,
@@ -23,8 +24,8 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import useRenderBusinessBatchItem from '@/business/client/hooks/useRenderBusinessBatchItem';
 import { ModelIcon } from '@/components/LobeIcons';
+import { useEnabledImageModels } from '@/hooks/useEnabledImageModels';
 import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/GenerationInput';
-import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useImageStore } from '@/store/image';
 import { AsyncTaskErrorType } from '@/types/asyncTask';
 import { type GenerationBatch } from '@/types/generation';
@@ -79,7 +80,7 @@ export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) =>
   const activeWorkspaceId = useActiveWorkspaceId();
   const { shouldRenderBusinessBatchItem, businessBatchItem } = useRenderBusinessBatchItem(batch);
 
-  const enabledImageModelList = useAiInfraStore(aiProviderSelectors.enabledImageModelList);
+  const { list: enabledImageModelList } = useEnabledImageModels();
   // Resolve the model's display name from the enabled model catalog, falling back
   // to the raw model id when the model is not found (e.g. removed/renamed models).
   const modelDisplayName = useMemo(() => {
@@ -107,11 +108,13 @@ export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) =>
   };
 
   const handleReuseSettings = () => {
-    reuseSettings(
+    const restored = reuseSettings(
       batch.model,
       batch.provider,
       omit(batch.config as RuntimeImageGenParams, ['seed']),
+      enabledImageModelList,
     );
+    if (!restored) toast.error(t('notice.modelRemoved', { name: BRANDING_NAME }));
   };
 
   const handleDeleteBatch = async () => {

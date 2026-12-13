@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import urlJoin from 'url-join';
 
 import { OIDC_DISCOVERY_PATH, OIDC_ISSUER_PATH } from './routes';
@@ -41,9 +42,9 @@ export const buildProtectedResourceMetadata = (origin: string, oidcEnabled: bool
   bearer_methods_supported: ['header'],
   resource: urlJoin(origin, API_V1_PATH),
   resource_documentation: API_AUTH_DOCS_URL,
-  resource_name: 'LobeHub API',
+  resource_name: `${BRANDING_NAME} API`,
 });
 
 /** The `WWW-Authenticate` challenge a 401 from `/api/v1` carries (RFC 6750, RFC 9728 §5.1). */
 export const apiBearerChallenge = (origin: string) =>
-  `Bearer realm="LobeHub API", resource_metadata="${protectedResourceMetadataUrl(origin)}"`;
+  `Bearer realm="${BRANDING_NAME} API", resource_metadata="${protectedResourceMetadataUrl(origin)}"`;

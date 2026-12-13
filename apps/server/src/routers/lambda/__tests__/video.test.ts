@@ -69,6 +69,16 @@ const {
 
 // ---- module-level mocks ----
 
+// Exercise the upstream video strategies independently of provider eligibility.
+// Managed policy rejection is covered in generationBilling.test.ts.
+vi.mock('@/server/services/aico/generationBilling', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  resolveManagedGenerationBilling: ({ aicoBilling }: { aicoBilling: unknown }) => aicoBilling,
+}));
+vi.mock('@lobechat/business-const', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  BRANDING_PROVIDER: 'lobehub',
+}));
 vi.mock('@/database/models/asyncTask');
 vi.mock('@/database/models/generation', () => ({
   GenerationModel: vi.fn(function () {
@@ -144,6 +154,7 @@ vi.mock('debug', () => ({
 // ---- helpers ----
 
 const defaultInput = {
+  aicoBilling: { source: 'organization' as const, organizationId: 'org-1' },
   generationTopicId: 'topic-1',
   model: 'test-model',
   params: { prompt: 'a cat dancing' },
@@ -257,6 +268,7 @@ describe('videoRouter', () => {
       expect(mockUpdate).toHaveBeenCalledWith('async-1', {
         inferenceId: 'inf-1',
         metadata: {
+          aicoBilling: defaultInput.aicoBilling,
           completionMode: 'webhook',
           webhookToken: expect.any(String),
         },
@@ -569,6 +581,7 @@ describe('videoRouter', () => {
       expect(mockUpdate).toHaveBeenCalledWith('async-1', {
         inferenceId: 'inf-2',
         metadata: {
+          aicoBilling: defaultInput.aicoBilling,
           completionMode: 'polling',
           webhookToken: expect.any(String),
         },
@@ -594,6 +607,7 @@ describe('videoRouter', () => {
       expect(mockUpdate).toHaveBeenCalledWith('async-1', {
         inferenceId: 'inf-3',
         metadata: {
+          aicoBilling: defaultInput.aicoBilling,
           completionMode: 'polling',
           webhookToken: expect.any(String),
         },

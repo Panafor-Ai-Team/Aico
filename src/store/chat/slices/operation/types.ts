@@ -6,6 +6,7 @@ import type {
 } from '@lobechat/types';
 import { mergeMcpAppSource } from '@lobechat/types';
 
+import type { AicoBillingContext } from '@/features/AicoBilling/types';
 import type { QueuedFollowUpRequest } from '@/services/aiAgent';
 
 /**
@@ -349,6 +350,8 @@ export const reconstructUploadFilesFromQueue = (files: QueuedFile[]): UploadFile
  * Queued message waiting to be injected into agent runtime
  */
 export interface QueuedMessage {
+  /** A restored draft waits if the user has selected another wallet. */
+  aicoBilling?: AicoBillingContext;
   content: string;
   createdAt: number;
   /** Lexical editor JSON state for rich text rendering */

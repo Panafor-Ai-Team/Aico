@@ -312,3 +312,21 @@ describe('uploading image previews', () => {
     expect(result.current.uploadingImagePreviews).toEqual(['blob:b']);
   });
 });
+
+it('reuses migrated video batches on CVC and leaves the draft alone for unavailable models', () => {
+  const providers = [
+    {
+      id: 'cheapvibecode',
+      children: [{ abilities: {}, id: 'kling-video-v3', parameters: modelASchema }],
+    },
+  ];
+  const reuse = useVideoStore.getState().reuseVideoSettings;
+  expect(reuse('kling-video-v3', 'openrouter', { prompt: 'A red flower' }, providers)).toBe(true);
+  expect(useVideoStore.getState()).toMatchObject({
+    provider: 'cheapvibecode',
+    model: 'kling-video-v3',
+    parameters: { prompt: 'A red flower' },
+  });
+  expect(reuse('removed-model', 'openrouter', { prompt: 'other' }, providers)).toBe(false);
+  expect(useVideoStore.getState().parameters.prompt).toBe('A red flower');
+});

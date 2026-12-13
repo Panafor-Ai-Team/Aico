@@ -36,9 +36,9 @@ const billingMocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/database/models/aicoBilling', () => ({
-  AicoBillingModel: vi.fn(() => ({
-    getOrCreateUserWallet: billingMocks.getOrCreateUserWallet,
-  })),
+  AicoBillingModel: class {
+    getOrCreateUserWallet = billingMocks.getOrCreateUserWallet;
+  },
 }));
 
 vi.mock('@/server/routers/lambda/aiModel', () => ({
@@ -96,6 +96,7 @@ describe('imageGenerationRuntime', () => {
 
   it('projects share attribution onto the image caller so visitor spend stays attributed', () => {
     imageGenerationRuntime.factory({
+      serverDB: factoryContext.serverDB,
       agentShareVisitor: {
         agentId: 'agent-1',
         allowReadMemory: true,
@@ -119,6 +120,7 @@ describe('imageGenerationRuntime', () => {
 
   it('carries the run root agent so generated images count toward that agent', () => {
     imageGenerationRuntime.factory({
+      serverDB: factoryContext.serverDB,
       billingAgentId: 'agt_root',
       toolManifestMap: {},
       userId: 'user-1',
@@ -130,6 +132,7 @@ describe('imageGenerationRuntime', () => {
 
   it('keeps share attribution, not the billing agent, for a share-visitor run', () => {
     imageGenerationRuntime.factory({
+      serverDB: factoryContext.serverDB,
       agentShareVisitor: {
         agentId: 'agent-1',
         allowReadMemory: false,
@@ -147,7 +150,7 @@ describe('imageGenerationRuntime', () => {
   });
 
   it('omits spend attribution for a non-share run', () => {
-    imageGenerationRuntime.factory({ toolManifestMap: {}, userId: 'user-1' });
+    imageGenerationRuntime.factory(factoryContext);
 
     const [callerContext] = callerMocks.image.mock.calls.at(-1)!;
     expect(callerContext.spendOrigin).toBeUndefined();

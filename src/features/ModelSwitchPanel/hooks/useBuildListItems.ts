@@ -2,7 +2,9 @@ import { modelMappings } from '@lobehub/icons';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
 
+import { getBrandedModelLabel } from '@/components/Branding/brandedModelId';
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
+import { filterRetiredManagedModels } from '@/utils/filterHiddenModels';
 import { isNewReleaseDate } from '@/utils/time';
 
 import {
@@ -146,9 +148,10 @@ const toProviderSummary = ({
 
 /** Returns `undefined` when no provider has a model to list. */
 export const buildProviderCatalog = (
-  sourceList: EnabledProviderWithModels[],
+  providersInput: EnabledProviderWithModels[],
   { featuredModels = [], sortModelLast }: ProviderCatalogOptions = {},
 ): ProviderCatalog | undefined => {
+  const sourceList = filterRetiredManagedModels(providersInput);
   // The enabled lists already drop providers without models of the list's type; a host passing
   // its own list may not, and a rail of empty providers would leave a blank panel.
   if (!sourceList.some((provider) => provider.children.length > 0)) return;
@@ -214,10 +217,12 @@ export const buildListView = (
       for (const modelItem of providerItem.children) {
         if (isFeatured(modelItem.id, providerItem.id)) continue;
 
+        // Keep the catalog key stable even if different ids translate to the same label.
         const displayName = modelItem.displayName || modelItem.id;
+        const label = getBrandedModelLabel(modelItem.id, modelItem.displayName);
         // Filter provider/model pairs before merging: a row found by a provider name then holds
         // only that provider and its own model id (Bedrock's Claude id differs from Anthropic's).
-        if (!matchesSearch(displayName) && !matchesSearch(providerItem.name)) continue;
+        if (!matchesSearch(label) && !matchesSearch(providerItem.name)) continue;
 
         const entry = modelMap.get(displayName) ?? { displayName, model: modelItem, providers: [] };
         modelMap.set(displayName, entry);
@@ -235,7 +240,8 @@ export const buildListView = (
       items: [
         ...featuredItems.filter(
           ({ model, provider }) =>
-            matchesSearch(model.displayName || model.id) || matchesSearch(provider.name),
+            matchesSearch(getBrandedModelLabel(model.id, model.displayName)) ||
+            matchesSearch(provider.name),
         ),
         ...sorted.map(toListItem),
       ],

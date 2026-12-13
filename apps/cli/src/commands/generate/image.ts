@@ -3,6 +3,7 @@ import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
 import { log } from '../../utils/logger';
+import { generationBilling } from './billing';
 
 const collectParam = (value: string, previous: string[]) => [...previous, value];
 
@@ -46,10 +47,7 @@ export function registerImageCommand(parent: Command) {
     .description('Generate an image from text')
     // No client-side defaults: the server picks the same default image model as the web image page.
     .option('-m, --model <model>', 'Model ID (default: same default model as the web image page)')
-    .option(
-      '-p, --provider <provider>',
-      'Provider name (default: first enabled provider serving the model)',
-    )
+    .option('-p, --provider <provider>', 'Provider name (default: managed image provider)')
     .option('-n, --num <n>', 'Number of images', '1')
     .option(
       '--param <key=value>',
@@ -95,6 +93,7 @@ export function registerImageCommand(parent: Command) {
         }
 
         const client = await getTrpcClient();
+        const aicoBilling = await generationBilling(client);
 
         // Create a generation topic first
         const topicId = await client.generationTopic.createTopic.mutate({ type: 'image' });
@@ -106,6 +105,7 @@ export function registerImageCommand(parent: Command) {
         if (options.seed) params.seed = Number.parseInt(options.seed, 10);
 
         const result = await client.image.createImage.mutate({
+          aicoBilling,
           generationTopicId: topicId as string,
           imageNum: Number.parseInt(options.num, 10),
           model: options.model,

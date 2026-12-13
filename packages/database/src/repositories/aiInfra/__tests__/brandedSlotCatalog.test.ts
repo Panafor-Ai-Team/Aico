@@ -6,9 +6,7 @@ import { OpenRouterModelCatalogModel } from '../../../models/openrouterModelCata
 import { openrouterModelCatalog } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 
-// The branded slot and the live gateway are deliberately different ids under
-// CheapVibeCode: the slot stays `openrouter` so stored agent configs keep
-// resolving, while `AICO_MANAGED_PROVIDER` says who actually serves the traffic.
+// Legacy installations may still have the original branding provider configured.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...(await importOriginal<typeof BusinessConst>()),
   BRANDING_PROVIDER: 'openrouter',
@@ -45,10 +43,12 @@ describe('the branded provider slot while another gateway is live', () => {
       triggeredBy: 'test',
     });
 
-    const repo = new AiInfraRepos(db, 'test-user-id', { openrouter: { enabled: true } });
-    vi.spyOn(repo as any, 'resolveUsageMultiplierBp').mockResolvedValue(12_500);
+    const repo = new AiInfraRepos(db, 'test-user-id', {
+      cheapvibecode: { enabled: true },
+      openrouter: { enabled: true },
+    });
 
-    const models = (await (repo as any).fetchBuiltinModels('openrouter')) as { id: string }[];
+    const models = (await (repo as any).fetchBuiltinModels('cheapvibecode')) as { id: string }[];
     const ids = new Set(models.map((m) => m.id));
 
     // Keying this on the gateway id alone made the branded page fall through to
@@ -56,5 +56,8 @@ describe('the branded provider slot while another gateway is live', () => {
     // OpenRouter prices while every request went to CheapVibeCode.
     expect(ids.has('glm-5.3-flash')).toBe(true);
     expect(ids.has('openai/gpt-4o')).toBe(false);
+    expect(ids.has('openrouter/auto')).toBe(false);
+    const embeddings = await repo.getAiProviderModelList('openrouter');
+    expect(embeddings.map((model) => model.id)).toEqual(['google/gemini-embedding-2']);
   });
 });

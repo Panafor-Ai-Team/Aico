@@ -1,19 +1,20 @@
 'use client';
-
 import { ActionIcon, Divider, Flexbox, Switch, Tabs, Text } from '@lobehub/ui';
 import { Images } from 'lucide-react';
-import { memo, useEffect, useRef } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { getBusinessGenerationSendAreaPrefix } from '@/business/client/hooks/useBusinessChatInputSendAreaPrefix';
 import { loginRequired } from '@/components/Error/loginRequiredNotification';
 import { ModelIcon } from '@/components/LobeIcons';
 import Action from '@/features/ChatInput/ActionBar/components/Action';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import PromptTransformAction from '@/features/PromptTransform/PromptTransformAction';
+import { useEnabledImageModels } from '@/hooks/useEnabledImageModels';
 import { useFetchAiImageConfig } from '@/hooks/useFetchAiImageConfig';
+import { useGenerationLink } from '@/hooks/useGenerationLink';
 import { useIsDark } from '@/hooks/useIsDark';
 import { usePermission } from '@/hooks/usePermission';
-import { useQueryState } from '@/hooks/useQueryParam';
 import {
   ConfigAction,
   GenerationMediaModeSegment,
@@ -185,7 +186,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const isSupportFrameDurationMs = useImageStore(isSupportedParamSelector('frameDurationMs'));
   const isAnimatedOutput = useImageStore(imageGenerationConfigSelectors.isAnimatedOutput);
   const isLogin = useUserStore(authSelectors.isLogin);
-  const enabledImageModelList = useAiInfraStore(aiProviderSelectors.enabledImageModelList);
+  const { list: enabledImageModelList, isLoading: loadingModels } = useEnabledImageModels();
   const isModelConfigReady = useAiInfraStore((s) =>
     aiProviderSelectors.isInitAiProviderRuntimeState(s),
   );
@@ -194,10 +195,18 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
 
   useFetchAiImageConfig();
 
-  const [promptParam, setPromptParam] = useQueryState('prompt');
-  const [modelParam, setModelParam] = useQueryState('model');
-  const hasProcessedPrompt = useRef(false);
-  const hasProcessedModel = useRef(false);
+  const ready = isInit && isModelConfigReady && !loadingModels;
+  useGenerationLink({
+    canGenerate: Boolean(isLogin && canCreate),
+    currentModel,
+    currentProvider,
+    generate: createImage,
+    isModelUnavailable,
+    providers: enabledImageModelList,
+    ready,
+    selectModel: setModelAndProviderOnSelect,
+    setPrompt: setValue,
+  });
 
   const handleGenerate = async () => {
     if (!canCreate) return;
@@ -207,74 +216,9 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       return;
     }
 
+    if (!ready || isModelUnavailable) return;
     await createImage();
   };
-
-  useEffect(() => {
-    if (modelParam && !hasProcessedModel.current && isInit) {
-      const targetModel = modelParam;
-
-      for (const providerGroup of enabledImageModelList) {
-        const found = providerGroup.children.some((m) => m.id === targetModel);
-        if (found) {
-          setModelAndProviderOnSelect(targetModel, providerGroup.id);
-          break;
-        }
-      }
-
-      hasProcessedModel.current = true;
-      setModelParam(null);
-    }
-  }, [modelParam, isInit, enabledImageModelList, setModelAndProviderOnSelect, setModelParam]);
-
-  useEffect(() => {
-    if (promptParam && !hasProcessedPrompt.current && isLogin && canCreate) {
-      // Bail WITHOUT consuming the param while the model deep-link is still settling
-      // or the provider runtime config isn't ready — otherwise a valid deep link
-      // permanently skips auto-generate (see lobehub/lobehub#17400):
-      // 1. `?model=` still present: the model effect hasn't applied it yet, so
-      //    `isModelUnavailable` in this closure is stale (from the pre-model render).
-      //    Consuming now would set `hasProcessedPrompt` / clear the param before the
-      //    model resolves. Instead we wait; once the model effect clears `modelParam`
-      //    this effect re-runs with a fresh `isModelUnavailable` for the applied model.
-      // 2. Config not ready: the resolver returns undefined (so `isModelUnavailable`
-      //    is `false`) while the aiProvider runtime state is still loading, which would
-      //    auto-fire against a possibly-disabled provider. Wait until it settles.
-      // 3. Generation config not initialized: before `initializeImageConfig` finishes,
-      //    the selection is still the hard-coded default, so availability would be
-      //    evaluated against a model the init step is about to replace.
-      if (modelParam || !isModelConfigReady || !isInit) return;
-
-      const decodedPrompt = decodeURIComponent(promptParam);
-      setValue(decodedPrompt);
-      hasProcessedPrompt.current = true;
-      setPromptParam(null);
-
-      // Config is ready and the selected model is genuinely unavailable — this path
-      // bypasses the generate button, so without the guard it would fire a request
-      // against a disabled provider (see lobehub/lobehub#17400).
-      if (isModelUnavailable) return;
-
-      const timeoutId = window.setTimeout(async () => {
-        await createImage();
-      }, 100);
-
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-  }, [
-    promptParam,
-    modelParam,
-    isLogin,
-    canCreate,
-    isModelConfigReady,
-    isInit,
-    isModelUnavailable,
-    setValue,
-    setPromptParam,
-    createImage,
-  ]);
 
   // `canDropImage` is false while GIF output is selected (see `useImageReferenceUpload`).
   const showInlineRef = canDropImage;
@@ -293,7 +237,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'image'} />
       <GenerationPromptInput
-        disableGenerate={!isInit || isModelUnavailable}
+        disableGenerate={!ready || isModelUnavailable}
         disabled={!canCreate}
         generateLabel={t('generation.actions.generate')}
         generatingLabel={t('generation.status.generating')}
@@ -337,7 +281,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
               onModelChange={async ({ model, provider }) => {
                 if (!canCreate) return;
 
-                setModelAndProviderOnSelect(model, provider);
+                setModelAndProviderOnSelect(model, provider, enabledImageModelList);
               }}
             >
               <ActionIcon
@@ -440,6 +384,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
         }
         rightActions={
           <>
+            {getBusinessGenerationSendAreaPrefix()}
             <PromptTransformAction
               mode={'image'}
               prompt={value}

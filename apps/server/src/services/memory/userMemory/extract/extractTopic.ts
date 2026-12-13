@@ -1,3 +1,4 @@
+import { MANAGED_PROVIDER_ID } from '@lobechat/business-const';
 import { topics } from '@lobechat/database/schemas';
 import type {
   MemoryExtractionAgent,
@@ -32,7 +33,7 @@ import { notEvalTopic } from '@/database/utils/evalTopic';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { S3 } from '@/server/modules/S3';
-import { isMemoryFundsError } from '@/server/services/aico/memoryBilling';
+import { isManagedMemoryProvider, isMemoryFundsError } from '@/server/services/aico/memoryBilling';
 import type { AsyncTaskStructuredErrorItem } from '@/types/asyncTask';
 import { AsyncTaskStatus } from '@/types/asyncTask';
 
@@ -388,7 +389,12 @@ export async function extractTopic(ctx: MemoryExtractionExecutorContext, job: To
           userId: job.userId,
         };
 
+        const localCvc = job.continueOnInvalidOutput && MANAGED_PROVIDER_ID === 'cheapvibecode';
         const service = new MemoryExtractionService({
+          batchCompatibleLayers:
+            localCvc && isManagedMemoryProvider(memoryServiceConfig.agents.layerExtractor.provider),
+          retryInvalidGatekeeperOutput:
+            localCvc && isManagedMemoryProvider(memoryServiceConfig.agents.gatekeeper.provider),
           config: memoryServiceConfig.modelConfig,
           db,
           language,

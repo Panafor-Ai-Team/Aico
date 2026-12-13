@@ -11,7 +11,10 @@ import { FileModel } from '@/database/models/file';
 import type { LobeChatDatabase } from '@/database/type';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import {
+  initServerModelRuntime,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 import { FileService } from '@/server/services/file';
 
 // Transcription spends provider quota — workspace viewers (read-only, no model
@@ -104,12 +107,14 @@ export const asrRouter = router({
 
       // Resolve the user's provider config (key + baseURL) from the database,
       // falling back to server env keys, exactly like chat/embeddings do.
-      const runtime = await initModelRuntimeFromDB(
-        ctx.serverDB,
-        ctx.userId,
-        input.provider,
+      const model = toServerCallModelId(input.provider, input.model);
+      const runtime = await initServerModelRuntime({
+        db: ctx.serverDB,
+        model,
+        provider: input.provider,
+        userId: ctx.userId,
         workspaceId,
-      );
+      });
 
       // `Uint8Array` is a valid BlobPart at runtime; the cast sidesteps the
       // `Uint8Array<ArrayBufferLike>` vs BlobPart generic mismatch in lib.dom.
@@ -122,7 +127,7 @@ export const asrRouter = router({
           file,
           fileName,
           language: input.language,
-          model: input.model,
+          model,
           prompt: input.prompt,
           responseFormat: input.responseFormat,
         },

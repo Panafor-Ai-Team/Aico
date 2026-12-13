@@ -39,7 +39,6 @@ beforeEach(() => {
     }
     constructor() {
       super();
-      // eslint-disable-next-line @typescript-eslint/no-this-alias -- Expose the fake native window to the test.
       window = this;
       windows.push(this);
       this.enabled = true;
@@ -375,4 +374,24 @@ it('allows entry when a newer policy revokes the restriction on retry', async ()
   await flush();
   action('retry');
   await expect(result).resolves.toBe(true);
+});
+
+it.each([
+  ['fa-IR', 'fa-IR', 'پاناچت'],
+  ['fr-CA', 'fr-FR', 'Panachat'],
+  ['en-GB', 'en-US', 'Panachat'],
+  ['zh-CN', 'zh-CN', 'Panachat'],
+])('uses branded startup messages for %s', async (locale, language, product) => {
+  app.getLocale = () => locale;
+  const result = createStartupUpdate({ userData, channel: 'beta' }).run(async () => {
+    throw new Error('offline');
+  });
+  await flush();
+  const state = action('state');
+  action('quit');
+  await result;
+  expect(state.language).toBe(language);
+  expect(state.strings.applying).toContain(product);
+  expect(state.strings.applying).not.toMatch(/LobeHub|{{/);
+  expect(state.strings.rescueChecking).toContain(product);
 });

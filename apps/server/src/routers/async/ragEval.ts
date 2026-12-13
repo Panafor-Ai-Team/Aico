@@ -1,8 +1,12 @@
+import {
+  DEFAULT_EMBEDDING_PROVIDER,
+  DEFAULT_PROVIDER,
+  toLiveManagedModelId,
+} from '@lobechat/business-const';
 import { chainAnswerWithContext } from '@lobechat/prompts';
 import { EvalEvaluationStatus, RequestTrigger } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
-import { ModelProvider } from 'model-bank';
 import type OpenAI from 'openai';
 import { z } from 'zod';
 
@@ -17,7 +21,8 @@ import {
 } from '@/database/models/ragEval';
 import { evaluationRecords } from '@/database/schemas';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initEmbeddingRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
 import { AsyncTaskError } from '@/types/asyncTask';
 
@@ -68,26 +73,26 @@ export const ragEvalRouter = router({
 
       const now = Date.now();
       try {
-        // Read user's provider config from database
-        const modelRuntime = await initModelRuntimeFromDB(
-          ctx.serverDB,
-          ctx.userId,
-          ModelProvider.OpenAI,
-          wsId,
-        );
-
-        const { question, languageModel, embeddingModel } = evalRecord;
+        const { question } = evalRecord;
+        const languageModel = toLiveManagedModelId(evalRecord.languageModel || DEFAULT_MODEL);
 
         let context = evalRecord.context;
         if (!context?.length) {
           const cached = evalRecord.questionEmbeddingId
             ? await scopedEmbeddingModel.findById(evalRecord.questionEmbeddingId)
             : undefined;
-          let queryVector = cached?.embeddings;
-          let queryModel = cached?.model;
-          if (!queryVector || !queryModel) {
-            queryModel = embeddingModel || DEFAULT_EMBEDDING_MODEL;
-            const embeddings = await modelRuntime.embeddings(
+          const queryModel = DEFAULT_EMBEDDING_MODEL;
+          // A vector from a different model lives in a different embedding space.
+          let queryVector = cached?.model === queryModel ? cached.embeddings : undefined;
+          if (!queryVector) {
+            const embedder = await initEmbeddingRuntimeFromDB(
+              ctx.serverDB,
+              ctx.userId,
+              DEFAULT_EMBEDDING_PROVIDER,
+              wsId,
+              { modelId: queryModel },
+            );
+            const embeddings = await embedder.embeddings(
               { dimensions: 1024, input: question, model: queryModel },
               { metadata: { trigger: RequestTrigger.Eval }, user: ctx.userId },
             );
@@ -98,7 +103,10 @@ export const ragEvalRouter = router({
               embeddings: queryVector,
               model: queryModel,
             });
-            await evalRecordModel.update(evalRecord.id, { questionEmbeddingId });
+            await evalRecordModel.update(evalRecord.id, {
+              embeddingModel: queryModel,
+              questionEmbeddingId,
+            });
           }
 
           const datasetRecord = await datasetRecordModel.findById(evalRecord.datasetRecordId);
@@ -116,10 +124,17 @@ export const ragEvalRouter = router({
         // Generate LLM answer
         const { messages } = chainAnswerWithContext({ context, knowledge: [], question });
 
+        const modelRuntime = await initServerModelRuntime({
+          db: ctx.serverDB,
+          userId: ctx.userId,
+          workspaceId: wsId,
+          model: languageModel,
+          provider: DEFAULT_PROVIDER,
+        });
         const response = await modelRuntime.chat(
           {
             messages: messages!,
-            model: !!languageModel ? languageModel : DEFAULT_MODEL,
+            model: languageModel,
             responseMode: 'json',
             stream: false,
             temperature: 1,

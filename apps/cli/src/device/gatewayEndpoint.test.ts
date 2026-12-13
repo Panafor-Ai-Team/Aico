@@ -1,3 +1,4 @@
+import { OFFICIAL_CLOUD_URL } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPublicLambdaClient } from '../api/client';
@@ -205,9 +206,10 @@ describe('resolveCliDeviceGateway', () => {
   it('keeps the official gateway as the default for official cloud only', async () => {
     getGlobalConfig.mockResolvedValue({ serverConfig: {} });
 
-    await expect(
-      resolveCliDeviceGateway({ serverUrl: 'https://app.lobehub.com' }),
-    ).resolves.toEqual({ endpoint: { source: 'official', url: OFFICIAL_GATEWAY_URL }, ok: true });
+    await expect(resolveCliDeviceGateway({ serverUrl: OFFICIAL_CLOUD_URL })).resolves.toEqual({
+      endpoint: { source: 'official', url: OFFICIAL_GATEWAY_URL },
+      ok: true,
+    });
     await expect(
       resolveCliDeviceGateway({ serverUrl: 'https://self.example.com' }),
     ).resolves.toEqual({ ok: false, reason: 'not_configured' });
@@ -216,9 +218,9 @@ describe('resolveCliDeviceGateway', () => {
   it('does not use the official default when the lookup fails', async () => {
     getGlobalConfig.mockRejectedValue(new Error('INTERNAL_SERVER_ERROR'));
 
-    await expect(
-      resolveCliDeviceGateway({ serverUrl: 'https://app.lobehub.com' }),
-    ).resolves.toMatchObject({ ok: false, reason: 'discovery_failed' });
+    await expect(resolveCliDeviceGateway({ serverUrl: OFFICIAL_CLOUD_URL })).resolves.toMatchObject(
+      { ok: false, reason: 'discovery_failed' },
+    );
   });
 });
 
@@ -232,7 +234,7 @@ describe('rememberGatewayOverride', () => {
 
   it.each([
     ['a self-hosted server', 'https://self.example.com'],
-    ['official cloud', 'https://app.lobehub.com'],
+    ['official cloud', OFFICIAL_CLOUD_URL],
   ])('saves --gateway as the address of %s', (_label, serverUrl) => {
     expect(rememberGatewayOverride(serverUrl, override)).toBe(true);
     expect(saveDeviceGatewayUrl).toHaveBeenCalledWith(serverUrl, override.url);

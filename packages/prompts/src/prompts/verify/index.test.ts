@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -58,7 +59,9 @@ describe('buildAcceptanceRepairPrompt', () => {
   });
 
   it('stays the plain CLI handoff without a reason', () => {
-    expect(buildAcceptanceRepairPrompt('acc-1')).toMatch(/^Use the LobeHub CLI/);
+    expect(buildAcceptanceRepairPrompt('acc-1')).toMatch(
+      new RegExp(`^Use the ${BRANDING_NAME} CLI`),
+    );
   });
 });
 

@@ -44,6 +44,7 @@ export interface StartOperationInput {
   /** See {@link InternalExecAgentParams.acceptsMemberRuntimeEnd}. */
   acceptsMemberRuntimeEnd?: boolean;
   additionalContexts?: InternalExecAgentParams['additionalContexts'];
+  aicoBilling?: InternalExecAgentParams['aicoBilling'];
   apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
@@ -400,7 +401,12 @@ export const startOperation = async (
         : {}),
       maxSteps,
       timeLimitMs,
-      modelRuntimeConfig: { ...modelCapabilities, model, provider },
+      modelRuntimeConfig: {
+        ...modelCapabilities,
+        ...(input.aicoBilling && { aicoBilling: input.aicoBilling }),
+        model,
+        provider,
+      },
       hooks,
       operationId,
       parentOperationId,

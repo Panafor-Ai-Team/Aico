@@ -17,6 +17,8 @@ import {
   type WorkRegistrationIntent,
 } from '@lobechat/types';
 
+import type { AicoBillingContext } from '@/server/services/aico/billingContext';
+
 export interface ToolExecutionMemoryEmbeddingRuntime {
   /** Embedding model id used by the memory search runtime. */
   model: string;
@@ -246,6 +248,7 @@ export interface ToolExecutionContext {
    * `null` when the agent is missing or not visible to the caller.
    */
   agentVisibility?: 'private' | 'public' | null;
+  aicoBilling?: AicoBillingContext;
   /**
    * The assistant message that carries this tool call (the runtime's
    * `payload.parentMessageId`). Distinct from `messageId`, which is the source

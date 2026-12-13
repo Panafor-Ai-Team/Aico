@@ -485,7 +485,7 @@ export const videoRouter = router({
             previousInteractionId,
           },
           {
-            metadata: { ...requestMetadata, trigger: RequestTrigger.Video },
+            metadata: requestMetadata,
             preferredCompletionMode: appEnv.VIDEO_GENERATION_PREFER_WEBHOOK ? 'webhook' : 'polling',
             // Per-second video rates carry the platform multiplier too.
             pricingContext: await resolveManagedPricingContext(serverDB),
@@ -499,6 +499,7 @@ export const videoRouter = router({
 
         const route = getVideoGenerationRoute(requestMetadata.routeAttempt);
         const taskMetadata: VideoGenerationTaskMetadata = {
+          aicoBilling: billingContext,
           completionMode: response.completionMode,
           ...(prechargeResult ? { precharge: prechargeResult } : {}),
           ...(previousGenerationId ? { previousGenerationId } : {}),

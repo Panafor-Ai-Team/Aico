@@ -45,6 +45,17 @@ const logger = createLogger('controllers:RemoteServerConfigCtr');
  * Used to manage custom remote LobeChat server configuration
  */
 export default class RemoteServerConfigCtr extends ControllerModule {
+  private readonly sessionListeners = new Set<() => void>();
+
+  onSessionChange(listener: () => void): () => void {
+    this.sessionListeners.add(listener);
+    return () => this.sessionListeners.delete(listener);
+  }
+
+  private notifySessionChange() {
+    for (const listener of this.sessionListeners) listener();
+  }
+
   static override readonly groupName = 'remoteServer';
   /**
    * Key used to store encrypted tokens in electron-store.
@@ -131,6 +142,13 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     // Save configuration with legacy local storage fallback
     const merged = this.normalizeConfig({ ...prev, ...config });
     storeManager.set('dataSyncConfig', merged);
+    if (
+      prev?.active !== merged.active ||
+      prev?.remoteServerUrl !== merged.remoteServerUrl ||
+      prev?.storageMode !== merged.storageMode
+    ) {
+      this.notifySessionChange();
+    }
 
     // The device gateway connection belongs to the login it was opened for.
     // Pointing at another server, or deactivating this one, ends that login:
@@ -235,6 +253,17 @@ export default class RemoteServerConfigCtr extends ControllerModule {
    * @param expiresIn Token expiration time in seconds (optional)
    */
   async saveTokens(accessToken: string, refreshToken: string, expiresIn?: number) {
+    const previousSubject = this.sessionListeners.size
+      ? this.getDesktopBootstrapIdentity().userId
+      : undefined;
+    const notifyIfChanged = () => {
+      if (
+        this.sessionListeners.size &&
+        previousSubject !== this.getDesktopBootstrapIdentity().userId
+      ) {
+        this.notifySessionChange();
+      }
+    };
     logger.info('Saving encrypted tokens');
 
     // Calculate expiration time if provided
@@ -262,6 +291,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
         refreshToken: this.encryptedRefreshToken,
       });
       this.pushRefreshedAccessToken(accessToken);
+      notifyIfChanged();
       return;
     }
 
@@ -285,6 +315,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     });
 
     this.pushRefreshedAccessToken(accessToken);
+    notifyIfChanged();
   }
 
   /**
@@ -383,6 +414,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     // Also clear from persistent storage
     logger.debug(`Deleting tokens from store key: ${this.encryptedTokensKey}`);
     this.app.storeManager.delete(this.encryptedTokensKey);
+    this.notifySessionChange();
     // Signed out: agent runs must not keep acting as the previous user.
     await withdrawAppSignIn();
 

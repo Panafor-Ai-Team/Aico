@@ -378,6 +378,9 @@ export class ServerLLMTransport implements LLMTransport {
       return execution;
     }
 
+    if (AicoManagedPolicy.isManagedProvider(input.provider)) {
+      input = { ...input, model: toLiveManagedModelId(input.model) };
+    }
     const modelRuntime = await this.getModelRuntime(input.provider, input.model);
     const execution = await this.runAttemptWithRuntime(input, modelRuntime, this.ctx, {
       enforceInvocationDeadline: true,
@@ -419,6 +422,9 @@ export class ServerLLMTransport implements LLMTransport {
     payload: LLMStreamPayload,
     handlers?: Parameters<LLMTransport['stream']>[1],
   ): Promise<LLMStreamResult> {
+    if (AicoManagedPolicy.isManagedProvider(payload.provider)) {
+      payload = { ...payload, model: toLiveManagedModelId(payload.model) };
+    }
     const { runtime, state } = await this.createStreamRuntime(payload.provider, payload.model);
     // `stream()` only serves context compression. Deployment-catalog providers
     // (Azure, Volcengine Ark, Spark) address the request model by the card's
@@ -693,6 +699,8 @@ export class ServerLLMTransport implements LLMTransport {
   }
 
   private getBillingContext() {
+    const pinned = this.ctx.modelRuntimeConfig?.aicoBilling;
+    if (pinned) return Promise.resolve(pinned);
     if (!this.billingContextPromise) {
       const billingModel = new AicoBillingModel(this.ctx.serverDB);
       this.billingContextPromise = resolvePreferredGenerationBilling(
@@ -777,12 +785,12 @@ export class ServerLLMTransport implements LLMTransport {
     });
     const chatPayload = {
       messages: input.context.messages as ChatStreamPayload['messages'],
-      model: input.model,
       stream: resolveRequestStream(this.ctx, input.context),
       tools,
       ...(tools && input.state.toolChoice && { tool_choice: input.state.toolChoice }),
       ...(apiMode && { apiMode }),
       ...modelParameters,
+      model: input.model,
       // After the agent's parameters: they carry `max_tokens: undefined` when
       // the user has not enabled a limit.
       ...(stepMaxTokens && { max_tokens: stepMaxTokens }),

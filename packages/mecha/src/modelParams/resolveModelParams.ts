@@ -1,4 +1,9 @@
-import { BRANDING_PROVIDER } from '@lobechat/business-const/branding';
+import {
+  BRANDING_PROVIDER,
+  DEFAULT_MODEL,
+  DEFAULT_PROVIDER,
+  isRetiredManagedModel,
+} from '@lobechat/business-const';
 import {
   isDeepSeekThinkingEligibleModel,
   isDeepSeekV4FamilyModel,
@@ -45,6 +50,15 @@ const attempt = async <T>(
 const matchesModel = (card: ModelCardFacts, model: string) =>
   card.id === model || card.deploymentName === model;
 
+// Old pins can reach context construction before the managed transport
+// translates their id. Use the same concrete card for live and frozen hints.
+const findProviderCard = (cards: ModelCardFacts[], model: string, provider: string) => {
+  if (isRetiredManagedModel(provider, model)) {
+    return cards.find((card) => card.providerId === DEFAULT_PROVIDER && card.id === DEFAULT_MODEL);
+  }
+  return cards.find((card) => card.providerId === provider && matchesModel(card, model));
+};
+
 /**
  * Agent config stores the number of history messages, excluding the current
  * turn. The runtime already carries the current user / tool turn, so without
@@ -69,7 +83,7 @@ export const resolveModelExtendParamList = async (
 ): Promise<ResolvedModelExtendParamList> => {
   const { model, provider } = request;
   const cards = providers.listModelCards();
-  const modelCard = cards.find((card) => card.providerId === provider && matchesModel(card, model));
+  const modelCard = findProviderCard(cards, model, provider);
   // The origin card of the same model under another provider; aggregation
   // providers may serve it without copying its settings.
   const canonicalModelCard =
@@ -361,7 +375,7 @@ export const resolveModelParams = async (
 
   const cards = providers.listModelCards();
   const findCard = (targetModel: string, targetProvider: string) =>
-    cards.find((card) => card.providerId === targetProvider && matchesModel(card, targetModel));
+    findProviderCard(cards, targetModel, targetProvider);
   // A non-empty user abilities object replaces the card's abilities, explicit
   // false values included; media routing and context assembly must agree or
   // native attachments are discarded.

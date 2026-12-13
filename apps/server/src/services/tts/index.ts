@@ -9,7 +9,7 @@ import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 
 import { AiModelModel } from '@/database/models/aiModel';
 import type { LobeChatDatabase } from '@/database/type';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 
 /**
  * The audio goes back inside one buffered response (≈4.5MB on serverless deploys), as
@@ -234,7 +234,13 @@ export class TTSService {
 
     let runtime: ModelRuntime;
     try {
-      runtime = await initModelRuntimeFromDB(this.db, this.userId, provider, this.workspaceId);
+      runtime = await initServerModelRuntime({
+        db: this.db,
+        model,
+        provider,
+        userId: this.userId,
+        workspaceId: this.workspaceId,
+      });
     } catch (error) {
       // Runtimes reject a missing key at construction with a plain
       // `{ errorType: 'InvalidProviderAPIKey' }` payload; surface it as a readable provider

@@ -301,3 +301,30 @@ describe('VideoGenerationExecutionRuntime', () => {
     expect(result.content).toContain('The prompt was rejected by the provider.');
   });
 });
+
+it('offers the managed video gateway in chat and keeps its branded name', async () => {
+  const { DEFAULT_PROVIDER, BRANDING_NAME } = await import('@lobechat/business-const');
+  const { isVideoGenerationProvider, videoProviderLabel } = await import('../defaultModel');
+  expect(isVideoGenerationProvider(DEFAULT_PROVIDER)).toBe(true);
+  expect(isVideoGenerationProvider('openrouter')).toBe(false);
+  for (const id of [DEFAULT_PROVIDER, 'openrouter', 'aico', 'lobehub']) {
+    expect(videoProviderLabel(id, 'Legacy name')).toBe(BRANDING_NAME);
+  }
+  expect(videoProviderLabel('external', 'External')).toBe('External');
+});
+
+it('keeps Kling frame pairs and MiniMax references in distinct input modes', async () => {
+  const { resolveVideoRequest } = await import('./resolveVideoRequest');
+  const {
+    cheapVibeCodeKlingVideoV3Parameters: kling,
+    cheapVibeCodeMiniMaxVideoH3Parameters: minimax,
+  } = await import('model-bank/videoParameters');
+  const frames = { imageUrl: 'first', endImageUrl: 'last', prompt: 'transition' };
+  for (const schema of [kling, minimax]) {
+    expect(resolveVideoRequest(frames, schema).params).toMatchObject(frames);
+  }
+  const imageUrls = ['a', 'b', 'c', 'd'];
+  expect(resolveVideoRequest({ imageUrls, prompt: 'scene' }, minimax).params).toMatchObject({
+    imageUrls,
+  });
+});

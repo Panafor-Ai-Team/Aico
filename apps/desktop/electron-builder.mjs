@@ -5,15 +5,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import dotenv from 'dotenv';
+import { Arch } from 'electron-builder';
 
-import { copyExternalRuntimeModulesToSource } from './external-runtime-deps.config.mjs';
-import { getModuleFilesConfig } from './module-deps.config.mjs';
+import { externalRuntimeModules } from './external-runtime-deps.config.mjs';
+import { copyModulesToSource, getModuleFilesConfig } from './module-deps.config.mjs';
 import {
   buildFirstPartyNativeAddons,
   copyNativeModulesToSource,
   getAsarUnpackPatterns,
   getNativeModulesFilesConfig,
 } from './native-deps.config.mjs';
+import { buildShellStrings } from './scripts/buildShellStrings.mjs';
 import {
   COMPUTER_USE_HELPER_BUNDLE_PATH,
   COMPUTER_USE_HELPER_SIGN_IGNORE,
@@ -23,14 +25,19 @@ import {
 } from './scripts/computerUseHelper.mjs';
 import { notarizeMacApp } from './scripts/notarizeMacApp.mjs';
 import { packBuiltinCore } from './scripts/packBuiltinCore.mjs';
+import { preparePanabotComputer } from './scripts/preparePanabotComputer.mjs';
 import { toSparkleBuildVersion } from './scripts/sparkleBuildVersion.mjs';
 import { resolveSparklePackaging } from './scripts/sparklePackaging.mjs';
 import { verifyFontListSignature } from './scripts/verifyFontListSigning.mjs';
+import { verifyPanabotPackage } from './scripts/verifyPanabotPackage.mjs';
 
 dotenv.config();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+const branding = JSON.parse(
+  await fs.readFile(path.join(__dirname, 'src/common/branding.json'), 'utf8'),
+);
 const packageJSON = JSON.parse(await fs.readFile(path.join(__dirname, 'package.json'), 'utf8'));
 
 const computerUseHelperVersion = resolveComputerUseHelperVersion(packageJSON);
@@ -52,9 +59,9 @@ const hasAppleCertificate = Boolean(process.env.CSC_LINK);
  * DESKTOP_PRODUCT_NAME; `brandName` here is the channel-less form for
  * user-facing strings.
  */
-const appId = process.env.DESKTOP_APP_ID || 'com.lobehub.lobehub-desktop';
-const brandName = process.env.DESKTOP_PRODUCT_NAME || 'LobeHub';
-const executableName = process.env.DESKTOP_EXECUTABLE_NAME || 'LobeHub';
+const appId = process.env.DESKTOP_APP_ID || branding.appId;
+const brandName = process.env.DESKTOP_PRODUCT_NAME || branding.name;
+const executableName = process.env.DESKTOP_EXECUTABLE_NAME || branding.name;
 // Communication notifications need the restricted
 // `com.apple.developer.usernotifications.communication` entitlement, and
 // macOS refuses to launch an app carrying it without a provisioning profile
@@ -132,9 +139,8 @@ const getPublishConfig = () => {
   console.info(`📦 ${channelPath} channel: No UPDATE_SERVER_URL, falling back to GitHub provider`);
   return [
     {
-      owner: 'lobehub',
+      ...branding.repository,
       provider: 'github',
-      repo: 'lobehub',
     },
   ];
 };
@@ -164,9 +170,7 @@ const getProtocolScheme = () => {
     }
     return scheme;
   }
-  if (isCanary) return 'lobehub-canary';
-  if (isNightly) return 'lobehub-nightly';
-  return 'lobehub';
+  return isStable ? branding.scheme : `${branding.scheme}-${channel}`;
 };
 
 const protocolScheme = getProtocolScheme();
@@ -204,6 +208,9 @@ const config = {
    * This ensures native modules are properly included in the asar archive.
    */
   beforePack: async (context) => {
+    if (['win32', 'linux'].includes(context.electronPlatformName)) {
+      await preparePanabotComputer(__dirname, context.electronPlatformName, Arch[context.arch]);
+    }
     buildFirstPartyNativeAddons();
 
     if (sparklePackageDir) {
@@ -215,7 +222,7 @@ const config = {
     }
 
     await copyNativeModulesToSource();
-    await copyExternalRuntimeModulesToSource();
+    await copyModulesToSource(externalRuntimeModules, 'external runtime module');
 
     // Keep the AUV daemon version locked to @auv-js/sdk. The CLI package
     // resolves the platform-specific executable without running postinstall,
@@ -236,17 +243,7 @@ const config = {
     execSync('npm run build:cli', { stdio: 'inherit', cwd: __dirname });
 
     // The shell window has no React/i18next runtime. Bundle only its translated strings.
-    const updateStrings = {};
-    for (const locale of ['en-US', 'zh-CN']) {
-      const messages = JSON.parse(
-        await fs.readFile(path.join(__dirname, '../../locales', locale, 'electron.json'), 'utf8'),
-      );
-      updateStrings[locale] = Object.fromEntries(
-        Object.entries(messages)
-          .filter(([key]) => key.startsWith('startupUpdate.'))
-          .map(([key, value]) => [key.slice('startupUpdate.'.length), value]),
-      );
-    }
+    const updateStrings = await buildShellStrings(brandName);
     await fs.writeFile(
       path.join(__dirname, 'shell/update/strings.json'),
       JSON.stringify(updateStrings, null, 2) + '\n',
@@ -272,6 +269,7 @@ const config = {
    * @see https://github.com/MultiboxLabs/flow-browser/pull/159
    */
   afterPack: async (context) => {
+    if (['win32', 'linux'].includes(context.electronPlatformName)) verifyPanabotPackage(context);
     const isMac = ['darwin', 'mas'].includes(context.electronPlatformName);
 
     if (!isMac) {
@@ -372,6 +370,7 @@ const config = {
 
   files: [
     'shell/**',
+    'resources/brand-icon.png',
     '!shell/__tests__',
     ...(useSparkle ? ['!shell/rescue/electron-updater.cjs'] : []),
     'package.json',
@@ -384,12 +383,22 @@ const config = {
   ],
   generateUpdatesFilesForAllChannels: true,
   linux: {
+    extraResources: [
+      {
+        from: 'build/panabot-computer/linux-${arch}',
+        to: 'panabot-computer',
+        filter: ['cua-driver'],
+      },
+      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
+    ],
+
     category: 'Utility',
     icon: 'build/icon.png',
     maintainer: 'electronjs.org',
     target: ['AppImage', 'snap', 'deb', 'rpm', 'tar.gz'],
   },
   mac: {
+    icon: 'build/Icon.icns',
     binaries: [
       'Contents/Resources/app.asar.unpacked/node_modules/font-list/libs/darwin/fontlist',
       'Contents/Resources/bin/auv',
@@ -536,7 +545,17 @@ const config = {
   ],
 
   win: {
+    extraResources: [
+      {
+        from: 'build/panabot-computer',
+        to: 'panabot-computer',
+        filter: ['cua-driver.exe', 'cua-driver-uia.exe'],
+      },
+      { from: 'resources/panabot/Cua-LICENSE.md', to: 'panabot-computer/LICENSE.md' },
+    ],
+
     executableName,
+    icon: 'build/icon.ico',
   },
 };
 

@@ -17,7 +17,19 @@ vi.mock('@/server/services/aiAgent/agentSenderResolver', () => ({ resolveAgentSe
 
 const { queueFollowUp } = await import('./followUps');
 
-const ctx = { db: {} as any, userId: 'user-1' };
+const ctx = {
+  db: {
+    query: {
+      userWallets: {
+        findFirst: async () => ({
+          preferredBillingSource: 'organization',
+          preferredOrganizationId: 'org-1',
+        }),
+      },
+    },
+  } as any,
+  userId: 'user-1',
+};
 const scope = { threadId: null, topicId: 'tpc-1', userId: 'user-1' };
 const request = { agentId: 'agt-1', prompt: 'more' } as any;
 
@@ -31,6 +43,10 @@ beforeEach(() => {
 describe('queueFollowUp behindOperationId', () => {
   it('queues behind the newest live run when no run is named', async () => {
     const result = await queueFollowUp(ctx, { request, scope });
+    expect(mocks.append.mock.calls[0][1].request.aicoBilling).toEqual({
+      source: 'organization',
+      organizationId: 'org-1',
+    });
     expect(result).toMatchObject({ length: 1, queued: true, state: 'queued' });
     expect(mocks.append).toHaveBeenCalledWith(scope, expect.anything(), 'op-newer');
   });

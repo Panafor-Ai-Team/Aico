@@ -22,6 +22,7 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { ClientRunSnapshot } from '@/server/services/agentRuntime/foregroundOperation';
 import type { AgentHook } from '@/server/services/agentRuntime/hooks/types';
 import type { EvalRuntimeContext } from '@/server/services/agentRuntime/types';
+import type { AicoBillingContext } from '@/server/services/aico/billingContext';
 
 import type { DeviceAccessReason } from './deviceAccessPolicy';
 import type { RunFacts } from './runFacts';
@@ -130,6 +131,8 @@ export interface InternalExecAgentParams extends ExecAgentParams {
    * have settled and could no longer vouch for it. Never client-passable.
    */
   agentSender?: AgentSenderMetadata;
+  /** Internal snapshot, never a client authorization decision. */
+  aicoBilling?: AicoBillingContext;
   /** API key that authenticated the originating OpenAPI request; server-derived, never client input. */
   apiKeyId?: string;
   /**

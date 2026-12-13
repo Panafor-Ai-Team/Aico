@@ -1,6 +1,7 @@
 import { TRPCClientError } from '@trpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as GenerationBilling from '@/server/services/aico/generationBilling';
 import { AsyncTaskStatus, AsyncTaskType } from '@/types/asyncTask';
 
 import { imageRouter } from './index';
@@ -101,6 +102,22 @@ vi.mock('@/server/globalConfig', () => ({
   getServerGlobalConfig: vi.fn(async () => ({ aiProvider: {} })),
 }));
 
+// The upstream image fixtures exercise other providers in isolation. CVC cases
+// run the real policy. Direct-provider rejection is covered in generationBilling.test.ts.
+vi.mock('@/server/services/aico/generationBilling', async (importOriginal) => {
+  const actual = await importOriginal<typeof GenerationBilling>();
+  const { isManagedProviderId } = await import('@lobechat/business-const');
+  return {
+    ...actual,
+    resolveManagedGenerationBilling: (
+      input: Parameters<typeof actual.resolveManagedGenerationBilling>[0],
+    ) =>
+      isManagedProviderId(input.provider)
+        ? actual.resolveManagedGenerationBilling(input)
+        : undefined,
+  };
+});
+
 // Mock chargeBeforeGenerate
 vi.mock('@/business/server/image-generation/chargeBeforeGenerate', () => ({
   chargeBeforeGenerate: (params: any) => mockChargeBeforeGenerate(params),
@@ -114,6 +131,7 @@ vi.mock('@/business/server/image-generation/chargeAfterGenerate', () => ({
 // is false in the OSS default const package.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...((await importOriginal()) as any),
+  BRANDING_PROVIDER: 'lobehub',
   ENABLE_BUSINESS_FEATURES: true,
 }));
 
@@ -315,31 +333,106 @@ describe('imageRouter', () => {
           enabledAiModels: [
             imageModel('openai', 'gpt-image-2'),
             imageModel('lobehub', 'gpt-image-2'),
-            imageModel('lobehub', 'gemini-3.1-flash-image:image'),
+            imageModel('cheapvibecode', 'gpt-image-2'),
+            imageModel('cheapvibecode', 'gpt-image-2.6-flare'),
+            imageModel('cheapvibecode', 'gpt-image-2.6-sunburst'),
             { ...imageModel('lobehub', 'chat-model'), type: 'chat' },
           ],
-          enabledImageAiProviders: [{ id: 'openai' }, { id: 'lobehub' }],
+          enabledImageAiProviders: [{ id: 'openai' }, { id: 'lobehub' }, { id: 'cheapvibecode' }],
         });
       });
 
-      it('uses the image page default model when model and provider are omitted', async () => {
+      it.each([
+        [undefined, 'gpt-image-2'],
+        ['gpt-image-2.6-flare', 'gpt-image-2.6-flare'],
+        ['gpt-image-2.6-sunburst', 'gpt-image-2.6-sunburst'],
+      ])(
+        'queues the selected CVC model for request %s without an explicit provider',
+        async (model, expected) => {
+          const caller = imageRouter.createCaller(createMockCtx());
+          const aicoBilling = { source: 'personal' as const };
+          await caller.createImage(
+            createDefaultInput({
+              aicoBilling,
+              model,
+              params: { prompt: 'A bird', quality: 'high', size: '1024x1536' },
+              provider: undefined,
+            }),
+          );
+
+          const selection = { model: expected, provider: 'cheapvibecode' };
+          expect(mockInsertValues[0]).toMatchObject(selection);
+          expect(mockInsertValues[2]).toMatchObject({ metadata: { aicoBilling } });
+          expect(mockChargeBeforeGenerate).toHaveBeenCalledWith(expect.objectContaining(selection));
+        },
+      );
+
+      it('rejects a CVC image request without a billing context before queueing', async () => {
         const caller = imageRouter.createCaller(createMockCtx());
-        await caller.createImage(createDefaultInput({ model: undefined, provider: undefined }));
+        await expect(
+          caller.createImage(
+            createDefaultInput({
+              model: 'gpt-image-2.6-flare',
+              provider: 'cheapvibecode',
+            }),
+          ),
+        ).rejects.toThrow('BILLING_CONTEXT_REQUIRED');
+        expect(mockServerDB.transaction).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['aico', undefined],
+        ['openrouter', undefined],
+        ['openrouter', 'openai/gpt-image-2'],
+        [undefined, 'meta/muse-image'],
+      ])('resolves a CVC image model for legacy %s/%s clients', async (provider, model) => {
+        const caller = imageRouter.createCaller(createMockCtx());
+        await caller.createImage(
+          createDefaultInput({ aicoBilling: { source: 'personal' }, model, provider }),
+        );
 
         expect(mockInsertValues[0]).toMatchObject({
-          model: 'gemini-3.1-flash-image:image',
-          provider: 'lobehub',
+          model: 'gpt-image-2',
+          provider: 'cheapvibecode',
         });
-        expect(mockChargeBeforeGenerate).toHaveBeenCalledWith(
-          expect.objectContaining({ model: 'gemini-3.1-flash-image:image', provider: 'lobehub' }),
-        );
       });
 
-      it('uses the first enabled provider serving an explicit model', async () => {
+      it.each([
+        ['openai', 'cheapvibecode'],
+        ['cheapvibecode', 'openai'],
+      ])('selects CVC for a shared image ID with provider order %s, %s', async (first, second) => {
+        const ids = [first, second];
+        mockGetAiProviderRuntimeState.mockResolvedValueOnce({
+          enabledAiModels: ids.map((id) => imageModel(id, 'gpt-image-2')),
+          enabledImageAiProviders: ids.map((id) => ({ id })),
+        });
         const caller = imageRouter.createCaller(createMockCtx());
-        await caller.createImage(createDefaultInput({ model: 'gpt-image-2', provider: undefined }));
+        await caller.createImage(
+          createDefaultInput({
+            aicoBilling: { source: 'personal' },
+            model: 'gpt-image-2',
+            provider: undefined,
+          }),
+        );
 
-        expect(mockInsertValues[0]).toMatchObject({ model: 'gpt-image-2', provider: 'openai' });
+        expect(mockInsertValues[0]).toMatchObject({
+          model: 'gpt-image-2',
+          provider: 'cheapvibecode',
+        });
+      });
+
+      it('does not silently replace an explicitly requested direct provider', async () => {
+        const caller = imageRouter.createCaller(createMockCtx());
+        await expect(
+          caller.createImage(
+            createDefaultInput({
+              aicoBilling: { source: 'personal' },
+              model: undefined,
+              provider: 'openai',
+            }),
+          ),
+        ).rejects.toThrow('No enabled image model matched openai.');
+        expect(mockServerDB.transaction).not.toHaveBeenCalled();
       });
 
       it('rejects before queueing when no enabled image model matches', async () => {

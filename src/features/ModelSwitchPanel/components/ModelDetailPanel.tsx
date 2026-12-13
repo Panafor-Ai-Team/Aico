@@ -17,6 +17,7 @@ import type { FC } from 'react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { densityVars } from '@/styles/densityVars';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 import { getModelDescriptionI18nKey } from '@/utils/modelDescriptionI18n';
@@ -99,24 +100,31 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 interface PriceValueProps {
   prefix?: string;
   price: FormattedUnitPrice;
+  showPiIcon?: boolean;
   suffix?: string;
 }
 
-const PriceValue: FC<PriceValueProps> = ({ price, prefix = '', suffix = '' }) => (
-  <span className={styles.priceValue}>
-    {price.original && (
-      <span className={styles.originalPriceText}>
-        {prefix}
-        {price.original}
+const PriceValue: FC<PriceValueProps> = ({ price, prefix = '', showPiIcon, suffix = '' }) =>
+  price.current === '--' ? (
+    <span>--</span>
+  ) : (
+    <span className={styles.priceValue}>
+      {price.original && (
+        <span className={styles.originalPriceText} dir="ltr">
+          {prefix}
+          {price.original}
+        </span>
+      )}
+      <span>
+        <bdi dir="ltr">
+          {prefix}
+          {price.current}
+        </bdi>
+        {showPiIcon && <PiTokenIcon size={12} />}
+        {suffix}
       </span>
-    )}
-    <span>
-      {prefix}
-      {price.current}
-      {suffix}
     </span>
-  </span>
-);
+  );
 
 /** The short colored bar before a section title; tokens keep it in step with the theme. */
 const SectionAccent: FC<{ color: string }> = ({ color }) => (
@@ -142,12 +150,14 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
   ({ model: modelId, provider, enabledList: enabledListProp, pricingMode }) => {
     const { t } = useTranslation(['components', 'models']);
     const {
+      approximatePiPrice,
       approximatePriceLabel,
       contextWindowLabel,
       enabledAbilities,
       expandedKeys,
       formatPrice,
       formatUnitPrice,
+      getCreditsUnitLabel,
       getPricingTooltip,
       getUnitPriceSuffix,
       handleExpandedChange,
@@ -155,7 +165,11 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
       hasCachedInputPricing,
       hasPricing,
       isAbilitiesExpanded,
+      isCreditPricing,
+      isPiAmountUnit,
       isPricingExpanded,
+      isSingleTextRate,
+      reasoningBilledTwice,
       model,
       pricingGroups,
       rating,
@@ -168,6 +182,20 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
     });
 
     if (!model) return null;
+
+    const pricePrefix = isCreditPricing ? '' : '$';
+    const approximatePrice = approximatePiPrice ? (
+      <>
+        <bdi dir="ltr">~ {approximatePiPrice.amount}</bdi>
+        <PiTokenIcon size={14} />
+        {getCreditsUnitLabel(approximatePiPrice.unit)}
+      </>
+    ) : (
+      approximatePriceLabel
+    );
+    const reasoningHint = reasoningBilledTwice
+      ? t('ModelSwitchPanel.detail.pricing.reasoningBilledTwiceHint')
+      : undefined;
 
     const ratingDimensions: RadarDimensionDatum[] = rating
       ? RATING_DIMENSION_ORDER.map((key) => {
@@ -348,7 +376,7 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
             )}
 
             {/* Pricing */}
-            {hasPricing && (formatPrice || approximatePriceLabel) && (
+            {hasPricing && (formatPrice || approximatePrice) && (
               <AccordionItem value="pricing">
                 <AccordionHeader>
                   <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
@@ -360,8 +388,21 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                     </Flexbox>
                   </AccordionTrigger>
                   {!isPricingExpanded &&
-                    (approximatePriceLabel ? (
-                      <span className={styles.actionText}>{approximatePriceLabel}</span>
+                    (approximatePrice ? (
+                      <span className={styles.actionText}>{approximatePrice}</span>
+                    ) : isSingleTextRate ? (
+                      <Tooltip
+                        title={[
+                          getPricingTooltip('coefficient', formatPrice!.input.current),
+                          reasoningHint,
+                        ]
+                          .filter(Boolean)
+                          .join(' ')}
+                      >
+                        <span className={styles.actionText}>
+                          <PriceValue price={formatPrice!.input} />
+                        </span>
+                      </Tooltip>
                     ) : (
                       <Flexbox horizontal align={'center'} className={styles.actionText} gap={8}>
                         {hasCachedInputPricing && (
@@ -373,20 +414,20 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                           >
                             <Flexbox horizontal align={'center'} gap={2}>
                               <Icon icon={CircleFadingArrowUp} size={'small'} />
-                              <PriceValue prefix="$" price={formatPrice!.cachedInput} />
+                              <PriceValue prefix={pricePrefix} price={formatPrice!.cachedInput} />
                             </Flexbox>
                           </Tooltip>
                         )}
                         <Tooltip title={getPricingTooltip('input', formatPrice!.input.current)}>
                           <Flexbox horizontal align={'center'} gap={2}>
                             <Icon icon={ArrowUpFromDot} size={'small'} />
-                            <PriceValue prefix="$" price={formatPrice!.input} />
+                            <PriceValue prefix={pricePrefix} price={formatPrice!.input} />
                           </Flexbox>
                         </Tooltip>
                         <Tooltip title={getPricingTooltip('output', formatPrice!.output.current)}>
                           <Flexbox horizontal align={'center'} gap={2}>
                             <Icon icon={ArrowDownToDot} size={'small'} />
-                            <PriceValue prefix="$" price={formatPrice!.output} />
+                            <PriceValue prefix={pricePrefix} price={formatPrice!.output} />
                           </Flexbox>
                         </Tooltip>
                       </Flexbox>
@@ -394,9 +435,9 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                 </AccordionHeader>
                 <AccordionPanel>
                   <Flexbox gap={8}>
-                    {approximatePriceLabel && (
+                    {approximatePrice && (
                       <Flexbox className={styles.row} style={{ fontWeight: 500 }}>
-                        {approximatePriceLabel}
+                        {approximatePrice}
                       </Flexbox>
                     )}
                     {pricingGroups.map(({ group, units }) => (
@@ -415,22 +456,31 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
                             key={unit.name}
                           >
                             <Flexbox horizontal align={'center'} gap={6}>
-                              {UNIT_ICON_MAP[unit.name] && (
-                                <Icon icon={UNIT_ICON_MAP[unit.name]!} size={'small'} />
-                              )}
+                              {!(isSingleTextRate && unit.name === 'textInput') &&
+                                UNIT_ICON_MAP[unit.name] && (
+                                  <Icon icon={UNIT_ICON_MAP[unit.name]!} size={'small'} />
+                                )}
                               <span>
-                                {t(`ModelSwitchPanel.detail.pricing.unit.${unit.name}` as any)}
+                                {isSingleTextRate && unit.name === 'textInput'
+                                  ? t('ModelSwitchPanel.detail.pricing.credits.coefficientLabel')
+                                  : t(`ModelSwitchPanel.detail.pricing.unit.${unit.name}` as any)}
                               </span>
                             </Flexbox>
                             <PriceValue
-                              prefix="$"
+                              prefix={pricePrefix}
                               price={formatUnitPrice(unit)}
+                              showPiIcon={isPiAmountUnit(unit.unit)}
                               suffix={getUnitPriceSuffix(unit.unit)}
                             />
                           </Flexbox>
                         ))}
                       </Flexbox>
                     ))}
+                    {reasoningHint && (
+                      <Flexbox className={styles.row} style={{ color: cssVar.colorWarning }}>
+                        {reasoningHint}
+                      </Flexbox>
+                    )}
                   </Flexbox>
                 </AccordionPanel>
               </AccordionItem>

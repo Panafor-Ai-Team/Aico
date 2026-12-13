@@ -10,6 +10,7 @@ import { registerGenerateCommand } from './generate';
 
 const { mockTrpcClient } = vi.hoisted(() => ({
   mockTrpcClient: {
+    aicoBilling: { getMyWallet: { query: vi.fn() } },
     aiModel: {
       getAiProviderModelList: { query: vi.fn() },
     },
@@ -81,6 +82,9 @@ describe('generate command', () => {
         }
       }
     }
+    mockTrpcClient.aicoBilling.getMyWallet.query.mockResolvedValue({
+      preferredBillingSource: 'personal',
+    });
   });
 
   afterEach(() => {
@@ -706,6 +710,16 @@ describe('generate command', () => {
   });
 
   describe('image', () => {
+    it('does not create a topic if the preferred organization is missing', async () => {
+      mockTrpcClient.aicoBilling.getMyWallet.query.mockResolvedValue({
+        preferredBillingSource: 'organization',
+        preferredOrganizationId: null,
+      });
+      await expect(
+        createProgram().parseAsync(['node', 'test', 'generate', 'image', 'a bird']),
+      ).rejects.toThrow(/billing/i);
+      expect(mockTrpcClient.generationTopic.createTopic.mutate).not.toHaveBeenCalled();
+    });
     it('should create image generation', async () => {
       mockTrpcClient.generationTopic.createTopic.mutate.mockResolvedValue('topic-1');
       mockTrpcClient.image.createImage.mutate.mockResolvedValue({
@@ -734,6 +748,7 @@ describe('generate command', () => {
       });
       expect(mockTrpcClient.image.createImage.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
+          aicoBilling: { source: 'personal' },
           generationTopicId: 'topic-1',
           model: 'dall-e-3',
           params: { prompt: 'a cute cat' },
@@ -869,6 +884,10 @@ describe('generate command', () => {
 
   describe('video', () => {
     it('should create video generation', async () => {
+      mockTrpcClient.aicoBilling.getMyWallet.query.mockResolvedValue({
+        preferredBillingSource: 'organization',
+        preferredOrganizationId: 'org_1',
+      });
       mockTrpcClient.generationTopic.createTopic.mutate.mockResolvedValue('topic-2');
       mockTrpcClient.video.createVideo.mutate.mockResolvedValue({
         data: { generationId: 'gen-v1' },
@@ -890,6 +909,7 @@ describe('generate command', () => {
 
       expect(mockTrpcClient.video.createVideo.mutate).toHaveBeenCalledWith(
         expect.objectContaining({
+          aicoBilling: { source: 'organization', organizationId: 'org_1' },
           generationTopicId: 'topic-2',
           model: 'gen-3',
           params: { prompt: 'a dancing cat' },

@@ -1,12 +1,11 @@
 'use client';
 
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { Alert, Text } from '@lobehub/ui';
-import { createStaticStyles } from '@lobehub/ui';
+import { Alert, Block, createStaticStyles, Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { videoProviderLabel } from '../../defaultModel';
 import type { GetVideoModelParametersParams, GetVideoModelParametersState } from '../../types';
 import { formatDuration } from '../utils/formatDuration';
 
@@ -140,7 +139,7 @@ export const GetVideoModelParametersRender = memo<
           <Flexbox flex={1} gap={1}>
             <span className={styles.modelName}>{displayName}</span>
             <span className={styles.modelId}>
-              {pluginState.provider}/{pluginState.model}
+              {videoProviderLabel(pluginState.provider)}/{pluginState.model}
             </span>
           </Flexbox>
           <Flexbox horizontal align={'center'} className={styles.headerMeta} gap={8}>

@@ -1,6 +1,5 @@
 import type { RuntimeVideoGenParams, VideoModelParamsSchema } from 'model-bank';
 import { extractVideoDefaultValues, resolveVideoModelParamsSchema } from 'model-bank';
-import { limitVideoParamsToSingleImage } from 'model-bank/videoParameters';
 
 import {
   DEFAULT_VIDEO_MODEL_PROVIDER,
@@ -57,7 +56,10 @@ const resolveReferenceParams = (
   let accepted = 0;
 
   if (references.length > 0) {
-    if (schemaRecord.imageUrls) {
+    if (schemaRecord.imageUrl && (endImageUrl || args.imageUrl || args.parameters?.imageUrl)) {
+      params.imageUrl = references[0];
+      accepted = 1;
+    } else if (schemaRecord.imageUrls) {
       const maxCount = schemaRecord.imageUrls.maxCount ?? references.length;
       params.imageUrls = references.slice(0, maxCount);
       accepted = (params.imageUrls as string[]).length;
@@ -211,7 +213,7 @@ export const resolveVideoRequest = (
   args: GenerateVideoParams,
   parameters?: VideoModelParamsSchema,
 ) => {
-  const schema = limitVideoParamsToSingleImage(resolveVideoModelParamsSchema(parameters));
+  const schema = resolveVideoModelParamsSchema(parameters);
   const { ignoredReferenceCount, params: referenceParams } = resolveReferenceParams(args, schema);
   const { notes, params: settingParams } = resolveOutputSettings(args, schema);
   const callerParams = Object.fromEntries(

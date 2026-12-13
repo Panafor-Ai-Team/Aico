@@ -1,5 +1,6 @@
 // @vitest-environment node
 import type * as BusinessConst from '@lobechat/business-const';
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 // The consent screen shows these names to the person signing in, so they name
@@ -25,11 +26,11 @@ afterEach(() => {
 });
 
 describe('OIDC default clients', () => {
-  it('keep the upstream names under default branding', async () => {
+  it('name the deployment apps under default branding', async () => {
     const names = await loadClientNames();
 
-    expect(names['lobehub-desktop']).toBe('LobeHub Desktop');
-    expect(names['lobehub-mobile']).toBe('LobeHub Mobile');
+    expect(names['lobehub-desktop']).toBe(`${BRANDING_NAME} Desktop`);
+    expect(names['lobehub-mobile']).toBe(`${BRANDING_NAME} Mobile`);
   });
 
   it("name the deployment's own desktop and mobile apps under custom branding", async () => {

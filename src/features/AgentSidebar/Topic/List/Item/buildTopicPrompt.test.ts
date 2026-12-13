@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { describe, expect, it } from 'vitest';
 
 import { buildTopicPrompt } from './buildTopicPrompt';
@@ -6,9 +7,9 @@ describe('buildTopicPrompt', () => {
   it('includes title, id and the CLI read command', () => {
     expect(buildTopicPrompt({ id: 'tpc_1', title: ' Debug CI ' })).toBe(
       [
-        'LobeHub topic: Debug CI (tpc_1)',
+        `${BRANDING_NAME} topic: Debug CI (tpc_1)`,
         '',
-        'Use the LobeHub CLI to read the full conversation history of this topic:',
+        `Use the ${BRANDING_NAME} CLI to read the full conversation history of this topic:`,
         '',
         'lh topic view tpc_1 -L 500',
         '',
@@ -19,7 +20,9 @@ describe('buildTopicPrompt', () => {
 
   it('falls back to the bare id when the title is blank', () => {
     expect(
-      buildTopicPrompt({ id: 'tpc_1', title: '  ' }).startsWith('LobeHub topic: tpc_1\n\n'),
+      buildTopicPrompt({ id: 'tpc_1', title: '  ' }).startsWith(
+        `${BRANDING_NAME} topic: tpc_1\n\n`,
+      ),
     ).toBe(true);
   });
 

@@ -1,5 +1,6 @@
 'use client';
 
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { Switch } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { memo } from 'react';
@@ -26,7 +27,7 @@ const Analytics = memo(() => {
             }}
           />
         ),
-        desc: t('analytics.telemetry.desc'),
+        desc: t('analytics.telemetry.desc', { appName: BRANDING_NAME }),
         label: t('analytics.telemetry.title'),
         minWidth: undefined,
       },

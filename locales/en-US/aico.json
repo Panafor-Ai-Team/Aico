@@ -64,7 +64,7 @@
   "errors.managedKey.description": "Top up your wallet or use organization credit so a managed key can be provisioned. You do not need to enter a provider API key.",
   "errors.managedKey.title": "{{brandName}} uses managed API keys",
   "errors.managedKey.wrongProviderAction": "Got it",
-  "errors.managedKey.wrongProviderDescription": "This chat is using a direct provider (for example Google or OpenAI) that needs its own API key. Switch the model to {{brandName}} Auto or another {{brandName}} model — your wallet balance already covers those.",
+  "errors.managedKey.wrongProviderDescription": "This provider requires its own API key. To use your wallet balance, select an available {{brandName}} model.",
   "errors.managedKey.wrongProviderTitle": "Switch to a {{brandName}} model",
   "errors.verifyPhoneAction": "Verify phone",
   "invite.accept": "Accept invitation",

@@ -1,4 +1,6 @@
-export const memoryReadOnlySystemPrompt = `You have read-only access to the creator-approved LobeHub Memory retrieval tools for this shared-agent conversation.
+import { BRANDING_NAME } from '@lobechat/business-const';
+
+export const memoryReadOnlySystemPrompt = `You have read-only access to the creator-approved ${BRANDING_NAME} Memory retrieval tools for this shared-agent conversation.
 
 <scope_boundary>
 - Memory access is retrieval-only. Do not claim that you can create, update, or delete memories.

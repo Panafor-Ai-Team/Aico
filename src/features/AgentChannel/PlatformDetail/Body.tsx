@@ -1,5 +1,6 @@
 'use client';
 
+import { BRANDING_NAME } from '@lobechat/business-const';
 import {
   Button,
   confirmModal,
@@ -308,7 +309,7 @@ const Body = memo<BodyProps>(
           ) : (
             <>
               <QuickSetupSection
-                appName={quickSetupAppName || 'LobeHub'}
+                appName={quickSetupAppName || BRANDING_NAME}
                 disabled={disabled}
                 form={form}
                 hasConfig={hasConfig}

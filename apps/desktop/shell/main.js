@@ -19,10 +19,18 @@ const lastResort = (error) => {
     app
       .whenReady()
       .then(() => {
-        dialog.showErrorBox(
-          'LobeHub',
-          `LobeHub failed to start. Please download and reinstall the latest version.\n\n${DOWNLOAD_URL}`,
-        );
+        let strings;
+        try {
+          strings = require('./locale').getShellLocale(app.getLocale?.()).strings;
+        } catch {
+          // A damaged translation bundle can be the reason rescue itself failed.
+          const appName = app.getName();
+          strings = {
+            appName,
+            rescueReinstall: `${appName} failed to start. Please reinstall the latest version.`,
+          };
+        }
+        dialog.showErrorBox(strings.appName, `${strings.rescueReinstall}\n\n${DOWNLOAD_URL}`);
         return shell.openExternal(DOWNLOAD_URL);
       })
       .catch(() => {})

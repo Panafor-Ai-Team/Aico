@@ -1,3 +1,5 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
+
 const content = `# lh connector (alias: lh mcp) - MCP Connector Management
 
 Add and manage MCP servers as connectors. Each connector stores its server endpoint and credentials, and its tool list is synced so agents can call those tools. \`lh mcp\` is an alias: \`lh mcp list\` and \`lh connector list\` run the same command.
@@ -38,7 +40,7 @@ stdio connectors accept no \`--auth\` or \`--header\`. Their command and argumen
 
 When the person asks you to connect an app or MCP server, or a task needs one that is not connected, prefer \`lh connector request\` over \`add\`: it posts a card in the current Channel conversation, and the person connects with one click (OAuth runs in their app, no URL or key passes through chat). It only works inside a Channel run.
 
-- \`<identifier>\` - A catalog identifier (LobeHub, Composio or official MCP, e.g. \`github\`, \`notion\`, \`sentry\`)
+- \`<identifier>\` - A catalog identifier (${BRANDING_NAME}, Composio or official MCP, e.g. \`github\`, \`notion\`, \`sentry\`)
 - \`--url <url>\` - The https MCP endpoint of a server outside the catalog; then also \`--name <name>\` and \`--auth <none|oauth>\` (default \`oauth\`)
 - \`--reason <text>\` - One short sentence on what you will do with it, shown on the card
 - \`--request-key <key>\` - Reuse to retry without posting twice

@@ -4,6 +4,7 @@ import { filterOrgScopedImageModels } from './orgScopedImageModels';
 
 const catalog = [
   { id: 'meta/muse-image', type: 'image' },
+  { id: 'gpt-image-2', type: 'image' },
   { id: 'granted/image-model', type: 'image' },
   { id: 'ungranted/image-model', type: 'image' },
   { id: 'granted/chat-model', type: 'chat' },
@@ -16,7 +17,7 @@ describe('filterOrgScopedImageModels', () => {
       'granted/chat-model',
     ]);
 
-    expect(result.map((model) => model.id)).toEqual(['meta/muse-image', 'granted/image-model']);
+    expect(result.map((model) => model.id)).toEqual(['gpt-image-2', 'granted/image-model']);
   });
 
   it('drops team-granted models the platform admin disabled', () => {
@@ -36,12 +37,12 @@ describe('filterOrgScopedImageModels', () => {
   it('always keeps the product default image model, even for a team that never granted it', () => {
     const result = filterOrgScopedImageModels(catalog, ['granted/image-model']);
 
-    expect(result.map((model) => model.id)).toContain('meta/muse-image');
+    expect(result.map((model) => model.id)).toContain('gpt-image-2');
   });
 
   it('returns the default alone when the team grants no image model', () => {
     expect(filterOrgScopedImageModels(catalog, []).map((model) => model.id)).toEqual([
-      'meta/muse-image',
+      'gpt-image-2',
     ]);
   });
 });

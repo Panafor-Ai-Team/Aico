@@ -6,6 +6,7 @@ import { Notification } from 'electron';
 
 import type { App } from '@/core/App';
 import { createLogger } from '@/utils/logger';
+import branding from '~common/branding.json';
 
 const logger = createLogger('controllers:NotificationCtr');
 
@@ -100,4 +101,14 @@ export const showElectronNotification = ({
       resolve({ success: true });
     }, 100);
   });
+};
+
+/** Both the native controller and the macOS fallback send this notification. */
+export const showPermissionNotification = (app: App) => {
+  const t = app.i18n.ns('dialog');
+  const appName = app.i18n.getCurrentLanguage().startsWith('fa') ? branding.nameFa : branding.name;
+  new Notification({
+    body: t('notification.testBody', { appName }),
+    title: t('notification.testTitle'),
+  }).show();
 };

@@ -66,7 +66,7 @@ export const createWakeDutyJudge = ({
   userId,
   workspaceId,
 }: CreateWakeClassifyOptions): WakeDutyJudge => {
-  const getRuntime = createRuntimeCache({ db, provider, userId, workspaceId });
+  const getRuntime = createRuntimeCache({ db, model, provider, userId, workspaceId });
   const tracing = (schemaName: string) =>
     ({
       agentId,

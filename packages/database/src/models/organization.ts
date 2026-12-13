@@ -1,4 +1,4 @@
-import { OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { and, count, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
 
 import {
@@ -33,6 +33,11 @@ import {
   periodToOpenRouterLimitReset,
 } from '../utils/aicoMoney';
 import { randomSlug } from '../utils/idGenerator';
+import {
+  lockTeamForModelChange,
+  resolveTeamModelIds,
+  upgradeTeamDefaults,
+} from '../utils/teamModelDefaults';
 import { measuredCostSql } from './aicoUsageLedger';
 
 export type OrgMemberRole = 'owner' | 'admin' | 'member';
@@ -94,13 +99,7 @@ const INVITE_TTL_MS = 72 * 60 * 60 * 1000;
 export const DEFAULT_TEAM_NAME = 'Unspecified';
 export const DEFAULT_TEAM_SLUG = 'unspecified';
 
-/** Cheap OpenRouter chat models granted to new Unspecified teams by default. */
-export const DEFAULT_TEAM_MODEL_IDS = [
-  OPENROUTER_AUTO_MODEL_ID,
-  'openai/gpt-4o-mini',
-  'google/gemini-2.0-flash-001',
-  'deepseek/deepseek-chat-v3-0324',
-] as const;
+export const DEFAULT_TEAM_MODEL_IDS = [DEFAULT_MODEL] as const;
 
 const slugify = (name: string): string => {
   const base = name
@@ -1011,7 +1010,11 @@ export class OrganizationModel {
 
   listPendingInvites = async (orgId: string) => {
     return this.db.query.organizationInvites.findMany({
-      where: and(eq(organizationInvites.orgId, orgId), eq(organizationInvites.status, 'pending')),
+      where: and(
+        eq(organizationInvites.orgId, orgId),
+        eq(organizationInvites.status, 'pending'),
+        gte(organizationInvites.expiresAt, new Date()),
+      ),
       orderBy: [desc(organizationInvites.createdAt)],
     });
   };
@@ -1289,15 +1292,8 @@ export class OrganizationModel {
   };
 
   setTeamModelAccess = async (params: { modelIds: string[]; orgId: string; teamId: string }) => {
-    const team = await this.db.query.organizationTeams.findFirst({
-      where: and(
-        eq(organizationTeams.id, params.teamId),
-        eq(organizationTeams.orgId, params.orgId),
-      ),
-    });
-    if (!team) throw new Error('TEAM_NOT_FOUND');
-
     return this.db.transaction(async (tx) => {
+      await lockTeamForModelChange(tx, params);
       await tx
         .delete(modelAccessRules)
         .where(and(eq(modelAccessRules.teamId, params.teamId), eq(modelAccessRules.scope, 'team')));
@@ -1328,15 +1324,10 @@ export class OrganizationModel {
     orgId: string;
     teamId: string;
   }) => {
-    const team = await this.db.query.organizationTeams.findFirst({
-      where: and(
-        eq(organizationTeams.id, params.teamId),
-        eq(organizationTeams.orgId, params.orgId),
-      ),
-    });
-    if (!team) throw new Error('TEAM_NOT_FOUND');
-
     await this.db.transaction(async (tx) => {
+      const team = await lockTeamForModelChange(tx, params);
+      // Persist legacy defaults before toggling the model shown in the editor.
+      if (team.isDefault) await upgradeTeamDefaults(tx, team, true);
       // No unique index on (team, model): delete first so repeating "on" stays one rule.
       await tx
         .delete(modelAccessRules)
@@ -1360,6 +1351,14 @@ export class OrganizationModel {
     return { enabled: params.enabled, modelId: params.modelId };
   };
 
+  getTeamModelIds = async (team: Pick<OrganizationTeamItem, 'id' | 'isDefault'>) => {
+    const rules = await this.getTeamModelAccess(team.id);
+    return resolveTeamModelIds(
+      team.isDefault,
+      rules.map((rule) => rule.modelId),
+    );
+  };
+
   getTeamModelAccess = async (teamId: string) => {
     return this.db.query.modelAccessRules.findMany({
       where: and(eq(modelAccessRules.teamId, teamId), eq(modelAccessRules.scope, 'team')),
@@ -1379,7 +1378,7 @@ export class OrganizationModel {
    */
   getAllowedModelsForMember = async (orgMemberId: string): Promise<string[] | null> => {
     const rows = await this.db
-      .select({ modelId: modelAccessRules.modelId, teamId: organizationTeams.id })
+      .select({ isDefault: organizationTeams.isDefault, modelId: modelAccessRules.modelId })
       .from(organizationTeamMembers)
       .innerJoin(organizationTeams, eq(organizationTeams.id, organizationTeamMembers.teamId))
       .leftJoin(
@@ -1392,9 +1391,10 @@ export class OrganizationModel {
     if (rows.length === 0) return null;
 
     // Team with no rules leaves a single NULL modelId row → empty allow-list.
-    return rows
+    const ids = rows
       .map((row) => row.modelId)
       .filter((modelId): modelId is string => typeof modelId === 'string');
+    return resolveTeamModelIds(rows[0].isDefault, ids);
   };
 
   // ─── Member budgets / credit allocation ────────────────────────────

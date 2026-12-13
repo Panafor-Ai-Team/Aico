@@ -680,6 +680,38 @@ describe('GatewayConnectionService auth recovery', () => {
   });
 
   describe('workspace connection', () => {
+    it('reads active and saved endpoints from the asynchronous configuration', async () => {
+      const info = vi.spyOn(service, 'getEndpointInfo');
+      info.mockResolvedValueOnce({ endpoint: { source: 'server', url: SESSION.endpoint.url } });
+      expect(await service.isConfigured()).toBe(true);
+      info.mockResolvedValueOnce({ manualUrl: SESSION.endpoint.url });
+      expect(await service.isConfigured()).toBe(true);
+      info.mockResolvedValueOnce({});
+      expect(await service.isConfigured()).toBe(false);
+    });
+
+    it('opens the workspace connection with the enrolled session endpoint', async () => {
+      const client = createFakeClient();
+      const construct = vi.fn(function () {
+        return client;
+      });
+      vi.doMock('@lobechat/device-gateway-client', () => ({ GatewayClient: construct }));
+      try {
+        bindClient();
+        const identity = { deviceId: 'shared' };
+        (service as any).resolveWorkspaceDeviceIdentity = async () => identity;
+        await expect((service as any).openWorkspaceClient('ws-1', '', SESSION)).resolves.toEqual(
+          identity,
+        );
+        expect(construct).toHaveBeenCalledWith(
+          expect.objectContaining({ gatewayUrl: SESSION.endpoint.url, workspaceId: 'ws-1' }),
+        );
+        expect(client.connect).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.doUnmock('@lobechat/device-gateway-client');
+      }
+    });
+
     const setupWorkspace = (workspaceId: string) => {
       (service as any).session = { ...SESSION };
       const client = createFakeClient();

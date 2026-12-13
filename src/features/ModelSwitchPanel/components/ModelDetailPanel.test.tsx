@@ -245,6 +245,35 @@ describe('ModelDetailPanel pricing', () => {
     );
   });
 
+  it('isolates managed coefficients in RTL and never prefixes them with a dollar sign', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        enabledList={createEnabledList('cheapvibecode', textPricing)}
+        model="test-model"
+        provider="cheapvibecode"
+      />,
+    );
+
+    expect(container).not.toHaveTextContent('$');
+    expect(container.querySelector('bdi[dir="ltr"]')).toHaveTextContent('×');
+  });
+
+  it('shows the π token and per-image unit for managed media estimates', () => {
+    const { container } = render(
+      <ModelDetailPanel
+        enabledList={createEnabledList('cheapvibecode', imagePricing)}
+        model="test-model"
+        pricingMode="image"
+        provider="cheapvibecode"
+      />,
+    );
+
+    expect(container).not.toHaveTextContent('$');
+    expect(container).toHaveTextContent('~');
+    expect(container).toHaveTextContent('/img');
+    expect(container.querySelector('img[alt="π"]')).toBeInTheDocument();
+  });
+
   it('renders branding provider token pricing in dollars', () => {
     const { container } = render(
       <ModelDetailPanel

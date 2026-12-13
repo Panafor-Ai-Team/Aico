@@ -32,15 +32,16 @@ VideoRoutes.post(
   routeDoc({
     data: GenerationBatchCreatedSchema,
     description:
-      'Starts a video generation and answers 202 with the generation id while it runs; videos take minutes. Poll `GET /generations/{id}` until the status is `success` or `error`, or call `generations.wait(id)` in the SDK. Billing and quota follow the Video page. Each request is added to `topicId`, or to a new generation topic. A request the plan or budget refuses (insufficient credits, plan limit) is recorded as a generation that already failed: it comes back with the status `error` and the reason in the `error` field.',
+      'Choose the wallet in `aicoBilling`. Use source `personal` or supply source `organization` with its `organizationId`. Starts a video generation and answers 202 with the generation id while it runs; videos take minutes. Poll `GET /generations/{id}` until the status is `success` or `error`, or call `generations.wait(id)` in the SDK. Billing and quota follow the Video page. Each request is added to `topicId`, or to a new generation topic. A request the plan or budget refuses (insufficient credits, plan limit) is recorded as a generation that already failed: it comes back with the status `error` and the reason in the `error` field.',
     errors: [400, 404],
     operationId: 'videos.generate',
     requestExample: example(CreateVideoGenerationRequestSchema, {
+      aicoBilling: { source: 'personal' },
       aspectRatio: '16:9',
       duration: 5,
-      model: 'seedance-1-0-pro',
+      model: 'kling-video-v3',
       prompt: 'Waves rolling onto a beach at sunset, slow pan',
-      provider: 'volcengine',
+      provider: 'cheapvibecode',
     }),
     responseExample: {
       batchId: GENERATION_EXAMPLE.batchId,
@@ -49,9 +50,9 @@ VideoRoutes.post(
           ...GENERATION_EXAMPLE,
           asset: null,
           fileId: null,
-          model: 'seedance-1-0-pro',
+          model: 'kling-video-v3',
           prompt: 'Waves rolling onto a beach at sunset, slow pan',
-          provider: 'volcengine',
+          provider: 'cheapvibecode',
           status: 'pending',
           type: 'video',
         },

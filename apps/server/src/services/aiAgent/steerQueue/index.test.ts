@@ -442,3 +442,11 @@ describe('startQueuedFollowUp', () => {
     await expect(startQueuedFollowUp(ctx, finished({ topicId: 'tpc-1' }))).resolves.toBeUndefined();
   });
 });
+
+it('never merges adjacent messages for different payers', () => {
+  const first = followUp('a', 1, { aicoBilling: { source: 'personal' } });
+  const next = followUp('b', 2, {
+    aicoBilling: { source: 'organization', organizationId: 'team' },
+  });
+  expect(takeSameSenderFollowUps([first, next]).taken).toEqual([first]);
+});

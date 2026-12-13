@@ -1,3 +1,5 @@
+import { isManagedProviderId } from '@lobechat/business-const';
+
 import { DEFAULT_FILES_CONFIG } from '@/const/settings/knowledge';
 import { type SystemEmbeddingConfig } from '@/types/knowledgeBase';
 import { type FilesConfig } from '@/types/user/settings/filesConfig';
@@ -32,7 +34,9 @@ export const parseFilesConfig = (envString: string = ''): SystemEmbeddingConfig 
                 'Invalid environment variable format.  expected of the form embedding_model=provider/model',
               );
             }
-            config.embeddingModel = { model: model.trim(), provider: provider.trim() };
+            config.embeddingModel = isManagedProviderId(provider.trim())
+              ? { ...DEFAULT_FILES_CONFIG.embeddingModel }
+              : { model: model.trim(), provider: provider.trim() };
             break;
           }
           case 'reranker_model': {

@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { describe, expect, it, vi } from 'vitest';
 
 import { MessageExecutionRuntime } from './index';
@@ -235,6 +236,14 @@ describe('MessageExecutionRuntime.sendMessengerPush', () => {
 
     expect(output.success).toBe(success);
     expect(output.content).toMatch(content);
+  });
+
+  it('names the branded WeChat bot in the queued message instructions', async () => {
+    const output = await runtimeWith({
+      sendMessengerPush: vi.fn().mockResolvedValue({ status: 'queued' }),
+    }).sendMessengerPush({ content: 'hi', platform: 'wechat' });
+
+    expect(output.content).toContain(`${BRANDING_NAME} WeChat bot`);
   });
 
   it('reports the remaining WeChat quota', async () => {

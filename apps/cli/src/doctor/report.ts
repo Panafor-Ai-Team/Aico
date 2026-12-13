@@ -1,5 +1,6 @@
 import pc from 'picocolors';
 
+import { CLI_DISPLAY_NAME } from '../constants/identity';
 import { displayWidth } from '../utils/format';
 import type { CheckResult, CheckStatus, DoctorReport } from './types';
 import { CHECK_GROUP_ORDER, CHECK_GROUP_TITLES } from './types';
@@ -35,7 +36,7 @@ export function renderReport(report: DoctorReport, options: { verbose?: boolean 
   const titleWidth = Math.max(0, ...report.checks.map((c) => displayWidth(c.title)));
 
   lines.push(
-    `${pc.bold('LobeHub CLI doctor')} ${pc.dim(`· ${report.cli.version} · profile ${report.profile}`)}`,
+    `${pc.bold(`${CLI_DISPLAY_NAME} doctor`)} ${pc.dim(`· ${report.cli.version} · profile ${report.profile}`)}`,
     '',
   );
 

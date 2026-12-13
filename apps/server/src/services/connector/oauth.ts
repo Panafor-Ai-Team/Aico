@@ -288,7 +288,7 @@ export const resolveConnectorClient = async (params: {
   if (!metadata.registration_endpoint) {
     throw new Error(
       supportsCimd
-        ? 'This server only accepts Client ID Metadata Documents, which need LobeHub on a public HTTPS APP_URL. Provide the OAuth Client ID you registered with this server.'
+        ? `This server only accepts Client ID Metadata Documents, which need ${BRANDING_NAME} on a public HTTPS APP_URL. Provide the OAuth Client ID you registered with this server.`
         : 'This server supports neither Client ID Metadata Documents nor dynamic registration. Provide the OAuth Client ID you registered with this server.',
     );
   }

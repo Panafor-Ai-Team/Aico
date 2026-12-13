@@ -11,15 +11,16 @@ import {
   LOG_PROCESSES,
   MAX_LOG_GENERATIONS,
 } from '@/utils/structuredLog/layout';
+import branding from '~common/branding.json';
 
 /** Log lines older than this stay out of the bundle; one day covers "it broke earlier today". */
 export const DIAGNOSTICS_LOG_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 const pad = (value: number) => String(value).padStart(2, '0');
 
-/** `LobeHub-diagnostics-20261113-153012.zip`, in local time so it matches the user's clock. */
+/** `Panachat-diagnostics-20261113-153012.zip`, in local time so it matches the user's clock. */
 export const getDiagnosticsFileName = (now: Date) =>
-  `LobeHub-diagnostics-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`;
+  `${branding.name}-diagnostics-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.zip`;
 
 const exists = async (filePath: string) => {
   try {

@@ -249,13 +249,7 @@ export const mapOpenRouterModelCard = (
           model.id.includes('gpt-5.4') ||
           model.id.includes('gpt-5.5'))
       ) {
-        reasoningEffort = createReasoningEffortSettings([
-          'none',
-          'low',
-          'medium',
-          'high',
-          'xhigh',
-        ]);
+        reasoningEffort = createReasoningEffortSettings(['none', 'low', 'medium', 'high', 'xhigh']);
         extendParams.push('textVerbosity');
       } else if (hasReasoning && model.id.includes('gpt-5.1')) {
         reasoningEffort = createReasoningEffortSettings(['none', 'low', 'medium', 'high']);
@@ -365,6 +359,7 @@ export const mergeOpenRouterModelPages = (
   const byId = new Map<string, OpenRouterModelCard>();
   for (const page of pages) {
     for (const model of page) {
+      if (model.id === 'openrouter/auto') continue;
       byId.set(model.id, model);
     }
   }

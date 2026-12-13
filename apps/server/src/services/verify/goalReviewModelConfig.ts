@@ -8,7 +8,7 @@ import { TaskModel } from '@/database/models/task';
 import { AiInfraRepos } from '@/database/repositories/aiInfra';
 import type { LobeChatDatabase } from '@/database/type';
 import { getServerGlobalConfig } from '@/server/globalConfig';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 import { resolveGoalModelConfig } from '@/server/services/goal/modelConfig';
 
 import type { VerifyModelConfig } from './modelConfig';
@@ -59,7 +59,13 @@ const createReviewModelProbe = async (
     try {
       // Uses the same user/workspace vaults and deployment credentials as generation.
       // No paid probe call: missing credentials fail during runtime construction.
-      await initModelRuntimeFromDB(db, userId, config.provider, workspaceId);
+      await initServerModelRuntime({
+        db,
+        model: config.model,
+        provider: config.provider,
+        userId,
+        workspaceId,
+      });
       return config;
     } catch (error) {
       console.error('[goal-review] Could not initialize review provider:', config.provider, error);

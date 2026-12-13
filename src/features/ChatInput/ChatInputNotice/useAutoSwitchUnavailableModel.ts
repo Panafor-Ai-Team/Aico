@@ -1,14 +1,20 @@
-import { MANAGED_PROVIDER_IDS, OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import {
+  isRetiredManagedModel,
+  MANAGED_PROVIDER_IDS,
+  pickPreferredDefaultOpenRouterModelId,
+} from '@lobechat/business-const';
 import { useEffect } from 'react';
 
 import { useAgentId } from '@/features/ChatInput/hooks/useAgentId';
 import { useAgentModelSelection } from '@/features/ChatInput/hooks/useAgentModelSelection';
+import { useTopicModel } from '@/features/ChatInput/hooks/useEffectiveModel';
+import { useTopicId } from '@/features/ChatInput/hooks/useTopicId';
 import { useEnabledChatModelsState } from '@/hooks/useEnabledChatModels';
+import { useEventCallback } from '@/hooks/useEventCallback';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useChatStore } from '@/store/chat';
-import { topicSelectors } from '@/store/chat/slices/topic/selectors';
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
 interface ModelSelection {
@@ -41,6 +47,7 @@ export const isModelInList = (
   model: string,
   provider: string,
 ): boolean => {
+  if (isRetiredManagedModel(provider, model)) return false;
   if (list.find((item) => item.id === provider)?.children.some((item) => item.id === model)) {
     return true;
   }
@@ -51,23 +58,17 @@ export const isModelInList = (
   );
 };
 
-/**
- * Fallback model when the current one leaves the enabled list. Prefers the
- * Auto meta-router (always allow-listed in org mode, the product default
- * elsewhere), else the first listed chat model. Undefined when the list is
- * empty (then the unavailable-model notice stays).
- */
+// Never manufacture a fallback outside the user's confirmed, scoped list.
+// User-configured providers retain their own model names and ordering.
 export const pickUnavailableModelFallback = (
   list: EnabledProviderWithModels[],
 ): ModelSelection | undefined => {
   for (const item of list) {
-    const auto = item.children.find((child) => child.id === OPENROUTER_AUTO_MODEL_ID);
-    if (auto) return { model: auto.id, provider: item.id };
+    const model = isManagedRuntimeProviderId(item.id)
+      ? pickPreferredDefaultOpenRouterModelId(item.children.map((child) => child.id))
+      : item.children[0]?.id;
+    if (model) return { model, provider: item.id };
   }
-  const first = list.find((item) => item.children.length > 0);
-  const child = first?.children[0];
-  if (!first || !child) return undefined;
-  return { model: child.id, provider: first.id };
 };
 
 /**
@@ -94,8 +95,11 @@ export const useAutoSwitchUnavailableModel = () => {
   const agentId = useAgentId();
   const { canSelectModel, isPreferenceLoading, model, provider, selectionPolicy, selectModel } =
     useAgentModelSelection(agentId);
-  const activeTopicId = useChatStore((s) => s.activeTopicId);
-  const topicPin = useChatStore(topicSelectors.activeTopicModel);
+  // Repair this composer's selection, including a carried-over pin before the
+  // first message. A side panel must never rewrite the outer chat's topic.
+  const topicId = useTopicId();
+  const topicPin = useTopicModel();
+  const setPendingNewTopicModel = useChatStore((s) => s.setPendingNewTopicModel);
   const updateTopicModel = useChatStore((s) => s.updateTopicModel);
   const {
     isDataConfirmed,
@@ -126,24 +130,43 @@ export const useAutoSwitchUnavailableModel = () => {
     !!topicPin &&
     !isModelInList(enabledChatModelList, topicPin.model, topicPin.provider);
 
+  const fallback =
+    agentMissing || pinMissing ? pickUnavailableModelFallback(enabledChatModelList) : undefined;
+  const nextModel = fallback?.model;
+  const nextProvider = fallback?.provider;
+  const selectAgentModel = useEventCallback(selectModel);
+
+  // Saving a pin updates the store before the async write finishes. Depend on
+  // the actual selection, so re-renders cannot queue the same repair again.
   useEffect(() => {
-    if (!isSettled || (!agentMissing && !pinMissing)) return;
-    const fallback = pickUnavailableModelFallback(enabledChatModelList);
-    if (!fallback) return;
-    if (agentMissing && canSelectModel) void selectModel(fallback);
-    // Re-pin the topic when ITS pin was the missing one. Topic rows are
-    // per-user state (unlike shared agent config), so this is safe even for
-    // locked selections — the alternative is every send failing.
-    if (activeTopicId && topicPin && pinMissing) void updateTopicModel(activeTopicId, fallback);
+    if (agentMissing && canSelectModel && nextModel && nextProvider) {
+      void selectAgentModel({ model: nextModel, provider: nextProvider });
+    }
   }, [
-    activeTopicId,
+    agentId,
     agentMissing,
     canSelectModel,
-    enabledChatModelList,
-    isSettled,
+    model,
+    provider,
+    nextModel,
+    nextProvider,
+    selectAgentModel,
+  ]);
+
+  useEffect(() => {
+    if (!pinMissing || !nextModel || !nextProvider) return;
+    const replacement = { model: nextModel, provider: nextProvider };
+    if (topicId) void updateTopicModel(topicId, replacement);
+    else setPendingNewTopicModel({ agentId, ...replacement });
+  }, [
+    agentId,
     pinMissing,
-    selectModel,
-    topicPin,
+    nextModel,
+    nextProvider,
+    setPendingNewTopicModel,
+    topicId,
+    topicPin?.model,
+    topicPin?.provider,
     updateTopicModel,
   ]);
 };

@@ -324,3 +324,29 @@ describe('resolveListGuardOptions', () => {
     expect(resolveListGuardOptions(true, featuredModels)).toBeUndefined();
   });
 });
+
+it('drops retired managed models before building featured rows, rail entries or search', () => {
+  const models = [
+    provider('cheapvibecode', [model('cheapvibecode/auto'), model('glm-5.3-flash')]),
+    provider('openrouter', [model('openrouter/auto'), model('openai/gpt-4o-mini')]),
+    provider('aico', [model('auto')]),
+  ];
+  const featuredModels = [{ modelId: 'cheapvibecode/auto', providerId: 'cheapvibecode' }];
+  const view = buildListItems(models, { featuredModels });
+  expect(listedIds(view)).toEqual(['glm-5.3-flash']);
+  expect(providerIds(view)).toEqual(['cheapvibecode']);
+  expect(listedIds(buildListItems(models, { featuredModels, searchKeyword: 'auto' }))).toEqual([]);
+});
+
+it('keeps a custom auto model and distinct model ids with the same branded label searchable', () => {
+  const models = [
+    provider('external', [model('auto', 'My automatic model')]),
+    provider('cheapvibecode', [model('cheapvibecode/example')]),
+    provider('external-2', [model('openrouter/example')]),
+  ];
+  expect(listedIds(buildListItems(models, { searchKeyword: 'automatic' }))).toEqual(['auto']);
+  expect(listedIds(buildListItems(models, { searchKeyword: 'example' }))).toEqual([
+    'cheapvibecode/example',
+    'openrouter/example',
+  ]);
+});

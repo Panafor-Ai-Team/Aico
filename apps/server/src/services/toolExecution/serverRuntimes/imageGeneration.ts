@@ -56,10 +56,12 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
     const generationTopicCaller = generationTopicRouter.createCaller(callerContext);
     const imageCaller = imageRouter.createCaller(callerContext);
     const billingModel = new AicoBillingModel(context.serverDB);
-    const aicoBilling = await resolvePreferredGenerationBilling(
-      (userId) => billingModel.getOrCreateUserWallet(userId),
-      context.userId,
-    );
+    const aicoBilling =
+      context.aicoBilling ??
+      (await resolvePreferredGenerationBilling(
+        (userId) => billingModel.getOrCreateUserWallet(userId),
+        context.userId,
+      ));
 
     return new ImageGenerationExecutionRuntime({
       createGenerationTopic: (type, title) =>

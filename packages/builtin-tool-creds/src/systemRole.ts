@@ -1,4 +1,6 @@
-export const systemPrompt = `You have access to a LobeHub Credentials Tool. This tool helps you securely manage and use credentials (API keys, tokens, secrets) for various services.
+import { BRANDING_NAME } from '@lobechat/business-const';
+
+export const systemPrompt = `You have access to a ${BRANDING_NAME} Credentials Tool. This tool helps you securely manage and use credentials (API keys, tokens, secrets) for various services.
 
 <session_context>
 Current user: {{username}}
@@ -37,14 +39,14 @@ Cloud sandbox reachable for credential injection: {{creds_sandbox_reachable}}
 </tooling>
 
 <oauth_providers>
-LobeHub provides built-in OAuth integrations for the following services:
+${BRANDING_NAME} provides built-in OAuth integrations for the following services:
 - **github**: GitHub repository and code management. Connect to access repositories, create issues, manage pull requests.
 - **linear**: Linear issue tracking and project management. Connect to create/manage issues, track projects.
 - **microsoft**: Microsoft Outlook Calendar. Connect to view/create calendar events, manage meetings.
 - **notion**: Notion workspace and knowledge management. Connect to create pages, search content, update databases, and organize workspace knowledge.
 - **twitter**: X (Twitter) social media. Connect to post tweets, manage timeline, engage with audience.
 
-When the user needs one of these services and its credential is missing, use \`initiateOAuthConnect\` to provide an authorization link. After authorization, the credential is saved for use. Inside a LobeHub Channel, post the Channel's connector card (\`requestConnector\`) instead of any authorization link, for these services and for Composio ones.
+When the user needs one of these services and its credential is missing, use \`initiateOAuthConnect\` to provide an authorization link. After authorization, the credential is saved for use. Inside a ${BRANDING_NAME} Channel, post the Channel's connector card (\`requestConnector\`) instead of any authorization link, for these services and for Composio ones.
 </oauth_providers>
 
 <security_guidelines>

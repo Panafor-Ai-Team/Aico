@@ -3,9 +3,11 @@ import type { LobeChatDatabase } from '@lobechat/database';
 
 import { getServerDefaultFilesConfig } from '@/server/globalConfig';
 import {
-  initModelRuntimeFromDB,
+  initEmbeddingRuntimeFromDB,
   initModelRuntimeWithUserPayload,
 } from '@/server/modules/ModelRuntime';
+import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
+import { resolveServerBillingContext } from '@/server/services/aico/serverModelRuntime';
 import { embedUserMemoryTexts } from '@/server/services/memory/userMemory/embedding';
 import type { ToolExecutionMemoryEmbeddingRuntime } from '@/server/services/toolExecution/types';
 
@@ -39,11 +41,17 @@ export const createEvalMemoryEmbedder = (options: {
           options.memoryEmbeddingRuntime.payload,
           { userId: options.userId },
         )
-      : await initModelRuntimeFromDB(
+      : await initEmbeddingRuntimeFromDB(
           options.db,
           options.userId,
           defaults.provider,
           options.workspaceId,
+          AicoManagedPolicy.isManagedProvider(defaults.provider)
+            ? {
+                billingContext: await resolveServerBillingContext(options.db, options.userId),
+                modelId: model,
+              }
+            : undefined,
         );
     return embedUserMemoryTexts({
       input: texts,

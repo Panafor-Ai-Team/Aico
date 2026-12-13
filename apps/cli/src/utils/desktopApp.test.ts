@@ -92,9 +92,9 @@ describe('desktopApp shim', () => {
 describe('schemeFor', () => {
   it('should keep stable on the bare scheme and suffix the channels', () => {
     // A nightly and a stable install coexist; each handoff addresses its own.
-    expect(schemeFor({ ...location, channel: 'stable' })).toBe('lobehub');
-    expect(schemeFor({ ...location, channel: 'beta' })).toBe('lobehub-beta');
-    expect(schemeFor({ ...location, channel: 'nightly' })).toBe('lobehub-nightly');
+    expect(schemeFor({ ...location, channel: 'stable' })).toBe('panachat');
+    expect(schemeFor({ ...location, channel: 'beta' })).toBe('panachat-beta');
+    expect(schemeFor({ ...location, channel: 'nightly' })).toBe('panachat-nightly');
   });
 });
 
@@ -109,14 +109,14 @@ describe('platformExecutableNames', () => {
   it('should use one constant Windows binary for every channel', () => {
     // electron-builder pins `win.executableName`; only the product — and with
     // it the install directory — carries the channel suffix.
-    expect(platformExecutableNames('stable', 'win32')).toEqual(['LobeHub.exe']);
-    expect(platformExecutableNames('beta', 'win32')).toEqual(['LobeHub.exe']);
-    expect(platformExecutableNames('nightly', 'win32')).toEqual(['LobeHub.exe']);
+    expect(platformExecutableNames('stable', 'win32')).toEqual(['Panachat.exe']);
+    expect(platformExecutableNames('beta', 'win32')).toEqual(['Panachat.exe']);
+    expect(platformExecutableNames('nightly', 'win32')).toEqual(['Panachat.exe']);
   });
 
   it('should follow the product name on Linux', () => {
-    expect(platformExecutableNames('stable', 'linux')).toContain('LobeHub');
-    expect(platformExecutableNames('nightly', 'linux')).toContain('LobeHub-Nightly');
+    expect(platformExecutableNames('stable', 'linux')).toContain('Panachat');
+    expect(platformExecutableNames('nightly', 'linux')).toContain('Panachat-Nightly');
   });
 
   it('should not guess a binary name on macOS', () => {

@@ -84,6 +84,17 @@ describe('RemoteServerConfigCtr', () => {
     controller = new RemoteServerConfigCtr(mockApp);
   });
 
+  it('notifies desktop services when the active account changes and supports disposal', async () => {
+    const changed = vi.fn();
+    const unsubscribe = controller.onSessionChange(changed);
+    mockStoreManager.get.mockReturnValue({ active: true, storageMode: 'cloud' });
+    await controller.setRemoteServerConfig({ active: false });
+    expect(changed).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    await controller.setRemoteServerConfig({ active: false });
+    expect(changed).toHaveBeenCalledTimes(1);
+  });
+
   describe('getRemoteServerConfig', () => {
     it('should return stored configuration', async () => {
       const config: DataSyncConfig = {
@@ -312,6 +323,19 @@ describe('RemoteServerConfigCtr', () => {
   describe('getDesktopBootstrapIdentity', () => {
     const createAccessToken = (sub: string) =>
       ['header', Buffer.from(JSON.stringify({ sub })).toString('base64url'), 'signature'].join('.');
+
+    it('notifies after login, account switch and logout, but skips same-account refreshes', async () => {
+      const sessions: (string | undefined)[] = [];
+      const dispose = controller.onSessionChange(() => {
+        sessions.push(controller.getDesktopBootstrapIdentity().userId);
+      });
+      await controller.saveTokens(createAccessToken('first-user'), 'refresh-token');
+      await controller.saveTokens(createAccessToken('first-user'), 'rotated-refresh');
+      await controller.saveTokens(createAccessToken('second-user'), 'refresh-token');
+      await controller.clearTokens();
+      dispose();
+      expect(sessions).toEqual(['first-user', 'second-user', undefined]);
+    });
 
     it('returns the OIDC subject without requesting full user state', async () => {
       await controller.saveTokens(createAccessToken('user-bootstrap'), 'refresh-token');

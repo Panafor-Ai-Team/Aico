@@ -33,8 +33,13 @@ const TopicIdSchema = z
     'Generation topic to add this request to. Omit to start a new topic, as `lh generate` does.',
   );
 
+const GenerationBillingSchema = z.discriminatedUnion('source', [
+  z.strictObject({ source: z.literal('personal') }),
+  z.strictObject({ organizationId: z.string().trim().min(1), source: z.literal('organization') }),
+]);
 export const CreateImageGenerationRequestSchema = z
   .object({
+    aicoBilling: GenerationBillingSchema,
     cfg: z.number().optional().describe('Guidance scale, for models that accept one.'),
     height: z.number().int().positive().optional().describe('Image height in pixels.'),
     imageUrls: z
@@ -83,6 +88,7 @@ export const CreateImageGenerationRequestSchema = z
 
 export const CreateVideoGenerationRequestSchema = z
   .object({
+    aicoBilling: GenerationBillingSchema,
     aspectRatio: z.string().min(1).optional().describe('Aspect ratio, for example `16:9`.'),
     cameraFixed: z.boolean().optional().describe('Keep the camera still, where supported.'),
     duration: z.number().positive().optional().describe('Video length in seconds.'),

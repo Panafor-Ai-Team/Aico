@@ -4,7 +4,9 @@ import { createWakeDutyJudge } from '../dutyJudge';
 const mockGenerateObject = vi.hoisted(() => vi.fn());
 const mockDecide = vi.hoisted(() => vi.fn());
 const mockInit = vi.hoisted(() => vi.fn());
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: mockInit }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: mockInit,
+}));
 
 const teammate = { id: 'bob', isBot: false, isMe: false, isOwner: false, isSystem: false };
 const signal = {
@@ -17,6 +19,14 @@ const conversation = { botNames: ['Nasa'], recent: [] };
 const DUTIES = '- 群里有人描述需求时评估一下，简单的给 dario 建任务\n- PR 提了之后通知提需求的人';
 
 describe('createWakeDutyJudge', () => {
+  // Aico defaults to the chat engine, so decision-path tests select it explicitly.
+  const decisionOptions = {
+    db: {} as never,
+    engine: 'decision' as const,
+    model: 'gpt-6-luna:decision',
+    provider: 'openai',
+    userId: 'u1',
+  };
   beforeEach(() => {
     vi.clearAllMocks();
     mockInit.mockResolvedValue({ decide: mockDecide, generateObject: mockGenerateObject });
@@ -32,7 +42,7 @@ describe('createWakeDutyJudge', () => {
     });
     const abort = new AbortController();
 
-    const result = await createWakeDutyJudge({ agentId: 'agt', db: {} as never, userId: 'u1' })(
+    const result = await createWakeDutyJudge({ ...decisionOptions, agentId: 'agt' })(
       { conversation, duties: DUTIES, signal },
       abort.signal,
     );
@@ -62,7 +72,7 @@ describe('createWakeDutyJudge', () => {
     mockDecide.mockResolvedValueOnce({
       answers: { inDuty: { probability: 0.9, type: 'boolean' } },
     });
-    const judge = createWakeDutyJudge({ db: {} as never, userId: 'u1' });
+    const judge = createWakeDutyJudge(decisionOptions);
 
     await expect(
       judge({ conversation, duties: 'Triage bug reports.', signal }, new AbortController().signal),
@@ -87,7 +97,7 @@ describe('createWakeDutyJudge', () => {
     mockDecide.mockResolvedValue({ answers: { inDuty: { reason: 'unsure', type: 'refusal' } } });
 
     await expect(
-      createWakeDutyJudge({ db: {} as never, userId: 'u1' })(
+      createWakeDutyJudge(decisionOptions)(
         { conversation, duties: DUTIES, signal },
         new AbortController().signal,
       ),
@@ -156,7 +166,7 @@ describe('createWakeDutyJudge', () => {
         },
       });
 
-      const result = await createWakeDutyJudge({ db: {} as never, userId: 'u1' })(
+      const result = await createWakeDutyJudge(decisionOptions)(
         { conversation, duties, signal },
         new AbortController().signal,
       );

@@ -1,14 +1,11 @@
 import type { ModelParamsSchema, RuntimeImageGenParams } from 'model-bank';
 import { gptImage2Schema } from 'model-bank/imageParameters';
-import { ModelProvider } from 'model-bank/modelProvider';
 import { extractDefaultValues } from 'model-bank/standardParameters';
 
 import { DEFAULT_IMAGE_CONFIG } from '@/const/settings';
+import { DEFAULT_AI_IMAGE_MODEL, DEFAULT_AI_IMAGE_PROVIDER } from '@/utils/defaultImageModel';
 
-/** Aico: the managed catalog is served under the `openrouter` slot. */
-export const DEFAULT_AI_IMAGE_PROVIDER = ModelProvider.OpenRouter;
-/** GPT Image 2 at medium quality (the `quality` default in its schema). */
-export const DEFAULT_AI_IMAGE_MODEL = 'gpt-image-2';
+export { DEFAULT_AI_IMAGE_MODEL, DEFAULT_AI_IMAGE_PROVIDER } from '@/utils/defaultImageModel';
 
 export interface GenerationConfigState {
   parameters: RuntimeImageGenParams;

@@ -93,7 +93,7 @@ export const createManagedProviderClient = (
 
 let singleton: ManagedProviderClient | null = null;
 
-/** The client for whichever provider `AICO_MANAGED_PROVIDER` makes live. */
+/** The shared generation client uses CVC. */
 export const getManagedProviderClient = (): ManagedProviderClient => {
   singleton ??= createManagedProviderClient();
   return singleton;

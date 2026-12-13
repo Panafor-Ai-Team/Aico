@@ -37,10 +37,13 @@ describe('resolveAgentManagementManifest', () => {
     // The manifest is shared with the client runtime, whose inline `callAgent`
     // path has no thread title or per-call timeout to honor. Advertising
     // `taskTitle` / `timeout` would promise behavior only the server deferred
-    // path keeps, so they must not appear in the shared schema.
+    // path keeps, so they must not appear in the shared schema. `runInBackground`
+    // is advertised on purpose: the server delivers the reply, and the client
+    // runtime answers with a retry hint when it cannot.
     expect(Object.keys(callAgent.parameters.properties ?? {}).sort()).toEqual([
       'agentId',
       'instruction',
+      'runInBackground',
       'skipCallSupervisor',
     ]);
   });

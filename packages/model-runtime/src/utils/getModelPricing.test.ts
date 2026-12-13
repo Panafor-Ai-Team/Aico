@@ -149,3 +149,20 @@ describe('getModelPricing', () => {
     expect(result?.units[0]).toMatchObject({ rate: 2.5 });
   });
 });
+
+it('resolves CVC media prices and defaults without borrowing other provider prices', async () => {
+  const { getModelParameters } = await import('./getModelPricing');
+  loadModelsMock.mockResolvedValue([
+    { id: 'gpt-image-2', providerId: 'openai', pricing: { units: [] } },
+  ]);
+  const pricing = await getModelPricing('gpt-image-2', 'cheapvibecode');
+  expect(pricing?.approximatePricePerImage).toBeCloseTo(0.006, 6);
+  for (const model of ['kling-video-v3', 'minimax-video-h3']) {
+    expect(
+      (await getModelPricing(model, 'cheapvibecode'))?.units.some(
+        (u) => u.name === 'videoGeneration',
+      ),
+    ).toBe(true);
+    expect(await getModelParameters(model, 'cheapvibecode')).toHaveProperty('duration.default');
+  }
+});

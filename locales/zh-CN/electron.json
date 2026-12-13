@@ -22,6 +22,7 @@
   "navigation.appMenu": "应用菜单",
   "navigation.apps": "应用",
   "navigation.automations": "自动化",
+  "navigation.changelog": "更新日志",
   "navigation.channels": "IM 机器人",
   "navigation.chat": "对话",
   "navigation.dashboard": "看板",
@@ -152,6 +153,14 @@
   "startupUpdate.quit": "退出",
   "startupUpdate.requiredDescription": "当前版本存在安全问题，请完成更新后继续使用。",
   "startupUpdate.requiredTitle": "需要更新才能继续",
+  "startupUpdate.rescueChecking": "{{appName}} 启动失败，正在检查更新…",
+  "startupUpdate.rescueDownloadPage": "打开下载页",
+  "startupUpdate.rescueDownloading": "正在下载更新… {{percent}}%",
+  "startupUpdate.rescueFailed": "检查或下载更新失败。",
+  "startupUpdate.rescueInstalling": "下载完成，正在安装…",
+  "startupUpdate.rescueLatest": "{{appName}} 启动失败，且当前已是最新版本。",
+  "startupUpdate.rescueReinstall": "{{appName}} 启动失败。请下载并重新安装最新版本。",
+  "startupUpdate.rescueRetryLaunch": "重试启动",
   "startupUpdate.retry": "重试",
   "sync.continue": "继续",
   "sync.inCloud": "当前使用云端同步",
@@ -218,6 +227,5 @@
   "window.minimize": "最小化窗口",
   "window.pinToTop": "窗口置顶",
   "window.restore": "恢复窗口",
-  "window.unpinFromTop": "取消置顶",
-  "navigation.changelog": "更新日志"
+  "window.unpinFromTop": "取消置顶"
 }

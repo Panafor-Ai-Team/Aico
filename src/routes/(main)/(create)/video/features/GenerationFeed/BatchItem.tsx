@@ -1,5 +1,6 @@
 'use client';
 
+import { BRANDING_NAME } from '@lobechat/business-const';
 import {
   ActionIconGroup,
   Block,
@@ -22,8 +23,8 @@ import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspace
 import useRenderBusinessVideoBatchItem from '@/business/client/hooks/useRenderBusinessVideoBatchItem';
 import { ModelIcon } from '@/components/LobeIcons';
 import { openGenerationShareModal, useCanShareGeneration } from '@/features/GenerationShareModal';
+import { useEnabledVideoModels } from '@/hooks/useEnabledVideoModels';
 import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/GenerationInput';
-import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useVideoStore } from '@/store/video';
 import { createVideoSelectors } from '@/store/video/selectors';
 import { AsyncTaskErrorType, AsyncTaskStatus } from '@/types/asyncTask';
@@ -75,7 +76,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
     const { shouldRenderBusinessBatchItem, businessBatchItem } =
       useRenderBusinessVideoBatchItem(batch);
 
-    const enabledVideoModelList = useAiInfraStore(aiProviderSelectors.enabledVideoModelList);
+    const { list: enabledVideoModelList } = useEnabledVideoModels();
     // Resolve the model's display name from the enabled model catalog, falling back
     // to the raw model id when the model is not found (e.g. removed/renamed models).
     const modelDisplayName = useMemo(() => {
@@ -139,8 +140,14 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
     }, [batch.prompt, t]);
 
     const handleReuseSettings = useCallback(() => {
-      reuseVideoSettings(batch.model, batch.provider, batch.config as RuntimeVideoGenParams);
-    }, [batch.config, batch.model, batch.provider, reuseVideoSettings]);
+      const restored = reuseVideoSettings(
+        batch.model,
+        batch.provider,
+        batch.config as RuntimeVideoGenParams,
+        enabledVideoModelList,
+      );
+      if (!restored) toast.error(t('notice.modelRemoved', { name: BRANDING_NAME }));
+    }, [batch.config, batch.model, batch.provider, enabledVideoModelList, reuseVideoSettings, t]);
 
     const handleEdit = useCallback(() => {
       if (!generation?.asset || !('interactionId' in generation.asset)) return;

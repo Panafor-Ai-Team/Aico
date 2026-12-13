@@ -238,7 +238,7 @@ describe('resolveConnectorClient', () => {
     env.appEnv.APP_URL = 'http://localhost:3010';
     const metadata = { ...cimdMetadata, registration_endpoint: undefined };
     await expect(resolve({ scheme: 'dcr' }, metadata)).rejects.toThrow(
-      'This server only accepts Client ID Metadata Documents, which need LobeHub on a public HTTPS APP_URL. Provide the OAuth Client ID you registered with this server.',
+      `This server only accepts Client ID Metadata Documents, which need ${BRANDING_NAME} on a public HTTPS APP_URL. Provide the OAuth Client ID you registered with this server.`,
     );
   });
 

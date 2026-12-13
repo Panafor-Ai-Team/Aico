@@ -249,6 +249,14 @@ describe('mapOpenRouterModelCard modalities', () => {
 });
 
 describe('mergeOpenRouterModelPages', () => {
+  it('keeps the retired route out of remote model lists', () => {
+    const page = [
+      { id: 'openrouter/auto' },
+      { id: 'openrouter/autopilot' },
+    ] as OpenRouterModelCard[];
+    expect(mergeOpenRouterModelPages([page])).toEqual([page[1]]);
+  });
+
   it('dedupes by id and lets later pages win', () => {
     const text = [
       baseCard({

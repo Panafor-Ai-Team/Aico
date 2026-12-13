@@ -1,6 +1,7 @@
 import type { UIChatMessage } from '@lobechat/types';
 import { describe, expect, it, vi } from 'vitest';
 
+import { useAicoBillingStore } from '@/features/AicoBilling/store';
 import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
@@ -99,6 +100,31 @@ describe('sendQueuedMessageNow', () => {
     expect(chat.restoreQueuedMessage).not.toHaveBeenCalled();
   });
 
+  it('restores a draft when the wallet changes while waiting for cancellation', async () => {
+    const initial = useAicoBillingStore.getState();
+    const { chat } = chatWith(true);
+    try {
+      initial.setContext({ source: 'personal' });
+      chat.cancelOperation.mockImplementationOnce(async () => {
+        initial.setContext({ source: 'organization', organizationId: 'other' });
+        return true;
+      });
+      await expect(
+        sendQueuedMessageNow({
+          context,
+          contextKey,
+          getChat: () => chat,
+          msg: { ...msg, aicoBilling: { source: 'personal' } },
+          withdraw: async () => true,
+        }),
+      ).rejects.toThrow('Queued wallet changed');
+      expect(chat.sendMessage).not.toHaveBeenCalled();
+      expect(chat.restoreQueuedMessage).toHaveBeenCalledOnce();
+    } finally {
+      useAicoBillingStore.setState(initial);
+    }
+  });
+
   // ROOT CAUSE:
   //
   // Send now interrupted the run before withdrawing the item. When that run
@@ -124,7 +150,7 @@ describe('sendQueuedMessageNow', () => {
 
     expect(order).toEqual(['withdraw', 'cancel', 'send']);
     expect(chat.sendMessage).toHaveBeenCalledWith(
-      expect.objectContaining({ message: 'now', metadata: { steer: true } }),
+      expect.objectContaining({ message: 'now', metadata: { steer: true }, queueHead: true }),
     );
   });
 

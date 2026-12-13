@@ -17,7 +17,7 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 
 const log = debug('lobe-server:bot:reply-opener');
 
@@ -106,7 +106,7 @@ export const createReplyOpener = ({
 
   const getRuntime = (): Promise<ModelRuntime> => {
     if (!prepared || prepared.expiresAt <= Date.now()) {
-      const runtime = initModelRuntimeFromDB(db, userId, provider, workspaceId);
+      const runtime = initServerModelRuntime({ db, model, provider, userId, workspaceId });
       const entry = { expiresAt: Date.now() + RUNTIME_TTL_MS, runtime };
       prepared = entry;
       // A failure must not stick: the next message prepares it again.

@@ -2,6 +2,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { OFFICIAL_CLOUD_URL } from '@lobechat/const';
 import type * as DeviceControlModule from '@lobechat/device-control';
 import type * as DeviceGatewayClientModule from '@lobechat/device-gateway-client';
 import { GatewayClient } from '@lobechat/device-gateway-client';
@@ -11,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as ApiClientModule from '../api/client';
 import type * as RefreshModule from '../auth/refresh';
 import { resolveToken } from '../auth/resolveToken';
+import { CLI_DISPLAY_NAME } from '../constants/identity';
+import { OFFICIAL_GATEWAY_URL } from '../constants/urls';
 import {
   removePid,
   removeStatus,
@@ -89,12 +92,7 @@ vi.mock('../auth/refresh', async (importOriginal) => ({
   }),
 }));
 vi.mock('../auth/resolveToken', () => ({
-  resolveToken: vi.fn().mockResolvedValue({
-    serverUrl: 'https://app.lobehub.com',
-    token: 'test-token',
-    tokenType: 'jwt',
-    userId: 'test-user',
-  }),
+  resolveToken: vi.fn(),
 }));
 vi.mock('../settings', () => ({
   addWorkspaceEnrollment: vi.fn(),
@@ -127,7 +125,7 @@ vi.mock('../api/client', async (importOriginal) => ({
 }));
 
 const OFFICIAL_AUTH = {
-  serverUrl: 'https://app.lobehub.com',
+  serverUrl: OFFICIAL_CLOUD_URL,
   token: 'test-token',
   tokenType: 'jwt' as const,
   userId: 'test-user',
@@ -145,6 +143,7 @@ vi.mock('../daemon/manager', () => ({
   appendLog: vi.fn(),
   getLogPath: vi.fn().mockReturnValue('/tmp/test-daemon.log'),
   getRunningDaemonPid: vi.fn().mockImplementation(() => mockRunningPid),
+  isProcessAlive: vi.fn((pid: number) => pid === mockRunningPid),
   readStatus: vi.fn().mockImplementation(() => mockStatus),
   removePid: vi.fn(),
   removeStatus: vi.fn(),
@@ -370,7 +369,7 @@ describe('connect command', () => {
     await program.parseAsync(['node', 'test', 'connect']);
 
     expect(connectCalled).toBe(true);
-    expect(log.info).toHaveBeenCalledWith(expect.stringContaining('LobeHub CLI'));
+    expect(log.info).toHaveBeenCalledWith(expect.stringContaining(CLI_DISPLAY_NAME));
   });
 
   it('refuses managed credential commands on an ordinary CLI connection', async () => {
@@ -439,7 +438,7 @@ describe('connect command', () => {
     it('keeps the official gateway for official cloud when nothing is advertised or saved', async () => {
       await connect();
 
-      expect(clientOptions.gatewayUrl).toBe('https://device-gateway.lobehub.com');
+      expect(clientOptions.gatewayUrl).toBe(OFFICIAL_GATEWAY_URL);
     });
 
     it('refuses to start without a gateway for a self-hosted server that advertises none', async () => {
@@ -488,7 +487,7 @@ describe('connect command', () => {
     const program = createProgram();
     await program.parseAsync(['node', 'test', 'connect']);
 
-    expect(clientOptions.serverUrl).toBe('https://app.lobehub.com');
+    expect(clientOptions.serverUrl).toBe(OFFICIAL_CLOUD_URL);
   });
 
   it('should handle tool call requests', async () => {
@@ -571,7 +570,7 @@ describe('connect command', () => {
     await program.parseAsync(['node', 'test', 'connect']);
 
     vi.mocked(resolveToken).mockResolvedValueOnce({
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: OFFICIAL_CLOUD_URL,
       token: 'refreshed-token',
       tokenType: 'jwt',
       userId: 'test-user',
@@ -591,7 +590,7 @@ describe('connect command', () => {
     await program.parseAsync(['node', 'test', 'connect']);
 
     vi.mocked(resolveToken).mockResolvedValueOnce({
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: OFFICIAL_CLOUD_URL,
       token: 'new-token',
       tokenType: 'jwt',
       userId: 'user',

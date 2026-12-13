@@ -214,6 +214,7 @@ export interface HourlyUserMemoryExtractionMetadata {
 export type VideoGenerationCompletionMode = 'polling' | 'webhook';
 
 export interface VideoGenerationTaskMetadata {
+  aicoBilling?: { source: 'personal' } | { source: 'organization'; organizationId: string };
   completionClaimedAt?: string;
   completionEventId?: string;
   completionMode?: VideoGenerationCompletionMode;

@@ -2,19 +2,6 @@ import type { VideoModelParamsSchema } from '../standard-parameters/video';
 import type { Pricing } from '../types/aiModel';
 
 /**
- * Aico video generation takes one input image. Keeps the model's own image
- * key (start frame `imageUrl`, else a one-item `imageUrls`) so providers still
- * receive the field they read, and drops the end frame.
- */
-export const limitVideoParamsToSingleImage = (
-  schema: VideoModelParamsSchema,
-): VideoModelParamsSchema => {
-  const { endImageUrl: _endImageUrl, imageUrls, ...rest } = schema;
-  if (!imageUrls || rest.imageUrl) return rest;
-  return { ...rest, imageUrls: { ...imageUrls, maxCount: 1 } };
-};
-
-/**
  * Grok Imagine Video as served by CheapVibeCode: text to video, plus image to
  * video from a single start frame.
  *

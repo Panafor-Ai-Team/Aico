@@ -53,42 +53,19 @@ const configureUpdater = (autoUpdater, { channel, feedUrl, logger }) => {
   autoUpdater.allowDowngrade = true;
 };
 
-const strings = (zh) =>
-  zh
-    ? {
-        checking: 'LobeHub 启动失败，正在检查更新…',
-        downloadPage: '打开下载页',
-        downloading: (percent) => `正在下载更新… ${percent}%`,
-        failed: '检查或下载更新失败',
-        installing: '下载完成，正在安装…',
-        latest: 'LobeHub 启动失败，且当前已是最新版本。',
-        quit: '退出',
-        retryCheck: '重试',
-        retryLaunch: '重试启动',
-      }
-    : {
-        checking: 'LobeHub failed to start. Checking for updates…',
-        downloadPage: 'Open download page',
-        downloading: (percent) => `Downloading update… ${percent}%`,
-        failed: 'Failed to check for or download the update',
-        installing: 'Download complete. Installing…',
-        latest: 'LobeHub failed to start and is already on the latest version.',
-        quit: 'Quit',
-        retryCheck: 'Retry',
-        retryLaunch: 'Retry launch',
-      };
+const { getShellLocale } = require('../locale');
 
-const createStatusWindow = (text) => {
+const createStatusWindow = (text, appName, language) => {
   const win = new BrowserWindow({
     height: 140,
     maximizable: false,
     minimizable: false,
     resizable: false,
-    title: 'LobeHub',
+    title: appName,
     webPreferences: { contextIsolation: true, javascript: true, nodeIntegration: false },
     width: 420,
   });
-  const html = `<!doctype html><meta charset="utf-8"><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:14px system-ui;padding:0 24px;text-align:center"><p id="s"></p>`;
+  const html = `<!doctype html><meta charset="utf-8"><body dir="${language.startsWith('fa') ? 'rtl' : 'ltr'}" lang="${language}" style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font:14px system-ui;padding:0 24px;text-align:center"><p id="s"></p>`;
   const ready = win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   const setText = (value) =>
     ready
@@ -158,8 +135,8 @@ function runRescue({ downloadUrl, error, fallback, log = [] }) {
         configureUpdater(autoUpdater, { channel, feedUrl, logger });
       }
 
-      const t = strings(app.getLocale().startsWith('zh'));
-      const status = createStatusWindow(t.checking);
+      const { language, strings: t } = getShellLocale(app.getLocale());
+      const status = createStatusWindow(t.rescueChecking, t.appName, language);
 
       const choose = async (message, buttons) => {
         const { response } = await dialog.showMessageBox(status.win, {
@@ -175,41 +152,41 @@ function runRescue({ downloadUrl, error, fallback, log = [] }) {
       const quit = () => app.exit(1);
 
       autoUpdater.on('download-progress', ({ percent }) =>
-        status.setText(t.downloading(Math.floor(percent))),
+        status.setText(t.rescueDownloading.replace('{{percent}}', String(Math.floor(percent)))),
       );
 
       const attempt = async () => {
-        status.setText(t.checking);
+        status.setText(t.rescueChecking);
         try {
           const result = await withTimeout(autoUpdater.checkForUpdates(), CHECK_TIMEOUT_MS);
           if (!result) throw new Error('updater is not active for this build');
           if (!result.isUpdateAvailable) {
             logger.info('no update available');
-            return choose(t.latest, [
+            return choose(t.rescueLatest, [
               [
-                t.retryLaunch,
+                t.rescueRetryLaunch,
                 () => {
                   fs.rmSync(path.join(userData, 'core-ota', 'boot.json'), { force: true });
                   app.relaunch();
                   app.exit(0);
                 },
               ],
-              [t.downloadPage, openDownloadPage],
+              [t.rescueDownloadPage, openDownloadPage],
               [t.quit, quit],
             ]);
           }
           logger.info(`downloading ${result.updateInfo.version}`);
           await autoUpdater.downloadUpdate();
-          status.setText(t.installing);
+          status.setText(t.rescueInstalling);
           logger.info('installing');
           installing = true;
           app.releaseSingleInstanceLock();
           autoUpdater.quitAndInstall(true, true);
         } catch (updateError) {
           logger.error('update failed', updateError);
-          return choose(t.failed, [
-            [t.retryCheck, attempt],
-            [t.downloadPage, openDownloadPage],
+          return choose(t.rescueFailed, [
+            [t.retry, attempt],
+            [t.rescueDownloadPage, openDownloadPage],
             [t.quit, quit],
           ]);
         }
@@ -220,9 +197,9 @@ function runRescue({ downloadUrl, error, fallback, log = [] }) {
         if (!installing) return;
         installing = false;
         logger.error('install failed', installError);
-        choose(t.failed, [
-          [t.retryCheck, attempt],
-          [t.downloadPage, openDownloadPage],
+        choose(t.rescueFailed, [
+          [t.retry, attempt],
+          [t.rescueDownloadPage, openDownloadPage],
           [t.quit, quit],
         ]).catch(fallback);
       });

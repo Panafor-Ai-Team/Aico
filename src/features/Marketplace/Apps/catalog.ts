@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type {
   ConnectorCatalogItem,
   ConnectorCategory,
@@ -92,7 +93,7 @@ export const getAppFacts = (app: Pick<MarketplaceApp, 'id' | 'name' | 'tool'>): 
     app.tool?.type === 'composio'
       ? 'Composio'
       : app.tool?.type === 'lobehub'
-        ? 'LobeHub'
+        ? BRANDING_NAME
         : undefined;
   const vendor = VENDOR_BY_ID[app.id];
   if (!vendor) return { vendor: integrator ?? app.name };

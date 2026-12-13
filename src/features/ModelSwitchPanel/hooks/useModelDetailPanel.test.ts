@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 import { useModelDetailPanel } from './useModelDetailPanel';
+import { useModelDetailSectionsStore } from './useModelDetailSections';
 
 const {
   globalState,
@@ -147,7 +148,8 @@ const renderModelDetailPanelHook = (
 
 describe('useModelDetailPanel', () => {
   beforeEach(() => {
-    globalState.status.modelDetailPanelExpandedKeys = ['pricing'];
+    useModelDetailSectionsStore.setState({ openKeys: [] });
+    globalState.status.modelDetailPanelExpandedKeys = [];
     globalState.updateModelDetailPanelExpandedKeys = updateExpandedKeysMock;
     updateExpandedKeysMock.mockReset();
     useEnabledChatModelsMock.mockReturnValue([]);
@@ -248,13 +250,15 @@ describe('useModelDetailPanel', () => {
     expect(result.current.hasAbilities).toBe(true);
   });
 
-  it('updates expanded detail sections', () => {
+  it('keeps abilities open for the session and persists the rating section', () => {
     const { result } = renderModelDetailPanelHook();
 
     act(() => {
-      result.current.handleExpandedChange(['abilities']);
+      result.current.handleExpandedChange(['abilities', 'rating']);
     });
 
-    expect(updateExpandedKeysMock).toHaveBeenCalledWith(['abilities']);
+    expect(result.current.isAbilitiesExpanded).toBe(true);
+    expect(useModelDetailSectionsStore.getState().openKeys).toEqual(['abilities']);
+    expect(updateExpandedKeysMock).toHaveBeenCalledWith(['rating']);
   });
 });

@@ -357,7 +357,6 @@ class CredsExecutor extends BaseExecutor<typeof CredsApiName> {
       return {
         content: summary.content,
         state: {
-          credentials: summary.credentials,
           envVarsByKey: summary.envVarsByKey,
           injected: summary.injected,
           notFound: summary.notFound,

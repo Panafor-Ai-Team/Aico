@@ -761,3 +761,23 @@ describe('GenerationConfigAction', () => {
     });
   });
 });
+
+it('reuses migrated image batches on CVC and leaves the draft alone for unavailable models', () => {
+  const providers = [
+    {
+      id: 'cheapvibecode',
+      children: [{ abilities: {}, id: 'gpt-image-2', parameters: customModelSchema }],
+    },
+  ];
+  const reuse = useImageStore.getState().reuseSettings;
+  expect(reuse('openai/gpt-image-2', 'openrouter', { prompt: 'A red flower' }, providers)).toBe(
+    true,
+  );
+  expect(useImageStore.getState()).toMatchObject({
+    provider: 'cheapvibecode',
+    model: 'gpt-image-2',
+    parameters: { prompt: 'A red flower' },
+  });
+  expect(reuse('removed-model', 'openrouter', { prompt: 'other' }, providers)).toBe(false);
+  expect(useImageStore.getState().parameters.prompt).toBe('A red flower');
+});

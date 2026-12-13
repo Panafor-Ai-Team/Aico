@@ -122,6 +122,15 @@ describe('parseMemoryExtractionConfig embedding agent', () => {
     expect(parseMemoryExtractionConfig().embedding.apiKey).toBe('embedding-key');
   });
 
+  it('replaces a retired OpenRouter embedding model with Gemini', () => {
+    process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER = 'openrouter';
+    process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL = 'openai/text-embedding-3-small';
+    expect(parseMemoryExtractionConfig().embedding).toMatchObject({
+      model: 'google/gemini-embedding-2',
+      provider: 'openrouter',
+    });
+  });
+
   it('lets the embedding env override provider and model', () => {
     useChatGatewayExtractor();
     process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER = 'openai';

@@ -2,27 +2,25 @@ import { isDefaultAutoImageModelId } from '@lobechat/business-const';
 import type { AiModelForSelect, AiProviderModelListItem } from 'model-bank';
 
 /**
- * Catalog rows for image generation, narrowed to what an org member may use.
+ * Catalog rows for image or video generation, narrowed to what an org member may use.
  *
- * Mirrors the org-wallet rule the chat model list already applies: the team
- * allow-list decides, except for the product's own default. Auto
- * (`openrouter/auto`) is that exception for chat; the pinned image generator is
- * the exception here — an org member must be able to ask for an image without an
- * admin first granting a model the picker never showed them.
+ * The pinned image generator remains available for image requests even
+ * when it is absent from the team's list of enabled models.
  */
 export const filterOrgScopedImageModels = (
   catalog: AiProviderModelListItem[],
   allowedModelIds: string[],
+  type: 'image' | 'video' = 'image',
 ): AiModelForSelect[] => {
   const allowSet = new Set(allowedModelIds);
 
   return catalog
     .filter(
       (model) =>
-        (model.type || 'chat') === 'image' &&
+        model.type === type &&
         // A model the platform admin disabled is hidden even when team-granted.
         model.enabled !== false &&
-        (allowSet.has(model.id) || isDefaultAutoImageModelId(model.id)),
+        (allowSet.has(model.id) || (type === 'image' && isDefaultAutoImageModelId(model.id))),
     )
     .map((model) => ({
       abilities: (model.abilities || {}) as AiModelForSelect['abilities'],

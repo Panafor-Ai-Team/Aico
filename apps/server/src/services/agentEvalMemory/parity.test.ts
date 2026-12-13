@@ -32,8 +32,12 @@ vi.mock('@/server/globalConfig', () => ({
   }),
 }));
 vi.mock('@/server/modules/ModelRuntime', () => ({
+  initEmbeddingRuntimeFromDB: mocks.initModelRuntimeFromDB,
   initModelRuntimeFromDB: mocks.initModelRuntimeFromDB,
   initModelRuntimeWithUserPayload: vi.fn(),
+}));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  resolveServerBillingContext: vi.fn(async () => ({ source: 'personal' })),
 }));
 vi.mock('@/server/services/memory/userMemory/embedding', () => ({
   embedUserMemoryTexts: mocks.embed,

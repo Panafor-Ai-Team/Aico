@@ -292,3 +292,15 @@ describe('injectQueuedFollowUp', () => {
     );
   });
 });
+
+it('leaves an organization message queued behind a personal run', () => {
+  const item = followUp('a', 1, {
+    aicoBilling: { source: 'organization', organizationId: 'team' },
+  });
+  expect(
+    canJoinRunningTurn(item, {
+      ...state,
+      modelRuntimeConfig: { ...state.modelRuntimeConfig, aicoBilling: { source: 'personal' } },
+    } as AgentState),
+  ).toBe(false);
+});

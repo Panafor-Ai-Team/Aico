@@ -7,7 +7,7 @@ import { DocumentModel } from '@/database/models/document';
 import { FileModel } from '@/database/models/file';
 import { knowledgeBaseFiles } from '@/database/schemas';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initEmbeddingRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
 
 import { DocumentService } from '../document';
@@ -21,7 +21,10 @@ vi.mock('@/database/models/file', () => ({ FileModel: vi.fn() }));
 vi.mock('@/server/services/ftsSearch', () => ({ createFtsSearchRepo: vi.fn() }));
 vi.mock('../document', () => ({ DocumentService: vi.fn() }));
 vi.mock('./fileEmbeddingModel', () => ({ resolveFileEmbeddingModel: vi.fn() }));
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: vi.fn() }));
+vi.mock('@/server/modules/ModelRuntime', () => ({ initEmbeddingRuntimeFromDB: vi.fn() }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  resolveServerBillingContext: vi.fn(async () => ({ source: 'personal' })),
+}));
 vi.mock('@/database/utils/workspace', () => ({
   buildWorkspaceWhere: vi.fn(function () {
     return 'WORKSPACE_SCOPE';
@@ -299,7 +302,7 @@ describe('KnowledgeBaseSearchService', () => {
         model: 'text-embedding-3-small',
         provider: 'openai',
       });
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({
+      vi.mocked(initEmbeddingRuntimeFromDB).mockResolvedValue({
         embeddings: vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]),
       } as any);
     });
@@ -307,10 +310,10 @@ describe('KnowledgeBaseSearchService', () => {
     it('embeds the query with the resolved workspace model', async () => {
       vi.mocked(resolveFileEmbeddingModel).mockResolvedValue({
         model: 'text-embedding-3-large',
-        provider: 'azure',
+        provider: 'openrouter',
       });
       const embeddings = vi.fn().mockResolvedValue([[0.1, 0.2, 0.3]]);
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ embeddings } as any);
+      vi.mocked(initEmbeddingRuntimeFromDB).mockResolvedValue({ embeddings } as any);
       chunkModelMock.semanticSearchForChat.mockResolvedValue([]);
       searchRepoMock.searchKnowledgeBaseDocuments.mockResolvedValue([]);
 
@@ -318,7 +321,16 @@ describe('KnowledgeBaseSearchService', () => {
       await scopedService.semanticSearchForChat({ fileIds: ['f1'], query: 'hello' });
 
       expect(resolveFileEmbeddingModel).toHaveBeenCalledWith(serverDB, userId, 'workspace-1');
-      expect(initModelRuntimeFromDB).toHaveBeenCalledWith(serverDB, userId, 'azure', 'workspace-1');
+      expect(initEmbeddingRuntimeFromDB).toHaveBeenCalledWith(
+        serverDB,
+        userId,
+        'openrouter',
+        'workspace-1',
+        {
+          billingContext: { source: 'personal' },
+          modelId: 'text-embedding-3-large',
+        },
+      );
       expect(embeddings).toHaveBeenCalledWith(
         expect.objectContaining({ input: 'hello', model: 'text-embedding-3-large' }),
         expect.anything(),

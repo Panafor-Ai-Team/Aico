@@ -24,7 +24,7 @@ import { AgentEvalMemoryService } from './index';
 
 const mocks = vi.hoisted(() => ({
   embed: vi.fn(),
-  initModelRuntimeFromDB: vi.fn<(serverDB: unknown, actor: string) => Promise<unknown>>(
+  initEmbeddingRuntimeFromDB: vi.fn<(serverDB: unknown, actor: string) => Promise<unknown>>(
     async () => ({}),
   ),
 }));
@@ -35,8 +35,11 @@ vi.mock('@/server/globalConfig', () => ({
   }),
 }));
 vi.mock('@/server/modules/ModelRuntime', () => ({
-  initModelRuntimeFromDB: mocks.initModelRuntimeFromDB,
+  initEmbeddingRuntimeFromDB: mocks.initEmbeddingRuntimeFromDB,
   initModelRuntimeWithUserPayload: vi.fn(),
+}));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  resolveServerBillingContext: vi.fn(async () => ({ source: 'personal' })),
 }));
 vi.mock('@/server/services/memory/userMemory/embedding', () => ({
   embedUserMemoryTexts: mocks.embed,
@@ -597,7 +600,9 @@ describe('AgentEvalMemoryService', () => {
     expect((await db.select().from(agentEvalMemories)).every((row) => row.userId === userId)).toBe(
       true,
     );
-    expect(mocks.initModelRuntimeFromDB.mock.calls.every((call) => call[1] === userId)).toBe(true);
+    expect(mocks.initEmbeddingRuntimeFromDB.mock.calls.every((call) => call[1] === userId)).toBe(
+      true,
+    );
     expect((await db.select().from(topics))[0].metadata?.evalHistoryTailMessageId).toBe('keep');
     await expect(
       new AgentEvalMemoryService(db, collaborator, 'another-workspace').prepare({
@@ -630,9 +635,9 @@ describe('AgentEvalMemoryService', () => {
     expect(
       (await db.select().from(agentEvalMemories)).every((row) => row.userId === collaborator),
     ).toBe(true);
-    expect(mocks.initModelRuntimeFromDB.mock.calls.every((call) => call[1] === collaborator)).toBe(
-      true,
-    );
+    expect(
+      mocks.initEmbeddingRuntimeFromDB.mock.calls.every((call) => call[1] === collaborator),
+    ).toBe(true);
   });
 
   it('updates and removes identities, keeping removed ones as evidence', async () => {

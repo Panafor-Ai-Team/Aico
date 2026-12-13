@@ -9,6 +9,14 @@ vi.mock('@/database/core/db-adaptor', () => ({
   }),
 }));
 
+vi.mock('@/database/models/aicoBilling', () => ({
+  AicoBillingModel: class {
+    async getUserWallet() {
+      return { preferredBillingSource: 'personal' };
+    }
+  },
+}));
+
 const transcribeMock = vi.fn();
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(async () => ({ transcribe: transcribeMock })),
@@ -134,4 +142,15 @@ describe('asrRouter.transcribe', () => {
       /no longer available/i,
     );
   });
+});
+
+it('sends the same supported model used for managed transcription setup', async () => {
+  await caller.transcribe({
+    audioBase64: 'ZmlsZQ==',
+    fileName: 'hello.wav',
+    mimeType: 'audio/wav',
+    provider: 'cheapvibecode',
+    model: 'gpt-4o-mini-transcribe',
+  });
+  expect(transcribeMock.mock.calls.at(-1)?.[0].model).toBe('gpt-4o-transcribe');
 });

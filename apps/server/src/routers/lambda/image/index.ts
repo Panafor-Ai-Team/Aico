@@ -1,4 +1,11 @@
-import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
+import {
+  BRANDING_PROVIDER,
+  DEFAULT_PROVIDER,
+  ENABLE_BUSINESS_FEATURES,
+  isManagedProviderId,
+  MANAGED_IMAGE_MODEL,
+  toLiveManagedModelId,
+} from '@lobechat/business-const';
 import { isLobeHubModelAvailable } from '@lobechat/business-model-bank/model-config';
 import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import { ChatErrorType } from '@lobechat/types';
@@ -146,12 +153,23 @@ export const imageRouter = router({
       // enabled image models with the image page's default rule instead of a client-side guess.
       let model = input.model;
       let provider = input.provider;
+      // Saved generation requests may name the previous gateway or its image IDs.
+      if (provider && isManagedProviderId(provider)) provider = DEFAULT_PROVIDER;
+      if (
+        model &&
+        (!provider || provider === DEFAULT_PROVIDER) &&
+        toLiveManagedModelId(model) === MANAGED_IMAGE_MODEL
+      ) {
+        model = MANAGED_IMAGE_MODEL;
+      }
       if (!model || !provider) {
         const runtimeState = await getUserScopedAiProviderRuntimeState(userId, () =>
           aiInfraRepos.getAiProviderRuntimeState(),
         );
         const selection = resolveImageModelSelection(
-          buildEnabledImageProviderModels(runtimeState),
+          buildEnabledImageProviderModels(runtimeState).filter(
+            (item) => item.id === DEFAULT_PROVIDER,
+          ),
           { model, provider },
         );
         if (!selection) {

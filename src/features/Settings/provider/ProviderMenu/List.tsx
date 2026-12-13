@@ -1,6 +1,6 @@
 'use client';
 
-import { getLocalizedBrandingName } from '@lobechat/business-const';
+import { DEFAULT_PROVIDER, getLocalizedBrandingName } from '@lobechat/business-const';
 import {
   AccordionHeader,
   AccordionItem,
@@ -131,14 +131,14 @@ const ProviderList = (props: {
 
   const brandEnabled = useMemo(() => {
     if (!aicoManaged) return enabledModelProviderList;
-    const openrouter = enabledModelProviderList.find((p) => p.id === 'openrouter');
-    if (openrouter) {
-      return [{ ...openrouter, name: brandName }];
+    const managedProvider = enabledModelProviderList.find((p) => p.id === DEFAULT_PROVIDER);
+    if (managedProvider) {
+      return [{ ...managedProvider, name: brandName }];
     }
     return [
       {
         enabled: true,
-        id: 'openrouter',
+        id: DEFAULT_PROVIDER,
         name: brandName,
       } as (typeof enabledModelProviderList)[number],
     ];

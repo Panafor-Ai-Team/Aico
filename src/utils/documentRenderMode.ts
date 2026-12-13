@@ -68,6 +68,7 @@ export const getDocumentRenderMode = (document: DocumentRenderModeFields): Docum
 
   const language = getLanguageFromFilename(document.filename);
 
+  if (/\.html?$/i.test(document.filename)) return { mode: 'html' };
   if (language === 'markdown') return { mode: 'editor' };
   if (isEditorDocument(document) && !hasFilenameExtension(document.filename))
     return { mode: 'editor' };

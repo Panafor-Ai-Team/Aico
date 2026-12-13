@@ -1,4 +1,9 @@
-import { OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import {
+  DEFAULT_PROVIDER,
+  isCvcModelId,
+  isManagedAutoModelId,
+  MANAGED_EMBEDDING_MODEL,
+} from '@lobechat/business-const';
 import type { Pricing, PricingUnit, PricingUnitName } from 'model-bank';
 
 import {
@@ -18,18 +23,34 @@ export type TeamCatalogModel = {
 
 const TYPE_ORDER = ['chat', 'image', 'video'];
 
+/** The bulk grant must contain only IDs accepted by the team router. */
+export const getTeamCatalog = async (
+  list: (provider: string) => Promise<(TeamCatalogModel & { enabled?: boolean })[]>,
+): Promise<TeamCatalogModel[]> =>
+  (await list(DEFAULT_PROVIDER))
+    .filter(
+      (model) =>
+        model.enabled !== false &&
+        (model.type === 'embedding'
+          ? model.id === MANAGED_EMBEDDING_MODEL
+          : TYPE_ORDER.includes(model.type || 'chat') && isCvcModelId(model.id)),
+    )
+    .map((model) => ({
+      approximatePricePerImage: model.pricing?.approximatePricePerImage,
+      approximatePricePerVideo: model.pricing?.approximatePricePerVideo,
+      displayName: model.displayName,
+      id: model.id,
+      pricing: model.pricing,
+      type: model.type,
+    }));
+
 const rank = (type: string) => TYPE_ORDER.indexOf(type) + 1 || TYPE_ORDER.length + 1;
 
 const teamModelType = (model: TeamCatalogModel) => model.type || 'chat';
 
-/**
- * Platform infra that is always on for every team and never becomes a rule
- * row: the Auto meta-router and embedding models (system-agent memory runs on
- * platform credentials, not team grants). Shown as locked rows so tab totals
- * match the provider catalog instead of drifting by one.
- */
+// Embedding models are platform infrastructure and have no team switch.
 export const isAlwaysOnTeamModel = (model: Pick<TeamCatalogModel, 'id' | 'type'>) =>
-  model.id === OPENROUTER_AUTO_MODEL_ID || model.type === 'embedding';
+  model.type === 'embedding';
 
 /**
  * One tab per model type in the catalog, chat → image → video first, then any
@@ -44,9 +65,14 @@ export const isAlwaysOnTeamModel = (model: Pick<TeamCatalogModel, 'id' | 'type'>
  * keeping tab totals identical to the provider catalog.
  */
 export const buildTeamModelTabs = (
-  models: TeamCatalogModel[],
+  catalog: TeamCatalogModel[],
   isEnabled?: (modelId: string) => boolean,
 ) => {
+  const models = catalog.filter((model) =>
+    model.type === 'embedding'
+      ? model.id === MANAGED_EMBEDDING_MODEL
+      : !isManagedAutoModelId(model.id),
+  );
   const byType = new Map<string, TeamCatalogModel[]>();
   const infra: TeamCatalogModel[] = [];
   for (const model of models) {
@@ -74,14 +100,13 @@ const positiveRate = (value: unknown): number | undefined =>
 
 /**
  * Every grantable model id across all tabs, de-duplicated (the `all` tab
- * repeats the per-type tabs) in first-seen order. Always-on infra (Auto,
- * embeddings) is excluded — it never becomes a rule row.
+ * repeats the per-type tabs) in first-seen order. Embeddings have no team grants.
  */
 export const collectEnableAllModelIds = (tabs: Array<{ items: TeamCatalogModel[] }>): string[] => [
   ...new Set(
     tabs
       .flatMap((tab) => tab.items)
-      .filter((model) => !isAlwaysOnTeamModel(model))
+      .filter((model) => !isAlwaysOnTeamModel(model) && !isManagedAutoModelId(model.id))
       .map((model) => model.id),
   ),
 ];

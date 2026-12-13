@@ -181,22 +181,24 @@ async function generateByImageMode(
     throw new Error('Invalid image response: missing both b64_json and url fields');
   }
 
-  return {
-    imageUrl,
-    ...(img.usage
-      ? {
-          modelUsage: convertOpenAIImageUsage(
-            img.usage,
-            await getModelPricing(
-              imageOptions?.pricingModel ?? routingModel,
-              provider,
-              imageOptions?.pricingContext,
-            ),
-            provider,
-          ),
-        }
-      : {}),
-  };
+  const pricing =
+    img.usage || provider === 'cheapvibecode'
+      ? await getModelPricing(
+          imageOptions?.pricingModel ?? routingModel,
+          provider,
+          imageOptions?.pricingContext,
+        )
+      : undefined;
+  const usage = img.usage ? convertOpenAIImageUsage(img.usage, pricing, provider) : undefined;
+  // The images endpoint returns one asset per job. CVC bills that asset even
+  // when it also supplies informational input/output token counts.
+  const fixed =
+    provider === 'cheapvibecode'
+      ? pricing?.units.find((unit) => unit.name === 'imageGeneration')
+      : undefined;
+  const modelUsage =
+    fixed?.strategy === 'fixed' && fixed.unit === 'image' ? { ...usage, cost: fixed.rate } : usage;
+  return { imageUrl, ...(modelUsage && { modelUsage }) };
 }
 
 /**

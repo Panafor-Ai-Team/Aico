@@ -139,6 +139,7 @@ describe('videoGenerationRuntime', () => {
     });
 
     const runtime = videoGenerationRuntime.factory({
+      aicoBilling: { source: 'personal' },
       agentVisibility: 'public',
       toolManifestMap: {},
       userId: 'user-1',
@@ -195,6 +196,7 @@ describe('videoGenerationRuntime', () => {
       });
 
       const runtime = videoGenerationRuntime.factory({
+        aicoBilling: { source: 'organization', organizationId: 'org-first' },
         toolManifestMap: {},
         userId: 'user-1',
       });
@@ -205,7 +207,11 @@ describe('videoGenerationRuntime', () => {
       });
 
       expect(result.success).toBe(true);
-      expect(createVideo).toHaveBeenCalledOnce();
+      expect(createVideo).toHaveBeenCalledWith(
+        expect.objectContaining({
+          aicoBilling: { source: 'organization', organizationId: 'org-first' },
+        }),
+      );
       expect(createdInScope).toBe(true);
     },
   );

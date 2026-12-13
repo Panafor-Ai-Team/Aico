@@ -1,5 +1,5 @@
 /* eslint-disable perfectionist/sort-interfaces */
-import { ModelProvider } from 'model-bank/modelProvider';
+import { DEFAULT_PROVIDER } from '@lobechat/business-const';
 import {
   extractVideoDefaultValues,
   type RuntimeVideoGenParams,
@@ -9,12 +9,7 @@ import { cheapVibeCodeKlingVideoV3Parameters } from 'model-bank/videoParameters'
 
 import type { VideoImageInputMode, VideoImageInputs } from './imageInputMode';
 
-/**
- * Create → Video default: Kling Video V3 behind the managed (`openrouter`) slot,
- * the same default as the chat video tool. LobeHub's Seedance is not served by
- * the managed gateway, so it could never be the default here.
- */
-export const DEFAULT_AI_VIDEO_PROVIDER = ModelProvider.OpenRouter;
+export const DEFAULT_AI_VIDEO_PROVIDER = DEFAULT_PROVIDER;
 export const DEFAULT_AI_VIDEO_MODEL = 'kling-video-v3';
 
 const defaultVideoParams: VideoModelParamsSchema = cheapVibeCodeKlingVideoV3Parameters;

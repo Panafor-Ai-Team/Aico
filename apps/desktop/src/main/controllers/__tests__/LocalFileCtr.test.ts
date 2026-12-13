@@ -63,7 +63,6 @@ vi.mock('node:fs/promises', () => ({
   mkdir: vi.fn(),
   readFile: vi.fn(),
   readdir: vi.fn(),
-  lstat: vi.fn(),
   realpath: vi.fn(),
   rename: vi.fn(),
   rm: vi.fn(),

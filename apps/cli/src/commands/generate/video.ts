@@ -2,6 +2,7 @@ import type { Command } from 'commander';
 import pc from 'picocolors';
 
 import { getTrpcClient } from '../../api/client';
+import { generationBilling } from './billing';
 
 export function registerVideoCommand(parent: Command) {
   parent
@@ -34,6 +35,7 @@ export function registerVideoCommand(parent: Command) {
         },
       ) => {
         const client = await getTrpcClient();
+        const aicoBilling = await generationBilling(client);
         const topicId = await client.generationTopic.createTopic.mutate({ type: 'video' });
 
         const params: { prompt: string } & Record<string, any> = { prompt };
@@ -46,6 +48,7 @@ export function registerVideoCommand(parent: Command) {
         if (options.endImage) params.endImageUrl = options.endImage;
 
         const result = await client.video.createVideo.mutate({
+          aicoBilling,
           generationTopicId: topicId as string,
           model: options.model,
           params,

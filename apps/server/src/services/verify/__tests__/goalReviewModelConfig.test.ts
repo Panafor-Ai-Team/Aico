@@ -34,7 +34,9 @@ vi.mock('@/database/repositories/aiInfra', () => ({
 vi.mock('@/server/globalConfig', () => ({
   getServerGlobalConfig: vi.fn().mockResolvedValue({ aiProvider: {} }),
 }));
-vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: mocks.init }));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: mocks.init,
+}));
 vi.mock('@/server/services/goal/modelConfig', () => ({ resolveGoalModelConfig: mocks.goal }));
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -63,7 +65,7 @@ beforeEach(() => {
   mocks.task.mockResolvedValue({ config: configured });
   mocks.goal.mockResolvedValue({ model: 'unavailable', provider: 'google' });
   mocks.models.mockResolvedValue([{ id: 'gpt-4o', abilities: { vision: true } }]);
-  mocks.init.mockImplementation(async (_db, _user, provider) => {
+  mocks.init.mockImplementation(async ({ provider }) => {
     if (provider === 'google') throw new Error('Google credentials are absent');
     return {};
   });
@@ -73,7 +75,13 @@ describe('Goal review model selection', () => {
   it('uses an explicitly configured verifier without initializing Google', async () => {
     mocks.agent.mockResolvedValue(configured);
     expect(await resolve(true, 'verifier')).toEqual(configured);
-    expect(mocks.init).toHaveBeenCalledExactlyOnceWith(db, 'u1', 'openai', 'w1');
+    expect(mocks.init).toHaveBeenCalledExactlyOnceWith({
+      db,
+      model: 'gpt-4o',
+      provider: 'openai',
+      userId: 'u1',
+      workspaceId: 'w1',
+    });
   });
   it('prefers the verify service model over the pinned reviewer', async () => {
     mocks.serviceModel.mockResolvedValue({ model: 'gpt-4o', provider: 'openai' });
@@ -105,7 +113,7 @@ describe('Goal review model selection', () => {
   it('does not treat a CLI agent as an LLM review provider', async () => {
     mocks.task.mockResolvedValue({ config: { model: 'codex-model', provider: 'codex' } });
     expect(await resolve()).toBeUndefined();
-    expect(mocks.init.mock.calls.some((call) => call[2] === 'codex')).toBe(false);
+    expect(mocks.init.mock.calls.some((call) => call[0].provider === 'codex')).toBe(false);
   });
 });
 
@@ -136,7 +144,7 @@ describe('Dispute panel selection', () => {
    * from one vendor could make up the majority that waives a check.
    */
   it('never seats a second model from a provider already on the panel', async () => {
-    mocks.init.mockImplementation(async (_db, _user, provider) => {
+    mocks.init.mockImplementation(async ({ provider }) => {
       if (provider !== 'openai') throw new Error('absent');
       return {};
     });
@@ -150,7 +158,7 @@ describe('Dispute panel selection', () => {
   });
 
   it('returns a short panel rather than seating the same model twice', async () => {
-    mocks.init.mockImplementation(async (_db, _user, provider) => {
+    mocks.init.mockImplementation(async ({ provider }) => {
       if (provider !== 'openai') throw new Error('absent');
       return {};
     });

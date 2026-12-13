@@ -37,6 +37,7 @@ import {
   pickThreadCarryOver,
   type ThreadCarryOver,
 } from './hooks/threadRunHooks';
+import { parentPayer } from './payer';
 import type { SubAgentSteerOutcome } from './steerQueue/subAgent';
 import { DEFAULT_SUB_AGENT_MAX_STEPS } from './subAgentStepBudget';
 import type { InternalExecAgentParams } from './types';
@@ -634,6 +635,7 @@ export const execAgentThreadRun = async (
   // original entry point (chat / bot / cli / eval / …). Lookup is best-effort
   // — a missing parent row falls back to undefined and the column stays null.
   let inheritedTrigger: string | undefined;
+  let parentConfig: unknown;
   // A tab that dispatches a direct @mention passes its own client-local
   // operation id, which has no server row. The child must not record it as its
   // parent: gateway authorization only admits a child whose recorded parent is
@@ -642,6 +644,7 @@ export const execAgentThreadRun = async (
   if (parentOperationId) {
     try {
       const parentOp = await deps.agentOperationModel.findById(parentOperationId);
+      parentConfig = parentOp?.modelRuntimeConfig;
       inheritedTrigger = parentOp?.trigger ?? undefined;
       if (!parentOp) {
         recordedParentOperationId = undefined;
@@ -691,6 +694,7 @@ export const execAgentThreadRun = async (
   let result: ExecAgentResult;
   try {
     result = await deps.execAgent({
+      aicoBilling: parentPayer(parentConfig),
       agentId,
       appContext,
       autoStart: true,
@@ -879,8 +883,10 @@ export const execAgentMember = async (
 
   // Inherit the supervisor op's trigger so member rows stay attributable.
   let inheritedTrigger: string | undefined;
+  let parentConfig: unknown;
   try {
     const parentOp = await deps.agentOperationModel.findById(parentOperationId);
+    parentConfig = parentOp?.modelRuntimeConfig;
     inheritedTrigger = parentOp?.trigger ?? undefined;
   } catch (error) {
     log('execAgentMember: failed to read parent operation trigger: %O', error);
@@ -919,6 +925,7 @@ export const execAgentMember = async (
   // this, every server-side speak/broadcast/delegate would leak the
   // orchestration prompt into the group conversation as a real message.
   const result = await deps.execAgent({
+    aicoBilling: parentPayer(parentConfig),
     agentId,
     appContext,
     autoStart: true,

@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { BuiltinToolManifest } from '@lobechat/types';
 
 import { VIDEO_GENERATION_CONFIRM_AUDIT } from './confirmation';
@@ -156,8 +157,7 @@ export const VideoGenerationManifest: BuiltinToolManifest = {
   identifier: VideoGenerationIdentifier,
   meta: {
     avatar: '🎬',
-    description:
-      'Generate videos from chat through LobeHub video generation models, with optional reference frames and model-specific controls.',
+    description: `Generate videos from chat through ${BRANDING_NAME} video generation models, with optional reference frames and model-specific controls.`,
     title: 'Video Generation',
   },
   systemRole: systemPrompt,

@@ -101,7 +101,14 @@ export const createI18nNext = (lang?: string) => {
             }
           : {
               [DEFAULT_LANG]: defaultResources,
-              [initialLang]: createBundledResources(),
+              // Never seed another locale with Persian. The asynchronous reload
+              // overlays the requested translations on these English defaults.
+              [initialLang]: {
+                chat: { ...defaultChat },
+                common: { ...defaultCommon },
+                error: { ...defaultError },
+                home: { ...defaultHome },
+              },
             };
 
       applyDocumentDirection(initialLang);
@@ -109,7 +116,13 @@ export const createI18nNext = (lang?: string) => {
       const initPromise = instance.init({
         debug: debugMode,
         defaultNS: ['error', 'common', 'chat'],
-        fallbackLng: DEFAULT_LANG,
+        fallbackLng: {
+          'fr-FR': ['en-US'],
+          'fr': ['en-US'],
+          'en-US': [],
+          'en': [],
+          'default': [DEFAULT_LANG],
+        },
         initAsync,
         // Keep init synchronous so components can render with bundled fa-IR resources
         // before the user's actual language finishes loading in the background.

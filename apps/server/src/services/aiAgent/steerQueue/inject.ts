@@ -3,9 +3,11 @@ import { RequestTrigger } from '@lobechat/types';
 import debug from 'debug';
 
 import { MessageModel } from '@/database/models/message';
+import { isManagedGenerationProvider } from '@/server/services/aico/generationBilling';
 import type { SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import type { ComposerRunContext } from '../composerRun';
+import { samePayer } from '../payer';
 import { createUserTurnAnchor } from '../pipeline/resolveUserMessageParentId';
 import { buildUserTurnMetadata } from '../pipeline/userTurnMetadata';
 import {
@@ -74,6 +76,13 @@ const matchesRunningTurnSettings = (
  */
 export const canJoinRunningTurn = (entry: QueuedFollowUp, state: AgentState): boolean => {
   const { request } = entry;
+  const run = state.modelRuntimeConfig;
+  if (
+    !entry.subAgentSteer &&
+    (run?.aicoBilling || (run?.provider && isManagedGenerationProvider(run.provider))) &&
+    !samePayer(request.aicoBilling, state.modelRuntimeConfig?.aicoBilling)
+  )
+    return false;
   if (!request.prompt.trim()) return false;
   if (request.fileIds?.length) return false;
   // Attached content is injected per user message; a steer message joins a

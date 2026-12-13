@@ -56,6 +56,7 @@ vi.mock('@/libs/trpc/lambda/middleware', () => ({
 // The scope / owner / status filtering itself runs against a real DB in
 // agentSteerQueue.liveness.test.ts; here the query only yields candidates.
 const serverDB = {
+  query: { userWallets: { findFirst: async () => ({ preferredBillingSource: 'personal' }) } },
   select: () => ({
     from: () => ({
       where: () => ({ orderBy: () => ({ limit: async () => mocks.liveCandidates() }) }),

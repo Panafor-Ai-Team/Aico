@@ -20,7 +20,7 @@ export default class CliCtr extends ControllerModule {
 
   /**
    * Environment for running the embedded CLI: the caller's own variables, the
-   * wrapper directory first on `PATH` (so `lh` / `lobe` / `lobehub` resolve to
+   * wrapper directory first on `PATH` (so `panachat` / `lh` / `lobe` resolve to
    * the bundled CLI rather than whatever else is installed), and — when the
    * app is signed in — the credentials the CLI authenticates with.
    *
@@ -69,7 +69,7 @@ export default class CliCtr extends ControllerModule {
   async runCliCommand(args: string): Promise<{ exitCode: number; stderr: string; stdout: string }> {
     const execAsync = promisify(exec);
     const wrapperDir = getCliWrapperDir();
-    const cmd = process.platform === 'win32' ? 'lobehub.cmd' : 'lobehub';
+    const cmd = process.platform === 'win32' ? 'panachat.cmd' : 'panachat';
     const wrapperPath = path.join(wrapperDir, cmd);
 
     const env = { ...process.env, ...(await this.buildCliEnv()) };

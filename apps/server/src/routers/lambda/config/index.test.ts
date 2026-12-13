@@ -132,34 +132,29 @@ describe('configRouter', () => {
         });
       });
 
-      describe('OPENROUTER_MODEL_LIST', () => {
-        it('custom deletion, addition, and renaming of models', async () => {
-          process.env.OPENROUTER_MODEL_LIST =
-            '-all,+meta-llama/llama-3.1-8b-instruct:free,+google/gemma-2-9b-it:free';
-
-          const response = await router.getGlobalConfig();
-
-          // Assert
-          const result = response.serverConfig.aiProvider?.openrouter;
-
-          expect(result).toMatchSnapshot();
-
-          process.env.OPENROUTER_MODEL_LIST = '';
-        });
+      it('ignores legacy OpenRouter chat lists and exposes only Gemini Embedding 2', async () => {
+        vi.stubEnv('OPENROUTER_MODEL_LIST', '-all,+google/gemma-2-9b-it:free');
+        try {
+          const { serverConfig } = await router.getGlobalConfig();
+          const provider = serverConfig.aiProvider?.openrouter;
+          expect(provider?.enabled).toBe(true);
+          expect(provider?.enabledModels).toEqual(['google/gemini-embedding-2']);
+          expect(provider?.serverModelLists).toEqual([
+            expect.objectContaining({ id: 'google/gemini-embedding-2', type: 'embedding' }),
+          ]);
+        } finally {
+          vi.unstubAllEnvs();
+        }
       });
 
-      it('should enable the default DeepSeek provider without a server API key', async () => {
-        const originalApiKey = process.env.DEEPSEEK_API_KEY;
-        delete process.env.DEEPSEEK_API_KEY;
-
-        const response = await router.getGlobalConfig();
-
-        expect(response.serverConfig.aiProvider?.deepseek?.enabled).toBe(true);
-
-        if (originalApiKey === undefined) {
-          delete process.env.DEEPSEEK_API_KEY;
-        } else {
-          process.env.DEEPSEEK_API_KEY = originalApiKey;
+      it('enables CVC and leaves native DeepSeek disabled without its own key', async () => {
+        vi.stubEnv('DEEPSEEK_API_KEY', undefined);
+        try {
+          const { serverConfig } = await router.getGlobalConfig();
+          expect(serverConfig.aiProvider?.cheapvibecode?.enabled).toBe(true);
+          expect(serverConfig.aiProvider?.deepseek?.enabled).toBe(false);
+        } finally {
+          vi.unstubAllEnvs();
         }
       });
     });

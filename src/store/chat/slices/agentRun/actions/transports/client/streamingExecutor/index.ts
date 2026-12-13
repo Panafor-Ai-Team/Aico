@@ -846,22 +846,31 @@ export class StreamingExecutorActionImpl {
 
           case 'error': {
             log('[executeClientAgent] Received error event: %o', event.error);
-            // Find the assistant message to update error
-            const currentMessages = this.#get().messagesMap[messageKey] || [];
+            // Display groups hide individual assistant steps. Persist against the raw row.
+            const currentMessages = this.#get().dbMessagesMap[messageKey] || [];
             const assistantMessage = currentMessages.findLast((m) => m.role === 'assistant');
             // A Stop during a retry backoff surfaces as the last attempt's
             // provider error. The user ended the run, so the reply must read
             // as stopped, not as failed.
             const isCancelled = this.#get().operations[operationId]?.status === 'cancelled';
             if (assistantMessage && !isCancelled) {
-              await messageService.updateMessageError(assistantMessage.id, event.error, {
-                agentId,
-                groupId,
-                topicId,
-              });
+              const result = await messageService
+                .updateMessageError(assistantMessage.id, event.error, {
+                  agentId,
+                  groupId,
+                  threadId,
+                  topicId,
+                })
+                .catch((error) => {
+                  console.error('[executeClientAgent] saving the step error failed:', error);
+                  return undefined;
+                });
+              // replaceMessages expects raw rows, so take the server's echo —
+              // never the parsed display list.
+              if (result?.success && result.messages) {
+                this.#get().replaceMessages(result.messages, { context });
+              }
             }
-            const finalMessages = this.#get().messagesMap[messageKey] || [];
-            this.#get().replaceMessages(finalMessages, { context });
             break;
           }
         }

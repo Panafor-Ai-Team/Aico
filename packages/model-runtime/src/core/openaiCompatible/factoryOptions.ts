@@ -130,6 +130,8 @@ export interface OpenAICompatibleFactoryOptions<T extends Record<string, any> = 
      */
     useResponseModels?: Array<string | RegExp>;
   };
+  /** The gateway cannot serve Responses, even for models that require it on OpenAI. */
+  chatCompletionsOnly?: boolean;
   constructorOptions?: ConstructorOptions<T>;
   createImage?: (
     payload: CreateImagePayload,

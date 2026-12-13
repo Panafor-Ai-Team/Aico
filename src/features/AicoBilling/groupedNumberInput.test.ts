@@ -1,6 +1,13 @@
-import { describe, expect, it } from 'vitest';
+import { InputNumber } from '@lobehub/ui';
+import { fireEvent, render } from '@testing-library/react';
+import { createElement } from 'react';
+import { describe, expect, it, vi } from 'vitest';
 
-import { formatGroupedNumberInput, parseGroupedNumberInput } from './groupedNumberInput';
+import {
+  formatGroupedNumberInput,
+  groupedNumberInputProps,
+  parseGroupedNumberInput,
+} from './groupedNumberInput';
 
 describe('formatGroupedNumberInput', () => {
   it('groups every three digits', () => {
@@ -32,4 +39,27 @@ describe('parseGroupedNumberInput', () => {
     expect(parseGroupedNumberInput(undefined)).toBe('');
     expect(parseGroupedNumberInput('')).toBe('');
   });
+});
+
+it('normalizes pasted Persian amounts before the number field parses them', () => {
+  const input = document.createElement('input');
+  input.value = '۱٬۲۳۴٫۵';
+  const props = groupedNumberInputProps as {
+    onInputCapture?: (event: { target: HTMLInputElement }) => void;
+  };
+  props.onInputCapture?.({ target: input });
+  expect(input.value).toEqual('1234.5');
+});
+
+it('passes Persian amounts through the actual operator input', () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    createElement(InputNumber, { ...groupedNumberInputProps, onChange }),
+  );
+  const input = container.querySelector('input:not([type="hidden"])')!;
+  fireEvent.input(input, { target: { value: '۱٬۲۳۴' } });
+  expect(onChange.mock.calls.at(-1)?.[0]).toBe(1234);
+  (input as HTMLInputElement).select();
+  fireEvent.paste(input, { clipboardData: { getData: () => '۵٬۶۷۸' } });
+  expect(onChange.mock.calls.at(-1)?.[0]).toBe(5678);
 });

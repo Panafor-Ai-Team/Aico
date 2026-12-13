@@ -1,7 +1,8 @@
 import {
   BRANDING_NAME,
+  DEFAULT_EMBEDDING_PROVIDER,
   DEFAULT_PROVIDER,
-  OPENROUTER_AUTO_MODEL_ID,
+  isCvcModelId,
 } from '@lobechat/business-const';
 import isEqual from 'fast-deep-equal';
 import { type AiModelForSelect, type AiProviderModelListItem } from 'model-bank';
@@ -21,6 +22,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { aiModelService } from '@/services/aiModel';
 import { useAiInfraStore } from '@/store/aiInfra';
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
+import { filterRetiredManagedModels } from '@/utils/filterHiddenModels';
 
 const catalogModelToSelect = (model: AiProviderModelListItem): AiModelForSelect => ({
   abilities: (model.abilities || {}) as AiModelForSelect['abilities'],
@@ -142,9 +144,11 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
 
   const list = useMemo(() => {
     const list = enabledChatModelList || [];
-    const scoped = (aicoManaged ? filterAicoManagedProviders(list) : list).map(
-      withBrandedProviderName,
-    );
+    // The initial store can still hold a cached pre-upgrade catalog.
+    const scoped = filterRetiredManagedModels(aicoManaged ? filterAicoManagedProviders(list) : list)
+      .filter((provider) => provider.id !== DEFAULT_EMBEDDING_PROVIDER)
+      .map(withBrandedProviderName)
+      .filter((provider) => provider.children.length > 0);
 
     if (!orgId) return scoped;
 
@@ -153,8 +157,6 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
       return scoped.filter((provider) => !isAicoManagedRuntimeProvider(provider.id));
     }
 
-    // Auto is the product's meta-router, not an admin-grantable team model —
-    // always present in org wallet mode regardless of the team's allow-list.
     // A model the platform admin disabled (`enabled: false`) is hidden even
     // when team-granted — a deleted/disabled model must leave the selector so
     // the session can fall back instead of parking on it.
@@ -163,8 +165,9 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
       .filter(
         (model) =>
           (model.type || 'chat') === 'chat' &&
-          (model.id === OPENROUTER_AUTO_MODEL_ID ||
-            (allowSet.has(model.id) && model.enabled !== false)),
+          isCvcModelId(model.id) &&
+          allowSet.has(model.id) &&
+          model.enabled !== false,
       )
       .map(catalogModelToSelect);
 

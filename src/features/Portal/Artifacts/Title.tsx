@@ -1,6 +1,7 @@
 import { ArtifactType } from '@lobechat/types';
-import { cx, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
-import { CodeIcon, EyeIcon } from 'lucide-react';
+import { exportFile } from '@lobechat/utils/client';
+import { ActionIcon, cx, Flexbox, Icon, Tabs, Text } from '@lobehub/ui';
+import { CodeIcon, DownloadIcon, EyeIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import ArtifactDeploymentActions from '@/business/client/features/ArtifactDeploymentActions';
@@ -8,6 +9,16 @@ import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
 import { ArtifactDisplayMode } from '@/store/chat/slices/portal/initialState';
 import { oneLineEllipsis } from '@/styles';
+
+// file extension per artifact type; anything else is HTML
+const DOWNLOAD_EXTENSIONS: Record<string, string> = {
+  'application/lobe.artifacts.mermaid': 'mmd',
+  [ArtifactType.Code]: 'txt',
+  [ArtifactType.Python]: 'py',
+  [ArtifactType.React]: 'tsx',
+  'image/svg+xml': 'svg',
+  'text/markdown': 'md',
+};
 
 const Title = () => {
   const { t } = useTranslation('portal');
@@ -38,6 +49,15 @@ const Title = () => {
   // show switch only when artifact is closed and the type is not code
   const showSwitch = isArtifactTagClosed && artifactType !== ArtifactType.Code;
 
+  const downloadArtifact = () => {
+    const content = chatPortalSelectors.artifactCode(
+      messageId,
+      artifactIdentifier,
+    )(useChatStore.getState());
+    const extension = (artifactType && DOWNLOAD_EXTENSIONS[artifactType]) || 'html';
+
+    exportFile(content, `${artifactIdentifier || 'artifact'}.${extension}`);
+  };
   return (
     <Flexbox horizontal align={'center'} flex={1} gap={12} justify={'space-between'} width={'100%'}>
       {/* Back and close live in the shared portal header — no second arrow here. */}
@@ -54,6 +74,14 @@ const Title = () => {
           messageId={messageId}
           topicId={topicId}
         />
+        {isArtifactTagClosed && (
+          <ActionIcon
+            icon={DownloadIcon}
+            size={'small'}
+            title={t('download', { ns: 'common' })}
+            onClick={downloadArtifact}
+          />
+        )}
         {showSwitch && (
           <Tabs
             activeKey={displayMode}

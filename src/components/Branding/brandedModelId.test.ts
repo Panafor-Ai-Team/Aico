@@ -6,6 +6,17 @@ describe('brandedModelId', () => {
     vi.resetModules();
   });
 
+  it('preserves real names, including custom models named auto, while the catalog loads', async () => {
+    vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
+    const { getBrandedModelLabel } = await import('./brandedModelId');
+    expect(getBrandedModelLabel('auto', 'Custom automatic')).toBe('Custom automatic');
+    expect(getBrandedModelLabel('cheapvibecode/test', undefined)).toBe(
+      BRANDING_NAME.toLowerCase() + '/test',
+    );
+    expect(getBrandedModelLabel('glm-5.3-flash', 'GLM Flash')).toBe('GLM Flash');
+    expect(getBrandedModelLabel('glm-5.3-flash', undefined)).toBe('glm-5.3-flash');
+  });
+
   it('rewrites openrouter/ ids to branding slug when custom branding is on', async () => {
     vi.doMock('@lobechat/const', () => ({ isCustomBranding: true }));
     const { formatBrandedModelId, isBrandedOpenRouterModelId, getBrandingModelSlug } =

@@ -1,6 +1,16 @@
 'use client';
 
-import { Button, createStaticStyles, cssVar,Flexbox, SearchBar, Select, Switch, Tabs, Text } from '@lobehub/ui';
+import {
+  Button,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  SearchBar,
+  Select,
+  Switch,
+  Tabs,
+  Text,
+} from '@lobehub/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -9,15 +19,17 @@ import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
 import { formatBrandedModelId } from '@/components/Branding/brandedModelId';
 import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 import { aicoPanelStyles } from '@/features/AicoPanels';
+import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
+import { aiModelService } from '@/services/aiModel';
 
 import { revalidateTeamModelAccess } from './teamModelAccessSync';
 import {
   buildTeamModelTabs,
   collectEnableAllModelIds,
+  getTeamCatalog,
   getTeamModelCost,
   isAlwaysOnTeamModel,
-  type TeamCatalogModel,
 } from './teamModelTabs';
 import { usePreservedListScroll } from './usePreservedListScroll';
 
@@ -57,16 +69,14 @@ const styles = createStaticStyles(({ css }) => ({
 /**
  * One switch per catalog model for the chosen team, saved on flip — the same
  * interaction as the site's model switches. On means the team may use the
- * model on the org wallet; off means it may not. Auto is always on.
+ * model on the org wallet; off means it may not.
  */
 export const TeamModelsForm = ({
-  models,
   onSaved,
   orgId,
   readOnly,
   teams,
 }: {
-  models: TeamCatalogModel[];
   onSaved: () => Promise<unknown>;
   orgId: string;
   readOnly: boolean;
@@ -82,6 +92,10 @@ export const TeamModelsForm = ({
   const [activeType, setActiveType] = useState<string>();
   const [enablingAll, setEnablingAll] = useState(false);
 
+  const { data, error, isLoading } = useClientDataSWR('aico-org-cvc-model-catalog', () =>
+    getTeamCatalog(aiModelService.getAiProviderModelList),
+  );
+  const models = useMemo(() => (error || isLoading ? [] : (data ?? [])), [data, error, isLoading]);
   const team = teams.find((item) => item.id === teamId);
 
   useEffect(() => {
@@ -93,8 +107,7 @@ export const TeamModelsForm = ({
     setEnabledIds(new Set(team?.modelIds ?? []));
   }, [team?.id, team?.modelIds]);
 
-  // Always-on infra (Auto router, embeddings) renders as locked rows so the
-  // listed totals match the provider catalog; it never becomes a rule row.
+  // Embeddings are locked rows and count towards the catalog total.
   const alwaysOnIds = useMemo(
     () => new Set(models.filter(isAlwaysOnTeamModel).map((model) => model.id)),
     [models],
@@ -124,14 +137,18 @@ export const TeamModelsForm = ({
 
   const isOn = (modelId: string) => alwaysOnIds.has(modelId) || enabledIds.has(modelId);
 
+  const grantableIds = useMemo(() => collectEnableAllModelIds(tabs), [tabs]);
+  const canEnableAll =
+    !readOnly && !!team && !enablingAll && pendingIds.size === 0 && grantableIds.length > 0;
+
   // One-click sync with the catalog: replaces the team allow-list with every
   // grantable model. Always-on infra never becomes a rule row.
   const enableAll = async () => {
-    if (!teamId || enablingAll) return;
+    if (!teamId || !canEnableAll) return;
     setEnablingAll(true);
     try {
       await lambdaClient.organization.setTeamModels.mutate({
-        modelIds: collectEnableAllModelIds(tabs),
+        modelIds: grantableIds,
         orgId,
         teamId,
       });
@@ -147,7 +164,7 @@ export const TeamModelsForm = ({
   };
 
   const toggle = async (modelId: string, enabled: boolean) => {
-    if (!teamId) return;
+    if (!teamId || enablingAll) return;
     const update = (on: boolean) =>
       setEnabledIds((prev) => {
         const next = new Set(prev);
@@ -203,11 +220,7 @@ export const TeamModelsForm = ({
             onChange={(e) => setKeyword(e.target.value)}
           />
         </div>
-        <Button
-          disabled={readOnly || !teamId || enablingAll}
-          loading={enablingAll}
-          onClick={() => void enableAll()}
-        >
+        <Button disabled={!canEnableAll} loading={enablingAll} onClick={() => void enableAll()}>
           {t('org.teamModelsEnableAll')}
         </Button>
       </Flexbox>
@@ -232,7 +245,13 @@ export const TeamModelsForm = ({
       )}
       <Flexbox className={styles.list} ref={listRef} onScroll={onListScroll}>
         {visibleModels.length === 0 ? (
-          <div className={styles.empty}>{t('org.teamModelsEmpty')}</div>
+          <div className={styles.empty}>
+            {isLoading
+              ? t('org.loading')
+              : error
+                ? t('platform.loadErrorTitle')
+                : t('org.teamModelsEmpty')}
+          </div>
         ) : (
           visibleModels.map((model) => {
             const isAlwaysOn = isAlwaysOnTeamModel(model);
@@ -278,7 +297,7 @@ export const TeamModelsForm = ({
                 </Flexbox>
                 <Switch
                   checked={isOn(model.id)}
-                  disabled={readOnly || isAlwaysOn || !teamId}
+                  disabled={readOnly || isAlwaysOn || !teamId || enablingAll}
                   loading={pendingIds.has(model.id)}
                   size="small"
                   onChange={(checked) => void toggle(model.id, checked)}

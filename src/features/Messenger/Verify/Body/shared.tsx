@@ -1,5 +1,6 @@
 'use client';
 
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { Block, Button, createStaticStyles, Flexbox, Icon, Select, Text } from '@lobehub/ui';
 import { AlertTriangleIcon, CheckCircle2Icon, LinkIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
@@ -372,7 +373,7 @@ export const SuccessCard = memo<SuccessCardProps>(({ openBotUrl, platform, platf
           size="large"
           variant={openBotUrl ? 'outline' : 'primary'}
         >
-          {t('verify.success.backToLobeHub')}
+          {t('verify.success.backToLobeHub', { appName: BRANDING_NAME })}
         </Button>
       </Flexbox>
     </Flexbox>

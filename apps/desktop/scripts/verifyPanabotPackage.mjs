@@ -9,7 +9,7 @@ const require = createRequire(import.meta.url);
 const openBotSource = require('../panabot-openbot/source.json');
 
 function inventory(resources) {
-  const archive = path.join(resources, 'app.asar');
+  const archive = path.join(resources, 'core.asar');
   if (existsSync(archive)) {
     const builder = createRequire(require.resolve('electron-builder'));
     const library = createRequire(builder.resolve('app-builder-lib'));

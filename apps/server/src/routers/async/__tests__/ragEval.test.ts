@@ -10,14 +10,27 @@ import {
 
 import { ragEvalRouter } from '../ragEval';
 
+const stub = vi.hoisted(() => ({
+  chat: vi.fn(async () => Response.json({ choices: [{ message: { content: 'answer' } }] })),
+  embed: vi.fn(async () => [[0.1]]),
+  find: vi.fn(),
+  initEmbedding: vi.fn(),
+  initGeneration: vi.fn(),
+  search: vi.fn(async () => [{ text: 'reference' }]),
+  update: vi.fn(),
+}));
+
 vi.mock('@/database/models/chunk', () => ({
   ChunkModel: vi.fn(function () {
-    return {};
+    return { semanticSearchForChat: stub.search };
   }),
 }));
 vi.mock('@/database/models/embedding', () => ({
   EmbeddingModel: vi.fn(function () {
-    return {};
+    return {
+      create: vi.fn(async () => 'embedding'),
+      findById: vi.fn(async () => ({ model: 'openai/text-embedding-3-small', embeddings: [0.2] })),
+    };
   }),
 }));
 vi.mock('@/database/models/file', () => ({
@@ -27,17 +40,21 @@ vi.mock('@/database/models/file', () => ({
 }));
 vi.mock('@/database/models/ragEval', () => ({
   EvalDatasetRecordModel: vi.fn(function () {
-    return { findById: vi.fn() };
+    return { findById: vi.fn(async () => ({ referenceFiles: ['file'] })) };
   }),
   EvalEvaluationModel: vi.fn(function () {
     return { update: vi.fn() };
   }),
   EvaluationRecordModel: vi.fn(function () {
-    return { findById: vi.fn().mockResolvedValue(null) };
+    return { findById: stub.find, update: stub.update };
   }),
 }));
 vi.mock('@/server/modules/ModelRuntime', () => ({
+  initEmbeddingRuntimeFromDB: stub.initEmbedding,
   initModelRuntimeFromDB: vi.fn(),
+}));
+vi.mock('@/server/services/aico/serverModelRuntime', () => ({
+  initServerModelRuntime: stub.initGeneration,
 }));
 vi.mock('@/server/services/chunk', () => ({
   ChunkService: vi.fn(function () {
@@ -76,6 +93,42 @@ describe('ragEvalRouter.runRecordEvaluation', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it('uses Gemini for retrieval and CVC for answers, including old saved model ids', async () => {
+    stub.initEmbedding.mockResolvedValue({ embeddings: stub.embed });
+    stub.initGeneration.mockResolvedValue({ chat: stub.chat });
+    stub.find.mockResolvedValueOnce({
+      datasetRecordId: 'dataset',
+      id: 'record',
+      question: 'question',
+      questionEmbeddingId: 'old-vector',
+      embeddingModel: 'openai/text-embedding-3-small',
+      languageModel: 'openai/gpt-4o-mini',
+    });
+    const caller = ragEvalRouter.createCaller({ serverDB, userId } as any);
+    expect(await caller.runRecordEvaluation({ evalRecordId: 'record' })).toEqual({ success: true });
+    expect(stub.initEmbedding).toHaveBeenCalledWith(serverDB, userId, 'openrouter', 'workspace-1', {
+      modelId: 'google/gemini-embedding-2',
+    });
+    expect(stub.embed).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'google/gemini-embedding-2' }),
+      expect.anything(),
+    );
+    expect(stub.search).toHaveBeenCalledWith(
+      expect.objectContaining({ embedding: [0.1], model: 'google/gemini-embedding-2' }),
+    );
+    expect(stub.initGeneration).toHaveBeenCalledWith(
+      expect.objectContaining({
+        model: 'glm-5.3-flash',
+        provider: 'cheapvibecode',
+        workspaceId: 'workspace-1',
+      }),
+    );
+    expect(stub.chat).toHaveBeenCalledWith(
+      expect.objectContaining({ model: 'glm-5.3-flash' }),
+      expect.anything(),
+    );
   });
 
   it('resolves workspaceId from the evaluation record before reading scoped models', async () => {

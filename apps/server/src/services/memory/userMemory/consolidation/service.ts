@@ -19,7 +19,9 @@ import {
   parseMemoryExtractionConfig,
 } from '@/server/globalConfig/parseMemoryExtractionConfig';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initEmbeddingRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
+import { resolveServerBillingContext } from '@/server/services/aico/serverModelRuntime';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import {
   embedUserMemoryTexts,
@@ -298,10 +300,18 @@ export class MemoryConsolidationService {
       if (!this.embeddingRuntime) {
         const { provider, model } =
           getServerDefaultFilesConfig().embeddingModel || DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
-        const runtime = await initModelRuntimeFromDB(
+        const embeddingProvider = ENABLE_BUSINESS_FEATURES ? BRANDING_PROVIDER : provider;
+        const runtime = await initEmbeddingRuntimeFromDB(
           this.db,
           this.userId,
-          ENABLE_BUSINESS_FEATURES ? BRANDING_PROVIDER : provider,
+          embeddingProvider,
+          undefined,
+          AicoManagedPolicy.isManagedProvider(embeddingProvider)
+            ? {
+                billingContext: await resolveServerBillingContext(this.db, this.userId),
+                modelId: model,
+              }
+            : undefined,
         );
         this.embeddingRuntime = { model, runtime };
       }

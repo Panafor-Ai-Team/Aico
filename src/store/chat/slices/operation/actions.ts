@@ -4,6 +4,7 @@ import debug from 'debug';
 import { t } from 'i18next';
 import { produce } from 'immer';
 
+import { getAicoBillingContext, matchesQueuedPayer } from '@/features/AicoBilling/store';
 import { topicService } from '@/services/topic';
 import { type ChatStore } from '@/store/chat/store';
 import { type MessageMapKeyInput } from '@/store/chat/utils/messageMapKey';
@@ -14,6 +15,7 @@ import { type StoreSetter } from '@/store/types';
 import { type ChatTopicStatus } from '@/types/topic';
 import { setNamespace } from '@/utils/storeDebug';
 
+import { addQueuedMessages, removeQueuedMessageIds } from './queueStorage';
 import { operationSelectors } from './selectors';
 import {
   type AfterCompletionCallback,
@@ -914,6 +916,8 @@ export class OperationActionsImpl {
     message: QueuedMessage,
     runningOperationId?: string,
   ): void => {
+    const payer = getAicoBillingContext();
+    if (payer && !message.aicoBilling) message = { ...message, aicoBilling: payer };
     log(
       '[enqueueMessage] contextKey=%s, messageId=%s, mode=%s',
       contextKey,
@@ -930,6 +934,7 @@ export class OperationActionsImpl {
       false,
       n(`enqueueMessage/${contextKey}`),
     );
+    addQueuedMessages(contextKey, [message]);
 
     // Soft: a running Gateway run hands its turn back at the next step boundary
     // instead of finishing every remaining step before the follow-up starts.
@@ -957,7 +962,10 @@ export class OperationActionsImpl {
    * Take the queue to send it. `limit` takes only that many from its head (a
    * queue sent one message per turn); the rest stays queued.
    */
-  drainQueuedMessages = (contextKey: string, options?: { limit?: number }): QueuedMessage[] => {
+  drainQueuedMessages = (
+    contextKey: string,
+    options?: { limit?: number; keepPersisted?: boolean },
+  ): QueuedMessage[] => {
     const queue = this.#get().queuedMessages[contextKey];
     if (!queue || queue.length === 0) return [];
     if (!queue.every(isClientHeldQueuedMessage)) return [];
@@ -965,6 +973,7 @@ export class OperationActionsImpl {
     // A steer that may already be with the agent is never sent on its own.
     const sendable = queue.filter(isSendableQueuedMessage);
     const messages = options?.limit ? sendable.slice(0, options.limit) : sendable;
+    if (messages.some((item) => !matchesQueuedPayer(item.aicoBilling))) return [];
     if (messages.length === 0) return [];
 
     this.#set(
@@ -974,6 +983,11 @@ export class OperationActionsImpl {
       false,
       n(`drainQueuedMessages/${contextKey}`),
     );
+    if (!options?.keepPersisted)
+      removeQueuedMessageIds(
+        contextKey,
+        messages.map((m) => m.id),
+      );
 
     log('[drainQueuedMessages] contextKey=%s, drained %d', contextKey, messages.length);
     return messages;
@@ -993,6 +1007,7 @@ export class OperationActionsImpl {
       false,
       n(`requeueQueuedMessages/${contextKey}`),
     );
+    addQueuedMessages(contextKey, messages);
   };
 
   moveQueuedMessages = (fromContextKey: string, toContextKey: string): void => {
@@ -1012,6 +1027,11 @@ export class OperationActionsImpl {
       }),
       false,
       n(`moveQueuedMessages/${fromContextKey}/${toContextKey}`),
+    );
+    addQueuedMessages(toContextKey, queue);
+    removeQueuedMessageIds(
+      fromContextKey,
+      queue.map((m) => m.id),
     );
 
     log(
@@ -1033,6 +1053,7 @@ export class OperationActionsImpl {
       false,
       n(`restoreQueuedMessage/${contextKey}/${message.id}`),
     );
+    addQueuedMessages(contextKey, [message]);
     if (isClientHeldQueuedMessage(message)) this.#get().internal_syncQueuedMessagesFlag(contextKey);
   };
 
@@ -1059,6 +1080,10 @@ export class OperationActionsImpl {
       false,
       n(`updateQueuedMessage/${contextKey}/${messageId}`),
     );
+    const updated = this.#get().queuedMessages[contextKey]?.find((m) => m.id === messageId);
+    if (updated && isClientHeldQueuedMessage(updated) && !updated.localSteer)
+      addQueuedMessages(contextKey, [updated]);
+    else removeQueuedMessageIds(contextKey, [messageId]);
   };
 
   removeQueuedMessage = (contextKey: string, messageId: string): void => {
@@ -1072,6 +1097,7 @@ export class OperationActionsImpl {
       false,
       n(`removeQueuedMessage/${contextKey}/${messageId}`),
     );
+    removeQueuedMessageIds(contextKey, [messageId]);
 
     // The last message only this client holds is gone: let the run finish its
     // turn normally.
@@ -1080,6 +1106,10 @@ export class OperationActionsImpl {
   };
 
   clearMessageQueue = (contextKey: string): void => {
+    removeQueuedMessageIds(
+      contextKey,
+      (this.#get().queuedMessages[contextKey] ?? []).map((m) => m.id),
+    );
     this.#set(
       produce((state: ChatStore) => {
         delete state.queuedMessages[contextKey];

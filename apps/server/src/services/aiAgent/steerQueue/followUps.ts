@@ -15,6 +15,7 @@ import {
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
 
+import { snapshotPayer } from '../payer';
 import type { QueuedFollowUp, QueuedFollowUpRequest } from './index';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
@@ -111,7 +112,7 @@ export const queueFollowUp = async (
     composer: params.composer,
     createdAt: Date.now(),
     id: params.id ?? randomUUID(),
-    request,
+    request: { ...request, aicoBilling: await snapshotPayer(ctx.db, ctx.userId) },
     userId: ctx.userId,
   };
 

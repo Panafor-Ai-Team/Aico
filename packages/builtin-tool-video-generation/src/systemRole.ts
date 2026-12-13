@@ -1,4 +1,6 @@
-export const systemPrompt = `You can generate videos through LobeHub's built-in video generation pipeline.
+import { BRANDING_NAME } from '@lobechat/business-const';
+
+export const systemPrompt = `You can generate videos through ${BRANDING_NAME}'s built-in video generation pipeline.
 
 Choose APIs based on the request:
 - For a straightforward video request with no model-specific requirements, call generateVideo directly and omit provider/model so the runtime can select an available model.

@@ -1,5 +1,9 @@
 import { type GoogleGenAIOptions } from '@google/genai';
-import { MANAGED_PROVIDER_ID } from '@lobechat/business-const';
+import {
+  DEFAULT_EMBEDDING_PROVIDER,
+  isManagedProviderId,
+  MANAGED_EMBEDDING_MODEL,
+} from '@lobechat/business-const';
 import type { ServerDefaultHeterogeneousAgentType } from '@lobechat/heterogeneous-agents';
 import { SERVER_DEFAULT_HETEROGENEOUS_AGENT_TYPES } from '@lobechat/heterogeneous-agents';
 import {
@@ -706,21 +710,8 @@ const releaseUnstartedTrialRequest = async (
   });
 };
 
-/**
- * Runtime for an embedding call.
- *
- * Embeddings stay on OpenRouter whatever the managed chat provider is, because
- * CheapVibeCode serves no embeddings route (see `DEFAULT_EMBEDDING_PROVIDER`).
- * `initModelRuntimeFromDB` cannot do that: it treats `openrouter` as a managed
- * provider id and rewrites it to the active gateway, so the request would go to
- * CheapVibeCode with a member key and 404.
- *
- * While the managed provider is something else, this builds an unmanaged
- * OpenRouter runtime from `AICO_EMBEDDING_OPENROUTER_API_KEY`. The platform pays
- * for these calls; they are not held or settled against a member wallet. On any
- * other provider, or when OpenRouter is itself the managed one, it defers to
- * `initModelRuntimeFromDB` unchanged.
- */
+// Managed embeddings use the dedicated gateway independent of the chat provider.
+// The runtime also checks the actual embedding payload before dispatch.
 export const initEmbeddingRuntimeFromDB = async (
   db: LobeChatDatabase,
   userId: string,
@@ -728,10 +719,13 @@ export const initEmbeddingRuntimeFromDB = async (
   workspaceId?: string,
   options?: { billingContext?: unknown; modelId?: string },
 ): Promise<ModelRuntime> => {
-  if (provider !== ModelProvider.OpenRouter || MANAGED_PROVIDER_ID === ModelProvider.OpenRouter) {
+  if (!isManagedProviderId(provider)) {
     return initModelRuntimeFromDB(db, userId, provider, workspaceId, options);
   }
 
+  if (options?.modelId && options.modelId !== MANAGED_EMBEDDING_MODEL) {
+    throw new Error(`Only ${MANAGED_EMBEDDING_MODEL} is supported for managed embeddings`);
+  }
   const apiKey = aicoEnv.AICO_EMBEDDING_OPENROUTER_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -740,10 +734,10 @@ export const initEmbeddingRuntimeFromDB = async (
   }
 
   return initModelRuntimeWithUserPayload(
-    ModelProvider.OpenRouter,
-    buildPayloadFromKeyVaults({ apiKey }, ModelProvider.OpenRouter),
+    DEFAULT_EMBEDDING_PROVIDER,
+    buildPayloadFromKeyVaults({ apiKey }, DEFAULT_EMBEDDING_PROVIDER),
     { userId, workspaceId },
-    createLLMGenerationTracingHook(userId, ModelProvider.OpenRouter, workspaceId),
+    createLLMGenerationTracingHook(userId, DEFAULT_EMBEDDING_PROVIDER, workspaceId),
   );
 };
 

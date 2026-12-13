@@ -13,6 +13,7 @@ import { videoKeys } from '@/libs/swr/keys';
 import { normalizeAsyncError } from '@/libs/swr/normalizeError';
 import { generationService } from '@/services/generation';
 
+import { videoProviderLabel } from '../../defaultModel';
 import type {
   GeneratedVideoTask,
   GenerateVideoParams,
@@ -220,7 +221,9 @@ export const GenerateVideoRender = memo<
       <div {...stylex.props(styles.header)}>
         <div {...stylex.props(styles.meta)}>
           <div {...stylex.props(styles.prompt)}>{prompt}</div>
-          <div {...stylex.props(styles.model)}>{[provider, model].filter(Boolean).join('/')}</div>
+          <div {...stylex.props(styles.model)}>
+            {[provider && videoProviderLabel(provider), model].filter(Boolean).join('/')}
+          </div>
         </div>
         <span {...stylex.props(styles.statusChip)}>
           {t(`builtins.lobe-video-generation.render.status.${status}`)}

@@ -17,7 +17,9 @@ import { knowledgeBaseFiles } from '@/database/schemas';
 import { isFileBackedPlaceholder } from '@/database/utils/fileBackedPlaceholder';
 import { readOriginalCharCount } from '@/database/utils/parsedDocument';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initEmbeddingRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
+import { resolveServerBillingContext } from '@/server/services/aico/serverModelRuntime';
 import { DocumentService } from '@/server/services/document';
 import { resolveEnterpriseContentScopes } from '@/server/services/enterpriseKnowledge/contentAccess';
 import { createFtsSearchRepo } from '@/server/services/ftsSearch';
@@ -147,11 +149,18 @@ export class KnowledgeBaseSearchService {
         this.userId,
         this.workspaceId,
       );
-      const modelRuntime = await initModelRuntimeFromDB(
+      const managed = AicoManagedPolicy.isManagedProvider(provider);
+      const modelRuntime = await initEmbeddingRuntimeFromDB(
         this.serverDB,
         this.userId,
         provider,
         this.workspaceId,
+        managed
+          ? {
+              billingContext: await resolveServerBillingContext(this.serverDB, this.userId),
+              modelId: model,
+            }
+          : undefined,
       );
 
       // slice content to make sure in the context window limit

@@ -40,7 +40,7 @@ describe('AiGenerationService.generateObject', () => {
       },
       { metadata: { trigger: RequestTrigger.Chat } },
     );
-    expect(initSpy).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined);
+    expect(initSpy).toHaveBeenCalledWith({}, 'user-1', 'openai', undefined, undefined);
   });
 
   it('forwards messages / model / schema / tools / thinking / effort verbatim to the runtime', async () => {

@@ -74,7 +74,7 @@ describe('createI18nNext', () => {
   it('renders the bundled Persian default without a refresh', async () => {
     await createI18nNext().init();
     expect(init.mock.calls[0]![0]).toMatchObject({
-      fallbackLng: 'fa-IR',
+      fallbackLng: { default: ['fa-IR'] },
       lng: 'fa-IR',
       resources: {
         'fa-IR': {
@@ -87,4 +87,12 @@ describe('createI18nNext', () => {
     expect(reloadResources).not.toHaveBeenCalled();
     expect(emit).not.toHaveBeenCalled();
   });
+});
+
+it('does not seed French chat with Persian text while the translation loads', async () => {
+  init.mockClear();
+  await createI18nNext('fr-FR').init();
+  const options = init.mock.calls[0]![0];
+  expect(options.fallbackLng).toMatchObject({ 'fr-FR': ['en-US'] });
+  expect(options.resources?.['fr-FR']?.chat).not.toHaveProperty('inputQueue.edit', 'ویرایش');
 });

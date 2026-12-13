@@ -14,6 +14,7 @@ import type { RuntimeProbeCache } from '@lobechat/heterogeneous-agents/runtimePr
 import { executeDeviceOperation } from '@lobechat/local-file-shell/shell';
 
 import type { resolveToken } from '../../auth/resolveToken';
+import { CLI_DISPLAY_NAME } from '../../constants/identity';
 import type { CliMaintenance } from '../../daemon/maintenance';
 import { appendLog } from '../../daemon/manager';
 import type { ActivityReporter } from '../../device/activityHook';
@@ -132,7 +133,7 @@ export function bindGatewayClientHandlers(
         }
       }
       if (type !== 'tool') {
-        const message = `This device's lh connect does not support "${type}" tool calls. Update the LobeHub CLI and retry.`;
+        const message = `This device's lh connect does not support "${type}" tool calls. Update the ${CLI_DISPLAY_NAME} and retry.`;
         return { content: message, error: message, state: undefined, success: false };
       }
       // Computer Use's `runCommand` shares its apiName with the shell tool, and

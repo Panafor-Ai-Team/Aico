@@ -4,11 +4,13 @@ import { ActionIcon, Flexbox, Icon, Image, toast, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ArrowUp, Info, ListEnd, Pencil, Trash2 } from 'lucide-react';
-import { memo, useCallback, useMemo, useState } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import FileIcon from '@/components/FileIcon';
+import { matchesQueuedPayer, useAicoBillingStore } from '@/features/AicoBilling/store';
 import { useSingleton } from '@/hooks/useSingleton';
+import { getCacheScope, useCacheScope, useIsScopeTrusted } from '@/libs/swr/useCacheScope';
 import { useChatStore } from '@/store/chat';
 import { operationSelectors } from '@/store/chat/selectors';
 import { sendQueuedMessageNow } from '@/store/chat/slices/agentRun/actions/lifecycle/sendQueuedNow';
@@ -19,6 +21,7 @@ import {
   type QueuedMessage,
   reconstructUploadFilesFromQueue,
 } from '@/store/chat/slices/operation/types';
+import { hydrateClientQueues } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import { useFileStore } from '@/store/file';
 import { useUserStore } from '@/store/user';
@@ -213,6 +216,19 @@ const QueueTray = memo(() => {
   const withdrawQueuedMessage = useChatStore((s) => s.withdrawQueuedMessage);
   const dispatchChatUploadFileList = useFileStore((s) => s.dispatchChatUploadFileList);
   const editor = useConversationStore((s) => s.editor);
+  const wallet = useAicoBillingStore((s) => s.context);
+  const scope = useCacheScope();
+  const trusted = useIsScopeTrusted();
+  useLayoutEffect(() => {
+    hydrateClientQueues();
+  }, [scope, trusted]);
+  const editEpoch = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      editEpoch.current++;
+    },
+    [contextKey, editor, scope, trusted],
+  );
   const sendNowGate = useSingleton(createQueueSendNowGate);
 
   // Edit: restore both the text content AND the attached files back to the
@@ -249,20 +265,54 @@ const QueueTray = memo(() => {
       if (withdrawn === false) toastAlreadyDelivered(msg.id);
       return !!withdrawn;
     },
-    [contextKey, toastAlreadyDelivered, withdrawQueuedMessage],
+    [contextKey, t, toastAlreadyDelivered, withdrawQueuedMessage],
   );
 
   const handleEdit = useCallback(
     async (msg: QueuedMessage) => {
+      if (!editor) return;
+      const epoch = editEpoch.current;
+      const draft = JSON.stringify(editor.getDocument('json'));
+      const files = useFileStore.getState().chatUploadFileListByContext[contextKey];
+      if (!editor.isEmpty || files?.length) {
+        toast.info(t('inputQueue.draftInProgress'));
+        editor.focus();
+        return;
+      }
+      const index =
+        useChatStore
+          .getState()
+          .queuedMessages[contextKey]?.findIndex((item) => item.id === msg.id) ?? 0;
       if (!(await withdraw(msg))) return;
-      if (editor) putQueuedMessageInEditor(editor, msg);
+      if (scope !== getCacheScope()) return;
+      if (
+        epoch !== editEpoch.current ||
+        files !== useFileStore.getState().chatUploadFileListByContext[contextKey] ||
+        draft !== JSON.stringify(editor.getDocument('json'))
+      ) {
+        // The server already withdrew it. Keep it editable in its original
+        // conversation rather than overwriting a newer draft.
+        useChatStore.getState().restoreQueuedMessage(
+          contextKey,
+          {
+            ...msg,
+            serverDelivery: undefined,
+            serverDelivering: undefined,
+            serverUnconfirmed: undefined,
+            serverRequest: undefined,
+          },
+          index,
+        );
+        return;
+      }
+      putQueuedMessageInEditor(editor, msg);
       editor?.focus();
       if (msg.filesPreview?.length) {
         const restored = reconstructUploadFilesFromQueue(msg.filesPreview);
         dispatchChatUploadFileList(contextKey, { files: restored, type: 'addFiles' });
       }
     },
-    [contextKey, dispatchChatUploadFileList, editor, withdraw],
+    [contextKey, dispatchChatUploadFileList, editor, scope, t, withdraw],
   );
 
   // "Send now": cancel the currently running agent run for this context, then
@@ -331,14 +381,17 @@ const QueueTray = memo(() => {
         const delivering =
           (isServerDeliveringQueuedMessage(msg) || msg.localSteer === 'delivering') &&
           sendingId !== msg.id;
+        const changedWallet = !matchesQueuedPayer(msg.aicoBilling, wallet);
         const rowHint = delivering
           ? t('inputQueue.deliveringHint')
           : msg.localSteer === 'unknown'
             ? t('inputQueue.steerDeliveryUnknownHint')
-            : // An attachment or selection cannot join a running turn; it starts the next one.
-              followUpMode === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
-              ? t('inputQueue.queuedHint')
-              : hintText;
+            : changedWallet
+              ? t('inputQueue.walletChanged')
+              : // An attachment or selection cannot join a running turn; it starts the next one.
+                followUpMode === 'steer' && !waitsForRunEnd && !canSteerClientRun(msg)
+                ? t('inputQueue.queuedHint')
+                : hintText;
         return (
           <Flexbox
             horizontal
@@ -396,7 +449,7 @@ const QueueTray = memo(() => {
                 />
                 <ActionIcon
                   aria-label={t('inputQueue.sendNow')}
-                  disabled={!!sendingId}
+                  disabled={changedWallet || !!sendingId}
                   icon={ArrowUp}
                   loading={sendingId === msg.id}
                   size="small"

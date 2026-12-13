@@ -36,10 +36,10 @@ export const useFetchAiVideoConfig = () => {
   const isUserStateInit = useUserStore((s) => s.isUserStateInit);
   const isUserStateReady = isUserStateInit || isActualLogout;
 
-  const { list: enabledVideoModelList, isManagedStatusLoading } = useEnabledVideoModels();
+  const { list: enabledVideoModelList, isLoading } = useEnabledVideoModels();
 
   const isReadyForInit =
-    isStatusInit && isInitAiProviderRuntimeState && isUserStateReady && !isManagedStatusLoading;
+    isStatusInit && isInitAiProviderRuntimeState && isUserStateReady && !isLoading;
 
   const { lastSelectedVideoModel, lastSelectedVideoProvider } = useGlobalStore((s) => ({
     lastSelectedVideoModel: s.status.lastSelectedVideoModel,
@@ -88,9 +88,16 @@ export const useFetchAiVideoConfig = () => {
 
   useEffect(() => {
     if (!isInitializedVideoConfig && isReadyForInit) {
-      initializeVideoConfig(isLogin, initParams.model, initParams.provider);
+      initializeVideoConfig(isLogin, initParams.model, initParams.provider, enabledVideoModelList);
     }
-  }, [isReadyForInit, isInitializedVideoConfig, isLogin, initParams, initializeVideoConfig]);
+  }, [
+    isReadyForInit,
+    isInitializedVideoConfig,
+    isLogin,
+    initParams,
+    initializeVideoConfig,
+    enabledVideoModelList,
+  ]);
 
   // Heal a selection that is no longer offered (e.g. a retired generator kept as
   // the last-selected model) once the enabled list is ready, as Create → Image does.
@@ -106,7 +113,7 @@ export const useFetchAiVideoConfig = () => {
     if (!checkModelEnabled(enabledVideoModelList, preferred.provider, preferred.model)) return;
     if (preferred.model === currentModel && preferred.provider === currentProvider) return;
 
-    setModelAndProviderOnSelect(preferred.model, preferred.provider);
+    setModelAndProviderOnSelect(preferred.model, preferred.provider, enabledVideoModelList);
   }, [
     isInitializedVideoConfig,
     isReadyForInit,

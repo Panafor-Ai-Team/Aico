@@ -1,7 +1,10 @@
-import { ModelProvider } from 'model-bank/modelProvider';
+import {
+  DEFAULT_AUTO_IMAGE_MODEL_ID,
+  DEFAULT_AUTO_IMAGE_MODEL_PROVIDER,
+} from '@lobechat/business-const';
 
-export const DEFAULT_AI_IMAGE_PROVIDER = ModelProvider.Google;
-export const DEFAULT_AI_IMAGE_MODEL = 'gemini-3.1-flash-image:image';
+export const DEFAULT_AI_IMAGE_PROVIDER = DEFAULT_AUTO_IMAGE_MODEL_PROVIDER;
+export const DEFAULT_AI_IMAGE_MODEL = DEFAULT_AUTO_IMAGE_MODEL_ID;
 
 /**
  * Minimal shape of an enabled image provider with its enabled image models, in display order.

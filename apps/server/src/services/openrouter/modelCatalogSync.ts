@@ -1,5 +1,4 @@
-import { MANAGED_PROVIDER_ID, OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
-import { fetchOpenRouterModels } from '@lobechat/model-runtime';
+import { isCvcModelId } from '@lobechat/business-const';
 import type { ChatModelCard } from '@lobechat/types';
 import type { ModelAbilities } from 'model-bank';
 
@@ -24,21 +23,8 @@ const toAbilities = (model: ChatModelCard): ModelAbilities => {
   return abilities;
 };
 
-/**
- * The live catalog of whichever gateway `AICO_MANAGED_PROVIDER` makes active.
- *
- * OpenRouter's `/models` is public, so it is fetched directly. Every other
- * managed provider goes through the provider client, which for CheapVibeCode
- * means the control-plane proxy — listing models there needs the primary
- * credential, and that credential never reaches this process.
- *
- * A provider that cannot list models throws rather than returning `[]`: an empty
- * snapshot would be recorded as a successful sync of nothing, and the served
- * catalog would silently fall back to the static model-bank file.
- */
+// CVC lists the chat models. Gemini embeddings and media have local cards.
 const fetchManagedCatalog = async (): Promise<ChatModelCard[]> => {
-  if (MANAGED_PROVIDER_ID === 'openrouter') return fetchOpenRouterModels();
-
   const client = getManagedProviderClient();
   if (!client.listModels) {
     throw new Error(`Managed provider ${client.providerId} cannot list models`);
@@ -47,7 +33,7 @@ const fetchManagedCatalog = async (): Promise<ChatModelCard[]> => {
 };
 
 const isUpstreamChat = (model: { id: string; type?: string | null }) =>
-  (model.type ?? 'chat') === 'chat' && model.id !== OPENROUTER_AUTO_MODEL_ID;
+  (model.type ?? 'chat') === 'chat' && isCvcModelId(model.id);
 
 /**
  * Why a fetched catalog should not replace the stored one, or null when it may.
@@ -69,10 +55,13 @@ export const catalogFetchRejection = ({
 }): string | null => {
   const chat = fetched.filter(isUpstreamChat);
 
+  if (chat.length === 0) {
+    return 'Refused catalog without concrete chat models; keeping the previous catalog';
+  }
   if (existingChatCount >= 4 && chat.length * 2 < existingChatCount) {
     return `Refused catalog with ${chat.length} chat models (had ${existingChatCount}); keeping the previous catalog`;
   }
-  if (requirePricing && chat.length > 0 && !chat.some((model) => model.pricing)) {
+  if (requirePricing && !chat.some((model) => model.pricing)) {
     return 'Refused catalog with no priced chat models; keeping the previous catalog';
   }
   return null;
@@ -95,11 +84,7 @@ export class OpenRouterModelCatalogSyncService {
 
   /** Per-model published coefficients for the admin model table. */
   listCatalogCoefficients = async () => {
-    return this.catalog.listCoefficients(
-      MANAGED_PROVIDER_ID === 'cheapvibecode'
-        ? { tokensPerUsd: aicoEnv.AICO_CVC_TOKENS_PER_USD }
-        : undefined,
-    );
+    return this.catalog.listCoefficients({ tokensPerUsd: aicoEnv.AICO_CVC_TOKENS_PER_USD });
   };
 
   /** Choose which catalog models the site offers. */
@@ -129,15 +114,13 @@ export class OpenRouterModelCatalogSyncService {
    */
   sync = async (triggeredBy: string): Promise<OpenRouterCatalogSyncStatus> => {
     try {
-      const models = await fetchManagedCatalog();
+      const models = (await fetchManagedCatalog()).filter(isUpstreamChat);
 
       const existing = await this.catalog.listPricingRows();
       const rejection = catalogFetchRejection({
         existingChatCount: existing.filter(isUpstreamChat).length,
         fetched: models,
-        // OpenRouter rows are priced in USD per token and may legitimately lack
-        // pricing; every other gateway derives pricing from a published coefficient.
-        requirePricing: MANAGED_PROVIDER_ID !== 'openrouter',
+        requirePricing: true,
       });
       if (rejection) return this.catalog.markSyncError({ error: rejection, triggeredBy });
 

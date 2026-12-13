@@ -20,7 +20,7 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
 import { describeLine } from '@/server/services/conversationWake/conversation';
 import type {
   WakeClassification,
@@ -67,17 +67,19 @@ export interface CreateWakeClassifyOptions {
  */
 export const createRuntimeCache = ({
   db,
+  model,
   provider,
   userId,
   workspaceId,
-}: Pick<CreateWakeClassifyOptions, 'db' | 'provider' | 'userId' | 'workspaceId'> & {
+}: Pick<CreateWakeClassifyOptions, 'db' | 'model' | 'provider' | 'userId' | 'workspaceId'> & {
+  model: string;
   provider: string;
 }) => {
   let prepared: { expiresAt: number; runtime: Promise<ModelRuntime> } | undefined;
 
   return (): Promise<ModelRuntime> => {
     if (!prepared || prepared.expiresAt <= Date.now()) {
-      const runtime = initModelRuntimeFromDB(db, userId, provider, workspaceId);
+      const runtime = initServerModelRuntime({ db, model, provider, userId, workspaceId });
       const entry = { expiresAt: Date.now() + RUNTIME_TTL_MS, runtime };
       prepared = entry;
       // A failure must not stick: the next message prepares it again.
@@ -137,10 +139,10 @@ export const toPromptInput = ({
  *   late answer stops costing tokens
  *
  * Returns:
- * - A `WakeClassify`. With a decision model (the default) it goes through `ModelRuntime.decide`
- *   and the score is the probability the model gives to "addressed to the bot"; with a chat model
- *   it goes through `generateObject` under the `bot_wake_classifier` tracing scenario. Rejects on
- *   a malformed or refused answer; the policy turns a rejection into a pass.
+ * - A `WakeClassify`. With `engine: 'decision'` it goes through `ModelRuntime.decide` and the
+ *   score is the probability the model gives to "addressed to the bot"; the default chat engine
+ *   goes through `generateObject` under the `bot_wake_classifier` tracing scenario. Rejects on a
+ *   malformed or refused answer; the policy turns a rejection into a pass.
  *
  * The prepared runtime is reused for a few minutes, and a failed preparation is not remembered.
  */
@@ -153,7 +155,7 @@ export const createWakeClassify = ({
   userId,
   workspaceId,
 }: CreateWakeClassifyOptions): WakeClassify => {
-  const getRuntime = createRuntimeCache({ db, provider, userId, workspaceId });
+  const getRuntime = createRuntimeCache({ db, model, provider, userId, workspaceId });
 
   const classifyWithDecision = async (
     input: BotWakeClassifierInput,

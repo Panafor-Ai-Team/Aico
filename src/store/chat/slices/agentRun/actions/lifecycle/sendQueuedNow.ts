@@ -1,7 +1,12 @@
 import type { ConversationContext, UploadFileItem } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils';
 
+import { matchesQueuedPayer } from '@/features/AicoBilling/store';
 import { getOptimisticMessageMedia } from '@/store/chat/slices/agentRun/actions/entries/conversationLifecycle/optimisticMessageMedia';
+import {
+  addQueuedMessages,
+  removeQueuedMessageIds,
+} from '@/store/chat/slices/operation/queueStorage';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import {
   isSendableQueuedMessage,
@@ -92,8 +97,11 @@ export const sendQueuedMessagesNow = async ({
   const takeBack = async (list: QueuedMessage[]) => {
     const held: QueuedMessage[] = [];
     for (const msg of list) {
-      if (await withdraw(msg)) taken.push(msg);
-      else if (queueOf().some((queued) => queued.id === msg.id)) held.push(msg);
+      if (!matchesQueuedPayer(msg.aicoBilling)) throw new Error('Queued wallet changed');
+      if (await withdraw(msg)) {
+        taken.push(msg);
+        addQueuedMessages(contextKey, [{ ...msg, serverDelivery: undefined }]);
+      } else if (queueOf().some((queued) => queued.id === msg.id)) held.push(msg);
     }
     return held;
   };
@@ -140,6 +148,7 @@ export const sendQueuedMessagesNow = async ({
   try {
     const heldByRun = await takeBack(msgs);
     if (taken.length === 0 && heldByRun.length === 0) return 'delivered';
+
     showPendingBubble();
 
     // Cancel every blocker, including overlapping operations from a regenerate.
@@ -160,6 +169,8 @@ export const sendQueuedMessagesNow = async ({
     if (taken.length === 0) return 'delivered';
     showPendingBubble();
 
+    if (taken.some((item) => !matchesQueuedPayer(item.aicoBilling)))
+      throw new Error('Queued wallet changed');
     taken.sort((a, b) => a.createdAt - b.createdAt);
     const message = combine(taken);
     await chat.sendMessage({
@@ -175,9 +186,14 @@ export const sendQueuedMessagesNow = async ({
       },
       onMessagePersisted: () => {
         persisted = true;
+        removeQueuedMessageIds(
+          contextKey,
+          taken.map((m) => m.id),
+        );
       },
       optimisticUserMessageId,
       preserveComposer: true,
+      queueHead: true,
     });
     if (!accepted) throw new Error('The queued message was not accepted');
     return 'sent';

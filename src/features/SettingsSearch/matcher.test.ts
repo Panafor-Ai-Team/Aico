@@ -143,3 +143,17 @@ describe('searchSettingsIndex', () => {
     expect(searchSettingsIndex(typoOnly, 'tst').map((entry) => entry.key)).toEqual(['item-tts']);
   });
 });
+
+it('indexes only the canonical managed destination and keeps direct entries in unmanaged mode', async () => {
+  const { searchableProviders } = await import('./searchableProviders');
+  const providers = [
+    { id: 'openrouter', name: 'Panachat' },
+    { id: 'cheapvibecode', name: 'Panachat' },
+    { id: 'openai', name: 'OpenAI' },
+  ];
+  expect(searchableProviders(providers, true).map((p) => p.id)).toEqual(['cheapvibecode']);
+  expect(searchableProviders(providers, false).map((p) => p.id)).toEqual([
+    'cheapvibecode',
+    'openai',
+  ]);
+});

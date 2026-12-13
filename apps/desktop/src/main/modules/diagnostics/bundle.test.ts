@@ -160,7 +160,7 @@ describe('collectRecentLogLines', () => {
 describe('getDiagnosticsFileName', () => {
   it('stamps the local time', () => {
     expect(getDiagnosticsFileName(new Date(2026, 10, 3, 9, 5, 7))).toBe(
-      'LobeHub-diagnostics-20261103-090507.zip',
+      'Panachat-diagnostics-20261103-090507.zip',
     );
   });
 });

@@ -6,13 +6,13 @@ import {
   type RuntimeVideoGenParamsValue,
   type VideoModelParamsSchema,
 } from 'model-bank/standardParameters';
-import { limitVideoParamsToSingleImage } from 'model-bank/videoParameters';
 
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { type MediaProviders, reusableMediaModel } from '@/store/utils/reusableMediaModel';
 
 import {
   normalizeImageInputOnSchemaSwitch,
@@ -27,8 +27,13 @@ import {
   type VideoImageInputs,
 } from './imageInputMode';
 
-export function getVideoModelAndDefaults(model: string, provider: string) {
-  const enabledVideoModelList = aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState());
+export function getVideoModelAndDefaults(
+  model: string,
+  provider: string,
+  providers?: MediaProviders,
+) {
+  const enabledVideoModelList =
+    providers ?? aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState());
 
   const providerItem = enabledVideoModelList.find((providerItem) => providerItem.id === provider);
   if (!providerItem) {
@@ -46,10 +51,7 @@ export function getVideoModelAndDefaults(model: string, provider: string) {
     );
   }
 
-  const modelSchema = activeModel.parameters as VideoModelParamsSchema | undefined;
-  const parametersSchema = (
-    modelSchema ? limitVideoParamsToSingleImage(modelSchema) : modelSchema
-  ) as VideoModelParamsSchema;
+  const parametersSchema = activeModel.parameters as VideoModelParamsSchema;
   const defaultValues = extractVideoDefaultValues(parametersSchema);
 
   return { activeModel, defaultValues, parametersSchema };
@@ -67,10 +69,7 @@ function preserveVideoInputParams(
     'endImageUrl',
   ]);
 
-  const normalized = normalizeImageInputOnSchemaSwitch(previousParameters, nextSchema, result);
-  return Array.isArray(normalized.imageUrls) && normalized.imageUrls.length > 1
-    ? { ...normalized, imageUrls: normalized.imageUrls.slice(0, 1) }
-    : normalized;
+  return normalizeImageInputOnSchemaSwitch(previousParameters, nextSchema, result);
 }
 
 type Setter = StoreSetter<VideoStore>;
@@ -92,12 +91,14 @@ export class GenerationConfigActionImpl {
     isLogin?: boolean,
     lastSelectedVideoModel?: string,
     lastSelectedVideoProvider?: string,
+    providers?: MediaProviders,
   ): void => {
     if (isLogin && lastSelectedVideoModel && lastSelectedVideoProvider) {
       try {
         const { defaultValues, parametersSchema } = getVideoModelAndDefaults(
           lastSelectedVideoModel,
           lastSelectedVideoProvider,
+          providers,
         );
 
         this.#set(
@@ -119,9 +120,17 @@ export class GenerationConfigActionImpl {
     }
   };
 
-  setModelAndProviderOnSelect = (model: string, provider: string): void => {
+  setModelAndProviderOnSelect = (
+    model: string,
+    provider: string,
+    providers?: MediaProviders,
+  ): void => {
     const { imageInputMode: previousMode, parameters: previousParameters } = this.#get();
-    const { defaultValues, parametersSchema } = getVideoModelAndDefaults(model, provider);
+    const { defaultValues, parametersSchema } = getVideoModelAndDefaults(
+      model,
+      provider,
+      providers,
+    );
     const { imageInputMode, parameters } = normalizeImageInputMode(
       preserveVideoInputParams(previousParameters, defaultValues, parametersSchema),
       parametersSchema,
@@ -157,9 +166,17 @@ export class GenerationConfigActionImpl {
    * Load a previous generation's model and settings, including its images. The image input mode
    * follows the images, so reference-mode settings reopen in reference mode.
    */
-  reuseVideoSettings = (model: string, provider: string, config?: RuntimeVideoGenParams): void => {
-    this.setModelAndProviderOnSelect(model, provider);
-    if (!config) return;
+  reuseVideoSettings = (
+    savedModel: string,
+    savedProvider: string,
+    config?: RuntimeVideoGenParams,
+    providers: MediaProviders = aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState()),
+  ): boolean => {
+    const selection = reusableMediaModel(savedModel, savedProvider, providers);
+    if (!selection) return false;
+    const { model, provider } = selection;
+    this.setModelAndProviderOnSelect(model, provider, providers);
+    if (!config) return true;
 
     const { imageInputMode, parameters, parametersSchema } = this.#get();
     // The reused images replace the draft's instead of mixing with them
@@ -176,6 +193,7 @@ export class GenerationConfigActionImpl {
       false,
       `reuseVideoSettings/${model}/${provider}`,
     );
+    return true;
   };
 
   /**

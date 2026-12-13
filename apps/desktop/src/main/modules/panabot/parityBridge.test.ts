@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
+import { dialog } from 'electron';
+import { strToU8, zipSync } from 'fflate';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { SessionPermissionLevel } from './device/permissions';
@@ -34,6 +36,35 @@ afterEach(() => {
 });
 
 describe('parityBridge', () => {
+  it('imports a bundle without a model using a CVC default in an empty workspace', async () => {
+    const directory = makeTempDir();
+    const scope = { organizationId: null, ownerKey: 'bundle-import' };
+    const repo = new PanabotRepository(directory, scope);
+    const workspace = {
+      directory,
+      files: new PanabotFiles(path.join(directory, 'files')),
+      repo,
+      scope,
+    };
+    const bundle = path.join(directory, 'agent.zip');
+    const manifest = { bot: { instructions: 'Assist', model: '', name: 'Helper' }, version: 1 };
+    writeFileSync(bundle, zipSync({ 'agent-bundle.json': strToU8(JSON.stringify(manifest)) }));
+    vi.mocked(dialog.showOpenDialog).mockResolvedValueOnce({
+      canceled: false,
+      filePaths: [bundle],
+    });
+
+    try {
+      await expect(
+        runParityAction(workspace, { type: 'importAgentBundle' }, {
+          getMainWindow: () => ({}),
+        } as ParityControllerDeps),
+      ).resolves.toMatchObject({ bot: { model: 'glm-5.3-flash' } });
+    } finally {
+      repo.close();
+    }
+  });
+
   it('collects parity state and executes permission, MCP, email, CRM, visual, and local API actions', async () => {
     const dir = makeTempDir();
     const scope = { organizationId: null, ownerKey: 'owner-1' };

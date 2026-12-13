@@ -1,4 +1,5 @@
 import { isPersistentSandboxMode, type SandboxMode } from '@lobechat/builtin-tool-cloud-sandbox';
+import { BRANDING_NAME } from '@lobechat/business-const';
 
 import type { UnansweredUserTurn } from './unansweredUserTurns';
 import { formatUnansweredUserTurns } from './unansweredUserTurns';
@@ -77,9 +78,9 @@ export function buildCloudHeteroContext(params: {
         '## Cloud Workspace',
         sandbox?.mode === 'drive'
           ? sandbox.cwd
-            ? `You are running inside a LobeHub cloud sandbox. Your working directory is \`${sandbox.cwd}\`, a folder on the user's **network drive**: files written there survive session expiry and are still there in your next session. The machine itself starts fresh every session, so installed packages do not carry over.`
-            : "You are running inside a LobeHub cloud sandbox. Your working directory is the root of the user's **network drive**: files written there survive session expiry and are still there in your next session. The machine itself starts fresh every session, so installed packages do not carry over."
-          : `You are running inside a LobeHub cloud sandbox. Your working directory is ${sandbox?.cwd ? `\`${sandbox.cwd}\`, ` : ''}an **environment directory** on the user's drive: its files and the packages its setup installed survive session expiry and are restored in your next session.`,
+            ? `You are running inside a ${BRANDING_NAME} cloud sandbox. Your working directory is \`${sandbox.cwd}\`, a folder on the user's **network drive**: files written there survive session expiry and are still there in your next session. The machine itself starts fresh every session, so installed packages do not carry over.`
+            : `You are running inside a ${BRANDING_NAME} cloud sandbox. Your working directory is the root of the user's **network drive**: files written there survive session expiry and are still there in your next session. The machine itself starts fresh every session, so installed packages do not carry over.`
+          : `You are running inside a ${BRANDING_NAME} cloud sandbox. Your working directory is ${sandbox?.cwd ? `\`${sandbox.cwd}\`, ` : ''}an **environment directory** on the user's drive: its files and the packages its setup installed survive session expiry and are restored in your next session.`,
         'Other folders on the drive belong to other work — reachable with relative paths, but do not write into them unless the user asks.',
         'The workspace is network storage: fine for source files, results and notes, but slow for the thousands of small files a package install or a build writes.',
         // The persistent sandbox is for everyday work whose results should
@@ -98,7 +99,7 @@ export function buildCloudHeteroContext(params: {
       ]
     : [
         '## Cloud Workspace',
-        'You are running inside a LobeHub cloud sandbox. Your working directory is `/workspace`.',
+        `You are running inside a ${BRANDING_NAME} cloud sandbox. Your working directory is \`/workspace\`.`,
         '',
         '## Sandbox Persistence — CRITICAL',
         'This sandbox is **ephemeral**: it will be destroyed after ~1 hour of inactivity.',

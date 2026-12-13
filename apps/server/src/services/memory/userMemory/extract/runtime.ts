@@ -1,4 +1,9 @@
-import { BRANDING_PROVIDER, MANAGED_PROVIDER_ID } from '@lobechat/business-const';
+import {
+  BRANDING_PROVIDER,
+  DEFAULT_EMBEDDING_PROVIDER,
+  MANAGED_EMBEDDING_MODEL,
+  MANAGED_PROVIDER_ID,
+} from '@lobechat/business-const';
 import { isLobeHubModelAvailable } from '@lobechat/business-model-bank/model-config';
 import { resolveBusinessModelMapping } from '@lobechat/business-model-runtime';
 import type { BaseExtractorDependencies } from '@lobechat/memory-user-memory';
@@ -213,7 +218,9 @@ export function resolveUserMemoryAgent(
   fallback: MemoryAgentConfig,
 ): MemoryAgentConfig {
   const override = systemAgent?.[key];
-  const provider = override?.provider || fallback.provider;
+  const requested = override?.provider || fallback.provider;
+  const managedEmbedding = key === 'userMemoryEmbedding' && isManagedMemoryProvider(requested);
+  const provider = managedEmbedding ? DEFAULT_EMBEDDING_PROVIDER : requested;
   const shouldInheritCredentials =
     !override?.provider ||
     normalizeProvider(override.provider) === normalizeProvider(fallback.provider || 'openai');
@@ -224,7 +231,7 @@ export function resolveUserMemoryAgent(
       ? Math.floor(override.contextLimit)
       : fallback.contextLimit;
 
-  const model = override?.model || fallback.model;
+  const model = managedEmbedding ? MANAGED_EMBEDDING_MODEL : override?.model || fallback.model;
 
   return {
     apiKey: shouldInheritCredentials ? fallback.apiKey : undefined,

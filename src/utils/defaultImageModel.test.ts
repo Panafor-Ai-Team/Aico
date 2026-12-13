@@ -11,6 +11,11 @@ const provider = (id: string, ...models: string[]) => ({
   id,
 });
 
+it('defaults to the CVC generator', () => {
+  expect(DEFAULT_AI_IMAGE_PROVIDER).toBe('cheapvibecode');
+  expect(DEFAULT_AI_IMAGE_MODEL).toBe('gpt-image-2');
+});
+
 describe('resolveImageModelSelection', () => {
   it('prefers the default model on the default provider', () => {
     expect(
@@ -24,8 +29,8 @@ describe('resolveImageModelSelection', () => {
   it('falls back to another provider serving the default model', () => {
     expect(
       resolveImageModelSelection([
-        provider('openai', 'gpt-image-2'),
-        provider('lobehub', 'gpt-image-2', DEFAULT_AI_IMAGE_MODEL),
+        provider('openai', 'other-image'),
+        provider('lobehub', DEFAULT_AI_IMAGE_MODEL),
       ]),
     ).toEqual({ model: DEFAULT_AI_IMAGE_MODEL, provider: 'lobehub' });
   });

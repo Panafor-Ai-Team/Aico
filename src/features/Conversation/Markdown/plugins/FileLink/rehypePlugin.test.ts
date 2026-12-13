@@ -1,4 +1,5 @@
 import type * as LobechatConstModule from '@lobechat/const';
+import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useElectronStore } from '@/store/electron';
@@ -150,7 +151,7 @@ describe('rehypeFileLink', () => {
           {
             type: 'element',
             tagName: 'a',
-            properties: { href: 'https://app.lobehub.com/f/file_abc123' },
+            properties: { href: new URL('/f/file_abc123', OFFICIAL_URL).href },
             children: [{ type: 'text', value: 'bubble_sort.py' }],
           },
         ],
@@ -170,7 +171,7 @@ describe('rehypeFileLink', () => {
           {
             type: 'element',
             tagName: 'a',
-            properties: { href: 'https://lobehub.com/f/file_abc123' },
+            properties: { href: new URL('/f/file_abc123', OFFICIAL_CLOUD_URL).href },
             children: [{ type: 'text', value: 'bubble_sort.py' }],
           },
         ],

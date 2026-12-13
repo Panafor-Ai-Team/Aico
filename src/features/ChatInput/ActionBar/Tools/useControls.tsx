@@ -1,6 +1,7 @@
 import { MemoryManifest } from '@lobechat/builtin-tool-memory';
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { isOnDemandBuiltinTool } from '@lobechat/builtin-tools';
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { getConnectorCatalog } from '@lobechat/const';
 import {
   parsePluginEntry,
@@ -74,8 +75,10 @@ import { useActivationSets } from './useActivationSets';
 import { styles } from './useControls.styles';
 import { usePluginRowUninstall } from './usePluginRowUninstall';
 
+const isOfficialSkillAuthor = (author?: string) => author === 'LobeHub' || author === BRANDING_NAME;
+
 const officialTag = (
-  <Tooltip placement={'top'} title={'LobeHub'}>
+  <Tooltip placement={'top'} title={BRANDING_NAME}>
     <Tag color={'success'} icon={<Icon icon={BadgeCheck} />} size={'small'} />
   </Tooltip>
 );
@@ -684,7 +687,7 @@ export const useControls = ({
                   displayName: type.label,
                   onDelete: () => removeComposioServer(server.identifier),
                 },
-                extraTag: type.author === 'LobeHub' ? officialTag : undefined,
+                extraTag: isOfficialSkillAuthor(type.author) ? officialTag : undefined,
                 icon,
                 id: server.identifier,
                 popoverContent,
@@ -764,7 +767,7 @@ export const useControls = ({
             if (server.status === LobehubSkillStatus.CONNECTED || server.isConnected) {
               return createManagedSkillItem({
                 badge: <Icon icon={McpIcon} size={12} />,
-                extraTag: provider.author === 'LobeHub' ? officialTag : undefined,
+                extraTag: isOfficialSkillAuthor(provider.author) ? officialTag : undefined,
                 icon,
                 id: server.identifier,
                 popoverContent,
@@ -1007,7 +1010,7 @@ export const useControls = ({
         <Tag color={'warning'} icon={<Icon icon={Package} />} size={'small'}>
           {t('store.customPlugin', { ns: 'plugin' })}
         </Tag>
-      ) : item.author === 'LobeHub' ? (
+      ) : isOfficialSkillAuthor(item.author) ? (
         officialTag
       ) : undefined,
       icon,

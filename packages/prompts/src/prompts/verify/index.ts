@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { VerifyCheckItem, VerifyEvidenceType } from '@lobechat/types';
 
 export interface VerifierPromptEvidence {
@@ -99,7 +100,7 @@ export const buildAcceptanceRepairPrompt = (
   rejectComment?: string,
   options?: { projectTask?: boolean },
 ) =>
-  `${rejectComment ? `The reviewer sent this delivery back with this reason:\n\n${rejectComment}\n\n` : ''}Use the LobeHub CLI to read the latest review feedback for acceptance ${acceptanceId}:
+  `${rejectComment ? `The reviewer sent this delivery back with this reason:\n\n${rejectComment}\n\n` : ''}Use the ${BRANDING_NAME} CLI to read the latest review feedback for acceptance ${acceptanceId}:
 
 lh acceptance feedback ${acceptanceId} --actionable
 
@@ -116,7 +117,7 @@ Every entry it prints (per-check comments, circled-region annotations on the evi
  * and the repaired round is rendered back into that directory, not ingested.
  */
 export const buildLocalAcceptanceRepairPrompt = (acceptanceDir: string, rejectComment?: string) =>
-  `${rejectComment ? `The reviewer sent this delivery back with this reason:\n\n${rejectComment}\n\n` : ''}Use the LobeHub CLI to read the latest review feedback for the local acceptance ${acceptanceDir}:
+  `${rejectComment ? `The reviewer sent this delivery back with this reason:\n\n${rejectComment}\n\n` : ''}Use the ${BRANDING_NAME} CLI to read the latest review feedback for the local acceptance ${acceptanceDir}:
 
 lh acceptance feedback ${acceptanceDir} --actionable
 

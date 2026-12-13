@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -21,7 +22,7 @@ describe('API OAuth discovery metadata', () => {
       bearer_methods_supported: ['header'],
       resource: 'https://app.lobehub.com/api/v1',
       resource_documentation: 'https://lobehub.com/docs/development/api/authentication',
-      resource_name: 'LobeHub API',
+      resource_name: `${BRANDING_NAME} API`,
       scopes_supported: ['openid', 'profile', 'email', 'offline_access'],
     });
   });
@@ -35,7 +36,7 @@ describe('API OAuth discovery metadata', () => {
 
   it('builds the 401 challenge from the metadata URL', () => {
     expect(apiBearerChallenge(ORIGIN)).toBe(
-      'Bearer realm="LobeHub API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"',
+      `Bearer realm="${BRANDING_NAME} API", resource_metadata="https://app.lobehub.com/.well-known/oauth-protected-resource/api/v1"`,
     );
   });
 });

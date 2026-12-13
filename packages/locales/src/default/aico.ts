@@ -29,7 +29,7 @@ export default {
   'errors.managedKey.title': '{{brandName}} uses managed API keys',
   'errors.managedKey.wrongProviderAction': 'Got it',
   'errors.managedKey.wrongProviderDescription':
-    'This chat is using a direct provider (for example Google or OpenAI) that needs its own API key. Switch the model to {{brandName}} Auto or another {{brandName}} model — your wallet balance already covers those.',
+    'This provider requires its own API key. To use your wallet balance, select an available {{brandName}} model.',
   'errors.managedKey.wrongProviderTitle': 'Switch to a {{brandName}} model',
   'errors.MEMBER_BUDGET_INACTIVE': 'Your organization member budget is inactive.',
   'errors.MEMBER_BUDGET_NOT_ALLOCATED':

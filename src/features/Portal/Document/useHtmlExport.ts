@@ -5,7 +5,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useDocumentStore } from '@/store/document';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
-import { exportHtmlDocument } from '@/utils/exportTextFile';
+import { exportHtmlDocument, exportTextFile } from '@/utils/exportTextFile';
+
+import { getDocumentDownload } from './documentDownload';
 
 /**
  * Downloads the portal document as a `.html` file. Returns `undefined` until
@@ -21,10 +23,13 @@ export const useHtmlExport = (documentId: string | undefined) => {
 
   return async () => {
     try {
-      const result = await exportHtmlDocument(
-        documentMeta.content ?? '',
-        documentMeta.title || documentMeta.filename,
-      );
+      const original = getDocumentDownload(documentMeta);
+      const result = /^(htm|html)$/.test(original.extension)
+        ? await exportTextFile({ ...original, baseName: original.filename, filterName: 'HTML' })
+        : await exportHtmlDocument(
+            documentMeta.content ?? '',
+            documentMeta.title || documentMeta.filename,
+          );
       if (result === 'downloaded') toast.success(t('pageEditor.exportSuccess'));
     } catch (error) {
       console.error('[PortalDocument] Failed to export HTML:', error);

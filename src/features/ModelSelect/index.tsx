@@ -18,6 +18,10 @@ import { useTranslation } from 'react-i18next';
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
 import { ModelIcon } from '@/components/LobeIcons';
 import { ModelItemRender, ProviderItemRender, TAG_CLASSNAME } from '@/components/ModelSelect';
+import { filterAicoManagedProviders } from '@/features/AicoBilling/isManagedRuntimeProvider';
+import { isAicoManagedProviderMode } from '@/features/Conversation/Error/isAicoManagedProviderMode';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { densityVars } from '@/styles/densityVars';
 import { type EnabledProviderWithModels } from '@/types/aiProvider';
@@ -149,11 +153,18 @@ const ModelSelect = memo<ModelSelectProps>(
           ? aiProviderSelectors.enabledAsrModelList(s)
           : s.enabledChatModelList || [],
     );
+    const { data: managedStatus } = useClientDataSWR('aico-provider-status', () =>
+      lambdaClient.aicoBilling.getManagedProviderStatus.query(),
+    );
     const enabledList = useMemo(() => {
-      if (!providerIds) return fullEnabledList;
+      // Wallet-only product: chat, embeddings and ASR all go through managed providers.
+      const scoped = isAicoManagedProviderMode(managedStatus?.managed)
+        ? filterAicoManagedProviders(fullEnabledList)
+        : fullEnabledList;
+      if (!providerIds) return scoped;
       const allowedProviderIds = new Set(providerIds);
-      return fullEnabledList.filter((provider) => allowedProviderIds.has(provider.id));
-    }, [fullEnabledList, providerIds]);
+      return scoped.filter((provider) => allowedProviderIds.has(provider.id));
+    }, [fullEnabledList, managedStatus?.managed, providerIds]);
     // Models a business policy leaves out (e.g. ones above the tier a workspace
     // admin allows this member) are not offered; a saved selection of one shows
     // as `restricted` instead of its raw id or a "removed" warning.

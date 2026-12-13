@@ -8,6 +8,7 @@ import { useTranslation } from 'react-i18next';
 
 import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/styles';
 
+import { videoProviderLabel } from '../../defaultModel';
 import { VideoGenerationApiName } from '../../types';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -111,7 +112,7 @@ const VideoGenerationInspector = memo<BuiltinInspectorProps<VideoGenerationInspe
         {apiName === VideoGenerationApiName.generateVideo && prompt && (
           <span className={cx(highlightTextStyles.primary, styles.prompt)}>{prompt}</span>
         )}
-        {provider && <span className={styles.chip}>{provider}</span>}
+        {provider && <span className={styles.chip}>{videoProviderLabel(provider)}</span>}
         {model && <span className={styles.chip}>{model}</span>}
         {apiName === VideoGenerationApiName.getVideoGenerationStatus && generationId && (
           <span className={styles.chip}>{compactId(generationId)}</span>

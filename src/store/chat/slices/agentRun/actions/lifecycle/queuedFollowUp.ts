@@ -1,5 +1,6 @@
 import type { ConversationContext, UploadFileItem } from '@lobechat/types';
 
+import { removeQueuedMessageIds } from '@/store/chat/slices/operation/queueStorage';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import {
   isSendableQueuedMessage,
@@ -34,6 +35,7 @@ export const findOrphanedQueueKey = (
 
 /** Queued messages taken to start one turn. */
 export interface QueuedTurn {
+  contextKey: string;
   messages: QueuedMessage[];
   /** Taken from the head of a queue sent one message per turn; the rest waits behind it. */
   queueHead?: boolean;
@@ -45,9 +47,14 @@ export interface QueuedTurn {
  * merged into one message.
  */
 export const drainQueuedTurn = (get: () => ChatStore, contextKey: string): QueuedTurn => {
-  if (getFollowUpMode() !== 'queue') return { messages: get().drainQueuedMessages(contextKey) };
+  if (getFollowUpMode() !== 'queue')
+    return { contextKey, messages: get().drainQueuedMessages(contextKey, { keepPersisted: true }) };
 
-  return { messages: get().drainQueuedMessages(contextKey, { limit: 1 }), queueHead: true };
+  return {
+    contextKey,
+    messages: get().drainQueuedMessages(contextKey, { keepPersisted: true, limit: 1 }),
+    queueHead: true,
+  };
 };
 
 /**
@@ -59,7 +66,7 @@ export const sendQueuedMessages = (
   get: () => ChatStore,
   context: ConversationContext,
   messages: QueuedMessage[],
-  options?: { queueHead?: boolean },
+  options?: { contextKey?: string; queueHead?: boolean },
 ): Promise<unknown> => {
   const merged = mergeQueuedMessages(messages);
   const mergedFiles =
@@ -76,6 +83,11 @@ export const sendQueuedMessages = (
     ...(merged.forceRuntime ? { forceRuntime: merged.forceRuntime } : {}),
     message: merged.content,
     metadata: merged.metadata,
+    onMessagePersisted: () =>
+      removeQueuedMessageIds(
+        options?.contextKey ?? messageMapKey(context),
+        messages.map((m) => m.id),
+      ),
     ...(options?.queueHead && { queueHead: true }),
   });
 };
@@ -86,7 +98,10 @@ export const sendQueuedTurn = (
   context: ConversationContext,
   turn: QueuedTurn,
 ): Promise<unknown> =>
-  sendQueuedMessages(get, context, turn.messages, { queueHead: turn.queueHead });
+  sendQueuedMessages(get, context, turn.messages, {
+    contextKey: turn.contextKey,
+    queueHead: turn.queueHead,
+  });
 
 /** Shared by streamed completion and recovery from a server terminal snapshot. */
 export const scheduleQueuedFollowUp = (

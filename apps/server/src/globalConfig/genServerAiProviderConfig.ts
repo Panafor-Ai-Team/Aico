@@ -1,3 +1,4 @@
+import { DEFAULT_EMBEDDING_PROVIDER, MANAGED_EMBEDDING_MODEL } from '@lobechat/business-const';
 import { type ProviderConfig } from '@lobechat/types';
 import * as AiModels from 'model-bank';
 import { type AiFullModelCard, type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
@@ -46,6 +47,22 @@ export const genServerAiProvidersConfig = async (
         );
 
       const providerConfig = specificConfig[provider as keyof typeof specificConfig] || {};
+      // Old deployments can still supply OPENROUTER_MODEL_LIST. It must never
+      // re-enable generation or replace the dedicated embedding model.
+      if (provider === DEFAULT_EMBEDDING_PROVIDER) {
+        const serverModelLists = aiModels.filter(
+          (card) => card.type === 'embedding' && card.id === MANAGED_EMBEDDING_MODEL,
+        );
+        return {
+          config: {
+            enabled: providerConfig.enabled ?? true,
+            enabledModels: serverModelLists.map((card) => card.id),
+            serverModelLists,
+          },
+          provider,
+        };
+      }
+
       const modelString =
         process.env[providerConfig.modelListKey ?? `${providerUpperCase}_MODEL_LIST`];
 

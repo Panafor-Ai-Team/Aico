@@ -5,7 +5,11 @@ import type {
   TTSModelParamsSchema,
   VideoModelParamsSchema,
 } from 'model-bank';
-import { applyPricingMultiplier, composeMultiplierBp } from 'model-bank';
+import {
+  applyPricingMultiplier,
+  CHEAPVIBECODE_GENERATION_CATALOG_CARDS,
+  composeMultiplierBp,
+} from 'model-bank';
 
 import type { ModelPricingContext } from '../types';
 
@@ -38,6 +42,7 @@ const findModelCard = async (
     if (exactMatch && hasProperty(exactMatch)) return exactMatch;
   }
 
+  if (provider === 'cheapvibecode') return;
   const fallbackMatch = models.find((m) => m.id === model);
   return fallbackMatch && hasProperty(fallbackMatch) ? fallbackMatch : undefined;
 };
@@ -74,6 +79,10 @@ export async function getModelPricing(
     return withMultiplier(resolved.pricing);
   }
 
+  if (provider === 'cheapvibecode') {
+    const generation = CHEAPVIBECODE_GENERATION_CATALOG_CARDS.find((m) => m.id === model);
+    if (generation) return generation.pricing && withMultiplier(generation.pricing);
+  }
   const card = await findModelCard(model, provider, pricingContext, (m) => !!m.pricing);
   return card?.pricing ? withMultiplier(card.pricing) : undefined;
 }
@@ -87,6 +96,10 @@ export async function getModelParameters(
   provider?: string,
   pricingContext?: ModelPricingContext,
 ): Promise<ModelParamsSchema | TTSModelParamsSchema | VideoModelParamsSchema | undefined> {
+  if (provider === 'cheapvibecode') {
+    const generation = CHEAPVIBECODE_GENERATION_CATALOG_CARDS.find((m) => m.id === model);
+    if (generation) return generation.parameters;
+  }
   const card = await findModelCard(
     model,
     provider,

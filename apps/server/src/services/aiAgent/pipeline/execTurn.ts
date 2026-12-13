@@ -23,11 +23,13 @@ import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
 import type { AgentRuntimeService } from '@/server/services/agentRuntime';
 import { getAbortError, throwIfAborted } from '@/server/services/agentRuntime/abort';
+import { isManagedGenerationProvider } from '@/server/services/aico/generationBilling';
 import type { ComposioService } from '@/server/services/composio';
 import { DocumentService } from '@/server/services/document';
 import { approvedCredentialReferences } from '@/server/services/managedDeviceCredential/approval';
 import type { MarketService } from '@/server/services/market';
 
+import { snapshotPayer } from '../payer';
 import { createRunFacts, type RunFacts } from '../runFacts';
 import { applyShareGateToAgentConfig } from '../shareGate';
 import { resolveShareAutoAgentGrants } from '../shareGate/autoGrants';
@@ -342,6 +344,11 @@ export const execAgentTurn = async (
     resolvedAgentId,
     topicId: appContext?.topicId,
   });
+  const aicoBilling =
+    params.aicoBilling ??
+    (startingModel.provider && isManagedGenerationProvider(startingModel.provider)
+      ? await snapshotPayer(deps.db, deps.userId)
+      : undefined);
   await claimRunFee(runFee, {
     agentShare: requestedShareGate
       ? {
@@ -919,6 +926,7 @@ export const execAgentTurn = async (
       },
       runContext,
       {
+        aicoBilling,
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,

@@ -77,7 +77,8 @@ if (voiceFixture)
   assert(path.isAbsolute(voiceFixture), 'Pass an absolute synthetic voice fixture directory.');
 const subject = 'offline-desktop-test';
 const paidModel = 'managed/test';
-const autoModel = 'openrouter/auto';
+const defaultModel = 'glm-5.3-flash';
+const effortSettings = { reasoningEffort: { levels: ['low', 'medium', 'high'] } };
 const botName = 'خلاصه‌نویس جلسه';
 const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
 const filePrompt = 'Create a file called agenda.md with the requested meeting agenda.';
@@ -254,7 +255,7 @@ const gateway = createServer(async (req, res) => {
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
       if (threadMemory) {
-        threadMemoryReply(request, sending, autoModel);
+        threadMemoryReply(request, sending, defaultModel);
         res.end();
         return;
       }
@@ -483,9 +484,9 @@ const gateway = createServer(async (req, res) => {
     }
     const outputs = {
       'aiModel.getAiProviderModelList': [
+        { displayName: 'Legacy router', id: 'openrouter/auto' },
+        { displayName: 'GLM Flash', id: defaultModel, settings: effortSettings },
         { displayName: 'PanaChat Fast', id: 'managed/reference' },
-        { description: 'Routes each request automatically', displayName: autoModel, id: autoModel },
-        { displayName: 'Duplicate router', id: 'aico/auto' },
         {
           contextWindowTokens: 128_000,
           description: 'Reasoning for multi-step work',
@@ -500,7 +501,7 @@ const gateway = createServer(async (req, res) => {
               { name: 'textOutput', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
             ],
           },
-          settings: { extendParams: ['reasoningEffort'] },
+          settings: effortSettings,
         },
         { displayName: 'Claude Fixture', id: 'claude-fixture' },
         { displayName: 'GPT Fixture', id: 'gpt-fixture' },
@@ -519,7 +520,7 @@ const gateway = createServer(async (req, res) => {
       'organization.getMine': [
         { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
       ],
-      'organization.getMyAllowedModels': { modelIds: [paidModel] },
+      'organization.getMyAllowedModels': { modelIds: [defaultModel, paidModel] },
       'connector.list': githubRepositories
         ? [
             {
@@ -984,25 +985,25 @@ async function createBot(guest) {
   const form = guest.getByRole('dialog');
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
-  const model = form.getByRole('button', { name: /^Model, PanaChat Auto, Default$/i });
+  const model = form.getByRole('button', { name: /^Model, GLM Flash, Default$/i });
   await expect(model).toBeVisible();
   await model.click();
   const menu = modelPickerSurface(guest);
   const additional = modelPickerSurface(guest, 'more');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: /^GLM Flash/i })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await expect(
-    menu.getByRole('menuitemradio', { name: /openrouter\/auto|Private Model/ }),
+    menu.getByRole('menuitemradio', { name: /Legacy router|Private Model/ }),
   ).toHaveCount(0);
   await menu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
   await modelPickerSurface(guest, 'effort')
     .getByRole('menuitemradio', { name: /^Medium/ })
     .click();
   const selectedModel = form.locator('.panabot-model-trigger');
-  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  await expect(selectedModel).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
   const review = form.getByRole('region', { name: 'Selected model', exact: true });
   await expect(review.getByText('Effort set to Medium', { exact: true })).toBeVisible();
 
@@ -1019,10 +1020,10 @@ async function createBot(guest) {
   await expect(review.getByText('$1.25', { exact: true })).toBeVisible();
   await expect(review.getByText('$2.50', { exact: true })).toBeVisible();
   await expect(review.getByText('Catalog rates per million tokens', { exact: true })).toBeVisible();
-  await expect(review.getByText(/^Switched from PanaChat Auto$/i)).toBeVisible();
+  await expect(review.getByText(/^Switched from GLM Flash$/i)).toBeVisible();
   await selectedModel.click();
-  await menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i }).click();
-  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  await menu.getByRole('menuitemradio', { name: /^GLM Flash/i }).click();
+  await expect(selectedModel).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
@@ -1457,7 +1458,7 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
   await expect(composer(guest)).toHaveText(personalDraft);
   await expect(messages(guest).getByText(prompt, { exact: true })).toHaveCount(0);
-  await expect(model).toContainText(/PanaChat Auto/i);
+  await expect(model).toContainText(/GLM Flash/i);
   assert(!(await invoke(page, 'snapshot', { scope })).runs.some((item) => item.id === run.id));
   await verifyUsageReport(page, guest, botName, '739', 'personal');
   await navigateSection(guest, 'agents');
@@ -3321,13 +3322,13 @@ async function runChecks() {
   const modelPicker = workspaceToolbar(guest).getByRole('button', { name: /^Model,/ });
   const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
-  await expect(modelPicker).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
-  assert.equal(await savedModel(), autoModel);
+  await expect(modelPicker).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
+  assert.equal(await savedModel(), defaultModel);
   await modelPicker.press('ArrowDown');
   await expect(pickerMenu).toBeVisible();
   await expect(pickerMenu.getByText('Reasoning for multi-step work')).toBeVisible();
   await expect(pickerMenu.getByRole('menuitemradio')).toHaveCount(4);
-  await expect(pickerMenu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toBeFocused();
+  await expect(pickerMenu.getByRole('menuitemradio', { name: /^GLM Flash/i })).toBeFocused();
   await saveScreenshot(page, 'model-picker-featured.png');
   await page.keyboard.press('Escape');
   await expect(pickerMenu).toBeHidden();
@@ -3347,14 +3348,14 @@ async function runChecks() {
   for (const [id, label] of [
     ['managed/reference', 'PanaChat Fast'],
     [paidModel, 'PanaChat Standard'],
-    [autoModel, 'PanaChat Auto'],
+    [defaultModel, 'GLM Flash'],
   ]) {
     await pickerMenu.getByRole('menuitemradio', { name: new RegExp(label, 'i') }).click();
     await expect.poll(savedModel).toBe(id);
     await navigateSection(guest, 'tasks');
     await navigateSection(guest, 'agents');
     await expect(modelPicker).toContainText(new RegExp(label, 'i'));
-    if (id !== autoModel) await modelPicker.click();
+    if (id !== defaultModel) await modelPicker.click();
   }
   await modelPicker.click();
   await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).press('ArrowRight');
@@ -3363,9 +3364,7 @@ async function runChecks() {
     .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.reasoningEffort)
     .toBe('high');
   await expect(modelPicker).toContainText('High');
-  log(
-    'PanaChat Auto defaulted in the agent form and saved reasoning levels via mouse and keyboard',
-  );
+  log('GLM Flash defaulted in the agent form and saved reasoning levels via mouse and keyboard');
   await verifyDisplay(guest);
   await verifyTheme(page, guest);
   await verifyLocales(page, guest);
@@ -3376,10 +3375,10 @@ async function runChecks() {
   const bot = created.bots[0];
   assert.equal(bot.name, botName);
   assert.equal(bot.instructions, instructions);
-  assert.equal(bot.model, autoModel);
+  assert.equal(bot.model, defaultModel);
   const catalog = await invoke(page, 'models', { scope });
-  assert.equal(catalog[0].id, autoModel);
-  assert.equal(catalog.filter(({ id }) => id.endsWith('/auto')).length, 1);
+  assert.equal(catalog[0].id, defaultModel);
+  assert.equal(catalog.filter(({ id }) => id.endsWith('/auto')).length, 0);
   assert(catalog.some((model) => model.id === paidModel));
   const dictation = await getDictationStatus(page, scope);
   assert.equal(typeof dictation.engine, 'boolean');
@@ -3436,7 +3435,7 @@ async function runChecks() {
   assert.deepEqual(firstRun.attachmentIds, [uploaded.id]);
   assert.equal(initial.runs.length, 1);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].model, autoModel);
+  assert.equal(calls[0].model, defaultModel);
   assert.equal(calls[0].reasoning_effort, 'high');
   assert.deepEqual(calls[0].aicoBilling, { source: 'personal' });
   assert.deepEqual(

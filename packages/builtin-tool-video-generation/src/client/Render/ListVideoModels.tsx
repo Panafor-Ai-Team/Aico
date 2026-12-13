@@ -6,6 +6,7 @@ import { ChevronDown, ChevronUp } from 'lucide-react';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { videoProviderLabel } from '../../defaultModel';
 import type {
   ListVideoModelsParams,
   ListVideoModelsState,
@@ -92,12 +93,6 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-inline: 12px;
     background: ${cssVar.colorFillQuaternary};
   `,
-  providerId: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 11px;
-    color: ${cssVar.colorTextTertiary};
-    overflow-wrap: anywhere;
-  `,
   providerName: css`
     font-size: 13px;
     font-weight: 600;
@@ -113,7 +108,7 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
   const visibleModels = expanded
     ? provider.models
     : provider.models.slice(0, COLLAPSED_MODEL_COUNT);
-  const showProviderId = provider.name && provider.name !== provider.id;
+  const displayName = videoProviderLabel(provider.id, provider.name);
 
   return (
     <Block variant={'outlined'} width={'100%'}>
@@ -125,8 +120,7 @@ const ProviderSection = memo<{ provider: VideoGenerationProviderModels }>(({ pro
         justify={'space-between'}
       >
         <Flexbox flex={1} gap={1}>
-          <span className={styles.providerName}>{provider.name || provider.id}</span>
-          {showProviderId && <span className={styles.providerId}>{provider.id}</span>}
+          <span className={styles.providerName}>{displayName}</span>
         </Flexbox>
         <span className={styles.count}>
           {t('builtins.lobe-video-generation.render.modelList.models', {

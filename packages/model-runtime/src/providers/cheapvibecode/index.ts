@@ -69,6 +69,7 @@ export const params = {
       } as any;
     },
   },
+  chatCompletionsOnly: true,
   createVideo: createCheapVibeCodeVideo,
   debug: {
     chatCompletion: () => process.env.DEBUG_CHEAPVIBECODE_CHAT_COMPLETION === '1',

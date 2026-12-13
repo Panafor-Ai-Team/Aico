@@ -24,6 +24,8 @@
   "fullDiskAccess.openSettings": "Open Settings",
   "fullDiskAccess.skip": "Later",
   "fullDiskAccess.title": "Full Disk Access Required",
+  "notification.testBody": "{{appName}} can now send you notifications.",
+  "notification.testTitle": "Notifications enabled",
   "permissionGuide.close": "Close",
   "permissionGuide.confirming.subtitle": "Use Touch ID or your password",
   "permissionGuide.confirming.title": "Confirm in the system dialog",

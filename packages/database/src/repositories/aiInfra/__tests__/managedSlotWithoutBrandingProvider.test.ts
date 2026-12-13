@@ -7,9 +7,7 @@ import { OpenRouterModelCatalogModel } from '../../../models/openrouterModelCata
 import { openrouterModelCatalog } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 
-// The production configuration: `BRANDING_PROVIDER` is never set, so it keeps
-// its `official` fallback, while CheapVibeCode is the live gateway. Every stored
-// agent config, and the site's "enable models" modal, still use `openrouter`.
+// An unconfigured brand still presents separate generation and embedding providers.
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...(await importOriginal<typeof BusinessConst>()),
   BRANDING_PROVIDER: 'official',
@@ -37,7 +35,10 @@ const seedCatalog = async () => {
 const createRepo = async () => {
   const { __resetUsageMultiplierCache, AiInfraRepos } = await import('../index');
   __resetUsageMultiplierCache();
-  return new AiInfraRepos(db, 'test-user-id', { openrouter: { enabled: true } });
+  return new AiInfraRepos(db, 'test-user-id', {
+    cheapvibecode: { enabled: true },
+    openrouter: { enabled: true },
+  });
 };
 
 beforeEach(async () => {
@@ -46,10 +47,53 @@ beforeEach(async () => {
   vi.restoreAllMocks();
 }, 30_000);
 
-describe('the openrouter slot when BRANDING_PROVIDER is not configured', () => {
+describe('managed catalogs when BRANDING_PROVIDER is not configured', () => {
+  it('lists only Gemini embeddings on OpenRouter even with stale preferences', async () => {
+    const repo = await createRepo();
+    await seedCatalog();
+    vi.spyOn(repo.aiModelModel, 'getModelListByProviderId').mockResolvedValue([
+      { enabled: true, id: 'openai/gpt-4o', providerId: 'openrouter', type: 'chat' } as any,
+      {
+        enabled: true,
+        id: 'openai/text-embedding-3-small',
+        providerId: 'openrouter',
+        type: 'embedding',
+      } as any,
+    ]);
+    const models = await repo.getAiProviderModelList('openrouter');
+    expect(models.map(({ type, id }) => [type, id])).toEqual([
+      ['embedding', 'google/gemini-embedding-2'],
+    ]);
+    expect(await repo.getAiProviderModelList('cheapvibecode', { type: 'embedding' })).toEqual([]);
+    expect(fetchOpenRouterModels).not.toHaveBeenCalled();
+  });
+
+  it('keeps the managed list concrete before sync and after old user preferences are merged', async () => {
+    const repo = await createRepo();
+    const list = await repo.getAiProviderModelList('cheapvibecode', {
+      enabled: true,
+      type: 'chat',
+    });
+    expect(list.map((m) => m.id)).toContain('glm-5.3-flash');
+    expect(list.map((m) => m.id)).not.toContain('openrouter/auto');
+    await seedCatalog();
+    const stale = {
+      id: 'openrouter/auto',
+      enabled: true,
+      providerId: 'cheapvibecode',
+      type: 'chat',
+    } as any;
+    vi.spyOn(repo.aiModelModel, 'getModelListByProviderId').mockResolvedValue([stale]);
+    vi.spyOn(repo.aiModelModel, 'getAllModels').mockResolvedValue([stale]);
+    expect((await repo.getAiProviderModelList('cheapvibecode')).map((m) => m.id)).not.toContain(
+      stale.id,
+    );
+    expect((await repo.getEnabledModels(false)).map((m) => m.id)).not.toContain(stale.id);
+  });
+
   it('lists the CVC image generators before the first sync', async () => {
     const repo = await createRepo();
-    const models = await repo.getAiProviderModelList('openrouter', {
+    const models = await repo.getAiProviderModelList('cheapvibecode', {
       enabled: true,
       type: 'image',
     });
@@ -58,6 +102,8 @@ describe('the openrouter slot when BRANDING_PROVIDER is not configured', () => {
       'gpt-image-2',
       'gpt-image-2.5-flare',
       'gpt-image-2.5-sunburst',
+      'gpt-image-2.6-flare',
+      'gpt-image-2.6-sunburst',
     ]);
     expect(fetchOpenRouterModels).not.toHaveBeenCalled();
   });
@@ -66,7 +112,7 @@ describe('the openrouter slot when BRANDING_PROVIDER is not configured', () => {
     await seedCatalog();
     const repo = await createRepo();
 
-    const models = (await (repo as any).fetchBuiltinModels('openrouter')) as { id: string }[];
+    const models = (await (repo as any).fetchBuiltinModels('cheapvibecode')) as { id: string }[];
     const ids = new Set(models.map((m) => m.id));
 
     expect(ids.has('claude-fable-5')).toBe(true);
@@ -79,10 +125,15 @@ describe('the openrouter slot when BRANDING_PROVIDER is not configured', () => {
     // Left behind by toggling the static OpenRouter list: the live gateway has
     // no such model, so offering it would only produce failed requests.
     vi.spyOn(repo.aiModelModel, 'getModelListByProviderId').mockResolvedValue([
-      { enabled: true, id: 'deepseek/deepseek-r1', providerId: 'openrouter', type: 'chat' } as any,
+      {
+        enabled: true,
+        id: 'deepseek/deepseek-r1',
+        providerId: 'cheapvibecode',
+        type: 'chat',
+      } as any,
     ]);
 
-    const ids = new Set((await repo.getAiProviderModelList('openrouter')).map((m) => m.id));
+    const ids = new Set((await repo.getAiProviderModelList('cheapvibecode')).map((m) => m.id));
 
     expect(ids.has('claude-fable-5')).toBe(true);
     expect(ids.has('deepseek/deepseek-r1')).toBe(false);

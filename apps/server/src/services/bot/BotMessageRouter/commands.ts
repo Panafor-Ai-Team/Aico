@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type { Chat } from 'chat';
 import debug from 'debug';
 
@@ -345,7 +346,7 @@ export function buildCommands(
       name: 'approve',
     },
     {
-      description: 'Send feedback directly to the LobeHub team (no AI reply)',
+      description: `Send feedback directly to the ${BRANDING_NAME} team (no AI reply)`,
       // Declaring the argument so Discord/Slack surface a `/feedback <message>`
       // prompt instead of registering the command as zero-arg (see the
       // `options` comment on the BotCommand interface).

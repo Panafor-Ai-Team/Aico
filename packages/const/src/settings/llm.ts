@@ -1,10 +1,8 @@
-import { DEFAULT_MODEL, DEFAULT_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_PROVIDER, DEFAULT_SUB_AGENT_MODEL } from '@lobechat/business-const';
 import type { LobeAgentAgencyConfig, LobeAgentChatConfig } from '@lobechat/types';
 
 export { DEFAULT_MINI_MODEL, DEFAULT_MODEL } from '@lobechat/business-const';
-
-/** OpenRouter SKU (matches the catalog's `openai/`-namespaced chat model ids). */
-export const DEFAULT_EMBEDDING_MODEL = 'google/gemini-embedding-2';
+export { MANAGED_EMBEDDING_MODEL as DEFAULT_EMBEDDING_MODEL } from '@lobechat/business-const';
 
 /**
  * Last-resort model for sub-agents spawned via `lobe-agent.callSubAgent` (per
@@ -38,7 +36,7 @@ export const resolveSubAgentModel = (
   if (parentModel?.model)
     return { model: parentModel.model, provider: parentModel.provider || DEFAULT_PROVIDER };
 
-  return { model: DEFAULT_MODEL, provider: DEFAULT_PROVIDER };
+  return { model: DEFAULT_SUB_AGENT_MODEL, provider: DEFAULT_PROVIDER };
 };
 
 /**

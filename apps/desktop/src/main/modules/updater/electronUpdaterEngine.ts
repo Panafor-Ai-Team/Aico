@@ -6,7 +6,7 @@ import { getDesktopEnv } from '@/env';
 import type { LogLevel } from '@/utils/structuredLog';
 import { writeStructuredLog } from '@/utils/structuredLog';
 
-import { UPDATE_SERVER_URL } from './configs';
+import { GITHUB_UPDATE_REPO, UPDATE_SERVER_URL } from './configs';
 import type { UpdateEngine } from './engine';
 
 autoUpdater.autoInstallOnAppQuit = false;
@@ -43,7 +43,7 @@ export const electronUpdaterEngine: UpdateEngine = {
       autoUpdater.setFeedURL(
         baseUrl
           ? { provider: 'generic', url: `${baseUrl}/${channel}` }
-          : { owner: 'lobehub', provider: 'github', repo: 'lobehub' },
+          : { ...GITHUB_UPDATE_REPO, provider: 'github' },
       );
     }
     // The channel setter mutates this flag. Windows/Linux retain rollback support.

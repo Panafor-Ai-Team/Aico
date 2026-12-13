@@ -27,6 +27,7 @@ import { useTranslation } from 'react-i18next';
 import { createChatInputRichPlugins } from '@/features/ChatInput/InputEditor/plugins';
 import { writeTopicCommentMentionMarkdown } from '@/features/Portal/TopicComments/editorUtils';
 
+import ReactCodeBlockFormatLockPlugin from './CodeBlockFormatLock';
 import { type EditorCanvasProps } from './EditorCanvas';
 import InlineToolbar from './InlineToolbar';
 import LinearFilePlugin from './LinearFilePlugin';
@@ -167,6 +168,7 @@ const STATIC_PLUGINS = [
   ReactAlertPlugin,
   ReactFootnotePlugin,
   ReactChartPlugin,
+  ReactCodeBlockFormatLockPlugin,
   // After ReactListPlugin (in the rich plugins above), whose markdown it extends.
   ReactRichListPlugin,
 ];

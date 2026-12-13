@@ -10,7 +10,7 @@
  * settled enabled list, exactly what the 60s org poll delivers after an
  * admin removal.
  */
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { topicService } from '@/services/topic';
@@ -45,11 +45,23 @@ vi.mock('@/services/aiModel', () => ({
 }));
 
 vi.mock('@/services/topic', () => ({
-  topicService: { updateTopic: vi.fn().mockResolvedValue(undefined) },
+  topicService: { updateTopicModel: vi.fn().mockResolvedValue(undefined) },
+}));
+
+vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
+  getActiveWorkspaceId: () => 'ws-1',
+  useActiveWorkspaceId: () => 'ws-1',
 }));
 
 vi.mock('@/services/workspaceUserSettings', () => ({
-  workspaceUserSettingsService: { updatePreference: vi.fn().mockResolvedValue(undefined) },
+  workspaceUserSettingsService: {
+    getPreference: vi.fn(),
+    updatePreference: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
+vi.mock('@/features/ChatInput/store', () => ({
+  useChatInputStore: (selector: (state: object) => unknown) => selector({}),
 }));
 
 vi.mock('@/features/ChatInput/hooks/useAgentId', () => ({
@@ -87,7 +99,7 @@ vi.mock('@/hooks/useEnabledChatModels', async () => {
 });
 
 const REVOKED = { model: 'revoked-model', provider: 'aico' };
-const AUTO = { model: 'openrouter/auto', provider: 'aico' };
+const FALLBACK = { model: 'kept-model', provider: 'aico' };
 
 const orgListWith = (ids: string[]): EnabledProviderWithModels[] => [
   {
@@ -121,6 +133,8 @@ const seedAll = (opts: {
   );
   useUserStore.setState(
     {
+      workspaceUserPreferenceWorkspaceId: 'ws-1',
+      workspaceUserPreferenceReplica: { entries: {} },
       workspaceUserPreference: {
         agentModelOverrides: {
           'agent-1': opts.memberOverride ?? { ...REVOKED },
@@ -128,6 +142,10 @@ const seedAll = (opts: {
       },
     } as any,
     false,
+  );
+  // Serve the current member preference when the local replica revalidates.
+  vi.mocked(workspaceUserSettingsService.getPreference).mockImplementation(
+    async () => useUserStore.getState().workspaceUserPreference,
   );
   const key = topicMapKey({ agentId: 'agent-1' });
   useChatStore.setState(
@@ -149,7 +167,7 @@ beforeEach(() => {
 });
 
 describe('admin disable auto-moves members (integration)', () => {
-  it('rewrites the member model override to Auto when the allow-list drops the model', async () => {
+  it('rewrites the member model override to an available model when the allow-list drops the model', async () => {
     // Settled session parked on the model while it was still allowed.
     listState.list = orgListWith(['openrouter/auto', 'revoked-model', 'kept-model']);
     seedAll({});
@@ -162,21 +180,25 @@ describe('admin disable auto-moves members (integration)', () => {
       rerender();
     });
 
-    expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1),
+    );
     expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledWith({
-      agentModelOverrides: { 'agent-1': { ...AUTO } },
+      agentModelOverrides: { 'agent-1': { ...FALLBACK } },
     });
-    // The member's effective override is Auto now — further renders stay quiet.
+    // The member's effective override is valid now — further renders stay quiet.
     expect(useUserStore.getState().workspaceUserPreference.agentModelOverrides).toEqual({
-      'agent-1': { ...AUTO },
+      'agent-1': { ...FALLBACK },
     });
     await act(async () => {
       rerender();
     });
-    expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1),
+    );
   });
 
-  it('re-pins the active topic to Auto while a healthy agent default is untouched', async () => {
+  it('re-pins the active topic to an available model while a healthy agent default is untouched', async () => {
     listState.list = orgListWith(['openrouter/auto', 'kept-model']);
     seedAll({
       agentDefault: { model: 'kept-model', provider: 'aico' },
@@ -185,12 +207,15 @@ describe('admin disable auto-moves members (integration)', () => {
     });
     renderHook(() => useAutoSwitchUnavailableModel());
 
-    expect(topicService.updateTopic).toHaveBeenCalledTimes(1);
-    expect(topicService.updateTopic).toHaveBeenCalledWith('topic-1', { ...AUTO });
+    await waitFor(() => expect(topicService.updateTopicModel).toHaveBeenCalledTimes(1));
+    expect(topicService.updateTopicModel).toHaveBeenCalledWith(
+      'topic-1',
+      expect.objectContaining(FALLBACK),
+    );
     const key = topicMapKey({ agentId: 'agent-1' });
     expect(
       useChatStore.getState().topicDataMap[key]?.items.find((t: any) => t.id === 'topic-1'),
-    ).toMatchObject({ ...AUTO });
+    ).toMatchObject({ ...FALLBACK });
     // Agent-level selection was never the problem: no override rewrite.
     expect(workspaceUserSettingsService.updatePreference).not.toHaveBeenCalled();
   });
@@ -200,8 +225,13 @@ describe('admin disable auto-moves members (integration)', () => {
     seedAll({ topicPin: { ...REVOKED } });
     renderHook(() => useAutoSwitchUnavailableModel());
 
-    expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1);
-    expect(topicService.updateTopic).toHaveBeenCalledTimes(1);
-    expect(topicService.updateTopic).toHaveBeenCalledWith('topic-1', { ...AUTO });
+    await waitFor(() =>
+      expect(workspaceUserSettingsService.updatePreference).toHaveBeenCalledTimes(1),
+    );
+    await waitFor(() => expect(topicService.updateTopicModel).toHaveBeenCalledTimes(1));
+    expect(topicService.updateTopicModel).toHaveBeenCalledWith(
+      'topic-1',
+      expect.objectContaining(FALLBACK),
+    );
   });
 });

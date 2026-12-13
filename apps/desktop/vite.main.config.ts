@@ -7,6 +7,7 @@ import { viteCompletionSounds } from '../../plugins/vite/completionSounds';
 import { viteOsPlatformResolve } from '../../plugins/vite/osPlatformResolve';
 import { externalRuntimeModules } from './external-runtime-deps.config.mjs';
 import { getNativeExternalDependencies } from './native-deps.config.mjs';
+import branding from './src/common/branding.json';
 import {
   applyDesktopViteConfigExtension,
   isCloudDesktopBuild,
@@ -82,7 +83,7 @@ export default defineConfig(async (env) => {
           manualChunks(id: string) {
             const normalizedId = id.replaceAll('\\', '/').split('?')[0];
 
-            if (/apps\/desktop\/src\/main\/core\/App\.ts$/.test(normalizedId)) {
+            if (normalizedId.endsWith('apps/desktop/src/main/core/App.ts')) {
               return 'main-app';
             }
 
@@ -127,8 +128,13 @@ export default defineConfig(async (env) => {
       // these must be baked in; electron-builder.mjs reads the same variables
       // for the OS-level registration, and a mismatch leaves the app listening
       // on a scheme the OS never routes to it.
-      'process.env.DESKTOP_APP_ID': JSON.stringify(process.env.DESKTOP_APP_ID),
-      'process.env.DESKTOP_PROTOCOL_SCHEME': JSON.stringify(process.env.DESKTOP_PROTOCOL_SCHEME),
+      'process.env.DESKTOP_APP_ID': JSON.stringify(process.env.DESKTOP_APP_ID || branding.appId),
+      'process.env.DESKTOP_PROTOCOL_SCHEME': JSON.stringify(
+        process.env.DESKTOP_PROTOCOL_SCHEME ||
+          (process.env.UPDATE_CHANNEL && process.env.UPDATE_CHANNEL !== 'stable'
+            ? `${branding.scheme}-${process.env.UPDATE_CHANNEL}`
+            : branding.scheme),
+      ),
       'process.env.DESKTOP_EXTERNAL_NAVIGATION_HOSTS': JSON.stringify(externalNavigationHosts),
       'process.env.RENDERER_OTA_PUBLIC_KEY': JSON.stringify(process.env.RENDERER_OTA_PUBLIC_KEY),
       'process.env.UPDATE_CHANNEL': JSON.stringify(process.env.UPDATE_CHANNEL),

@@ -149,6 +149,8 @@ describe('image generation upstream selection', () => {
     ['openrouter', 'gpt-image-2', '2048x1152'],
     ['aico', 'gpt-image-2.5-sunburst', '2160x3840'],
     ['cheapvibecode', 'gpt-image-2.5-flare', 'auto'],
+    ['cheapvibecode', 'gpt-image-2.6-flare', '1536x1024'],
+    ['cheapvibecode', 'gpt-image-2.6-sunburst', '1024x1536'],
   ])('uses the managed CVC Images API for %s/%s', async (slot, model, size) => {
     vi.stubEnv('OPENROUTER_API_KEY', '');
     vi.stubEnv('CHEAPVIBECODE_PROXY_URL', 'https://cvc.example.test/v1');
@@ -179,33 +181,35 @@ describe('image generation upstream selection', () => {
     });
   });
 
-  it('sends a reference image and portrait dimensions to CVC as a multipart edit', async () => {
-    vi.stubEnv('CHEAPVIBECODE_PROXY_URL', 'https://cvc.example.test/v1');
-    const requests = captureImageRequests();
-    const model = 'gpt-image-2';
-    const runtime = await initModelRuntimeFromDB(db, 'u1', 'openrouter', undefined, {
-      billingContext: { source: 'personal' },
-      modelId: model,
-    });
-    await runtime.createImage({
-      model,
-      params: {
-        imageUrls: ['data:image/png;base64,aW1hZ2U='],
-        prompt: 'make it taller',
-        quality: 'high',
-        size: '1024x1536',
-      },
-    });
+  it.each(['gpt-image-2', 'gpt-image-2.6-flare', 'gpt-image-2.6-sunburst'])(
+    'sends a reference image and portrait dimensions to CVC for %s',
+    async (model) => {
+      vi.stubEnv('CHEAPVIBECODE_PROXY_URL', 'https://cvc.example.test/v1');
+      const requests = captureImageRequests();
+      const runtime = await initModelRuntimeFromDB(db, 'u1', 'openrouter', undefined, {
+        billingContext: { source: 'personal' },
+        modelId: model,
+      });
+      await runtime.createImage({
+        model,
+        params: {
+          imageUrls: ['data:image/png;base64,aW1hZ2U='],
+          prompt: 'make it taller',
+          quality: 'high',
+          size: '1024x1536',
+        },
+      });
 
-    expect(requests.map((request) => request.url)).toEqual([
-      'https://cvc.example.test/v1/images/edits',
-    ]);
-    const form = await requests[0].formData();
-    expect(form.get('model')).toBe(model);
-    expect(form.get('size')).toBe('1024x1536');
-    expect(form.get('quality')).toBe('high');
-    expect(form.get('image')).toMatchObject({ size: 5, type: 'image/png' });
-  });
+      expect(requests.map((request) => request.url)).toEqual([
+        'https://cvc.example.test/v1/images/edits',
+      ]);
+      const form = await requests[0].formData();
+      expect(form.get('model')).toBe(model);
+      expect(form.get('size')).toBe('1024x1536');
+      expect(form.get('quality')).toBe('high');
+      expect(form.get('image')).toMatchObject({ size: 5, type: 'image/png' });
+    },
+  );
 
   it('keeps an explicit BYOK image endpoint and credential', async () => {
     h.getAiProviderById.mockResolvedValue({

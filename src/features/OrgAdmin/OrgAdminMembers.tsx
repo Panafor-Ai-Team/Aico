@@ -42,12 +42,8 @@ import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
-import { aiModelService } from '@/services/aiModel';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-
-/** Model types a team can be granted; embeddings are not user-selectable. */
-const TEAM_MODEL_TYPES = new Set(['chat', 'image', 'video', 'embedding']);
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   dangerCard: css`
@@ -174,54 +170,31 @@ export const OrgAdminMembers = () => {
     data: roster,
     isLoading: loadingRoster,
     mutate,
-  } = useClientDataSWR(selectedOrgId ? ['aico-org-members', selectedOrgId] : null, () =>
+  } = useClientDataSWR(currentOrg ? ['aico-org-members', selectedOrgId] : null, () =>
     lambdaClient.organization.listMembers.query({ orgId: selectedOrgId }),
   );
 
   const { data: wallet, mutate: mutateWallet } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-wallet', selectedOrgId] : null,
+    currentOrg ? ['aico-org-wallet', selectedOrgId] : null,
     () => lambdaClient.organization.getOrgWallet.query({ orgId: selectedOrgId }),
   );
 
   const { data: teams, mutate: mutateTeams } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-teams', selectedOrgId] : null,
+    currentOrg ? ['aico-org-teams', selectedOrgId] : null,
     () => lambdaClient.organization.listTeams.query({ orgId: selectedOrgId }),
   );
 
-  // Same list the site's model switches use: the whole managed catalog, with
-  // hidden and free models already filtered out by the service.
-  const { data: catalogModels } = useClientDataSWR('aico-org-model-catalog', () =>
-    aiModelService.getAiProviderModelList('openrouter'),
-  );
-
-  const teamCatalogModels = useMemo(
-    () =>
-      (catalogModels || [])
-        .filter((model) => TEAM_MODEL_TYPES.has(model.type || 'chat'))
-        .map((model) => ({
-          approximatePricePerImage: model.pricing?.approximatePricePerImage,
-          approximatePricePerVideo: model.pricing?.approximatePricePerVideo,
-          displayName: model.displayName,
-          id: model.id,
-          pricing: model.pricing,
-          type: model.type,
-        })),
-    [catalogModels],
-  );
-
   const { data: dashboard, mutate: mutateDashboard } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-dashboard', selectedOrgId] : null,
+    currentOrg ? ['aico-org-dashboard', selectedOrgId] : null,
     () => lambdaClient.organization.getDashboard.query({ orgId: selectedOrgId }),
   );
 
-  const { data: fx } = useClientDataSWR('aico-fx', () =>
+  const { data: fx } = useClientDataSWR(currentOrg ? 'aico-fx' : null, () =>
     lambdaClient.aicoBilling.getFxRate.query(),
   );
 
   const { data: usageChart, mutate: mutateUsageChart } = useClientDataSWR(
-    selectedOrgId
-      ? ['aico-org-usage-chart', selectedOrgId, rangeFrom, rangeTo, chartMemberId]
-      : null,
+    currentOrg ? ['aico-org-usage-chart', selectedOrgId, rangeFrom, rangeTo, chartMemberId] : null,
     () =>
       chartMemberId === 'all'
         ? lambdaClient.organization.getOrgUsageChart.query({
@@ -238,7 +211,7 @@ export const OrgAdminMembers = () => {
   );
 
   const { data: txHistory, mutate: mutateTxHistory } = useClientDataSWR(
-    selectedOrgId && tab === 'wallet'
+    currentOrg && tab === 'wallet'
       ? ['aico-org-tx-history', selectedOrgId, rangeFrom, rangeTo]
       : null,
     () =>
@@ -1113,7 +1086,6 @@ export const OrgAdminMembers = () => {
               </div>
               {selectedOrgId && (
                 <TeamModelsForm
-                  models={teamCatalogModels}
                   orgId={selectedOrgId}
                   readOnly={readOnly}
                   teams={teams || []}

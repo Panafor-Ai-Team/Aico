@@ -6,6 +6,9 @@ import { useTranslation } from 'react-i18next';
 
 import { useDocumentStore } from '@/store/document';
 import { getDocumentRenderMode } from '@/utils/documentRenderMode';
+import { exportTextFile } from '@/utils/exportTextFile';
+
+import { getDocumentDownload } from './documentDownload';
 
 /**
  * Downloads the portal document as Markdown. Returns `undefined` until the
@@ -30,6 +33,26 @@ export const useMarkdownExport = (documentId: string | undefined) => {
   const mode = documentMeta && getDocumentRenderMode(documentMeta).mode;
   if (!documentMeta || mode === 'file' || mode === 'html') return;
 
+  if (mode === 'highlight') {
+    return async () => {
+      // The highlighted editor mirrors every change, including an emptied file,
+      // into the store before its debounced save reaches the detail replica.
+      const file = getDocumentDownload({
+        ...documentMeta,
+        content: storeContent ?? documentMeta.content,
+      });
+      try {
+        const result = await exportTextFile({
+          ...file,
+          baseName: file.filename,
+          filterName: file.extension.toUpperCase(),
+        });
+        if (result === 'downloaded') toast.success(t('pageEditor.exportSuccess'));
+      } catch {
+        toast.error(t('pageEditor.exportError'));
+      }
+    };
+  }
   return async () => {
     const content = storeContent ?? documentMeta.content ?? '';
     const baseName = documentMeta.title || documentMeta.filename || 'Untitled';

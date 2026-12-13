@@ -17,6 +17,7 @@ import { redisService } from '@/server/services/redis';
 import type { SteerQueueEntry, SteerQueueScope } from '@/server/services/redis/steerQueue';
 
 import { type ComposerRunContext, type ComposerRunRequest, startComposerRun } from '../composerRun';
+import { samePayer } from '../payer';
 import { readFollowUpMode } from './followUpMode';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
@@ -148,7 +149,11 @@ export const takeSameSenderFollowUps = (
   const sorted = [...entries].sort((a, b) => a.createdAt - b.createdAt);
   if (sorted.length === 0) return { rest: [], taken: [] };
   const key = senderKey(sorted[0]);
-  const firstOther = sorted.findIndex((entry) => senderKey(entry) !== key);
+  const firstOther = sorted.findIndex(
+    (entry) =>
+      senderKey(entry) !== key ||
+      !samePayer(entry.request.aicoBilling, sorted[0].request.aicoBilling),
+  );
   const taken = firstOther === -1 ? sorted : sorted.slice(0, firstOther);
 
   return {

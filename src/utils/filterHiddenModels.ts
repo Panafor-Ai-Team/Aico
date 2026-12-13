@@ -1,3 +1,9 @@
+import {
+  DEFAULT_EMBEDDING_PROVIDER,
+  isRetiredManagedModel,
+  MANAGED_EMBEDDING_MODEL,
+} from '@lobechat/business-const';
+
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 /**
@@ -21,3 +27,11 @@ export const filterHiddenModels = (
 
   return changed ? filtered : enabledList;
 };
+
+/** Cached and host-supplied lists can still contain retired generation models. */
+export const filterRetiredManagedModels = (list: EnabledProviderWithModels[]) =>
+  filterHiddenModels(list, (model, provider) =>
+    provider === DEFAULT_EMBEDDING_PROVIDER
+      ? model !== MANAGED_EMBEDDING_MODEL
+      : isRetiredManagedModel(provider, model),
+  );

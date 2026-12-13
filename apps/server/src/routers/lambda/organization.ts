@@ -1,4 +1,4 @@
-import { OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import { isCvcModelId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
@@ -758,7 +758,7 @@ export const organizationRouter = router({
       const withModels = await Promise.all(
         teams.map(async (team) => ({
           ...team,
-          modelIds: (await ctx.organizationModel.getTeamModelAccess(team.id)).map((r) => r.modelId),
+          modelIds: await ctx.organizationModel.getTeamModelIds(team),
         })),
       );
       return withModels;
@@ -819,7 +819,7 @@ export const organizationRouter = router({
       z.object({
         // Catalog-scale bulk ops (e.g. enable-all over ~500 models) go through
         // here in one replace call; per-request DoS ceiling stays sane.
-        modelIds: z.array(z.string().min(1)).max(2000),
+        modelIds: z.array(z.string().trim().refine(isCvcModelId)).min(1).max(2000),
         orgId: z.string().min(1),
         teamId: z.string().min(1),
       }),
@@ -848,8 +848,8 @@ export const organizationRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      if (input.modelId === OPENROUTER_AUTO_MODEL_ID) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'The Auto model is always on' });
+      if (input.enabled && !isCvcModelId(input.modelId)) {
+        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unsupported team model' });
       }
       try {
         const result = await ctx.organizationModel.setTeamModelEnabled(input);

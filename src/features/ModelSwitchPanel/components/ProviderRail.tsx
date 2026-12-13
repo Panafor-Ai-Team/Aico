@@ -1,9 +1,11 @@
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import { Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type FC, type KeyboardEvent, useLayoutEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isBrandedOpenRouterProvider } from '@/components/Branding/brandedModelId';
 import { ProviderLogo } from '@/components/ProviderLogo';
 
 import { type ProviderSummary } from '../types';
@@ -87,7 +89,7 @@ export const ProviderRail: FC<ProviderRailProps> = ({
   panelId,
   providers,
 }) => {
-  const { t } = useTranslation('components');
+  const { t, i18n } = useTranslation('components');
   const railRef = useRef<HTMLDivElement>(null);
 
   // The panel opens on the current model's provider, which sits below the rail's fold when many
@@ -145,12 +147,16 @@ export const ProviderRail: FC<ProviderRailProps> = ({
     >
       {providers.map((provider, index) => {
         const active = provider.id === activeProvider;
+        const name =
+          provider.source !== 'custom' && isBrandedOpenRouterProvider(provider.id)
+            ? getLocalizedBrandingName(i18n.language)
+            : provider.name;
 
         return (
-          <Tooltip key={provider.id} placement="right" title={provider.name}>
+          <Tooltip key={provider.id} placement="right" title={name}>
             <button
               aria-controls={panelId}
-              aria-label={provider.name}
+              aria-label={name}
               aria-selected={active}
               role="tab"
               tabIndex={index === focusIndex ? 0 : -1}

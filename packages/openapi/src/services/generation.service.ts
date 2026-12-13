@@ -253,6 +253,7 @@ export class GenerationRestService extends BaseService {
 
     const result = await this.inTopic(topic, () =>
       imageRouter.createCaller(this.spendCtx).createImage({
+        aicoBilling: body.aicoBilling,
         generationTopicId: topic.id,
         imageNum: body.n,
         model: body.model,
@@ -291,6 +292,7 @@ export class GenerationRestService extends BaseService {
 
     const result = await this.inTopic(topic, () =>
       videoRouter.createCaller(this.spendCtx).createVideo({
+        aicoBilling: body.aicoBilling,
         generationTopicId: topic.id,
         model: body.model,
         params: withoutUndefined({

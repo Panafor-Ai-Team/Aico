@@ -4,6 +4,8 @@ import { shallow } from 'zustand/shallow';
 import { createWithEqualityFn } from 'zustand/traditional';
 import { type StateCreator } from 'zustand/vanilla';
 
+import { getCacheScope, isScopeTrusted } from '@/libs/swr/useCacheScope';
+
 import { createDevtools } from '../middleware/createDevtools';
 import { expose } from '../middleware/expose';
 import { flattenActions } from '../utils/flattenActions';
@@ -21,6 +23,7 @@ import { type ChatMessageAction } from './slices/message/actions';
 import { chatMessage } from './slices/message/actions';
 import { type OperationActions } from './slices/operation/actions';
 import { OperationActionsImpl } from './slices/operation/actions';
+import { readAllQueues, unionQueuedMessages } from './slices/operation/queueStorage';
 import { type ChatPluginAction } from './slices/plugin/actions';
 import { chatPlugin } from './slices/plugin/actions';
 import { type ChatPortalAction } from './slices/portal/action';
@@ -104,6 +107,28 @@ export const useChatStore = createWithEqualityFn<ChatStore>()(
   shallow,
 );
 
+// Hydrate once per confirmed identity. A cold boot's optimistic scope may
+// belong to a previous session. Restoring never starts a send.
+let hydratedScope: string | undefined;
+export const hydrateClientQueues = () => {
+  if (!isScopeTrusted()) {
+    if (hydratedScope !== undefined) {
+      hydratedScope = undefined;
+      useChatStore.setState({ queuedMessages: {} }, false, 'clearUntrustedQueue');
+    }
+    return;
+  }
+  const scope = getCacheScope();
+  if (scope === hydratedScope) return;
+  const saved = readAllQueues();
+  const current = hydratedScope === undefined ? useChatStore.getState().queuedMessages : {};
+  for (const [key, items] of Object.entries(current)) {
+    saved[key] = unionQueuedMessages(saved[key] ?? [], items);
+  }
+  hydratedScope = scope;
+  useChatStore.setState({ queuedMessages: saved }, false, 'hydrateQueuedMessages');
+};
+hydrateClientQueues();
 subscribeJustArchivedTopic(useChatStore);
 
 expose('chat', useChatStore);

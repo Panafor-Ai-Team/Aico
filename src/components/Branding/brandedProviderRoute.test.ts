@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/const/version', () => ({ isCustomBranding: true }));
+vi.mock('@/const/version', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isCustomBranding: true,
+}));
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   BRANDING_NAME: 'Panachat',
@@ -26,7 +29,7 @@ describe('branded provider URL segment', () => {
   it('still resolves links minted before the pretty URL existed', async () => {
     const { fromProviderRouteSegment } = await load();
     for (const segment of ['panachat', 'Panachat', ' aico ', 'openrouter']) {
-      expect(fromProviderRouteSegment(segment)).toBe('openrouter');
+      expect(fromProviderRouteSegment(segment)).toBe('cheapvibecode');
     }
   });
 
@@ -52,7 +55,7 @@ describe('branded provider URL segment when BRANDING_PROVIDER is unset', () => {
 
     expect(toProviderRouteSegment('openrouter')).toBe('panachat');
     expect(toProviderRouteSegment('cheapvibecode')).toBe('panachat');
-    expect(fromProviderRouteSegment('panachat')).toBe('openrouter');
+    expect(fromProviderRouteSegment('panachat')).toBe('cheapvibecode');
     expect(isBrandedProviderRouteSegment('panachat')).toBe(true);
     expect(isBrandedProviderRouteSegment('openrouter')).toBe(true);
     vi.doUnmock('@lobechat/business-const');
