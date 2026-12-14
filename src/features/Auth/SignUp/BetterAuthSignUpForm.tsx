@@ -1,12 +1,13 @@
 'use client';
 
-import { Button, createStaticStyles,Input, InputPassword, Text } from '@lobehub/ui';
+import { Button, createStaticStyles, Input, InputPassword, Text } from '@lobehub/ui';
 import { Form } from '@lobehub/ui/form';
 import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
 import AuthSocialButtons from '@/features/Auth/AuthSocialButtons';
+import { emailInputClassNames } from '@/features/Auth/identifierStyles';
 import { EMAIL_REGEX } from '@/features/Auth/SignIn/SignInEmailStep';
 import { AuthCard } from '@/features/AuthCard';
 import { AuthAgreement, useAuthServerConfigStore } from '@/features/AuthShell';
@@ -18,22 +19,6 @@ import { useSignUp } from './useSignUp';
 const FIELD_STYLE: CSSProperties = { gap: 0, paddingBlock: '0 16px' };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
-  /**
-   * Email is inherently LTR once filled, but Persian placeholders must sit on the
-   * inline-start edge (right under dir=rtl). `type="email"` + UA LTR often pins the
-   * empty field left; keep text + inputMode and flip direction while placeholder-shown.
-   */
-  emailInput: css`
-    html[dir='rtl'] &:placeholder-shown {
-      direction: rtl;
-      text-align: start;
-    }
-
-    html[dir='rtl'] &:not(:placeholder-shown) {
-      direction: ltr;
-      text-align: start;
-    }
-  `,
   fieldLabel: css`
     margin-block-end: 6px;
     font-size: 13px;
@@ -157,7 +142,7 @@ const BetterAuthSignUpForm = () => {
           >
             <Input
               autoComplete="given-name"
-              className={styles.nameInput}
+              classNames={{ input: styles.nameInput }}
               placeholder={t('betterAuth.signup.firstNamePlaceholder')}
               size="large"
             />
@@ -169,7 +154,7 @@ const BetterAuthSignUpForm = () => {
           >
             <Input
               autoComplete="family-name"
-              className={styles.nameInput}
+              classNames={{ input: styles.nameInput }}
               placeholder={t('betterAuth.signup.lastNamePlaceholder')}
               size="large"
             />
@@ -186,7 +171,8 @@ const BetterAuthSignUpForm = () => {
         >
           <Input
             autoComplete="email"
-            className={styles.emailInput}
+            classNames={emailInputClassNames}
+            dir="ltr"
             inputMode="email"
             placeholder={t('betterAuth.signup.emailPlaceholder')}
             ref={emailInputRef}

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 /**
@@ -19,10 +20,21 @@ describe('global RTL control fixes', () => {
     expect(source).toMatch(/\.lobe-switch:dir\(ltr\)\s*\{\s*--switch-dir: 1;/);
   });
 
-  it('keeps the off thumb visible on a container-colored surface', () => {
-    expect(source).toMatch(
-      /\.lobe-switch\[data-unchecked\] > \.lobe-switch__thumb\s*\{\s*background-color: var\(--lobe-color-text-secondary\)/,
-    );
+  it('keeps switch contrast and direction independent of the order of UI and density layers', () => {
+    // In the browser, lobe-ui can outrank lobe-density even when global.css loads last.
+    const root = parse(source);
+    const overrides = new Map<string, string>();
+    root.walkRules((rule) => {
+      if (rule.parent !== root || !rule.selector.startsWith('.lobe-switch')) return;
+      rule.walkDecls((decl) => {
+        overrides.set(`${rule.selector}:${decl.prop}`, decl.value);
+      });
+    });
+
+    expect(
+      overrides.get('.lobe-switch[data-unchecked] > .lobe-switch__thumb:background-color'),
+    ).toBe('var(--lobe-color-text-secondary)');
+    expect(overrides.get('.lobe-switch:dir(ltr):--switch-dir')).toBe('1');
   });
 
   it('leaves the v6 tabs and segmented indicators to their native direction-aware offsets', () => {

@@ -283,17 +283,6 @@ html.desktop[data-window-fullscreen] body {
     font-size: var(--lobe-density-page-title-font-size);
   }
 
-  /* v6 handles RTL switches and indicators. Its ancestor selector also matches
-     LTR controls inside an RTL page, so let the control's own direction win. */
-  .lobe-switch:dir(ltr) {
-    --switch-dir: 1;
-  }
-
-  /* The default container-colored thumb blends into the unselected track. */
-  .lobe-switch[data-unchecked] > .lobe-switch__thumb {
-    background-color: var(--lobe-color-text-secondary);
-  }
-
   svg[class*='lucide-panel-left']:dir(rtl),
   svg[class*='lucide-panel-right']:dir(rtl) {
     transform: scaleX(-1);
@@ -328,6 +317,16 @@ html.desktop[data-window-fullscreen] body {
     ) {
     letter-spacing: normal;
   }
+}
+
+/* These control states must win even when lobe-ui loads after lobe-density.
+   Keep v6's native RTL movement, including inside a nested LTR section. */
+.lobe-switch:dir(ltr) {
+  --switch-dir: 1;
+}
+
+.lobe-switch[data-unchecked] > .lobe-switch__thumb {
+  background-color: var(--lobe-color-text-secondary);
 }
 
 /* Override @lobehub/ui/theme.css font stacks so Vazirmatn stays active on both :root and nested

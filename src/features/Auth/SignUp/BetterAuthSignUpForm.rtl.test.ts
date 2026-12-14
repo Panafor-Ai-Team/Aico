@@ -20,10 +20,14 @@ describe('BetterAuthSignUpForm RTL field alignment', () => {
     expect(source).not.toMatch(/<Input[\s\S]*?type=["']email["']/);
   });
 
-  it('forces RTL placeholder alignment for the email field under dir=rtl', () => {
-    expect(source).toContain("html[dir='rtl'] &:placeholder-shown");
-    expect(source).toContain('direction: rtl');
-    expect(source).toContain('text-align: start');
+  it('applies the RTL placeholder rule to the input slot', () => {
+    const styles = readFileSync(
+      path.join(path.dirname(fileURLToPath(import.meta.url)), '../identifierStyles.ts'),
+      'utf8',
+    );
+    expect(source).toContain('classNames={emailInputClassNames}');
+    expect(styles).toContain("':placeholder-shown': 'inherit'");
+    expect(styles).toContain("textAlign: 'start'");
   });
 
   it('keeps name inputs RTL under dir=rtl and prevents grid overflow clipping', () => {

@@ -1,7 +1,7 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Button, createStaticStyles,Flexbox, Icon, Input, Text } from '@lobehub/ui';
+import { Button, createStaticStyles, Flexbox, Icon, Input, Text } from '@lobehub/ui';
 import { Form, type FormInstance } from '@lobehub/ui/form';
 import { Smartphone } from 'lucide-react';
 import { type CSSProperties, useEffect, useRef } from 'react';
@@ -127,6 +127,7 @@ export const SignInPhoneStep = ({
         >
           <Input
             autoComplete="tel"
+            dir="ltr"
             inputMode="tel"
             placeholder={t('betterAuth.verifyPhone.phone.placeholder')}
             prefix={<Icon icon={Smartphone} style={{ marginInline: 6 }} />}

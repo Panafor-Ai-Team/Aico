@@ -18,13 +18,23 @@ afterEach(() => {
 });
 
 describe('readBootShellGeometry', () => {
-  it('reads the panel layout from the store', () => {
+  it('centers the web landing screen before any navigation panel is visible', () => {
+    setStatus({ leftPanelWidth: 280, showLeftPanel: true });
+
+    expect(readBootShellGeometry('/').showLeftPanel).toBe(false);
+    expect(useGlobalStore.getState().status.showLeftPanel).toBe(true);
+  });
+
+  it('preserves the saved panel layout on direct links', () => {
     setStatus({ leftPanelWidth: 320, showLeftPanel: true });
 
-    const geometry = readBootShellGeometry();
+    const geometry = readBootShellGeometry('/agent/agent-1');
 
     expect(geometry.navPanelWidth).toBe(320);
     expect(geometry.showLeftPanel).toBe(true);
+
+    setStatus({ showLeftPanel: false });
+    expect(readBootShellGeometry('/settings').showLeftPanel).toBe(false);
   });
 
   it('clamps the panel width to the draggable range', () => {

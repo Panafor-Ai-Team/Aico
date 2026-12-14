@@ -93,6 +93,7 @@ export const VerifyPhoneContent = ({ callbackUrl }: VerifyPhoneContentProps) => 
         <Input
           autoFocus
           autoComplete="tel"
+          dir="ltr"
           inputMode="tel"
           placeholder={t('betterAuth.verifyPhone.phone.placeholder')}
           size="large"

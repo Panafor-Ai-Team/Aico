@@ -27,7 +27,12 @@ const readIsDark = () => {
 const readNavPanelBackground = () =>
   isDesktop && isMacOS() ? MAC_VIBRANCY_BACKGROUND : cssVar.colorBgLayout;
 
-export const readBootShellGeometry = (): BootShellGeometry => {
+export const readBootShellGeometry = (
+  pathname = globalThis.location?.pathname,
+): BootShellGeometry => {
+  // The web entry can still lead to sign-in or onboarding. Keep both loading
+  // shells centered until the actual layout mounts, without changing saved preferences.
+  const reservePanel = isDesktop || pathname !== '/';
   const base = {
     isDark: readIsDark(),
     navPanelBackground: readNavPanelBackground(),
@@ -39,13 +44,13 @@ export const readBootShellGeometry = (): BootShellGeometry => {
     return {
       ...base,
       navPanelWidth: systemStatusSelectors.leftPanelWidth(state),
-      showLeftPanel: Boolean(systemStatusSelectors.showLeftPanel(state)),
+      showLeftPanel: reservePanel && Boolean(systemStatusSelectors.showLeftPanel(state)),
     };
   } catch {
     return {
       ...base,
       navPanelWidth: INITIAL_STATUS.leftPanelWidth,
-      showLeftPanel: Boolean(INITIAL_STATUS.showLeftPanel),
+      showLeftPanel: reservePanel && Boolean(INITIAL_STATUS.showLeftPanel),
     };
   }
 };

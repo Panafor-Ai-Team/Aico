@@ -2,6 +2,12 @@ import { InputOTP } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import type { FocusEventHandler } from 'react';
 
+import { toAsciiDigits } from '@/libs/better-auth/phone';
+
+// Base UI's built-in numeric filter runs before normalizeValue and would
+// discard Persian and Arabic-Indic digits. Convert first, then keep digits only.
+const normalizeCode = (value: string) => toAsciiDigits(value).replaceAll(/\D/g, '');
+
 const styles = stylex.create({
   input: {
     flexBasis: 0,
@@ -48,12 +54,19 @@ export const OtpCodeInput = ({
     autoFocus={autoFocus}
     className={stylex.props(styles.otp).className}
     classNames={{ input: stylex.props(styles.input).className }}
+    dir="ltr"
     disabled={disabled}
     id={id}
+    inputMode="numeric"
     length={6}
+    normalizeValue={normalizeCode}
     size={size}
+    validationType="none"
     value={value}
-    onBlur={onBlur}
     onChange={onChange}
+    onBlur={(event) => {
+      // Moving to the next cell is still editing the same form field.
+      if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.(event);
+    }}
   />
 );

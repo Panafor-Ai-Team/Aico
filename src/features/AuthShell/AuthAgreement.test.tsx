@@ -1,13 +1,19 @@
 import * as BaseUI from '@lobehub/ui';
 import { useForm } from '@lobehub/ui/form';
-import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { OtpCodeInput } from '@/features/Auth/OtpCodeInput';
 import { SignInEmailStep } from '@/features/Auth/SignIn/SignInEmailStep';
+import { SignInPhoneStep } from '@/features/Auth/SignIn/SignInPhoneStep';
+import BetterAuthSignUpForm from '@/features/Auth/SignUp/BetterAuthSignUpForm';
+import { VerifyPhoneContent } from '@/features/Auth/VerifyPhone/VerifyPhoneContent';
 
 import AuthAgreement, { useAuthAgreement } from './AuthAgreement';
 import AuthFooterLinks from './AuthFooterLinks';
+import { AuthServerConfigProvider } from './AuthServerConfigProvider';
 
 interface TransMockProps {
   components?: Record<string, ReactElement>;
@@ -101,6 +107,104 @@ describe('SignInEmailStep', () => {
     });
 
     expect(onSocialSignIn).toHaveBeenCalledWith('google');
+  });
+});
+
+vi.mock('@/features/Auth/SignUp/useSignUp', () => ({
+  useSignUp: () => ({
+    form: useForm({ initialValues: { email: '', firstName: '', lastName: '' } }),
+    loading: false,
+    socialLoading: null,
+  }),
+}));
+
+vi.mock('@/features/Auth/VerifyPhone/useVerifyPhone', () => ({
+  useVerifyPhone: () => ({ step: 'phone' }),
+}));
+
+const EmailStep = () => (
+  <SignInEmailStep
+    serverConfigInit
+    form={useForm({ initialValues: { email: '' } })}
+    isSocialOnly={false}
+    loading={false}
+    oAuthSSOProviders={['oidc', 'okta']}
+    socialLoading={null}
+    onGoToPhone={vi.fn()}
+    onGoToSignup={vi.fn()}
+    onResetEmail={vi.fn()}
+    onSetPassword={vi.fn()}
+    onSocialSignIn={vi.fn()}
+  />
+);
+
+const PhoneStep = () => (
+  <SignInPhoneStep
+    loading={false}
+    otpForm={useForm({ initialValues: { code: '' } })}
+    phoneForm={useForm({ initialValues: { phoneNumber: '' } })}
+    resending={false}
+    step="phone"
+    onBackToEmail={vi.fn()}
+    onResend={vi.fn()}
+  />
+);
+
+describe('account identifiers on RTL pages', () => {
+  it('distinguishes providers and phone sign-in without needing hover tooltips', () => {
+    render(<EmailStep />);
+    for (const name of [/OIDC/, /Okta/, /Phone/i]) {
+      expect(screen.getByRole('button', { name })).toHaveTextContent(name);
+    }
+  });
+
+  it.each([
+    ['sign-in', EmailStep],
+    ['registration', BetterAuthSignUpForm],
+    ['phone sign-in', PhoneStep],
+    ['phone verification', () => <VerifyPhoneContent callbackUrl="/" />],
+  ] as const)('keeps the entered value left-to-right during %s', (_, Step) => {
+    const { container } = render(
+      <MemoryRouter>
+        <AuthServerConfigProvider>
+          <div dir="rtl">
+            <Step />
+          </div>
+        </AuthServerConfigProvider>
+      </MemoryRouter>,
+    );
+    const input = container.querySelector<HTMLInputElement>('input[inputmode]')!;
+    const value = input.inputMode === 'tel' ? '+989120000000' : 'test+1@example.com';
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByDisplayValue(value)).toHaveAttribute('dir', 'ltr');
+  });
+});
+
+describe('OtpCodeInput', () => {
+  it.each(['۱۲۳۴۵۶', '١٢٣٤٥٦', '12 ۳-٤5۶', '123456'])(
+    'fills the six numeric cells in order when pasting %s',
+    async (code) => {
+      const onChange = vi.fn();
+      render(<OtpCodeInput onChange={onChange} />);
+      const cells = screen.getAllByRole<HTMLInputElement>('textbox');
+
+      expect(cells).toHaveLength(6);
+      expect(cells[0]).toHaveAttribute('inputmode', 'numeric');
+      fireEvent.paste(cells[0], { clipboardData: { getData: () => code } });
+      await waitFor(() => expect(cells.map((cell) => cell.value).join('')).toBe('123456'));
+      expect(onChange.mock.calls.at(-1)?.[0]).toBe('123456');
+    },
+  );
+
+  it('only reports blur to the form when focus leaves the entire code', () => {
+    const onBlur = vi.fn();
+    render(<OtpCodeInput onBlur={onBlur} />);
+    const [first, second] = screen.getAllByRole('textbox');
+
+    fireEvent.blur(first, { relatedTarget: second });
+    expect(onBlur).not.toHaveBeenCalled();
+    fireEvent.blur(second, { relatedTarget: document.body });
+    expect(onBlur).toHaveBeenCalledOnce();
   });
 });
 

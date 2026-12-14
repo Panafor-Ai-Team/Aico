@@ -1,9 +1,10 @@
-import { Alert, Button, createStaticStyles,Input, Text } from '@lobehub/ui';
+import { Alert, Button, createStaticStyles, Input, Text } from '@lobehub/ui';
 import { Form, type FormInstance } from '@lobehub/ui/form';
 import { type CSSProperties, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthSocialButtons from '@/features/Auth/AuthSocialButtons';
+import { emailInputClassNames } from '@/features/Auth/identifierStyles';
 import AuthCard from '@/features/AuthCard';
 import { AuthAgreement, useAuthAgreement } from '@/features/AuthShell';
 
@@ -132,6 +133,8 @@ export const SignInEmailStep = ({
           >
             <Input
               autoComplete="username"
+              classNames={emailInputClassNames}
+              dir="ltr"
               inputMode="email"
               placeholder={t('betterAuth.signin.emailPlaceholder')}
               ref={emailInputRef}
