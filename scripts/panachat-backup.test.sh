@@ -32,6 +32,13 @@ cat >"$tmp/bin/docker" <<'EOF'
 archive() { printf 'fake-archive\n'; }
 case "$1" in
   inspect)
+    if [[ "$*" == *'.Mounts'* ]]; then
+      case "${!#}" in
+        *-postgres) echo "${FAKE_PG_MOUNT:-panachat_postgres_data}" ;;
+        *-rustfs) echo "${FAKE_FILES_MOUNT:-panachat_rustfs_data}" ;;
+      esac
+      exit
+    fi
     if [[ "${!#}" == *-postgres && "$FAKE_DOCKER_MODE" =~ ^(pg-good|pg-fail)$ ]]; then echo running; exit; fi
     if [[ "${!#}" == *-rustfs && "$FAKE_DOCKER_MODE" =~ ^(exec|empty|find-error|zero-output)$ ]]; then echo running; else echo exited; fi
     ;;
@@ -48,12 +55,13 @@ case "$1" in
       cat > "$PANACHAT_DATA_DIR/restored.sql"
       exit
     fi
-    if [[ "$*" == *'count(*)'* ]]; then echo 7; exit; fi
+    if [[ "$*" == *'count(*)'* ]]; then echo "${FAKE_USER_COUNT:-7}"; exit; fi
     if [[ "$*" == *'df -T'* ]]; then echo ext4; exit; fi
     if [[ "$*" == *'pg_dump'* && "$FAKE_DOCKER_MODE" == pg-fail ]]; then echo partial; exit 1; fi
     archive
     ;;
   run)
+    if [[ "${FAKE_ARCHIVE_RC:-0}" != 0 ]]; then exit "$FAKE_ARCHIVE_RC"; fi
     case "$FAKE_DOCKER_MODE" in
       broken) echo "docker: Error response from daemon: boom" >&2; exit 125 ;;
       hang) sleep 30; exit 0 ;;
@@ -148,6 +156,29 @@ run_backup pg-good || fail "SQL backup failed"
 grep -Fxq 'users=10' "$tmp/pg-good/data/.moz-db-fingerprint" || fail "backup replaced the deployment fingerprint"
 if run_backup pg-fail; then fail "partial dump reported success"; fi
 if compgen -G "$tmp/pg-fail/backups/*.sql.gz" >/dev/null; then fail "partial SQL published"; fi
+
+# Production must verify both stores before a new image can migrate the database.
+production_backup() {
+  local dir="$tmp/strict-$1"
+  mkdir -p "$dir/data"
+  FAKE_DOCKER_MODE=pg-good PATH="$tmp/bin:$PATH" PANACHAT_INFRA_ENV_FILE="$dir/none.env" \
+    PANACHAT_BACKUP_DIR="$dir/backups" PANACHAT_DATA_DIR="$dir/data" \
+    POSTGRES_CONTAINER=panachat-postgres RUSTFS_CONTAINER=panachat-rustfs \
+    POSTGRES_VOLUME_NAME=panachat_postgres_data RUSTFS_VOLUME_NAME=panachat_rustfs_data \
+    "$BACKUP" --reason pre-deploy --strict > "$dir/log" 2>&1
+}
+if MOZ_SKIP_BACKUP=1 production_backup skip; then fail "production backup was silently skipped"; fi
+if FAKE_USER_COUNT='?' production_backup unreadable; then fail "unreadable production user count accepted"; fi
+if FAKE_PG_MOUNT=other_pg production_backup pg; then fail "wrong PostgreSQL volume accepted"; fi
+if FAKE_FILES_MOUNT=other_files production_backup files; then fail "wrong RustFS volume accepted"; fi
+prior="$tmp/strict-no-files/backups/panachat-20200101-120000-manual.sql.gz"
+mkdir -p "$(dirname "$prior")"
+touch "$prior"
+if FAKE_ARCHIVE_RC=2 production_backup no-files; then fail "missing production archive accepted"; fi
+[[ -f "$prior" ]] || fail "failed backup pruned a previous recovery copy"
+production_backup matching || fail "matching production storage rejected"
+compgen -G "$tmp/strict-matching/backups/*.sql.gz" >/dev/null || fail "missing production SQL"
+compgen -G "$tmp/strict-matching/backups/*.rustfs.tar.gz" >/dev/null || fail "missing production uploads"
 
 # Restore only into an empty target. Corrupt archives never reach the SQL client.
 run_restore() {

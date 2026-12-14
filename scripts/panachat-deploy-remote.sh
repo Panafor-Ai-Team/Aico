@@ -474,6 +474,23 @@ record_traffic_change() {
   [[ -z "${PANACHAT_TRANSITION_DIR:-}" ]] || touch "$PANACHAT_TRANSITION_DIR/switched"
 }
 
+# The application uses Compose's PANACHAT_DB_NAME. A legacy LOBE_DB_NAME
+# pointing at a second database on the same volume can pass a row-count check.
+resolve_canary_storage() {
+  local db
+  db="$(compose config --environment | sed -n 's/^PANACHAT_DB_NAME=//p')" || return 1
+  if [[ -z "$db" || "$db" == *$'\n'* || "${LOBE_DB_NAME:-$db}" != "$db" ||
+        "${POSTGRES_CONTAINER:-$PANACHAT_STACK-postgres}" != "$PANACHAT_STACK-postgres" ||
+        "${RUSTFS_CONTAINER:-$PANACHAT_STACK-rustfs}" != "$PANACHAT_STACK-rustfs" ||
+        "${POSTGRES_VOLUME_NAME:-${PANACHAT_VOLUME_PREFIX}_postgres_data}" != "${PANACHAT_VOLUME_PREFIX}_postgres_data" ||
+        "${RUSTFS_VOLUME_NAME:-${PANACHAT_VOLUME_PREFIX}_rustfs_data}" != "${PANACHAT_VOLUME_PREFIX}_rustfs_data" ]]; then
+    err "Cannot match backup storage to the production Compose stack. Verify the database and mounts."
+    return 1
+  fi
+  export LOBE_DB_NAME="$db"
+  export RUSTFS_CONTAINER="$PANACHAT_STACK-rustfs"
+}
+
 run_backup() {
   if [[ "${PANACHAT_SKIP_BACKUP:-0}" == "1" ]]; then
     log "Skipping backup (PANACHAT_SKIP_BACKUP=1)"
@@ -487,8 +504,15 @@ run_backup() {
   export PANACHAT_BACKUP_DIR="${PANACHAT_BACKUP_DIR:-$DEFAULT_BACKUP_DIR}"
   export PANACHAT_DATA_DIR="${PANACHAT_DATA_DIR:-$STATE_DIR/data}"
   # Backup script must load stack values from THIS env (preview ≠ prod .env).
-  export PANACHAT_INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"
-  "$ROOT/scripts/panachat-backup.sh" --reason "${1:-pre-deploy}"
+  local backup_env="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"
+  local -a options=(--reason "${1:-pre-deploy}")
+  if [[ "$PANACHAT_ENV" == canary && "${1:-pre-deploy}" == pre-deploy ]]; then
+    options+=(--strict)
+    # load_infra_defaults already loaded these values. A second parse with
+    # grep could replace the verified names with raw expressions or quotes.
+    backup_env=/dev/null
+  fi
+  PANACHAT_INFRA_ENV_FILE="$backup_env" "$ROOT/scripts/panachat-backup.sh" "${options[@]}"
 }
 
 wait_healthy() {
@@ -850,13 +874,16 @@ cmd_deploy() {
   record_deploy_inputs "$active"
   log "Active=$active → deploying $image onto $inactive (stack=$PANACHAT_STACK)"
 
+  if [[ "$PANACHAT_ENV" == canary ]]; then
+    PANACHAT_IMAGE="$image" resolve_canary_storage || exit 1
+  fi
   assert_db_fingerprint_matches
   verify_skill_archive_dir
   if [[ "$PANACHAT_ENV" == canary && "${PANACHAT_SKIP_BACKUP:-0}" == 1 ]]; then
     err "A pre-deploy backup is required on canary"
     exit 1
   fi
-  run_backup
+  run_backup || { err "Pre-deploy backup failed. Leaving both slots untouched."; exit 1; }
 
   # Both images first: a registry failure must abort before the infra .env or
   # any slot changes, so chat and the control plane stay on one release.

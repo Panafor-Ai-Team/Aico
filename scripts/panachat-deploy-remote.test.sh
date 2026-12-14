@@ -189,12 +189,24 @@ prune_dangling_images >"$tmp/out.log" 2>&1 || fail "a failed prune must not fail
 grep -q 'Pruning untagged panachat images failed (ignored): .*already running' "$tmp/out.log" ||
   fail "a failed prune must say so: $(cat "$tmp/out.log")"
 
+# Exercise the real backup invocation before stubbing it for the slot tests.
+(
+  ROOT="$tmp/canary"
+  mkdir -p "$ROOT/scripts"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@"\n' > "$ROOT/scripts/panachat-backup.sh"
+  chmod +x "$ROOT/scripts/panachat-backup.sh"
+  PANACHAT_ENV=canary run_backup > "$tmp/canary-args"
+  grep -Fxq -- '--strict' "$tmp/canary-args" || fail "production pre-deploy backup must be strict"
+  PANACHAT_ENV=preview run_backup > "$tmp/preview-args"
+  if grep -Fxq -- '--strict' "$tmp/preview-args"; then fail "preview used production backup policy"; fi
+) || fail "pre-deploy backup options"
+
 # 9–11 drive cmd_deploy with the host side effects stubbed out. compose and the
 # nginx flip are logged to $tmp/compose with the control-plane ref compose sees.
 APP=ghcr.io/panafor-ai-team/panachat
 require_env_files() { :; }
 assert_db_fingerprint_matches() { :; }
-run_backup() { :; }
+run_backup() { [[ "${FAKE_BACKUP_FAILED:-0}" != 1 ]]; }
 sync_app_url_to_slot() { :; }
 wait_healthy() { :; }
 verify_slot_spa() { :; }
@@ -230,6 +242,7 @@ run_deploy() {
 APP_ENV_FILE="$tmp/app.env"
 compose() {
   [[ "$*" == "config --environment" ]] || fail "unexpected compose invocation"
+  if [[ "${FAKE_COMPOSE_DB:-configured}" == configured ]]; then echo PANACHAT_DB_NAME=app_db; fi
   cat "$APP_ENV_FILE"
 }
 (
@@ -253,6 +266,28 @@ run_deploy
 unset ARCHIVE_STATUS
 ((rc != 0)) && ! grep -q "^flip " "$tmp/compose" || fail "unreadable ZIP on new slot allowed"
 : > "$APP_ENV_FILE"
+
+reset_deploy
+export LOBE_DB_NAME=unrelated_db
+run_deploy
+unset LOBE_DB_NAME
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "wrong production database accepted"
+reset_deploy
+export FAKE_COMPOSE_DB=missing
+run_deploy
+unset FAKE_COMPOSE_DB
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "missing production database name accepted"
+reset_deploy
+export POSTGRES_VOLUME_NAME=other_postgres_data
+run_deploy
+unset POSTGRES_VOLUME_NAME
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "wrong production volume target accepted"
+
+reset_deploy
+export FAKE_BACKUP_FAILED=1
+run_deploy
+unset FAKE_BACKUP_FAILED
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "deployment proceeded after backup failure"
 
 reset_deploy
 export PANACHAT_SKIP_BACKUP=1
