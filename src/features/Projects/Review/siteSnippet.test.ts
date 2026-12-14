@@ -3,21 +3,25 @@ import { describe, expect, it } from 'vitest';
 import { checkOrigins, originErrorFromServer, reviewLink, siteSnippet } from './siteSnippet';
 
 describe('siteSnippet', () => {
-  it('omits the server for LobeHub cloud', () => {
-    expect(siteSnippet('psite_7f3k9q2mAbCd', 'https://app.lobehub.com')).toBe(
-      '<script src="https://web-assets.lobehub.com/acceptance-sdk/assets/v1/lobehub-acceptance.js" data-site="psite_7f3k9q2mAbCd"></script>',
-    );
+  const sdk = 'https://cdn.example.org/review.js';
+  it('only offers snippets from an independent SDK and server', () => {
+    expect(siteSnippet('id', 'https://app.lobehub.com', sdk)).toBeUndefined();
+    expect(siteSnippet('id', 'https://chat.example.org', '')).toBeUndefined();
+    expect(
+      siteSnippet('id', 'https://chat.example.org', 'https://cdn.lobehub.com/sdk.js'),
+    ).toBeUndefined();
+    expect(reviewLink(['https://lobehub.com'], 'acc_1')).toBeNull();
   });
 
   it('names a self-hosted server', () => {
-    expect(siteSnippet('psite_7f3k9q2mAbCd', 'http://localhost:3010')).toContain(
+    expect(siteSnippet('psite_7f3k9q2mAbCd', 'http://localhost:3010', sdk)).toContain(
       'data-site="psite_7f3k9q2mAbCd" data-server="http://localhost:3010"',
     );
   });
 
   it('escapes attribute values so they cannot break out of the tag', () => {
-    expect(siteSnippet('a"><img src=x>', 'http://h/"&\'')).toBe(
-      '<script src="https://web-assets.lobehub.com/acceptance-sdk/assets/v1/lobehub-acceptance.js" data-site="a&quot;&gt;&lt;img src=x&gt;" data-server="http://h/&quot;&amp;&#39;"></script>',
+    expect(siteSnippet('a"><img src=x>', 'http://h/"&\'', sdk)).toBe(
+      '<script src="https://cdn.example.org/review.js" data-site="a&quot;&gt;&lt;img src=x&gt;" data-server="http://h/&quot;&amp;&#39;"></script>',
     );
   });
 });

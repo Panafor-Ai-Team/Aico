@@ -24,7 +24,7 @@ interface SpecDocument {
 const HTTP_METHODS = ['get', 'post', 'put', 'patch', 'delete'];
 const SCHEMA_REF_PREFIX = '#/components/schemas/';
 const MAX_DEPTH = 12;
-const GUIDE_BASE = 'https://lobehub.com/docs/development/api';
+const GUIDE_BASE = 'https://github.com/Panafor-Ai-Team/Aico/blob/canary/docs/development/api';
 
 const GUIDES: [slug: string, title: string, about: string][] = [
   ['overview', 'Overview and quick start', 'what the API covers and a first request'],
@@ -197,7 +197,7 @@ const header = (origin: string) => {
     '',
     '## Guides',
     '',
-    ...GUIDES.map(([slug, title, about]) => `- [${title}](${GUIDE_BASE}/${slug}): ${about}`),
+    ...GUIDES.map(([slug, title, about]) => `- [${title}](${GUIDE_BASE}/${slug}.mdx): ${about}`),
     '',
     '## Reference',
     '',

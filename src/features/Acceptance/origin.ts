@@ -1,4 +1,5 @@
 import { OFFICIAL_CLOUD_URL, OFFICIAL_URL } from '@lobechat/const';
+import { isUpstreamLink } from '@lobechat/const/url';
 
 import { useAppOrigin } from '@/hooks/useAppOrigin';
 
@@ -13,6 +14,10 @@ import { useAppOrigin } from '@/hooks/useAppOrigin';
  * other origin (web, self-hosted) passes through unchanged.
  */
 export const acceptanceOrigin = (appOrigin: string): string =>
-  appOrigin.replace(/\/+$/, '') === OFFICIAL_CLOUD_URL ? OFFICIAL_URL : appOrigin;
+  isUpstreamLink(appOrigin)
+    ? ''
+    : appOrigin.replace(/\/+$/, '') === OFFICIAL_CLOUD_URL
+      ? OFFICIAL_URL
+      : appOrigin;
 
 export const useAcceptanceOrigin = () => acceptanceOrigin(useAppOrigin());

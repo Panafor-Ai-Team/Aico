@@ -46,7 +46,7 @@ export const realSuccessStatus = {
       thumbnailUrl:
         'https://storage.example.com/generations/images/EUNmLlU476d4SS8D9eTsY_512x341_20261004_165918_thumb.webp',
       type: 'image',
-      url: 'https://app.lobehub.com/f/file_KWGzzbWzaunM',
+      url: '/f/file_KWGzzbWzaunM',
       width: 1264,
     },
     asyncTaskId: '0f070379-d3ef-4038-9cfb-c88764b63399',
@@ -90,7 +90,7 @@ export const createMockDeps = (overrides: Partial<AIEditDeps> = {}) => {
     getStatus: async () => realSuccessStatus,
     removeFile: async () => undefined,
     updateFile: async () => ({ success: true }),
-    uploadFile: async () => ({ id: 'file_guide', url: 'https://app.lobehub.com/f/file_guide' }),
+    uploadFile: async () => ({ id: 'file_guide', url: '/f/file_guide' }),
     ...overrides,
   } as AIEditDeps;
   return deps;

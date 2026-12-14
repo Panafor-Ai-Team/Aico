@@ -2,7 +2,7 @@ import { favicon, type OfficialMcpServerType } from './types';
 
 export const SALES_SERVERS: OfficialMcpServerType[] = [
   {
-    auth: 'none',
+    auth: 'oauth',
     author: 'Affinity',
     category: 'sales',
     description: 'Look up relationships, deals and notes in Affinity',

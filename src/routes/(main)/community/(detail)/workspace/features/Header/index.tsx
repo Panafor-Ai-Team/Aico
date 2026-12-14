@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import {
   ActionIcon,
   Avatar,
@@ -92,7 +93,7 @@ const WorkspaceHeader = memo(() => {
 
         <TooltipGroup>
           <Flexbox horizontal align={'center'} gap={8}>
-            {user.socialLinks?.website && (
+            {user.socialLinks?.website && !isUpstreamLink(user.socialLinks.website) && (
               <Tooltip title={user.socialLinks?.website}>
                 <a href={user?.socialLinks?.website} rel="noopener noreferrer" target="_blank">
                   <ActionIcon icon={Globe} size={20} variant={'outlined'} />

@@ -1,14 +1,12 @@
-import { APPLE_APP_STORE_ID, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
+import { APPLE_APP_STORE_ID, BRANDING_NAME } from '@lobechat/business-const';
 import type { MetaDescriptor } from 'react-router';
 import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
-import { isCustomORG } from '@/const/version';
 
 import { readAuthResources } from '../shell/authResources';
 
-const OG_IMAGE_URL = 'https://lobehub.com/assets/cao-og.webp';
-const TWITTER_SITE = '@lobehub';
+const OG_IMAGE_URL = new URL('/og/og.webp', OFFICIAL_SITE).href;
 const INDEXABLE_PATHS = new Set(['/signin', '/signup']);
 
 const interpolate = (text: string) => text.replaceAll('{{appName}}', BRANDING_NAME);
@@ -58,7 +56,6 @@ export const buildAuthMeta = (locale: string, pathname: string): MetaDescriptor[
     { content: OG_IMAGE_URL, property: 'og:image' },
     { content: title, property: 'og:image:alt' },
     { content: 'summary_large_image', name: 'twitter:card' },
-    { content: isCustomORG ? `@${ORG_NAME}` : TWITTER_SITE, name: 'twitter:site' },
     { content: title, name: 'twitter:title' },
     { content: description, name: 'twitter:description' },
     { content: OG_IMAGE_URL, name: 'twitter:image' },

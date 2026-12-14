@@ -28,12 +28,14 @@ const CONTENT: Record<
   github: {
     Access: RepositoryAccess,
     docsLabel: 'github.info.docsLink',
-    docsUrl: 'https://lobehub.com/docs/usage/integrations/github',
+    docsUrl:
+      'https://github.com/Panafor-Ai-Team/Aico/blob/canary/docs/usage/integrations/github.mdx',
   },
   linear: {
     Access: WorkspaceAccess,
     docsLabel: 'linear.docsLink',
-    docsUrl: 'https://lobehub.com/docs/usage/integrations/linear',
+    docsUrl:
+      'https://github.com/Panafor-Ai-Team/Aico/blob/canary/docs/usage/integrations/linear.mdx',
   },
 };
 

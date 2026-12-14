@@ -18,7 +18,7 @@
     "logs": { "invocation_logs": false }
   },
   "vars": {
-    "AUTH_API_BASE": "https://app.lobehub.com",
-    "AUTH_APP_HOME": "https://lobehub.com"
+    "AUTH_API_BASE": "https://chat.panafor.com",
+    "AUTH_APP_HOME": "https://chat.panafor.com"
   }
 }

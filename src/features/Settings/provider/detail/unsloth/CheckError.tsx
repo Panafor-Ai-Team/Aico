@@ -13,7 +13,7 @@ export const CheckError: CheckErrorRender = ({ defaultError, error }) => {
     <Flexbox gap={8}>
       {defaultError}
       <Text type={'secondary'}>{t('unsloth.checker.guidance')}</Text>
-      <a href={`${BASE_PROVIDER_DOC_URL}/unsloth`} rel={'noreferrer'} target={'_blank'}>
+      <a href={`${BASE_PROVIDER_DOC_URL}/unsloth.mdx`} rel={'noreferrer'} target={'_blank'}>
         {t('unsloth.checker.setupGuide')}
       </a>
     </Flexbox>

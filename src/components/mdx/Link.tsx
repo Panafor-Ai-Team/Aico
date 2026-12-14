@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { type AnchorHTMLAttributes, type FC } from 'react';
 import { Link } from 'react-router';
 
@@ -11,17 +12,12 @@ interface LinkProps extends AnchorHTMLAttributes<HTMLAnchorElement> {
 
 const A: FC<LinkProps> = ({ href = '', children, ...props }) => {
   const isOutbound = EXTERNAL_HREF_REGEX.test(href as string);
-  const isOfficial = String(href).includes('lobechat') || String(href).includes('lobehub');
+  if (isUpstreamLink(href)) return children === href ? null : <>{children}</>;
 
   // External links use native <a> tag
   if (isOutbound) {
     return (
-      <a
-        href={href}
-        rel={isOfficial ? 'noreferrer' : 'nofollow noreferrer'}
-        target="_blank"
-        {...props}
-      >
+      <a href={href} rel="nofollow noreferrer" target="_blank" {...props}>
         {children}
       </a>
     );

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { getSkillInstructionsUrl } from './getSkillInstructionsUrl';
+import { getSkillInstallPrompt, getSkillInstructionsUrl } from './getSkillInstructionsUrl';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -8,21 +8,34 @@ afterEach(() => {
 });
 
 describe('getSkillInstructionsUrl', () => {
-  it('should keep the official instructions URL when no Market is configured', () => {
+  it('should use the app marketplace when no Market is configured', () => {
     vi.stubGlobal('__SERVER_CONFIG__', undefined);
     vi.stubEnv('NEXT_PUBLIC_MARKET_BASE_URL', '');
 
+    expect(getSkillInstallPrompt('meeting-notes')).toContain(
+      'importFromMarket with identifier "meeting-notes"',
+    );
+    expect(getSkillInstallPrompt('meeting-notes')).not.toContain('Curl');
     expect(getSkillInstructionsUrl('meeting-notes')).toBe(
-      'https://lobehub.com/skills/meeting-notes/skill.md',
+      `${window.location.origin}/marketplace/skill/meeting-notes`,
     );
   });
 
-  it('should keep official links when only the Market API URL is configured', () => {
+  it('should use the app marketplace when only the Market API URL is configured', () => {
     vi.stubGlobal('__SERVER_CONFIG__', { clientEnv: { marketBaseUrl: 'https://api.example.com' } });
     vi.stubEnv('NEXT_PUBLIC_MARKET_BASE_URL', 'https://build.example.com');
 
     expect(getSkillInstructionsUrl('meeting-notes')).toBe(
-      'https://lobehub.com/skills/meeting-notes/skill.md',
+      `${window.location.origin}/marketplace/skill/meeting-notes`,
+    );
+  });
+
+  it('ignores an upstream installation host and encodes slash-containing ids', () => {
+    vi.stubGlobal('__SERVER_CONFIG__', {
+      clientEnv: { marketSkillInstallBaseUrl: 'https://market.lobehub.com' },
+    });
+    expect(getSkillInstructionsUrl('team/notes')).toBe(
+      `${window.location.origin}/marketplace/skill/team%2Fnotes`,
     );
   });
 

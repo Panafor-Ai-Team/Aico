@@ -156,7 +156,7 @@ const ProviderList = memo(() => {
                     )}
                     <Tooltip title={t('models.guide')}>
                       <a
-                        href={urlJoin(BASE_PROVIDER_DOC_URL, record.id)}
+                        href={urlJoin(BASE_PROVIDER_DOC_URL, `${record.id}.mdx`)}
                         rel="noreferrer"
                         target={'_blank'}
                       >

@@ -152,7 +152,7 @@ export const CODING_SERVERS: OfficialMcpServerType[] = [
     url: 'https://mcp.digitalocean.com/mcp',
   },
   {
-    auth: 'none',
+    auth: 'oauth',
     author: 'Floot',
     category: 'coding',
     description: 'Build and edit web apps in Floot',

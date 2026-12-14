@@ -1,9 +1,10 @@
-import { cssVar, Flexbox, Highlighter, Icon, Markdown, Tag } from '@lobehub/ui';
+import { cssVar, Flexbox, Highlighter, Icon, Tag } from '@lobehub/ui';
 import { CheckIcon, MinusIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import InlineTable from '@/components/InlineTable';
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { markdownToTxt } from '@/utils/markdownToTxt';
 
 import { useDetailContext } from '../DetailProvider';

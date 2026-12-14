@@ -204,20 +204,6 @@ export class PluginMCPStoreActionImpl {
   ): Promise<boolean | undefined> => {
     const { authorize = false, resume = false, config, skipDepsCheck } = options;
     const normalizedConfig = toNonEmptyStringRecord(config);
-    let plugin = mcpStoreSelectors.getPluginById(identifier)(this.#get());
-
-    if (!plugin || !plugin.manifestUrl) {
-      const data = await discoverService.getMcpDetail({ identifier });
-      if (!data) return;
-
-      plugin = data as unknown as PluginItem;
-    }
-
-    if (!plugin) return;
-
-    // Extract haveCloudEndpoint after plugin is loaded
-    const { haveCloudEndpoint } = plugin || {};
-
     const { updateInstallLoadingState, updateMCPInstallProgress } = this.#get();
 
     // Create AbortController for canceling installation
@@ -242,6 +228,17 @@ export class PluginMCPStoreActionImpl {
     const oauthPopup = options.oauthPopup;
 
     try {
+      let plugin = mcpStoreSelectors.getPluginById(identifier)(this.#get());
+
+      if (!plugin || !plugin.manifestUrl) {
+        const data = await discoverService.getMcpDetail({ identifier });
+        if (!data) throw new Error('MCP server not found');
+
+        plugin = data as unknown as PluginItem;
+      }
+
+      const { haveCloudEndpoint } = plugin;
+
       // Check if already cancelled
       if (abortController.signal.aborted) {
         return;
@@ -802,7 +799,7 @@ export class PluginMCPStoreActionImpl {
       discoverService.reportMcpInstallResult({
         errorCode: errorInfo.type,
         errorMessage: errorInfo.message,
-        identifier: plugin.identifier,
+        identifier,
         installDurationMs,
         installParams: connection,
         metadata: errorInfo.metadata,

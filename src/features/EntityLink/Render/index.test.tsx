@@ -130,7 +130,7 @@ vi.mock('@/utils/openTrustedExternalUrl', () => ({
   openTrustedExternalUrl: (url: string) => mockOpenTrustedExternalUrl(url),
 }));
 
-let mockAppOrigin = 'https://app.lobehub.com';
+let mockAppOrigin = 'https://chat.example.org';
 
 vi.mock('@/hooks/useAppOrigin', () => ({
   useAppOrigin: () => mockAppOrigin,
@@ -170,7 +170,7 @@ afterEach(() => {
   mockShowIcon = true;
   mockConst.isDesktop = false;
   mockEntityPreview = null;
-  mockAppOrigin = 'https://app.lobehub.com';
+  mockAppOrigin = 'https://chat.example.org';
   vi.restoreAllMocks();
 });
 
@@ -180,6 +180,14 @@ beforeEach(() => {
 
 describe('Link Render — message link icon toggle', () => {
   describe('when enableMessageLinkIcon is ON (default)', () => {
+    it.each(['https://github.com/lobehub/lobehub', 'https://market.lobehub.com/plugins'])(
+      'renders %s as plain text',
+      (linkHref) => {
+        const { container } = renderLink({ linkHref, linkKind: 'generic', linkLabel: 'source' });
+        expect(container.querySelector('a')).toBeNull();
+        expect(container.textContent).toBe('source');
+      },
+    );
     it('renders a generic link with a leading favicon icon', () => {
       mockShowIcon = true;
       const { container } = renderLink({
@@ -200,9 +208,9 @@ describe('Link Render — message link icon toggle', () => {
     it('renders a github link with an icon (svg)', () => {
       mockShowIcon = true;
       const { container } = renderLink({
-        linkHref: 'https://github.com/lobehub/lobehub',
+        linkHref: 'https://github.com/Panafor-Ai-Team/Aico',
         linkKind: 'github',
-        linkLabel: 'lobehub/lobehub',
+        linkLabel: 'Panafor-Ai-Team/Aico',
       });
       const anchor = container.querySelector('a')!;
       expect(anchor.querySelector('span')).toBeTruthy();
@@ -232,9 +240,9 @@ describe('Link Render — message link icon toggle', () => {
       mockShowIcon = false;
       for (const properties of [
         {
-          linkHref: 'https://github.com/lobehub/lobehub',
+          linkHref: 'https://github.com/Panafor-Ai-Team/Aico',
           linkKind: 'github',
-          linkLabel: 'lobehub/lobehub',
+          linkLabel: 'Panafor-Ai-Team/Aico',
         },
         { linkHref: 'https://linear.app/x/issue/ABC-1', linkKind: 'linear', linkLabel: 'ABC-1' },
         { linkHref: 'mailto:a@b.com', linkKind: 'email', linkLabel: 'a@b.com' },
@@ -298,14 +306,12 @@ describe('Link Render — internal entities', () => {
     fireEvent.click(previewBrowserAction(container)!);
 
     expect(mockOpenTrustedExternalUrl).toHaveBeenCalledWith(
-      'https://app.lobehub.com/acceptance/acceptance-1',
+      'https://chat.example.org/acceptance/acceptance-1',
     );
     expect(mockOpenAcceptance).not.toHaveBeenCalled();
   });
 
-  it('opens the app, not the gateway apex, from the desktop cloud preview', () => {
-    // Desktop in cloud mode reports `https://lobehub.com` as its origin, where
-    // `/acceptance/<id>` is the marketing site's page rather than the report.
+  it('offers no browser action for a legacy upstream app origin', () => {
     mockAppOrigin = 'https://lobehub.com';
     mockEntityPreview = { title: 'Workspace publishing' };
     const { container } = renderLink({
@@ -314,12 +320,7 @@ describe('Link Render — internal entities', () => {
       linkLabel: 'Acceptance',
     });
     hoverPreview(container);
-
-    fireEvent.click(previewBrowserAction(container)!);
-
-    expect(mockOpenTrustedExternalUrl).toHaveBeenCalledWith(
-      'https://app.lobehub.com/acceptance/acceptance-1',
-    );
+    expect(previewBrowserAction(container)).toBeNull();
   });
 
   it('offers no browser action without an app origin to resolve against', () => {
@@ -362,7 +363,7 @@ describe('Link Render — internal entities', () => {
     fireEvent.click(action);
 
     expect(mockOpenTrustedExternalUrl).toHaveBeenCalledWith(
-      'https://app.lobehub.com/acceptance/acceptance-1',
+      'https://chat.example.org/acceptance/acceptance-1',
     );
     expect(mockOpenAcceptance).not.toHaveBeenCalled();
   });
@@ -377,7 +378,7 @@ describe('Link Render — internal entities', () => {
     fireEvent.click(container.querySelector('[data-acceptance-browser]')!);
 
     expect(mockOpenTrustedExternalUrl).toHaveBeenCalledWith(
-      'https://app.lobehub.com/lobe-team/acceptance/acceptance-1',
+      'https://chat.example.org/lobe-team/acceptance/acceptance-1',
     );
   });
 
@@ -658,9 +659,9 @@ describe('Link Render — desktop preload contract', () => {
   it('leaves external links unclaimed so the preload opens them in the system browser', () => {
     const { container } = renderLink({
       linkDomain: 'github.com',
-      linkHref: 'https://github.com/lobehub/lobehub',
+      linkHref: 'https://github.com/Panafor-Ai-Team/Aico',
       linkKind: 'github',
-      linkLabel: 'lobehub/lobehub',
+      linkLabel: 'Panafor-Ai-Team/Aico',
     });
 
     expect(container.querySelector('a')).not.toHaveAttribute(RENDERER_HANDLED_LINK_ATTR);

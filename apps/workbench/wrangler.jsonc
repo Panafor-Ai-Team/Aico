@@ -11,7 +11,7 @@
     "logs": { "invocation_logs": false }
   },
   "vars": {
-    "WORKBENCH_API_BASE": "https://app.lobehub.com",
-    "WORKBENCH_APP_HOME": "https://lobehub.com"
+    "WORKBENCH_API_BASE": "https://chat.panafor.com",
+    "WORKBENCH_APP_HOME": "https://chat.panafor.com"
   }
 }

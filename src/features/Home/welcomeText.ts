@@ -1,3 +1,5 @@
+import { GITHUB, isUpstreamLink } from '@lobechat/const/url';
+
 export interface GreetingLink {
   end: number;
   href: string;
@@ -18,7 +20,7 @@ const MARKDOWN_LINK_RE = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 /** Bare references the generator emits without the markdown link form. */
 const AUTO_LINK_PATTERNS = [
   {
-    build: (match: string) => `https://github.com/lobehub/lobehub/issues/${match.slice(1)}`,
+    build: (match: string) => `${GITHUB}/issues/${match.slice(1)}`,
     regex: /#\d+/g,
   },
 ];
@@ -52,7 +54,8 @@ export const parseGreetingLine = (welcome: string): ParsedGreeting => {
     plain += cleaned.slice(lastIndex, match.index);
     const start = plain.length;
     plain += match[1];
-    links.push({ end: plain.length, href: match[2], start, text: match[1] });
+    if (!isUpstreamLink(match[2]))
+      links.push({ end: plain.length, href: match[2], start, text: match[1] });
     lastIndex = match.index + match[0].length;
   }
   plain += cleaned.slice(lastIndex);

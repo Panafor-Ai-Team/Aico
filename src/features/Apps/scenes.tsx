@@ -5,16 +5,7 @@ import { styles } from './style';
 
 export const DesktopScene = () => (
   <div className={styles.stage}>
-    <img
-      alt=""
-      className={`${styles.desktopShot} ${styles.lightOnly}`}
-      src={APP_SHOTS.desktopLight}
-    />
-    <img
-      alt=""
-      className={`${styles.desktopShot} ${styles.darkOnly}`}
-      src={APP_SHOTS.desktopDark}
-    />
+    <img alt="" className={styles.desktopShot} loading="lazy" src={APP_SHOTS.desktop} />
   </div>
 );
 
@@ -24,8 +15,4 @@ export const MobileScene = () => (
       <img alt="" className={styles.phoneShot} loading="lazy" src={APP_SHOTS.mobile} />
     </div>
   </div>
-);
-
-export const CliScene = () => (
-  <img alt="" className={styles.cliShot} loading="lazy" src={APP_SHOTS.cli} />
 );

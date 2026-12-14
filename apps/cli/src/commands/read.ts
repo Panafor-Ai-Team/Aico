@@ -16,16 +16,12 @@ export const parseShareTopicUrl = (input: string): string | undefined => {
 export function registerReadCommand(program: Command) {
   program
     .command('read <url>')
-    .description(
-      'Read a LobeHub link as plain text via the API (e.g. a shared topic: https://lobehub.com/share/t/<id>), bypassing the Cloudflare-protected web page',
-    )
+    .description('Read a shared topic link (/share/t/<id>) as plain text via the API')
     .option('--json', 'Output JSON ({ title, text })')
     .action(async (url: string, options: { json?: boolean }) => {
       const shareId = parseShareTopicUrl(url);
       if (!shareId) {
-        log.error(
-          `Unsupported link "${url}". Supported: shared topic (https://lobehub.com/share/t/<id>).`,
-        );
+        log.error('Unsupported link. Provide a shared topic URL ending in /share/t/<id>.');
         process.exit(1);
         return;
       }

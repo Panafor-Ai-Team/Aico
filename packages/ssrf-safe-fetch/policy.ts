@@ -29,7 +29,7 @@ export interface SSRFOptions {
 export const SSRF_BLOCKED_PREFIX = 'SSRF blocked';
 
 export const SSRF_DOCS_URL =
-  'https://lobehub.com/docs/self-hosting/environment-variables/basic#ssrf-allow-private-ip-address';
+  'https://github.com/Panafor-Ai-Team/Aico/blob/canary/docs/self-hosting/environment-variables/basic.mdx#ssrf-allow-private-ip-address';
 
 /**
  * Thrown when the request (or one of its redirect hops) resolves to a private, loopback,

@@ -11,7 +11,7 @@ import { PlatformAvatar, SUPPORTED_MESSENGER_PLATFORMS } from '@/features/Messen
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
 import { CLI_INSTALL_COMMAND } from './const';
-import { CliScene, DesktopScene, MobileScene } from './scenes';
+import { DesktopScene, MobileScene } from './scenes';
 import { styles } from './style';
 
 const openExternal = (url: string) => {
@@ -131,7 +131,6 @@ const AppsPage = () => {
                   </Button>
                 </div>
               </div>
-              <CliScene />
             </div>
           </article>
         </div>

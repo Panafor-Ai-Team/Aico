@@ -37,7 +37,7 @@ describe('acceptance publication with missing evidence', () => {
 
     expect(process.exitCode).toBe(1);
     expect(result()).toMatchObject({
-      acceptanceUrl: 'https://app.lobehub.com/acceptance/acceptance-1',
+      acceptanceUrl: 'https://chat.example.com/acceptance/acceptance-1',
       evidence: 1,
       failedEvidence: [
         { checkItemId: 'screen', checkResultId: 'result-screen', reason: 'storage_quota' },
@@ -46,11 +46,11 @@ describe('acceptance publication with missing evidence', () => {
       missingEvidence: [{ checkItemId: 'screen', types: ['screenshot'] }],
       publicationStatus: 'partial',
       recovery: {
-        cleanupUrl: 'https://lobehub.com/acceptance',
+        cleanupUrl: 'https://chat.example.com/acceptance',
         reason: 'storage_quota',
-        upgradeUrl: 'https://lobehub.com/settings/plans',
+        upgradeUrl: 'https://chat.example.com/settings/plans',
       },
-      roundUrl: 'https://app.lobehub.com/acceptance/acceptance-1?r=2',
+      roundUrl: 'https://chat.example.com/acceptance/acceptance-1?r=2',
     });
     expect(result().failedEvidence[0].retryCommand).toContain('evidence upload');
     expect(finalCheck()).toMatchObject({
@@ -182,15 +182,15 @@ describe('acceptance publication with missing evidence', () => {
     await run('ingest', h.dir);
 
     expect(h.printed.join('\n')).toContain('Partially published');
-    expect(h.printed.join('\n')).toContain('https://app.lobehub.com/acceptance/acceptance-1?r=2');
+    expect(h.printed.join('\n')).toContain('https://chat.example.com/acceptance/acceptance-1?r=2');
     expect(h.printed.join('\n')).toContain('evidence upload');
     expect(h.printed.join('\n')).toContain('POSIX shell');
     expect(h.printed.join('\n')).toContain('retryArgs');
     expect(log.warn).toHaveBeenCalledWith(
-      expect.stringContaining('https://lobehub.com/acceptance'),
+      expect.stringContaining('https://chat.example.com/acceptance'),
     );
     expect(log.warn).toHaveBeenCalledWith(
-      expect.stringContaining('https://lobehub.com/settings/plans'),
+      expect.stringContaining('https://chat.example.com/settings/plans'),
     );
     expect(log.warn).toHaveBeenCalledWith(
       expect.stringContaining('permanently delete all rounds, reports, and evidence files'),
@@ -265,10 +265,10 @@ describe('acceptance publication with missing evidence', () => {
 
       expect(process.exitCode).toBe(1);
       expect(log.warn).toHaveBeenCalledWith(
-        expect.stringContaining('https://lobehub.com/design-team/resource'),
+        expect.stringContaining('https://chat.example.com/design-team/resource'),
       );
       expect(log.warn).toHaveBeenCalledWith(
-        expect.stringContaining('https://lobehub.com/design-team/settings/plans'),
+        expect.stringContaining('https://chat.example.com/design-team/settings/plans'),
       );
       expect(log.warn).toHaveBeenCalledWith(
         expect.stringContaining(
@@ -276,15 +276,15 @@ describe('acceptance publication with missing evidence', () => {
         ),
       );
       expect(log.warn).not.toHaveBeenCalledWith(
-        expect.stringContaining('https://lobehub.com/acceptance'),
+        expect.stringContaining('https://chat.example.com/acceptance'),
       );
       expect(log.warn).not.toHaveBeenCalledWith(
-        expect.stringContaining('https://lobehub.com/settings/plans'),
+        expect.stringContaining('https://chat.example.com/settings/plans'),
       );
       if (json)
         expect(result().recovery).toMatchObject({
-          cleanupUrl: 'https://lobehub.com/design-team/resource',
-          upgradeUrl: 'https://lobehub.com/design-team/settings/plans',
+          cleanupUrl: 'https://chat.example.com/design-team/resource',
+          upgradeUrl: 'https://chat.example.com/design-team/settings/plans',
           workspaceId: 'workspace-42',
           scope: 'workspace',
           reason: 'storage_quota',
@@ -344,7 +344,7 @@ describe('acceptance publication with missing evidence', () => {
       'reports quota recovery (json=%s) without writing a result',
       async (json) => {
         vi.mocked(resolveServerUrl).mockReturnValue(
-          'https://quota-user:quota%40password@app.lobehub.com',
+          'https://quota-user:quota%40password@chat.example.com',
         );
         vi.mocked(uploadLocalFile).mockRejectedValue(new Error('storage_block:upgrade_required'));
 
@@ -364,10 +364,10 @@ describe('acceptance publication with missing evidence', () => {
         expect(client.verify.ingestResult.mutate).not.toHaveBeenCalled();
         expect(client.verify.createRun.mutate).not.toHaveBeenCalled();
         expect(log.warn).toHaveBeenCalledWith(
-          expect.stringContaining('https://lobehub.com/acceptance'),
+          expect.stringContaining('https://chat.example.com/acceptance'),
         );
         expect(log.warn).toHaveBeenCalledWith(
-          expect.stringContaining('https://lobehub.com/settings/plans'),
+          expect.stringContaining('https://chat.example.com/settings/plans'),
         );
         expect(JSON.stringify(vi.mocked(log.warn).mock.calls)).not.toMatch(
           /quota-user|quota%40password|quota@password/,
@@ -378,8 +378,8 @@ describe('acceptance publication with missing evidence', () => {
             error: 'storage_block:upgrade_required',
             recovery: {
               reason: 'storage_quota',
-              cleanupUrl: 'https://lobehub.com/acceptance',
-              upgradeUrl: 'https://lobehub.com/settings/plans',
+              cleanupUrl: 'https://chat.example.com/acceptance',
+              upgradeUrl: 'https://chat.example.com/settings/plans',
             },
           });
         }

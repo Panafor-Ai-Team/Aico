@@ -3,6 +3,8 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
+import { CatalogMarkdown } from '@/features/Marketplace/CatalogMarkdown';
+
 import MarkdownRender from '../features/MakedownRender';
 import Header from './Header';
 
@@ -44,6 +46,34 @@ describe('Community detail Header', () => {
 });
 
 describe('Community detail Markdown', () => {
+  it('keeps vendor and local destinations without linking to the upstream marketplace', () => {
+    const { container } = render(
+      <CatalogMarkdown>
+        {
+          '[source](https://github.com/lobehub/skills) [store](https://market.lobehub.com) [vendor](https://example.org) [local](/marketplace/mcp)'
+        }
+      </CatalogMarkdown>,
+    );
+    expect([...container.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toEqual([
+      'https://example.org',
+      '/marketplace/mcp',
+    ]);
+    expect(container.textContent).toContain('source');
+  });
+  it('removes upstream links from remote readmes while keeping third-party vendor links', () => {
+    const { container } = render(
+      <MarkdownRender>
+        {
+          '[market](https://market.lobehub.com) [repo](https://github.com/LobeHub/foo) [vendor](https://example.org)'
+        }
+      </MarkdownRender>,
+    );
+    expect([...container.querySelectorAll('a')].map((a) => a.href)).toEqual([
+      'https://example.org/',
+    ]);
+    expect(container.textContent).toContain('market');
+  });
+
   it('renders standard Markdown without creating raw HTML elements', () => {
     const { container } = render(
       <MarkdownRender>

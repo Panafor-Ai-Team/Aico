@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Github } from '@lobehub/icons';
 import { ActionIcon, Avatar, Block, Flexbox, Icon, stopPropagation, Tag, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -47,10 +48,8 @@ const UserSkillCard = memo<UserSkillCardProps>(
     identifier,
     category,
     updatedAt,
-    installCount,
     github,
     ratingAvg,
-    commentCount,
     resourcesCount = 0,
   }) => {
     const { t } = useTranslation('discover');
@@ -138,7 +137,7 @@ const UserSkillCard = memo<UserSkillCardProps>(
             </Flexbox>
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={4}>
-            {github?.url && (
+            {github?.url && !isUpstreamLink(github.url) && (
               <a
                 href={github.url}
                 rel="noopener noreferrer"

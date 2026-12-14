@@ -118,7 +118,7 @@ export const parseFileLinkHref = (
   let url: URL;
 
   try {
-    url = new URL(href, currentOrigin || 'https://lobehub.com');
+    url = new URL(href, currentOrigin || 'https://local.invalid');
   } catch {
     return null;
   }

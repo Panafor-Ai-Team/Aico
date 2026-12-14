@@ -1,5 +1,6 @@
+import { productLink } from '@lobechat/const/url';
 import { agentDisplayName } from '@lobechat/types';
-import { ActionIcon, Button, DropdownMenu, Flexbox, Icon, Markdown, Text } from '@lobehub/ui';
+import { ActionIcon, Button, DropdownMenu, Flexbox, Icon, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ExternalLink, MoreHorizontalIcon, Trash2Icon } from 'lucide-react';
@@ -7,6 +8,7 @@ import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AgentAvatar from '@/components/AgentAvatar';
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
 import { useToolStore } from '@/store/tool';
@@ -92,7 +94,9 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
 
   const name = detail?.name ?? local?.name ?? identifier;
   const description = detail?.description ?? local?.description ?? '';
-  const github = detail?.github?.url;
+  const github = productLink(detail?.github?.url);
+  const homepage = productLink(detail?.homepage);
+  const authorUrl = productLink(detail?.author?.url);
   const skillAgents = useSkillAgents(identifier, installed);
 
   return (
@@ -215,8 +219,8 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
                       {detail.author?.name && (
                         <>
                           <Text type={'secondary'}>{t('market.detail.developer')}</Text>
-                          {detail.author.url ? (
-                            <ExternalLinkText href={detail.author.url} label={detail.author.name} />
+                          {authorUrl ? (
+                            <ExternalLinkText href={authorUrl} label={detail.author.name} />
                           ) : (
                             <Text>{detail.author.name}</Text>
                           )}
@@ -231,10 +235,10 @@ const SkillDetail = memo<{ identifier: string; onBack?: () => void }>(({ identif
                           />
                         </>
                       )}
-                      {detail.homepage && detail.homepage !== github && (
+                      {homepage && homepage !== github && (
                         <>
                           <Text type={'secondary'}>{t('market.detail.website')}</Text>
-                          <ExternalLinkText href={detail.homepage} label={detail.homepage} />
+                          <ExternalLinkText href={homepage} label={homepage} />
                         </>
                       )}
                     </div>

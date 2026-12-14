@@ -1,12 +1,9 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
+import { OFFICIAL_SITE } from '@lobechat/const/url';
 import type { TFunction } from 'i18next';
 import type { MetaDescriptor } from 'react-router';
 
-// Shared with landing-rr: share pages ship behind the lobehub.com gateway, so
-// the landing's OG artwork is the brand card for these pages too. Absolute URL
-// on purpose — OG scrapers do not resolve relative image paths.
-const OG_IMAGE_URL = 'https://lobehub.com/assets/cao-og.webp';
-const TWITTER_SITE = '@lobehub';
+const OG_IMAGE_URL = new URL('/og/og.webp', OFFICIAL_SITE).href;
 
 type DescriptionKey =
   'artifactDescription' | 'fileDescription' | 'pageDescription' | 'topicDescription';
@@ -60,7 +57,6 @@ export const buildPageMeta = ({
   { content: OG_IMAGE_URL, property: 'og:image' },
   { content: title, property: 'og:image:alt' },
   { content: 'summary_large_image', name: 'twitter:card' },
-  { content: TWITTER_SITE, name: 'twitter:site' },
   { content: title, name: 'twitter:title' },
   { content: description, name: 'twitter:description' },
   { content: OG_IMAGE_URL, name: 'twitter:image' },

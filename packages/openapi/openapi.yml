@@ -11056,76 +11056,15 @@ components:
       scheme: bearer
       type: http
 info:
-  title: LobeHub API
-  description: >-
-    LobeHub platform REST API. Generated from `packages/openapi` routes — do not
-    edit openapi.yml by hand; run `bun generate:openapi` instead.
-
-
-    ## Errors
-
-
-    Every error answers with the `ApiError` body: `{ success: false, code,
-    message, details?, requestId, timestamp, error }`. Branch on `code` (see
-    `ApiErrorCode`), not on `message`. Validation failures use
-    `validation_error` and list each failing field in `details` as `{ path,
-    message }`, where `path` is dotted and starts with the request part (`json`,
-    `query`, `param`, `header`). `error` is a deprecated alias of `message`. The
-    OpenResponses route (`POST /api/v1/responses`) keeps the protocol's `{
-    error: { type, message, code, param } }` body, plus `requestId`.
-
-
-    Every response carries an `X-Request-Id` header.
-
-
-    ## Pagination
-
-
-    List endpoints take `limit` (1–100, default 20) and an opaque `cursor`, and
-    answer `{ data: { <items>, total?, hasMore, nextCursor } }`: pass
-    `nextCursor` as `cursor` to read the next page; it is `null` on the last
-    page. New endpoints name the item array `items`; older ones keep their own
-    key (e.g. `agents`). The older `page`/`pageSize` and `offset` parameters
-    still work but are deprecated.
-
-
-    ## Rate limits
-
-
-    Requests authenticated with an API key are limited per key (default 600 per
-    minute). Responses carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and
-    `X-RateLimit-Reset` (Unix seconds); a refused request answers 429
-    `rate_limited` with `Retry-After` in seconds.
-
-
-    ## Idempotency
-
-
-    `POST` operations accept an `Idempotency-Key` header; see the parameter
-    description.
-
-
-    ## Scopes
-
-
-    A restricted API key only reaches operations whose scopes it holds;
-    `x:write` implies `x:read`. Each operation lists the scopes it needs (all of
-    them) in `x-required-scopes`; `*` means only a full-access key, and an empty
-    list means any key. OIDC tokens and full-access keys are not narrowed by
-    scopes. The caller's own role still applies on top.
-
-
-    ## Workspaces
-
-
-    Send `X-Workspace-Id` to act inside a workspace; see the parameter
-    description for how it combines with personal and workspace API keys.
+  title: REST API
+  description: Platform REST API. Generated from `packages/openapi` routes — do
+    not edit openapi.yml by hand; run `bun generate:openapi` instead.
   version: 1.0.0
 security:
   - bearerAuth: []
 servers:
-  - description: LobeHub Cloud
-    url: https://app.lobehub.com
+  - description: This deployment
+    url: /
 paths:
   /api/v1/health:
     get:
@@ -17749,7 +17688,7 @@ paths:
                 content:
                   description: Markdown body. Omit for a folder.
                   type: string
-                  maxLength: 10000000
+                  maxLength: 5242880
                 editorData:
                   type: object
                   properties:
@@ -17771,7 +17710,7 @@ paths:
                     - root
                   additionalProperties: {}
                   description: Lexical editor state (`SerializedEditorState`) with a non-empty
-                    `root`, at most 50000000 characters serialized. Replaces the
+                    `root`, at most 5242880 characters serialized. Replaces the
                     whole body. When `content` is omitted, the server exports
                     the Markdown body from it. Not accepted for folders or HTML
                     pages (`custom/html`).
@@ -18111,7 +18050,7 @@ paths:
                   description: Markdown body; replaces the whole body. Sent with `editorData`, it
                     is stored as that state’s Markdown.
                   type: string
-                  maxLength: 10000000
+                  maxLength: 5242880
                 editorData:
                   type: object
                   properties:
@@ -18133,7 +18072,7 @@ paths:
                     - root
                   additionalProperties: {}
                   description: Lexical editor state (`SerializedEditorState`) with a non-empty
-                    `root`, at most 50000000 characters serialized. Replaces the
+                    `root`, at most 5242880 characters serialized. Replaces the
                     whole body. When `content` is omitted, the server exports
                     the Markdown body from it. Not accepted for folders or HTML
                     pages (`custom/html`).
@@ -44925,17 +44864,17 @@ paths:
                         coverUrl: null
                         duration: null
                         height: 1024
-                        thumbnailUrl: https://files.lobehub.com/generations/thumb_2xN8kq.webp
-                        url: https://files.lobehub.com/generations/2xN8kq.png
+                        thumbnailUrl: https://files.example.com/generations/thumb_2xN8kq.webp
+                        url: https://files.example.com/generations/2xN8kq.png
                         width: 1024
                       batchId: gb_q7PzJ2mXc4Ld
                       createdAt: 2026-01-15T08:30:00.000Z
                       error: null
                       fileId: file_8HsW1nVb3QkE
                       id: gen_3KdLx9TzQw7v
-                      model: gpt-image-1
+                      model: gpt-image-2
                       prompt: A lighthouse on a cliff at dawn, watercolor
-                      provider: openai
+                      provider: cheapvibecode
                       seed: 42
                       status: success
                       topicId: gt_Vb5nR2kLp8Ws
@@ -45101,17 +45040,17 @@ paths:
                     coverUrl: null
                     duration: null
                     height: 1024
-                    thumbnailUrl: https://files.lobehub.com/generations/thumb_2xN8kq.webp
-                    url: https://files.lobehub.com/generations/2xN8kq.png
+                    thumbnailUrl: https://files.example.com/generations/thumb_2xN8kq.webp
+                    url: https://files.example.com/generations/2xN8kq.png
                     width: 1024
                   batchId: gb_q7PzJ2mXc4Ld
                   createdAt: 2026-01-15T08:30:00.000Z
                   error: null
                   fileId: file_8HsW1nVb3QkE
                   id: gen_3KdLx9TzQw7v
-                  model: gpt-image-1
+                  model: gpt-image-2
                   prompt: A lighthouse on a cliff at dawn, watercolor
-                  provider: openai
+                  provider: cheapvibecode
                   seed: 42
                   status: success
                   topicId: gt_Vb5nR2kLp8Ws
@@ -45386,17 +45325,18 @@ paths:
     post:
       operationId: images.generate
       description: >-
-        Generates `n` images from a prompt with an image model (the account's
-        default when `model` is omitted). Billing and quota follow the Image
-        page. By default the request waits up to `waitTimeoutSeconds` and
-        returns the finished images with their URLs; any still running come back
-        with their current status — poll `GET /generations/{id}` or call
-        `generations.wait(id)` in the SDK. With `wait: false` it answers as soon
-        as the work is queued. Each request is added to `topicId`, or to a new
-        generation topic. A request the plan or budget refuses (insufficient
-        credits, plan limit) is recorded as generations that already failed:
-        they come back with `status: 'error'` and the reason in `error`, as on
-        the Image page.
+        Choose the wallet in `aicoBilling`. Use source `personal` or supply
+        source `organization` with its `organizationId`. Generates `n` images
+        from a prompt with an image model (the account's default when `model` is
+        omitted). Billing and quota follow the Image page. By default the
+        request waits up to `waitTimeoutSeconds` and returns the finished images
+        with their URLs; any still running come back with their current status —
+        poll `GET /generations/{id}` or call `generations.wait(id)` in the SDK.
+        With `wait: false` it answers as soon as the work is queued. Each
+        request is added to `topicId`, or to a new generation topic. A request
+        the plan or budget refuses (insufficient credits, plan limit) is
+        recorded as generations that already failed: they come back with
+        `status: 'error'` and the reason in `error`, as on the Image page.
 
 
         **API key scopes:** `generation:write`.
@@ -45447,17 +45387,17 @@ paths:
                         coverUrl: null
                         duration: null
                         height: 1024
-                        thumbnailUrl: https://files.lobehub.com/generations/thumb_2xN8kq.webp
-                        url: https://files.lobehub.com/generations/2xN8kq.png
+                        thumbnailUrl: https://files.example.com/generations/thumb_2xN8kq.webp
+                        url: https://files.example.com/generations/2xN8kq.png
                         width: 1024
                       batchId: gb_q7PzJ2mXc4Ld
                       createdAt: 2026-01-15T08:30:00.000Z
                       error: null
                       fileId: file_8HsW1nVb3QkE
                       id: gen_3KdLx9TzQw7v
-                      model: gpt-image-1
+                      model: gpt-image-2
                       prompt: A lighthouse on a cliff at dawn, watercolor
-                      provider: openai
+                      provider: cheapvibecode
                       seed: 42
                       status: success
                       topicId: gt_Vb5nR2kLp8Ws
@@ -45578,6 +45518,28 @@ paths:
             schema:
               type: object
               properties:
+                aicoBilling:
+                  oneOf:
+                    - type: object
+                      properties:
+                        source:
+                          type: string
+                          const: personal
+                      required:
+                        - source
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        organizationId:
+                          type: string
+                          minLength: 1
+                        source:
+                          type: string
+                          const: organization
+                      required:
+                        - organizationId
+                        - source
+                      additionalProperties: false
                 cfg:
                   description: Guidance scale, for models that accept one.
                   type: number
@@ -45666,13 +45628,16 @@ paths:
                   exclusiveMinimum: 0
                   maximum: 9007199254740991
               required:
+                - aicoBilling
                 - prompt
               additionalProperties: false
             example:
-              model: gpt-image-1
+              aicoBilling:
+                source: personal
+              model: gpt-image-2
               n: 1
               prompt: A lighthouse on a cliff at dawn, watercolor
-              provider: openai
+              provider: cheapvibecode
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -45680,14 +45645,15 @@ paths:
     post:
       operationId: videos.generate
       description: >-
-        Starts a video generation and answers 202 with the generation id while
-        it runs; videos take minutes. Poll `GET /generations/{id}` until the
-        status is `success` or `error`, or call `generations.wait(id)` in the
-        SDK. Billing and quota follow the Video page. Each request is added to
-        `topicId`, or to a new generation topic. A request the plan or budget
-        refuses (insufficient credits, plan limit) is recorded as a generation
-        that already failed: it comes back with the status `error` and the
-        reason in the `error` field.
+        Choose the wallet in `aicoBilling`. Use source `personal` or supply
+        source `organization` with its `organizationId`. Starts a video
+        generation and answers 202 with the generation id while it runs; videos
+        take minutes. Poll `GET /generations/{id}` until the status is `success`
+        or `error`, or call `generations.wait(id)` in the SDK. Billing and quota
+        follow the Video page. Each request is added to `topicId`, or to a new
+        generation topic. A request the plan or budget refuses (insufficient
+        credits, plan limit) is recorded as a generation that already failed: it
+        comes back with the status `error` and the reason in the `error` field.
 
 
         **API key scopes:** `generation:write`.
@@ -45740,9 +45706,9 @@ paths:
                       error: null
                       fileId: null
                       id: gen_3KdLx9TzQw7v
-                      model: seedance-1-0-pro
+                      model: kling-video-v3
                       prompt: Waves rolling onto a beach at sunset, slow pan
-                      provider: volcengine
+                      provider: cheapvibecode
                       seed: 42
                       status: pending
                       topicId: gt_Vb5nR2kLp8Ws
@@ -45863,6 +45829,28 @@ paths:
             schema:
               type: object
               properties:
+                aicoBilling:
+                  oneOf:
+                    - type: object
+                      properties:
+                        source:
+                          type: string
+                          const: personal
+                      required:
+                        - source
+                      additionalProperties: false
+                    - type: object
+                      properties:
+                        organizationId:
+                          type: string
+                          minLength: 1
+                        source:
+                          type: string
+                          const: organization
+                      required:
+                        - organizationId
+                        - source
+                      additionalProperties: false
                 aspectRatio:
                   description: Aspect ratio, for example `16:9`.
                   type: string
@@ -45940,16 +45928,19 @@ paths:
                   description: Generation topic to add this request to. Omit to start a new topic,
                     as `lh generate` does.
               required:
+                - aicoBilling
                 - model
                 - prompt
                 - provider
               additionalProperties: false
             example:
+              aicoBilling:
+                source: personal
               aspectRatio: 16:9
               duration: 5
-              model: seedance-1-0-pro
+              model: kling-video-v3
               prompt: Waves rolling onto a beach at sunset, slow pan
-              provider: volcengine
+              provider: cheapvibecode
       parameters:
         - $ref: "#/components/parameters/WorkspaceId"
         - $ref: "#/components/parameters/IdempotencyKey"

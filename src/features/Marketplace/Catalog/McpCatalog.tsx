@@ -54,7 +54,10 @@ const McpCatalogRow = memo<{ item: DiscoverMcpItem }>(({ item }) => {
     action: ts('connectorMarket.action.connect'),
     name,
   });
-  const installed = useToolStore(pluginSelectors.isPluginInstalled(identifier));
+  const fromApps = useToolStore(
+    connectorSelectors.connectedPublicMcp(identifier, item.manifestUrl),
+  );
+  const installed = useToolStore(pluginSelectors.isPluginInstalled(identifier)) || !!fromApps;
 
   const openDetail = () => {
     discoverService
@@ -78,7 +81,8 @@ const McpCatalogRow = memo<{ item: DiscoverMcpItem }>(({ item }) => {
       const installs = connectorSelectors
         .marketplaceMcpConnectors(state)
         .filter((connector) => connector.identifier === identifier);
-      const connector = installs.find((item) => item.visibility !== 'private') ?? installs[0];
+      const connector =
+        fromApps ?? installs.find((item) => item.visibility !== 'private') ?? installs[0];
       if (connector) {
         navigate(
           buildInstalledDetailPath('mcp', identifier, 'mcp-connector', connector.visibility),

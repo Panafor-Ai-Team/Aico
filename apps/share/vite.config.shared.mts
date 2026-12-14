@@ -172,7 +172,7 @@ export const createShareRrConfig = ({
     },
   });
 
-  const proxyTarget = process.env.SHARE_API_PROXY || 'https://app.lobehub.com';
+  const proxyTarget = process.env.SHARE_API_PROXY || 'http://localhost:3010';
   const backendProxy = Object.fromEntries(
     ['/api', '/oidc', '/trpc', '/webapi'].map((prefix) => [
       prefix,

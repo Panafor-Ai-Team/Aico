@@ -10,7 +10,6 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { createGuideModal } from '@/components/GuideModal';
-import GuideVideo from '@/components/GuideVideo';
 import { GITHUB, GITHUB_ISSUES } from '@/const/url';
 import { useServerConfigStore } from '@/store/serverConfig';
 import { isOnServerSide } from '@/utils/env';
@@ -34,18 +33,12 @@ const Footer = memo<PropsWithChildren>(() => {
   const handleOpenStar = () =>
     createGuideModal({
       cancelText: t('footer.later'),
-      cover: (
-        <GuideVideo
-          height={269}
-          src={`https://hub-apac-1.lobeobjects.space/assets/star.mp4`}
-          width={358}
-        />
-      ),
+      cover: null,
       desc: t('footer.star.desc'),
       okText: t('footer.star.action'),
       onOk: () => {
         if (isOnServerSide) return;
-        window.open(GITHUB, '__blank');
+        window.open(GITHUB, '_blank', 'noopener,noreferrer');
       },
       title: t('footer.star.title'),
     });
@@ -53,18 +46,12 @@ const Footer = memo<PropsWithChildren>(() => {
   const handleOpenFeedback = () =>
     createGuideModal({
       cancelText: t('footer.later'),
-      cover: (
-        <GuideVideo
-          height={269}
-          src={'<@985522149420855317> https://hub-apac-1.lobeobjects.space/assets/feedback.mp4'}
-          width={358}
-        />
-      ),
+      cover: null,
       desc: t('footer.feedback.desc', { appName: BRANDING_NAME }),
       okText: t('footer.feedback.action'),
       onOk: () => {
         if (isOnServerSide) return;
-        window.open(GITHUB_ISSUES, '__blank');
+        window.open(GITHUB_ISSUES, '_blank', 'noopener,noreferrer');
       },
       title: t('footer.feedback.title'),
     });

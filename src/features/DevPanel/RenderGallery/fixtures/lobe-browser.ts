@@ -4,7 +4,7 @@ import { defineFixtures, single } from './_helpers';
 
 const pageState = {
   title: 'LobeHub Documentation',
-  url: 'https://lobehub.com/docs',
+  url: 'https://example.org/docs',
 };
 
 export default defineFixtures({
@@ -12,7 +12,7 @@ export default defineFixtures({
   fixtures: {
     click: single({
       args: { ref: 'e12' },
-      content: 'Clicked e12. Now at https://lobehub.com/docs — "LobeHub Documentation".',
+      content: 'Clicked e12. Now at https://example.org/docs — "LobeHub Documentation".',
       pluginState: pageState,
     }),
     fill: single({
@@ -20,8 +20,8 @@ export default defineFixtures({
       content: 'Filled e24 with "Browser tool rendering".',
     }),
     navigate: single({
-      args: { url: 'https://lobehub.com/docs' },
-      content: 'Opened https://lobehub.com/docs — "LobeHub Documentation"',
+      args: { url: 'https://example.org/docs' },
+      content: 'Opened https://example.org/docs — "LobeHub Documentation"',
       pluginState: pageState,
     }),
     press: single({
@@ -31,7 +31,7 @@ export default defineFixtures({
     readPage: single({
       args: {},
       content:
-        'Page: LobeHub Documentation (https://lobehub.com/docs)\nBuild and collaborate with specialized AI agents in one workspace.',
+        'Page: LobeHub Documentation (https://example.org/docs)\nBuild and collaborate with specialized AI agents in one workspace.',
       pluginState: {
         ...pageState,
         content: 'Build and collaborate with specialized AI agents in one workspace.',
@@ -54,7 +54,7 @@ export default defineFixtures({
     snapshot: single({
       args: {},
       content:
-        'Page: LobeHub Documentation (https://lobehub.com/docs)\nheading "Documentation" [ref=e1]\nlink "Getting started" [ref=e12]\ntextbox "Search docs" [ref=e24]',
+        'Page: LobeHub Documentation (https://example.org/docs)\nheading "Documentation" [ref=e1]\nlink "Getting started" [ref=e12]\ntextbox "Search docs" [ref=e24]',
       pluginState: {
         ...pageState,
         snapshot:

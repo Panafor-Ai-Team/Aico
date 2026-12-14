@@ -28,7 +28,7 @@ const linearIssueResult = {
   links: [
     {
       title: 'PR #15766: refactor(chat): unify agent run lifecycle',
-      url: 'https://github.com/lobehub/lobehub/pull/15766',
+      url: 'https://github.com/Panafor-Ai-Team/Aico/pull/15766',
     },
   ],
   state: { name: 'In Review' },
@@ -58,7 +58,7 @@ const githubPullRequestResult = {
   state: 'open',
   title: 'Render Codex GitHub MCP tool calls',
   updated_at: '2026-06-29T08:20:00Z',
-  url: 'https://github.com/lobehub/lobehub/pull/16430',
+  url: 'https://github.com/Panafor-Ai-Team/Aico/pull/16430',
 };
 
 export default defineFixtures({

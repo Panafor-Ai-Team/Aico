@@ -11,6 +11,7 @@ import {
 import { normalizeLocale } from '@/locales/resources';
 
 import type { DiscoverService } from './index';
+import { publicMcpCategories, publicMcpDetail, publicMcpList } from './publicMcpCatalog';
 import { log } from './utils';
 
 // ============================== MCP Market ==============================
@@ -19,6 +20,7 @@ export const getMcpCategories = async (
   service: DiscoverService,
   params: CategoryListQuery = {},
 ): Promise<CategoryItem[]> => {
+  if (service.usePublicMcpCatalog) return publicMcpCategories(params.q);
   log('getMcpCategories: params=%O', params);
   const { locale } = params;
   const normalizedLocale = normalizeLocale(locale);
@@ -45,6 +47,10 @@ export const getMcpDetail = async (
     version?: string;
   },
 ): Promise<DiscoverMcpDetail> => {
+  if (service.usePublicMcpCatalog) {
+    const local = publicMcpDetail(params.identifier);
+    if (local) return local;
+  }
   log('getMcpDetail: params=%O', params);
   const { locale } = params;
   const normalizedLocale = normalizeLocale(locale);
@@ -57,17 +63,19 @@ export const getMcpDetail = async (
     },
   );
 
-  // Fetch related MCPs
-  const list = await service.getMcpList({
-    category: mcp.category,
-    locale,
-    page: 1,
-    pageSize: 7,
-  });
+  // Optional recommendations must never block connecting to a known server.
+  const list = await service
+    .getMcpList({
+      category: mcp.category,
+      locale,
+      page: 1,
+      pageSize: 7,
+    })
+    .catch(() => undefined);
 
   const result = {
     ...mcp,
-    related: list.items.filter((item) => item.identifier !== mcp.identifier).slice(0, 6),
+    related: list?.items.filter((item) => item.identifier !== mcp.identifier).slice(0, 6) ?? [],
   };
   log('getMcpDetail: returning mcp with %d related items', result.related.length);
   return result;
@@ -77,6 +85,7 @@ export const getMcpList = async (
   service: DiscoverService,
   params: McpQueryParams = {},
 ): Promise<McpListResponse> => {
+  if (service.usePublicMcpCatalog) return publicMcpList(params);
   log('getMcpList: params=%O', params);
   const { category, locale, sort } = params;
   const normalizedLocale = normalizeLocale(locale);
@@ -106,6 +115,10 @@ export const getMcpManifest = async (
   service: DiscoverService,
   params: { identifier: string; locale?: string; version?: string },
 ) => {
+  if (service.usePublicMcpCatalog) {
+    const local = publicMcpDetail(params.identifier);
+    if (local) return local;
+  }
   log('getMcpManifest: params=%O', params);
   const { locale } = params;
   const normalizedLocale = normalizeLocale(locale);

@@ -19,6 +19,13 @@ const createContext = (messages: any[] = []): PipelineContext => ({
 
 describe('extractSkillImportRoutes', () => {
   describe('marketplace URLs → importFromMarket', () => {
+    it('imports an app skill from an encoded marketplace link without fetching the page', () => {
+      const url = 'https://chat.example.com/acme/marketplace/skill/team%2Fnotes';
+      expect(extractSkillImportRoutes(`Install this skill (${url}).`)).toEqual([
+        { identifier: 'team/notes', method: 'importFromMarket', url },
+      ]);
+    });
+
     it('extracts the identifier from a skill.md URL', () => {
       expect(
         extractSkillImportRoutes('Read https://lobehub.com/skills/anthropics-skills-pptx/skill.md'),

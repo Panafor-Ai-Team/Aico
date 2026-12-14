@@ -18,8 +18,6 @@ export const PROTECTED_RESOURCE_METADATA_PATH = `/.well-known/oauth-protected-re
 
 export const AUTHORIZATION_SERVER_METADATA_PATH = `/.well-known/oauth-authorization-server${OIDC_ISSUER_PATH}`;
 
-const API_AUTH_DOCS_URL = 'https://lobehub.com/docs/development/api/authentication';
-
 /** Scopes a client requests from the issuer for an `/api/v1` access token. */
 const API_TOKEN_SCOPES = ['openid', 'profile', 'email', 'offline_access'];
 
@@ -41,7 +39,7 @@ export const buildProtectedResourceMetadata = (origin: string, oidcEnabled: bool
     : {}),
   bearer_methods_supported: ['header'],
   resource: urlJoin(origin, API_V1_PATH),
-  resource_documentation: API_AUTH_DOCS_URL,
+  resource_documentation: urlJoin(origin, API_V1_PATH, 'docs'),
   resource_name: `${BRANDING_NAME} API`,
 });
 

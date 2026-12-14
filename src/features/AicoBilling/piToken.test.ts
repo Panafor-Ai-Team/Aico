@@ -30,6 +30,13 @@ describe('piToken rate formatting', () => {
     expect(formatTokenCoefficient(2.5)).toBe('62.5×');
   });
 
+  it.each([0.001, 0.00999, 0.000125, 0.0000001])('preserves %s× in managed prices', (rate) => {
+    const text = rate === 1e-7 ? '0.0000001' : String(rate);
+    expect(formatCvcCoefficient(rate)).toBe(`${text}×`);
+    expect(formatTokenCoefficient(rate / 25)).toBe(`${text}×`);
+    expect(formatIsolatedCoefficient(rate)).toBe(`\u2066${text}×\u2069`);
+  });
+
   it('formats π amounts without the symbol for icon-based display', () => {
     expect(formatPiAmount(50)).toBe('50.00');
     expect(formatPiAmount(1250)).toBe('1,250');

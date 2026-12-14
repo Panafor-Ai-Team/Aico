@@ -32,11 +32,17 @@ describe('parseGreetingLine', () => {
     expect(plain.slice(links[0].start, links[0].end)).toBe('推特周报');
   });
 
+  it('keeps the greeting text without promoting an upstream destination', () => {
+    expect(parseGreetingLine('[Guide](https://lobehub.com/docs) [Task](/task/t)').links).toEqual([
+      { end: 10, href: '/task/t', start: 6, text: 'Task' },
+    ]);
+  });
+
   it('auto-links a bare issue reference', () => {
     const { links, plain } = parseGreetingLine('PR #17604 已经处理完');
 
     expect(links).toHaveLength(1);
-    expect(links[0].href).toBe('https://github.com/lobehub/lobehub/issues/17604');
+    expect(links[0].href).toBe('https://github.com/Panafor-Ai-Team/Aico/issues/17604');
     expect(plain.slice(links[0].start, links[0].end)).toBe('#17604');
   });
 

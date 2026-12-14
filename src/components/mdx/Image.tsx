@@ -1,5 +1,6 @@
 'use server';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Image } from '@lobehub/ui/mdx';
 import { getPlaiceholder } from 'plaiceholder';
 import { type FC } from 'react';
@@ -21,6 +22,7 @@ const fetchImage = async (url: string) => {
 };
 
 const ImageWrapper: FC<{ alt: string; src: string }> = async ({ alt, src, ...rest }) => {
+  if (isUpstreamLink(src)) return null;
   try {
     const { base64, height } = await fetchImage(src);
     return (

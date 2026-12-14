@@ -1,6 +1,6 @@
 'use client';
 
-import { SOCIAL_URL } from '@lobechat/business-const';
+import { GITHUB_ISSUES } from '@lobechat/const/url';
 import { Flexbox, Icon, Tabs } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -73,12 +73,7 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = GroupAgentNavKey
         gap={12}
         style={{ marginInlineStart: 12, whiteSpace: 'nowrap' }}
       >
-        <a
-          {...stylex.props(styles.link)}
-          href={SOCIAL_URL.discord}
-          rel="noreferrer"
-          target="_blank"
-        >
+        <a {...stylex.props(styles.link)} href={GITHUB_ISSUES} rel="noreferrer" target="_blank">
           {t('groupAgents.details.nav.needHelp', { defaultValue: 'Need help?' })}
         </a>
       </Flexbox>

@@ -104,6 +104,18 @@ const namesSkill = (url: string): boolean => {
 const classify = (url: string, hasInstallIntent: boolean): SkillImportRoute | null => {
   // A marketplace URL carries the identifier in its path, so it never needs importSkill.
   // Checked first: these URLs often end in `/skill.md` too.
+  const local =
+    /^https?:\/\/[^/]+\/(?:[\w-]+\/)?marketplace\/skill\/([^/?#]+)\/?(?:[?#].*)?$/i.exec(url);
+  if (local && local[1] !== 'installed') {
+    try {
+      const identifier = decodeURIComponent(local[1]);
+      if (/^[\w.-]+(?:\/[\w.-]+)*$/.test(identifier))
+        return { identifier, method: 'importFromMarket', url };
+    } catch {
+      return null;
+    }
+  }
+
   const market = LOBEHUB_SKILL_URL.exec(url);
   if (market && market[1].toLowerCase() !== 'skill.md') {
     return { identifier: market[1], method: 'importFromMarket', url };

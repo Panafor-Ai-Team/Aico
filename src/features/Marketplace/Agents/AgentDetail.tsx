@@ -1,7 +1,7 @@
 'use client';
 
 import { AGENT_CHAT_URL, AGENTS_OFFICIAL_URL } from '@lobechat/const';
-import { Avatar, Button, copyToClipboard, Flexbox, Icon, Markdown, Text, toast } from '@lobehub/ui';
+import { Avatar, Button, copyToClipboard, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { ChevronRight, Puzzle, UsersRound } from 'lucide-react';
@@ -9,6 +9,7 @@ import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
@@ -250,7 +251,9 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
               <Button
                 variant={'secondary'}
                 onClick={async () => {
-                  await copyToClipboard(urlJoin(AGENTS_OFFICIAL_URL, identifier));
+                  await copyToClipboard(
+                    urlJoin(AGENTS_OFFICIAL_URL, encodeURIComponent(identifier)),
+                  );
                   toast.success(t('copySuccess', { ns: 'common' }));
                 }}
               >

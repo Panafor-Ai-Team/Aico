@@ -23,10 +23,10 @@ export const AUTHOR_LIST = {
     url: 'https://github.com/canisminor1990',
   },
   lobehub: {
-    avatar: 'https://avatars.githubusercontent.com/u/131470832?v=4',
+    avatar: urlJoin(OFFICIAL_SITE, 'og/og.webp'),
     desc: 'Official Account',
     name: ORG_NAME,
-    url: 'https://github.com/lobehub',
+    url: OFFICIAL_SITE,
   },
 };
 

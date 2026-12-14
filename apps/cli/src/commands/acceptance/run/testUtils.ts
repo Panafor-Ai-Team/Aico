@@ -54,7 +54,7 @@ export const usePublicationHarness = () => {
     // This repository declares a project in `.agents/acceptance/config.json`;
     // run outside it so a suite only sees the project it declares itself.
     vi.spyOn(process, 'cwd').mockReturnValue(tmpdir());
-    vi.mocked(resolveServerUrl).mockReturnValue('https://app.lobehub.com');
+    vi.mocked(resolveServerUrl).mockReturnValue('https://chat.example.com');
     vi.mocked(getTrpcClient).mockResolvedValue(
       client as unknown as Awaited<ReturnType<typeof getTrpcClient>>,
     );

@@ -26,9 +26,7 @@ describe('useAppOrigin during SSR', () => {
         createElement(AppOriginContext, { value: origin }, createElement(ShareLink)),
       );
 
-    expect(render('https://lobehub.com')).toBe(
-      '<a href="https://lobehub.com/acceptance/report">Report</a>',
-    );
+    expect(render('https://lobehub.com')).toBe('<a href="/acceptance/report">Report</a>');
     expect(render('https://self-hosted.example')).toBe(
       '<a href="https://self-hosted.example/acceptance/report">Report</a>',
     );

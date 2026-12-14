@@ -1,3 +1,4 @@
+import { productLink } from '@lobechat/const/url';
 import { Divider, Typography } from '@lobehub/ui';
 import { Image } from '@lobehub/ui/mdx';
 import { Fragment, Suspense } from 'react';
@@ -46,15 +47,8 @@ const PostItem = ({ id, versionRange, locale, showDivider = true, linkTitle }: P
         ) : (
           heading
         )}
-        {data.image && (
-          <Image
-            alt={data.title}
-            src={
-              data.image.startsWith('/blog')
-                ? urlJoin('https://hub-apac-1.lobeobjects.space/', data.image)
-                : data.image
-            }
-          />
+        {data.image && !data.image.startsWith('/blog') && productLink(data.image) && (
+          <Image alt={data.title} src={data.image} />
         )}
         <Suspense fallback={<div>{t('loading')}</div>}>
           <CustomMDX

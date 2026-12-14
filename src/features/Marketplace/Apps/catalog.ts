@@ -5,6 +5,7 @@ import type {
   OfficialMcpServerType,
 } from '@lobechat/const';
 import { CONNECTOR_CATEGORIES, getConnectorCategory } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import qs from 'query-string';
 
 import type { MessengerPlatformItem } from '@/store/messenger/projection';
@@ -100,7 +101,7 @@ export const getAppFacts = (app: Pick<MarketplaceApp, 'id' | 'name' | 'tool'>): 
   return {
     integrator: integrator && integrator !== vendor.name ? integrator : undefined,
     vendor: vendor.name,
-    vendorUrl: vendor.url,
+    vendorUrl: productLink(vendor.url),
   };
 };
 

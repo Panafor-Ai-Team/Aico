@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Github } from '@lobehub/icons';
 import {
   ActionIcon,
@@ -38,9 +39,12 @@ import Scores from '@/features/MCP/Scores';
 import { getLanguageColor, getRecommendedDeployment } from '@/features/MCP/utils';
 import { useCategory } from '@/hooks/useMCPCategory';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
+import { getMarketBaseUrl } from '@/layout/AuthProvider/MarketAuth/baseUrl';
 import { socialService } from '@/services/social';
 import { useDiscoverStore } from '@/store/discover';
 import { socialSelectors } from '@/store/discover/selectors';
+import { useServerConfigStore } from '@/store/serverConfig';
+import { serverConfigSelectors } from '@/store/serverConfig/selectors';
 
 import InstallationIcon from '../../components/MCPDepsIcon';
 import PublishedTime from '../../components/PublishedTime';
@@ -87,6 +91,8 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
   } = useDetailContext();
   const { mobile = isMobile } = useResponsive();
   const { isAuthenticated, signIn, session } = useMarketAuth();
+  const trusted = useServerConfigStore(serverConfigSelectors.enableMarketTrustedClient);
+  const canFavorite = trusted || !!getMarketBaseUrl();
   const [favoriteLoading, setFavoriteLoading] = useState(false);
 
   // Set access token for social service
@@ -95,7 +101,11 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
   }
 
   const useFavoriteStatus = useDiscoverStore((s) => s.useFavoriteStatus);
-  const { queryKey: favoriteKey } = useFavoriteStatus('plugin', identifier, isAuthenticated);
+  const { queryKey: favoriteKey } = useFavoriteStatus(
+    'plugin',
+    identifier,
+    canFavorite && isAuthenticated,
+  );
   const favoriteStatus = useDiscoverStore(socialSelectors.favoriteStatus(favoriteKey));
   const setFavorite = useDiscoverStore((s) => s.setFavorite);
 
@@ -103,7 +113,7 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
 
   const handleFavoriteClick = async () => {
     if (!isAuthenticated) {
-      await signIn('mcp');
+      await signIn('mcp').catch(() => null);
       return;
     }
 
@@ -202,25 +212,27 @@ const Header = memo<{ inModal?: boolean; mobile?: boolean }>(({ mobile: isMobile
               {recommendedDeployment?.installationMethod && (
                 <InstallationIcon type={recommendedDeployment.installationMethod} />
               )}
-              {github?.url && (
+              {github?.url && !isUpstreamLink(github.url) && (
                 <a href={github.url} rel="noreferrer" target={'_blank'} onClick={stopPropagation}>
                   <ActionIcon fill={cssVar.colorTextDescription} icon={Github} />
                 </a>
               )}
-              <Tooltip title={isFavorited ? t('assistant.unfavorite') : t('assistant.favorite')}>
-                <ActionIcon
-                  icon={isFavorited ? BookmarkMinusIcon : BookmarkIcon}
-                  loading={favoriteLoading}
-                  variant={isFavorited ? 'outlined' : undefined}
-                  onClick={handleFavoriteClick}
-                />
-              </Tooltip>
+              {canFavorite && (
+                <Tooltip title={isFavorited ? t('assistant.unfavorite') : t('assistant.favorite')}>
+                  <ActionIcon
+                    icon={isFavorited ? BookmarkMinusIcon : BookmarkIcon}
+                    loading={favoriteLoading}
+                    variant={isFavorited ? 'outlined' : undefined}
+                    onClick={handleFavoriteClick}
+                  />
+                </Tooltip>
+              )}
             </Flexbox>
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={4}>
             <div className={styles.version}>{version}</div>
             <Icon icon={DotIcon} />
-            {author?.url ? (
+            {author?.url && !isUpstreamLink(author.url) ? (
               <a href={author?.url} rel="noreferrer" target={'_blank'}>
                 {author?.name}
               </a>

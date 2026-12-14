@@ -3,8 +3,6 @@ import { type Header, type Redirect } from 'next/dist/lib/load-custom-routes';
 
 import { dockerSwcHelpersTracingIncludes } from './dockerSwcHelpersTracingIncludes';
 
-const LANDING_SITEMAP_URL = 'https://lobehub.com/sitemap.xml';
-
 interface CustomNextConfig {
   experimental?: NextConfig['experimental'];
   headers?: Header[];
@@ -298,27 +296,6 @@ export function defineConfig(config: CustomNextConfig) {
       fallback: [{ destination: '/static/app-images/:path*', source: '/app-images/:path*' }],
     }),
     redirects: async () => [
-      // Sitemap generation lives on the landing site; keep legacy app sitemap URLs crawlable.
-      {
-        destination: LANDING_SITEMAP_URL,
-        permanent: true,
-        source: '/sitemap.xml',
-      },
-      {
-        destination: LANDING_SITEMAP_URL,
-        permanent: true,
-        source: '/sitemap-0.xml',
-      },
-      {
-        destination: LANDING_SITEMAP_URL,
-        permanent: true,
-        source: '/sitemap-index.xml',
-      },
-      {
-        destination: LANDING_SITEMAP_URL,
-        permanent: true,
-        source: '/sitemap/:path*',
-      },
       {
         destination: '/manifest.webmanifest',
         permanent: true,

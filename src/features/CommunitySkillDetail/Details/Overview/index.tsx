@@ -8,7 +8,6 @@ import {
   createStaticStyles,
   Flexbox,
   Icon,
-  Markdown,
   ScrollShadow,
   Tag,
   Text,
@@ -22,6 +21,7 @@ import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import PublishedTime from '@/components/PublishedTime';
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';

@@ -81,7 +81,7 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ModelNavKey.Over
         </a>
         <a
           {...stylex.props(styles.link)}
-          href={urlJoin(GITHUB, 'tree/main/src/config/aiModels')}
+          href={urlJoin(GITHUB, 'tree/canary/packages/model-bank/src/aiModels')}
           rel="noreferrer"
           target="_blank"
         >

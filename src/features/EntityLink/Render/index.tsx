@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Github } from '@lobehub/icons';
 import { Mail } from 'lucide-react';
 import { memo } from 'react';
@@ -25,6 +26,8 @@ const Render = memo<EntityLinkElementProps>(({ node }) => {
   const workspaces = useWorkspaces();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
 
+  if (isUpstreamLink(linkHref))
+    return linkLabel && linkLabel !== linkHref ? <>{linkLabel}</> : null;
   const label = linkLabel || linkHref || '';
   const internalReference = parseInternalLink(
     linkHref,

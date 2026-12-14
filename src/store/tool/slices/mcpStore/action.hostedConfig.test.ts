@@ -38,7 +38,11 @@ vi.mock('@/services/discover', () => ({
   },
 }));
 vi.mock('@/services/mcp', () => ({
-  mcpService: { checkInstallation: vi.fn(), getStdioMcpServerManifest: vi.fn() },
+  mcpService: {
+    getStreamableMcpServerManifest: vi.fn(),
+    checkInstallation: vi.fn(),
+    getStdioMcpServerManifest: vi.fn(),
+  },
 }));
 vi.mock('./installMarketplaceConnector', () => ({ installMarketplaceConnector: vi.fn() }));
 vi.mock('@/utils/sleep', () => ({ sleep: async () => {} }));
@@ -111,6 +115,25 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('hosted MCP plugins that need user config', () => {
+  it('uses a public HTTP manifest without a local process or hosted runtime', async () => {
+    environment.isDesktop = false;
+    vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue({
+      ...manifestData([]),
+      deploymentOptions: [{ connection: { type: 'http', url: 'https://server.example.org/mcp' } }],
+    } as never);
+    vi.mocked(mcpService.getStreamableMcpServerManifest).mockResolvedValue({
+      api: [],
+      identifier: 'hosted-mcp',
+      meta: { title: 'Public server' },
+    } as never);
+    await actions.installMCPPlugin('hosted-mcp');
+    expect(mcpService.getStreamableMcpServerManifest).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://server.example.org/mcp' }),
+      expect.any(AbortSignal),
+    );
+    expect(installMarketplaceConnector).toHaveBeenCalledOnce();
+  });
+
   it('should run the package locally on desktop so the config reaches the server', async () => {
     await actions.installMCPPlugin('hosted-mcp', { config: { API_KEY: 'user-key' } });
 

@@ -1,6 +1,7 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import { useContext } from 'react';
 
 import { useElectronStore } from '@/store/electron';
@@ -19,6 +20,9 @@ export const useAppOrigin = () => {
   const remoteServerUrl = useElectronStore((state) =>
     isDesktop ? electronSyncSelectors.remoteServerUrl(state) : '',
   );
-  if (isDesktop) return remoteServerUrl.replace(/\/+$/, '');
-  return origin ?? (typeof window === 'undefined' ? '' : window.location.origin);
+  if (isDesktop) return productLink(remoteServerUrl.replace(/\/+$/, '')) ?? '';
+  return (
+    productLink(origin) ??
+    (typeof window === 'undefined' ? '' : (productLink(window.location.origin) ?? ''))
+  );
 };

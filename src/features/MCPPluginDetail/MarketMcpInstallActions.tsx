@@ -10,18 +10,21 @@ import { usePermission } from '@/hooks/usePermission';
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors } from '@/store/tool/selectors';
+import { connectorSelectors } from '@/store/tool/slices/connector/selectors';
 import { pluginSelectors } from '@/store/tool/slices/plugin/selectors';
 
 interface MarketMcpInstallActionsProps {
   actionLabel?: string;
   haveCloudEndpoint?: boolean;
   identifier?: string;
+  manifestUrl?: string;
 }
 
 export const MarketMcpInstallActions = ({
   actionLabel,
   haveCloudEndpoint,
   identifier,
+  manifestUrl,
 }: MarketMcpInstallActionsProps) => {
   const { t } = useTranslation(['discover', 'plugin']);
   const [isLoading, setIsLoading] = useState(false);
@@ -35,6 +38,9 @@ export const MarketMcpInstallActions = ({
     s.uninstallMCPPlugin,
   ]);
 
+  const fromApps = useToolStore(
+    connectorSelectors.connectedPublicMcp(identifier ?? '', manifestUrl),
+  );
   const installing = useToolStore(mcpStoreSelectors.isMCPInstalling(identifier ?? ''));
 
   const installPlugin = async () => {
@@ -43,7 +49,7 @@ export const MarketMcpInstallActions = ({
     try {
       if (haveCloudEndpoint && !isAuthenticated) {
         try {
-          await signIn('mcp');
+          if (!(await signIn('mcp'))) return;
         } catch {
           return;
         }
@@ -55,8 +61,14 @@ export const MarketMcpInstallActions = ({
   };
 
   if (!identifier) return null;
+  if (fromApps)
+    return (
+      <Button block disabled size={'large'}>
+        {t('plugins.installed')}
+      </Button>
+    );
 
-  const buttonLoading = isLoading || isAuthLoading || installing;
+  const buttonLoading = isLoading || (!!haveCloudEndpoint && isAuthLoading) || installing;
 
   return installed ? (
     <Flexbox horizontal gap={8}>

@@ -1,5 +1,6 @@
 'use client';
 
+import { productLink } from '@lobechat/const/url';
 import { Block } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import { media } from '@lobehub/ui/stylex/media.stylex';
@@ -104,7 +105,7 @@ const Info = memo(() => {
     versions.find((item) => item.version === version) ||
     versions.find((item) => item.isLatest) ||
     versions[0];
-  const sourceUrl = github?.url || repository || homepage;
+  const sourceUrl = productLink(github?.url) || productLink(repository) || productLink(homepage);
   const isGitHubSource = isGitHubUrl(sourceUrl);
   const updatedDate = selectedVersion?.createdAt || updatedAt || createdAt;
 
@@ -151,7 +152,7 @@ const Info = memo(() => {
       key: 'license',
       label: t('skills.details.info.license'),
       value: license?.name ? (
-        license.url ? (
+        productLink(license.url) ? (
           <a
             href={license.url}
             rel={'noopener noreferrer'}

@@ -497,7 +497,7 @@ const ProviderConfig = memo<ProviderConfigProps>(
               ))}
             <Tooltip title={t('providerModels.config.helpDoc')}>
               <a
-                href={urlJoin(BASE_PROVIDER_DOC_URL, id)}
+                href={urlJoin(BASE_PROVIDER_DOC_URL, `${id}.mdx`)}
                 rel="noreferrer"
                 target="_blank"
                 onClick={stopPropagation}

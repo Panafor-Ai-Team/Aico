@@ -25,7 +25,7 @@ export const getAgentPublicUrl = (
   status: string | null,
 ): string | undefined =>
   marketIdentifier && status === 'published'
-    ? urlJoin(AGENTS_OFFICIAL_URL, marketIdentifier)
+    ? urlJoin(AGENTS_OFFICIAL_URL, encodeURIComponent(marketIdentifier))
     : undefined;
 
 /** Header entry that posts the current agent's public Marketplace page to social media. */

@@ -29,6 +29,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors, pluginSelectors } from '@/store/tool/selectors';
+import { connectorSelectors } from '@/store/tool/slices/connector/selectors';
 import { type DiscoverMcpItem } from '@/types/discover';
 
 import { itemStyles } from '../style';
@@ -45,9 +46,9 @@ const openSkillDetailModal = (identifier: string) =>
     width: 800,
   });
 
-const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => {
+const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier, manifestUrl }) => {
   const styles = itemStyles;
-  const { t } = useTranslation(['plugin', 'setting']);
+  const { t } = useTranslation(['plugin', 'setting', 'discover']);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
 
@@ -81,7 +82,7 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     if (!canCreate || !canEdit) return;
     if (isCloudMcp && !isAuthenticated) {
       try {
-        await signIn('mcp');
+        if (!(await signIn('mcp'))) return;
       } catch {
         return;
       }
@@ -98,7 +99,14 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     await cancelInstallMCPPlugin(identifier);
   };
 
+  const fromApps = useToolStore(connectorSelectors.connectedPublicMcp(identifier, manifestUrl));
   const renderAction = () => {
+    if (fromApps)
+      return (
+        <Button disabled size="small">
+          {t('discover:plugins.installed')}
+        </Button>
+      );
     if (installed) {
       return (
         <DropdownMenu

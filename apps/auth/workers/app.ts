@@ -1,3 +1,5 @@
+import { productLink } from '@lobechat/const/url';
+
 import { resolveRequestLocale } from '@/locales/requestLocale';
 
 import {
@@ -97,7 +99,7 @@ export default {
     if (isAssetPath(pathname)) return env.ASSETS.fetch(request);
 
     if (!matchesPrefix(pathname, AUTH_PATH_PREFIXES))
-      return Response.redirect(env.AUTH_APP_HOME || 'https://lobehub.com', 302);
+      return Response.redirect(productLink(env.AUTH_APP_HOME) || 'https://chat.panafor.com', 302);
 
     return serveDocument(request, env, pathname);
   },

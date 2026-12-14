@@ -1,8 +1,9 @@
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { CURRENT_VERSION, isDesktop } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import { type MarketSDK } from '@lobehub/market-sdk';
 
-import { type TrustedClientUserInfo } from '@/libs/trusted-client';
+import { isTrustedClientEnabled, type TrustedClientUserInfo } from '@/libs/trusted-client';
 import { AssistantStore } from '@/server/modules/AssistantStore';
 import { PluginStore } from '@/server/modules/PluginStore';
 import { MarketService } from '@/server/services/market';
@@ -27,12 +28,16 @@ export class DiscoverService {
   assistantStore = new AssistantStore();
   pluginStore = new PluginStore();
   market: MarketSDK;
+  readonly usePublicMcpCatalog: boolean;
   /** The reading user; Market configs are adjusted to the models this user may run. */
   userInfo?: TrustedClientUserInfo;
 
   constructor(options: DiscoverServiceOptions = {}) {
     const { accessToken, userInfo } = options;
     this.userInfo = userInfo;
+    // A token cached by a different tab must not switch the catalog mid-install.
+    this.usePublicMcpCatalog =
+      !productLink(process.env.MARKET_BASE_URL?.trim()) && !isTrustedClientEnabled();
 
     // Use MarketService to initialize MarketSDK
     const marketService = new MarketService({ accessToken, userInfo });

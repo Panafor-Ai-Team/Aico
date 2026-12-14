@@ -2,6 +2,7 @@
 
 import { BRANDING_NAME } from '@lobechat/business-const';
 import { AGENT_CHAT_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import { Claude, Cline, Cursor, OpenAI } from '@lobehub/icons';
 import {
   Avatar,
@@ -13,7 +14,6 @@ import {
   Flexbox,
   Highlighter,
   Icon,
-  Markdown,
   Select,
   Tabs,
   Text,
@@ -22,6 +22,7 @@ import { BotIcon, UserRoundIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
@@ -29,7 +30,7 @@ import { useChatStore } from '@/store/chat';
 import { densityVars } from '@/styles/densityVars';
 
 import { useDetailActionContext } from '../../DetailProvider';
-import { getSkillInstructionsUrl } from './getSkillInstructionsUrl';
+import { getSkillInstallPrompt, getSkillInstructionsUrl } from './getSkillInstructionsUrl';
 import VsCodeIcon from './VsCodeIcon';
 
 const fallback = createStaticStyles(({ css }) => ({
@@ -88,9 +89,9 @@ const genInstallCommand = (identifier?: string, platform?: PlatformType) => {
       return `npx -y @lobehub/market-cli skills install ${id} --agent ${agentMap[platform]}`;
     }
     default: {
-      return `# Recommended for LobeHub users:
+      return `# Recommended for ${BRANDING_NAME} users:
 # Open the marketplace page and install with one click:
-# https://lobechat.com/community/skills/${id}`;
+# ${getSkillInstructionsUrl(id)}`;
     }
   }
 };
@@ -204,7 +205,7 @@ const Platform = memo<PlatformProps>(
 
     const command = genInstallCommand(identifier, active);
 
-    const agentPrompt = `Curl ${getSkillInstructionsUrl(identifier || '<skill-identifier>')}, then follow the instructions to set up ${BRANDING_NAME} Skills Marketplace and install the skill. Once installed, read the SKILL.md file in the installed directory and follow its instructions to complete the task.`;
+    const agentPrompt = getSkillInstallPrompt(identifier || '<skill-identifier>');
 
     const handleUseOnLobeAI = useCallback(() => {
       if (!inboxAgentId) return;
@@ -340,7 +341,7 @@ const Platform = memo<PlatformProps>(
                 resourcesHint: t('skills.details.sidebar.platform.layout.resourcesHint'),
               })}
             </Highlighter>
-            {downloadUrl && (
+            {productLink(downloadUrl) && (
               <>
                 <Divider dashed />
                 <Flexbox padding={8}>

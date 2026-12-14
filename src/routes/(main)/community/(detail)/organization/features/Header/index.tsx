@@ -2,6 +2,7 @@
 
 import SiGithub from '@icons-pack/react-simple-icons/icons/SiGithub';
 import SiX from '@icons-pack/react-simple-icons/icons/SiX';
+import { isUpstreamLink } from '@lobechat/const/url';
 import { ActionIcon, Avatar, cssVar, Flexbox, Tag, Text, Tooltip, TooltipGroup } from '@lobehub/ui';
 import { Globe } from 'lucide-react';
 import { memo, useMemo } from 'react';
@@ -59,29 +60,31 @@ const OrganizationHeader = memo(() => {
 
         <TooltipGroup>
           <Flexbox horizontal align={'center'} gap={8}>
-            {user.socialLinks?.github && (
-              <Tooltip title={`@${user.socialLinks.github}`}>
-                <a
-                  href={`https://github.com/${user.socialLinks.github}`}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  <ActionIcon icon={<SiGithub size={16} />} size={20} variant={'outlined'} />
-                </a>
-              </Tooltip>
-            )}
-            {user.socialLinks?.twitter && (
-              <Tooltip title={`@${user.socialLinks.twitter}`}>
-                <a
-                  href={`https://twitter.com/${user.socialLinks.twitter}`}
-                  rel="noopener noreferrer"
-                  target="_blank"
-                >
-                  <ActionIcon icon={<SiX size={16} />} size={20} variant={'outlined'} />
-                </a>
-              </Tooltip>
-            )}
-            {user.socialLinks?.website && (
+            {user.socialLinks?.github &&
+              !isUpstreamLink(`https://github.com/${user.socialLinks.github}`) && (
+                <Tooltip title={`@${user.socialLinks.github}`}>
+                  <a
+                    href={`https://github.com/${user.socialLinks.github}`}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                  >
+                    <ActionIcon icon={<SiGithub size={16} />} size={20} variant={'outlined'} />
+                  </a>
+                </Tooltip>
+              )}
+            {user.socialLinks?.twitter &&
+              !isUpstreamLink(`https://twitter.com/${user.socialLinks.twitter}`) && (
+                <Tooltip title={`@${user.socialLinks.twitter}`}>
+                  <a
+                    href={`https://twitter.com/${user.socialLinks.twitter}`}
+                    rel="noopener noreferrer"
+                    target="_blank"
+                  >
+                    <ActionIcon icon={<SiX size={16} />} size={20} variant={'outlined'} />
+                  </a>
+                </Tooltip>
+              )}
+            {user.socialLinks?.website && !isUpstreamLink(user.socialLinks.website) && (
               <Tooltip title={user.socialLinks.website}>
                 <a href={user.socialLinks.website} rel="noopener noreferrer" target="_blank">
                   <ActionIcon icon={Globe} size={20} variant={'outlined'} />

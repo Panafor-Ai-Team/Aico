@@ -1,8 +1,9 @@
-import { Accordion, Flexbox, Markdown } from '@lobehub/ui';
+import { Accordion, Flexbox } from '@lobehub/ui';
 import qs from 'query-string';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { MARKETPLACE_MCP_PATH } from '@/features/Marketplace/paths';
 import MarkdownRender from '@/routes/(main)/community/(detail)/features/MakedownRender';
 import McpList from '@/routes/(main)/community/(list)/mcp/features/List';

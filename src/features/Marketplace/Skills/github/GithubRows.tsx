@@ -1,3 +1,4 @@
+import { productLink } from '@lobechat/const/url';
 import type { GitHubSkillCheck } from '@lobechat/types';
 import { ActionIcon, Avatar, Button, DropdownMenu, Icon, Text } from '@lobehub/ui';
 import { GithubIcon } from '@lobehub/ui/icons';
@@ -143,7 +144,9 @@ export const GithubSkillRow = memo<{
   const { error, pending, update } = useApplyGithubUpdate(skill.id, check);
   const { failed: uninstallFailed, removing, uninstall } = useUninstallLibrarySkill(skill.id);
   const repo = githubSkillRepo(skill);
-  const sourceUrl = skill.manifest?.sourceUrl ?? (repo ? `https://github.com/${repo}` : undefined);
+  const sourceUrl = productLink(
+    skill.manifest?.sourceUrl ?? (repo ? `https://github.com/${repo}` : undefined),
+  );
 
   return (
     <Row

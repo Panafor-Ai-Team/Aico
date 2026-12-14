@@ -1,9 +1,10 @@
-import { cssVar, Divider, Markdown, Select, Snippet, Tag } from '@lobehub/ui';
+import { cssVar, Divider, Select, Snippet, Tag } from '@lobehub/ui';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 
 import { useDetailContext } from '../../DetailProvider';
 
@@ -16,7 +17,7 @@ const GithubBadge = memo(() => {
   const [selectedStyle, setSelectedStyle] = useState<BadgeStyle>('flat-square');
   const [selectedTheme, setSelectedTheme] = useState<BadgeTheme>('dark');
 
-  const pageUrl = urlJoin(OFFICIAL_SITE, 'mcp', identifier);
+  const pageUrl = urlJoin(OFFICIAL_SITE, 'marketplace/mcp', encodeURIComponent(identifier));
   const badgeUrl = urlJoin(OFFICIAL_SITE, 'badge/mcp', identifier);
   const styledBadgeUrl =
     selectedStyle === 'flat-square' ? badgeUrl : `${badgeUrl}?style=${selectedStyle}`;

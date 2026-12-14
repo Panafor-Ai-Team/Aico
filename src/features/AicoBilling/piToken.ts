@@ -46,9 +46,18 @@ export const rawUsdToCvcCoefficient = (
   return (rawUsd * cvcTokensPerUsd) / 1_000_000;
 };
 
+// Preserve very small prices as decimals while dropping binary conversion noise.
+const smallMultiplier = new Intl.NumberFormat('en-US', {
+  maximumSignificantDigits: 15,
+  useGrouping: false,
+});
+
+export const formatSmallMultiplier = (value: number): string => smallMultiplier.format(value);
+
 /** Format a CVC coefficient for UI (`4×`, `0.33×`, `62.5×`). */
 export const formatCvcCoefficient = (coefficient: number): string => {
   if (!Number.isFinite(coefficient) || coefficient === 0) return '0×';
+  if (Math.abs(coefficient) < 0.01) return `${formatSmallMultiplier(coefficient)}×`;
   // One decimal from 10× up (keeps 62.5× / 312.5×); two decimals below 10×.
   const rounded =
     coefficient >= 10 ? Math.round(coefficient * 10) / 10 : Math.round(coefficient * 100) / 100;

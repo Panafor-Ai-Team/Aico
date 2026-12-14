@@ -154,11 +154,13 @@ export function SiteCard({ onChanged, site }: { onChanged: () => void; site: Pro
           </DropdownMenu>
         </Flexbox>
       </Flexbox>
-      <Block horizontal align="flex-start" gap={10} padding={12} variant="filled">
-        <code {...stylex.props(styles.snippet)}>{snippet}</code>
-        <CopyButton content={snippet} size="small" title={t('review.sites.copySnippet')} />
-      </Block>
-      {detection.state === 'waiting' ? (
+      {snippet && (
+        <Block horizontal align="flex-start" gap={10} padding={12} variant="filled">
+          <code {...stylex.props(styles.snippet)}>{snippet}</code>
+          <CopyButton content={snippet} size="small" title={t('review.sites.copySnippet')} />
+        </Block>
+      )}
+      {snippet && detection.state === 'waiting' ? (
         <Alert
           showIcon
           description={t('review.sites.detectWaitingDescription')}

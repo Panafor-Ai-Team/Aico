@@ -100,9 +100,13 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ProviderNavKey.O
         {identifier && (
           <a
             {...stylex.props(styles.link)}
-            href={urlJoin(GITHUB, 'tree/main/src/config/modelProviders', `${identifier}.ts`)}
             rel="noreferrer"
             target="_blank"
+            href={urlJoin(
+              GITHUB,
+              'blob/canary/packages/model-bank/src/modelProviders',
+              `${identifier}.ts`,
+            )}
           >
             {t('mcp.details.nav.viewSourceCode')}
             <Icon icon={SquareArrowOutUpRight} size={12} />

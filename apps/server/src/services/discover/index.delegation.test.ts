@@ -3,7 +3,7 @@ import { BRANDING_NAME } from '@lobechat/business-const';
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
 import { AssistantCategory, AssistantSorts, McpCategory, McpSorts } from '@lobechat/types';
 import { MarketAPIError } from '@lobehub/market-sdk';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DiscoverService } from './index';
 
@@ -82,7 +82,10 @@ const emptyPage = { currentPage: 1, items: [], pageSize: 7, totalCount: 0, total
 describe('DiscoverService delegation and market proxies', () => {
   let service: DiscoverService;
 
+  afterEach(() => vi.unstubAllEnvs());
+
   beforeEach(() => {
+    vi.stubEnv('MARKET_BASE_URL', 'https://market.example.org');
     vi.clearAllMocks();
     marketServiceOptions.length = 0;
     getPluginList.mockResolvedValue([]);

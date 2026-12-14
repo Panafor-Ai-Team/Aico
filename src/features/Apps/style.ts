@@ -150,23 +150,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
   ctaRow: css`
     margin-block-start: 24px;
   `,
-  cliShot: css`
-    display: block;
-
-    width: 100%;
-    height: 100%;
-    min-height: 240px;
-
-    object-fit: cover;
-    background: #101014;
-  `,
-  darkOnly: css`
-    display: none;
-
-    html[data-theme='dark'] & {
-      display: block;
-    }
-  `,
   desktopShot: css`
     position: absolute;
     inset-block-end: -40px;
@@ -176,11 +159,6 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     border-radius: 8px;
 
     box-shadow: ${cssVar.boxShadow};
-  `,
-  lightOnly: css`
-    html[data-theme='dark'] & {
-      display: none;
-    }
   `,
   grid: css`
     display: grid;

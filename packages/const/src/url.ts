@@ -1,12 +1,55 @@
 import urlJoin from 'url-join';
 
+const upstreamHost =
+  /(?:^|\.)(?:lobehub\.(?:com|cn|dev|ai|net)|lobechat\.(?:com|cn)|lobe\.chat|lobeobjects\.space)$/i;
+
+/** Catalogs may contain upstream links even when all local URLs are branded. */
+export const isUpstreamLink = (href?: string | null): boolean => {
+  if (!href) return false;
+  try {
+    const value = href.trim();
+    const url = new URL(
+      /^[\w.-]+\.[a-z]{2,}(?:[/?#]|$)/i.test(value) ? `https://${value}` : value,
+      'https://local.invalid',
+    );
+    const host = url.hostname.replace(/\.$/, '').replace(/^www\./, '');
+    if (upstreamHost.test(host)) return true;
+    const path = decodeURIComponent(url.pathname).replace(/^\/+/, '/');
+    if (url.protocol === 'mailto:') return upstreamHost.test(path.split('@').pop() ?? '');
+    if (host === 'play.google.com') return url.searchParams.get('id') === 'com.lobehub.app';
+    if (host === 'testflight.apple.com') return path === '/join/2ZbjX4Qp';
+    if (
+      [
+        'github.com',
+        'raw.githubusercontent.com',
+        'codeload.github.com',
+        'linear.app',
+        'x.com',
+        'twitter.com',
+        'youtube.com',
+        'medium.com',
+        'npmjs.com',
+        'huggingface.co',
+      ].includes(host)
+    )
+      return /^\/(?:orgs\/|package\/)?@?(?:lobehub|lobechat)(?:\/|$)/i.test(path);
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+export const productLink = (href?: string | null): string | undefined =>
+  href && !isUpstreamLink(href) ? href : undefined;
+
 /**
  * Keys must be written out literally — a `process.env[name]` lookup with a
  * variable key is not statically analysable, so esbuild leaves it as
  * `({})[name]` in the SPA bundle and it always reads `undefined`. See the note
  * in `@lobechat/business-const`'s `branding.ts` for the full explanation.
  */
-const envUrl = (value: string | undefined, fallback: string) => value?.trim() || fallback;
+const envUrl = (value: string | undefined, fallback: string) =>
+  productLink(value?.trim()) || fallback;
 
 const defaultAppUrl =
   process.env.NODE_ENV === 'development' ? 'http://localhost:3010' : 'http://localhost:3210';
@@ -15,9 +58,16 @@ export const OFFICIAL_URL = envUrl(
   process.env.APP_URL ?? process.env.NEXT_PUBLIC_APP_URL,
   defaultAppUrl,
 );
+// SPA bundles are built before Preview has a hostname. Share from the live app.
+export const APP_ORIGIN =
+  typeof window !== 'undefined' &&
+  /^https?:$/.test(window.location?.protocol) &&
+  !isUpstreamLink(window.location.origin)
+    ? window.location.origin
+    : OFFICIAL_URL;
 export const OFFICIAL_SITE = envUrl(
   process.env.BRANDING_SITE_URL ?? process.env.NEXT_PUBLIC_BRANDING_SITE_URL,
-  OFFICIAL_URL,
+  APP_ORIGIN,
 );
 export const OFFICIAL_DOMAIN = (() => {
   try {
@@ -27,13 +77,18 @@ export const OFFICIAL_DOMAIN = (() => {
   }
 })();
 
-export const OFFICIAL_CLOUD_URL = OFFICIAL_SITE;
+// Trust is based on configuration, independent of the current browser tab.
+export const OFFICIAL_CLOUD_URL = envUrl(
+  process.env.BRANDING_SITE_URL ?? process.env.NEXT_PUBLIC_BRANDING_SITE_URL,
+  OFFICIAL_URL,
+);
 
 export const isOfficialCloudServer = (url?: string): boolean => {
   if (!url) return false;
   try {
     const { hostname } = new URL(url);
-    return hostname === OFFICIAL_DOMAIN || hostname.endsWith(`.${OFFICIAL_DOMAIN}`);
+    const domain = new URL(OFFICIAL_CLOUD_URL).hostname;
+    return hostname === domain || hostname.endsWith(`.${domain}`);
   } catch {
     return false;
   }
@@ -50,8 +105,10 @@ export const LobeHubPath = {
   },
 } as const;
 
-export const GITHUB = 'https://github.com/lobehub/lobehub';
-export const GITHUB_ISSUES = urlJoin(GITHUB, 'issues/new/choose');
+export const GITHUB_REPOSITORY = 'Panafor-Ai-Team/Aico';
+export const GITHUB = `https://github.com/${GITHUB_REPOSITORY}`;
+export const PROJECT_DOCS = urlJoin(GITHUB, 'tree/canary/docs');
+export const GITHUB_ISSUES = urlJoin(GITHUB, 'issues/new');
 export const CHANGELOG_PATH = '/changelog';
 export const CHANGELOG = CHANGELOG_PATH;
 
@@ -69,7 +126,7 @@ export const MANUAL_UPGRADE_URL = urlJoin(SELF_HOSTING_DOCUMENTS, '/advanced/ups
 export const BLOG = urlJoin(OFFICIAL_SITE, 'blog');
 
 export const ABOUT = OFFICIAL_SITE;
-export const FEEDBACK = urlJoin(GITHUB, 'issues/new/choose');
+export const FEEDBACK = GITHUB_ISSUES;
 /** Same-origin auth SPA routes — prefer these for in-app links. */
 export const PRIVACY_PATH = '/privacy';
 export const TERMS_PATH = '/terms';
@@ -77,19 +134,17 @@ export const TERMS_PATH = '/terms';
 export const PRIVACY_URL = urlJoin(OFFICIAL_SITE, PRIVACY_PATH);
 export const TERMS_URL = urlJoin(OFFICIAL_SITE, TERMS_PATH);
 
-export const PLUGINS_INDEX_URL = 'https://chat-plugins.lobehub.com';
+export const PLUGINS_INDEX_URL = urlJoin(APP_ORIGIN, 'marketplace/mcp');
 
 export const OPS_ASSETS_BASE_URL = 'https://chat-cloud.lobeobjects.space/dc/ops-assets';
 
-export const MORE_MODEL_PROVIDER_REQUEST_URL =
-  'https://github.com/lobehub/lobehub/discussions/6157';
+export const MORE_MODEL_PROVIDER_REQUEST_URL = GITHUB_ISSUES;
+export const MORE_FILE_PREVIEW_REQUEST_URL = GITHUB_ISSUES;
 
-export const MORE_FILE_PREVIEW_REQUEST_URL = 'https://github.com/lobehub/lobehub/discussions/3684';
-
-export const AGENTS_INDEX_GITHUB = 'https://github.com/lobehub/lobe-chat-agents';
-export const AGENTS_INDEX_GITHUB_ISSUE = urlJoin(AGENTS_INDEX_GITHUB, 'issues/new');
-export const AGENTS_OFFICIAL_URL = 'https://lobehub.com/agent';
-export const WORKSPACE_OFFICIAL_URL = 'https://lobehub.com/workspace';
+export const AGENTS_INDEX_GITHUB = GITHUB;
+export const AGENTS_INDEX_GITHUB_ISSUE = GITHUB_ISSUES;
+export const AGENTS_OFFICIAL_URL = urlJoin(APP_ORIGIN, 'marketplace/agent');
+export const WORKSPACE_OFFICIAL_URL = urlJoin(APP_ORIGIN, 'marketplace/workspace');
 
 export const AGENT_CHAT_URL = (agentId: string, mobile?: boolean) => {
   if (mobile) return `/agent/${agentId}`;
@@ -149,17 +204,17 @@ export const RELEASES_URL = urlJoin(GITHUB, 'releases');
 export const mailTo = (email: string) => `mailto:${email}`;
 
 export const AES_GCM_URL = 'https://datatracker.ietf.org/doc/html/draft-ietf-avt-srtp-aes-gcm-01';
-export const BASE_PROVIDER_DOC_URL = 'https://lobehub.com/docs/usage/providers';
+export const BASE_PROVIDER_DOC_URL = urlJoin(GITHUB, 'blob/canary/docs/usage/providers');
 export const CHANGELOG_URL = CHANGELOG_PATH;
 
 export const DOWNLOAD_URL = {
-  android: 'https://play.google.com/store/apps/details?id=com.lobehub.app',
-  default: urlJoin(OFFICIAL_SITE, '/downloads'),
-  mobile: urlJoin(OFFICIAL_SITE, '/mobile'),
-  ios: 'https://testflight.apple.com/join/2ZbjX4Qp',
+  android: APP_ORIGIN,
+  default: RELEASES_URL,
+  ios: APP_ORIGIN,
+  mobile: APP_ORIGIN,
 } as const;
 
 export const channelDocUrl = (platform: string) => urlJoin(USAGE_DOCUMENTS, 'channels', platform);
 
 export const discoverUrl = (type: string, identifier: string) =>
-  urlJoin(OFFICIAL_SITE, 'discover', type, identifier);
+  urlJoin(APP_ORIGIN, 'marketplace', type, encodeURIComponent(identifier));

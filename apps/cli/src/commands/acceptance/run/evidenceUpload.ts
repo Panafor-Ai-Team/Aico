@@ -1,6 +1,7 @@
 import { access } from 'node:fs/promises';
 import path from 'node:path';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import type { CoverageEvidence } from '@lobechat/utils/verify/evidenceCoverage';
 
 import type { TrpcClient } from '../../../api/client';
@@ -23,13 +24,15 @@ export async function storageQuotaRecovery(client: TrpcClient) {
   const serverUrl = new URL(resolveServerUrl());
   serverUrl.username = '';
   serverUrl.password = '';
-  // Cloud's API still uses app.lobehub.com; user-facing pages use lobehub.com.
-  if (serverUrl.origin === 'https://app.lobehub.com') serverUrl.hostname = 'lobehub.com';
+  const canLink = !isUpstreamLink(serverUrl.href);
   const workspaceId = resolveWorkspaceId();
   let cleanupUrl: string | undefined;
   let upgradeUrl: string | undefined;
   let guidance: string;
-  if (workspaceId) {
+  if (!canLink) {
+    guidance =
+      'Open storage settings on the configured deployment to free space or review your plan.';
+  } else if (workspaceId) {
     let workspace: { id: string; slug: string } | null | undefined;
     try {
       workspace = await client.workspace.getById.query();

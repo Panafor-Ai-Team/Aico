@@ -804,25 +804,23 @@ describe('mcpStore actions', () => {
         expect(discoverService.getMcpDetail).toHaveBeenCalledWith({ identifier: 'test-plugin' });
       });
 
-      it('should return early if plugin not found', async () => {
-        const { result } = renderHook(() => useToolStore());
-
-        vi.spyOn(discoverService, 'getMcpDetail').mockResolvedValue(null as any);
-
-        act(() => {
-          useToolStore.setState({
-            mcpPluginList: pagedPluginList([]),
+      it.each([null, new Error('Catalog unavailable')])(
+        'cleans up and surfaces a missing or failed detail lookup (%s)',
+        async (failure) => {
+          const lookup = vi.spyOn(discoverService, 'getMcpDetail');
+          if (failure) lookup.mockRejectedValue(failure);
+          else lookup.mockResolvedValue(null as never);
+          const result = await useToolStore.getState().installMCPPlugin('unavailable');
+          const state = useToolStore.getState();
+          expect(result).toBeUndefined();
+          expect(state.mcpInstallProgress.unavailable).toMatchObject({
+            step: MCPInstallStep.ERROR,
+            errorInfo: { message: failure?.message ?? 'MCP server not found' },
           });
-        });
-
-        let installResult;
-        await act(async () => {
-          installResult = await result.current.installMCPPlugin('non-existent-plugin');
-        });
-
-        expect(installResult).toBeUndefined();
-        expect(mcpService.checkInstallation).not.toHaveBeenCalled();
-      });
+          expect(state.mcpInstallAbortControllers.unavailable).toBeUndefined();
+          expect(mcpService.checkInstallation).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe('dependencies check', () => {

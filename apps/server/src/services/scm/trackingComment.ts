@@ -9,7 +9,8 @@ import type { AcceptanceStatus, ScmProvider } from '@lobechat/types';
  */
 
 export const TRACKING_MARKER_LABEL = 'lobehub';
-export const GITHUB_INTEGRATION_DOCS_URL = 'https://lobehub.com/docs/usage/integrations/github';
+export const GITHUB_INTEGRATION_DOCS_URL =
+  'https://github.com/Panafor-Ai-Team/Aico/blob/canary/docs/usage/integrations/github.mdx';
 
 export interface TrackingCommentMarker {
   acceptanceId?: string;

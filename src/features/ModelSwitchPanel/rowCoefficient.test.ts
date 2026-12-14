@@ -24,6 +24,12 @@ describe('getRowCoefficient', () => {
     expect(getRowCoefficient(fixed(0.16), BRANDING_PROVIDER, 'x')?.label).toBe(isolateLtr('4×'));
   });
 
+  it('keeps both small rates visible in split prices', () => {
+    expect(getRowCoefficient(fixed(0.00004, 0.00025), BRANDING_PROVIDER, 'x')?.label).toBe(
+      isolateLtr('↑0.001× ↓0.00625×'),
+    );
+  });
+
   it('shows input and output separately when they differ', () => {
     expect(getRowCoefficient(fixed(0.04, 0.16), BRANDING_PROVIDER, 'x')?.label).toBe(
       isolateLtr('↑1× ↓4×'),

@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Github } from '@lobehub/icons';
 import {
   ActionIcon,
@@ -153,7 +154,7 @@ const McpItem = memo<DiscoverMcpItem>(
           </Flexbox>
           <Flexbox horizontal align={'center'} gap={4}>
             {installationMethods && <InstallationIcon type={installationMethods} />}
-            {github && (
+            {github?.url && !isUpstreamLink(github.url) && (
               <a
                 href={github.url}
                 rel="noopener noreferrer"

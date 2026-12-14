@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import {
   Avatar,
   Button,
@@ -307,7 +308,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
             justify={mobile ? 'center' : undefined}
             wrap={'wrap'}
           >
-            {author?.url ? (
+            {author?.url && !isUpstreamLink(author.url) ? (
               <a
                 {...stylex.props(styles.author)}
                 href={author.url}

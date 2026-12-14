@@ -95,9 +95,7 @@ export class ChunkingLoader {
         }
 
         default: {
-          throw new Error(
-            `Unsupported file type [${type}], please check your file is supported, or create report issue here: https://github.com/lobehub/lobehub/discussions/3550`,
-          );
+          throw new Error(`Unsupported file type [${type}].`);
         }
       }
     } catch (e) {
@@ -107,5 +105,4 @@ export class ChunkingLoader {
       throw new DocumentLoaderError((e as Error).message);
     }
   };
-
 }

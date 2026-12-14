@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { ModelTag, ProviderCombine } from '@/components/LobeIcons';
-import { GITHUB } from '@/const/url';
+import { GITHUB, productLink } from '@/const/url';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { type DiscoverProviderItem } from '@/types/discover';
@@ -67,13 +67,19 @@ const ProviderItem = memo<DiscoverProviderItem>(
             <div className={stylex.props(styles.author).className}>@{name}</div>
           </Flexbox>
           <Flexbox horizontal align={'center'}>
-            <a href={url} rel="noopener noreferrer" target={'_blank'} onClick={stopPropagation}>
-              <ActionIcon color={cssVar.colorTextDescription} icon={GlobeIcon} />
-            </a>
+            {productLink(url) && (
+              <a href={url} rel="noopener noreferrer" target={'_blank'} onClick={stopPropagation}>
+                <ActionIcon color={cssVar.colorTextDescription} icon={GlobeIcon} />
+              </a>
+            )}
             <a
-              href={urlJoin(GITHUB, 'blob/main/src/config/modelProviders', `${identifier}.ts`)}
               rel="noopener noreferrer"
               target={'_blank'}
+              href={urlJoin(
+                GITHUB,
+                'blob/canary/packages/model-bank/src/modelProviders',
+                `${identifier}.ts`,
+              )}
               onClick={stopPropagation}
             >
               <ActionIcon fill={cssVar.colorTextDescription} icon={Github} />

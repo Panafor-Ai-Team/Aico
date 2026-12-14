@@ -1,4 +1,5 @@
 import {
+  getOfficialMcpServerById,
   hasCallableMcpEndpoint,
   isMarketplaceInstallCompleted,
   isMarketplaceInstallRunnable,
@@ -223,6 +224,26 @@ const sharedConnectorByIdentifier =
   (identifier: string) =>
   (s: ToolStore): ConnectorWithTools | undefined =>
     (s.connectors ?? []).find((c) => c.identifier === identifier && c.visibility !== 'private');
+
+// Apps saves public servers as custom connectors. Keep their ownership and
+// credentials intact when the MCP tab displays the very same endpoint.
+const connectedPublicMcp =
+  (identifier: string, catalogUrl?: string) =>
+  (s: ToolStoreState): ConnectorWithTools | undefined => {
+    if (!catalogUrl) return;
+    const server = getOfficialMcpServerById(identifier);
+    if (server?.auth !== 'none' || server.url !== catalogUrl) return;
+    return s.connectors?.find(
+      (row) =>
+        row.identifier === identifier &&
+        !row.agentId &&
+        row.visibility !== 'private' &&
+        row.sourceType === 'custom' &&
+        row.status === 'connected' &&
+        row.mcpConnectionType === 'http' &&
+        row.mcpServerUrl === server.url,
+    );
+  };
 
 const enabledConnectors = (s: ToolStore): ConnectorWithTools[] =>
   (s.connectors ?? []).filter((c) => c.isEnabled);
@@ -453,6 +474,7 @@ export const connectorSelectors = {
   connectorList,
   isAgentConnectorsInit,
   connectorToolsGrouped,
+  connectedPublicMcp,
   customConnectors,
   executableMcpConnectors,
   installedMarketplaceConnectors,

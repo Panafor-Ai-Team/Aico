@@ -178,6 +178,7 @@ export const MarketAuthProvider = ({ children, isDesktop }: MarketAuthProviderPr
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const baseUrl = getMarketBaseUrl();
+      if (!baseUrl) return;
       const desktopRedirectUri = new URL(MARKET_OIDC_ENDPOINTS.desktopCallback, baseUrl).toString();
 
       // Desktop uses Market's manually maintained Web callback; Web uses the current domain
@@ -466,17 +467,24 @@ export const MarketAuthProvider = ({ children, isDesktop }: MarketAuthProviderPr
   /**
    * Sign-in method (shows confirmation dialog first)
    */
-  const signIn = useCallback(async (scene: MarketAuthScene = 'default'): Promise<number | null> => {
-    if (!useUserStore.getState().isSignedIn) {
-      throw new Error(`${BRANDING_NAME} session required`);
-    }
-    setAuthScene(scene);
-    return new Promise<number | null>((resolve, reject) => {
-      setPendingSignInResolve(() => resolve);
-      setPendingSignInReject(() => reject);
-      setShowConfirmModal(true);
-    });
-  }, []);
+  const signIn = useCallback(
+    async (scene: MarketAuthScene = 'default'): Promise<number | null> => {
+      if (!useUserStore.getState().isSignedIn) {
+        throw new Error(`${BRANDING_NAME} session required`);
+      }
+      if (!enableMarketTrustedClient && !getMarketBaseUrl()) {
+        toast.error(t('errors.oidcNotReady'));
+        throw new MarketAuthError('oidcNotReady');
+      }
+      setAuthScene(scene);
+      return new Promise<number | null>((resolve, reject) => {
+        setPendingSignInResolve(() => resolve);
+        setPendingSignInReject(() => reject);
+        setShowConfirmModal(true);
+      });
+    },
+    [enableMarketTrustedClient, t],
+  );
 
   /**
    * Handle authorization confirmation

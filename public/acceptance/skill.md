@@ -19,8 +19,7 @@ From the project root, run:
 lh acceptance install
 ```
 
-This downloads the Acceptance skill and its companion resources from the default
-branch of <https://github.com/lobehub/acceptance> into
+This downloads the Acceptance skill and its companion resources into
 `.agents/skills/acceptance/` and wires supported coding-agent skill directories.
 Existing files are preserved by default. Use `lh acceptance update` only when the
 user wants to refresh an existing installation.
@@ -37,7 +36,7 @@ Reports and evidence are saved under `.acceptances/` in the project.
 
 ## Share reports and collaborate
 
-To share a report or collaborate with others in LobeHub, sign in:
+To share a report or collaborate with others in PanaChat, sign in:
 
 ```sh
 lh login
@@ -51,5 +50,4 @@ lh acceptance publish ".acceptances/<subject>"
 ```
 
 Publishing uploads the existing rounds and saved review decisions; do not rerun
-verification just to share a report. Published reviews appear at
-<https://lobehub.com/acceptance>.
+verification just to share a report. Published reviews appear in the Acceptance section of the app.
