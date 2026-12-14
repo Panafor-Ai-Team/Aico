@@ -1,12 +1,10 @@
 import { type BarChartProps } from '@lobehub/charts';
-import { Skeleton } from '@lobehub/ui';
-import { Tabs } from '@lobehub/ui/base-ui';
+import { Skeleton, Tabs } from '@lobehub/ui';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { formatBrandedModelId, formatBrandedProviderId } from '@/components/Branding';
 import { type UsageLog, type UsageRecordItem } from '@/types/usage/usageRecord';
-import { formatNumber } from '@/utils/format';
 
 import { type UsageChartProps, type UserDisplayResolver } from '../../types';
 import { GroupBy } from '../../types';
@@ -56,13 +54,7 @@ const groupByType = (
     for (const item of log.records) {
       const value = type === 'spend' ? item.spend || 0 : item.totalTokens || 0;
       const key = categoryLabel(recordKey(item, groupBy), groupBy, resolveUser);
-      let displayValue = (todayCate.get(key) || 0) + value;
-      if (type === 'spend') {
-        const formattedNum = formatNumber((todayCate.get(key) || 0) + value, 2);
-        if (typeof formattedNum !== 'string') {
-          displayValue = formattedNum;
-        }
-      }
+      const displayValue = (todayCate.get(key) || 0) + value;
       todayCate.set(key, displayValue);
     }
     return {
@@ -133,7 +125,7 @@ const UsageTrends = memo<UsageChartProps>(({ isLoading, data, groupBy, resolveUs
         />
       }
     >
-      {isLoading ? <Skeleton.Block height={280} /> : charts}
+      {isLoading ? <Skeleton height={280} /> : charts}
     </StatsFormGroup>
   );
 });

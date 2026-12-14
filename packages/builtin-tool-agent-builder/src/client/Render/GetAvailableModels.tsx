@@ -1,18 +1,20 @@
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Flexbox, Tag } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { GetAvailableModelsParams, GetAvailableModelsState } from '../../types';
 
 const GetAvailableModels = memo<
   BuiltinRenderProps<GetAvailableModelsParams, GetAvailableModelsState>
 >(({ pluginState }) => {
+  const { t } = useTranslation('chat');
   const { providers } = pluginState || {};
 
   if (!providers || providers.length === 0) {
     return (
       <Flexbox style={{ color: 'var(--lobe-text-secondary)', fontSize: 13 }}>
-        No available models found.
+        {t('agentBuilder.availableModels.empty')}
       </Flexbox>
     );
   }
@@ -24,7 +26,7 @@ const GetAvailableModels = memo<
           <Flexbox horizontal align="center" gap={8}>
             <span style={{ fontWeight: 600 }}>{provider.name}</span>
             <Tag color="blue" style={{ margin: 0 }}>
-              {provider.models.length} models
+              {t('agentBuilder.availableModels.count', { count: provider.models.length })}
             </Tag>
           </Flexbox>
           <Flexbox
@@ -42,17 +44,17 @@ const GetAvailableModels = memo<
                 <code style={{ color: 'var(--lobe-text)' }}>{model.id}</code>
                 {model.abilities?.vision && (
                   <Tag color="purple" style={{ fontSize: 10, margin: 0 }}>
-                    vision
+                    {t('agentBuilder.availableModels.vision')}
                   </Tag>
                 )}
                 {model.abilities?.functionCall && (
                   <Tag color="green" style={{ fontSize: 10, margin: 0 }}>
-                    tools
+                    {t('agentBuilder.availableModels.tools')}
                   </Tag>
                 )}
                 {model.abilities?.reasoning && (
                   <Tag color="orange" style={{ fontSize: 10, margin: 0 }}>
-                    reasoning
+                    {t('agentBuilder.availableModels.reasoning')}
                   </Tag>
                 )}
               </Flexbox>

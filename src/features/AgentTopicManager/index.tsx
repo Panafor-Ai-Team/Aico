@@ -5,30 +5,49 @@ import {
   groupTopicsByProject,
   groupTopicsByUpdatedTime,
 } from '@lobechat/utils/client/topic';
-import { Flexbox, Skeleton } from '@lobehub/ui';
+import { Flexbox } from '@lobehub/ui';
 import { memo, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { useSearchParams } from 'react-router';
 
+import { useChannelList } from '@/business/client/channel/useChannelList';
 import AsyncError from '@/components/AsyncError';
-import SurfaceSkeleton from '@/components/Skeleton/Surface';
+import TopicsSkeleton from '@/components/Skeleton/Topics';
+import { useChannelsEnabled } from '@/hooks/useChannelsEnabled';
+import { useLocalMachineDeviceIds } from '@/hooks/useLocalMachineDeviceIds';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { shinyTextStyles } from '@/styles/loading';
 import type { ChatTopic } from '@/types/topic';
 
 import BulkActionBar from './BulkActionBar';
+import ChannelSection from './ChannelSection';
 import EmptyState from './EmptyState';
 import Header from './Header';
+import ShareVisitorSection from './ShareVisitorSection';
 import { useTopicsViewStore } from './store';
 import Toolbar from './Toolbar';
 import TopicGrid from './TopicGrid';
 import TopicListView from './TopicListView';
+import type { StatusFilter } from './types';
+import { parseTriggerParam, TOPICS_TRIGGER_PARAM } from './urlState';
+import { useShareVisitors } from './useShareVisitors';
 import {
+  agentGroupChannels,
+  buildBotChannelOptions,
+  channelListState,
   getProjectFilterLabel,
+  matchesBotChannel,
+  matchesChannelSearch,
+  matchesChannelStatus,
   matchesGroup,
+  matchesShareVisitorSearch,
+  matchesShareVisitorStatus,
   matchesStatus,
   matchesTimeRange,
   matchesTrigger,
+  sortChannelsBy,
+  sortShareVisitorsBy,
   sortTopics,
 } from './utils';
 
@@ -39,6 +58,7 @@ const PAGE_SIZE = 30;
 const AgentTopicManager = memo(() => {
   const { t } = useTranslation('topic');
   const activeAgentId = useChatStore((s) => s.activeAgentId);
+  const localDeviceIds = useLocalMachineDeviceIds();
   // Use the management page's dedicated SWR pipeline so the heavier
   // `withDetails` fetch doesn't share a bucket with the sidebar's cheap
   // fetch (the shared bucket let whichever response landed last clobber the
@@ -59,6 +79,7 @@ const AgentTopicManager = memo(() => {
   const status = useTopicsViewStore((s) => s.status);
   const groupIds = useTopicsViewStore((s) => s.groupIds);
   const triggers = useTopicsViewStore((s) => s.triggers);
+  const botChannels = useTopicsViewStore((s) => s.botChannels);
   const timeRange = useTopicsViewStore((s) => s.timeRange);
   const sortBy = useTopicsViewStore((s) => s.sortBy);
   const groupBy = useTopicsViewStore((s) => s.groupBy);
@@ -66,6 +87,7 @@ const AgentTopicManager = memo(() => {
   const setStatus = useTopicsViewStore((s) => s.setStatus);
   const setGroupIds = useTopicsViewStore((s) => s.setGroupIds);
   const setTriggers = useTopicsViewStore((s) => s.setTriggers);
+  const setBotChannels = useTopicsViewStore((s) => s.setBotChannels);
   const setTimeRange = useTopicsViewStore((s) => s.setTimeRange);
   const setSearch = useTopicsViewStore((s) => s.setSearch);
 
@@ -79,7 +101,25 @@ const AgentTopicManager = memo(() => {
     reset();
   }, [activeAgentId, reset]);
 
-  const { error, isLoading, mutate } = useFetchAgentTopicsView(true, {
+  // A link that names a source (`?trigger=share` from the sidebar's Visitors section) picks only
+  // that source. Declared after the reset so it lands on top of it, then dropped from the URL so a
+  // later agent switch or reload keeps the page's own filters.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedTrigger = parseTriggerParam(searchParams.get(TOPICS_TRIGGER_PARAM));
+  useEffect(() => {
+    if (!searchParams.has(TOPICS_TRIGGER_PARAM)) return;
+    if (linkedTrigger) setTriggers([linkedTrigger]);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.delete(TOPICS_TRIGGER_PARAM);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [linkedTrigger, searchParams, setSearchParams, setTriggers]);
+
+  const { error, isHydrated, isValidating, revalidate } = useFetchAgentTopicsView(true, {
     agentId: activeAgentId,
     pageSize: PAGE_SIZE,
     // Opt into the heavier card-detail columns (firstUserMessage,
@@ -87,6 +127,27 @@ const AgentTopicManager = memo(() => {
     // omit this so their query stays cheap.
     withDetails: true,
   });
+
+  // Rows come from the store; the hook only reports fetch progress.
+  const isLoading = !isHydrated || isValidating;
+
+  // Channel conversations are listed as Channels: the Agent's run topics there stay hidden.
+  const channelsEnabled = useChannelsEnabled();
+  const showChannels = channelsEnabled && triggers.includes('channel');
+  const channelList = useChannelList(showChannels);
+  const allChannels = channelList.channels;
+  const { error: channelsError, loading: channelsLoading } = channelListState(
+    showChannels,
+    allChannels,
+    channelList.error,
+  );
+  const retryChannels = () => {
+    void channelList.refresh().catch(() => {});
+  };
+  const shareVisitors = useShareVisitors(
+    activeAgentId,
+    channelsEnabled && triggers.includes('share'),
+  );
 
   const trimmedSearch = search.trim();
   const { data: searchResults } = useSearchTopics(
@@ -108,9 +169,10 @@ const AgentTopicManager = memo(() => {
         (t) =>
           matchesGroup(t, groupIds) &&
           matchesTrigger(t, triggers) &&
-          matchesTimeRange(t, timeRange),
+          matchesTimeRange(t, timeRange) &&
+          matchesBotChannel(t, botChannels),
       ),
-    [baseTopics, groupIds, triggers, timeRange],
+    [baseTopics, groupIds, triggers, timeRange, botChannels],
   );
 
   const filtered = useMemo(() => {
@@ -118,18 +180,60 @@ const AgentTopicManager = memo(() => {
     return sortTopics(out, sortBy);
   }, [preStatusPool, status, sortBy]);
 
-  const statusCounts = useMemo(
-    () => ({
-      active: preStatusPool.filter((t) => matchesStatus(t, 'active')).length,
-      all: preStatusPool.length,
+  // Project and bot-platform filters describe topics only, so no Channel matches them.
+  const channelPool = useMemo(
+    () =>
+      showChannels && activeAgentId && groupIds.length === 0 && botChannels.length === 0
+        ? agentGroupChannels(allChannels, activeAgentId).filter(
+            (channel) =>
+              matchesChannelSearch(channel, trimmedSearch) && matchesTimeRange(channel, timeRange),
+          )
+        : [],
+    [showChannels, activeAgentId, groupIds, botChannels, allChannels, trimmedSearch, timeRange],
+  );
+
+  const visibleChannels = useMemo(
+    () =>
+      sortChannelsBy(
+        channelPool.filter((channel) => matchesChannelStatus(channel, status)),
+        sortBy,
+      ),
+    [channelPool, status, sortBy],
+  );
+
+  // Project and bot-platform filters describe topics only, as for Channels.
+  const shareVisitorPool = useMemo(
+    () =>
+      groupIds.length === 0 && botChannels.length === 0
+        ? shareVisitors.conversations.filter(
+            (conversation) =>
+              matchesShareVisitorSearch(conversation, trimmedSearch) &&
+              matchesTimeRange(conversation, timeRange),
+          )
+        : [],
+    [shareVisitors.conversations, groupIds, botChannels, trimmedSearch, timeRange],
+  );
+
+  const visibleShareVisitors = useMemo(
+    () => (matchesShareVisitorStatus(status) ? sortShareVisitorsBy(shareVisitorPool, sortBy) : []),
+    [shareVisitorPool, status, sortBy],
+  );
+
+  const statusCounts = useMemo(() => {
+    const count = (tab: StatusFilter) =>
+      preStatusPool.filter((t) => matchesStatus(t, tab)).length +
+      channelPool.filter((channel) => matchesChannelStatus(channel, tab)).length +
+      (matchesShareVisitorStatus(tab) ? shareVisitorPool.length : 0);
+    return {
+      active: count('active'),
+      all: count('all'),
       // 'archived' has no visible tab today, but StatusFilter still includes it
       // — count it so the Record satisfies the type for any future tab.
-      archived: preStatusPool.filter((t) => matchesStatus(t, 'archived')).length,
-      completed: preStatusPool.filter((t) => matchesStatus(t, 'completed')).length,
-      running: preStatusPool.filter((t) => matchesStatus(t, 'running')).length,
-    }),
-    [preStatusPool],
-  );
+      archived: count('archived'),
+      completed: count('completed'),
+      running: count('running'),
+    };
+  }, [preStatusPool, channelPool, shareVisitorPool]);
 
   // Search results are flat — grouping by time confuses the relevance order
   // returned by the BM25 keyword search.
@@ -140,10 +244,10 @@ const AgentTopicManager = memo(() => {
     if (!useGroups) return [{ children: filtered, id: 'all' }];
     if (groupBy === 'byProject') {
       const field: 'createdAt' | 'updatedAt' = sortBy === 'createdAt' ? 'createdAt' : 'updatedAt';
-      return groupTopicsByProject(filtered, field);
+      return groupTopicsByProject(filtered, field, { localDeviceIds });
     }
     return groupTopicsByUpdatedTime(filtered);
-  }, [filtered, useGroups, groupBy, sortBy]);
+  }, [filtered, useGroups, groupBy, sortBy, localDeviceIds]);
 
   const projects = useMemo(() => {
     const map = new Map<string, string>();
@@ -156,12 +260,15 @@ const AgentTopicManager = memo(() => {
     return Array.from(map, ([value, label]) => ({ label, value }));
   }, [baseTopics]);
 
+  const botChannelOptions = useMemo(() => buildBotChannelOptions(baseTopics), [baseTopics]);
+
   const totalAfterFilter = filtered.length;
   // 'active' is the default tab, so it doesn't count as a user-applied filter
   const hasActiveFilters =
     (status !== 'active' && status !== 'all') ||
     groupIds.length > 0 ||
     triggers.length > 0 ||
+    botChannels.length > 0 ||
     timeRange !== 'all' ||
     trimmedSearch.length > 0;
 
@@ -172,6 +279,7 @@ const AgentTopicManager = memo(() => {
     setStatus('all');
     setGroupIds([]);
     setTriggers([]);
+    setBotChannels([]);
     setTimeRange('all');
     setSearch('');
   };
@@ -200,7 +308,7 @@ const AgentTopicManager = memo(() => {
     return () => observer.disconnect();
   }, [hasMore, isLoadingMore, isSearchMode, loadMoreAgentTopicsView, loadMoreError]);
 
-  if (!activeAgentId) return <SurfaceSkeleton variant={'list'} />;
+  if (!activeAgentId) return <TopicsSkeleton />;
 
   return (
     <Flexbox flex={1} height={'100%'} style={{ overflow: 'hidden' }}>
@@ -224,19 +332,34 @@ const AgentTopicManager = memo(() => {
             width: '100%',
           }}
         >
-          <Toolbar projects={projects} statusCounts={statusCounts} />
-          <BulkActionBar />
+          <Toolbar
+            botChannelOptions={botChannelOptions}
+            projects={projects}
+            statusCounts={statusCounts}
+          />
+          <BulkActionBar topics={baseTopics} />
           {!isSearchMode && error && !isLoading && baseTopics.length === 0 ? (
             <AsyncError
               error={error}
               variant={'block'}
               onRetry={() => {
-                void mutate();
+                void revalidate();
               }}
             />
-          ) : isLoading && baseTopics.length === 0 ? (
-            <Skeleton active paragraph={{ rows: 6 }} title={false} />
-          ) : totalAfterFilter === 0 ? (
+          ) : (isLoading && baseTopics.length === 0) ||
+            ((channelsLoading || shareVisitors.loading) && totalAfterFilter === 0) ? (
+            <TopicsSkeleton chrome={'body'} />
+          ) : channelsError && totalAfterFilter === 0 ? (
+            <AsyncError error={channelsError} variant={'block'} onRetry={retryChannels} />
+          ) : shareVisitors.error && totalAfterFilter === 0 && visibleChannels.length === 0 ? (
+            <AsyncError
+              error={shareVisitors.error}
+              variant={'block'}
+              onRetry={shareVisitors.retry}
+            />
+          ) : totalAfterFilter === 0 &&
+            visibleChannels.length === 0 &&
+            visibleShareVisitors.length === 0 ? (
             <EmptyState
               agentId={activeAgentId}
               hasFilters={hasActiveFilters}
@@ -244,7 +367,21 @@ const AgentTopicManager = memo(() => {
             />
           ) : (
             <>
-              {viewMode === 'card' ? (
+              {channelsError ? (
+                <AsyncError error={channelsError} variant={'inline'} onRetry={retryChannels} />
+              ) : (
+                <ChannelSection channels={visibleChannels} />
+              )}
+              {shareVisitors.error ? (
+                <AsyncError
+                  error={shareVisitors.error}
+                  variant={'inline'}
+                  onRetry={shareVisitors.retry}
+                />
+              ) : (
+                <ShareVisitorSection agentId={activeAgentId} conversations={visibleShareVisitors} />
+              )}
+              {totalAfterFilter === 0 ? null : viewMode === 'card' ? (
                 <TopicGrid
                   agentId={activeAgentId}
                   groupBy={groupBy}

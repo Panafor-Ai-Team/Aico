@@ -37,6 +37,6 @@ export const decodeBillingContextHeader = (value: string | null | undefined): Ai
     return parseAicoBillingContext(JSON.parse(json));
   } catch (error) {
     if (error instanceof Error && error.message.startsWith('BILLING_CONTEXT_')) throw error;
-    throw new Error('BILLING_CONTEXT_INVALID');
+    throw new Error('BILLING_CONTEXT_INVALID', { cause: error });
   }
 };

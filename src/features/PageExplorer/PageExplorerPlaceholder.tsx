@@ -1,18 +1,26 @@
 import { CUSTOM_DOCUMENT_FILE_TYPE } from '@lobechat/const';
 import { Notion } from '@lobehub/icons';
-import { Center, FileTypeIcon, Flexbox, Icon, Text } from '@lobehub/ui';
-import { toast } from '@lobehub/ui/base-ui';
-import { Upload } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  Center,
+  createStaticStyles,
+  cssVar,
+  FileTypeIcon,
+  Flexbox,
+  Icon,
+  Text,
+  Upload,
+} from '@lobehub/ui';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import React, { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import NavHeader from '@/features/NavHeader';
+import { docsPagePath } from '@/features/ResourceHome/paths';
 import useNotionImport from '@/features/ResourceManager/components/Header/hooks/useNotionImport';
 import { usePermission } from '@/hooks/usePermission';
 import { useFileStore } from '@/store/file';
-import { usePageStore } from '@/store/page';
+import { pageActions } from '@/store/page';
+import { densityVars } from '@/styles/densityVars';
 import { DocumentSourceType } from '@/types/document';
 
 const ICON_SIZE = 80;
@@ -20,7 +28,7 @@ const ICON_SIZE = 80;
 const styles = createStaticStyles(({ css, cssVar }) => ({
   actionTitle: css`
     margin-block-start: 12px;
-    font-size: 16px;
+    font-size: ${densityVars.pageTitleFontSize};
     color: ${cssVar.colorTextSecondary};
   `,
   card: css`
@@ -78,21 +86,6 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
     const { allowed: canCreate } = usePermission('create_content');
     const [isUploading, setIsUploading] = useState(false);
 
-    // Page-specific operations from pageStore
-    const [
-      createNewPage,
-      createOptimisticPage,
-      replaceTempPageWithReal,
-      setSelectedPageId,
-      fetchDocuments,
-    ] = usePageStore((s) => [
-      s.createNewPage,
-      s.createOptimisticPage,
-      s.replaceTempPageWithReal,
-      s.setSelectedPageId,
-      s.fetchDocuments,
-    ]);
-
     // File operations from FileStore (for uploads and notion import)
     const [createDocument] = useFileStore((s) => [s.createDocument]);
 
@@ -100,7 +93,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
       createDocument,
       currentFolderId: null,
       libraryId: knowledgeBaseId ?? null,
-      refetchResources: fetchDocuments,
+      refetchResources: pageActions.refreshDocuments,
       t,
     });
 
@@ -118,14 +111,14 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
 
       if (!content) {
         // For empty pages, use createNewPage which handles optimistic updates
-        await createNewPage(title);
+        await pageActions.createNewPage(title);
         return;
       }
 
       // For markdown uploads with content, use optimistic pattern similar to createNewPage
-      const tempPageId = createOptimisticPage(title);
+      const tempPageId = pageActions.createOptimisticPage(title);
       // Set selected page to temp ID immediately (with URL update disabled for temp IDs)
-      setSelectedPageId(tempPageId, false);
+      pageActions.setSelectedPageId(tempPageId, false);
 
       try {
         const newDoc = await createDocument({
@@ -155,20 +148,20 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
         };
 
         // Replace optimistic with real
-        replaceTempPageWithReal(tempPageId, realPage);
+        pageActions.replaceTempPageWithReal(tempPageId, realPage);
         // Update selected page ID and URL to the real page
-        setSelectedPageId(newDoc.id);
+        pageActions.setSelectedPageId(newDoc.id);
       } catch (error) {
         console.error('Failed to create page:', error);
         // Remove temp document on error
-        usePageStore.getState().removeTempPage(tempPageId);
-        setSelectedPageId(null);
+        pageActions.removeTempPage(tempPageId);
+        pageActions.setSelectedPageId(null);
         throw error;
       }
     };
 
     const handleUploadFile = async (file: File) => {
-      if (!canCreate) return false;
+      if (!canCreate) return;
 
       try {
         setIsUploading(true);
@@ -180,12 +173,12 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
           const content = await file.text();
           await handleCreateDocument(content, file.name.replace(/\.md$|\.markdown$/i, ''));
         }
-        // For PDF and Word files, upload to server and parse
-        else if (fileExtension === 'pdf' || fileExtension === 'docx' || fileExtension === 'doc') {
-          const fileName = file.name.replace(/\.(pdf|docx?)$/i, '');
+        // For PDF and DOCX files, upload to server and parse
+        else if (fileExtension === 'pdf' || fileExtension === 'docx') {
+          const fileName = file.name.replace(/\.(pdf|docx)$/i, '');
 
           // Create optimistic document but don't select it yet
-          const tempPageId = createOptimisticPage(fileName);
+          const tempPageId = pageActions.createOptimisticPage(fileName);
 
           try {
             // Upload file to server
@@ -217,39 +210,33 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
               id: parsedDocument.id,
               metadata: parsedDocument.metadata || {},
               source: parsedDocument.source || 'document',
-              sourceType: parsedDocument.sourceType || 'api',
+              sourceType: parsedDocument.sourceType || 'file',
               title: parsedDocument.title || fileName,
               totalCharCount: parsedDocument.totalCharCount || 0,
               totalLineCount: parsedDocument.totalLineCount || 0,
               updatedAt: parsedDocument.updatedAt ? new Date(parsedDocument.updatedAt) : new Date(),
-              // Keep the row in the sidebar bucket (Private / Workspace) the server chose.
-              userId: parsedDocument.userId,
-              visibility: parsedDocument.visibility ?? null,
-              workspaceId: parsedDocument.workspaceId ?? null,
             };
 
             // Replace optimistic with real document in the store
-            replaceTempPageWithReal(tempPageId, realPage);
+            pageActions.replaceTempPageWithReal(tempPageId, realPage);
 
-            // Select and open the new page through the router. A bare
-            // history.replaceState is invisible to React Router, so the
-            // placeholder kept rendering and the editor never opened.
-            setSelectedPageId(parsedDocument.id);
+            // Update selected page ID in store (with full ID including prefix)
+            pageActions.setSelectedPageId(parsedDocument.id, false);
+
+            // Update URL with stripped ID (without prefix)
+            window.history.replaceState({}, '', docsPagePath(parsedDocument.id));
           } catch (error) {
             console.error('Failed to upload and parse file:', error);
             // Remove temp document on error
-            usePageStore.getState().removeTempPage(tempPageId);
+            pageActions.removeTempPage(tempPageId);
             throw error;
           }
         }
       } catch (error) {
         console.error('Failed to upload file:', error);
-        toast.error(t('pageEditor.empty.uploadFailed', { name: file.name }));
       } finally {
         setIsUploading(false);
       }
-
-      return false; // Prevent default upload behavior
     };
 
     return (
@@ -280,13 +267,12 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
               />
             </Flexbox>
 
-            {/* Upload Files (PDF, DOC, DOCX, Markdown) */}
+            {/* Upload Files (PDF, DOCX, Markdown) */}
             <Upload
-              accept=".md,.markdown,.pdf,.doc,.docx"
-              beforeUpload={handleUploadFile}
+              accept=".md,.markdown,.pdf,.docx"
               disabled={!canCreate || isUploading}
               multiple={false}
-              showUploadList={false}
+              onFiles={([file]) => handleUploadFile(file)}
             >
               <Flexbox
                 className={styles.card}
@@ -297,9 +283,7 @@ const PageExplorerPlaceholder = memo<PageExplorerPlaceholderProps>(
                 }}
               >
                 <span className={styles.actionTitle}>
-                  {isUploading
-                    ? t('pageEditor.empty.uploading')
-                    : t('pageEditor.empty.uploadFiles')}
+                  {isUploading ? 'Uploading...' : t('pageEditor.empty.uploadFiles')}
                 </span>
                 <div className={styles.glow} style={{ background: cssVar.gold }} />
                 <FileTypeIcon

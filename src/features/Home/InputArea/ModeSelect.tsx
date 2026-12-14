@@ -1,12 +1,11 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button, Popover } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Button, createStaticStyles, cssVar, cx, Flexbox, Icon, Popover } from '@lobehub/ui';
 import { ChevronDownIcon, InfinityIcon, ListTodoIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import DesktopModeEntry from '@/features/Electron/navigation/DesktopModeEntry';
 import { usePermission } from '@/hooks/usePermission';
+import { densityVars } from '@/styles/densityVars';
 
 import type { HomeMode } from '../types';
 import { isHomeModeDisabled, resolvePermittedHomeMode } from './modePermission';
@@ -20,7 +19,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     gap: 6px;
     align-items: center;
 
-    height: 32px;
+    height: ${densityVars.controlHeight};
     padding-inline: 8px;
     border: 0;
     border-radius: ${cssVar.borderRadius};
@@ -72,7 +71,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
     background: ${cssVar.colorBgElevated};
   `,
   optionTitle: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 500;
     line-height: 1.4;
     color: ${cssVar.colorText};
@@ -150,7 +149,7 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
             key={key}
             role={'menuitemradio'}
             title={disabled ? createContentReason : undefined}
-            type={'text'}
+            variant={'ghost'}
             onClick={() => handleSelect(key)}
           >
             <Flexbox horizontal align={'center'} className={styles.optionContent} gap={12}>
@@ -193,7 +192,12 @@ const ModeSelect = memo<ModeSelectProps>(({ onChange, value }) => {
       }}
       onOpenChange={setOpen}
     >
-      <Button aria-expanded={open} aria-haspopup={'menu'} className={styles.button} type={'text'}>
+      <Button
+        aria-expanded={open}
+        aria-haspopup={'menu'}
+        className={styles.button}
+        variant={'ghost'}
+      >
         <Icon icon={current.icon} size={14} />
         <span>{t(`dashboard.mode.${value}`)}</span>
         <Icon

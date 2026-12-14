@@ -1,10 +1,22 @@
 import { createEnv } from '@t3-oss/env-core';
 import { z } from 'zod';
 
+/**
+ * The positive, relative subset of the time spans jose's `setExpirationTime` accepts.
+ * jose throws "Invalid time period format" on anything else (a bare `15` has no unit),
+ * which would otherwise only surface when the first internal JWT is signed, failing
+ * every async task. Signs and `ago` are left out because they produce an expired token.
+ * @see https://github.com/panva/jose/blob/main/src/lib/jwt_claims_set.ts
+ */
+const INTERNAL_JWT_EXPIRATION_PATTERN =
+  /^\d+(?:\.\d+)? ?(?:seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d|weeks?|w|years?|yrs?|y)$/i;
+
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace NodeJS {
     interface ProcessEnv {
+      /** Comma-separated origins merged into Better Auth's resolved trusted origins. */
+      AUTH_ADDITIONAL_TRUSTED_ORIGINS?: string;
       AUTH_ALLOWED_EMAILS?: string;
       AUTH_APPLE_APP_BUNDLE_IDENTIFIER?: string;
       AUTH_APPLE_CLIENT_ID?: string;
@@ -116,6 +128,7 @@ export const getAuthConfig = () => {
       AUTH_COOKIE_PREFIX: z.string().optional(),
       AUTH_SECRET: z.string().optional(),
       AUTH_SSO_PROVIDERS: z.string().optional().default(''),
+      AUTH_ADDITIONAL_TRUSTED_ORIGINS: z.string().optional(),
       AUTH_TRUSTED_ORIGINS: z.string().optional(),
       AUTH_EMAIL_VERIFICATION: z.boolean().optional().default(true),
       AUTH_ENABLE_MAGIC_LINK: z.boolean().optional().default(false),
@@ -201,10 +214,17 @@ export const getAuthConfig = () => {
       ENABLE_OIDC: z.boolean(),
 
       // Internal JWT expiration time (e.g., '10s', '1m', '1h')
-      INTERNAL_JWT_EXPIRATION: z.string().default('30s'),
+      INTERNAL_JWT_EXPIRATION: z
+        .string()
+        .regex(
+          INTERNAL_JWT_EXPIRATION_PATTERN,
+          'INTERNAL_JWT_EXPIRATION needs a positive duration with a unit, e.g. "15s" or "1m"',
+        )
+        .default('30s'),
     },
 
     runtimeEnv: {
+      AUTH_ADDITIONAL_TRUSTED_ORIGINS: process.env.AUTH_ADDITIONAL_TRUSTED_ORIGINS,
       AUTH_COOKIE_PREFIX: process.env.AUTH_COOKIE_PREFIX,
       // Default on; opt out with AUTH_EMAIL_VERIFICATION=0 (AUTH-004).
       AUTH_EMAIL_VERIFICATION: process.env.AUTH_EMAIL_VERIFICATION !== '0',

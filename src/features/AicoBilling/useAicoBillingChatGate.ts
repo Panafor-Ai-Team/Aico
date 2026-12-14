@@ -11,20 +11,31 @@ export type AicoBillingChatGate = {
   blocked: boolean;
   blockReason: AicoBillingChatBlockReason | null;
   /** Wallets are still being read: Send is held, but nothing is wrong yet. */
+  loadFailed?: boolean;
   loading: boolean;
+  retry?: () => void;
   showTrialCta: boolean;
   trialActive: boolean;
   trialAvailable: boolean;
 };
 
 export const useAicoBillingChatGate = (): AicoBillingChatGate => {
-  const { activeSource, data, error, isLoading } = useAicoBillingSources();
+  const { activeSource, data, error, isLoading, mutate } = useAicoBillingSources();
 
   if (isLoading || !data || !activeSource) {
+    const loadFailed = !isLoading && (data ? data.sources.length === 0 : Boolean(error));
     return {
       blocked: true,
       blockReason: null,
-      loading: Boolean(isLoading) || (!data && !error),
+      loading: !loadFailed,
+      loadFailed,
+      retry: loadFailed
+        ? () => {
+            void mutate().catch(() => {
+              /* SWR exposes the failure through error. */
+            });
+          }
+        : undefined,
       showTrialCta: false,
       trialActive: Boolean(data?.trialActive),
       trialAvailable: Boolean(data?.trialAvailable),

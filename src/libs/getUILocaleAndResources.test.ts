@@ -8,16 +8,24 @@ const translateFromUILocaleResources = (
 ) => Object.assign({}, ...Object.values(resources))[key];
 
 describe('getUILocaleAndResources', () => {
+  it('uses Persian controls instead of the built-in English labels', async () => {
+    const { resources, locale } = await getUILocaleAndResources('fa-IR');
+    expect(locale).toBe('fa-IR');
+    expect(resources.app).toMatchObject({
+      'combobox.search': 'جستجو',
+      'datePicker.placeholder': 'انتخاب تاریخ',
+      'image.download': 'دانلود',
+      'modal.cancel': 'لغو',
+      'progress.ofTotal': '{value} از {total}',
+      'table.searchRows': 'جستجو در ردیف‌ها',
+      'video.play': 'پخش',
+    });
+  });
+
   it('should return zh-CN locale and zhCn resources for zh-CN', async () => {
     const result = await getUILocaleAndResources('zh-CN');
     expect(result.locale).toBe('zh-CN');
     expect(result.resources).toBeDefined();
-  });
-
-  it('should normalize business ui.json into a @lobehub/ui consumable resource map', async () => {
-    const result = await getUILocaleAndResources('zh-CN');
-
-    expect(translateFromUILocaleResources(result.resources, 'form.submit')).toBe('提交');
   });
 
   it('should merge built-in resources with partial business ui.json resources', async () => {
@@ -76,16 +84,16 @@ describe('getUILocaleAndResources', () => {
     expect(result.resources).toBeDefined();
   });
 
-  it('should return de-DE locale and custom resources for de-DE', async () => {
-    const result = await getUILocaleAndResources('de-DE');
-    expect(result.locale).toBe('de-DE');
-    expect(result.resources).toBeDefined();
-  });
-
   it('should return es-ES locale and custom resources for es-ES', async () => {
     const result = await getUILocaleAndResources('es-ES');
     expect(result.locale).toBe('es-ES');
     expect(result.resources).toBeDefined();
+  });
+
+  it('uses the Persian product default for unsupported locale tags', async () => {
+    const result = await getUILocaleAndResources('unknown-locale');
+    expect(result.locale).toBe('fa-IR');
+    expect(result.resources.app['modal.cancel']).toBe('لغو');
   });
 
   it('should fallback to @lobehub/ui builtin resources if business ui.json is missing', async () => {
@@ -93,8 +101,9 @@ describe('getUILocaleAndResources', () => {
     vi.doMock('@/../locales/en-US/ui.json', () => ({ default: null }));
 
     const { getUILocaleAndResources: getWithFallback } = await import('./getUILocaleAndResources');
-    const result = await getWithFallback('unknown-locale');
+    const result = await getWithFallback('en-US');
     expect(result.locale).toBe('en-US');
-    expect(result.resources).toBeDefined();
+    expect(result.resources.app['modal.cancel']).toBe('Cancel');
+    vi.doUnmock('@/../locales/en-US/ui.json');
   });
 });

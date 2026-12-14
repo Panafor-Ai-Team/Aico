@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import debug from 'debug';
 
 import { getAgentRuntimeRedisClient } from '@/server/modules/AgentRuntime/redis';
+import { redisService } from '@/server/services/redis';
+import type { ConnectorOAuthCompletion } from '@/server/services/redis/connectorOAuth';
 
 const log = debug('lobe-server:connector:oauth-state');
 
@@ -19,6 +21,7 @@ export interface ConnectorOAuthStatePayload {
   codeVerifier: string;
   /** The connector being connected. */
   connectorId: string;
+  linkTarget?: { kind: 'new' } | { kind: 'existing'; linkId: string };
   /** LobeHub user who initiated the connect. */
   lobeUserId: string;
   /** RFC 8707 resource indicator sent at authorize; reused at token exchange. */
@@ -27,6 +30,11 @@ export interface ConnectorOAuthStatePayload {
   returnTo?: string;
   /** Issuance timestamp (ms epoch) for diagnostics. */
   ts: number;
+  /**
+   * Workspace the connector belongs to. The callback has no request context of
+   * its own, so it must reuse this to find workspace-scoped connectors.
+   */
+  workspaceId?: string;
 }
 
 /** Generate an opaque, single-use state value to embed in the authorize URL. */
@@ -77,3 +85,17 @@ export const consumeConnectorOAuthState = async (
     return null;
   }
 };
+
+export type { ConnectorOAuthCompletion } from '@/server/services/redis/connectorOAuth';
+
+/** How a flow ended, for its window to read when the callback's message is lost. */
+export const saveConnectorOAuthCompletion = async (
+  state: string,
+  result: ConnectorOAuthCompletion,
+): Promise<void> => {
+  await redisService.connectorOAuth.saveCompletion(state, result);
+};
+
+export const readConnectorOAuthCompletion = (
+  state: string,
+): Promise<ConnectorOAuthCompletion | null> => redisService.connectorOAuth.readCompletion(state);

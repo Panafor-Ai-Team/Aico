@@ -1,3 +1,4 @@
+import type * as BusinessConst from '@lobechat/business-const';
 import {
   BRANDING_EMAIL,
   BRANDING_EMOJI,
@@ -5,7 +6,7 @@ import {
   BRANDING_NAME_FA,
   SOCIAL_URL,
 } from '@lobechat/business-const';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   getChangeEmailVerificationTemplate,
@@ -87,5 +88,52 @@ describe('email templates', () => {
 
     expect(template.html).toContain('عضو');
     expect(template.subject).toContain(BRANDING_NAME_FA);
+  });
+});
+
+describe('email templates under custom branding', () => {
+  afterEach(() => {
+    vi.doUnmock('@lobechat/business-const');
+    vi.resetModules();
+  });
+
+  // These templates never pass through i18next, so the locale brand
+  // post-processor can't reach them — every brand mention has to come from the
+  // slot. Render each one under a renamed brand and require no upstream name
+  // anywhere in what is mailed.
+  it('mail no upstream brand name in the subject, HTML or plain text', async () => {
+    vi.resetModules();
+    vi.doMock('@lobechat/business-const', async (importOriginal) => ({
+      ...(await importOriginal<typeof BusinessConst>()),
+      BRANDING_NAME: 'Acme',
+      COPYRIGHT_FULL: '© Acme Inc. All rights reserved.',
+      ORG_NAME: 'Acme Inc',
+    }));
+    // Under vitest 5 a `doMock` only lands once the test file itself imports
+    // something, so pull the mocked module in before the templates.
+    await import('@lobechat/business-const');
+    const T = await import('./index');
+
+    const rendered = [
+      T.getChangeEmailVerificationTemplate({ expiresInSeconds: 3600, url: 'https://x.test' }),
+      T.getMagicLinkEmailTemplate({ expiresInSeconds: 600, url: 'https://x.test' }),
+      T.getResetPasswordEmailTemplate({ url: 'https://x.test' }),
+      T.getVerificationEmailTemplate({ expiresInSeconds: 3600, url: 'https://x.test' }),
+      T.getVerificationOTPEmailTemplate({ expiresInSeconds: 600, otp: '123456' }),
+      T.getWorkspaceInviteEmailTemplate({
+        expiresInDays: 7,
+        role: 'member',
+        url: 'https://x.test',
+        workspaceName: 'WS',
+      }),
+      T.getWorkspaceMemberRemovedEmailTemplate({ reason: 'removed_by_owner', workspaceName: 'WS' }),
+    ];
+
+    for (const { html, subject, text } of rendered) {
+      for (const part of [html, subject, text]) {
+        expect(part).not.toMatch(/LobeHub|LobeChat|Lobe AI/);
+      }
+      expect(html).toContain('Acme');
+    }
   });
 });

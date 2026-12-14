@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { Hono } from 'hono';
 
 import { getServerDB } from '@/database/core/db-adaptor';
@@ -36,10 +38,32 @@ const readEmailPassword = async (request: Request) => {
 
 export const createOperatorAuthApp = () => {
   const app = new Hono();
+  // Bound concurrent attempts as well as failures without persistent account
+  // locks. Expiry is fixed so retries cannot extend an existing cooldown.
+  const attempts = new Map<string, { count: number; expires: number }>();
+  const windowMs = 60_000;
+  const maxKeys = 4096;
 
   app.post('/sign-in', async (c) => {
     const { email, password } = await readEmailPassword(c.req.raw);
     if (!email || !password) return jsonError('EMAIL_PASSWORD_REQUIRED', 400);
+
+    const now = Date.now();
+    const key = createHash('sha256').update(email).digest('hex');
+    const previous = attempts.get(key);
+    const current =
+      previous && previous.expires > now ? previous : { count: 0, expires: now + windowMs };
+    if (current.count >= 10) {
+      return c.json({ error: { message: 'TOO_MANY_ATTEMPTS' } }, 429, {
+        'Retry-After': String(Math.ceil((current.expires - now) / 1000)),
+      });
+    }
+    if (!previous && attempts.size >= maxKeys) {
+      const oldest = attempts.keys().next().value;
+      if (oldest !== undefined) attempts.delete(oldest);
+    }
+    current.count += 1;
+    attempts.set(key, current);
 
     const db = await getServerDB();
     const model = new PlatformAdminUserModel(db);
@@ -48,6 +72,7 @@ export const createOperatorAuthApp = () => {
     const ok = await verifyOperatorPassword(password, admin.passwordHash);
     if (!ok) return jsonError('INVALID_CREDENTIALS', 401);
 
+    if (attempts.get(key) === current) attempts.delete(key);
     const token = createSessionToken();
     const expiresAt = new Date(Date.now() + ADMIN_SESSION_TTL_SECONDS * 1000);
     await model.createSession({

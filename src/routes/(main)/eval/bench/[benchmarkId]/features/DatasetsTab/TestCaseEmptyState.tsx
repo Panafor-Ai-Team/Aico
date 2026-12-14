@@ -1,6 +1,4 @@
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Button, createStaticStyles, cssVar, Flexbox, Text } from '@lobehub/ui';
 import { Database, FileUp, Plus } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,10 +36,10 @@ const TestCaseEmptyState = memo<TestCaseEmptyStateProps>(({ onAddCase, onImport 
         {t('testCase.empty.description')}
       </Text>
       <Flexbox horizontal gap={8} style={{ marginTop: 8 }}>
-        <Button icon={Plus} size="small" onClick={onAddCase}>
+        <Button icon={Plus} onClick={onAddCase}>
           {t('testCase.actions.add')}
         </Button>
-        <Button icon={FileUp} size="small" type="primary" onClick={onImport}>
+        <Button icon={FileUp} variant="primary" onClick={onImport}>
           {t('testCase.actions.import')}
         </Button>
       </Flexbox>

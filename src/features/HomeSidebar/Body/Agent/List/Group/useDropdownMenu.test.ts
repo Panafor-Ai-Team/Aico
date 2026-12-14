@@ -6,27 +6,14 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { useGroupDropdownMenu } from './useDropdownMenu';
 
-const createConnectAgentMenuItemMock = vi.hoisted(() => vi.fn(() => ({ key: 'newPlatformAgent' })));
+const createAgentMenuItem = vi.hoisted(() => vi.fn(() => ({ key: 'newAgent' })));
 
 vi.mock('@lobehub/ui', () => ({
   Icon: () => null,
 }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({
-  confirmModal: vi.fn(),
-  toast: { error: vi.fn(), success: vi.fn() },
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
 vi.mock('@/business/client/hooks/useActiveWorkspaceId', () => ({
   useActiveWorkspaceId: () => null,
-}));
-
-vi.mock('@/hooks/usePermission', () => ({
-  usePermission: () => ({ allowed: true }),
 }));
 
 vi.mock('@/libs/trpc/client', () => ({
@@ -40,8 +27,7 @@ vi.mock('@/store/home', () => ({
 
 vi.mock('../../../../hooks', () => ({
   useCreateMenuItems: () => ({
-    createAgentMenuItem: () => ({ key: 'newAgent' }),
-    createConnectAgentMenuItem: createConnectAgentMenuItemMock,
+    createAgentMenuItem,
     createGroupChatMenuItem: () => ({ key: 'newGroupChat' }),
   }),
   useSessionGroupMenuItems: () => ({
@@ -64,7 +50,7 @@ const getMenuLayout = (items: ReturnType<typeof useGroupDropdownMenu>) =>
   });
 
 describe('Category useGroupDropdownMenu', () => {
-  it('includes Connect External Agents with the current category context', () => {
+  it('offers one agent creation entry with the current category context', () => {
     const { result } = renderHook(() =>
       useGroupDropdownMenu({
         anchor: null,
@@ -80,15 +66,13 @@ describe('Category useGroupDropdownMenu', () => {
       'newAgent',
       'newGroupChat',
       'divider',
-      'newPlatformAgent',
-      'divider',
       'rename',
       'config',
       'hideFromSidebar',
       'divider',
       'delete',
     ]);
-    expect(createConnectAgentMenuItemMock).toHaveBeenCalledWith({
+    expect(createAgentMenuItem).toHaveBeenCalledWith({
       groupId: 'group-1',
       visibility: 'private',
     });

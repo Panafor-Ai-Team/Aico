@@ -1,4 +1,4 @@
-import { OPENROUTER_AUTO_MODEL_ID } from '@lobechat/business-const';
+import { DEFAULT_MODEL, isCvcModelId } from '@lobechat/business-const';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
@@ -20,6 +20,7 @@ import {
 } from '../../schemas/aicoOrganization';
 import { users } from '../../schemas/user';
 import type { LobeChatDatabase } from '../../type';
+import { migrateTeamModelDefaults } from '../../utils/teamModelDefaults';
 import { AicoBillingModel, fingerprintPhone } from '../aicoBilling';
 import { DEFAULT_TEAM_MODEL_IDS, DEFAULT_TEAM_NAME, OrganizationModel } from '../organization';
 
@@ -134,6 +135,23 @@ describe('OrganizationModel', () => {
     expect(await orgModel.isPlatformAdmin(ownerId)).toBe(true);
   });
 
+  it('hides expired pending invites', async () => {
+    const org = await orgModel.createOrganization({ name: 'Invite Org', ownerUserId: ownerId });
+    const invite = await orgModel.createInvite({
+      identifierType: 'email',
+      identifierValue: 'member@example.com',
+      invitedByUserId: ownerId,
+      orgId: org.id,
+      role: 'member',
+    });
+
+    expect(await orgModel.listPendingInvites(org.id)).toHaveLength(1);
+    await serverDB
+      .update(organizationInvites)
+      .set({ expiresAt: new Date(0) })
+      .where(eq(organizationInvites.id, invite.id));
+    expect(await orgModel.listPendingInvites(org.id)).toHaveLength(0);
+  });
   it('invite + accept by email attaches default team', async () => {
     const org = await orgModel.createOrganization({ name: 'Invite Org', ownerUserId: ownerId });
     const invite = await orgModel.createInvite({
@@ -240,11 +258,79 @@ describe('OrganizationModel', () => {
     ).rejects.toThrow('INSUFFICIENT_ORG_BALANCE');
   });
 
-  it('grants the Auto model to the default team so org wallets can use it', async () => {
-    const org = await orgModel.createOrganization({ name: 'Auto Org', ownerUserId: ownerId });
-    const teams = await orgModel.listTeams(org.id);
-    const rules = await orgModel.getTeamModelAccess(teams[0].id);
-    expect(rules.map((r) => r.modelId)).toContain(OPENROUTER_AUTO_MODEL_ID);
+  it('grants a usable CVC chat model to a new default team', async () => {
+    const org = await orgModel.createOrganization({ name: 'Models', ownerUserId: ownerId });
+    const [member] = await orgModel.listMembers(org.id);
+    const ids = await orgModel.getAllowedModelsForMember(member.id);
+    expect(ids).toContain(DEFAULT_MODEL);
+    expect(ids?.every(isCvcModelId)).toBe(true);
+  });
+
+  it('upgrades only intact historical default grants and preserves an explicit opt-out', async () => {
+    const org = await orgModel.createOrganization({ name: 'Legacy', ownerUserId: ownerId });
+    const [member] = await orgModel.listMembers(org.id);
+    const [team] = await orgModel.listTeams(org.id);
+    const target = { orgId: org.id, teamId: team.id };
+    const legacy = [
+      'openai/gpt-4o-mini',
+      'google/gemini-2.0-flash-001',
+      'deepseek/deepseek-chat-v3-0324',
+    ];
+    for (const modelIds of [legacy, ['openrouter/auto', ...legacy]]) {
+      await orgModel.setTeamModelAccess({ ...target, modelIds });
+      expect(await orgModel.getTeamModelIds(team)).toEqual([DEFAULT_MODEL]);
+      expect(await orgModel.getAllowedModelsForMember(member.id)).toEqual([DEFAULT_MODEL]);
+      await orgModel.setTeamModelEnabled({ ...target, enabled: false, modelId: DEFAULT_MODEL });
+      expect(await orgModel.getAllowedModelsForMember(member.id)).toEqual([]);
+    }
+    const custom = [...legacy, 'kling-video-v3'];
+    await orgModel.setTeamModelAccess({ ...target, modelIds: custom });
+    expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(custom.sort());
+    const other = await orgModel.createTeam({ name: 'Custom', orgId: org.id });
+    await orgModel.setTeamModelAccess({ ...target, modelIds: legacy, teamId: other.id });
+    await orgModel.assignMemberToTeam({ orgId: org.id, orgMemberId: member.id, teamId: other.id });
+    expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(legacy.sort());
+  });
+
+  it('previews and persists legacy default grants once without changing other teams', async () => {
+    const legacy = [
+      'openai/gpt-4o-mini',
+      'google/gemini-2.0-flash-001',
+      'deepseek/deepseek-chat-v3-0324',
+    ];
+    const custom = [...legacy, 'kling-video-v3'];
+    const cases = [legacy, [...legacy, 'openrouter/auto'], [], custom];
+    const teams = [];
+    for (const [i, modelIds] of cases.entries()) {
+      const ownerUserId = 'legacy-team-owner-' + i;
+      await serverDB.insert(users).values({ email: ownerUserId + '@example.com', id: ownerUserId });
+      const org = await orgModel.createOrganization({ name: 'Legacy ' + i, ownerUserId });
+      const [team] = await orgModel.listTeams(org.id);
+      teams.push(team);
+      await orgModel.setTeamModelAccess({ modelIds, orgId: org.id, teamId: team.id });
+    }
+    const other = await orgModel.createTeam({ name: 'Custom', orgId: teams[0].orgId });
+    await orgModel.setTeamModelAccess({ modelIds: legacy, orgId: other.orgId, teamId: other.id });
+    const grants = async (id: string) =>
+      (await orgModel.getTeamModelAccess(id)).map((rule) => rule.modelId).sort();
+    expect(await migrateTeamModelDefaults(serverDB, { batchSize: 2 })).toEqual({
+      matched: 2,
+      scanned: 4,
+    });
+    expect(await grants(teams[0].id)).toEqual([...legacy].sort());
+    expect(await migrateTeamModelDefaults(serverDB, { apply: true, batchSize: 2 })).toEqual({
+      matched: 2,
+      scanned: 4,
+    });
+    expect(await grants(teams[0].id)).toEqual(['glm-5.3-flash']);
+    expect(await grants(teams[1].id)).toEqual(['glm-5.3-flash']);
+    expect(await grants(teams[2].id)).toEqual([]);
+    expect(await grants(teams[3].id)).toEqual([...custom].sort());
+    expect(await grants(other.id)).toEqual([...legacy].sort());
+    expect(await migrateTeamModelDefaults(serverDB, { apply: true })).toEqual({
+      matched: 0,
+      scanned: 4,
+    });
   });
 
   it('sets team model access allow-list', async () => {

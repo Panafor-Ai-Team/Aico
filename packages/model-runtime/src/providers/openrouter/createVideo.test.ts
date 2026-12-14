@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { CreateVideoOptions } from '../../core/openaiCompatibleFactory';
+import type { CreateVideoOptions } from '../../core/openaiCompatible';
 import type { CreateVideoPayload } from '../../types/video';
 import { createOpenRouterVideo, pollOpenRouterVideoStatus } from './createVideo';
 
@@ -42,7 +42,7 @@ describe('createOpenRouterVideo', () => {
 
     const result = await createOpenRouterVideo(payload, mockOptions);
 
-    expect(result).toEqual({ inferenceId: 'video-job-1' });
+    expect(result).toEqual({ completionMode: 'polling', inferenceId: 'video-job-1' });
     expect(fetch).toHaveBeenCalledWith(
       'https://openrouter.ai/api/v1/videos',
       expect.objectContaining({ method: 'POST' }),

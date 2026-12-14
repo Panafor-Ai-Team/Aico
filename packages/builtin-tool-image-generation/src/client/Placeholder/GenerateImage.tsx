@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinPlaceholderProps } from '@lobechat/types';
-import { Block, Text } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { Block, Text, createStaticStyles } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 

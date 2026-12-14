@@ -1,6 +1,4 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { type LucideIcon } from 'lucide-react';
 import { ChevronDownIcon } from 'lucide-react';
 import { type ComponentProps } from 'react';
@@ -19,7 +17,7 @@ const ActionIconWithChevron = memo<ActionIconWithChevronProps>(
         disabled={disabled}
         style={{ paddingInline: 4, ...style }}
         title={title}
-        type={'text'}
+        variant={'ghost'}
       >
         <Flexbox horizontal align={'center'} gap={4}>
           <Icon color={cssVar.colorIcon} icon={icon} size={18} />

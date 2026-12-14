@@ -28,7 +28,7 @@ vi.mock('@/store/user', () => ({
   useUserStore: <T>(selector: (state: typeof mockUserState) => T) => selector(mockUserState),
 }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({
+vi.mock('@lobehub/ui', () => ({
   toast: mockToast,
 }));
 

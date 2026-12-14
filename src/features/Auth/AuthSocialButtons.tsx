@@ -1,48 +1,11 @@
 'use client';
 
-import { Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Button, Divider, Flexbox, Icon, Text } from '@lobehub/ui';
 import { Smartphone } from 'lucide-react';
-import { type CSSProperties, memo } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import AuthIcons from '@/components/AuthIcons';
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  divider: css`
-    margin-block: 4px !important;
-
-    .ant-divider-inner-text {
-      padding-inline: 12px;
-      font-size: 13px;
-      color: ${cssVar.colorTextSecondary};
-    }
-  `,
-  row: css`
-    display: flex;
-    flex-wrap: wrap;
-    gap: 10px;
-    align-items: stretch;
-    justify-content: center;
-
-    width: 100%;
-  `,
-  socialButton: css`
-    flex: 1 1 0;
-
-    min-inline-size: 72px;
-    max-inline-size: 120px;
-    height: 48px !important;
-    padding-inline: 0 !important;
-    border-radius: 10px !important;
-  `,
-}));
-
-const PROVIDER_ICON_STYLE: CSSProperties = {
-  margin: 0,
-};
 
 const getProviderName = (provider: string) =>
   provider.toLowerCase().replaceAll(/(^|[_-])([a-z])/g, (_, __, c) => c.toUpperCase());
@@ -74,10 +37,10 @@ export const AuthSocialButtons = memo<AuthSocialButtonsProps>(
     if (oAuthSSOProviders.length === 0 && !onPhoneClick) return null;
 
     const getProviderLabel = (provider: string) => {
-      const normalized = getProviderName(provider);
+      const normalized = provider.toLowerCase() === 'oidc' ? 'OIDC' : getProviderName(provider);
       const normalizedKey = normalized.replaceAll(/[^\da-z]/gi, '');
       const key = `betterAuth.signin.continueWith${normalizedKey}`;
-      return t(key, { defaultValue: `Continue with ${normalized}` });
+      return t(key, { defaultValue: normalized });
     };
 
     const phoneLabel = t(phoneLabelKey);
@@ -85,44 +48,41 @@ export const AuthSocialButtons = memo<AuthSocialButtonsProps>(
 
     return (
       <Flexbox gap={12}>
-        <div className={styles.row}>
-          {oAuthSSOProviders.map((provider) => {
-            const label = getProviderLabel(provider);
-
-            return (
-              <Button
-                aria-label={label}
-                className={styles.socialButton}
-                icon={<Icon icon={AuthIcons(provider, 22)} style={PROVIDER_ICON_STYLE} />}
-                key={provider}
-                loading={socialLoading === provider}
-                size="large"
-                title={label}
-                type="fill"
-                onClick={() => onSocialSignIn(provider)}
-              />
-            );
-          })}
-          {onPhoneClick ? (
-            <Button
-              aria-label={phoneLabel}
-              className={styles.socialButton}
-              disabled={phoneDisabled}
-              icon={<Icon icon={Smartphone} size={22} style={PROVIDER_ICON_STYLE} />}
-              size="large"
-              title={phoneDisabledHint || phoneLabel}
-              type="fill"
-              onClick={onPhoneClick}
-            />
-          ) : null}
-        </div>
+        {oAuthSSOProviders.map((provider) => (
+          <Button
+            block
+            htmlType="button"
+            icon={<Icon icon={AuthIcons(provider, 18)} />}
+            key={provider}
+            loading={socialLoading === provider}
+            size="large"
+            variant="secondary"
+            onClick={() => onSocialSignIn(provider)}
+          >
+            {getProviderLabel(provider)}
+          </Button>
+        ))}
+        {onPhoneClick && (
+          <Button
+            block
+            disabled={phoneDisabled}
+            htmlType="button"
+            icon={Smartphone}
+            size="large"
+            title={phoneDisabledHint || undefined}
+            variant="secondary"
+            onClick={onPhoneClick}
+          >
+            {phoneLabel}
+          </Button>
+        )}
         {phoneDisabledHint ? (
           <Text align="center" fontSize={12} type="secondary">
             {phoneDisabledHint}
           </Text>
         ) : null}
         {showDivider && (
-          <Divider plain className={styles.divider}>
+          <Divider style={{ marginBlock: 4 }}>
             <Text fontSize={13} type="secondary">
               {t('betterAuth.signin.orContinueWith')}
             </Text>

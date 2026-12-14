@@ -75,6 +75,19 @@ beforeEach(() => {
 });
 
 describe('MemoryExtractionExecutor billing', () => {
+  it('rechecks billing on the next operation for the same account and workspace', async () => {
+    const executor = createExecutor('openrouter') as any;
+    const config = executor.resolveUserMemoryServiceConfig();
+    await executor.getRuntime('user-1', config, {}, 'ws-1');
+    const next = { source: 'organization', organizationId: 'org-b' };
+    mocks.resolveMemoryBillingContext.mockResolvedValue(next);
+    await executor.getRuntime('user-1', config, {}, 'ws-1');
+    expect(mocks.resolveMemoryBillingContext).toHaveBeenCalledTimes(2);
+    expect(mocks.initBilledMemoryRuntime).toHaveBeenLastCalledWith(
+      expect.objectContaining({ billingContext: next }),
+    );
+  });
+
   it('builds managed memory runtimes billed to the user', async () => {
     const executor = createExecutor('openrouter');
     const config = (executor as any).resolveUserMemoryServiceConfig();
@@ -86,7 +99,7 @@ describe('MemoryExtractionExecutor billing', () => {
       expect.objectContaining({
         billingContext: { source: 'personal' },
         kind: 'embedding',
-        modelId: 'embed-1',
+        modelId: DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM.model,
         provider: 'openrouter',
         userId: 'user-1',
         workspaceId: 'ws-1',
@@ -94,7 +107,9 @@ describe('MemoryExtractionExecutor billing', () => {
       expect.objectContaining({ kind: 'generation', modelId: 'gate-1' }),
       expect.objectContaining({ kind: 'generation', modelId: 'layer-1' }),
     ]);
-    expect(runtimes.gatekeeper).toEqual({ modelId: 'gate-1' });
+    if (MANAGED_PROVIDER_ID === 'cheapvibecode') {
+      expect(runtimes.gatekeeper.generateObject).toEqual(expect.any(Function));
+    } else expect(runtimes.gatekeeper).toEqual({ modelId: 'gate-1' });
   });
 
   it('uses the live managed model for saved chat defaults and the exact OpenRouter embedding id', async () => {

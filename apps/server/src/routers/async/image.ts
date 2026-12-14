@@ -4,8 +4,8 @@ import {
   buildMappedBusinessModelFields,
   resolveBusinessModelMapping,
 } from '@lobechat/business-model-runtime';
-import { type CreateImageMethodOptions } from '@lobechat/model-runtime';
-import { AsyncTaskError, AsyncTaskStatus, RequestTrigger } from '@lobechat/types';
+import { type CreateImageMethodOptions, readRouteAttemptIdentity } from '@lobechat/model-runtime';
+import { AsyncTaskError, AsyncTaskStatus, RequestTrigger, type SpendOrigin } from '@lobechat/types';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { type RuntimeImageGenParams } from 'model-bank';
@@ -128,6 +128,7 @@ export const imageRouter = router({
       let requestedModelId: string | undefined = model;
       let resolvedModelId = model;
       let prechargeResult: unknown;
+      let spendOrigin: SpendOrigin | undefined;
 
       log('Updating task status to Processing: %s', taskId);
       await asyncTaskModel.update(taskId, { status: AsyncTaskStatus.Processing });
@@ -147,12 +148,15 @@ export const imageRouter = router({
         // for reconciliation even when mapping resolution throws.
         const asyncTask = await asyncTaskModel.findById(taskId);
         const taskMetadata = asyncTask?.metadata as
-          { aicoBilling?: unknown; precharge?: unknown } | undefined;
+          { aicoBilling?: unknown; precharge?: unknown; spendOrigin?: SpendOrigin } | undefined;
         prechargeResult = taskMetadata?.precharge;
         const billingContext =
           taskMetadata?.aicoBilling !== undefined
             ? parseAicoBillingContext(taskMetadata.aicoBilling)
             : undefined;
+        // Origin of the submitting request, stamped on the completion charge so
+        // spend keeps its attribution across the async boundary.
+        spendOrigin = taskMetadata?.spendOrigin;
 
         // Resolve model mapping up front so both the success and error billing
         // paths can reference the resolved model id.
@@ -293,6 +297,9 @@ export const imageRouter = router({
             },
           );
 
+          // Before marking Success so the client's post-success topic refresh sees it
+          await generationService.ensureTopicCover(generationTopicId, thumbnailImageUrl);
+
           const duration = Date.now() - generationBatch.createdAt.getTime();
 
           log('Updating task status to Success: %s, duration: %dms', taskId, duration);
@@ -321,8 +328,10 @@ export const imageRouter = router({
             // into the outer catch and be reconciled as a generation failure.
             try {
               await chargeAfterGenerate({
+                computePriceParams: params,
                 metrics: { latency: duration },
                 metadata: {
+                  ...spendOrigin,
                   asyncTaskId: taskId,
                   generationBatchId,
                   topicId: generationTopicId,
@@ -336,6 +345,7 @@ export const imageRouter = router({
                 prechargeResult,
                 pricingContext: runtimeOptions.pricingContext,
                 provider,
+                routeAttempt: readRouteAttemptIdentity(runtimeOptions.metadata),
                 userId: ctx.userId,
                 workspaceId,
               });
@@ -403,6 +413,7 @@ export const imageRouter = router({
             await chargeAfterGenerate({
               isError: true,
               metadata: {
+                ...spendOrigin,
                 asyncTaskId: taskId,
                 generationBatchId,
                 topicId: generationTopicId,

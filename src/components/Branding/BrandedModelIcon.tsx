@@ -1,9 +1,9 @@
 'use client';
 
-import { ModelIcon } from '@lobehub/icons';
 import { type CSSProperties, memo } from 'react';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
+import { ModelIcon } from '@/components/LobeIcons';
 
 import { isBrandedOpenRouterModelId } from './brandedModelId';
 

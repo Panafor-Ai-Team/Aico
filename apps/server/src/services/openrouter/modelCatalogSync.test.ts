@@ -6,10 +6,14 @@ import { OpenRouterModelCatalogModel } from '@/database/models/openrouterModelCa
 import { openrouterModelCatalog, openrouterModelSyncState } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 
-const fetchOpenRouterModels = vi.fn();
-
+const listCvcModels = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/managedProvider', () => ({
+  getManagedProviderClient: () => ({ listModels: listCvcModels, providerId: 'cheapvibecode' }),
+}));
 vi.mock('@lobechat/model-runtime', () => ({
-  fetchOpenRouterModels: (...args: unknown[]) => fetchOpenRouterModels(...args),
+  fetchOpenRouterModels: () => {
+    throw new Error('OpenRouter must not supply the managed catalog');
+  },
 }));
 
 describe('OpenRouterModelCatalogSyncService', () => {
@@ -19,16 +23,17 @@ describe('OpenRouterModelCatalogSyncService', () => {
     db = await getTestDB();
     await db.delete(openrouterModelCatalog);
     await db.delete(openrouterModelSyncState);
-    fetchOpenRouterModels.mockReset();
+    listCvcModels.mockReset();
   }, 30_000);
 
   it('writes catalog rows on successful fetch', async () => {
-    fetchOpenRouterModels.mockResolvedValue([
+    listCvcModels.mockResolvedValue([
       {
-        displayName: 'GPT-4o',
+        displayName: 'GLM Flash',
         functionCall: true,
-        id: 'openai/gpt-4o',
+        id: 'glm-5.3-flash',
         maxOutput: 16_384,
+        pricing: { units: [] },
         releasedAt: '2025-01-01',
         type: 'chat',
         vision: true,
@@ -40,12 +45,6 @@ describe('OpenRouterModelCatalogSyncService', () => {
         type: 'chat',
         vision: true,
       },
-      {
-        displayName: 'Nano Banana 2',
-        id: 'google/gemini-3.1-flash-image-preview:image',
-        parameters: { prompt: { default: '' } },
-        type: 'image',
-      },
     ]);
 
     const { OpenRouterModelCatalogSyncService } = await import('./modelCatalogSync');
@@ -55,8 +54,8 @@ describe('OpenRouterModelCatalogSyncService', () => {
     expect(status).toMatchObject({
       lastStatus: 'success',
       lastTriggeredBy: 'manual:admin-1',
-      // Fetched models + injected default embedding card
-      modelCount: 4,
+      // One chat, eight CVC media cards and Gemini embeddings.
+      modelCount: 10,
     });
 
     const catalog = new OpenRouterModelCatalogModel(db);
@@ -65,22 +64,14 @@ describe('OpenRouterModelCatalogSyncService', () => {
       expect.arrayContaining([
         expect.objectContaining({
           abilities: expect.objectContaining({ functionCall: true, vision: true }),
-          displayName: 'GPT-4o',
+          displayName: 'GLM Flash',
           enabled: true,
-          id: 'openai/gpt-4o',
+          id: 'glm-5.3-flash',
           type: 'chat',
         }),
         expect.objectContaining({
-          abilities: expect.objectContaining({ functionCall: true, vision: true }),
           enabled: true,
-          id: 'openrouter/auto',
-          type: 'chat',
-        }),
-        expect.objectContaining({
-          displayName: 'Nano Banana 2',
-          enabled: true,
-          id: 'google/gemini-3.1-flash-image-preview:image',
-          parameters: { prompt: { default: '' } },
+          id: 'gpt-image-2',
           type: 'image',
         }),
         expect.objectContaining({
@@ -94,12 +85,13 @@ describe('OpenRouterModelCatalogSyncService', () => {
 
     // The usage ledger bounds a hold by the model's own output cap.
     const pricingRows = await catalog.listPricingRows();
-    expect(pricingRows.find((row) => row.id === 'openai/gpt-4o')?.maxOutput).toBe(16_384);
-    expect(pricingRows.find((row) => row.id === 'openrouter/auto')?.maxOutput).toBeNull();
+    expect(pricingRows.find((row) => row.id === 'glm-5.3-flash')?.maxOutput).toBe(16_384);
+    expect(pricingRows.find((row) => row.id === 'openrouter/auto')).toBeUndefined();
+    expect(models.some((row) => row.id === 'openrouter/auto')).toBe(false);
   });
 
-  it('records failure status when OpenRouter fetch throws', async () => {
-    fetchOpenRouterModels.mockRejectedValue(new Error('network down'));
+  it('records failure status when CVC fetch throws', async () => {
+    listCvcModels.mockRejectedValue(new Error('network down'));
 
     const { OpenRouterModelCatalogSyncService } = await import('./modelCatalogSync');
     const service = new OpenRouterModelCatalogSyncService(db);
@@ -112,26 +104,30 @@ describe('OpenRouterModelCatalogSyncService', () => {
     });
   });
   it('keeps the previous catalog when upstream returns a truncated list', async () => {
-    const chat = (id: string) => ({ displayName: id, id, type: 'chat' });
-    fetchOpenRouterModels.mockResolvedValue(['a/1', 'a/2', 'a/3', 'a/4', 'a/5', 'a/6'].map(chat));
+    const chat = (id: string) => ({ displayName: id, id, pricing: { units: [] }, type: 'chat' });
+    listCvcModels.mockResolvedValue(
+      ['chat-1', 'chat-2', 'chat-3', 'chat-4', 'chat-5', 'chat-6'].map(chat),
+    );
 
     const { OpenRouterModelCatalogSyncService } = await import('./modelCatalogSync');
     const service = new OpenRouterModelCatalogSyncService(db);
     expect((await service.sync('cron')).lastStatus).toBe('success');
 
-    fetchOpenRouterModels.mockResolvedValue([chat('a/1')]);
+    listCvcModels.mockResolvedValue([chat('chat-1')]);
     const status = await service.sync('cron');
 
     expect(status.lastStatus).toBe('error');
     expect(status.lastError).toContain('Refused catalog with 1 chat models (had 6)');
     const ids = (await new OpenRouterModelCatalogModel(db).listPricingRows()).map((r) => r.id);
-    expect(ids).toEqual(expect.arrayContaining(['a/1', 'a/2', 'a/3', 'a/4', 'a/5', 'a/6']));
+    expect(ids).toEqual(
+      expect.arrayContaining(['chat-1', 'chat-2', 'chat-3', 'chat-4', 'chat-5', 'chat-6']),
+    );
 
     // A full-size list still replaces the catalog, including removals.
-    fetchOpenRouterModels.mockResolvedValue(['a/1', 'a/2', 'a/3', 'a/4', 'a/5'].map(chat));
+    listCvcModels.mockResolvedValue(['chat-1', 'chat-2', 'chat-3', 'chat-4', 'chat-5'].map(chat));
     expect((await service.sync('cron')).lastStatus).toBe('success');
     const after = (await new OpenRouterModelCatalogModel(db).listPricingRows()).map((r) => r.id);
-    expect(after).not.toContain('a/6');
+    expect(after).not.toContain('chat-6');
   });
 });
 
@@ -139,6 +135,24 @@ describe('catalogFetchRejection', () => {
   const priced = { units: [] };
   const chat = (id: string, pricing?: unknown) =>
     ({ id, pricing, type: 'chat' }) as unknown as ChatModelCard;
+
+  it('refuses to replace a working catalog with only retired aliases', async () => {
+    const { catalogFetchRejection } = await import('./modelCatalogSync');
+    expect(
+      catalogFetchRejection({
+        existingChatCount: 1,
+        fetched: [chat('openrouter/auto'), chat('aico/auto')],
+        requirePricing: false,
+      }),
+    ).toBeTruthy();
+  });
+
+  it('protects small catalogs after the provider filters out its last retired route', async () => {
+    const { catalogFetchRejection } = await import('./modelCatalogSync');
+    expect(
+      catalogFetchRejection({ existingChatCount: 1, fetched: [], requirePricing: false }),
+    ).toBeTruthy();
+  });
 
   it('accepts a first sync into an empty catalog', async () => {
     const { catalogFetchRejection } = await import('./modelCatalogSync');

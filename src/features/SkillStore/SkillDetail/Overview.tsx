@@ -1,5 +1,6 @@
 'use client';
 
+import { productLink } from '@lobechat/const/url';
 import { Flexbox, Icon, Text, Typography } from '@lobehub/ui';
 import { ExternalLink } from 'lucide-react';
 import { memo } from 'react';
@@ -10,7 +11,8 @@ import { styles } from './styles';
 
 const Overview = memo(() => {
   const { t } = useTranslation(['plugin']);
-  const { author, authorUrl, localizedReadme } = useDetailContext();
+  const { author, authorUrl: source, localizedReadme } = useDetailContext();
+  const authorUrl = productLink(source);
 
   const handleAuthorClick = () => {
     if (authorUrl) {

@@ -79,6 +79,7 @@ describe('getUserRemaining', () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await db.delete(walletTransactions);
     await db.delete(userWallets);
     await db.delete(users);
@@ -102,16 +103,16 @@ describe('getUserRemaining', () => {
     const keyHash = wallet!.openrouterKeyId!;
     const key = client.keys.get(keyHash);
 
-    // AICO-180: a $10 wallet buys $10 / 1.2 = $8.333333 of raw upstream spend.
-    expect(key.limit).toBeCloseTo(8.333_333, 6);
+    // The $10 deposit bought $8 of capacity at the CVC rate.
+    expect(key.limit).toBe(8);
 
-    // $2.50 of raw usage bills as $3.00, leaving $7.00 of the $10 wallet.
+    // $2.50 of raw usage bills as $3.125, leaving $6.875 of the $10 wallet.
     key.usage = 2.5;
     key.limitRemaining = key.limit - key.usage;
 
     const remaining = await keys.getUserRemaining(userId);
-    expect(remaining.remainingMicroUsd).toBe(7_000_000);
-    expect(remaining.usageMicroUsd).toBe(3_000_000);
+    expect(remaining.remainingMicroUsd).toBe(6_875_000);
+    expect(remaining.usageMicroUsd).toBe(3_125_000);
     expect(remaining.usageKnown).toBe(true);
   });
 
@@ -128,18 +129,18 @@ describe('getUserRemaining', () => {
       userId,
     });
 
-    // AICO-184: $12 at 1.2x buys $10 of raw spend, once and for good.
+    // AICO-184 records the $9.60 of capacity bought at 1.25x.
     const wallet = await billing.getUserWallet(userId);
-    expect(Number(wallet!.rawCapacityMicroUsd)).toBe(10_000_000);
+    expect(Number(wallet!.rawCapacityMicroUsd)).toBe(9_600_000);
     // The rate is stamped on the transaction so it can never be re-derived.
     expect(transaction.metadata).toMatchObject({
-      multiplierBp: 12_000,
-      rawCapacityAddedMicroUsd: 10_000_000,
+      multiplierBp: 12_500,
+      rawCapacityAddedMicroUsd: 9_600_000,
     });
 
     await keys.ensureUserKey(userId);
     const keyed = await billing.getUserWallet(userId);
-    expect(client.keys.get(keyed!.openrouterKeyId!).limit).toBeCloseTo(10, 6);
+    expect(client.keys.get(keyed!.openrouterKeyId!).limit).toBeCloseTo(9.6, 6);
   });
 
   it('does not revalue a paid-for balance when the multiplier changes (AICO-184)', async () => {
@@ -148,36 +149,38 @@ describe('getUserRemaining', () => {
     const keys = new AicoOpenRouterKeyService(db, client);
 
     await billing.manualCreditUser({
-      amountMicroUsd: 1_200_000,
-      amountToman: 6000,
+      amountMicroUsd: 1_250_000,
+      amountToman: 6250,
       createdByUserId: userId,
       fxRateTomanPerUsd: 50_000,
       userId,
     });
 
-    // Stand in for a second top-up of $1.50 made after the platform rate moved
-    // to 1.5x: $1.50 / 1.5 = $1.00 more of raw spend. Written directly because
-    // the multiplier config row is global and other suites read it concurrently.
-    await db
-      .update(userWallets)
-      .set({ balanceMicroUsd: 2_700_000, rawCapacityMicroUsd: 2_000_000 })
-      .where(eq(userWallets.userId, userId));
+    // A second $1.50 top-up at 1.5x buys another $1 of raw spend.
+    // Override just this purchase without changing the shared platform config.
+    vi.spyOn(billing, 'getUsageMultiplierBp').mockResolvedValueOnce(15_000);
+    await billing.manualCreditUser({
+      amountMicroUsd: 1_500_000,
+      amountToman: 7500,
+      createdByUserId: userId,
+      fxRateTomanPerUsd: 50_000,
+      userId,
+    });
 
     await keys.ensureUserKey(userId);
     const wallet = await billing.getUserWallet(userId);
     const key = client.keys.get(wallet!.openrouterKeyId!);
 
     // $2.00 of capacity — what the two purchases were worth at their own rates.
-    // Dividing the $2.70 balance by the current 1.5x would have given $1.80.
     expect(key.limit).toBeCloseTo(2, 6);
 
-    // $1 of raw spend bills at the 1.35 blend the wallet actually bought at.
+    // $1 of raw spend bills at the 1.375 blend the wallet actually bought at.
     key.usage = 1;
     key.limitRemaining = key.limit - key.usage;
     await expect(keys.getUserRemaining(userId)).resolves.toEqual({
-      remainingMicroUsd: 1_350_000,
+      remainingMicroUsd: 1_375_000,
       usageKnown: true,
-      usageMicroUsd: 1_350_000,
+      usageMicroUsd: 1_375_000,
     });
 
     // Spending the whole capacity bills the whole balance, to the micro-USD.
@@ -186,7 +189,7 @@ describe('getUserRemaining', () => {
     await expect(keys.getUserRemaining(userId)).resolves.toEqual({
       remainingMicroUsd: 0,
       usageKnown: true,
-      usageMicroUsd: 2_700_000,
+      usageMicroUsd: 2_750_000,
     });
   });
 
@@ -256,22 +259,22 @@ describe('getUserRemaining', () => {
     key.limitRemaining = key.limit - key.usage;
     await keys.getUserRemaining(userId, { persist: true });
     const synced = await billing.getUserWallet(userId);
-    expect(Number(synced!.settledUsageMicroUsd)).toBe(3_000_000);
+    expect(Number(synced!.settledUsageMicroUsd)).toBe(3_125_000);
     expect(synced!.lastSyncStatus).toBe('synced');
 
     // ...so when OpenRouter goes away, remaining does not spring back to the
     // full $10 and tell the user they have spent nothing.
     client.keys.delete(wallet!.openrouterKeyId!);
     const degraded = await keys.getUserRemaining(userId, { persist: true });
-    expect(degraded.remainingMicroUsd).toBe(7_000_000);
-    expect(degraded.usageMicroUsd).toBe(3_000_000);
+    expect(degraded.remainingMicroUsd).toBe(6_875_000);
+    expect(degraded.usageMicroUsd).toBe(3_125_000);
     expect(degraded.usageKnown).toBe(false);
 
     const after = await billing.getUserWallet(userId);
     expect(after!.lastSyncStatus).toBe('degraded');
     expect(after!.lastSyncError).toBeTruthy();
     // The held figure must not be overwritten by the failed read.
-    expect(Number(after!.settledUsageMicroUsd)).toBe(3_000_000);
+    expect(Number(after!.settledUsageMicroUsd)).toBe(3_125_000);
   });
 
   it('FIN-018 a placeholder key id is unknown usage, not zero usage', async () => {

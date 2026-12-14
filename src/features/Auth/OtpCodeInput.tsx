@@ -1,24 +1,28 @@
-import { Input } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { InputOTP } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import type { FocusEventHandler } from 'react';
 
-const styles = createStaticStyles(({ css }) => ({
-  otp: css`
-    direction: ltr;
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
+import { toAsciiDigits } from '@/libs/better-auth/phone';
 
-    .ant-otp-input-wrapper {
-      flex: 1;
-      min-width: 0;
-    }
+// Base UI's built-in numeric filter runs before normalizeValue and would
+// discard Persian and Arabic-Indic digits. Convert first, then keep digits only.
+const normalizeCode = (value: string) => toAsciiDigits(value).replaceAll(/\D/g, '');
 
-    .ant-otp-input {
-      width: 100%;
-    }
-  `,
-}));
+const styles = stylex.create({
+  input: {
+    flexBasis: 0,
+    flexGrow: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    width: '100%',
+  },
+  otp: {
+    direction: 'ltr',
+    display: 'flex',
+    justifyContent: 'space-between',
+    width: '100%',
+  },
+});
 
 interface OtpCodeInputProps {
   autoFocus?: boolean;
@@ -34,8 +38,8 @@ interface OtpCodeInputProps {
 }
 
 /**
- * Form.Item-compatible OTP input. Must forward value/onChange so Ant Design
- * Form can read the entered code (otherwise submit always fails "required").
+ * Form.Item-compatible OTP input. Must forward value/onChange so the form can
+ * read the entered code (otherwise submit always fails "required").
  */
 export const OtpCodeInput = ({
   autoFocus,
@@ -44,19 +48,25 @@ export const OtpCodeInput = ({
   onBlur,
   onChange,
   size = 'large',
-  status,
   value,
 }: OtpCodeInputProps) => (
-  <Input.OTP
+  <InputOTP
     autoFocus={autoFocus}
-    className={styles.otp}
+    className={stylex.props(styles.otp).className}
+    classNames={{ input: stylex.props(styles.input).className }}
+    dir="ltr"
     disabled={disabled}
     id={id}
+    inputMode="numeric"
     length={6}
+    normalizeValue={normalizeCode}
     size={size}
-    status={status}
+    validationType="none"
     value={value}
-    onBlur={onBlur}
     onChange={onChange}
+    onBlur={(event) => {
+      // Moving to the next cell is still editing the same form field.
+      if (!event.currentTarget.contains(event.relatedTarget)) onBlur?.(event);
+    }}
   />
 );

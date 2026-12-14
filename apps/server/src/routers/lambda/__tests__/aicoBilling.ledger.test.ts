@@ -127,6 +127,18 @@ describe('aicoBilling router under the shared inference key', () => {
     expect(sources.sources.find((s) => s.source === 'personal')?.usageKnown).toBeDefined();
   });
 
+  it('does not advertise a disabled personal wallet with a positive ledger balance', async () => {
+    h.shared = true;
+    await testDB.insert(userWallets).values({ balanceMicroUsd: usd(2), isActive: false, userId });
+    h.getUserRemaining.mockResolvedValue({
+      remainingMicroUsd: usd(1),
+      usageKnown: true,
+      usageMicroUsd: usd(1),
+    });
+    const caller = aicoBillingRouter.createCaller(createTestContext(userId));
+    await expect(caller.getManagedProviderStatus()).resolves.toMatchObject({ hasCredit: false });
+  });
+
   it('derives personal credit from ledger remaining for a keyless wallet', async () => {
     h.shared = true;
     await testDB.insert(userWallets).values({ balanceMicroUsd: usd(2), userId });
@@ -162,6 +174,7 @@ describe('aicoBilling router under the shared inference key', () => {
 
     expect(source.remainingMicroUsd).toBe('0');
     expect(source.remainingPi).toBe('0');
+    await expect(caller.getManagedProviderStatus()).resolves.toMatchObject({ hasCredit: false });
     expect(source.remainingUsd).toBe('0.000000');
   });
 

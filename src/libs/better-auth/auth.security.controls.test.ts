@@ -120,6 +120,7 @@ vi.mock('@/libs/better-auth/sso', () => ({
 
 vi.mock('@/libs/better-auth/utils/config', () => ({
   createSecondaryStorage: vi.fn(),
+  getPasskeyOrigins: vi.fn(() => ['https://example.com']),
   getTrustedOrigins: vi.fn(() => ['https://example.com']),
 }));
 

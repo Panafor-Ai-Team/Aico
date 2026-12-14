@@ -9,7 +9,7 @@ import {
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({ toast: { error: toastError } }));
+vi.mock('@lobehub/ui', () => ({ toast: { error: toastError } }));
 
 vi.mock('i18next', () => ({
   t: (_key: string, options?: { defaultValue?: string }) => options?.defaultValue ?? 'refresh',

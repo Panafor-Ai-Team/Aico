@@ -115,6 +115,12 @@ describe('Stop button / cancel parity', () => {
     );
   });
 
+  it('spares another open document sharing the same page agent', () => {
+    const page = { agentId: 'page', scope: 'page' as const, topicId: null };
+    expectStopToSpare({ ...page, documentId: 'a' }, { ...page, documentId: 'b' });
+    expectStopToCancel({ ...page, documentId: 'a' }, { ...page, documentId: 'a' });
+  });
+
   it('spares another topic in the same agent', () => {
     expectStopToSpare(
       { agentId: 'agt_1', topicId: 'tpc_2', threadId: null },

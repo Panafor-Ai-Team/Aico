@@ -6,8 +6,14 @@ import { type ChunkSource, readChunkBuffer } from '../source';
 export const PdfLoader = async (source: Blob | ChunkSource): Promise<DocumentChunk[]> => {
   const pdfParse = (await import('pdf-parse')).default;
 
+  // PDF.js 1.x drops byteOffset when it creates substreams. Its worker clones
+  // Buffers into Node's pool, so even a zero-offset Buffer can be misread.
+  // A plain Uint8Array keeps the worker copy outside that pool.
   const buffer = await readChunkBuffer(source);
-  const data = await pdfParse(buffer);
+  const bytes = new Uint8Array(buffer);
+  // pdf-parse's types only declare Buffer; its PDF.js entry accepts Uint8Array.
+  const parse = pdfParse as (data: Uint8Array) => ReturnType<typeof pdfParse>;
+  const data = await parse(bytes);
 
   // Split into physical pages using form feed (\f),
   // then recursively chunk each page's text while preserving page numbers.

@@ -1,11 +1,17 @@
+import { isManagedProviderId } from '@lobechat/business-const';
 import { type ChatCompletionErrorPayload, type PullModelParams } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 
 import { checkAuth } from '@/app/(backend)/middleware/auth';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
+import { runRouteWithLlmRelayRequest } from '@/server/modules/AgentRuntime/llmRelay/requestScope';
 import { createErrorResponse } from '@/utils/errorResponse';
 
 import { resolveValidWorkspaceIdFromRequest } from '../../../_utils/workspace';
+
+// A device-only provider is relayed through the requesting tab, which can take
+// the whole one-shot relay window (240 s).
+export const maxDuration = 300;
 
 export const POST = checkAuth(async (req, { params, userId, serverDB }) => {
   const provider = (await params)!.provider!;
@@ -13,15 +19,25 @@ export const POST = checkAuth(async (req, { params, userId, serverDB }) => {
   try {
     const workspaceId = await resolveValidWorkspaceIdFromRequest({ req, serverDB, userId });
 
-    // Read user's provider config from database
-    const agentRuntime = await initModelRuntimeFromDB(serverDB, userId, provider, workspaceId);
+    // Pull is a local-runtime operation. Managed models are installed centrally.
+    if (isManagedProviderId(provider))
+      return Response.json({ error: 'MODEL_PULL_UNSUPPORTED' }, { status: 400 });
 
-    const data = (await req.json()) as PullModelParams;
+    // A provider only the user's device reaches (Ollama) downloads through the
+    // requesting tab (one-shot relay); the channel stays open while progress streams.
+    return await runRouteWithLlmRelayRequest(req, userId, async () => {
+      // Read user's provider config from database
+      const agentRuntime = await initModelRuntimeForRequest(serverDB, userId, provider, {
+        workspaceId,
+      });
 
-    const res = await agentRuntime.pullModel(data, { signal: req.signal });
-    if (res) return res;
+      const data = (await req.json()) as PullModelParams;
 
-    throw new Error('No response');
+      const res = await agentRuntime.pullModel(data, { signal: req.signal });
+      if (res) return res;
+
+      throw new Error('No response');
+    });
   } catch (e) {
     const {
       errorType = ChatErrorType.InternalServerError,

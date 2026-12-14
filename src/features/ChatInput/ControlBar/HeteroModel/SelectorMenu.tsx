@@ -3,6 +3,7 @@ import type {
   HeterogeneousProviderConfig,
   HeterogeneousReasoningEffort,
   HeterogeneousSpeedMode,
+  HeterogeneousTopicPin,
   HeteroSelection,
   HeteroSelectorCapability,
   ListHeterogeneousAgentModelsParams,
@@ -14,14 +15,15 @@ import {
   DropdownMenuRoot,
   DropdownMenuTrigger,
   renderDropdownMenuItems,
-} from '@lobehub/ui/base-ui';
+} from '@lobehub/ui';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { buildSelectorSubmenu } from './buildSelectorSubmenu';
+import { buildSelectorSubmenu } from '../../components/buildSelectorSubmenu';
+import Trigger from '../../components/SelectorTrigger';
 import { ModelCatalogSelector } from './ModelCatalogSelector';
 import { buildSelectorView, resolveModelSwitchSelection } from './selectorView';
-import Trigger from './Trigger';
+import { useTargetModelCatalog } from './useTargetModelCatalog';
 
 interface SelectorMenuProps {
   agentId?: string;
@@ -29,38 +31,51 @@ interface SelectorMenuProps {
   patch: (selection: HeteroSelection) => Promise<void>;
   permissionReason?: string;
   provider: HeterogeneousProviderConfig;
+  topicPin?: HeterogeneousTopicPin;
+  topicScoped?: boolean;
 }
 
 const SelectorMenu = memo<SelectorMenuProps>(
-  ({ agentId, capability, patch, permissionReason, provider }) => {
+  ({ agentId, capability, patch, permissionReason, provider, topicPin, topicScoped }) => {
     const { t } = useTranslation('chat');
     const [open, setOpen] = useState(false);
+    const { data } = useTargetModelCatalog({
+      agentId,
+      enabled: !!capability.speed || provider.type === 'antigravity',
+      open,
+      type: provider.type as ListHeterogeneousAgentModelsParams['type'],
+    });
+    const models = data?.models;
 
     const view = useMemo(
-      () => buildSelectorView({ capability, provider, t }),
-      [capability, provider, t],
+      () => buildSelectorView({ capability, models, provider, t, topicPin, topicScoped }),
+      [capability, models, provider, t, topicPin, topicScoped],
     );
 
     const select = useCallback(
       (key: string, value: string) => {
-        setOpen(false);
-
-        if (key === 'model' && capability.model)
+        if (key === 'model' && capability.model) {
+          const selection = resolveModelSwitchSelection({
+            capability: { ...capability, model: capability.model },
+            effort: view.legacyEffort ?? capability.effort?.resolve(provider),
+            models: models ?? [],
+            speed: view.speed,
+            value,
+          });
           return void patch(
-            resolveModelSwitchSelection({
-              capability: { ...capability, model: capability.model },
-              effort: capability.effort?.resolve(provider),
-              isFastSpeed: view.isFastSpeed,
-              value,
-            }),
+            view.legacyEffort ? { effort: view.legacyEffort, ...selection } : selection,
           );
+        }
 
         if (key === 'mode') return void patch({ mode: value as HeterogeneousAgentMode });
         if (key === 'speed') return void patch({ speed: value as HeterogeneousSpeedMode });
 
-        void patch({ effort: value as HeterogeneousReasoningEffort });
+        void patch({
+          effort: value as HeterogeneousReasoningEffort,
+          ...(view.legacyEffort ? { model: view.model } : {}),
+        });
       },
-      [capability, patch, provider, view.isFastSpeed],
+      [capability, models, patch, provider, view.legacyEffort, view.model, view.speed],
     );
 
     const items = view.dimensions.map((dimension) =>
@@ -76,10 +91,18 @@ const SelectorMenu = memo<SelectorMenuProps>(
     return (
       <DropdownMenuRoot open={open} onOpenChange={setOpen}>
         <DropdownMenuTrigger nativeButton={false}>
-          <Trigger ariaLabel={view.ariaLabel} fast={view.isFastSpeed} text={view.triggerText} />
+          <Trigger
+            ariaLabel={view.ariaLabel}
+            fast={view.isFastSpeed}
+            secondaryText={view.triggerLabel.secondaryText}
+            text={view.triggerLabel.text}
+          />
         </DropdownMenuTrigger>
         <DropdownMenuPortal>
-          <DropdownMenuPositioner placement="topLeft" sideOffset={8}>
+          {/* The trigger label changes width as selections change, and it sits in the
+              right-anchored send area — only its right edge holds still. Aligning to
+              the left edge drags the open popup sideways on every pick. */}
+          <DropdownMenuPositioner placement="topRight" sideOffset={8}>
             <DropdownMenuPopup style={{ width: 240 }}>
               {view.isCatalogModel && (
                 <ModelCatalogSelector

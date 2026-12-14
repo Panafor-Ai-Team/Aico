@@ -1,8 +1,10 @@
 import { TimeoutError } from './errorType';
 
-export const DEFAULT_TIMEOUT = process.env.CRAWLER_TIMEOUT
-  ? Number(process.env.CRAWLER_TIMEOUT)
-  : 10_000;
+export const parseCrawlerTimeout = (raw?: string) => {
+  const ms = Number(raw);
+  return Number.isSafeInteger(ms) && ms > 0 && ms <= 2_147_483_647 ? ms : 10_000;
+};
+export const DEFAULT_TIMEOUT = parseCrawlerTimeout(process.env.CRAWLER_TIMEOUT);
 
 /**
  * Wraps a factory function with a timeout and abort support.

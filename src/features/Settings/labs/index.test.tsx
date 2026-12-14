@@ -2,13 +2,10 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  initServerConfigStore,
-  Provider,
-  type ServerConfigStore,
-} from '@/store/serverConfig/store';
+import { initServerConfigStore, Provider } from '@/store/serverConfig/store';
 import { useUserStore } from '@/store/user';
 
+import { LAB_FEATURES } from './features';
 import Page from './index';
 
 vi.hoisted(() => {
@@ -27,52 +24,11 @@ vi.mock('@lobechat/const', async (importOriginal) => ({
   isDesktop: true,
 }));
 
-vi.mock('antd-style', () => ({
-  createStaticStyles: () => ({
-    labItem: 'lab-item',
-  }),
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
-
-vi.mock('@lobehub/ui', () => ({
-  Flexbox: ({ children }: { children: ReactNode }) => <div>{children}</div>,
-  Form: ({
-    items,
-  }: {
-    items: {
-      children: { children?: ReactNode; desc?: string; label: string }[];
-      title: string;
-    }[];
-  }) => (
-    <div>
-      {items.map((group) => (
-        <section key={group.title}>
-          <h2>{group.title}</h2>
-          {group.children.map((item) => (
-            <div key={item.label}>
-              <span>{item.label}</span>
-              {item.children}
-            </div>
-          ))}
-        </section>
-      ))}
-    </div>
-  ),
-  Skeleton: () => <div>loading</div>,
-  Tag: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+vi.mock('@lobehub/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   Tooltip: ({ children, title }: { children: ReactNode; title: string }) => (
     <span title={title}>{children}</span>
   ),
-}));
-
-vi.mock('@lobehub/ui/base-ui', () => ({
-  Alert: ({ title }: { title: ReactNode }) => <div role={'note'}>{title}</div>,
-  Switch: () => <button />,
 }));
 
 vi.mock('@/features/Settings/features/SettingHeader', () => ({
@@ -84,9 +40,17 @@ vi.mock('@/features/Settings/features/SettingHeader', () => ({
   ),
 }));
 
-const createWrapper = (serverState: Partial<ServerConfigStore> = {}) => {
+const createWrapper = (enableBusinessFeatures = false) => {
   const Wrapper = ({ children }: { children: ReactNode }) => (
-    <Provider createStore={() => initServerConfigStore(serverState)}>{children}</Provider>
+    <Provider
+      createStore={() =>
+        initServerConfigStore(
+          enableBusinessFeatures ? { serverConfig: { enableBusinessFeatures: true } as any } : {},
+        )
+      }
+    >
+      {children}
+    </Provider>
   );
 
   return Wrapper;
@@ -94,13 +58,13 @@ const createWrapper = (serverState: Partial<ServerConfigStore> = {}) => {
 
 const initialUserStoreState = useUserStore.getState();
 
-const renderPage = (serverState?: Partial<ServerConfigStore>) => {
+const renderPage = (options: { enableBusinessFeatures?: boolean } = {}) => {
   useUserStore.setState({
     isUserStateInit: true,
     updateLab: vi.fn(),
   });
 
-  return render(<Page />, { wrapper: createWrapper(serverState) });
+  return render(<Page />, { wrapper: createWrapper(options.enableBusinessFeatures) });
 };
 
 afterEach(() => {
@@ -114,7 +78,7 @@ describe('Labs settings page', () => {
 
     // The page title comes from the settings shell header (like Plans / Storage),
     // so the experimental notice has to carry itself as a standalone banner.
-    expect(screen.getByRole('note').textContent).toBe('description');
+    expect(screen.getByRole('alert').textContent).toBe('description');
   });
 
   it('hides its own setting header when the shell renders a compact one', () => {
@@ -122,7 +86,7 @@ describe('Labs settings page', () => {
     render(<Page showSettingHeader={false} />, { wrapper: createWrapper() });
 
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
-    expect(screen.getByRole('note').textContent).toBe('description');
+    expect(screen.getByRole('alert').textContent).toBe('description');
   });
 
   it('splits experiments into General and Desktop groups', () => {
@@ -146,16 +110,25 @@ describe('Labs settings page', () => {
     expect(within(splitView).getByText('stage.alpha.label')).toBeDefined();
   });
 
+  it('puts the self-evolving usage note on its own line below the description', () => {
+    renderPage();
+
+    const desc = screen.getByText('features.selfLearning.desc');
+    const note = screen.getByText('features.selfLearning.note');
+    expect(note).not.toBe(desc);
+    expect(desc.nextElementSibling).toBe(note);
+  });
+
   it('renders the OAuth Apps lab toggle', () => {
     renderPage();
 
     expect(screen.getByText('features.oauthApps.title')).toBeDefined();
   });
 
-  it('renders the topic acceptance (tray) lab toggle', () => {
+  it('does not render released Integrations as a lab toggle', () => {
     renderPage();
 
-    expect(screen.getByText('features.topicAcceptance.title')).toBeDefined();
+    expect(screen.queryByText('features.integrations.title')).toBeNull();
   });
 
   it('does not render released task verify as a lab toggle', () => {
@@ -164,22 +137,34 @@ describe('Labs settings page', () => {
     expect(screen.queryByText('features.taskVerify.title')).toBeNull();
   });
 
+  it('does not render the released in-app browser as a lab toggle', () => {
+    renderPage();
+
+    expect(screen.queryByText('features.inAppBrowser.title')).toBeNull();
+  });
+
+  it('does not render the released agent provider binding as a lab toggle', () => {
+    renderPage();
+
+    expect(screen.queryByText('features.agentProviderBinding.title')).toBeNull();
+  });
+
   it('labels every experiment with a maturity stage tag', () => {
     renderPage();
 
     const alphaTags = screen.getAllByText('stage.alpha.label');
     const betaTags = screen.getAllByText('stage.beta.label');
-    // Every toggle carries exactly one stage tag (Projects is hidden: capability off).
-    expect(alphaTags.length + betaTags.length).toBe(12);
+    // Every toggle carries exactly one stage tag — counted against the registry
+    // rather than a literal, so adding an experiment does not fail this test for
+    // the wrong reason.
+    expect(alphaTags.length + betaTags.length).toBe(
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
+    );
   });
 
-  it('offers the Projects toggle only when the operator enabled the projects capability', () => {
-    renderPage();
-    expect(screen.queryByText('features.projects.title')).not.toBeInTheDocument();
-    cleanup();
-
-    renderPage({ featureFlags: { enableProjects: true } } as Partial<ServerConfigStore>);
-    expect(screen.getByText('features.projects.title')).toBeInTheDocument();
+  it('does not render an empty workspace group', () => {
+    renderPage({ enableBusinessFeatures: true });
+    expect(screen.queryByText('group.workspace')).toBeNull();
   });
 
   it('marks internal-testing experiments as alpha and usable ones as beta', () => {
@@ -188,8 +173,8 @@ describe('Labs settings page', () => {
     const claudeCodeSdk = screen.getByText('features.claudeCodeSdk.title');
     expect(within(claudeCodeSdk).getByText('stage.alpha.label')).toBeDefined();
 
-    const inputMarkdown = screen.getByText('features.inputMarkdown.title');
-    expect(within(inputMarkdown).getByText('stage.beta.label')).toBeDefined();
+    const oauthApps = screen.getByText('features.oauthApps.title');
+    expect(within(oauthApps).getByText('stage.beta.label')).toBeDefined();
   });
 
   it('explains what each stage means via the tag tooltip', () => {

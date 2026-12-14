@@ -7,7 +7,6 @@ const LobeHub: ModelProviderCard = {
   description: `${BRANDING_CLOUD_NAME} uses official APIs to access AI models and measures usage with Credits tied to model tokens.`,
   enabled: true,
   id: 'lobehub',
-  modelsUrl: 'https://lobehub.com/zh/docs/usage/subscription/model-pricing',
   name: BRANDING_NAME,
   settings: {
     modelEditable: false,
@@ -15,7 +14,7 @@ const LobeHub: ModelProviderCard = {
     showModelFetcher: false,
   },
   showConfig: false,
-  url: 'https://lobehub.com',
+  url: '',
 };
 
 export default LobeHub;

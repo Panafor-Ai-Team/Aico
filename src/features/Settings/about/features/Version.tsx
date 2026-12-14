@@ -1,24 +1,24 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import {
   getElectronIpc,
   type UpdaterState,
   useWatchBroadcast,
 } from '@lobechat/electron-client-ipc';
-import { Block, Flexbox, Tag } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { App } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Block, Button, Flexbox, Tag, toast, Tooltip } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { type VersionResponseData } from '@/app/(backend)/api/version/route';
 import { ProductLogo } from '@/components/Branding';
-import { CHANGELOG_PATH, OFFICIAL_SITE } from '@/const/url';
+import { CHANGELOG_URL, DOWNLOAD_URL, MANUAL_UPGRADE_URL, OFFICIAL_SITE } from '@/const/url';
 import { CURRENT_VERSION } from '@/const/version';
+import { applyCoreUpdate } from '@/features/Electron/updater/applyCoreUpdate';
+import { formatCoreVersion } from '@/features/Electron/updater/coreVersion';
+import { useStagedCoreUpdate } from '@/features/Electron/updater/useStagedCoreUpdate';
 import { useNewVersion } from '@/features/User/UserPanel/useNewVersion';
-import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { autoUpdateService } from '@/services/electron/autoUpdate';
-import { globalService } from '@/services/global';
+import { rendererOtaService } from '@/services/electron/rendererOta';
 import { useGlobalStore } from '@/store/global';
 import { featureFlagsSelectors, useServerConfigStore } from '@/store/serverConfig';
 import {
@@ -28,14 +28,31 @@ import {
 } from '@/utils/devDockUnlock';
 
 import { APP_VERSION } from './appVersion';
+import { formatOtaVersionLabel, getDisplayedOtaVersion } from './otaVersion';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  logo: css`
-    border-radius: calc(${cssVar.borderRadiusLG} * 2);
-  `,
-}));
+const OtaVersionTag = memo(() => {
+  const [otaVersion, setOtaVersion] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    rendererOtaService
+      .getStatus()
+      .then((status) => {
+        if (active) setOtaVersion((version) => version ?? getDisplayedOtaVersion(status));
+      })
+      .catch(console.error);
+    return () => {
+      active = false;
+    };
+  }, []);
+  useWatchBroadcast('coreUpdateApplied', setOtaVersion);
 
-const shortSha = (sha: string) => (sha.length > 7 ? sha.slice(0, 7) : sha);
+  if (!otaVersion) return null;
+  return <Tag style={{ minWidth: 60 }}>{formatOtaVersionLabel(otaVersion)}</Tag>;
+});
+
+OtaVersionTag.displayName = 'OtaVersionTag';
+
+const styles = stylex.create({ logo: { borderRadius: `calc(${cssVar.borderRadiusLG} * 2)` } });
 
 const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
   const hasNewVersion = useNewVersion();
@@ -46,27 +63,9 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
       s.useCheckServerVersion,
       s.useCheckLatestVersion,
     ]);
-  const { t } = useTranslation(['common', 'setting']);
-  const { message } = App.useApp();
-
-  const [buildInfo, setBuildInfo] = useState<VersionResponseData | null>(null);
+  const { t, i18n } = useTranslation(['common', 'setting', 'electron']);
 
   useCheckServerVersion();
-
-  useEffect(() => {
-    let cancelled = false;
-    void globalService
-      .getBuildInfo()
-      .then((info) => {
-        if (!cancelled) setBuildInfo(info);
-      })
-      .catch(() => {
-        if (!cancelled) setBuildInfo(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   // Read the shared latest-version check state (deduped by key, no extra fetch)
   // so a failed update check can surface a retry instead of silently rendering
@@ -80,13 +79,13 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
     mutate: recheckUpdate,
   } = useCheckLatestVersion(enableCheckUpdates);
 
-  const displayVersion = buildInfo?.version || APP_VERSION;
-  const showServerVersion =
-    serverVersion && serverVersion !== CURRENT_VERSION && serverVersion !== displayVersion;
+  const showServerVersion = serverVersion && serverVersion !== CURRENT_VERSION;
   const isDesktop = useMemo(() => !!getElectronIpc(), []);
 
   const [updaterState, setUpdaterState] = useState<UpdaterState>({ stage: 'idle' });
   const [buildChannel, setBuildChannel] = useState<string | null>(null);
+  const stagedCoreUpdate = useStagedCoreUpdate(isDesktop);
+  const [isApplyingCoreUpdate, setIsApplyingCoreUpdate] = useState(false);
 
   useEffect(() => {
     if (!isDesktop) return;
@@ -102,8 +101,16 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
     setUpdaterState(state);
   });
 
-  const deployChannel = buildInfo?.channel || null;
-  const gitSha = buildInfo?.gitSha || null;
+  useWatchBroadcast('coreUpdateDeferred', () => setIsApplyingCoreUpdate(false));
+
+  const applyStagedCoreUpdate = async () => {
+    setIsApplyingCoreUpdate(true);
+    // On success the app relaunches or the window reloads, so keep the loading state.
+    const applied = await applyCoreUpdate(() =>
+      toast.error(t('updater.rendererUpdateError', { ns: 'electron' })),
+    );
+    if (!applied) setIsApplyingCoreUpdate(false);
+  };
 
   const devDockGestureEnabled = import.meta.env.PROD && canAccessDevDock;
 
@@ -115,25 +122,15 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
     if (result.completed) toggleDevDockUnlocked();
   };
 
-  const handleCopySha = async () => {
-    if (!gitSha) return;
-    try {
-      await navigator.clipboard.writeText(gitSha);
-      message.success(t('upgradeVersion.shaCopied'));
-    } catch {
-      // ignore clipboard failures
-    }
-  };
-
   const renderUpdateButton = () => {
     if (!isDesktop) {
       if (hasNewVersion) {
         return (
-          <WorkspaceLink escape style={{ flex: 1 }} to={CHANGELOG_PATH}>
-            <Button block={mobile} type={'primary'}>
+          <a href={MANUAL_UPGRADE_URL} rel="noreferrer" style={{ flex: 1 }} target="_blank">
+            <Button block={mobile} variant={'primary'}>
               {t('upgradeVersion.action')}
             </Button>
-          </WorkspaceLink>
+          </a>
         );
       }
       // A failed update check must not read as "up to date" — offer a retry.
@@ -148,6 +145,30 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
     }
 
     const { stage, progress } = updaterState;
+
+    // The shell updater only knows full app releases: once it settles on
+    // "up to date" (or fails, or cannot self-update), a downloaded core OTA
+    // update is still pending and must not be hidden behind "Already Up to Date".
+    // An in-flight or downloaded app release still takes precedence.
+    if (
+      stagedCoreUpdate &&
+      stage !== 'checking' &&
+      stage !== 'downloading' &&
+      stage !== 'downloaded'
+    ) {
+      return (
+        <Button
+          block={mobile}
+          loading={isApplyingCoreUpdate}
+          variant="primary"
+          onClick={() => void applyStagedCoreUpdate()}
+        >
+          {stagedCoreUpdate.applyMode === 'relaunch'
+            ? t('restartToUpdate')
+            : t('updater.upgradeNow', { ns: 'electron' })}
+        </Button>
+      );
+    }
 
     switch (stage) {
       case 'checking': {
@@ -167,7 +188,11 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
       }
       case 'downloaded': {
         return (
-          <Button block={mobile} type="primary" onClick={() => void autoUpdateService.installNow()}>
+          <Button
+            block={mobile}
+            variant="primary"
+            onClick={() => void autoUpdateService.installNow()}
+          >
             {t('restartToUpdate')}
           </Button>
         );
@@ -177,6 +202,17 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
           <Button disabled block={mobile}>
             {t('alreadyUpToDate')}
           </Button>
+        );
+      }
+      // snap / tar.gz / a runtime-less AppImage cannot replace themselves, so the
+      // only honest action is sending the user to a fresh build.
+      case 'unsupported': {
+        return (
+          <Tooltip title={t('updateUnsupported.desc')}>
+            <a href={DOWNLOAD_URL.default} rel="noreferrer" style={{ flex: 1 }} target="_blank">
+              <Button block={mobile}>{t('updateUnsupported.action')}</Button>
+            </a>
+          </Tooltip>
         );
       }
       default: {
@@ -202,7 +238,7 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
           <Block
             clickable
             align={'center'}
-            className={styles.logo}
+            className={stylex.props(styles.logo).className}
             height={64}
             justify={'center'}
             width={64}
@@ -211,34 +247,18 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
           </Block>
         </a>
         <Flexbox align={'flex-start'} gap={6}>
-          <div style={{ fontSize: 18, fontWeight: 'bolder' }}>{BRANDING_NAME}</div>
-          <Flexbox gap={6} horizontal={!mobile} wrap={'wrap'}>
+          <div style={{ fontSize: 18, fontWeight: 'bolder' }}>
+            {getLocalizedBrandingName(i18n.language)}
+          </div>
+          <Flexbox gap={6} horizontal={!mobile}>
             <Tag
               style={{ cursor: devDockGestureEnabled ? 'pointer' : 'default' }}
               onClick={handleVersionClick}
             >
-              v{displayVersion}
+              v{APP_VERSION}
             </Tag>
 
-            {deployChannel && (
-              <Tag color={deployChannel === 'preview' ? 'gold' : 'blue'}>
-                {t('upgradeVersion.buildChannel', { channel: deployChannel })}
-              </Tag>
-            )}
-
-            {gitSha && (
-              <Tag style={{ cursor: 'pointer' }} onClick={() => void handleCopySha()}>
-                {t('upgradeVersion.gitSha', { sha: shortSha(gitSha) })}
-              </Tag>
-            )}
-
-            {buildInfo?.builtAt && (
-              <Tag>
-                {t('upgradeVersion.builtAt', {
-                  time: new Date(buildInfo.builtAt).toLocaleString(),
-                })}
-              </Tag>
-            )}
+            {isDesktop && <OtaVersionTag />}
 
             {buildChannel && buildChannel !== 'stable' && (
               <Tag color={'gold'}>
@@ -255,13 +275,20 @@ const Version = memo<{ mobile?: boolean }>(({ mobile }) => {
                 {t('upgradeVersion.newVersion', { version: `v${latestVersion}` })}
               </Tag>
             )}
+            {stagedCoreUpdate && (
+              <Tag color={'info'}>
+                {t('upgradeVersion.newVersion', {
+                  version: formatCoreVersion(stagedCoreUpdate.version),
+                })}
+              </Tag>
+            )}
           </Flexbox>
         </Flexbox>
       </Flexbox>
       <Flexbox horizontal flex={mobile ? 1 : undefined} gap={8}>
-        <WorkspaceLink escape style={{ flex: 1 }} to={CHANGELOG_PATH}>
+        <a href={CHANGELOG_URL} rel="noreferrer" style={{ flex: 1 }} target="_blank">
           <Button block={mobile}>{t('changelog')}</Button>
-        </WorkspaceLink>
+        </a>
         {renderUpdateButton()}
       </Flexbox>
     </Flexbox>

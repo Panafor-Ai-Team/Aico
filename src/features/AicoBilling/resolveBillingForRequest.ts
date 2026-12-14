@@ -6,7 +6,7 @@ import {
   getBillingSourcesAllowGateCache,
   seedBillingSourcesAllowGateCache,
 } from './billingSourcesAllowGateCache';
-import { getAicoBillingContext, setAicoBillingContext } from './store';
+import { getAicoBillingContext, matchesQueuedPayer, setAicoBillingContext } from './store';
 import {
   type AicoBillingContext,
   type AicoBillingSourcesResponse,
@@ -69,6 +69,27 @@ export const prewarmAicoBillingAllowGate = (provider: string | undefined): void 
   fetchBillingSourcesForAllowGate().catch(() => {});
 };
 
+// Never let a late wallet lookup overwrite a newer selection or redirect an
+// in-flight request to a different source.
+const checkedSelection = (
+  selected: AicoBillingContext | null,
+  data: AicoBillingSourcesResponse,
+) => {
+  const context = selected ?? preferenceToBillingContext(data);
+  const current = getAicoBillingContext();
+  if ((selected || current) && !matchesQueuedPayer(context, current))
+    throw new Error('BILLING_SOURCE_CHANGED');
+  if (selected && !findBillingSource(data.sources, selected)) {
+    throw new Error(
+      selected.source === 'organization'
+        ? 'MEMBER_BUDGET_NOT_ALLOCATED'
+        : 'PERSONAL_FUNDS_UNAVAILABLE',
+    );
+  }
+  if (!current) setAicoBillingContext(context);
+  return context;
+};
+
 export const resolveAicoBillingForRequest = async (
   provider: string,
 ): Promise<AicoBillingContext | undefined> => {
@@ -78,22 +99,19 @@ export const resolveAicoBillingForRequest = async (
   if (cached) return cached;
 
   const data = await fetchBillingSourcesForAllowGate();
-  const context = preferenceToBillingContext(data);
-  setAicoBillingContext(context);
-  return context;
+  return checkedSelection(cached, data);
 };
 
 export const assertAicoBillingAllowsChat = async (
   provider: string,
+  expectedPayer?: AicoBillingContext,
 ): Promise<AicoBillingContext | undefined> => {
   if (!isManagedProvider(provider)) return undefined;
 
+  const selected = getAicoBillingContext();
   const data = await fetchBillingSourcesForAllowGate();
-
-  const cached = getAicoBillingContext();
-  const context =
-    cached && findBillingSource(data.sources, cached) ? cached : preferenceToBillingContext(data);
-  setAicoBillingContext(context);
+  const context = checkedSelection(selected, data);
+  if (!matchesQueuedPayer(expectedPayer, context)) throw new Error('BILLING_SOURCE_CHANGED');
 
   const source = findBillingSource(data.sources, context);
   const reason = getBillingChatBlockReason(source, { trialActive: data.trialActive });

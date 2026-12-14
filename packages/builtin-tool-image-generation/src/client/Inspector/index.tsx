@@ -1,7 +1,7 @@
 'use client';
 
 import type { BuiltinInspector, BuiltinInspectorProps } from '@lobechat/types';
-import { createStaticStyles, cx } from 'antd-style';
+import { createStaticStyles, cx } from '@lobehub/ui';
 import { ImageIcon, ListTree, RefreshCw, SlidersHorizontal } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,7 @@ import { highlightTextStyles, inspectorTextStyles, shinyTextStyles } from '@/sty
 
 import type { GenerateImageState } from '../../types';
 import { ImageGenerationApiName } from '../../types';
-import { formatImageGenerationModelLabel } from '../displayModel';
+import { getGenerateImageLabelTense } from './generateImageLabel';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chip: css`
@@ -61,7 +61,6 @@ const compactId = (id: string) => (id.length > 14 ? `${id.slice(0, 7)}…${id.sl
 
 interface ImageGenerationInspectorArgs {
   generationId?: unknown;
-  imageNum?: unknown;
   model?: unknown;
   prompt?: unknown;
   provider?: unknown;
@@ -87,47 +86,38 @@ const apiMeta = {
 };
 
 const ImageGenerationInspector = memo<
-  BuiltinInspectorProps<ImageGenerationInspectorArgs, GenerateImageState>
+  BuiltinInspectorProps<ImageGenerationInspectorArgs, Partial<GenerateImageState>>
 >(({ apiName, args, partialArgs, isArgumentsStreaming, isLoading, pluginState }) => {
   const { t } = useTranslation('plugin');
   const currentArgs = { ...partialArgs, ...args };
-  // Prefer resolved model from pluginState after the runtime pins the default;
-  // never surface the managed provider id (openrouter / aico).
-  const model = formatImageGenerationModelLabel(
-    stringValue(currentArgs.model) ?? pluginState?.model,
-    stringValue(currentArgs.provider) ?? pluginState?.provider,
-  );
-  const prompt = stringValue(currentArgs.prompt) ?? pluginState?.prompt;
+  const provider = stringValue(currentArgs.provider);
+  const model = stringValue(currentArgs.model);
+  const prompt = stringValue(currentArgs.prompt);
   const generationId = stringValue(currentArgs.generationId);
   const meta = apiMeta[apiName as ImageGenerationApiName] ?? apiMeta.generateImage;
-  const imageNum = typeof currentArgs.imageNum === 'number' ? currentArgs.imageNum : undefined;
-  const label = t(`builtins.lobe-image-generation.apiName.${apiName}`, {
-    defaultValue: meta.defaultLabel,
-  });
+  const isGenerateImage = apiName === ImageGenerationApiName.generateImage;
+  const isRunning = isArgumentsStreaming || isLoading;
+  // The canvas below carries model / count / status, so this row only names the
+  // action — and switches tense so old history doesn't read as still running.
+  const tense = getGenerateImageLabelTense(isRunning, pluginState);
+  const label = isGenerateImage
+    ? tense === 'neutral'
+      ? t('builtins.lobe-image-generation.apiName.generateImage')
+      : t(`builtins.lobe-image-generation.apiName.generateImage.${tense}`)
+    : t(`builtins.lobe-image-generation.apiName.${apiName}`, {
+        defaultValue: meta.defaultLabel,
+      });
   const Icon = meta.Icon;
 
   return (
-    <div
-      className={cx(
-        inspectorTextStyles.root,
-        styles.root,
-        (isArgumentsStreaming || isLoading) && shinyTextStyles.shinyText,
-      )}
-    >
+    <div className={cx(inspectorTextStyles.root, styles.root)}>
       <Icon className={styles.icon} size={14} />
-      <span className={styles.label}>{label}</span>
-      {apiName === ImageGenerationApiName.generateImage && prompt && (
+      <span className={cx(styles.label, isRunning && shinyTextStyles.shinyText)}>{label}</span>
+      {isGenerateImage && prompt && (
         <span className={cx(highlightTextStyles.primary, styles.prompt)}>{prompt}</span>
       )}
-      {apiName === ImageGenerationApiName.generateImage && imageNum && imageNum > 1 && (
-        <span className={styles.chip}>
-          {t('builtins.lobe-image-generation.render.generatedCount', {
-            count: imageNum,
-            defaultValue: '{{count}} images',
-          })}
-        </span>
-      )}
-      {model && <span className={styles.chip}>{model}</span>}
+      {!isGenerateImage && provider && <span className={styles.chip}>{provider}</span>}
+      {!isGenerateImage && model && <span className={styles.chip}>{model}</span>}
       {apiName === ImageGenerationApiName.getImageGenerationStatus && generationId && (
         <span className={styles.chip}>{compactId(generationId)}</span>
       )}

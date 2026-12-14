@@ -15,7 +15,11 @@ vi.mock('react-router', () => ({
   useSearchParams: () => [{ get: mockSearchParamsGet }],
 }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({
+vi.mock('@lobehub/ui', () => ({
+  Checkbox: () => null,
+  Text: () => null,
+  confirmModal: vi.fn(),
+  createStaticStyles: () => ({}),
   toast: { error: mockMessageError, success: vi.fn() },
 }));
 
@@ -26,6 +30,7 @@ vi.mock('@/libs/better-auth/auth-client', () => ({
 
 vi.mock('@lobechat/business-const', () => ({
   BRANDING_NAME: 'Panachat',
+  ORG_NAME: 'Panachat',
 }));
 
 vi.mock('@/business/client/hooks/useBusinessSignup', () => ({

@@ -1,9 +1,8 @@
 import { AGENT_CHAT_TOPIC_URL, AGENT_CHAT_URL } from '@lobechat/const';
-import { toast } from '@lobehub/ui/base-ui';
-import { useCallback, useRef, useState } from 'react';
+import { toast } from '@lobehub/ui';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
 import { buildTaskHandoffPath } from '@/features/AgentTaskManager/taskHandoff';
 import { getDraft, saveDraft } from '@/features/ChatInput/draftStorage';
@@ -22,10 +21,12 @@ import { fileChatSelectors, useFileStore } from '@/store/file';
 import { useGlobalStore } from '@/store/global';
 import { useHomeStore } from '@/store/home';
 import { useTaskStore } from '@/store/task';
-import type { UploadFileItem } from '@/types/files/upload';
+import { appendEditorDocument } from '@/utils/appendEditorDocument';
 
 import { useResolvedHomeAgentId } from '../AgentSelect/useResolvedHomeAgentId';
 import type { HomeMode } from '../types';
+import { HOME_UPLOAD_CONTEXT_KEY } from './constants';
+import { appendTaskAttachments } from './taskAttachments';
 import { taskNameFromMessage } from './taskName';
 
 /**
@@ -33,41 +34,6 @@ import { taskNameFromMessage } from './taskName';
  * message doesn't carry the cosmetic suffix.
  */
 const stripHintEllipsis = (hint: string): string => hint.replace(/\s*(?:\.{3,}|…)\s*$/, '').trim();
-
-/**
- * Task attachments live in the instruction's Lexical state — the server
- * recovers fileIds from it (`extractFileIdsFromEditorData`) and forwards them
- * to the agent on every run. The home composer keeps picked files in a
- * separate store, so fold them in before the task row is written.
- */
-const withUploadedFiles = (editorData: unknown, files: UploadFileItem[]): unknown => {
-  const uploaded = files.filter((file) => !!file.fileUrl);
-  if (uploaded.length === 0) return editorData;
-
-  const data = (editorData ?? {}) as { root?: Record<string, unknown> };
-  const root = data.root ?? { children: [], type: 'root', version: 1 };
-  const existing = Array.isArray(root.children) ? root.children : [];
-
-  const paragraphs = uploaded.map((file) => ({
-    children: [
-      {
-        fileUrl: file.fileUrl,
-        name: file.file?.name || file.id,
-        size: file.file?.size,
-        status: 'uploaded',
-        type: 'file',
-        version: 1,
-      },
-    ],
-    direction: 'ltr',
-    format: '',
-    indent: 0,
-    type: 'paragraph',
-    version: 1,
-  }));
-
-  return { ...data, root: { ...root, children: [...paragraphs, ...existing] } };
-};
 
 /**
  * Make sure the agent's config is hydrated into `agentMap` before we call
@@ -86,22 +52,6 @@ const ensureAgentConfigLoaded = async (agentId: string): Promise<void> => {
 };
 
 type EditorDocument = Record<string, unknown>;
-
-/**
- * Append `extra`'s top-level blocks after `base`'s. Both are serialized
- * editor states (`{ root: { children } }`); when either has another shape,
- * `base` is returned untouched so content the user already has is never lost.
- */
-const appendEditorDocument = (base: EditorDocument, extra: EditorDocument): EditorDocument => {
-  const baseRoot = base.root as { children?: unknown } | undefined;
-  const extraRoot = extra.root as { children?: unknown } | undefined;
-  if (!Array.isArray(baseRoot?.children) || !Array.isArray(extraRoot?.children)) return base;
-
-  return {
-    ...base,
-    root: { ...baseRoot, children: [...baseRoot.children, ...extraRoot.children] },
-  };
-};
 
 /**
  * Put a refused Home send back in the composer of the conversation it moved to.
@@ -153,17 +103,13 @@ const restoreRefusedSendToConversation = ({
   saveDraft(draftKey, existingDraft ? appendEditorDocument(existingDraft, editorData) : editorData);
 };
 
-interface PendingTaskRun {
-  agentId: string;
-  identifier: string;
-  instruction: string;
-  workspaceId: string | null;
-}
-
 export const useSend = (mode: HomeMode = 'chat') => {
+  const toggleTaskPanel = useGlobalStore((s) => s.toggleTaskAgentPanel);
+  const pending = useRef<{ key: string; identifier: string } | null>(null);
+  const submitting = useRef(false);
+  const [startingTask, setStartingTask] = useState(false);
   const { t } = useTranslation('home');
   const router = useQueryRoute();
-  const activeWorkspaceId = useActiveWorkspaceId();
   const activeWorkspaceSlug = useActiveWorkspaceSlug();
   const sendMessage = useChatStore((s) => s.sendMessage);
   const clearChatUploadFileList = useFileStore((s) => s.clearChatUploadFileList);
@@ -171,16 +117,20 @@ export const useSend = (mode: HomeMode = 'chat') => {
   const restoreChatContextSelections = useFileStore((s) => s.restoreChatContextSelections);
 
   const homeInputLoading = useHomeStore((s) => s.homeInputLoading);
-  const createTask = useTaskStore((s) => s.createTask);
-  const runTask = useTaskStore((s) => s.runTask);
-  const toggleTaskAgentPanel = useGlobalStore((s) => s.toggleTaskAgentPanel);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const pendingTaskRunRef = useRef<PendingTaskRun | null>(null);
 
   const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
   const { agentId: selectedAgentId } = useResolvedHomeAgentId();
   const agentId = selectedAgentId;
-  const contextSelectionKey = `home:${mode}:${selectedAgentId ?? 'unresolved'}`;
+  // Invalidate an in-flight handoff when the user changes modes, agents,
+  // workspaces or leaves Home. An old task must never redirect a new composer.
+  const composerVersion = useRef(0);
+  useLayoutEffect(
+    () => () => {
+      composerVersion.current += 1;
+    },
+    [activeWorkspaceSlug, mode, selectedAgentId],
+  );
+  const contextSelectionKey = `home:chat:${selectedAgentId ?? 'unresolved'}`;
   const { allowed: canCreateContent } = usePermission('create_content');
   const agentVisibility = useAgentStore((s) =>
     selectedAgentId ? s.agentMap[selectedAgentId]?.visibility : undefined,
@@ -203,7 +153,9 @@ export const useSend = (mode: HomeMode = 'chat') => {
       // `onChange`, so a fast type-then-Enter sequence can fire before the
       // cache catches up and the empty-message guard would bail incorrectly.
       const typed = (getMarkdownContent?.() ?? inputMessage ?? '').trim();
-      const fileList = fileChatSelectors.chatUploadFileList(useFileStore.getState());
+      const fileList = fileChatSelectors.chatUploadFileList(HOME_UPLOAD_CONTEXT_KEY)(
+        useFileStore.getState(),
+      );
       const contextList = fileChatSelectors.chatContextSelections(contextSelectionKey)(
         useFileStore.getState(),
       );
@@ -231,69 +183,78 @@ export const useSend = (mode: HomeMode = 'chat') => {
 
       if (!canCreateContent) return;
 
-      if ((mode === 'task' || !inputActiveMode) && !canUseResource) return;
-
-      // Task persistence does not support selected context yet. Check this
-      // before the empty-message guard so a context-only submission explains
-      // why it cannot proceed instead of appearing inert.
-      if (mode === 'task' && contextList.length > 0) {
-        toast.error(t('dashboard.task.unsupportedContext'));
-        return;
+      if (submitting.current || ((mode === 'task' || !inputActiveMode) && !canUseResource)) return;
+      if (mode === 'task') {
+        const issue = !message
+          ? 'dashboard.task.instructionRequired'
+          : contextList.length
+            ? 'dashboard.task.unsupportedContext'
+            : fileList.some((f) => f.status !== 'success' || !f.fileUrl)
+              ? 'dashboard.task.attachmentsNotReady'
+              : undefined;
+        if (issue) {
+          toast.error(t(issue));
+          return;
+        }
       }
 
       // Require input content (except for default inbox which can have files/context)
       if (!message && fileList.length === 0 && contextList.length === 0) return;
 
       let submitted = false;
+      submitting.current = true;
       try {
-        const { contextSelections, pageSelections } = buildMessageContextSelections(contextList);
-
-        // Task mode is a commitment, not a proposal: the row is written and the
-        // run is launched here. Routing it through the agent would leave both
-        // outcomes to a model that is told elsewhere not to start work on its
-        // own — pressing send in this mode IS the instruction to start.
         if (mode === 'task') {
-          // The task instruction is required server-side, so an
-          // attachment-only submission has nothing to run.
-          if (!message) {
-            toast.error(t('dashboard.task.instructionRequired'));
-            return;
-          }
           if (!selectedAgentId) return;
-          setIsSubmitting(true);
-          const pendingTaskRun = pendingTaskRunRef.current;
-          const canRetryPendingTask =
-            pendingTaskRun?.agentId === selectedAgentId &&
-            pendingTaskRun.instruction === message &&
-            pendingTaskRun.workspaceId === (activeWorkspaceId ?? null);
-
-          let taskRun = canRetryPendingTask ? pendingTaskRun : null;
-          if (!taskRun) {
-            const created = await createTask({
+          setStartingTask(true);
+          const version = composerVersion.current;
+          const { createTask, runTask } = useTaskStore.getState();
+          const key = JSON.stringify([
+            activeWorkspaceSlug,
+            selectedAgentId,
+            message,
+            editorData,
+            fileList.map((f) => f.id),
+          ]);
+          // A failed run leaves a persisted task. Retry that task only for the identical draft.
+          if (pending.current?.key !== key) {
+            const task = await createTask({
               assigneeAgentId: selectedAgentId,
-              editorData: withUploadedFiles(editorData, fileList),
+              editorData: appendTaskAttachments(editorData, message, fileList),
               instruction: message,
               name: taskNameFromMessage(message),
-              visibility: activeWorkspaceId ? 'private' : undefined,
+              visibility: activeWorkspaceSlug ? 'private' : undefined,
             });
-            if (!created?.identifier) throw new Error('Task creation returned no identifier');
-            taskRun = {
-              agentId: created.assigneeAgentId ?? selectedAgentId,
-              identifier: created.identifier,
-              instruction: message,
-              workspaceId: activeWorkspaceId ?? null,
-            };
-            pendingTaskRunRef.current = taskRun;
+            if (!task?.identifier) throw new Error('Missing created task identifier');
+            pending.current = { identifier: task.identifier, key };
           }
-
-          const result = await runTask(taskRun.identifier, undefined, { throwOnError: true });
-          if (!result?.topicId) throw new Error('Task run did not return a topic');
-          pendingTaskRunRef.current = null;
+          const result = await runTask(pending.current.identifier, undefined, {
+            throwOnError: true,
+          });
+          if (!result?.topicId) throw new Error('Missing task run topic');
+          pending.current = null;
+          if (version !== composerVersion.current) return;
+          const current = useChatStore.getState();
+          const files = useFileStore.getState();
+          if (
+            current.mainInputEditor !== mainInputEditor ||
+            (getMarkdownContent?.() ?? current.inputMessage ?? '').trim() !== typed ||
+            JSON.stringify(getEditorData?.() ?? current.mainInputEditor?.getJSONState()) !==
+              JSON.stringify(editorData) ||
+            fileChatSelectors.chatContextSelections(contextSelectionKey)(files).length ||
+            JSON.stringify(
+              fileChatSelectors
+                .chatUploadFileList(HOME_UPLOAD_CONTEXT_KEY)(files)
+                .map((f) => f.id),
+            ) !== JSON.stringify(fileList.map((f) => f.id))
+          )
+            return;
           submitted = true;
-          toggleTaskAgentPanel(true);
-          router.push(buildTaskHandoffPath(taskRun.agentId, result.topicId));
+          toggleTaskPanel(true);
+          router.push(buildTaskHandoffPath(selectedAgentId, result.topicId));
           return;
         }
+        const { contextSelections, pageSelections } = buildMessageContextSelections(contextList);
 
         switch (inputActiveMode) {
           case 'agent': {
@@ -353,39 +314,19 @@ export const useSend = (mode: HomeMode = 'chat') => {
               contexts: contextList,
               editorData,
               files: fileList,
-              // The Home editor is unmounted once the route commits. Naming it
-              // here keeps the send lifecycle's failure restore out of the
-              // conversation composer, which `onPreflightFailure` fills below —
-              // otherwise the same text lands there twice.
-              inputEditor: mainInputEditor,
               message,
               onPreflightFailure: () => {
-                restoreChatContextSelections(contextSelectionKey, contextList);
+                const draftKey = messageMapKey({ agentId: selectedAgentId, topicId: null });
+                useFileStore.getState().restoreChatUploadFileList(draftKey, fileList);
+                restoreChatContextSelections(draftKey, contextList);
                 restoreRefusedSendToConversation({
                   agentId: selectedAgentId,
                   editorData,
                   homeEditor: mainInputEditor,
                 });
-                // The Home composer's uploads were cleared with it — hand them
-                // back so a refused send does not also drop the attachments.
-                const fileStore = useFileStore.getState();
-                const attachedIds = new Set(fileStore.chatUploadFileList.map((item) => item.id));
-                const missingFiles = fileList.filter((item) => !attachedIds.has(item.id));
-                if (missingFiles.length > 0)
-                  fileStore.dispatchChatUploadFileList({ files: missingFiles, type: 'addFiles' });
               },
               onTopicCreated: (topicId) => {
                 router.replace(AGENT_CHAT_TOPIC_URL(selectedAgentId, topicId, false));
-                // The route commits as a transition, after sendMessage has already dropped
-                // the temp messages from the new-topic key; without an urgent switch the
-                // open chat paints its empty welcome state for a few frames.
-                if (useChatStore.getState().activeAgentId === selectedAgentId) {
-                  useChatStore.setState(
-                    { activeTopicId: topicId },
-                    false,
-                    'Home/useSend/switchToCreatedTopic',
-                  );
-                }
               },
               pageSelections,
             });
@@ -400,17 +341,22 @@ export const useSend = (mode: HomeMode = 'chat') => {
       } finally {
         // Preserve the complete draft when creation or execution fails. The
         // editor, files and context are one unit from the user's perspective.
+        submitting.current = false;
+        if (mode === 'task') setStartingTask(false);
         if (submitted) {
-          clearChatUploadFileList();
+          clearChatUploadFileList(
+            HOME_UPLOAD_CONTEXT_KEY,
+            fileList.map((f) => f.id),
+          );
           clearChatContextSelections(contextSelectionKey);
           mainInputEditor?.clearContent();
         }
-        setIsSubmitting(false);
       }
     },
     [
       activeWorkspaceSlug,
-      activeWorkspaceId,
+      mode,
+      toggleTaskPanel,
       sendMessage,
       clearChatContextSelections,
       restoreChatContextSelections,
@@ -418,10 +364,6 @@ export const useSend = (mode: HomeMode = 'chat') => {
       contextSelectionKey,
       router,
       currentPair,
-      mode,
-      createTask,
-      runTask,
-      toggleTaskAgentPanel,
       inboxAgentId,
       selectedAgentId,
       canUseResource,
@@ -433,7 +375,7 @@ export const useSend = (mode: HomeMode = 'chat') => {
   return {
     agentId,
     contextSelectionKey,
-    loading: homeInputLoading || isSubmitting,
+    loading: homeInputLoading || startingTask,
     send,
   };
 };

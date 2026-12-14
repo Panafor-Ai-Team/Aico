@@ -3,6 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { parseFilesConfig } from './parseFilesConfig';
 
 describe('parseFilesConfig', () => {
+  it('uses the same Gemini embedding model for all managed file indexes', () => {
+    for (const provider of ['openrouter', 'cheapvibecode']) {
+      expect(
+        parseFilesConfig(`embedding_model=${provider}/openai/text-embedding-3-small`)
+          .embeddingModel,
+      ).toEqual({ model: 'google/gemini-embedding-2', provider: 'openrouter' });
+    }
+  });
+
   it('parses full configuration correctly', () => {
     const envStr =
       'embedding_model=openai/embedding-text-3-small,reranker_model=cohere/rerank-english-v3.0,query_mode=full_text';

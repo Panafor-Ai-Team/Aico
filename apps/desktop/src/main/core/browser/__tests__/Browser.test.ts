@@ -1,3 +1,4 @@
+import type { BrowserWindowConstructorOptions } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type App as AppCore } from '../../App';
@@ -13,94 +14,9 @@ const {
   mockScreen,
   MockBrowserWindow,
   mockEnv,
-} = vi.hoisted(() => {
-  const mockBrowserWindow = {
-    center: vi.fn(),
-    close: vi.fn(),
-    focus: vi.fn(),
-    getBounds: vi.fn().mockReturnValue({ height: 600, width: 800, x: 0, y: 0 }),
-    getContentBounds: vi.fn().mockReturnValue({ height: 600, width: 800 }),
-    hide: vi.fn(),
-    isDestroyed: vi.fn().mockReturnValue(false),
-    isFocused: vi.fn().mockReturnValue(true),
-    isFullScreen: vi.fn().mockReturnValue(false),
-    isMaximized: vi.fn().mockReturnValue(false),
-    isVisible: vi.fn().mockReturnValue(true),
-    loadFile: vi.fn().mockResolvedValue(undefined),
-    loadURL: vi.fn().mockResolvedValue(undefined),
-    maximize: vi.fn(),
-    minimize: vi.fn(),
-    on: vi.fn(),
-    once: vi.fn(),
-    setBackgroundColor: vi.fn(),
-    setBounds: vi.fn(),
-    setFullScreen: vi.fn(),
-    setPosition: vi.fn(),
-    setTitleBarOverlay: vi.fn(),
-    setVibrancy: vi.fn(),
-    show: vi.fn(),
-    unmaximize: vi.fn(),
-    webContents: {
-      openDevTools: vi.fn(),
-      send: vi.fn(),
-      session: {
-        webRequest: {
-          onBeforeSendHeaders: vi.fn(),
-          onHeadersReceived: vi.fn(),
-        },
-      },
-      on: vi.fn(),
-      setWindowOpenHandler: vi.fn(),
-    },
-  };
-
-  return {
-    mockAppModule: {
-      dock: {
-        setBadge: vi.fn(),
-        show: vi.fn(),
-      },
-      getLocale: vi.fn(() => 'en-US'),
-      getPreferredSystemLanguages: vi.fn(() => ['en-US']),
-      getVersion: vi.fn(() => '1.2.3'),
-      setActivationPolicy: vi.fn(),
-      setBadgeCount: vi.fn(),
-    },
-    MockBrowserWindow: vi.fn().mockImplementation(() => mockBrowserWindow),
-    mockBrowserWindow,
-    mockEnv: {
-      externalNavigationHosts: '',
-      isDev: false,
-      isLinux: false,
-      isMac: false,
-      isMacTahoe: false,
-      isWindows: true,
-    },
-    mockIpcMain: {
-      handle: vi.fn(),
-      removeHandler: vi.fn(),
-    },
-    mockNativeTheme: {
-      off: vi.fn(),
-      on: vi.fn(),
-      shouldUseDarkColors: false,
-      themeSource: 'system',
-    },
-    mockScreen: {
-      getDisplayMatching: vi.fn().mockReturnValue({
-        workArea: { height: 1080, width: 1920, x: 0, y: 0 },
-      }),
-      getDisplayNearestPoint: vi.fn().mockReturnValue({
-        workArea: { height: 1080, width: 1920, x: 0, y: 0 },
-      }),
-      getPrimaryDisplay: vi.fn().mockReturnValue({
-        workArea: { height: 1080, width: 1920, x: 0, y: 0 },
-      }),
-    },
-    mockShell: {
-      openExternal: vi.fn().mockResolvedValue(undefined),
-    },
-  };
+} = await vi.hoisted(async () => {
+  const { createBrowserMocks } = await import('./testUtils');
+  return createBrowserMocks();
 });
 
 // Mock electron
@@ -111,16 +27,6 @@ vi.mock('electron', () => ({
   nativeTheme: mockNativeTheme,
   screen: mockScreen,
   shell: mockShell,
-}));
-
-// Mock logger
-vi.mock('@/utils/logger', () => ({
-  createLogger: () => ({
-    debug: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-  }),
 }));
 
 // Mock constants
@@ -215,6 +121,12 @@ describe('Browser', () => {
     };
 
     mockApp = {
+      i18n: { ns: () => (key: string) => key },
+      coreUpdateManager: {
+        pauseForUnloadConfirmation: vi.fn(() => false),
+        resolveUnloadConfirmation: vi.fn(() => true),
+        handleUnloadPrevented: vi.fn(),
+      },
       browserManager: {
         retrieveByIdentifier: vi.fn(),
       },
@@ -294,6 +206,18 @@ describe('Browser', () => {
       expect(MockBrowserWindow).toHaveBeenCalled();
     });
 
+    it('tells the renderer to expose stores while remote debugging is on', () => {
+      const rendererArgs = (call: unknown[] | undefined) =>
+        (call?.[0] as BrowserWindowConstructorOptions).webPreferences?.additionalArguments;
+
+      expect(rendererArgs(MockBrowserWindow.mock.calls[0])).not.toContain('--lobe-expose-stores');
+
+      mockAppModule.commandLine.hasSwitch.mockReturnValueOnce(true);
+      new Browser({ ...defaultOptions, identifier: 'debug-window' }, mockApp);
+
+      expect(rendererArgs(MockBrowserWindow.mock.lastCall)).toContain('--lobe-expose-stores');
+    });
+
     it('loads the renderer directly without a splash-page navigation', async () => {
       await vi.waitFor(() => {
         expect(mockBrowserWindow.loadURL).toHaveBeenCalledWith(
@@ -334,6 +258,46 @@ describe('Browser', () => {
   });
 
   describe('retrieveOrInitialize', () => {
+    const firstFrameSignals = () => ({
+      loadingScreenPainted: mockBrowserWindow.webContents.ipc.once.mock.calls.findLast(
+        ([channel]: [string]) => channel === 'desktop:loading-screen-painted',
+      )?.[1],
+      readyToShow: mockBrowserWindow.once.mock.calls.findLast(
+        ([event]: [string]) => event === 'ready-to-show',
+      )?.[1],
+    });
+
+    it('should show the window once the preload reports the loading screen painted', () => {
+      new Browser({ ...defaultOptions, showOnInit: true }, mockApp);
+      expect(mockBrowserWindow.show).not.toHaveBeenCalled();
+
+      const { loadingScreenPainted, readyToShow } = firstFrameSignals();
+      loadingScreenPainted();
+      expect(mockBrowserWindow.show).toHaveBeenCalledTimes(1);
+
+      readyToShow();
+      expect(mockBrowserWindow.show).toHaveBeenCalledTimes(1);
+    });
+
+    it('should fall back to ready-to-show when the paint report never arrives', () => {
+      new Browser({ ...defaultOptions, showOnInit: true }, mockApp);
+
+      const { loadingScreenPainted, readyToShow } = firstFrameSignals();
+      readyToShow();
+      expect(mockBrowserWindow.show).toHaveBeenCalledTimes(1);
+
+      loadingScreenPainted();
+      expect(mockBrowserWindow.show).toHaveBeenCalledTimes(1);
+    });
+
+    it('should not show the window when showOnInit is unset', () => {
+      const { loadingScreenPainted, readyToShow } = firstFrameSignals();
+      loadingScreenPainted();
+      readyToShow();
+
+      expect(mockBrowserWindow.show).not.toHaveBeenCalled();
+    });
+
     it('should restore window size from store', () => {
       mockStoreManagerGet.mockImplementation((key: string) => {
         if (key === 'windowSize_test-window') {
@@ -349,6 +313,32 @@ describe('Browser', () => {
         expect.objectContaining({
           height: 700,
           width: 900,
+        }),
+      );
+    });
+
+    it('should prefer the requested initial size when state restoration is disabled', () => {
+      mockStoreManagerGet.mockImplementation((key: string) => {
+        if (key === 'windowSize_test-window') {
+          return { height: 700, width: 900 };
+        }
+        return undefined;
+      });
+
+      new Browser(
+        {
+          ...defaultOptions,
+          height: 954,
+          restoreWindowState: false,
+          width: 1432,
+        },
+        mockApp,
+      );
+
+      expect(MockBrowserWindow).toHaveBeenCalledWith(
+        expect.objectContaining({
+          height: 954,
+          width: 1432,
         }),
       );
     });
@@ -614,13 +604,27 @@ describe('Browser', () => {
       );
     });
 
-    it('should load error page on failure', async () => {
+    it('should load error page on failure with resolved locale query', async () => {
       autoLoadUrlSpy?.mockRestore();
       mockBrowserWindow.loadURL.mockRejectedValueOnce(new Error('Load failed'));
 
       await browser.loadUrl('/test-path');
 
-      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html');
+      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html', {
+        query: { lng: 'en-US' },
+      });
+    });
+
+    it('should pass stored Persian locale to error page on failure', async () => {
+      autoLoadUrlSpy?.mockRestore();
+      vi.mocked(mockApp.storeManager.get).mockReturnValue('fa-IR');
+      mockBrowserWindow.loadURL.mockRejectedValueOnce(new Error('Load failed'));
+
+      await browser.loadUrl('/test-path');
+
+      expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html', {
+        query: { lng: 'fa-IR' },
+      });
     });
 
     it('should setup retry handler on error', async () => {
@@ -732,6 +736,37 @@ describe('Browser', () => {
 
         leaveHandler();
         expect(mockBrowserWindow.setVibrancy).toHaveBeenLastCalledWith('sidebar');
+      });
+    });
+
+    describe('visibility events', () => {
+      it.each([
+        ['hide', false, false, false],
+        ['minimize', true, true, false],
+        ['show', true, false, true],
+        ['restore', true, false, true],
+      ])('should broadcast visibility on %s', (event, isVisible, isMinimized, visible) => {
+        mockBrowserWindow.isVisible.mockReturnValue(isVisible);
+        mockBrowserWindow.isMinimized.mockReturnValue(isMinimized);
+        mockBrowserWindow.on.mock.calls.find((call) => call[0] === event)?.[1]();
+        const sent = { visible };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
+      });
+
+      it('should tell a freshly loaded page whether its window is hidden', () => {
+        mockBrowserWindow.isVisible.mockReturnValue(false);
+        const call = mockBrowserWindow.webContents.on.mock.calls.find(
+          (c) => c[0] === 'did-finish-load',
+        );
+        call?.[1]();
+        const sent = { visible: false };
+        expect(mockBrowserWindow.webContents.send).toHaveBeenLastCalledWith(
+          'windowVisibilityChanged',
+          sent,
+        );
       });
     });
 
@@ -901,95 +936,6 @@ describe('Browser', () => {
       browser.reapplyVisualEffects();
 
       expect(mockBrowserWindow.setBackgroundColor).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('will-prevent-unload event handling', () => {
-    let willPreventUnloadHandler: (e: any) => void;
-
-    beforeEach(() => {
-      // Get the will-prevent-unload handler registered during initialization
-      willPreventUnloadHandler = mockBrowserWindow.webContents.on.mock.calls.find(
-        (call) => call[0] === 'will-prevent-unload',
-      )?.[1];
-    });
-
-    it('should call preventDefault when app is quitting', () => {
-      (mockApp as any).isQuiting = true;
-      const mockEvent = { preventDefault: vi.fn() };
-
-      expect(willPreventUnloadHandler).toBeDefined();
-      willPreventUnloadHandler(mockEvent);
-
-      expect(mockEvent.preventDefault).toHaveBeenCalled();
-    });
-
-    it('should not call preventDefault when app is not quitting', () => {
-      (mockApp as any).isQuiting = false;
-      const mockEvent = { preventDefault: vi.fn() };
-
-      expect(willPreventUnloadHandler).toBeDefined();
-      willPreventUnloadHandler(mockEvent);
-
-      expect(mockEvent.preventDefault).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('top-level navigation handling', () => {
-    let willNavigateHandler: (event: any, url: string) => void;
-
-    beforeEach(() => {
-      willNavigateHandler = mockBrowserWindow.webContents.on.mock.calls.find(
-        (call) => call[0] === 'will-navigate',
-      )?.[1];
-    });
-
-    it('should open configured external navigation hosts in system browser', () => {
-      mockEnv.externalNavigationHosts = 'stripe.com';
-      const mockEvent = { preventDefault: vi.fn() };
-
-      expect(willNavigateHandler).toBeDefined();
-      willNavigateHandler(mockEvent, 'https://checkout.stripe.com/c/pay/session_id');
-
-      expect(mockEvent.preventDefault).toHaveBeenCalled();
-      expect(mockShell.openExternal).toHaveBeenCalledWith(
-        'https://checkout.stripe.com/c/pay/session_id',
-      );
-    });
-
-    it('should allow internal result routes in the app window', () => {
-      mockEnv.externalNavigationHosts = 'stripe.com';
-      const mockEvent = { preventDefault: vi.fn() };
-
-      expect(willNavigateHandler).toBeDefined();
-      willNavigateHandler(mockEvent, 'http://localhost:3000/payment/upgrade-success');
-
-      expect(mockEvent.preventDefault).not.toHaveBeenCalled();
-      expect(mockShell.openExternal).not.toHaveBeenCalled();
-    });
-  });
-
-  describe('window open handling', () => {
-    let windowOpenHandler: (details: { url: string }) => { action: string };
-
-    beforeEach(() => {
-      windowOpenHandler = mockBrowserWindow.webContents.setWindowOpenHandler.mock.calls.at(-1)?.[0];
-    });
-
-    it('should open web URLs in the system browser', () => {
-      expect(windowOpenHandler).toBeDefined();
-
-      expect(windowOpenHandler({ url: 'https://github.com/lobehub/lobehub' })).toEqual({
-        action: 'deny',
-      });
-      expect(mockShell.openExternal).toHaveBeenCalledWith('https://github.com/lobehub/lobehub');
-    });
-
-    it('should deny renderer-origin URLs instead of handing them to the OS', () => {
-      expect(windowOpenHandler({ url: 'app://renderer/verify/run-1' })).toEqual({
-        action: 'deny',
-      });
-      expect(mockShell.openExternal).not.toHaveBeenCalled();
     });
   });
 });

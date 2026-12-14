@@ -1,10 +1,7 @@
 'use client';
 
-import type { FormGroupItemType } from '@lobehub/ui';
-import { Flexbox, Form, Icon, Text } from '@lobehub/ui';
-import { Alert, toast } from '@lobehub/ui/base-ui';
-import { Breadcrumb as AntBreadcrumb } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Alert, Breadcrumb, createStaticStyles, Flexbox, Icon, Text, toast } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { ChevronRight, InfoIcon, UsersIcon } from 'lucide-react';
 import { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -21,6 +18,7 @@ import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath
 import type { PermissionResourceType } from '@/services/resourcePermission';
 import { isForbiddenError } from '@/utils/forbiddenError';
 
+import { AddCollaboratorButton, CollaboratorList } from './Collaborators';
 import PolicySelect from './PolicySelect';
 import { useAccessLevelOptions } from './useAccessLevelOptions';
 import { useResourcePermission } from './useResourcePermission';
@@ -32,13 +30,7 @@ const styles = createStaticStyles(({ css }) => ({
     display: flex;
   `,
   breadcrumb: css`
-    ol {
-      align-items: center;
-    }
-
-    li,
-    .ant-breadcrumb-link,
-    .ant-breadcrumb-link > a {
+    a {
       display: flex;
       align-items: center;
     }
@@ -58,6 +50,8 @@ interface ResourceAccessPageProps {
    * framing.
    */
   copy: {
+    /** Shown under the Collaborators group title when `showCollaborators` is on. */
+    collaboratorsDesc?: string;
     generalAccessDesc: string;
     privateHint: string;
     privateNotice: string;
@@ -70,6 +64,12 @@ interface ResourceAccessPageProps {
   /** Display name for the breadcrumb; omitted while it loads. */
   resourceName?: string | null;
   resourceType: PermissionResourceType;
+  /**
+   * Render the per-user Collaborators group below General access. Off by
+   * default — only resource types whose flows support per-user grants
+   * (knowledge bases today) turn it on.
+   */
+  showCollaborators?: boolean;
 }
 
 /**
@@ -80,14 +80,20 @@ interface ResourceAccessPageProps {
  * published (the server stores it ahead of publishing).
  */
 const ResourceAccessPage = memo<ResourceAccessPageProps>(
-  ({ copy, redirectPath, resourceHomePath, resourceId, resourceName, resourceType }) => {
+  ({
+    copy,
+    redirectPath,
+    resourceHomePath,
+    resourceId,
+    resourceName,
+    resourceType,
+    showCollaborators,
+  }) => {
     const { t } = useTranslation('setting');
     const navigate = useWorkspaceAwareNavigate();
     const activeWorkspaceSlug = useActiveWorkspaceSlug();
-    const { data, error, isLoading, mutate, setAccessLevel, updating } = useResourcePermission(
-      resourceType,
-      resourceId,
-    );
+    const { data, error, isConfirmed, isLoading, mutate, setAccessLevel, updating } =
+      useResourcePermission(resourceType, resourceId);
 
     const isPrivate = data?.visibility === 'private';
     const accessOptions = useAccessLevelOptions({
@@ -95,19 +101,20 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
       isPrivate,
       resourceType,
     });
+    const form = useForm();
 
     // Managing member access is a manager-only surface, like Agent's page: a
     // non-manager (or a private resource that is not the caller's) gets a
-    // reason toast and lands back where they came from.
-    const isDenied =
-      (!!error && isForbiddenError(error)) || (!isLoading && !!data && !data.canManage);
+    // reason toast and lands back where they came from. A persisted record may
+    // predate a grant, so only a record re-fetched this session redirects.
+    const isDenied = (!!error && isForbiddenError(error)) || (isConfirmed && !data?.canManage);
     useEffect(() => {
       if (!isDenied) return;
       toast.error(t('permission.noManagePermission'));
       navigate(redirectPath, { replace: true });
     }, [isDenied, navigate, redirectPath, t]);
 
-    const accessGroup: FormGroupItemType = {
+    const accessGroup: FormGroupItem = {
       children: [
         {
           avatar: (
@@ -130,12 +137,22 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
       title: t('permission.page.memberGroup'),
     };
 
+    const formGroups: FormGroupItem[] = [accessGroup];
+    if (showCollaborators) {
+      formGroups.push({
+        children: <CollaboratorList resourceId={resourceId} resourceType={resourceType} />,
+        desc: copy.collaboratorsDesc,
+        extra: <AddCollaboratorButton resourceId={resourceId} resourceType={resourceType} />,
+        title: t('permission.collaborators.title'),
+      });
+    }
+
     return (
       <Flexbox height={'100%'} width={'100%'}>
         <NavHeader
           styles={{ left: { paddingInlineStart: 24 } }}
           left={
-            <AntBreadcrumb
+            <Breadcrumb
               className={styles.breadcrumb}
               separator={<Icon icon={ChevronRight} size={14} />}
               items={[
@@ -186,7 +203,7 @@ const ResourceAccessPage = memo<ResourceAccessPageProps>(
                       type={'info'}
                     />
                   ) : null}
-                  <Form items={[accessGroup]} itemsType={'group'} {...FORM_STYLE} />
+                  <Form form={form} items={formGroups} itemsType={'group'} {...FORM_STYLE} />
                 </>
               )}
             </Flexbox>

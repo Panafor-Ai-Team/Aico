@@ -6,9 +6,17 @@
  * keys after the provider's secret format changes.
  */
 import { uuid } from '@lobechat/utils';
-import { Block, Flexbox, Text } from '@lobehub/ui';
-import { Button, confirmModal, Select, toast } from '@lobehub/ui/base-ui';
-import { Form, InputNumber } from 'antd';
+import {
+  Block,
+  Button,
+  confirmModal,
+  Flexbox,
+  InputNumber,
+  Select,
+  Text,
+  toast,
+} from '@lobehub/ui';
+import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -37,24 +45,22 @@ const usd = (n: number | string) => `$${Number(n).toFixed(2)}`;
 
 export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) => {
   const { t } = useTranslation('aico');
-  const [form] = Form.useForm<{ amountUsd?: number; description?: string; userId?: string }>();
   const [busy, setBusy] = useState(false);
   const [reissuing, setReissuing] = useState(false);
   // Held across a failed attempt so a retry resolves to the same debit.
   const idempotencyKeyRef = useRef<string | null>(null);
-  const selectedId = Form.useWatch('userId', form);
-  const selected = wallets.find((w) => w.userId === selectedId);
 
   const submit = (values: { amountUsd?: number; description?: string; userId?: string }) => {
-    if (!values.userId || !values.amountUsd || !selected) return;
+    const targetWallet = wallets.find((w) => w.userId === values.userId);
+    if (!values.userId || !values.amountUsd || !targetWallet) return;
     const amountUsd = values.amountUsd.toFixed(6);
-    const after = Math.max(0, Number(selected.availableUsd) - values.amountUsd);
+    const after = Math.max(0, Number(targetWallet.availableUsd) - values.amountUsd);
     confirmModal({
       content: t('platform.debit.confirm', {
         after: usd(after),
         amount: usd(amountUsd),
-        available: usd(selected.availableUsd),
-        user: selected.email || selected.username || selected.userId,
+        available: usd(targetWallet.availableUsd),
+        user: targetWallet.email || targetWallet.username || targetWallet.userId,
       }),
       okButtonProps: { danger: true },
       okText: t('platform.debit.submit'),
@@ -66,7 +72,7 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
             amountUsd,
             description: values.description!,
             idempotencyKey: idempotencyKeyRef.current,
-            userId: values.userId,
+            userId: values.userId!,
           });
           idempotencyKeyRef.current = null;
           toast.success(
@@ -75,7 +81,8 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
               key: result.keyStatus,
             }),
           );
-          form.resetFields(['amountUsd', 'description']);
+          form.resetField('amountUsd');
+          form.resetField('description');
           await Promise.all([onChanged(), refreshManualReasons('debit')]);
         } catch (err) {
           toastAicoError(err, t, 'platform.debit.failed');
@@ -86,6 +93,15 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
       title: t('platform.debit.confirmTitle'),
     });
   };
+
+  const form = useForm<{ amountUsd?: number; description?: string; userId?: string }>({
+    onSubmit: submit,
+    onValuesChange: () => {
+      idempotencyKeyRef.current = null;
+    },
+  });
+  const selectedId = useWatch(form, 'userId');
+  const selected = wallets.find((w) => w.userId === selectedId);
 
   const reissueAll = () =>
     confirmModal({
@@ -120,15 +136,8 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
         <Flexbox gap={16}>
           <Text strong>{t('platform.debit.title')}</Text>
           <Text type="secondary">{t('platform.debit.hint')}</Text>
-          <Form
-            form={form}
-            layout="vertical"
-            onFinish={submit}
-            onValuesChange={() => {
-              idempotencyKeyRef.current = null;
-            }}
-          >
-            <Form.Item label={t('platform.userId')} name="userId" rules={[{ required: true }]}>
+          <Form form={form} layout="vertical" variant="plain">
+            <Form.Field required label={t('platform.userId')} name="userId">
               <Select
                 showSearch
                 placeholder={t('platform.userIdPlaceholder')}
@@ -138,20 +147,19 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
                   value: w.userId,
                 }))}
               />
-            </Form.Item>
-            <Form.Item
+            </Form.Field>
+            <Form.Field
+              required
               label={t('platform.amountUsd')}
               name="amountUsd"
-              rules={[
-                { required: true, type: 'number', min: 0.000_001 },
-                {
-                  validator: async (_, value?: number) => {
-                    if (selected && value && value > Number(selected.availableUsd)) {
-                      throw new Error(t('platform.debit.tooMuch'));
-                    }
-                  },
-                },
-              ]}
+              validate={(value?: number) => {
+                if (typeof value !== 'number' || value < 0.000_001) {
+                  return t('platform.amountUsd');
+                }
+                if (selected && value > Number(selected.availableUsd)) {
+                  return t('platform.debit.tooMuch');
+                }
+              }}
             >
               <InputNumber
                 max={1_000_000}
@@ -160,14 +168,17 @@ export const UserDebitSection = ({ wallets, onChanged }: UserDebitSectionProps) 
                 step={0.01}
                 style={{ width: 200 }}
               />
-            </Form.Item>
-            <Form.Item
+            </Form.Field>
+            <Form.Field
+              required
               label={t('platform.description')}
               name="description"
-              rules={[{ required: true, whitespace: true }]}
+              validate={(value?: string) => {
+                if (!value || !value.trim()) return t('platform.description');
+              }}
             >
               <ManualReasonInput kind="debit" />
-            </Form.Item>
+            </Form.Field>
             <Button danger htmlType="submit" loading={busy}>
               {t('platform.debit.submit')}
             </Button>

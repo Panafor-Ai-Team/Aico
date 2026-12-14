@@ -37,7 +37,10 @@ const cvcPricing = (coefficient: number) => ({
 
 /** CVC uses a single OpenAI-shaped `reasoning_effort` field for thinking level. */
 const reasoningEffortSettings = {
-  extendParams: ['reasoningEffort' as const],
+  reasoningEffort: {
+    default: 'medium' as const,
+    levels: ['low', 'medium', 'high'] as ('low' | 'medium' | 'high')[],
+  },
 };
 
 // Served abilities are stamped at serve time (`withCheapVibeCodeChatAbilities`)
@@ -71,10 +74,10 @@ const cheapvibecodeChatModels: AIChatModelCard[] = [
   {
     abilities: { functionCall: true, reasoning: true, vision: true },
     contextWindowTokens: 1_050_000,
-    description:
-      'Reasoning model at flash pricing. Measured charges run ~44% above the published coefficient.',
+    description: 'Fast reasoning model at flash pricing.',
     displayName: 'DeepSeek V4.1 Flash',
-    id: 'deepseek-v4.1-flash',
+    enabled: true,
+    id: 'deepseek-v4.1-flash-1017',
     pricing: cvcPricing(0.3),
     settings: reasoningEffortSettings,
     type: 'chat',
@@ -121,6 +124,7 @@ const cheapvibecodeChatModels: AIChatModelCard[] = [
     abilities: { functionCall: true, reasoning: true, vision: true },
     contextWindowTokens: 1_050_000,
     displayName: 'Gemini 3.8 Flash',
+    enabled: true,
     id: 'gemini-3.8-flash',
     pricing: cvcPricing(2),
     settings: reasoningEffortSettings,

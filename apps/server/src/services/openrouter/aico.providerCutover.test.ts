@@ -1,5 +1,5 @@
 /**
- * Phase 4 — flipping `AICO_MANAGED_PROVIDER` from one gateway to another.
+ * Migrating historical OpenRouter keys to the CVC generation gateway.
  *
  * A cutover is the one moment when a row can hold a live key that authenticates
  * against nothing: the credential is real, the gateway it belongs to is no
@@ -8,10 +8,10 @@
  * what the subject has already spent — a fresh full-size key would re-grant
  * money that was sold once already.
  *
- * The retired key is deliberately left alive upstream. Rolling back has to be
- * an env change, not a restore.
+ * The new gateway cannot manage the retired key.
  */
 // @vitest-environment node
+import { DEFAULT_MODEL } from '@lobechat/business-const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
@@ -229,14 +229,14 @@ describe('provider cutover — personal wallet', () => {
     expect(after.keyId).not.toBe(first.keyId);
     const wallet = await readWallet();
     expect(wallet?.managedKeyProviderId).toBe('cheapvibecode');
-    // $10 billed bought $10/1.2 of raw capacity; $4 raw of it is gone.
+    // Purchased capacity is independent of the key used to meter it.
     expect(Number(wallet?.rawUsageBeforeKeyMicroUsd)).toBe(usd(4));
     expect(Number(wallet?.managedKeyLimitMicroUsd)).toBe(
       Number(wallet?.rawCapacityMicroUsd) - usd(4),
     );
   });
 
-  it('leaves the old key alive upstream, so a rollback is an env change', async () => {
+  it('leaves the old key untouched on the previous gateway', async () => {
     const outgoing = new OutgoingProvider();
     await creditUser(10);
     const first = await new AicoOpenRouterKeyService(db, outgoing).ensureUserKey(userId);
@@ -262,8 +262,8 @@ describe('provider cutover — personal wallet', () => {
     ).getUserRemaining(userId);
 
     expect(remaining.usageKnown).toBe(false);
-    expect(remaining.usageMicroUsd).toBe(usd(6));
-    expect(remaining.remainingMicroUsd).toBe(usd(4));
+    expect(remaining.usageMicroUsd).toBe(usd(6.25));
+    expect(remaining.remainingMicroUsd).toBe(usd(3.75));
   });
 
   it('does not re-grant a trial that has already been partly spent', async () => {
@@ -278,8 +278,8 @@ describe('provider cutover — personal wallet', () => {
     const after = await new AicoOpenRouterKeyService(db, incoming).ensureTrialKey(userId, usd(6));
 
     expect(after.created).toBe(true);
-    // $6 of billed trial buys $5 raw; $2 raw is spent, so $3 raw is left.
-    expect(incoming.keys.get(after.keyId!)!.limitUsd).toBe(3);
+    // The $6 trial buys $4.80 raw at the active rate. The old key spent $2.
+    expect(incoming.keys.get(after.keyId!)!.limitUsd).toBe(2.8);
   });
 });
 
@@ -334,8 +334,12 @@ describe('provider cutover — member budgets', () => {
     // $3 raw already spent frozen as $3.60 billed.
     expect(Number(budget?.usageBaselineMicroUsd)).toBe(0);
     expect(Number(budget?.billedUsageBeforeBaselineMicroUsd)).toBe(usd(3.6));
-    // ($12 − $3.60) of billed cap left buys $7 of raw spend.
-    expect(incoming.keys.get(after.keyId!)!.limitUsd).toBe(7);
+    // Preserve the $3.60 already billed at 1.20x. CVC meters the remaining $8.40 at 1.25x.
+    expect(budget?.checkpointMultiplierBp).toBe(12_500);
+    expect(incoming.keys.get(after.keyId!)!.limitUsd).toBe(6.72);
+    incoming.keys.get(after.keyId!)!.usedUsd = 1;
+    const synced = await new AicoOpenRouterKeyService(db, incoming).syncMemberCycleUsage(member.id);
+    expect(synced?.settledUsageMicroUsd).toBe(usd(4.85));
     // And the old key is still there to roll back to.
     expect(outgoing.deleted).toEqual([]);
   });
@@ -385,57 +389,49 @@ describe('provider cutover — the authorization boundary', () => {
     const policy = new AicoManagedPolicy(db, async () => 'sk-decrypted', keyRepair);
     return policy.authorize({
       billing: { source: 'personal' },
-      modelId: 'openrouter/auto',
+      modelId: DEFAULT_MODEL,
       userId,
     });
   };
 
-  it('refuses a key minted by the gateway that is no longer active', async () => {
-    const outgoing = new OutgoingProvider();
-    await creditUser(10);
-    await new AicoOpenRouterKeyService(db, outgoing).ensureUserKey(userId);
-    await db
-      .update(userWallets)
-      .set({ managedKeyProviderId: 'cheapvibecode' })
-      .where(eq(userWallets.userId, userId));
+  it.each(['openrouter', null])(
+    'requires a replacement for a legacy key stamped %s',
+    async (stamp) => {
+      await creditUser(10);
+      await new AicoOpenRouterKeyService(db, new OutgoingProvider()).ensureUserKey(userId);
+      // Rows written before migration 0154 have no stamp and belong to OpenRouter.
+      if (stamp === null) {
+        await db
+          .update(userWallets)
+          .set({ managedKeyProviderId: null })
+          .where(eq(userWallets.userId, userId));
+      }
+      expect((await readWallet())?.managedKeyProviderId).toBe(stamp);
 
-    // Handing this key to the runtime is the one silent failure a cutover can
-    // produce: a real credential that authenticates against nothing.
-    await expect(authorize()).rejects.toThrow(AicoManagedPolicyError);
-    await expect(authorize()).rejects.toThrow(/MANAGED_KEY_UNAVAILABLE/);
-  });
+      await expect(authorize()).rejects.toThrow(AicoManagedPolicyError);
+      await expect(authorize()).rejects.toThrow(/MANAGED_KEY_UNAVAILABLE/);
+    },
+  );
 
-  it('accepts a key with no stamp at all, which can only be the original gateway', async () => {
-    const outgoing = new OutgoingProvider();
-    await creditUser(10);
-    await new AicoOpenRouterKeyService(db, outgoing).ensureUserKey(userId);
-    // A row written before migration 0154 backfilled the column.
-    await db
-      .update(userWallets)
-      .set({ managedKeyProviderId: null })
-      .where(eq(userWallets.userId, userId));
-
-    const authorized = await authorize();
-
-    expect(authorized.apiKey).toBe('sk-decrypted');
-  });
-
-  it('repairs a foreign key on the first request instead of failing the user', async () => {
-    // The rollback direction, because `MANAGED_PROVIDER_ID` is what the policy
-    // compares against and it is `openrouter` unless the env says otherwise:
-    // a wallet keyed on CheapVibeCode meeting a deployment back on OpenRouter.
+  it('uses a CVC key directly', async () => {
     await creditUser(10);
     await new AicoOpenRouterKeyService(db, new IncomingProvider()).ensureUserKey(userId);
-    expect((await readWallet())?.managedKeyProviderId).toBe('cheapvibecode');
+    await expect(authorize()).resolves.toMatchObject({ apiKey: 'sk-decrypted' });
+  });
 
-    const outgoing = new OutgoingProvider();
+  it('repairs a foreign key on the first request using CVC', async () => {
+    await creditUser(10);
+    await new AicoOpenRouterKeyService(db, new OutgoingProvider()).ensureUserKey(userId);
+    expect((await readWallet())?.managedKeyProviderId).toBe('openrouter');
+
+    const incoming = new IncomingProvider();
     const authorized = await authorize({
       ensureMemberKey: async () => null,
-      ensureUserKey: (id) => new AicoOpenRouterKeyService(db, outgoing).ensureUserKey(id),
+      ensureUserKey: (id) => new AicoOpenRouterKeyService(db, incoming).ensureUserKey(id),
     });
 
     expect(authorized.apiKey).toBe('sk-decrypted');
-    expect((await readWallet())?.managedKeyProviderId).toBe('openrouter');
-    expect(outgoing.keys.size).toBe(1);
+    expect((await readWallet())?.managedKeyProviderId).toBe('cheapvibecode');
+    expect(incoming.keys.size).toBe(1);
   });
 });

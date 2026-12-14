@@ -26,7 +26,11 @@ import { ChatErrorType, type ClientSecretPayload } from '@lobechat/types';
 import { ModelProvider } from 'model-bank';
 import { describe, expect, it, vi } from 'vitest';
 
-import { buildPayloadFromKeyVaults, initModelRuntimeWithUserPayload } from './index';
+import {
+  buildPayloadFromKeyVaults,
+  initModelRuntimeFromServerConfig,
+  initModelRuntimeWithUserPayload,
+} from './index';
 
 interface InspectableBedrockRuntime {
   client: {
@@ -66,6 +70,24 @@ vi.mock('@/envs/llm', () => ({
     STEPFUN_API_KEY: 'test-stepfun-key',
   })),
 }));
+
+describe('initModelRuntimeFromServerConfig', () => {
+  it('initializes the LobeHub router directly without protocol-provider credentials', async () => {
+    const runtime = {} as ModelRuntime;
+    const initialize = vi.spyOn(ModelRuntime, 'initializeWithProvider').mockReturnValue(runtime);
+
+    await expect(
+      initModelRuntimeFromServerConfig({ actorUserId: 'user-1', workspaceId: 'workspace-1' }),
+    ).resolves.toBe(runtime);
+
+    expect(initialize).toHaveBeenCalledWith(
+      ModelProvider.LobeHub,
+      { userId: 'user-1', workspaceId: 'workspace-1' },
+      expect.anything(),
+    );
+    initialize.mockRestore();
+  });
+});
 
 /**
  * Test cases for function initModelRuntimeWithUserPayload
@@ -150,11 +172,12 @@ describe('initModelRuntimeWithUserPayload method', () => {
       expect(runtime['_runtime']).toBeInstanceOf(LobeMoonshotAI);
     });
 
-    it('Qwen AI provider: with apikey', async () => {
+    it('Qwen AI provider: with apikey and default endpoint', async () => {
       const jwtPayload: ClientSecretPayload = { apiKey: 'user-qwen-key' };
       const runtime = await initModelRuntimeWithUserPayload(ModelProvider.Qwen, jwtPayload);
       expect(runtime).toBeInstanceOf(ModelRuntime);
       expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
+      expect(runtime['_runtime'].baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
     });
 
     it('Vertex AI provider: with service account json', async () => {
@@ -428,16 +451,6 @@ describe('initModelRuntimeWithUserPayload method', () => {
       expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
     });
 
-    it('Qwen AI provider: without endpoint', async () => {
-      const jwtPayload: ClientSecretPayload = { apiKey: 'user-qwen-key' };
-      const runtime = await initModelRuntimeWithUserPayload(ModelProvider.Qwen, jwtPayload);
-
-      // 假设 LobeQwenAI 是 Qwen 提供者的实现类
-      expect(runtime['_runtime']).toBeInstanceOf(LobeQwenAI);
-      // endpoint 不存在，应返回 DEFAULT_BASE_URL
-      expect(runtime['_runtime'].baseURL).toBe('https://dashscope.aliyuncs.com/compatible-mode/v1');
-    });
-
     it('Bedrock AI provider: without apikey', async () => {
       const jwtPayload = {};
       const runtime = await initModelRuntimeWithUserPayload(ModelProvider.Bedrock, jwtPayload);
@@ -600,18 +613,30 @@ describe('initModelRuntimeWithUserPayload server credential isolation', () => {
   });
 
   it('keeps the deployment key for the deployment-owned provider and endpoint', () => {
+    const create = vi.spyOn(ModelRuntime, 'createProviderRuntime');
     const runtime = initModelRuntimeWithUserPayload(ModelProvider.OpenRouter, {});
 
-    expect(apiKeyOf(runtime)).toBe('test-openrouter-key');
+    expect(create).toHaveBeenCalledWith(
+      ModelProvider.OpenRouter,
+      expect.objectContaining({ apiKey: 'test-openrouter-key' }),
+    );
+    create.mockRestore();
+    expect(runtime['_runtime'].chat).toBeUndefined();
   });
 
   it('keeps an explicitly authorized key on the managed OpenRouter path', () => {
+    const create = vi.spyOn(ModelRuntime, 'createProviderRuntime');
     const runtime = initModelRuntimeWithUserPayload(ModelProvider.OpenRouter, {
       apiKey: 'sk-or-member-key',
     });
 
     expect(runtime['_runtime']).toBeInstanceOf(LobeOpenRouterAI);
-    expect(apiKeyOf(runtime)).toBe('sk-or-member-key');
+    expect(create).toHaveBeenCalledWith(
+      ModelProvider.OpenRouter,
+      expect.objectContaining({ apiKey: 'sk-or-member-key' }),
+    );
+    create.mockRestore();
+    expect(runtime['_runtime'].chat).toBeUndefined();
   });
 
   it('keeps an explicitly authorized key on the managed CheapVibeCode path', () => {

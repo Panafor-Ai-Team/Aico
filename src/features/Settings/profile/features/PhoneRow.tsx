@@ -1,9 +1,10 @@
 'use client';
 
-import { Flexbox, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Button, Flexbox, Text } from '@lobehub/ui';
 import { useTranslation } from 'react-i18next';
 
+import { shouldOfferTrialVerification } from '@/features/AicoBilling/types';
+import { useAicoBillingSources } from '@/features/AicoBilling/useAicoBillingSources';
 import { buildTrialPhoneVerifyUrl, formatIranianPhoneForDisplay } from '@/libs/better-auth/phone';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
@@ -15,6 +16,9 @@ const PhoneRow = () => {
   const user = useUserStore(userProfileSelectors.userProfile);
   const phone = user?.phoneNumber;
   const verified = Boolean(user?.phoneNumberVerified);
+
+  const { data } = useAicoBillingSources();
+  const offerTrial = shouldOfferTrialVerification(verified, data?.trialAvailable);
 
   const handleVerify = () => {
     // Hard navigation: `/verify-phone` lives on the auth SPA (`spa-auth`), not the
@@ -28,7 +32,7 @@ const PhoneRow = () => {
       anchor="profile-phone"
       label={t('profile.phone')}
       action={
-        !verified ? (
+        offerTrial ? (
           <Button size="small" type="primary" onClick={handleVerify}>
             {t('profile.verifyPhoneForTrial')}
           </Button>
@@ -37,9 +41,11 @@ const PhoneRow = () => {
     >
       <Flexbox gap={4}>
         <Text>{formatIranianPhoneForDisplay(phone) || t('profile.phoneEmpty')}</Text>
-        <Text fontSize={12} type="secondary">
-          {verified ? t('profile.phoneVerified') : t('profile.phoneUnverifiedActionHint')}
-        </Text>
+        {(verified || offerTrial) && (
+          <Text fontSize={12} type="secondary">
+            {verified ? t('profile.phoneVerified') : t('profile.phoneUnverifiedActionHint')}
+          </Text>
+        )}
       </Flexbox>
     </ProfileRow>
   );

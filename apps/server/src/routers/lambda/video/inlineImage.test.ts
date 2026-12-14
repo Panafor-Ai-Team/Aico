@@ -6,7 +6,9 @@ import { acceptsInlineVideoImages, type InlineImageContext, inlineOwnedImage } f
 const findById = vi.fn();
 
 vi.mock('@/database/models/file', () => ({
-  FileModel: vi.fn().mockImplementation(() => ({ findById })),
+  FileModel: class {
+    findById = findById;
+  },
 }));
 
 vi.mock('@/server/services/aico/managedPolicy', () => ({

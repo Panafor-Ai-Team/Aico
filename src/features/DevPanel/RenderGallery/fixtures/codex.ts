@@ -28,7 +28,7 @@ const linearIssueResult = {
   links: [
     {
       title: 'PR #15766: refactor(chat): unify agent run lifecycle',
-      url: 'https://github.com/lobehub/lobehub/pull/15766',
+      url: 'https://github.com/Panafor-Ai-Team/Aico/pull/15766',
     },
   ],
   state: { name: 'In Review' },
@@ -58,7 +58,7 @@ const githubPullRequestResult = {
   state: 'open',
   title: 'Render Codex GitHub MCP tool calls',
   updated_at: '2026-06-29T08:20:00Z',
-  url: 'https://github.com/lobehub/lobehub/pull/16430',
+  url: 'https://github.com/Panafor-Ai-Team/Aico/pull/16430',
 };
 
 export default defineFixtures({
@@ -103,17 +103,32 @@ export default defineFixtures({
       },
       content: 'Completed error.',
     }),
-    command_execution: single({
-      args: { command: "/bin/zsh -lc 'bun run type-check'" },
-      content: 'Checked 1247 files in 2.3s\nNo type errors found.',
-      pluginState: {
-        exitCode: 0,
-        isBackground: false,
-        output: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
-        success: true,
+    // Current rows persist `stdout` alone; legacy rows also repeat it in `output`.
+    command_execution: variants([
+      {
+        args: { command: "/bin/zsh -lc 'bun run type-check'" },
+        content: 'Checked 1247 files in 2.3s\nNo type errors found.',
+        label: 'Default',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          success: true,
+        },
       },
-    }),
+      {
+        args: { command: "/bin/zsh -lc 'bun run type-check'" },
+        content: 'Checked 1247 files in 2.3s\nNo type errors found.',
+        label: 'Legacy output and stdout',
+        pluginState: {
+          exitCode: 0,
+          isBackground: false,
+          output: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          stdout: 'Checked 1247 files in 2.3s\nNo type errors found.',
+          success: true,
+        },
+      },
+    ]),
     file_change: single({
       args: {
         changes: [

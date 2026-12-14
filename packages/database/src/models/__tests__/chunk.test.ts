@@ -15,6 +15,7 @@ import {
   workspaces,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
+import { INSERT_BATCH_SIZE } from '../../utils/batchInsert';
 import { ChunkModel } from '../chunk';
 import { codeEmbedding, designThinkingQuery, designThinkingQuery2 } from './fixtures/embedding';
 
@@ -120,6 +121,54 @@ describe('ChunkModel', () => {
       });
       expect(createdChunks).toHaveLength(0);
     });
+
+    it('should insert past one statement batch, keeping order and file links', async () => {
+      const total = INSERT_BATCH_SIZE * 2 + 7;
+      const params = Array.from({ length: total }, (_, i) => ({
+        index: i,
+        text: `Chunk ${i}`,
+        userId,
+      }));
+
+      const result = await chunkModel.bulkCreate(params, '1');
+
+      expect(result.map((c) => c.index)).toEqual(params.map((p) => p.index));
+      const links = await serverDB.query.fileChunks.findMany({ where: eq(fileChunks.fileId, '1') });
+      expect(new Set(links.map((l) => l.chunkId))).toEqual(new Set(result.map((c) => c.id)));
+    });
+
+    // 50,000 rows is a real spreadsheet (one chunk per row); a single INSERT of that many rows
+    // overflows the call stack inside Drizzle's query builder.
+    it('should insert a 50,000-row file in one transaction', async () => {
+      const params = Array.from({ length: 50_000 }, (_, i) => ({
+        index: i,
+        text: `Chunk ${i}`,
+        userId,
+      }));
+
+      const result = await chunkModel.bulkCreate(params, '1');
+
+      expect(result).toHaveLength(50_000);
+      expect(result.at(-1)?.index).toBe(49_999);
+    }, 60_000);
+
+    it('should roll back every batch when a later batch fails', async () => {
+      const params = Array.from({ length: INSERT_BATCH_SIZE + 2 }, (_, i) => ({
+        index: i,
+        text: `Chunk ${i}`,
+        userId,
+      })) as any[];
+      params[INSERT_BATCH_SIZE + 1] = { index: 'abc', userId };
+
+      await expect(chunkModel.bulkCreate(params, '1')).rejects.toThrow();
+
+      expect(
+        await serverDB.query.chunks.findMany({ where: eq(chunks.userId, userId) }),
+      ).toHaveLength(0);
+      expect(
+        await serverDB.query.fileChunks.findMany({ where: eq(fileChunks.fileId, '1') }),
+      ).toHaveLength(0);
+    });
   });
 
   describe('delete', () => {
@@ -203,6 +252,40 @@ describe('ChunkModel', () => {
   });
 
   describe('semanticSearch', () => {
+    it('checks the parent file visibility for both kinds of workspace search', async () => {
+      const viewer = new ChunkModel(serverDB, 'another-member', workspaceId);
+      await serverDB
+        .insert(files)
+        .values({ ...sharedFileList[0], id: 'private', visibility: 'private', workspaceId });
+      const [chunk] = await serverDB
+        .insert(chunks)
+        .values({ text: 'private', userId, workspaceId })
+        .returning();
+      await serverDB
+        .insert(fileChunks)
+        .values({ chunkId: chunk.id, fileId: 'private', userId, workspaceId });
+      await serverDB.insert(embeddings).values({
+        chunkId: chunk.id,
+        embeddings: designThinkingQuery,
+        model: 'test-model',
+        userId,
+      });
+      const query = {
+        embedding: designThinkingQuery,
+        fileIds: ['private'],
+        model: 'test-model',
+        query: 'q',
+      };
+      expect(await viewer.semanticSearch(query)).toEqual([]);
+      expect(await viewer.semanticSearch({ ...query, fileIds: undefined })).toEqual([]);
+      expect(await viewer.semanticSearchForChat(query)).toEqual([]);
+      expect(
+        await new ChunkModel(serverDB, userId, workspaceId).semanticSearch(query),
+      ).toHaveLength(1);
+      await serverDB.update(files).set({ visibility: 'public' }).where(eq(files.id, 'private'));
+      expect(await viewer.semanticSearchForChat(query)).toHaveLength(1);
+    });
+
     it('should perform semantic search and return results', async () => {
       const fileId = '1';
       const [chunk1, chunk2] = await serverDB
@@ -388,9 +471,8 @@ describe('ChunkModel', () => {
 
       const result = await chunkModel.getChunksTextByFileId(fileId);
 
-      expect(result).toHaveLength(2);
-      expect(result[0].text).toBe('Chunk 1');
-      expect(result[1].text).toBe('Chunk 2');
+      // The query has no ORDER BY, so row order is up to the planner.
+      expect(result.map((chunk) => chunk.text).sort()).toEqual(['Chunk 1', 'Chunk 2']);
     });
   });
 
@@ -450,7 +532,7 @@ describe('ChunkModel', () => {
   describe('countByFileId', () => {
     it('should count chunks by file id', async () => {
       const fileId = '1';
-      const [chunk1, chunk2, chunk3] = await serverDB
+      const [chunk1, chunk2] = await serverDB
         .insert(chunks)
         .values([
           { text: 'Chunk 1', userId, index: 0 },

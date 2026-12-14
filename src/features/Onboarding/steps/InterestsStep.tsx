@@ -1,10 +1,8 @@
 'use client';
 
 import { normalizeInterestsForStorage } from '@lobechat/const';
-import { Block, Flexbox, Icon, Input, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
-import { BriefcaseIcon } from 'lucide-react';
+import { Block, Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
+import { BriefcaseIcon, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -14,7 +12,6 @@ import { userProfileSelectors } from '@/store/user/selectors';
 import LobeMessage from '../components/LobeMessage';
 import type { InterestAreaKey } from '../config';
 import { INTEREST_AREAS } from '../config';
-import OnboardingBackButton from './OnboardingBackButton';
 
 interface InterestsStepProps {
   onBack: () => void;
@@ -153,8 +150,16 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
         />
       )}
       <Flexbox horizontal justify={'space-between'} style={{ marginTop: 32 }}>
-        <OnboardingBackButton disabled={isNavigating} onClick={handleBack} />
-        <Button disabled={isNavigating} type={'primary'} onClick={handleNext}>
+        <Button
+          disabled={isNavigating}
+          icon={Undo2Icon}
+          style={{ color: cssVar.colorTextDescription }}
+          variant={'ghost'}
+          onClick={handleBack}
+        >
+          {t('back')}
+        </Button>
+        <Button disabled={isNavigating} variant={'primary'} onClick={handleNext}>
           {t('next')}
         </Button>
       </Flexbox>

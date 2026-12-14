@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 
-import { isManagedAutoModelId, MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
 import { z } from 'zod';
 
 import type {
@@ -350,11 +349,7 @@ export class PanabotRuntime {
     return this.withWorkspace(scope, () => {
       if (command.type === 'startRun') billingScope(scope, command.walletOrganizationId);
       const worker = this.workspaces.get(scopeDirectory(this.storageRoot, scope))!;
-      const snapshot = worker.repo.execute(
-        command.type === 'saveBot' && isManagedAutoModelId(command.model)
-          ? { ...command, model: MANAGED_AUTO_MODEL_ID }
-          : command,
-      );
+      const snapshot = worker.repo.execute(command);
       for (const active of worker.activeRuns.values()) {
         if (worker.repo.getRun(active.id)?.status === 'cancelled') active.abort.abort();
       }

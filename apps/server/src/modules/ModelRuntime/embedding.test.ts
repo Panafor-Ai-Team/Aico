@@ -1,5 +1,9 @@
 // @vitest-environment node
+import type * as BusinessConstModule from '@lobechat/business-const';
+import { ModelRuntime } from '@lobechat/model-runtime';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { initEmbeddingRuntimeFromDB } from './index';
 
 const mocks = vi.hoisted(() => ({
   env: { AICO_EMBEDDING_OPENROUTER_API_KEY: 'sk-or-test' as string | undefined },
@@ -9,7 +13,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('@/envs/aico', () => ({ aicoEnv: mocks.env }));
 vi.mock('@lobechat/business-const', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@lobechat/business-const')>()),
+  ...(await importOriginal<typeof BusinessConstModule>()),
   get MANAGED_PROVIDER_ID() {
     return mocks.managed.id;
   },
@@ -24,10 +28,6 @@ vi.mock('@/database/models/aiProvider', () => ({
   },
 }));
 
-import { ModelRuntime } from '@lobechat/model-runtime';
-
-import { initEmbeddingRuntimeFromDB } from './index';
-
 const db = {} as any;
 
 describe('initEmbeddingRuntimeFromDB', () => {
@@ -37,7 +37,7 @@ describe('initEmbeddingRuntimeFromDB', () => {
   });
 
   it('uses the dedicated OpenRouter key instead of the CVC-rewritten managed runtime', async () => {
-    const spy = vi.spyOn(ModelRuntime, 'initializeWithProvider');
+    const spy = vi.spyOn(ModelRuntime, 'createProviderRuntime');
 
     const runtime = await initEmbeddingRuntimeFromDB(db, 'user-1', 'openrouter');
 
@@ -45,9 +45,19 @@ describe('initEmbeddingRuntimeFromDB', () => {
     expect(spy).toHaveBeenCalledWith(
       'openrouter',
       expect.objectContaining({ apiKey: 'sk-or-test' }),
-      undefined,
     );
     spy.mockRestore();
+  });
+
+  it('rejects other managed embeddings before creating a runtime', async () => {
+    const create = vi.spyOn(ModelRuntime, 'createProviderRuntime');
+    await expect(
+      initEmbeddingRuntimeFromDB(db, 'user-1', 'openrouter', undefined, {
+        modelId: 'openai/text-embedding-3-small',
+      }),
+    ).rejects.toThrow('google/gemini-embedding-2');
+    expect(create).not.toHaveBeenCalled();
+    create.mockRestore();
   });
 
   it('fails clearly when no dedicated key is configured', async () => {

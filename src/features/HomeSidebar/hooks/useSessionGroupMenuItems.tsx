@@ -1,7 +1,6 @@
 import type { SFSymbol } from '@lobechat/electron-client-ipc';
-import { Icon } from '@lobehub/ui';
-import { confirmModal, toast } from '@lobehub/ui/base-ui';
-import { type ItemType } from 'antd/es/menu/interface';
+import type { ItemType } from '@lobehub/ui';
+import { confirmModal, Icon, toast } from '@lobehub/ui';
 import { FolderCogIcon, FolderPenIcon, Trash } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -187,7 +186,7 @@ export const useSessionGroupMenuItems = () => {
                 await createGroup(
                   {
                     config: DEFAULT_CHAT_GROUP_CHAT_CONFIG,
-                    title: 'New Group Chat',
+                    title: t('defaultGroupChat'),
                   },
                   selectedAgents,
                 );

@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { AuvManifest } from '@lobechat/builtin-tool-auv';
 import { CloudSandboxManifest } from '@lobechat/builtin-tool-cloud-sandbox';
 import { GroupAgentBuilderManifest } from '@lobechat/builtin-tool-group-agent-builder';
 import { GroupManagementManifest } from '@lobechat/builtin-tool-group-management';
@@ -13,21 +14,22 @@ import { VideoGenerationManifest } from '@lobechat/builtin-tool-video-generation
 import { WebBrowsingManifest } from '@lobechat/builtin-tool-web-browsing';
 import { builtinTools } from '@lobechat/builtin-tools';
 import { ToolsEngine } from '@lobechat/context-engine';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
 import { createServerAgentToolsEngine, createServerToolsEngine } from '../index';
 import { type InstalledPlugin, type ServerAgentToolsContext } from '../types';
 
-// The Cloud Sandbox deployment gate reads server env; drive it explicitly so the
-// suite doesn't depend on whatever sandbox credentials the test env happens to
-// carry. Defaults to a configured deployment.
-const { mockIsCloudSandboxConfigured } = vi.hoisted(() => ({
-  mockIsCloudSandboxConfigured: vi.fn(() => true),
-}));
+const serverToolInput = (toolIds: string[]) => ({
+  toolIds,
+  model: 'gpt-4',
+  provider: 'openai',
+});
 
-vi.mock('@/server/services/sandbox/config', () => ({
-  isCloudSandboxConfigured: mockIsCloudSandboxConfigured,
-}));
+const deepseekToolInput = () => ({
+  model: 'deepseek-chat',
+  provider: 'deepseek',
+  toolIds: [],
+});
 
 // Mock installed plugins
 const mockInstalledPlugins: InstalledPlugin[] = [
@@ -231,6 +233,99 @@ describe('createServerToolsEngine', () => {
 });
 
 describe('createServerAgentToolsEngine', () => {
+  // https://github.com/lobehub/lobehub/pull/19051
+  it('keeps Computer Use unloaded until activation on a supported device', () => {
+    const engine = createServerAgentToolsEngine(createMockContext(), {
+      agentConfig: { plugins: [] },
+      canUseDevice: true,
+      deviceContext: {
+        gatewayConfigured: true,
+        deviceOnline: true,
+        autoActivated: true,
+        supportedTools: [AuvManifest.identifier],
+      },
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+    expect(
+      engine.generateToolsDetailed({ model: 'gpt-4', provider: 'openai', toolIds: [] })
+        .enabledToolIds,
+    ).not.toContain(AuvManifest.identifier);
+    expect(
+      engine.generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [AuvManifest.identifier],
+        context: { isExplicitActivation: true },
+      }).enabledToolIds,
+    ).toContain(AuvManifest.identifier);
+  });
+
+  it('allows Web explicit activation through a connected desktop device', () => {
+    const engine = createServerAgentToolsEngine(createMockContext(), {
+      agentConfig: { plugins: [AuvManifest.identifier] },
+      canUseDevice: true,
+      deviceContext: {
+        gatewayConfigured: true,
+        deviceOnline: true,
+        autoActivated: true,
+        supportedTools: [AuvManifest.identifier],
+      },
+      manifestContext: { executionEnv: 'device' },
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+    expect(engine.getAvailablePlugins()).toContain(AuvManifest.identifier);
+    expect(
+      engine.generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [AuvManifest.identifier],
+        context: { isExplicitActivation: true },
+      }).enabledToolIds,
+    ).toContain(AuvManifest.identifier);
+  });
+
+  // https://github.com/lobehub/lobehub/pull/19051
+  it('cannot explicitly activate Computer Use on an older device', () => {
+    const engine = createServerAgentToolsEngine(createMockContext(), {
+      agentConfig: { plugins: [AuvManifest.identifier] },
+      canUseDevice: true,
+      deviceContext: { gatewayConfigured: true, deviceOnline: true, autoActivated: true },
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+    const result = engine.generateToolsDetailed({
+      context: { isExplicitActivation: true },
+      model: 'gpt-4',
+      provider: 'openai',
+      toolIds: [AuvManifest.identifier],
+    });
+    expect(result.enabledToolIds).not.toContain(AuvManifest.identifier);
+  });
+
+  it('enables Computer Use when the routed device reports support', () => {
+    const engine = createServerAgentToolsEngine(createMockContext(), {
+      agentConfig: { plugins: [AuvManifest.identifier] },
+      canUseDevice: true,
+      deviceContext: {
+        gatewayConfigured: true,
+        deviceOnline: true,
+        autoActivated: true,
+        supportedTools: [AuvManifest.identifier],
+      },
+      model: 'gpt-4',
+      provider: 'openai',
+    });
+    expect(
+      engine.generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [AuvManifest.identifier],
+      }).enabledToolIds,
+    ).toContain(AuvManifest.identifier);
+  });
+
   it('should return a ToolsEngine instance', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
@@ -250,11 +345,7 @@ describe('createServerAgentToolsEngine', () => {
       provider: 'openai',
     });
 
-    const result = engine.generateToolsDetailed({
-      toolIds: [LocalSystemManifest.identifier],
-      model: 'gpt-4',
-      provider: 'openai',
-    });
+    const result = engine.generateToolsDetailed(serverToolInput([LocalSystemManifest.identifier]));
 
     // LocalSystem should be filtered out (disabled) on server
     expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
@@ -321,7 +412,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).not.toContain(WebBrowsingManifest.identifier);
   });
 
-  it('should not enable ImageGeneration in chat mode without a media offer', () => {
+  it('should not auto-enable ImageGeneration in chat mode', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: {
@@ -342,14 +433,34 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).not.toContain(ImageGenerationManifest.identifier);
   });
 
-  it('should enable ImageGeneration in chat mode when media offer is on, even with native image output', () => {
+  it('should enable ImageGeneration in chat mode when the tool is pinned', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: {
         chatConfig: { enableAgentMode: false },
         plugins: [ImageGenerationManifest.identifier],
       },
-      mediaGenerationOffer: { image: true },
+      model: 'claude-sonnet',
+      modelAbilities: { functionCall: true, imageOutput: false },
+      provider: 'anthropic',
+    });
+
+    const result = engine.generateToolsDetailed({
+      model: 'claude-sonnet',
+      provider: 'anthropic',
+      toolIds: [ImageGenerationManifest.identifier],
+    });
+
+    expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
+  });
+
+  it('should not enable ImageGeneration in chat mode when model has native image output', () => {
+    const context = createMockContext();
+    const engine = createServerAgentToolsEngine(context, {
+      agentConfig: {
+        chatConfig: { enableAgentMode: false },
+        plugins: [ImageGenerationManifest.identifier],
+      },
       model: 'gpt-image-chat',
       modelAbilities: { functionCall: true, imageOutput: true },
       provider: 'openai',
@@ -361,7 +472,7 @@ describe('createServerAgentToolsEngine', () => {
       toolIds: [ImageGenerationManifest.identifier],
     });
 
-    expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
+    expect(result.enabledToolIds).not.toContain(ImageGenerationManifest.identifier);
   });
 
   it('should not enable ImageGeneration in chat mode when model cannot call tools', () => {
@@ -373,7 +484,6 @@ describe('createServerAgentToolsEngine', () => {
         chatConfig: { enableAgentMode: false },
         plugins: [ImageGenerationManifest.identifier],
       },
-      mediaGenerationOffer: { image: true },
       model: 'plain-text-model',
       modelAbilities: { functionCall: false, imageOutput: false },
       provider: 'test',
@@ -388,7 +498,72 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).not.toContain(ImageGenerationManifest.identifier);
   });
 
-  it('should not enable ImageGeneration in agent mode without offer or pin', () => {
+  it('should not auto-enable VideoGeneration in chat mode', () => {
+    const context = createMockContext();
+    const engine = createServerAgentToolsEngine(context, {
+      agentConfig: {
+        chatConfig: { enableAgentMode: false },
+        plugins: [],
+      },
+      model: 'claude-sonnet',
+      modelAbilities: { functionCall: true },
+      provider: 'anthropic',
+    });
+
+    const result = engine.generateToolsDetailed({
+      model: 'claude-sonnet',
+      provider: 'anthropic',
+      toolIds: [],
+    });
+
+    expect(result.enabledToolIds).not.toContain(VideoGenerationManifest.identifier);
+  });
+
+  it('should enable VideoGeneration in chat mode when pinned and model can call tools', () => {
+    const context = createMockContext();
+    const engine = createServerAgentToolsEngine(context, {
+      agentConfig: {
+        chatConfig: { enableAgentMode: false },
+        plugins: [VideoGenerationManifest.identifier],
+      },
+      model: 'claude-sonnet',
+      modelAbilities: { functionCall: true },
+      provider: 'anthropic',
+    });
+
+    const result = engine.generateToolsDetailed({
+      model: 'claude-sonnet',
+      provider: 'anthropic',
+      toolIds: [VideoGenerationManifest.identifier],
+    });
+
+    expect(result.enabledToolIds).toContain(VideoGenerationManifest.identifier);
+  });
+
+  it('should not enable pinned VideoGeneration in chat mode when model cannot call tools', () => {
+    const context = createMockContext({
+      isModelSupportToolUse: () => false,
+    });
+    const engine = createServerAgentToolsEngine(context, {
+      agentConfig: {
+        chatConfig: { enableAgentMode: false },
+        plugins: [VideoGenerationManifest.identifier],
+      },
+      model: 'plain-text-model',
+      modelAbilities: { functionCall: false },
+      provider: 'test',
+    });
+
+    const result = engine.generateToolsDetailed({
+      model: 'plain-text-model',
+      provider: 'test',
+      toolIds: [VideoGenerationManifest.identifier],
+    });
+
+    expect(result.enabledToolIds).not.toContain(VideoGenerationManifest.identifier);
+  });
+
+  it('should not enable ImageGeneration by default in agent mode', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: { plugins: [] },
@@ -400,46 +575,6 @@ describe('createServerAgentToolsEngine', () => {
     const result = engine.generateToolsDetailed({
       model: 'gpt-4',
       provider: 'openai',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).not.toContain(ImageGenerationManifest.identifier);
-  });
-
-  it('should enable ImageGeneration in agent mode when media offer is on', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      mediaGenerationOffer: { image: true },
-      model: 'gpt-image-chat',
-      modelAbilities: { functionCall: true, imageOutput: true },
-      provider: 'openai',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'gpt-image-chat',
-      provider: 'openai',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
-  });
-
-  it('should not enable ImageGeneration in agent mode when model cannot call tools', () => {
-    const context = createMockContext({
-      isModelSupportToolUse: () => false,
-    });
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      mediaGenerationOffer: { image: true },
-      model: 'plain-text-model',
-      modelAbilities: { functionCall: false, imageOutput: false },
-      provider: 'test',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'plain-text-model',
-      provider: 'test',
       toolIds: [],
     });
 
@@ -466,72 +601,7 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(ImageGenerationManifest.identifier);
   });
 
-  it('should enable VideoGeneration in chat mode when media offer is on', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: {
-        chatConfig: { enableAgentMode: false },
-        plugins: [],
-      },
-      mediaGenerationOffer: { video: true },
-      model: 'claude-sonnet',
-      modelAbilities: { functionCall: true },
-      provider: 'anthropic',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'claude-sonnet',
-      provider: 'anthropic',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).toContain(VideoGenerationManifest.identifier);
-  });
-
-  it('should enable VideoGeneration in agent mode when media offer is on', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      mediaGenerationOffer: { video: true },
-      model: 'gpt-4',
-      modelAbilities: { functionCall: true },
-      provider: 'openai',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'gpt-4',
-      provider: 'openai',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).toContain(VideoGenerationManifest.identifier);
-  });
-
-  it('should not enable VideoGeneration when model cannot call tools', () => {
-    const context = createMockContext({
-      isModelSupportToolUse: () => false,
-    });
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: {
-        chatConfig: { enableAgentMode: false },
-        plugins: [],
-      },
-      mediaGenerationOffer: { video: true },
-      model: 'plain-text-model',
-      modelAbilities: { functionCall: false },
-      provider: 'test',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'plain-text-model',
-      provider: 'test',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).not.toContain(VideoGenerationManifest.identifier);
-  });
-
-  it('should enable VisualUnderstanding when injected into runtime plugins', () => {
+  it('should enable MultimodalUnderstanding when injected into runtime plugins', () => {
     const context = createMockContext();
     const engine = createServerAgentToolsEngine(context, {
       agentConfig: { plugins: [LobeAgentManifest.identifier] },
@@ -548,74 +618,66 @@ describe('createServerAgentToolsEngine', () => {
     expect(result.enabledToolIds).toContain(LobeAgentManifest.identifier);
   });
 
-  it('should enable lobe-agent by default since it is always-on', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-    });
+  it.each(['lobe-agent', 'lobe-skill-store'])(
+    'exposes %s only after activation or pinning',
+    (id) => {
+      const options = {
+        agentConfig: { plugins: [] },
+        model: 'deepseek-chat',
+        provider: 'deepseek',
+      };
+      const input = { ...deepseekToolInput(), toolIds: [id] };
+      const engine = createServerAgentToolsEngine(createMockContext(), options);
 
-    const result = engine.generateToolsDetailed({
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      toolIds: [],
-    });
+      expect(engine.generateToolsDetailed(deepseekToolInput()).enabledToolIds).not.toContain(id);
+      expect(
+        engine.generateToolsDetailed({
+          ...input,
+          context: { isExplicitActivation: true },
+          skipDefaultTools: true,
+        }).enabledToolIds,
+      ).toEqual([id]);
 
-    // lobe-agent is in alwaysOnToolIds, so its core capabilities are on for every agent-mode turn.
-    expect(result.enabledToolIds).toContain(LobeAgentManifest.identifier);
+      const pinned = createServerAgentToolsEngine(createMockContext(), {
+        ...options,
+        agentConfig: { plugins: [id] },
+      });
+      expect(pinned.generateToolsDetailed(input).enabledToolIds).toContain(id);
 
-    // Without a manifest context, the full static manifest is used — callSubAgent stays.
-    const lobeAgent = result.enabledManifests.find(
-      (m) => m.identifier === LobeAgentManifest.identifier,
-    );
-    expect(lobeAgent?.api.map((a) => a.name)).toContain(LobeAgentApiName.callSubAgent);
-  });
+      const disabled = createServerAgentToolsEngine(createMockContext(), {
+        ...options,
+        disabledPluginIds: [id],
+      });
+      expect(
+        disabled.generateToolsDetailed({
+          ...input,
+          context: { isExplicitActivation: true },
+          skipDefaultTools: true,
+        }).enabledToolIds,
+      ).toEqual([]);
+    },
+  );
 
-  it('should honor an explicit disabled policy for an always-on builtin tool', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      disabledPluginIds: [LobeAgentManifest.identifier],
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      toolIds: [],
-    });
-
-    expect(result.enabledToolIds).not.toContain(LobeAgentManifest.identifier);
-    expect(result.enabledManifests).not.toContainEqual(
-      expect.objectContaining({ identifier: LobeAgentManifest.identifier }),
-    );
-  });
-
-  it('hides lobe-agent callSubAgent when manifestContext.isSubAgent is true', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      manifestContext: { isSubAgent: true },
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      toolIds: [],
-    });
-
-    // lobe-agent's other capabilities (plan / todo / visual-media) stay on...
-    expect(result.enabledToolIds).toContain(LobeAgentManifest.identifier);
-    const lobeAgent = result.enabledManifests.find(
-      (m) => m.identifier === LobeAgentManifest.identifier,
-    );
-    // ...but callSubAgent is stripped so a nested sub-agent cannot recurse.
-    expect(lobeAgent?.api.map((a) => a.name)).not.toContain(LobeAgentApiName.callSubAgent);
-  });
+  it.each([{ isSubAgent: true }, { scope: 'group' }])(
+    'hides callSubAgent after discovery with %o',
+    (manifestContext) => {
+      const engine = createServerAgentToolsEngine(createMockContext(), {
+        agentConfig: { plugins: [] },
+        manifestContext,
+        model: 'deepseek-chat',
+        provider: 'deepseek',
+      });
+      const { enabledManifests } = engine.generateToolsDetailed({
+        ...deepseekToolInput(),
+        context: { isExplicitActivation: true },
+        skipDefaultTools: true,
+        toolIds: [LobeAgentManifest.identifier],
+      });
+      const names = enabledManifests[0].api.map((api) => api.name);
+      expect(names).toContain(LobeAgentApiName.createPlan);
+      expect(names).not.toContain(LobeAgentApiName.callSubAgent);
+    },
+  );
 
   it('rewrites lobe-skills exec descriptions when manifestContext.executionEnv is device-unrouted', () => {
     const context = createMockContext();
@@ -629,11 +691,7 @@ describe('createServerAgentToolsEngine', () => {
       provider: 'deepseek',
     });
 
-    const result = engine.generateToolsDetailed({
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      toolIds: [],
-    });
+    const result = engine.generateToolsDetailed(deepseekToolInput());
 
     // lobe-skills is always-on, so the resolved manifest is what the model sees.
     const skills = result.enabledManifests.find((m) => m.identifier === SkillsManifest.identifier);
@@ -643,27 +701,6 @@ describe('createServerAgentToolsEngine', () => {
     expect(
       SkillsManifest.api.find((a) => a.name === SkillsApiName.runCommand)?.description,
     ).not.toContain('offline');
-  });
-
-  it('hides lobe-agent callSubAgent inside a group run (scope=group)', () => {
-    const context = createMockContext();
-    const engine = createServerAgentToolsEngine(context, {
-      agentConfig: { plugins: [] },
-      manifestContext: { scope: 'group' },
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-    });
-
-    const result = engine.generateToolsDetailed({
-      model: 'deepseek-chat',
-      provider: 'deepseek',
-      toolIds: [],
-    });
-
-    const lobeAgent = result.enabledManifests.find(
-      (m) => m.identifier === LobeAgentManifest.identifier,
-    );
-    expect(lobeAgent?.api.map((a) => a.name)).not.toContain(LobeAgentApiName.callSubAgent);
   });
 
   it('should enable KnowledgeBase when hasEnabledKnowledgeBases is true', () => {
@@ -713,11 +750,7 @@ describe('createServerAgentToolsEngine', () => {
       provider: 'openai',
     });
 
-    const result = engine.generateToolsDetailed({
-      toolIds: [],
-      model: 'gpt-4',
-      provider: 'openai',
-    });
+    const result = engine.generateToolsDetailed(serverToolInput([]));
 
     expect(result.enabledToolIds).toContain(GroupManagementManifest.identifier);
     // group-agent-builder has no server runtime, so it is deliberately NOT
@@ -734,11 +767,7 @@ describe('createServerAgentToolsEngine', () => {
       provider: 'openai',
     });
 
-    const result = engine.generateToolsDetailed({
-      toolIds: [],
-      model: 'gpt-4',
-      provider: 'openai',
-    });
+    const result = engine.generateToolsDetailed(serverToolInput([]));
 
     expect(result.enabledToolIds).not.toContain(GroupManagementManifest.identifier);
     expect(result.enabledToolIds).not.toContain(GroupAgentBuilderManifest.identifier);
@@ -786,7 +815,7 @@ describe('createServerAgentToolsEngine', () => {
       toolIds: ['test-plugin', LobeAgentManifest.identifier, WebBrowsingManifest.identifier],
     });
 
-    // Exactly the declared plugin — no always-on lobe-agent, no default web/KB.
+    // Exactly the declared plugin — no default web/KB.
     expect(result.enabledToolIds).toContain('test-plugin');
     expect(result.enabledToolIds).not.toContain(LobeAgentManifest.identifier);
     expect(result.enabledToolIds).not.toContain(WebBrowsingManifest.identifier);
@@ -849,56 +878,6 @@ describe('createServerAgentToolsEngine', () => {
     });
   });
 
-  describe('CloudSandbox tool enable rules', () => {
-    // Regression: a deployment with no sandbox backend (no Onlyboxes console, no
-    // Market Trusted Client credentials) 401s on every sandbox call, which the
-    // client surfaces as a LobeHub sign-in popup. The tool must not reach the
-    // model at all in that case.
-    const buildEnabledToolIds = () => {
-      const engine = createServerAgentToolsEngine(createMockContext(), {
-        agentConfig: { agencyConfig: { executionTarget: 'sandbox' } },
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      return engine.generateToolsDetailed({
-        model: 'gpt-4',
-        provider: 'openai',
-        toolIds: [CloudSandboxManifest.identifier],
-      }).enabledToolIds;
-    };
-
-    it('should enable CloudSandbox on the cloud runtime when a sandbox backend is configured', () => {
-      mockIsCloudSandboxConfigured.mockReturnValue(true);
-
-      expect(buildEnabledToolIds()).toContain(CloudSandboxManifest.identifier);
-    });
-
-    it('should disable CloudSandbox when the deployment has no sandbox backend', () => {
-      mockIsCloudSandboxConfigured.mockReturnValue(false);
-
-      expect(buildEnabledToolIds()).not.toContain(CloudSandboxManifest.identifier);
-    });
-
-    it('should disable CloudSandbox when the agent is not on the cloud runtime', () => {
-      mockIsCloudSandboxConfigured.mockReturnValue(true);
-
-      const engine = createServerAgentToolsEngine(createMockContext(), {
-        agentConfig: { agencyConfig: { executionTarget: 'none' } },
-        model: 'gpt-4',
-        provider: 'openai',
-      });
-
-      const result = engine.generateToolsDetailed({
-        model: 'gpt-4',
-        provider: 'openai',
-        toolIds: [CloudSandboxManifest.identifier],
-      });
-
-      expect(result.enabledToolIds).not.toContain(CloudSandboxManifest.identifier);
-    });
-  });
-
   describe('LocalSystem tool enable rules', () => {
     // These tests assume `canUseDevice: true` (i.e. trusted caller) so the
     // assertions exercise the engine-internal gates (runtimeMode, deviceContext)
@@ -913,11 +892,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
     });
@@ -932,11 +909,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(LocalSystemManifest.identifier);
     });
@@ -951,11 +926,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
     });
@@ -970,11 +943,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
     });
@@ -992,11 +963,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
     });
@@ -1014,13 +983,89 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
+
+      expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
+    });
+  });
+
+  describe('CloudSandbox tool enable rules', () => {
+    it('should enable CloudSandbox when executionTarget is sandbox', () => {
+      const context = createMockContext();
+      const engine = createServerAgentToolsEngine(context, {
+        agentConfig: { agencyConfig: { executionTarget: 'sandbox' } },
         model: 'gpt-4',
         provider: 'openai',
       });
 
-      expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
+      const result = engine.generateToolsDetailed(serverToolInput([]));
+
+      expect(result.enabledToolIds).toContain(CloudSandboxManifest.identifier);
+    });
+
+    it('should disable CloudSandbox when executionTarget is none', () => {
+      const context = createMockContext();
+      const engine = createServerAgentToolsEngine(context, {
+        agentConfig: { agencyConfig: { executionTarget: 'none' } },
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      const result = engine.generateToolsDetailed(serverToolInput([]));
+
+      expect(result.enabledToolIds).not.toContain(CloudSandboxManifest.identifier);
+    });
+
+    it('should disable CloudSandbox when executionTarget is device (explicit device selection)', () => {
+      const context = createMockContext();
+      const engine = createServerAgentToolsEngine(context, {
+        agentConfig: { agencyConfig: { executionTarget: 'device' } },
+        canUseDevice: true,
+        deviceContext: { gatewayConfigured: true, deviceOnline: true },
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      const result = engine.generateToolsDetailed(serverToolInput([]));
+
+      expect(result.enabledToolIds).not.toContain(CloudSandboxManifest.identifier);
+    });
+
+    // Regression: auto mode lets the model choose per call whether to run in
+    // the cloud sandbox or on the auto-routed device — `injectCredsToSandbox`
+    // has no device branch and always targets the sandbox regardless of
+    // routing — so CloudSandbox must stay offered even once a device has
+    // been auto-activated, not only while none has.
+    it('should enable CloudSandbox when executionTarget is auto and no device is auto-activated', () => {
+      const context = createMockContext();
+      const engine = createServerAgentToolsEngine(context, {
+        agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+        canUseDevice: true,
+        deviceContext: { gatewayConfigured: true },
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      const result = engine.generateToolsDetailed(serverToolInput([]));
+
+      expect(result.enabledToolIds).toContain(CloudSandboxManifest.identifier);
+    });
+
+    it('should still enable CloudSandbox when executionTarget is auto and a device HAS been auto-activated', () => {
+      const context = createMockContext();
+      const engine = createServerAgentToolsEngine(context, {
+        agentConfig: { agencyConfig: { executionTarget: 'auto' } },
+        canUseDevice: true,
+        deviceContext: { gatewayConfigured: true, deviceOnline: true, autoActivated: true },
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+      const result = engine.generateToolsDetailed(serverToolInput([]));
+
+      expect(result.enabledToolIds).toContain(CloudSandboxManifest.identifier);
     });
   });
 
@@ -1039,11 +1084,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(RemoteDeviceManifest.identifier);
     });
@@ -1058,11 +1101,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1080,11 +1121,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1102,11 +1141,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1121,11 +1158,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1147,11 +1182,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1174,11 +1207,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1199,11 +1230,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(RemoteDeviceManifest.identifier);
     });
@@ -1222,11 +1251,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1245,11 +1272,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier, RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier, RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
       expect(result.enabledToolIds).toContain(RemoteDeviceManifest.identifier);
@@ -1267,11 +1292,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier, RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier, RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(LocalSystemManifest.identifier);
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
@@ -1291,11 +1314,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
     });
@@ -1310,11 +1331,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
     });
@@ -1332,11 +1351,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier, RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier, RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).not.toContain(LocalSystemManifest.identifier);
       expect(result.enabledToolIds).not.toContain(RemoteDeviceManifest.identifier);
@@ -1433,11 +1450,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [LocalSystemManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([LocalSystemManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(LocalSystemManifest.identifier);
     });
@@ -1453,11 +1468,9 @@ describe('createServerAgentToolsEngine', () => {
         provider: 'openai',
       });
 
-      const result = engine.generateToolsDetailed({
-        toolIds: [RemoteDeviceManifest.identifier],
-        model: 'gpt-4',
-        provider: 'openai',
-      });
+      const result = engine.generateToolsDetailed(
+        serverToolInput([RemoteDeviceManifest.identifier]),
+      );
 
       expect(result.enabledToolIds).toContain(RemoteDeviceManifest.identifier);
     });

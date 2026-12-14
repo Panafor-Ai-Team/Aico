@@ -2,10 +2,7 @@
 
 import { getLocalizedBrandingInboxName } from '@lobechat/business-const';
 import { type IconProps } from '@lobehub/ui';
-import { Block, Flexbox, Icon, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Steps } from 'antd';
-import { cssVar } from 'antd-style';
+import { Block, Button, cssVar, Flexbox, Icon, Steps, Text } from '@lobehub/ui';
 import { BrainIcon, HeartHandshakeIcon, PencilRulerIcon } from 'lucide-react';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -67,8 +64,7 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
         <Text as={'p'}>{t('telemetry.desc')}</Text>
       </Flexbox>
       <Steps
-        current={null as any}
-        direction={'vertical'}
+        orientation={'vertical'}
         items={[
           {
             description: (
@@ -113,7 +109,7 @@ const WelcomeStep = memo<WelcomeStepProps>(({ onNext }) => {
       />
       <Button
         size={'large'}
-        type="primary"
+        variant="primary"
         style={{
           marginBlock: 8,
           maxWidth: 240,

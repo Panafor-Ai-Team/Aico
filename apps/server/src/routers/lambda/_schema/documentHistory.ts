@@ -1,14 +1,9 @@
 import { z } from 'zod';
 
-/**
- * Upper bound for one page's `content` / `editorData` string (5 MB of text).
- * Every save parses, walks and deep-compares the whole page on the server's
- * single thread — about 22 ms per MB measured locally (2026-11-12) — which
- * blocks every other request while it runs. Product decision: refuse larger
- * saves with `PAGE_TOO_LARGE`, which the editor turns into a clear message.
- */
 export const MAX_PAGE_PAYLOAD_LENGTH = 5 * 1024 * 1024;
 export const PAGE_TOO_LARGE_MESSAGE = 'PAGE_TOO_LARGE';
+export const DOCUMENT_CONTENT_MAX_LENGTH = MAX_PAGE_PAYLOAD_LENGTH;
+export const DOCUMENT_EDITOR_DATA_MAX_LENGTH = MAX_PAGE_PAYLOAD_LENGTH;
 
 /** A page body string, capped at {@link MAX_PAGE_PAYLOAD_LENGTH}. */
 export const pagePayloadString = () =>
@@ -53,6 +48,14 @@ export const updateDocumentInputSchema = z.object({
   breakAutosaveWindow: z.boolean().optional(),
   content: pagePayloadString().optional(),
   editorData: pagePayloadString().optional(),
+  /**
+   * Optimistic-concurrency predicate: when set, the save succeeds only if the
+   * stored row's `updatedAt` still equals this value (compared atomically
+   * inside the update transaction), otherwise it fails with CONFLICT. Used by
+   * the client's CONFLICT recovery so a retried payload can never overwrite a
+   * version it has not seen.
+   */
+  expectedUpdatedAt: z.date().optional(),
   fileType: z.string().optional(),
   id: z.string(),
   lockOwnerId: z.string().optional(),
@@ -71,6 +74,8 @@ export const saveDocumentHistoryInputSchema = z.object({
 });
 
 export interface DocumentHistoryListItem {
+  agentId?: string | null;
+  editorIds?: string[] | null;
   id: string;
   isCurrent: boolean;
   savedAt: string;
@@ -109,6 +114,7 @@ export interface UpdateDocumentOutput {
   historyAppended: boolean;
   id: string;
   savedAt?: string;
+  updatedAt: string;
 }
 
 export interface SaveDocumentHistoryInput {
@@ -146,6 +152,8 @@ export interface UpdateDocumentInput {
   breakAutosaveWindow?: boolean;
   content?: string;
   editorData?: string;
+  /** See `updateDocumentInputSchema.expectedUpdatedAt` — atomic version predicate. */
+  expectedUpdatedAt?: Date;
   fileType?: string;
   id: string;
   lockOwnerId?: string;

@@ -3,17 +3,17 @@ import type { CrawlUrlRule } from './type';
 export const crawUrlRules: CrawlUrlRule[] = [
   // Sogou links, use search1api
   {
-    impls: ['search1api'],
+    impls: ['search1api', 'naive', 'jina'],
     urlPattern: 'https://sogou.com/link(.*)',
   },
   // YouTube links, use search1api, formatted as markdown, can return subtitle content
   {
-    impls: ['search1api'],
+    impls: ['search1api', 'naive', 'jina'],
     urlPattern: 'https://www.youtube.com/watch(.*)',
   },
   // Reddit links, use search1api, formatted as markdown, includes title, author, interaction count, specific comment content, etc.
   {
-    impls: ['search1api'],
+    impls: ['search1api', 'naive', 'jina'],
     urlPattern: 'https://www.reddit.com/r/(.*)/comments/(.*)',
   },
   // GitHub source code parsing
@@ -23,7 +23,7 @@ export const crawUrlRules: CrawlUrlRule[] = [
     },
     impls: ['naive', 'jina'],
     urlPattern: 'https://github.com/([^/]+)/([^/]+)/blob/([^/]+)/(.*)',
-    urlTransform: 'https://github.com/$1/$2/raw/refs/heads/$3/$4',
+    urlTransform: 'https://github.com/$1/$2/raw/$3/$4',
   },
   {
     filterOptions: {

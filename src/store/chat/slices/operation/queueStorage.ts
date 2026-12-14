@@ -1,6 +1,6 @@
-import { getCacheScope } from '@/libs/swr/useCacheScope';
+import { getCacheScope, isScopeTrusted } from '@/libs/swr/useCacheScope';
 
-import type { QueuedFile, QueuedMessage } from './types';
+import { isClientHeldQueuedMessage, type QueuedFile, type QueuedMessage } from './types';
 
 /**
  * The input queue lives in memory while the tab is open. Without a disk copy a
@@ -54,6 +54,8 @@ const isQueuedMessage = (value: unknown): value is QueuedMessage => {
   const message = value as unknown as QueuedMessage;
 
   return (
+    isClientHeldQueuedMessage(message) &&
+    !message.localSteer &&
     typeof message.id === 'string' &&
     typeof message.content === 'string' &&
     typeof message.createdAt === 'number' &&
@@ -73,6 +75,9 @@ const isQueuedMessage = (value: unknown): value is QueuedMessage => {
  */
 const toPersistableMessage = (message: QueuedMessage): QueuedMessage => ({
   ...message,
+  // A saved draft must never replay a stale server request or operation.
+  heldBehindOperationId: undefined,
+  serverRequest: undefined,
   filesPreview: message.filesPreview?.map((file) => ({
     ...file,
     url: file.url.startsWith('blob:') || file.url.startsWith('data:') ? '' : file.url,
@@ -168,7 +173,7 @@ const readStoredQueue = (key: string, now = Date.now()): QueuedMessage[] => {
 };
 
 export const readQueue = (contextKey: string, now = Date.now()): QueuedMessage[] => {
-  if (typeof window === 'undefined' || !contextKey) return [];
+  if (typeof window === 'undefined' || !isScopeTrusted() || !contextKey) return [];
   return readStoredQueue(queueStorageKey(currentScope(), contextKey), now);
 };
 
@@ -177,7 +182,7 @@ export const readQueue = (contextKey: string, now = Date.now()): QueuedMessage[]
  * removed so a shared browser does not accumulate dead text forever.
  */
 export const readAllQueues = (now = Date.now()): Record<string, QueuedMessage[]> => {
-  if (typeof window === 'undefined') return {};
+  if (typeof window === 'undefined' || !isScopeTrusted()) return {};
 
   const scope = currentScope();
   const prefix = `${CHAT_MESSAGE_QUEUE_STORAGE_PREFIX}${scope}${KEY_SEPARATOR}`;
@@ -208,7 +213,11 @@ export const readAllQueues = (now = Date.now()): Record<string, QueuedMessage[]>
 
 /** Adds entries without clobbering a queue another tab wrote in the meantime. */
 export const addQueuedMessages = (contextKey: string, messages: QueuedMessage[]): void => {
-  if (typeof window === 'undefined' || !contextKey || messages.length === 0) return;
+  messages = messages.filter(
+    (message) => isClientHeldQueuedMessage(message) && !message.localSteer,
+  );
+  if (typeof window === 'undefined' || !isScopeTrusted() || !contextKey || messages.length === 0)
+    return;
 
   const key = queueStorageKey(currentScope(), contextKey);
   const stored = readStoredQueue(key);
@@ -217,7 +226,7 @@ export const addQueuedMessages = (contextKey: string, messages: QueuedMessage[])
 
 /** Removes exact ids only, so a concurrent tab's other entries stay queued. */
 export const removeQueuedMessageIds = (contextKey: string, ids: string[]): void => {
-  if (typeof window === 'undefined' || !contextKey || ids.length === 0) return;
+  if (typeof window === 'undefined' || !isScopeTrusted() || !contextKey || ids.length === 0) return;
 
   const key = queueStorageKey(currentScope(), contextKey);
   const stored = readStoredQueue(key);
@@ -231,7 +240,7 @@ export const removeQueuedMessageIds = (contextKey: string, ids: string[]): void 
 };
 
 export const removeQueue = (contextKey: string): void => {
-  if (typeof window === 'undefined' || !contextKey) return;
+  if (typeof window === 'undefined' || !isScopeTrusted() || !contextKey) return;
   try {
     window.localStorage.removeItem(queueStorageKey(currentScope(), contextKey));
   } catch {

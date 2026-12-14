@@ -4,6 +4,7 @@
 import type { ConversationContext, UIChatMessage } from '@lobechat/types';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
+import { MemoryRouter, Route, Routes } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -11,6 +12,10 @@ import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 import ChatList from './ChatList';
 import { ConversationProvider } from './ConversationProvider';
 import { dataSelectors, useConversationStore, useConversationStoreApi } from './store';
+
+vi.mock('./hooks/useFetchMcpElicitations', () => ({
+  useFetchMcpElicitations: () => ({ data: undefined }),
+}));
 
 const chatListMocks = vi.hoisted(() => ({
   isStreaming: false,
@@ -21,26 +26,6 @@ const chatListMocks = vi.hoisted(() => ({
   },
   swrMutate: vi.fn(),
   useFetchAgentConfig: vi.fn(),
-}));
-
-vi.mock('@lobehub/ui/base-ui', () => ({
-  Button: ({
-    children,
-    disabled,
-    onClick,
-  }: {
-    children?: ReactNode;
-    disabled?: boolean;
-    onClick?: () => void;
-  }) => (
-    <button disabled={disabled} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
 }));
 
 vi.mock('@/features/Conversation/ChatList/components/AgentSignalReceiptList', () => ({
@@ -89,10 +74,14 @@ vi.mock('@/features/WideScreenContainer', () => ({
 
 vi.mock('@/hooks/useFetchAvailableAgents', () => ({ useFetchAvailableAgents: vi.fn() }));
 vi.mock('@/hooks/useFetchMemoryForTopic', () => ({ useFetchTopicMemories: vi.fn() }));
-vi.mock('@/hooks/useFetchNotebookDocuments', () => ({ useFetchNotebookDocuments: vi.fn() }));
+vi.mock('@/store/notebook', () => ({
+  useNotebookStore: (selector: (state: { useFetchDocuments: () => void }) => unknown) =>
+    selector({ useFetchDocuments: vi.fn() }),
+}));
 
 vi.mock('@/libs/swr', () => ({
-  useClientDataSWRWithSync: () => ({
+  mutate: vi.fn(),
+  useClientDataSWR: () => ({
     data: undefined,
     error: undefined,
     isLoading: false,
@@ -103,6 +92,11 @@ vi.mock('@/libs/swr', () => ({
 
 vi.mock('@/libs/swr/useCacheScope', () => ({
   getCacheScope: () => 'user-1:personal',
+  // `@/services/document/invalidation` (reached through the Portal document
+  // hooks) now imports `@/libs/replica`, whose module init builds the SWR-backed
+  // replica scope and therefore reads all three helpers.
+  isScopeTrusted: () => true,
+  useCacheScope: () => 'user-1:personal',
 }));
 
 vi.mock('@/store/agent', () => ({
@@ -111,26 +105,52 @@ vi.mock('@/store/agent', () => ({
   ) => selector({ useFetchAgentConfig: chatListMocks.useFetchAgentConfig }),
 }));
 
+// The chat store holds each conversation's rows; the provider mirrors its bucket.
+const chatState = vi.hoisted(() => ({
+  activeAgentId: 'agt_old',
+  creatingTopicIds: [] as string[],
+  dbMessagesMap: {} as Record<string, unknown[]>,
+  messagesMap: {} as Record<string, unknown[]>,
+  useFetchMessages: vi.fn(() => ({
+    error: undefined,
+    isLoading: false,
+    isValidating: false,
+    mutate: async () => undefined,
+  })),
+}));
+
 vi.mock('@/store/chat', () => ({
-  getChatStoreState: () => ({}),
-  useChatStore: (
-    selector: (state: { activeAgentId: string; creatingTopicIds: string[] }) => unknown,
-  ) => selector({ activeAgentId: 'agt_old', creatingTopicIds: [] }),
+  getChatStoreState: () => chatState,
+  useChatStore: Object.assign(
+    (selector: (state: typeof chatState) => unknown) => selector(chatState),
+    {
+      getState: () => chatState,
+      subscribe: () => () => {},
+    },
+  ),
 }));
 
 vi.mock('@/store/chat/selectors', () => ({
   operationSelectors: {
     isAgentRuntimeRunningByContext: () => () => chatListMocks.isStreaming,
   },
+  topicSelectors: { getTopicById: () => () => undefined },
 }));
 
+// Selectors run against the mocked state, so `enableMcpApps` reads false (flag off)
 vi.mock('@/store/serverConfig', () => ({
-  featureFlagsSelectors: vi.fn(),
-  useServerConfigStore: () => ({ enableAgentSelfIteration: false }),
+  featureFlagsSelectors: vi.fn(() => ({})),
+  serverConfigSelectors: { enableMcpApps: () => false },
+  getServerConfigStoreState: () => undefined,
+  useServerConfigStore: (selector?: (state: object) => unknown) => (selector ? selector({}) : {}),
 }));
 
 vi.mock('@/store/user', () => ({ useUserStore: () => false }));
-vi.mock('@/store/user/selectors', () => ({ authSelectors: {}, settingsSelectors: {} }));
+vi.mock('@/store/user/selectors', () => ({
+  authSelectors: {},
+  labPreferSelectors: {},
+  settingsSelectors: {},
+}));
 
 const oldContext = {
   agentId: 'agt_old',
@@ -185,16 +205,26 @@ const OverlayHeightSetter = () => {
   return <button onClick={() => setChatInputOverlayHeight(48)}>set overlay height</button>;
 };
 
-const renderChatList = (messages?: UIChatMessage[]) =>
-  render(
-    <ConversationProvider
-      context={oldContext}
-      hasInitMessages={messages !== undefined}
-      messages={messages}
-    >
+/** Seed the chat store bucket of a conversation (`undefined` = not loaded yet). */
+const seedBucket = (context: ConversationContext, messages?: UIChatMessage[]) => {
+  const key = messageMapKey(context);
+  if (messages) {
+    chatState.dbMessagesMap[key] = messages;
+    chatState.messagesMap[key] = messages;
+  } else {
+    delete chatState.dbMessagesMap[key];
+    delete chatState.messagesMap[key];
+  }
+};
+
+const renderChatList = (messages?: UIChatMessage[]) => {
+  seedBucket(oldContext, messages);
+  return render(
+    <ConversationProvider context={oldContext}>
       <ChatList welcome={<div>WELCOME</div>} />
     </ConversationProvider>,
   );
+};
 
 describe('ConversationProvider', () => {
   beforeEach(() => {
@@ -202,6 +232,28 @@ describe('ConversationProvider', () => {
     chatListMocks.isStreaming = false;
     chatListMocks.refreshError.error = undefined;
     chatListMocks.refreshError.isRetrying = false;
+    chatState.dbMessagesMap = {};
+    chatState.messagesMap = {};
+    seedBucket(oldContext, oldMessages);
+  });
+
+  it('includes the originating workspace in an embedded conversation context', () => {
+    const ProbeSlug = () => useConversationStore((s) => s.context.workspaceSlug) ?? null;
+    render(
+      <MemoryRouter initialEntries={['/team/page/doc']}>
+        <Routes>
+          <Route
+            path="/:workspaceSlug/page/:id"
+            element={
+              <ConversationProvider context={oldContext}>
+                <ProbeSlug />
+              </ConversationProvider>
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText('team')).toBeTruthy();
   });
 
   it('keeps the same store instance across context changes', () => {
@@ -212,13 +264,13 @@ describe('ConversationProvider', () => {
     };
 
     const { rerender } = render(
-      <ConversationProvider hasInitMessages context={oldContext} messages={oldMessages}>
+      <ConversationProvider context={oldContext}>
         <ApiProbe />
       </ConversationProvider>,
     );
 
     rerender(
-      <ConversationProvider context={nextContext} hasInitMessages={false}>
+      <ConversationProvider context={nextContext}>
         <ApiProbe />
       </ConversationProvider>,
     );
@@ -234,7 +286,7 @@ describe('ConversationProvider', () => {
     };
 
     const { rerender } = render(
-      <ConversationProvider hasInitMessages context={oldContext} messages={oldMessages}>
+      <ConversationProvider context={oldContext}>
         <ApiCapture />
       </ConversationProvider>,
     );
@@ -243,18 +295,22 @@ describe('ConversationProvider', () => {
     const fakeScrollMethods = {
       getItemOffset: vi.fn(),
       getItemSize: vi.fn(),
+      getScrollElement: vi.fn(() => null),
       getScrollOffset: vi.fn(),
       getScrollSize: vi.fn(),
       getTotalCount: vi.fn(),
       getViewportSize: vi.fn(),
       scrollTo: vi.fn(),
+      scrollToEnd: vi.fn(),
       scrollToIndex: vi.fn(),
+      scrollToMessage: vi.fn(),
     };
 
     act(() => {
       api!.setState({
         activeIndex: 3,
         atBottom: false,
+        autoScrollDetached: true,
         chatInputOverlayHeight: 48,
         editor: fakeEditor,
         heteroOverloadRetryAttempts: { msg_old: 2 },
@@ -273,7 +329,7 @@ describe('ConversationProvider', () => {
     });
 
     rerender(
-      <ConversationProvider context={nextContext} hasInitMessages={false}>
+      <ConversationProvider context={nextContext}>
         <ApiCapture />
       </ConversationProvider>,
     );
@@ -291,6 +347,7 @@ describe('ConversationProvider', () => {
     expect(state.scheduledSendAt).toBeUndefined();
     expect(state.activeIndex).toBeNull();
     expect(state.atBottom).toBe(true);
+    expect(state.autoScrollDetached).toBe(false);
     expect(state.isScrolling).toBe(false);
     expect(state.visibleItems.size).toBe(0);
 
@@ -303,13 +360,13 @@ describe('ConversationProvider', () => {
     const snapshots: Snapshot[] = [];
 
     const { rerender } = render(
-      <ConversationProvider hasInitMessages context={oldContext} messages={oldMessages}>
+      <ConversationProvider context={oldContext}>
         <Probe expectedContext={oldContext} snapshots={snapshots} />
       </ConversationProvider>,
     );
 
     rerender(
-      <ConversationProvider context={nextContext} hasInitMessages={false}>
+      <ConversationProvider context={nextContext}>
         <Probe expectedContext={nextContext} snapshots={snapshots} />
       </ConversationProvider>,
     );
@@ -352,8 +409,9 @@ describe('ConversationProvider', () => {
   });
 
   it('reserves composer overlay space in the settled empty welcome', () => {
+    seedBucket(oldContext, []);
     const { container } = render(
-      <ConversationProvider hasInitMessages context={oldContext} messages={[]}>
+      <ConversationProvider context={oldContext}>
         <ChatList welcome={<div>WELCOME</div>} />
         <OverlayHeightSetter />
       </ConversationProvider>,
@@ -369,6 +427,17 @@ describe('ConversationProvider', () => {
 
   it('renders a settled message list through the virtualized list', () => {
     renderChatList(oldMessages);
+
+    expect(screen.getByTestId('virtualized-list')).toHaveTextContent('msg_old');
+  });
+
+  it('renders a static transcript without reading the chat store', () => {
+    seedBucket(oldContext);
+    render(
+      <ConversationProvider context={oldContext} messages={oldMessages}>
+        <ChatList welcome={<div>WELCOME</div>} />
+      </ConversationProvider>,
+    );
 
     expect(screen.getByTestId('virtualized-list')).toHaveTextContent('msg_old');
   });

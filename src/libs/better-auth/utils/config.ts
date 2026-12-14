@@ -1,11 +1,12 @@
+import { type BetterAuthOptions } from 'better-auth/minimal';
+
 import { appEnv } from '@/envs/app';
 import { authEnv } from '@/envs/auth';
 import { getRedisConfig } from '@/envs/redis';
-import { initializeRedis, isRedisEnabled } from '@/libs/redis';
+import { initializeRedis, isRedisEnabled } from '@/server/modules/Redis';
 import { isDev } from '@/utils/env';
 
 const APPLE_TRUSTED_ORIGIN = 'https://appleid.apple.com';
-const MOBILE_APP_SCHEME = 'com.lobehub.app://';
 const EXPO_DEV_SCHEME = 'exp://*/*';
 
 /**
@@ -29,8 +30,29 @@ export const normalizeOrigin = (url?: string) => {
   }
 };
 
+const parseTrustedOrigins = (value?: string) =>
+  value
+    ?.split(',')
+    .map((item) => normalizeOrigin(item.trim()))
+    .filter((origin): origin is string => Boolean(origin));
+
+const mergeOrigins = (...originGroups: Array<string[] | undefined>) => {
+  const mergedOrigins = new Set(originGroups.flatMap((origins) => origins ?? []));
+
+  return mergedOrigins.size > 0 ? Array.from(mergedOrigins) : undefined;
+};
+
+export const getPasskeyOrigins = () => {
+  const webOrigin = normalizeOrigin(appEnv.APP_URL);
+  if (!webOrigin) return undefined;
+
+  return [webOrigin];
+};
+
 /**
- * Build trusted origins with env override and Vercel-aware defaults.
+ * Build trusted origins with Vercel-aware defaults and optional additions.
+ * AUTH_TRUSTED_ORIGINS keeps its replacement semantics, while
+ * AUTH_ADDITIONAL_TRUSTED_ORIGINS is merged into either the override or the defaults.
  */
 export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
   const controlPlaneUiOrigin = normalizeOrigin(
@@ -39,21 +61,15 @@ export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
         ? `http://localhost:${process.env.AICO_CONTROL_PLANE_PORT || process.env.CONTROL_PLANE_SPA_PORT || 3020}`
         : undefined),
   );
+  const additionalOrigins = parseTrustedOrigins(authEnv.AUTH_ADDITIONAL_TRUSTED_ORIGINS);
+  const originsFromEnv = parseTrustedOrigins(authEnv.AUTH_TRUSTED_ORIGINS);
 
-  if (authEnv.AUTH_TRUSTED_ORIGINS) {
-    const originsFromEnv = authEnv.AUTH_TRUSTED_ORIGINS.split(',')
-      .map((item) => {
-        const trimmed = item.trim();
-        // Handle custom schemes directly
-        if (trimmed.includes('://') && !trimmed.startsWith('http')) {
-          return trimmed;
-        }
-        return normalizeOrigin(trimmed);
-      })
-      .filter(Boolean) as string[];
-
-    if (controlPlaneUiOrigin) originsFromEnv.push(controlPlaneUiOrigin);
-    if (originsFromEnv.length > 0) return Array.from(new Set(originsFromEnv));
+  if (originsFromEnv?.length) {
+    return mergeOrigins(
+      originsFromEnv,
+      additionalOrigins,
+      controlPlaneUiOrigin ? [controlPlaneUiOrigin] : undefined,
+    );
   }
 
   const defaults = [
@@ -61,7 +77,6 @@ export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
     normalizeOrigin(process.env.VERCEL_URL),
     normalizeOrigin(process.env.VERCEL_BRANCH_URL),
     controlPlaneUiOrigin,
-    MOBILE_APP_SCHEME,
     // Add expo URL in development
     ...(isDev
       ? [
@@ -75,27 +90,26 @@ export const getTrustedOrigins = (enabledSSOProviders: string[]) => {
       : []),
   ].filter(Boolean) as string[];
 
-  const baseTrustedOrigins = defaults.length > 0 ? Array.from(new Set(defaults)) : undefined;
+  const providerOrigins = enabledSSOProviders.includes('apple')
+    ? [APPLE_TRUSTED_ORIGIN]
+    : undefined;
 
-  if (!enabledSSOProviders.includes('apple')) return baseTrustedOrigins;
-
-  const mergedOrigins = new Set(baseTrustedOrigins || []);
-  mergedOrigins.add(APPLE_TRUSTED_ORIGIN);
-
-  return Array.from(mergedOrigins);
+  return mergeOrigins(defaults, providerOrigins, additionalOrigins);
 };
 
 /**
  * Build Better Auth secondaryStorage backed by Redis.
  * Uses the shared Redis manager to avoid duplicate connections and prefixes keys to prevent clashes.
  */
-export const createSecondaryStorage = () => {
+export const createSecondaryStorage = (): BetterAuthOptions['secondaryStorage'] => {
   const redisConfig = getRedisConfig();
   if (!isRedisEnabled(redisConfig)) return undefined;
 
   const secondaryStorageKeyPrefix = 'better-auth:';
+  const atomicCounterKeyPrefix = `${secondaryStorageKeyPrefix}counter:v1:`;
 
   const buildKey = (key: string) => `${secondaryStorageKeyPrefix}${key}`;
+  const buildAtomicCounterKey = (key: string) => `${atomicCounterKeyPrefix}${key}`;
 
   const getRedisClient = async () => {
     const redisClient = await initializeRedis(redisConfig);
@@ -114,6 +128,32 @@ export const createSecondaryStorage = () => {
     get: async (key: string) => {
       const redisClient = await getRedisClient();
       return (await redisClient.get(buildKey(key))) ?? null;
+    },
+    getAndDelete: async (key: string) => {
+      const redisClient = await getRedisClient();
+      // One Lua operation also supports Redis versions without GETDEL.
+      return redisClient.eval<string | null>(
+        `local value = redis.call('GET', KEYS[1])
+         if value then redis.call('DEL', KEYS[1]) end
+         return value`,
+        1,
+        buildKey(key),
+      );
+    },
+    increment: async (key: string, ttl: number) => {
+      const redisClient = await getRedisClient();
+      /**
+       * Better Auth 1.6 stored rate-limit snapshots as JSON through set(). A separate namespace
+       * prevents 1.7's INCR from colliding with those live keys during a rolling deployment.
+       */
+      return redisClient.eval<number>(
+        `local value = redis.call('INCR', KEYS[1])
+         if value == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+         return value`,
+        1,
+        buildAtomicCounterKey(key),
+        ttl,
+      );
     },
     set: async (key: string, value: string, ttl?: number) => {
       const redisClient = await getRedisClient();

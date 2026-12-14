@@ -1,7 +1,5 @@
 import type { TaskTemplateConnectorReference } from '@lobechat/const';
-import { Flexbox, Icon, Image, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { Button, cssVar, Flexbox, Icon, Image, Text } from '@lobehub/ui';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -56,7 +54,7 @@ export const ConnectorAuthRow = memo<ConnectorAuthRowProps>(({ disabled, spec, o
         disabled={disabled}
         loading={isConnecting}
         size={'small'}
-        type={'text'}
+        variant={'ghost'}
         onClick={handleConnect}
       >
         {t('taskTemplate.action.connect.short')}

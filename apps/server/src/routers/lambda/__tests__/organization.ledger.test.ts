@@ -29,7 +29,7 @@ vi.mock('@/database/core/db-adaptor', () => ({
 
 vi.mock('@/server/services/email', () => ({
   EmailService: class {
-    sendMail = vi.fn().mockResolvedValue(undefined);
+    sendMail = h.sendMail;
   },
 }));
 
@@ -40,6 +40,7 @@ vi.mock('@/server/services/sms', () => ({
 }));
 
 const h = vi.hoisted(() => ({
+  sendMail: vi.fn().mockResolvedValue(undefined),
   authoritative: false,
   ensureMemberKey: vi.fn(),
   reclaimMemberKey: vi.fn(),
@@ -76,6 +77,21 @@ beforeEach(async () => {
   await testDB.delete(platformAdminUsers);
   await cleanupAicoTables(testDB);
   await seedUsers(testDB, [{ email: 'ledger-org-router@example.com', id: ownerId }]);
+});
+
+it('renders the organization name as text in the invitation', async () => {
+  const org = await new OrganizationModel(testDB).createOrganization({
+    name: 'R&D <North>',
+    ownerUserId: ownerId,
+  });
+  const caller = organizationRouter.createCaller(createTestContext(ownerId));
+  await caller.inviteMember({ orgId: org.id, email: 'recipient@example.com', role: 'member' });
+  expect(h.sendMail).toHaveBeenCalledWith(
+    expect.objectContaining({
+      html: expect.stringContaining('R&amp;D &lt;North&gt;'),
+      text: expect.stringContaining('R&D <North>'),
+    }),
+  );
 });
 
 /** A keyless $5 budget with $1 settled and $1.5 held on an org the user owns. */
@@ -430,4 +446,17 @@ describe('N11/PH: history shows what the wallet did, on the right wallet', () =>
 
     expect(mine.map((r) => r.type)).toEqual(['topup']);
   });
+});
+
+it('rejects an empty bulk replacement without losing the existing grants', async () => {
+  const { orgId, orgModel } = await seedBudget();
+  const [team] = await orgModel.listTeams(orgId);
+  const caller = organizationRouter.createCaller(createTestContext(ownerId));
+  const scope = { orgId, teamId: team.id };
+  const modelIds = ['glm-5.3-flash', 'kling-video-v3'];
+  await caller.setTeamModels({ ...scope, modelIds });
+  await expect(caller.setTeamModels({ ...scope, modelIds: [] })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  expect((await caller.listTeams({ orgId }))[0].modelIds.sort()).toEqual(modelIds);
 });

@@ -12,31 +12,9 @@ const tokenMocks = vi.hoisted(() => ({
   useTokenBreakdown: vi.fn(),
 }));
 
-vi.mock('@lobehub/ui', () => {
-  const Primitive = ({ children }: { children?: ReactNode }) => createElement('div', {}, children);
-
-  return { Center: Primitive, Flexbox: Primitive, Tooltip: Primitive };
-});
-
 vi.mock('@lobehub/ui/chat', () => ({
   TokenTag: ({ value }: { value: number }) =>
     createElement('div', { 'data-testid': 'token-tag' }, value),
-}));
-
-vi.mock('antd-style', () => ({
-  cssVar: new Proxy({}, { get: (_, key) => String(key) }),
-}));
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
-
-vi.mock('@/store/user', () => ({
-  useUserStore: (selector: (state: object) => unknown) => selector({}),
-}));
-
-vi.mock('@/store/user/selectors', () => ({
-  userGeneralSettingsSelectors: { config: () => ({ isDevMode: true }) },
 }));
 
 vi.mock('./components/ActionPopover', () => ({
@@ -67,20 +45,19 @@ describe('filterChatOnlyActions', () => {
       filterChatOnlyActions([
         'agentMode',
         'model',
-        'reasoningEffort',
         'search',
         'memory',
         'fileUpload',
         'tools',
+        'voiceDictation',
         '---',
         ['typo', 'params', 'clear'],
       ]),
-    ).toEqual(['agentMode', 'model', 'reasoningEffort', 'fileUpload', '---', ['typo', 'clear']]);
+    ).toEqual(['agentMode', 'model', 'fileUpload', 'voiceDictation', '---', ['typo', 'clear']]);
   });
 
-  it('keeps the icon model trigger for chat-only members instead of degrading to the text label', () => {
+  it('keeps the model chip for chat-only members', () => {
     expect(filterChatOnlyActions(['model', 'plus'])).toEqual(['model', 'plus']);
-    expect(filterChatOnlyActions(['modelLabel', 'plus'])).toEqual(['modelLabel', 'plus']);
   });
 });
 
@@ -109,5 +86,19 @@ describe('Context window token', () => {
     expect(tokenMocks.useTokenBreakdown).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('token-tag')).toHaveTextContent('6000');
     expect(screen.getByTestId('token-progress-used')).toHaveTextContent('used:6000,rest:2000');
+    // The per-source breakdown is shown to every user, not only Advanced Tools.
+    expect(screen.getByTestId('token-progress-system')).toBeInTheDocument();
+  });
+
+  it('stays out of the composer until half the context window is used', () => {
+    tokenMocks.useTokenBreakdown.mockReturnValue({
+      chatsToken: 1000,
+      maxTokens: 8000,
+      totalToken: 4000,
+    });
+
+    render(createElement(Token));
+
+    expect(screen.queryByTestId('token-tag')).not.toBeInTheDocument();
   });
 });

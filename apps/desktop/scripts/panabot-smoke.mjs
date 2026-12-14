@@ -77,7 +77,8 @@ if (voiceFixture)
   assert(path.isAbsolute(voiceFixture), 'Pass an absolute synthetic voice fixture directory.');
 const subject = 'offline-desktop-test';
 const paidModel = 'managed/test';
-const autoModel = 'openrouter/auto';
+const defaultModel = 'glm-5.3-flash';
+const effortSettings = { reasoningEffort: { levels: ['low', 'medium', 'high'] } };
 const botName = 'خلاصه‌نویس جلسه';
 const instructions = 'تصمیم‌ها، مسئول هر کار و موعد پیگیری را از یادداشت‌های جلسه استخراج کن.';
 const filePrompt = 'Create a file called agenda.md with the requested meeting agenda.';
@@ -254,7 +255,7 @@ const gateway = createServer(async (req, res) => {
       const sending = (event, value) =>
         res.write('event: ' + event + '\ndata: ' + JSON.stringify(value) + '\n\n');
       if (threadMemory) {
-        threadMemoryReply(request, sending, autoModel);
+        threadMemoryReply(request, sending, defaultModel);
         res.end();
         return;
       }
@@ -483,9 +484,9 @@ const gateway = createServer(async (req, res) => {
     }
     const outputs = {
       'aiModel.getAiProviderModelList': [
+        { displayName: 'Legacy router', id: 'openrouter/auto' },
+        { displayName: 'GLM Flash', id: defaultModel, settings: effortSettings },
         { displayName: 'PanaChat Fast', id: 'managed/reference' },
-        { description: 'Routes each request automatically', displayName: autoModel, id: autoModel },
-        { displayName: 'Duplicate router', id: 'aico/auto' },
         {
           contextWindowTokens: 128_000,
           description: 'Reasoning for multi-step work',
@@ -500,7 +501,7 @@ const gateway = createServer(async (req, res) => {
               { name: 'textOutput', rate: 2.5, strategy: 'fixed', unit: 'millionTokens' },
             ],
           },
-          settings: { extendParams: ['reasoningEffort'] },
+          settings: effortSettings,
         },
         { displayName: 'Claude Fixture', id: 'claude-fixture' },
         { displayName: 'GPT Fixture', id: 'gpt-fixture' },
@@ -519,7 +520,7 @@ const gateway = createServer(async (req, res) => {
       'organization.getMine': [
         { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
       ],
-      'organization.getMyAllowedModels': { modelIds: [paidModel] },
+      'organization.getMyAllowedModels': { modelIds: [defaultModel, paidModel] },
       'connector.list': githubRepositories
         ? [
             {
@@ -555,6 +556,7 @@ const gateway = createServer(async (req, res) => {
       'topic.queryTopics': [knownTopic],
       'topic.getTopics': { items: [knownTopic], total: 1 },
       'message.getMessages': [knownMessage],
+      'message.getMessagesByCursor': { hasMore: false, messages: [knownMessage], nextCursor: null },
       'userMemories.toolSearchMemory': {
         activities: [],
         contexts: accountNotes.map(({ withContext }) => withContext),
@@ -984,25 +986,25 @@ async function createBot(guest) {
   const form = guest.getByRole('dialog');
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
-  const model = form.getByRole('button', { name: /^Model, PanaChat Auto, Default$/i });
+  const model = form.getByRole('button', { name: /^Model, GLM Flash, Default$/i });
   await expect(model).toBeVisible();
   await model.click();
   const menu = modelPickerSurface(guest);
   const additional = modelPickerSurface(guest, 'more');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toHaveAttribute(
+  await expect(menu.getByRole('menuitemradio', { name: /^GLM Flash/i })).toHaveAttribute(
     'aria-checked',
     'true',
   );
   await expect(
-    menu.getByRole('menuitemradio', { name: /openrouter\/auto|Private Model/ }),
+    menu.getByRole('menuitemradio', { name: /Legacy router|Private Model/ }),
   ).toHaveCount(0);
   await menu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
   await modelPickerSurface(guest, 'effort')
     .getByRole('menuitemradio', { name: /^Medium/ })
     .click();
   const selectedModel = form.locator('.panabot-model-trigger');
-  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  await expect(selectedModel).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
   const review = form.getByRole('region', { name: 'Selected model', exact: true });
   await expect(review.getByText('Effort set to Medium', { exact: true })).toBeVisible();
 
@@ -1019,10 +1021,10 @@ async function createBot(guest) {
   await expect(review.getByText('$1.25', { exact: true })).toBeVisible();
   await expect(review.getByText('$2.50', { exact: true })).toBeVisible();
   await expect(review.getByText('Catalog rates per million tokens', { exact: true })).toBeVisible();
-  await expect(review.getByText(/^Switched from PanaChat Auto$/i)).toBeVisible();
+  await expect(review.getByText(/^Switched from GLM Flash$/i)).toBeVisible();
   await selectedModel.click();
-  await menu.getByRole('menuitemradio', { name: /^PanaChat Auto/i }).click();
-  await expect(selectedModel).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
+  await menu.getByRole('menuitemradio', { name: /^GLM Flash/i }).click();
+  await expect(selectedModel).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
   await form.locator('button[type="submit"]').click();
   await expect(guest.locator('header.conversation-header .conversation-agent-name')).toHaveText(
     botName,
@@ -1457,7 +1459,7 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
   await expect(composer(guest)).toHaveText(personalDraft);
   await expect(messages(guest).getByText(prompt, { exact: true })).toHaveCount(0);
-  await expect(model).toContainText(/PanaChat Auto/i);
+  await expect(model).toContainText(/GLM Flash/i);
   assert(!(await invoke(page, 'snapshot', { scope })).runs.some((item) => item.id === run.id));
   await verifyUsageReport(page, guest, botName, '739', 'personal');
   await navigateSection(guest, 'agents');
@@ -1562,7 +1564,7 @@ async function verifyUsageWithBillingRecord(page, guest, run) {
       costMicroUsd: '8',
       createdAt: new Date(run.updatedAt).toISOString(),
       id: 'measured-usage-702',
-      modelId: 'mimo-v2.6-pro',
+      modelId: defaultModel,
       promptTokens: 560,
       settlementStatus: 'shadow',
       totalTokens: 702,
@@ -1596,7 +1598,9 @@ async function verifyConnectorNavigation(page, guest, fromSettings) {
   const source = fromSettings ? guest.getByRole('dialog') : rail;
   await source.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.waitForURL('app://renderer/settings/connector');
-  await expect(page.getByTitle('Add Custom Connector', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connectors', exact: true })).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add custom connector', exact: true });
+  await expect(add).toBeVisible();
   await expect(page.locator(frameSelector)).toBeHidden();
   await page
     .locator('[data-tab-title]:visible')
@@ -2289,18 +2293,12 @@ async function verifyWindowControls(page, locale, direction) {
     .poll(
       () =>
         page.evaluate(() => {
-          const minimize = [...document.querySelectorAll('svg.lucide-minus')]
-            .map((icon) => icon.closest('[role="button"]'))
-            .find((button) => {
-              if (!button) return false;
-              const { top, bottom, width } = button.getBoundingClientRect();
-              return top >= 0 && bottom <= 40 && width > 0;
-            });
-          const cluster = minimize?.parentElement;
-          const maximize = cluster
-            ?.querySelector('svg.lucide-maximize-2, svg.lucide-minimize-2')
-            ?.closest('[role="button"]');
-          const close = cluster?.querySelector('svg.lucide-x')?.closest('[role="button"]');
+          const cluster = document.querySelector('[data-window-controls]');
+          if (!cluster || document.querySelectorAll('[data-window-control]').length !== 3)
+            return null;
+          const minimize = cluster.querySelector('[data-window-control="minimize"]');
+          const maximize = cluster.querySelector('[data-window-control="maximize"]');
+          const close = cluster.querySelector('[data-window-control="close"]');
           if (!minimize || !maximize || !close) return null;
           const [min, max, exit] = [minimize, maximize, close].map((control) =>
             control.getBoundingClientRect(),
@@ -2309,8 +2307,14 @@ async function verifyWindowControls(page, locale, direction) {
             rightEdge: innerWidth - exit.right <= 24 && exit.right <= innerWidth,
             ordered: min.right <= max.left && max.right <= exit.left,
             reachable: [minimize, maximize, close].every((button) => {
-              const { x, y, width, height } = button.getBoundingClientRect();
-              return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+              const { x, y, width, height, bottom } = button.getBoundingClientRect();
+              return (
+                y >= 0 &&
+                bottom <= 40 &&
+                width > 0 &&
+                height > 0 &&
+                button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+              );
             }),
           };
         }),
@@ -3207,20 +3211,19 @@ async function runChecks() {
   await expect(homeEditor).toHaveText('Preserved local draft');
   await page.locator('a[href="/me/panabot"]:visible').click();
   const botTabTitles = page.locator('[data-tab-title]:visible').filter({ hasText: /^PanaBot$/ });
-  const originalBotTab = await botTabTitles.elementHandle();
-  assert(originalBotTab);
+  // Compact layouts can unmount a hidden tab. Its session ID must survive.
+  const botTab = botTabTitles.locator('..');
+  const originalBotTabId = await botTab.getAttribute('data-tab-id');
+  assert(originalBotTabId);
   const reopenFromMenu = async (trigger) => {
     await trigger.click();
     await page.getByRole('menuitem', { name: /PanaBot/ }).click();
     await page.waitForURL('app://renderer/me/panabot');
     await workspace(page);
     await checkWorkspaceChrome(page);
-    assert.equal(await botTabTitles.count(), 1);
-    assert(
-      await originalBotTab.evaluate(
-        (title) => title.isConnected && title.parentElement.dataset.active === 'true',
-      ),
-    );
+    await expect(botTabTitles).toHaveCount(1);
+    await expect(botTab).toHaveAttribute('data-tab-id', originalBotTabId);
+    await expect(botTab).toHaveAttribute('data-active', 'true');
   };
   await expect(page.locator(frameSelector)).toHaveCount(0);
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
@@ -3321,13 +3324,13 @@ async function runChecks() {
   const modelPicker = workspaceToolbar(guest).getByRole('button', { name: /^Model,/ });
   const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
-  await expect(modelPicker).toHaveAccessibleName(/^Model, PanaChat Auto, Medium$/i);
-  assert.equal(await savedModel(), autoModel);
+  await expect(modelPicker).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
+  assert.equal(await savedModel(), defaultModel);
   await modelPicker.press('ArrowDown');
   await expect(pickerMenu).toBeVisible();
   await expect(pickerMenu.getByText('Reasoning for multi-step work')).toBeVisible();
   await expect(pickerMenu.getByRole('menuitemradio')).toHaveCount(4);
-  await expect(pickerMenu.getByRole('menuitemradio', { name: /^PanaChat Auto/i })).toBeFocused();
+  await expect(pickerMenu.getByRole('menuitemradio', { name: /^GLM Flash/i })).toBeFocused();
   await saveScreenshot(page, 'model-picker-featured.png');
   await page.keyboard.press('Escape');
   await expect(pickerMenu).toBeHidden();
@@ -3347,14 +3350,14 @@ async function runChecks() {
   for (const [id, label] of [
     ['managed/reference', 'PanaChat Fast'],
     [paidModel, 'PanaChat Standard'],
-    [autoModel, 'PanaChat Auto'],
+    [defaultModel, 'GLM Flash'],
   ]) {
     await pickerMenu.getByRole('menuitemradio', { name: new RegExp(label, 'i') }).click();
     await expect.poll(savedModel).toBe(id);
     await navigateSection(guest, 'tasks');
     await navigateSection(guest, 'agents');
     await expect(modelPicker).toContainText(new RegExp(label, 'i'));
-    if (id !== autoModel) await modelPicker.click();
+    if (id !== defaultModel) await modelPicker.click();
   }
   await modelPicker.click();
   await pickerMenu.getByRole('menuitem', { name: /Reasoning effort/ }).press('ArrowRight');
@@ -3363,9 +3366,7 @@ async function runChecks() {
     .poll(async () => (await invoke(page, 'snapshot', { scope })).bots[0]?.reasoningEffort)
     .toBe('high');
   await expect(modelPicker).toContainText('High');
-  log(
-    'PanaChat Auto defaulted in the agent form and saved reasoning levels via mouse and keyboard',
-  );
+  log('GLM Flash defaulted in the agent form and saved reasoning levels via mouse and keyboard');
   await verifyDisplay(guest);
   await verifyTheme(page, guest);
   await verifyLocales(page, guest);
@@ -3376,10 +3377,10 @@ async function runChecks() {
   const bot = created.bots[0];
   assert.equal(bot.name, botName);
   assert.equal(bot.instructions, instructions);
-  assert.equal(bot.model, autoModel);
+  assert.equal(bot.model, defaultModel);
   const catalog = await invoke(page, 'models', { scope });
-  assert.equal(catalog[0].id, autoModel);
-  assert.equal(catalog.filter(({ id }) => id.endsWith('/auto')).length, 1);
+  assert.equal(catalog[0].id, defaultModel);
+  assert.equal(catalog.filter(({ id }) => id.endsWith('/auto')).length, 0);
   assert(catalog.some((model) => model.id === paidModel));
   const dictation = await getDictationStatus(page, scope);
   assert.equal(typeof dictation.engine, 'boolean');
@@ -3436,7 +3437,7 @@ async function runChecks() {
   assert.deepEqual(firstRun.attachmentIds, [uploaded.id]);
   assert.equal(initial.runs.length, 1);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].model, autoModel);
+  assert.equal(calls[0].model, defaultModel);
   assert.equal(calls[0].reasoning_effort, 'high');
   assert.deepEqual(calls[0].aicoBilling, { source: 'personal' });
   assert.deepEqual(
@@ -3534,17 +3535,14 @@ async function runChecks() {
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible({ timeout: 12_000 });
   const topicEditor = page.locator('[contenteditable="true"]:visible').first();
   await topicEditor.fill('Unsent conversation draft');
-  const originalTopicTab = await page
-    .locator('[data-active="true"] > [data-tab-title]:visible')
-    .elementHandle();
-  assert(originalTopicTab);
-  await reopenFromMenu(page.getByText('Agent', { exact: true }).filter({ visible: true }));
+  const activeTab = page.locator('[data-active="true"][data-tab-id]:visible');
+  const originalTopicTabId = await activeTab.getAttribute('data-tab-id');
+  assert(originalTopicTabId);
+  await reopenFromMenu(page.getByLabel('Add files, tools, and more context…', { exact: true }));
   await expect(composer(guest)).toHaveText(mainDraft);
   await backToPanaChat.focus();
   await backToPanaChat.press('Enter');
-  await expect
-    .poll(() => originalTopicTab.evaluate((node) => node.parentElement.dataset.active))
-    .toBe('true');
+  await expect(activeTab).toHaveAttribute('data-tab-id', originalTopicTabId);
   await page.waitForURL('app://renderer' + chatPath);
   await checkShellNavigation(page, true, chatPath);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();

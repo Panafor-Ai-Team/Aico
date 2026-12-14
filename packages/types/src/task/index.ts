@@ -1,5 +1,13 @@
 import type { BriefArtifacts } from '../brief';
 import type { ChatFileItem } from '../message/ui/chat';
+import type { TaskChannelDelivery, TaskDeliveryContext } from './delivery';
+import type { TaskLabelRef } from './label';
+
+export * from './archive';
+export * from './delivery';
+export * from './execution';
+export * from './label';
+export * from './listFilter';
 
 // ── Task type aliases ──
 
@@ -8,7 +16,54 @@ export type TaskStatus =
 
 export type TaskPriority = 0 | 1 | 2 | 3 | 4;
 
-export type TaskActivityType = 'brief' | 'comment' | 'created' | 'topic';
+export type TaskActivityType =
+  'assignment' | 'brief' | 'comment' | 'created' | 'property' | 'topic';
+
+/**
+ * Persisted event kinds in `task_activities`. Kept as a plain union (the column
+ * is `text`) so onboarding a new event — status, priority, … — is a type-only
+ * change with no migration.
+ */
+export type TaskActivityLogType =
+  'assignee_agent' | 'assignee_user' | 'automation' | 'priority' | 'status';
+
+/**
+ * Payload of a `task_activities` row: what the slot moved between.
+ * Assignee events carry ids (`fromId` / `toId`); a status event carries the
+ * status strings themselves (`from` / `to`).
+ */
+export interface TaskActivityLogPayload {
+  /**
+   * Who kind of party made the change, recorded at write time. The actor
+   * columns are `ON DELETE SET NULL` foreign keys, so once the user or agent
+   * is deleted this is the only trace that somebody — not the system — did
+   * it. Absent on rows written before it was introduced; treated as system.
+   */
+  actorKind?: 'agent' | 'system' | 'user';
+  from?: TaskActivityValue;
+  fromId?: string | null;
+  to?: TaskActivityValue;
+  toId?: string | null;
+}
+
+/**
+ * The automation columns as one logical value. Turning a schedule on rewrites
+ * mode + pattern + timezone in a single save; logging each column would put
+ * three lines in the feed for one decision.
+ */
+export interface TaskAutomationSnapshot {
+  heartbeatInterval: number | null;
+  /** `config.schedule.maxExecutions`; null = unlimited. Part of the schedule a user edits. */
+  maxExecutions: number | null;
+  mode: TaskAutomationMode | null;
+  schedulePattern: string | null;
+  scheduleTimezone: string | null;
+}
+
+export type TaskActivityValue = number | string | TaskAutomationSnapshot | null;
+
+/** Which assignee slot an `assignment` activity describes. */
+export type TaskAssignmentKind = 'agent' | 'member';
 
 // null = no automation
 export type TaskAutomationMode = 'heartbeat' | 'schedule';
@@ -23,18 +78,69 @@ export type TaskAutomationMode = 'heartbeat' | 'schedule';
  *                 scheduling state, nor count against the maxExecutions quota.
  * - `schedule`  — a cron `schedule` tick fired the run.
  * - `heartbeat` — a heartbeat interval tick fired the run.
- * - `goal`      — the goal outer loop spawned this round after a failed verify.
+ * - `goal`      — the Goal coordinator started this Work attempt.
  *                 Like `manual`, it never counts against automation quotas.
  */
 export type TaskRunTrigger = 'manual' | 'schedule' | 'heartbeat' | 'goal';
 
+/**
+ * A clarifying question the intent reader wants answered before an agent
+ * starts. Only raised when different answers change what gets delivered.
+ */
+export interface TaskIntentClarification {
+  /** What concretely changes depending on the answer. */
+  impact?: string;
+  /** Enumerable candidate answers, offered as one-tap chips. */
+  options?: string[];
+  question: string;
+}
+
+/**
+ * What the intent reader understood from the raw text typed into the task
+ * composer. Purely advisory — nothing here is persisted until the user (or the
+ * auto path, for an unambiguous request) confirms it.
+ */
+export interface TaskIntentAnalysis {
+  clarifications: TaskIntentClarification[];
+  /** How sure the reader is the brief can go to an executor as-is. */
+  confidence: 'high' | 'medium' | 'low';
+  /** Whether this is a single delivery or a standing goal. */
+  kind: 'task' | 'goal';
+  kindReason?: string;
+  /** The request rewritten as a full brief, without added scope. */
+  refinedInstruction: string;
+  /** One sentence, addressed to the user: the outcome that was understood. */
+  summary: string;
+  title: string;
+}
+
+/**
+ * The brief produced after the user answers, replacing the pre-answer reading.
+ * A second pass is needed because the first one was written while those details
+ * were still open, so it names them as gaps the answers have since closed.
+ */
+export interface TaskInstructionSynthesis {
+  instruction: string;
+  title: string;
+}
+
 // ── Config types ──
+
+/** Stable identity with the label snapshot written to the legacy selection. */
+export interface CheckpointTaskRef {
+  id: string;
+  identifier: string;
+}
 
 export interface CheckpointConfig {
   onAgentRequest?: boolean;
   tasks?: {
+    /** Persisted identifiers for old readers; write boundaries accept TaskRefs. */
     afterIds?: string[];
+    afterTasks?: CheckpointTaskRef[];
+    /** Persisted identifiers for old readers; write boundaries accept TaskRefs. */
     beforeIds?: string[];
+    beforeTasks?: CheckpointTaskRef[];
   };
   topic?: {
     after?: boolean;
@@ -43,9 +149,10 @@ export interface CheckpointConfig {
 }
 
 /**
- * Task-level delivery-acceptance (verify) gate config, persisted under
- * `tasks.config.verify`. This is the authoritative source for a task run's
- * verify gate — it is *not* unioned with any agent-level mount
+ * Legacy Task-level delivery-acceptance gate config persisted under
+ * `tasks.config.verify`. New flows persist this policy on the Task's Acceptance;
+ * this shape remains for API compatibility and lazy migration. It is *not*
+ * unioned with any agent-level mount
  * (`agencyConfig.verifyRubricId`) — the task config is authoritative and never
  * field-level merged with the agent-level rubric.
  *
@@ -53,21 +160,6 @@ export interface CheckpointConfig {
  * config when present, otherwise the nearest ancestor's config in full (never a
  * field-level merge). Resolved at runtime via `TaskModel.resolveVerifyConfig`.
  */
-/**
- * Goal-driven loop config, persisted under `tasks.config.goal`. Written by the
- * `createGoal` builtin tool; its presence marks the task as a goal task and
- * enables the outer verify-driven round loop (a failed verify run spawns a new
- * task topic instead of pausing, until a budget below runs out).
- */
-export interface TaskGoalConfig {
-  /** Max execution rounds (task topics). Null = uncapped by the user. */
-  maxIterations?: number | null;
-  /** Total USD budget across all rounds and their verify runs. Null = uncapped. */
-  maxTotalCost?: number | null;
-  /** Conversation topic that spawned the goal — terminal callbacks post back here. */
-  originTopicId?: string | null;
-}
-
 export interface TaskVerifyConfig {
   /** Whether the verify gate runs on topic completion. */
   enabled?: boolean;
@@ -148,7 +240,8 @@ export interface TaskTopicHandoff {
    */
   briefDecision?: BriefDecision;
   /**
-   * Raw last assistant message of the run, captured on completion.
+   * Raw output of the run, captured on completion: its last assistant message,
+   * or its earlier report when that message was only a trailing remark.
    * Shown on the run card alongside the LLM-synthesized `summary` so the feed
    * surfaces the actual run output, not only the summary.
    */
@@ -161,14 +254,43 @@ export interface TaskTopicHandoff {
 
 // ── Task context (runtime state pockets stored in tasks.context JSONB) ──
 
+/**
+ * Consecutive automation-tick failures after which a recurring task stops: a
+ * schedule is paused, a heartbeat is no longer re-armed. One transient upstream
+ * hiccup (429 / network / upstream 500) must not stop a recurring task for
+ * good; only this many in a row do. Shared so the scheduled tasks table reads
+ * "stopped" off the same number the lifecycle acts on.
+ */
+export const TASK_AUTOMATION_FAILURE_FUSE = 3;
+
+/**
+ * Why the failure fuse stopped a scheduled task, when the failure that blew it
+ * is one only the account owner can clear:
+ * - `insufficientBudget`: the account has no usage left to pay for the run.
+ * - `paidModelRequired`: the task's model is limited to paid plans.
+ *
+ * Any other failure leaves the cause unset, and the pause reads as plain
+ * consecutive failures.
+ */
+export type TaskAutomationPauseCause = 'insufficientBudget' | 'paidModelRequired';
+
 export interface TaskSchedulerContext {
   // Count of consecutive automation-tick 'error' reasons since the last 'done'.
-  // When it hits the fuse threshold (currently 3) we pause the task / stop
+  // When it hits `TASK_AUTOMATION_FAILURE_FUSE` we pause the task / stop
   // re-arming until the user resolves the urgent brief. Manual "run now"
-  // failures do NOT touch this counter.
+  // failures do NOT touch this counter. A user restart resets it.
   consecutiveFailures?: number;
+  /**
+   * Cause of the failure that blew the schedule fuse, set when the fuse pauses
+   * the task and cleared when the counter resets (a clean run or a user
+   * restart). `null` once cleared.
+   */
+  pauseCause?: TaskAutomationPauseCause | null;
   // ISO timestamp when the latest tick was scheduled. Informational only.
   scheduledAt?: string;
+  // ISO timestamp opening the current schedule window: `maxExecutions` counts
+  // schedule runs since it, and the dispatcher never fires an earlier occurrence.
+  scheduleStartedAt?: string;
   // QStash messageId (or LocalScheduler scheduleId) for the next tick. Used to
   // cancel when the user wants an interval change to take effect immediately.
   tickMessageId?: string;
@@ -224,6 +346,13 @@ export interface TaskOriginContext {
 }
 
 export interface TaskContext {
+  completion?: {
+    /** The running operation that asked to complete its own task. The lifecycle
+     * finalizes the task only after that operation has finished cleanly. */
+    requestedByOperationId?: string;
+  };
+  /** How the task's Channel delivery last went (`TaskDeliveryContext`). */
+  delivery?: TaskDeliveryContext;
   lifecycle?: TaskLifecycleAudit;
   origin?: TaskOriginContext;
   scheduler?: TaskSchedulerContext;
@@ -239,8 +368,15 @@ export interface TaskParticipant {
   type: 'user' | 'agent';
 }
 
+export interface TaskSubtaskProgress {
+  completed: number;
+  total: number;
+}
+
 export interface TaskItem {
   accessedAt: Date;
+  /** Set when the user archives the task; archived tasks are hidden from lists by default. */
+  archivedAt: Date | null;
   assigneeAgentId: string | null;
   assigneeUserId: string | null;
   automationMode: TaskAutomationMode | null;
@@ -259,6 +395,8 @@ export interface TaskItem {
   id: string;
   identifier: string;
   instruction: string;
+  /** Labels on the task, attached by task list and detail reads. */
+  labels?: TaskLabelRef[];
   lastHeartbeatAt: Date | null;
   maxTopics: number | null;
   name: string | null;
@@ -271,6 +409,8 @@ export interface TaskItem {
   sortOrder: number | null;
   startedAt: Date | null;
   status: string;
+  /** Lightweight recursive descendant progress attached by task list reads. */
+  subtaskProgress?: TaskSubtaskProgress;
   totalRunCost?: number | null;
   totalRunDuration?: number | null;
   totalTopics: number | null;
@@ -282,12 +422,67 @@ export interface TaskItem {
   workspaceId: string | null;
 }
 
+/**
+ * One run of a task as a list row shows it: enough to draw the outcome strip
+ * of a recurring task and to open the run, nothing more.
+ */
+export interface TaskRecentRun {
+  /** When the run's topic finished; null while it is still going. */
+  completedAt: Date | null;
+  createdAt: Date;
+  seq: number;
+  /** `task_topics.status`: 'running', 'completed', 'failed', 'timeout', 'canceled', … */
+  status: string;
+  topicId: string | null;
+  /** Null for runs recorded before the trigger was tracked. */
+  trigger: TaskRunTrigger | null;
+}
+
+/**
+ * One run of a task as the Tasks calendar places it: the run plus the short
+ * note its handoff left (its title, else the first sentence of its summary).
+ */
+export interface TaskCalendarRun extends TaskRecentRun {
+  /**
+   * The agent whose topic the run wrote to. A task can be reassigned after it
+   * ran, so links to the run use this, not the task's current assignee.
+   */
+  agentId: string | null;
+  note: string | null;
+}
+
+/** Most runs a single `runsBetween` list request returns across its page. */
+export const TASK_CALENDAR_MAX_RUNS = 2000;
+
+/** Longest `runsBetween` window a list request accepts: a six-week month grid. */
+export const TASK_CALENDAR_MAX_RANGE_DAYS = 42;
+
 export type TaskListItem = TaskItem & {
+  /**
+   * The task has an unresolved urgent brief, so its schedule and heartbeat
+   * ticks are skipped until the user answers. Only set when the list was asked
+   * for `recentRuns`.
+   */
+  awaitingHuman?: boolean;
   participants: TaskParticipant[];
+  /**
+   * Runs started within the requested window, oldest first. Only set when the
+   * list was asked for `runsBetween`.
+   */
+  rangeRuns?: TaskCalendarRun[];
+  /**
+   * Scheduled runs a schedule's `maxExecutions` quota still allows, counted
+   * like the dispatcher counts them. Only set with `runsBetween`, and only on
+   * schedules that carry a quota.
+   */
+  remainingScheduledRuns?: number;
+  /** Latest runs, newest first. Only set when the list was asked for `recentRuns`. */
+  recentRuns?: TaskRecentRun[];
 };
 
 export interface NewTask {
   accessedAt?: Date;
+  archivedAt?: Date | null;
   assigneeAgentId?: string | null;
   assigneeUserId?: string | null;
   automationMode?: TaskAutomationMode | null;
@@ -338,12 +533,37 @@ export interface TaskDetailSubtaskRunningTopic {
   operationId?: string | null;
 }
 
+/**
+ * Why the server refused to move a task into or out of a project. Sent as
+ * `errorData.projectMoveRefusal` on the BAD_REQUEST, so the client can say what
+ * blocks the move instead of one generic message.
+ */
+export type TaskProjectMoveRefusal =
+  /** A dependency would link tasks in different projects. */
+  | 'external_dependency'
+  /** A subtask of the tree already belongs to a project. */
+  | 'filed_subtask'
+  /** The task already belongs to a project, so its tree cannot move as a whole. */
+  | 'filed_task'
+  /** The task is a subtask; it shares its parent's project. */
+  | 'has_parent'
+  /** Moving only this task would split it from its subtasks. */
+  | 'split_subtasks';
+
 export interface TaskDetailSubtask {
+  /** ISO time the subtask was archived; null when it is not archived. */
+  archivedAt?: string | null;
   assignee?: TaskDetailSubtaskAssignee | null;
+  /** Human assignee (workspace member). Coexists with `assignee` (agent). */
+  assigneeUserId?: string | null;
   automationMode?: TaskAutomationMode | null;
   blockedBy?: string;
+  blockedById?: string;
   children?: TaskDetailSubtask[];
+  /** Creator of the subtask; with `visibility`, gates who it can be assigned to. */
+  createdByUserId?: string;
   heartbeat?: { interval?: number | null };
+  id?: string;
   identifier: string;
   name?: string | null;
   priority?: number | null;
@@ -351,6 +571,7 @@ export interface TaskDetailSubtask {
   schedule?: { pattern?: string | null; timezone?: string | null };
   status: string;
   updatedAt?: string;
+  visibility?: 'private' | 'public';
 }
 
 export interface TaskDetailWorkspaceNode {
@@ -374,6 +595,13 @@ export interface TaskDetailActivityAuthor {
   id: string;
   name?: string | null;
   type: 'agent' | 'user';
+  /**
+   * The id is recorded but no live row backs it — deleted, or owned by someone
+   * else and filtered out of this viewer's scope. Distinct from a resolved row
+   * whose display name happens to be empty, and from no author at all (which
+   * means the system acted). Collapsing the three misattributes history.
+   */
+  unresolved?: boolean;
 }
 
 export interface TaskDetailActivityAgent {
@@ -391,6 +619,16 @@ export interface TaskDetailActivity {
   agent?: TaskDetailActivityAgent | null;
   agentId?: string | null;
   artifacts?: BriefArtifacts | null;
+  /**
+   * Assignment-only: which assignee slot changed and what it moved between.
+   * `null` on either side means "unassigned"; `author` carries who made the
+   * change.
+   */
+  assignment?: {
+    from?: TaskDetailActivityAuthor | null;
+    kind: TaskAssignmentKind;
+    to?: TaskDetailActivityAuthor | null;
+  };
   author?: TaskDetailActivityAuthor;
   briefType?: string;
   /**
@@ -417,6 +655,19 @@ export interface TaskDetailActivity {
    */
   operationId?: string | null;
   priority?: string | null;
+  /**
+   * Property-only: a field a person (or an agent acting for them) changed.
+   * System transitions — the runner starting or finishing a run — are not
+   * logged; the run row already carries them.
+   */
+  propertyChange?:
+    | {
+        field: 'automation';
+        from: TaskAutomationSnapshot | null;
+        to: TaskAutomationSnapshot | null;
+      }
+    | { field: 'priority'; from: number | null; to: number | null }
+    | { field: 'status'; from: TaskStatus | null; to: TaskStatus };
   readAt?: string | null;
   resolvedAction?: string | null;
   resolvedAt?: string | null;
@@ -428,6 +679,7 @@ export interface TaskDetailActivity {
    */
   runningOperation?: {
     assistantMessageId: string;
+    heteroType?: string | null;
     operationId: string;
     scope?: string;
     threadId?: string | null;
@@ -445,7 +697,7 @@ export interface TaskDetailActivity {
   time?: string;
   title?: string;
   topicId?: string | null;
-  /** Topic-only: what opened this round — `goal` marks a loop-spawned rerun. */
+  /** Topic-only: what opened this round — `goal` marks a coordinator-started attempt. */
   trigger?: TaskRunTrigger | null;
   type: TaskActivityType;
   userId?: string | null;
@@ -472,20 +724,34 @@ export interface TaskRunVerifySummary {
 export interface TaskDetailData {
   activities?: TaskDetailActivity[];
   agentId?: string | null;
+  /** ISO time the user archived the task; null when it is not archived. */
+  archivedAt?: string | null;
   // null/undefined = no automation configured
   automationMode?: TaskAutomationMode | null;
+  /**
+   * Where each run's answer is posted (`config.delivery`), with the refusal of the latest post
+   * when the Channel stopped taking them.
+   */
+  channelDelivery?: TaskChannelDelivery & { lastError?: TaskDeliveryContext['lastError'] };
   checkpoint?: CheckpointConfig;
   config?: Record<string, unknown>;
   createdAt?: string;
   /** Creator of the task; used by the UI to gate creator-only actions (e.g. make private). */
   createdByUserId?: string | null;
-  dependencies?: Array<{ dependsOn: string; type: string }>;
+  dependencies?: Array<{ dependsOn: string; dependsOnId?: string; type: string }>;
   description?: string | null;
   /** Rich-editor JSON state for the instruction; preserves details markdown drops (image size, etc.). */
   editorData?: unknown;
   error?: string | null;
   /** Files attached to the task instruction (persistent context for every run). */
   files?: ChatFileItem[];
+  /**
+   * Set while the failure fuse holds a scheduled task paused: how many runs failed in a row and,
+   * when the account owner has to act, why. Absent for any other pause.
+   */
+  fusePause?: { cause: TaskAutomationPauseCause | null; consecutiveFailures: number } | null;
+  /** The goal this task (or its nearest goal-bound ancestor) belongs to; null when none. */
+  goal?: { id: string; title: string } | null;
   // heartbeat.interval: periodic execution interval | heartbeat.timeout+lastAt: watchdog monitoring (detects stuck tasks)
   heartbeat?: {
     interval?: number | null;
@@ -498,9 +764,12 @@ export interface TaskDetailData {
   id?: string;
   identifier: string;
   instruction: string;
+  labels?: TaskLabelRef[];
   name?: string | null;
-  parent?: { agentId?: string | null; identifier: string; name: string | null } | null;
+  parent?: { id?: string; agentId?: string | null; identifier: string; name: string | null } | null;
   priority?: number | null;
+  /** The project this task is filed under; null when it has none. */
+  projectId?: string | null;
   schedule?: {
     maxExecutions?: number | null;
     pattern?: string | null;
@@ -513,7 +782,7 @@ export interface TaskDetailData {
   topicCount?: number;
   updatedAt?: string;
   userId?: string | null;
-  /** Task-level verify (delivery-acceptance) gate config; `tasks.config.verify`. */
+  /** Task Acceptance policy, exposed in the legacy TaskVerifyConfig API shape. */
   verify?: TaskVerifyConfig | null;
   /** Visibility within a workspace. 'public' is workspace-shared (default);
    *  'private' is only visible to the creator. Ignored in personal mode. */

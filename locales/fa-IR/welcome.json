@@ -1,7 +1,7 @@
 {
   "guide.agents.replaceBtn": "بازنشانی",
   "guide.agents.title": "پیشنهادهای ایجنت جدید:",
-  "guide.defaultMessage": "من دستیار {{appName}} شما هستم. با هر ایده‌ای شروع کنید.<br />به دستیار‌ای تخصصی‌تر نیاز دارید؟ روی <plus /> کلیک کنید تا یکی بسازید.",
+  "guide.defaultMessage": "من دستیار {{appName}} شما هستم. با هر ایده‌ای شروع کنید.<br />به دستیار تخصصی‌تری نیاز دارید؟ روی <plus /> کلیک کنید تا یکی بسازید.",
   "guide.defaultMessageWithoutCreate": "به {{appName}} خوش آمدید. یک جمله کافی‌ست—فقط هدفتان را بیان کنید.",
   "guide.groupActivities.analysis.codeReview.description": "بحث‌های فنی و بازبینی‌های گروهی تغییرات و پیاده‌سازی‌های کد",
   "guide.groupActivities.analysis.codeReview.emoji": "💻",
@@ -78,7 +78,7 @@
   "guide.groupActivities.planning.planningPoker.description": "تکنیک تخمین چابک با استفاده از کارت‌ها برای برآورد وظایف پروژه",
   "guide.groupActivities.planning.planningPoker.emoji": "🃏",
   "guide.groupActivities.planning.planningPoker.prompt": "در حال انجام برنامه‌ریزی پوکر برای پروژه هستیم. می‌توانید در تخمین وظایف با تکنیک‌های چابک کمک کنید؟",
-  "guide.groupActivities.planning.planningPoker.title": "برنامه‌ریزی پوکر",
+  "guide.groupActivities.planning.planningPoker.title": "پوکر برنامه‌ریزی",
   "guide.groupActivities.planning.travelPlanning.description": "برنامه‌ریزی سفر، به‌اشتراک‌گذاری تجربیات و کشف مقاصد جدید",
   "guide.groupActivities.planning.travelPlanning.emoji": "✈️",
   "guide.groupActivities.planning.travelPlanning.prompt": "بیایید با هم یک سفر برنامه‌ریزی کنیم! می‌توانید در تحقیق درباره مقاصد و ساخت برنامه سفر کمک کنید؟",
@@ -94,7 +94,7 @@
   "guide.groupActivities.product.sprintPlanning.description": "تکنیک تخمین چابک با استفاده از کارت‌ها برای برآورد وظایف پروژه",
   "guide.groupActivities.product.sprintPlanning.emoji": "🃏",
   "guide.groupActivities.product.sprintPlanning.prompt": "در حال انجام برنامه‌ریزی پوکر برای پروژه هستیم. می‌توانید در تخمین وظایف با تکنیک‌های چابک کمک کنید؟",
-  "guide.groupActivities.product.sprintPlanning.title": "برنامه‌ریزی پوکر",
+  "guide.groupActivities.product.sprintPlanning.title": "پوکر برنامه‌ریزی",
   "guide.groupActivities.product.techExchange.description": "بحث درباره فناوری‌های نوظهور، نوآوری‌ها و روندهای صنعت",
   "guide.groupActivities.product.techExchange.emoji": "🚀",
   "guide.groupActivities.product.techExchange.prompt": "بیایید یک تبادل فناوری داشته باشیم! می‌توانید در بحث درباره فناوری‌های نوظهور و روندها کمک کنید؟",
@@ -122,7 +122,9 @@
     {
       "avatar": "📊",
       "backgroundColor": "#E8F8F5",
-      "plugins": ["steam"],
+      "plugins": [
+        "steam"
+      ],
       "systemRole": "شما در پردازش و تفسیر داده‌ها مهارت دارید و الگوها و روندها را از طریق نمودارها و تحلیل‌های آماری آشکار می‌کنید.",
       "title": "تحلیل‌گر داده"
     },
@@ -270,6 +272,14 @@
   "slogan.title": "به خود ذهنی هوشمندتر ببخشید",
   "welcomeMessages": {
     "1": "خوش برگشتی 😊",
+    "2": "سلام، من اینجام",
+    "3": "همه چیز آماده‌ست!",
+    "4": "دیدنت عالیه",
+    "5": "آماده‌ای شروع کنیم؟",
+    "6": "بذار امروز کمکت کنم",
+    "7": "به پیش برو!",
+    "8": "بزن بریم 💪",
+    "9": "بریم سر کار 🏃‍♂️",
     "10": "بیشترین بهره‌وری~",
     "11": "در خدمت شما!",
     "12": "ممنون که صبر کردی ☕",
@@ -280,7 +290,6 @@
     "17": "کاملاً شارژ شدم ⚡",
     "18": "بزن بریم! 🚀",
     "19": "افکارمون هماهنگه.",
-    "2": "سلام، من اینجام",
     "20": "الهام در راهه",
     "21": "منتظر فرمانت هستم",
     "22": "بازگشت به حالت بهره‌وری بالا!",
@@ -291,7 +300,6 @@
     "27": "سیستم آنلاین، آماده کمک 💡",
     "28": "در حال بارگذاری انرژی مثبت",
     "29": "کنترل دست توئه، شروع کن 🎵",
-    "3": "همه چیز آماده‌ست!",
     "30": "در حال افزایش بهره‌وری …",
     "31": "اهداف امروز در مسیر 🎯",
     "32": "بذار ایده‌هات بدرخشن ✨",
@@ -301,12 +309,6 @@
     "36": "خب! شروع کنیم 😎",
     "37": "منتظرت هستم",
     "38": "همین‌طور ادامه بده!",
-    "39": "یادت نره استراحت کنی~ 💤",
-    "4": "دیدنت عالیه",
-    "5": "آماده‌ای شروع کنیم؟",
-    "6": "بذار امروز کمکت کنم",
-    "7": "به پیش برو!",
-    "8": "بزن بریم 💪",
-    "9": "بریم سر کار 🏃‍♂️"
+    "39": "یادت نره استراحت کنی~ 💤"
   }
 }

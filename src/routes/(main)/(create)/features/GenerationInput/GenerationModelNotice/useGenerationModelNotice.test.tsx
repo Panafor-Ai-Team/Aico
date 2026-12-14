@@ -17,6 +17,7 @@ interface TestProviderWithModels {
 }
 
 const testState = vi.hoisted(() => ({
+  loadingModels: false,
   aiInfra: {
     enabledImageModelList: [] as TestProviderWithModels[],
     enabledVideoModelList: [] as TestProviderWithModels[],
@@ -66,6 +67,7 @@ vi.mock('@/store/aiInfra', () => ({
 
 vi.mock('@/hooks/useEnabledImageModels', () => ({
   useEnabledImageModels: () => ({
+    isLoading: testState.loadingModels,
     isManagedStatusLoading: false,
     list: testState.aiInfra.enabledImageModelList,
   }),
@@ -73,6 +75,7 @@ vi.mock('@/hooks/useEnabledImageModels', () => ({
 
 vi.mock('@/hooks/useEnabledVideoModels', () => ({
   useEnabledVideoModels: () => ({
+    isLoading: testState.loadingModels,
     isManagedStatusLoading: false,
     list: testState.aiInfra.enabledVideoModelList,
   }),
@@ -232,4 +235,19 @@ describe('useVideoGenerationModelNotice', () => {
       type: 'warning',
     });
   });
+});
+
+it('waits for organization grants before warning about missing image or video models', () => {
+  testState.aiInfra.isInitAiProviderRuntimeState = true;
+  testState.aiInfra.enabledImageModelList = [];
+  testState.aiInfra.enabledVideoModelList = [];
+  testState.loadingModels = true;
+  const { result, rerender } = renderHook(() => [
+    useImageGenerationModelNotice(),
+    useVideoGenerationModelNotice(),
+  ]);
+  expect(result.current.every((item) => !item.notice)).toBe(true);
+  testState.loadingModels = false;
+  rerender();
+  expect(result.current.every((item) => item.isModelUnavailable)).toBe(true);
 });

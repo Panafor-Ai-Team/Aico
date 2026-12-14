@@ -24,3 +24,12 @@ export const getAicoBillingContext = (): AicoBillingContext | null =>
 export const setAicoBillingContext = (context: AicoBillingContext) => {
   useAicoBillingStore.getState().setContext(context);
 };
+
+export const matchesQueuedPayer = (
+  queued: AicoBillingContext | undefined,
+  active = getAicoBillingContext(),
+) =>
+  !queued ||
+  (queued.source === active?.source &&
+    (queued.source === 'personal' ||
+      (active.source === 'organization' && active.organizationId === queued.organizationId)));

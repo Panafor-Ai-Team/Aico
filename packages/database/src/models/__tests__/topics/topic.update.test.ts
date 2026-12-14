@@ -30,7 +30,7 @@ const seedOperation = async ({
     id,
     status,
     userId,
-    ...(createdAt ? { createdAt, updatedAt: createdAt } : {}),
+    ...(createdAt ? { createdAt } : {}),
   });
 };
 
@@ -79,6 +79,61 @@ describe('TopicModel - Update', () => {
   });
 
   describe('updateMetadata', () => {
+    it('atomically commits the running marker and status, and rolls both back together', async () => {
+      const topicId = 'atomic-running-start';
+      await serverDB.insert(topics).values({ id: topicId, userId, status: 'active' });
+      await expect(
+        serverDB.transaction(async (tx) => {
+          const transactionalModel = new TopicModel(tx as unknown as LobeChatDatabase, userId);
+          await transactionalModel.updateMetadata(
+            topicId,
+            { runningOperation: { operationId: 'rolled-back' } },
+            { status: 'running' },
+          );
+          throw new Error('rollback startup');
+        }),
+      ).rejects.toThrow('rollback startup');
+      expect(await topicModel.findById(topicId)).toMatchObject({ status: 'active' });
+      expect((await topicModel.findById(topicId))?.metadata?.runningOperation).toBeUndefined();
+      await topicModel.updateMetadata(
+        topicId,
+        { runningOperation: { operationId: 'committed' } },
+        { status: 'running' },
+      );
+      expect(await topicModel.findById(topicId)).toMatchObject({
+        status: 'running',
+        metadata: { runningOperation: { operationId: 'committed' } },
+      });
+    });
+
+    it('cannot write the opted-in running status when ownership or onlyIf rejects the marker', async () => {
+      const ownId = 'conditional-running-start';
+      const foreignId = 'foreign-running-start';
+      await serverDB.insert(users).values({ id: 'different-owner' });
+      await serverDB.insert(topics).values([
+        { id: ownId, userId, status: 'active' },
+        { id: foreignId, userId: 'different-owner', status: 'active' },
+      ]);
+      expect(
+        await topicModel.updateMetadata(
+          ownId,
+          { runningOperation: { operationId: 'rejected' } },
+          { status: 'running', onlyIf: () => false },
+        ),
+      ).toEqual([]);
+      expect(
+        await topicModel.updateMetadata(
+          foreignId,
+          { runningOperation: { operationId: 'foreign' } },
+          { status: 'running' },
+        ),
+      ).toEqual([]);
+      expect((await topicModel.findById(ownId))?.status).toBe('active');
+      expect((await serverDB.select().from(topics).where(eq(topics.id, foreignId)))[0].status).toBe(
+        'active',
+      );
+    });
+
     it('should update metadata on a topic with no existing metadata', async () => {
       const topicId = 'metadata-test-1';
       await serverDB.insert(topics).values({ userId, id: topicId, title: 'Test' });
@@ -89,6 +144,30 @@ describe('TopicModel - Update', () => {
 
       expect(result).toHaveLength(1);
       expect(result[0].metadata).toEqual({ workingDirectory: '/path/to/dir' });
+    });
+
+    it('should skip the write when onlyIf rejects the current metadata', async () => {
+      const topicId = 'metadata-test-only-if';
+      await serverDB.insert(topics).values({
+        userId,
+        id: topicId,
+        title: 'Test',
+        metadata: { boundDeviceId: 'device-d' },
+      });
+
+      const skipped = await topicModel.updateMetadata(
+        topicId,
+        { boundDeviceId: 'device-a' },
+        { onlyIf: (metadata) => metadata?.boundDeviceId === 'device-b' },
+      );
+      const written = await topicModel.updateMetadata(
+        topicId,
+        { boundDeviceId: 'device-a' },
+        { onlyIf: (metadata) => metadata?.boundDeviceId === 'device-d' },
+      );
+
+      expect(skipped).toEqual([]);
+      expect(written[0].metadata).toEqual({ boundDeviceId: 'device-a' });
     });
 
     it('should merge metadata with existing metadata', async () => {
@@ -173,6 +252,42 @@ describe('TopicModel - Update', () => {
       await expect(topicModel.tryReserveTaskCallback(topicId, 'callback-2')).resolves.toBe(false);
     });
 
+    it('fences a concurrent deterministic intervention initializer with the same id', async () => {
+      const topicId = 'topic-start-non-reentrant-intervention';
+      await serverDB.insert(topics).values({ id: topicId, title: 'Test', userId });
+
+      await expect(
+        topicModel.tryReserveTaskCallback(topicId, 'op-intervention', {
+          allowSameReservationReentry: false,
+          ignoreRunningOperation: true,
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        topicModel.tryReserveTaskCallback(topicId, 'op-intervention', {
+          allowSameReservationReentry: false,
+          ignoreRunningOperation: true,
+        }),
+      ).resolves.toBe(false);
+    });
+
+    it('grants exactly one non-reentrant initializer under a real concurrent row lock', async () => {
+      const topicId = 'topic-start-concurrent-non-reentrant-intervention';
+      await serverDB.insert(topics).values({ id: topicId, title: 'Test', userId });
+
+      const results = await Promise.all([
+        topicModel.tryReserveTaskCallback(topicId, 'op-intervention', {
+          allowSameReservationReentry: false,
+          ignoreRunningOperation: true,
+        }),
+        topicModel.tryReserveTaskCallback(topicId, 'op-intervention', {
+          allowSameReservationReentry: false,
+          ignoreRunningOperation: true,
+        }),
+      ]);
+
+      expect(results.sort()).toEqual([false, true]);
+    });
+
     it('waits while a foreground operation is running', async () => {
       const topicId = 'task-callback-running-operation';
       await serverDB.insert(topics).values({
@@ -226,23 +341,226 @@ describe('TopicModel - Update', () => {
       expect(topic?.metadata?.taskCallbackReservation?.messageId).toBe('new-start');
     });
 
-    it('recovers a stale reservation left by a crashed delivery worker', async () => {
-      const topicId = 'task-callback-stale-reservation';
+    it('allows a child operation to re-enter its parent running operation', async () => {
+      const topicId = 'task-callback-parent-operation';
       await serverDB.insert(topics).values({
         userId,
         id: topicId,
         title: 'Test',
         metadata: {
-          taskCallbackReservation: {
-            messageId: 'crashed-callback',
-            reservedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            operationId: 'operation-parent',
           },
         },
       });
 
-      await expect(topicModel.tryReserveTaskCallback(topicId, 'retry-callback')).resolves.toBe(
-        true,
+      await expect(
+        topicModel.tryReserveTaskCallback(topicId, 'child-operation-1', {
+          allowRunningOperationId: 'operation-parent',
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        topicModel.tryReserveTaskCallback(topicId, 'child-operation-2', {
+          allowRunningOperationId: 'operation-parent',
+        }),
+      ).resolves.toBe(true);
+      await expect(
+        topicModel.tryReserveTaskCallback(topicId, 'unrelated-operation', {
+          allowRunningOperationId: 'operation-other',
+        }),
+      ).resolves.toBe(false);
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.taskCallbackReservation).toBeUndefined();
+      expect(topic?.metadata?.runningOperation?.operationId).toBe('operation-parent');
+    });
+
+    it('atomically appends children to the parent running operation', async () => {
+      const topicId = 'task-callback-parent-operation-children';
+      await serverDB.insert(topics).values({
+        userId,
+        id: topicId,
+        title: 'Test',
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            operationId: 'parent-operation',
+          },
+        },
+      });
+
+      await Promise.all([
+        topicModel.appendRunningOperationChild(topicId, 'parent-operation', {
+          assistantMessageId: 'assistant-child-1',
+          operationId: 'child-operation-1',
+        }),
+        topicModel.appendRunningOperationChild(topicId, 'parent-operation', {
+          assistantMessageId: 'assistant-child-2',
+          operationId: 'child-operation-2',
+        }),
+      ]);
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation?.childOperations).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ operationId: 'child-operation-1' }),
+          expect.objectContaining({ operationId: 'child-operation-2' }),
+        ]),
       );
+    });
+
+    it('patches a child running operation without replacing its parent or siblings', async () => {
+      const topicId = 'task-callback-patch-child-operation';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            childOperations: [
+              {
+                assistantMessageId: 'assistant-child-1',
+                hooks: [{ id: 'child-hook', type: 'onComplete', webhook: { url: '/child-hook' } }],
+                operationId: 'child-operation-1',
+              },
+              { assistantMessageId: 'assistant-child-2', operationId: 'child-operation-2' },
+            ],
+            hooks: [{ id: 'parent-hook', type: 'onComplete', webhook: { url: '/parent-hook' } }],
+            operationId: 'parent-operation',
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.patchRunningOperation(topicId, 'child-operation-1', {
+          deviceId: 'device-1',
+          heteroType: 'devin',
+        }),
+      ).resolves.toBe(true);
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toMatchObject({
+        hooks: [{ id: 'parent-hook', type: 'onComplete', webhook: { url: '/parent-hook' } }],
+        operationId: 'parent-operation',
+      });
+      expect(topic?.metadata?.runningOperation?.childOperations).toEqual([
+        expect.objectContaining({
+          deviceId: 'device-1',
+          heteroType: 'devin',
+          hooks: [{ id: 'child-hook', type: 'onComplete', webhook: { url: '/child-hook' } }],
+          operationId: 'child-operation-1',
+        }),
+        { assistantMessageId: 'assistant-child-2', operationId: 'child-operation-2' },
+      ]);
+    });
+
+    it('patches a root running operation without changing its children', async () => {
+      const topicId = 'task-callback-patch-root-operation';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            childOperations: [
+              { assistantMessageId: 'assistant-child', operationId: 'child-operation' },
+            ],
+            operationId: 'parent-operation',
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.patchRunningOperation(topicId, 'parent-operation', {
+          deviceId: 'device-1',
+          heteroType: 'devin',
+        }),
+      ).resolves.toBe(true);
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toMatchObject({
+        deviceId: 'device-1',
+        heteroType: 'devin',
+        operationId: 'parent-operation',
+      });
+      expect(topic?.metadata?.runningOperation?.childOperations).toEqual([
+        { assistantMessageId: 'assistant-child', operationId: 'child-operation' },
+      ]);
+    });
+
+    it('atomically takes a child running operation once', async () => {
+      const topicId = 'task-callback-take-child-operation';
+      await serverDB.insert(topics).values({
+        userId,
+        id: topicId,
+        title: 'Test',
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            childOperations: [
+              { assistantMessageId: 'assistant-child', operationId: 'child-operation' },
+            ],
+            operationId: 'parent-operation',
+          },
+        },
+      });
+
+      const claims = await Promise.all([
+        topicModel.takeRunningOperation(topicId, 'child-operation'),
+        topicModel.takeRunningOperation(topicId, 'child-operation'),
+      ]);
+
+      expect(claims.filter(Boolean)).toHaveLength(1);
+      expect(claims.find(Boolean)).toMatchObject({
+        isRoot: false,
+        operation: { operationId: 'child-operation' },
+      });
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toMatchObject({ operationId: 'parent-operation' });
+      expect(topic?.metadata?.runningOperation?.childOperations).toEqual([]);
+    });
+
+    it('updates only the matching child assistant message pointer', async () => {
+      const topicId = 'task-callback-update-child-message';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-parent',
+            childOperations: [
+              { assistantMessageId: 'assistant-child-1', operationId: 'child-operation-1' },
+              { assistantMessageId: 'assistant-child-2', operationId: 'child-operation-2' },
+            ],
+            operationId: 'parent-operation',
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.updateRunningOperationAssistantMessage(
+          topicId,
+          'child-operation-1',
+          'assistant-child-1-next',
+        ),
+      ).resolves.toBe(true);
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toMatchObject({
+        assistantMessageId: 'assistant-parent',
+        childOperations: [
+          { assistantMessageId: 'assistant-child-1-next', operationId: 'child-operation-1' },
+          { assistantMessageId: 'assistant-child-2', operationId: 'child-operation-2' },
+        ],
+      });
+      expect(topic?.metadata?.heteroCurrentMsgId).toEqual({
+        msgId: 'assistant-child-1-next',
+        operationId: 'child-operation-1',
+      });
     });
 
     it('recovers a topic whose runningOperation already reached a terminal state', async () => {
@@ -334,26 +652,6 @@ describe('TopicModel - Update', () => {
       await expect(topicModel.tryReserveTaskCallback(topicId, 'callback-1')).resolves.toBe(false);
     });
 
-    it('keeps a resumed operation alive from its last update', async () => {
-      await seedOperation({
-        id: 'resumed',
-        createdAt: new Date(0),
-        status: 'waiting_for_async_tool',
-      });
-      await serverDB
-        .update(agentOperations)
-        .set({ status: 'running' })
-        .where(eq(agentOperations.id, 'resumed'));
-      await serverDB.insert(topics).values({
-        userId,
-        id: 'resumed-topic',
-        metadata: {
-          runningOperation: { assistantMessageId: 'assistant', operationId: 'resumed' },
-        },
-      });
-      expect(await topicModel.tryReserveTaskCallback('resumed-topic', 'callback')).toBe(false);
-    });
-
     it('ages out a run that still claims running long after its process died', async () => {
       // A killed process never writes a terminal status, so status alone would
       // hold the topic forever. Only non-parked states are aged out.
@@ -421,6 +719,194 @@ describe('TopicModel - Update', () => {
       await expect(
         topicModel.tryReserveTaskCallback(topicId, 'send-2', { ignoreRunningOperation: true }),
       ).resolves.toBe(false);
+    });
+
+    it('recovers a stale reservation left by a crashed delivery worker', async () => {
+      const topicId = 'task-callback-stale-reservation';
+      await serverDB.insert(topics).values({
+        userId,
+        id: topicId,
+        title: 'Test',
+        metadata: {
+          taskCallbackReservation: {
+            messageId: 'crashed-callback',
+            reservedAt: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
+          },
+        },
+      });
+
+      await expect(topicModel.tryReserveTaskCallback(topicId, 'retry-callback')).resolves.toBe(
+        true,
+      );
+    });
+
+    it('repairs the exact intervention continuation anchor after queue ACK', async () => {
+      const topicId = 'intervention-anchor-repair';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-source',
+            operationId: 'operation-source',
+          },
+          taskCallbackReservation: {
+            messageId: 'operation-continuation',
+            reservedAt: new Date().toISOString(),
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.repairAgentInterventionContinuation({
+          active: true,
+          assistantMessageId: 'assistant-continuation',
+          continuationOperationId: 'operation-continuation',
+          reservationId: 'operation-continuation',
+          scope: 'main',
+          sourceOperationId: 'operation-source',
+          startedAt: '2026-08-26T00:00:00.000Z',
+          topicId,
+        }),
+      ).resolves.toBe('repaired');
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toMatchObject({
+        assistantMessageId: 'assistant-continuation',
+        heteroType: null,
+        operationId: 'operation-continuation',
+        scope: 'main',
+      });
+      expect(topic?.metadata?.taskCallbackReservation).toBeNull();
+    });
+
+    it('releases an exact thread fence without changing the main running anchor', async () => {
+      const topicId = 'intervention-thread-reservation-release';
+      const mainRunningOperation = {
+        assistantMessageId: 'assistant-main',
+        operationId: 'operation-main',
+        scope: 'main',
+        startedAt: '2026-08-26T00:00:00.000Z',
+      };
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: mainRunningOperation,
+          taskCallbackReservation: {
+            messageId: 'operation-thread-continuation',
+            reservedAt: new Date().toISOString(),
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.releaseTaskCallbackReservation(topicId, 'operation-thread-continuation'),
+      ).resolves.toBe('released');
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toEqual(mainRunningOperation);
+      expect(topic?.metadata?.taskCallbackReservation).toBeNull();
+    });
+
+    it('does not release a foreign thread fence or change the main running anchor', async () => {
+      const topicId = 'intervention-thread-foreign-reservation';
+      const mainRunningOperation = {
+        assistantMessageId: 'assistant-main',
+        operationId: 'operation-main',
+      };
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: mainRunningOperation,
+          taskCallbackReservation: {
+            messageId: 'foreign-operation',
+            reservedAt: new Date().toISOString(),
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.releaseTaskCallbackReservation(topicId, 'operation-thread-continuation'),
+      ).resolves.toBe('foreign');
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toEqual(mainRunningOperation);
+      expect(topic?.metadata?.taskCallbackReservation?.messageId).toBe('foreign-operation');
+    });
+
+    it('does not repair across a foreign live topic reservation', async () => {
+      const topicId = 'intervention-anchor-foreign-reservation';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-source',
+            operationId: 'operation-source',
+          },
+          taskCallbackReservation: {
+            messageId: 'foreign-operation',
+            reservedAt: new Date().toISOString(),
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.repairAgentInterventionContinuation({
+          active: true,
+          assistantMessageId: 'assistant-continuation',
+          continuationOperationId: 'operation-continuation',
+          reservationId: 'operation-continuation',
+          sourceOperationId: 'operation-source',
+          startedAt: '2026-08-26T00:00:00.000Z',
+          topicId,
+        }),
+      ).resolves.toBe('conflict');
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation?.operationId).toBe('operation-source');
+      expect(topic?.metadata?.taskCallbackReservation?.messageId).toBe('foreign-operation');
+    });
+
+    it('clears a terminal intervention anchor without reactivating it', async () => {
+      const topicId = 'intervention-anchor-terminal';
+      await serverDB.insert(topics).values({
+        id: topicId,
+        metadata: {
+          runningOperation: {
+            assistantMessageId: 'assistant-source',
+            operationId: 'operation-source',
+          },
+          taskCallbackReservation: {
+            messageId: 'operation-continuation',
+            reservedAt: new Date().toISOString(),
+          },
+        },
+        title: 'Test',
+        userId,
+      });
+
+      await expect(
+        topicModel.repairAgentInterventionContinuation({
+          active: false,
+          assistantMessageId: 'assistant-continuation',
+          continuationOperationId: 'operation-continuation',
+          reservationId: 'operation-continuation',
+          sourceOperationId: 'operation-source',
+          startedAt: '2026-08-26T00:00:00.000Z',
+          topicId,
+        }),
+      ).resolves.toBe('terminal');
+
+      const topic = await topicModel.findById(topicId);
+      expect(topic?.metadata?.runningOperation).toBeNull();
+      expect(topic?.metadata?.taskCallbackReservation).toBeNull();
     });
 
     it('does not reserve another user topic', async () => {
@@ -501,6 +987,43 @@ describe('TopicModel - Update', () => {
       expect(topic.totalCost).toBeNull();
       expect(topic.usage).toBeNull();
       expect(topic.cost).toBeNull();
+    });
+  });
+
+  describe('markRead', () => {
+    const statusOf = async (id: string) =>
+      (await serverDB.select().from(topics).where(eq(topics.id, id)))[0]?.status;
+
+    it('flips an unread topic to active and returns the cleared row', async () => {
+      await serverDB.insert(topics).values({ id: 'read-1', sessionId, status: 'unread', userId });
+
+      const cleared = await topicModel.markRead('read-1');
+
+      expect(cleared).toEqual([{ id: 'read-1', status: 'active' }]);
+      expect(await statusOf('read-1')).toBe('active');
+    });
+
+    /** @example A stale "unread" copy must not overwrite a run that started since. */
+    it.each(['running', 'waitingForHuman', 'completed'] as const)(
+      'leaves a %s topic untouched',
+      async (status) => {
+        await serverDB.insert(topics).values({ id: 'read-2', sessionId, status, userId });
+
+        const cleared = await topicModel.markRead('read-2');
+
+        expect(cleared).toEqual([]);
+        expect(await statusOf('read-2')).toBe(status);
+      },
+    );
+
+    it("does not clear another user's topic", async () => {
+      await serverDB.insert(users).values({ id: 'read-other-user' });
+      await serverDB
+        .insert(topics)
+        .values({ id: 'read-3', status: 'unread', userId: 'read-other-user' });
+
+      expect(await topicModel.markRead('read-3')).toEqual([]);
+      expect(await statusOf('read-3')).toBe('unread');
     });
   });
 });

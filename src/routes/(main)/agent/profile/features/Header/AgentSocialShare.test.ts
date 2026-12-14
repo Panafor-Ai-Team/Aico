@@ -1,0 +1,28 @@
+import { describe, expect, it } from 'vitest';
+
+import { getAgentPublicUrl } from './AgentSocialShare';
+
+describe('getAgentPublicUrl', () => {
+  it('points a published listing at its Community page', () => {
+    expect(getAgentPublicUrl('my-agent', 'published')).toBe(
+      `${window.location.origin}/marketplace/agent/my-agent`,
+    );
+  });
+
+  it('keeps a scoped listing identifier in one route segment', () => {
+    expect(getAgentPublicUrl('team/agent', 'published')).toBe(
+      `${window.location.origin}/marketplace/agent/team%2Fagent`,
+    );
+  });
+
+  it.each(['unpublished', 'archived', 'deprecated', null])(
+    'has no public link while the listing is %s',
+    (status) => {
+      expect(getAgentPublicUrl('my-agent', status)).toBeUndefined();
+    },
+  );
+
+  it('has no public link without a Market identifier', () => {
+    expect(getAgentPublicUrl(undefined, 'published')).toBeUndefined();
+  });
+});

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 
+import { DEFAULT_MODEL, isCvcModelId, toLiveManagedModelId } from '@lobechat/business-const';
 import type { BrowserWindow } from 'electron';
 import { dialog, safeStorage, shell } from 'electron';
 import { z } from 'zod';
@@ -506,8 +507,10 @@ export async function runParityAction(
       if (open.canceled || !open.filePaths[0]) return null;
       const bytes = await readFile(open.filePaths[0]);
       check();
-      const firstModel = repo.snapshot().bots[0]?.model || 'openai/gpt-4o-mini';
-      const bot = importAgentBundle(repo, bytes, firstModel);
+      const firstModel = repo.snapshot().bots[0]?.model;
+      const fallback =
+        firstModel && isCvcModelId(firstModel) ? toLiveManagedModelId(firstModel) : DEFAULT_MODEL;
+      const bot = importAgentBundle(repo, bytes, fallback);
       return { bot };
     }
     case 'exportDiagnostics': {

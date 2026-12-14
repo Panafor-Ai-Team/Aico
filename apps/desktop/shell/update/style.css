@@ -1,0 +1,228 @@
+:root {
+  --background: #fafafa;
+  --foreground: #1f1f1f;
+  --muted: #6e6e6e;
+  --track: #e6e6e6;
+  --border: rgb(0 0 0 / 12%);
+
+  color-scheme: light dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  overflow: hidden;
+
+  margin: 0;
+
+  font:
+    13px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'Segoe UI',
+    sans-serif;
+  color: var(--foreground);
+
+  background: var(--background);
+}
+
+.drag-bar {
+  position: fixed;
+  inset-block: 0 auto;
+  inset-inline: 0;
+
+  height: 36px;
+
+  -webkit-app-region: drag;
+}
+
+main {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+
+  height: 100vh;
+  padding-block: 24px 12px;
+  padding-inline: 32px;
+
+  text-align: center;
+}
+
+.brand {
+  display: block;
+  object-fit: contain;
+}
+
+.enter .brand {
+  animation: appear 0.3s ease-out;
+}
+
+[data-phase='error'] .brand {
+  opacity: 0.28;
+}
+
+.required {
+  display: grid;
+  gap: 2px;
+  margin-block-start: 18px;
+}
+
+h1 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+
+p {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.status {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+
+  height: 20px;
+  margin-block-start: 22px;
+
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+#amount {
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+[data-phase='error'] .status {
+  font-weight: 500;
+  color: var(--foreground);
+}
+
+.required:not([hidden]) + .status {
+  margin-block-start: 10px;
+}
+
+.slot {
+  display: grid;
+  place-items: center;
+  height: 30px;
+  margin-block-start: 10px;
+}
+
+progress {
+  overflow: hidden;
+  display: block;
+
+  width: 200px;
+  height: 3px;
+  border: 0;
+  border-radius: 3px;
+
+  appearance: none;
+  background: var(--track);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--track);
+}
+
+progress::-webkit-progress-value {
+  border-radius: 3px;
+  background: var(--foreground);
+  transition: width 0.25s linear;
+}
+
+progress:not([value]) {
+  background: linear-gradient(
+    90deg,
+    var(--track) 0 35%,
+    var(--foreground) 50%,
+    var(--track) 65% 100%
+  );
+  background-size: 250% 100%;
+  animation: loading 1.3s ease-in-out infinite;
+}
+
+progress:not([value])::-webkit-progress-bar {
+  background: transparent;
+}
+
+#actions {
+  display: flex;
+  gap: 8px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button {
+  cursor: pointer;
+
+  height: 28px;
+  padding-block: 0;
+  padding-inline: 16px;
+  border: 0.5px solid var(--border);
+  border-radius: 7px;
+
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--background);
+
+  background: var(--foreground);
+}
+
+button.secondary {
+  color: var(--foreground);
+  background: transparent;
+}
+
+button:hover {
+  opacity: 0.85;
+}
+
+button:focus-visible {
+  outline: 2px solid #3b82f6;
+  outline-offset: 2px;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes loading {
+  from {
+    background-position: 100% 0;
+  }
+
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #141414;
+    --foreground: #f2f2f2;
+    --muted: #9b9b9b;
+    --track: #333;
+    --border: rgb(255 255 255 / 14%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .enter .brand,
+  progress:not([value]) {
+    animation: none;
+  }
+}

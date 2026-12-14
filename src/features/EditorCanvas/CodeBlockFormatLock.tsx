@@ -1,7 +1,7 @@
 'use client';
 
 import { useLexicalComposerContext } from '@lobehub/editor';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
 import { type FC, type ReactNode, useLayoutEffect, useRef } from 'react';
 
 import {

@@ -1,31 +1,44 @@
 'use client';
 
 import type { WorkSummaryItem } from '@lobechat/types';
-import { Avatar, Center, Empty, Flexbox, Skeleton } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { createStaticStyles, cssVar, cx } from 'antd-style';
+import { Button, Center, createStaticStyles, cssVar, cx, Empty, Flexbox } from '@lobehub/ui';
 import { PackageOpenIcon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
 import { useAgentDisplayMeta } from '@/features/AgentTasks/shared/useAgentDisplayMeta';
+import CanvasStorageSummary from '@/features/CanvasStorage/Summary';
+import {
+  summarizeCanvasStorage,
+  useFetchCanvasStorage,
+} from '@/features/CanvasStorage/useCanvasStorage';
+import NavHeader from '@/features/NavHeader';
 import { useFetchAgentList } from '@/hooks/useFetchAgentList';
+import { densityVars } from '@/styles/densityVars';
+import { isMobileSurface } from '@/utils/mobileSurface';
 import { formatWorkVersionCost } from '@/utils/workVersionCost';
 
 import type { WorkGalleryKey } from './const';
 import { useWorkspaceWorksInfinite } from './hooks';
+import WorkGallerySkeleton, { WorkGalleryCardsSkeleton } from './Skeleton';
 import { useOpenWork } from './useOpenWork';
 import WorkPreviewCard from './WorkPreviewCard';
+import WorksTypeTabs from './WorksTypeTabs';
 
 const styles = createStaticStyles(({ css }) => ({
   agentFilter: css`
     flex: none;
 
-    padding-inline: 5px 10px;
+    padding-inline: 10px;
     border: 1px solid transparent;
     border-radius: 999px;
 
     color: ${cssVar.colorTextSecondary};
+  `,
+  // The avatar already carries visual weight on the leading side.
+  agentFilterWithAvatar: css`
+    padding-inline-start: 5px;
   `,
   agentFilterActive: css`
     border-color: ${cssVar.colorBorder};
@@ -35,8 +48,12 @@ const styles = createStaticStyles(({ css }) => ({
   cardList: css`
     display: grid;
     grid-template-columns: repeat(3, minmax(280px, 1fr));
-    gap: 16px;
+    gap: ${densityVars.sectionGap};
     width: 100%;
+
+    @media (width >= 1600px) {
+      grid-template-columns: repeat(4, minmax(280px, 1fr));
+    }
 
     @media (width <= 920px) {
       grid-template-columns: repeat(2, minmax(280px, 1fr));
@@ -59,7 +76,7 @@ const styles = createStaticStyles(({ css }) => ({
     overflow: auto hidden;
     flex: none;
 
-    padding-block: 12px 10px;
+    padding-block: ${densityVars.contentGap} 10px;
     padding-inline: 24px;
 
     &::-webkit-scrollbar {
@@ -78,7 +95,7 @@ const styles = createStaticStyles(({ css }) => ({
     margin-block-end: 12px;
   `,
   groupTitle: css`
-    font-size: 14px;
+    font-size: ${densityVars.fontSize};
     font-weight: 600;
     color: ${cssVar.colorText};
   `,
@@ -89,7 +106,7 @@ const styles = createStaticStyles(({ css }) => ({
     align-items: center;
     justify-content: center;
 
-    padding-block: 16px;
+    padding-block: ${densityVars.cardPadding};
 
     font-size: 13px;
     color: ${cssVar.colorTextTertiary};
@@ -98,7 +115,7 @@ const styles = createStaticStyles(({ css }) => ({
     cursor: pointer;
 
     padding-block: 4px;
-    padding-inline: 12px;
+    padding-inline: ${densityVars.contentGap};
     border: 1px solid ${cssVar.colorBorder};
     border-radius: 6px;
 
@@ -112,6 +129,11 @@ const styles = createStaticStyles(({ css }) => ({
       color: ${cssVar.colorText};
     }
   `,
+  typeBar: css`
+    flex: none;
+    padding-block: ${densityVars.contentGap} 0;
+    padding-inline: 24px;
+  `,
   scroll: css`
     overflow: hidden auto;
     flex: 1;
@@ -119,14 +141,6 @@ const styles = createStaticStyles(({ css }) => ({
     min-height: 0;
     padding-block: 8px 24px;
     padding-inline: 24px;
-  `,
-  skeletonCard: css`
-    aspect-ratio: 0.9;
-    padding: 12px;
-    border: 1px solid ${cssVar.colorBorderSecondary};
-    border-radius: 16px;
-
-    background: ${cssVar.colorBgContainer};
   `,
 }));
 
@@ -142,15 +156,19 @@ const AgentFilter = memo<AgentFilterProps>(({ active, agentId, onSelect }) => {
 
   return (
     <Button
-      className={cx(styles.agentFilter, active && styles.agentFilterActive)}
       size={'small'}
-      type={'text'}
+      variant={'ghost'}
+      className={cx(
+        styles.agentFilter,
+        styles.agentFilterWithAvatar,
+        active && styles.agentFilterActive,
+      )}
       icon={
-        <Avatar
-          emojiScaleWithBackground
+        <AgentAvatar
+          agentId={agentId}
           avatar={agent.avatar}
           background={agent.backgroundColor}
-          shape={'square'}
+          name={agent.title}
           size={20}
         />
       }
@@ -163,18 +181,6 @@ const AgentFilter = memo<AgentFilterProps>(({ active, agentId, onSelect }) => {
 
 AgentFilter.displayName = 'AgentFilter';
 
-const SkeletonCards = memo<{ count: number }>(({ count }) => (
-  <div className={styles.cardList}>
-    {Array.from({ length: count }).map((_, index) => (
-      <div className={styles.skeletonCard} key={index}>
-        <Skeleton active paragraph={{ rows: 6 }} />
-      </div>
-    ))}
-  </div>
-));
-
-SkeletonCards.displayName = 'SkeletonCards';
-
 interface WorkGalleryProps {
   galleryKey: WorkGalleryKey;
 }
@@ -186,6 +192,12 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
 
   const { items, error, hasMore, isLoadingInitial, isLoadingMore, loadMore, reload } =
     useWorkspaceWorksInfinite(galleryKey);
+
+  // Canvas cards name the file storage they hold; only the caller's own
+  // canvases have a size, so a teammate's card simply shows none.
+  const hasCanvas = galleryKey === 'canvas' || items.some((item) => item.type === 'canvas');
+  const { data: canvasStorage } = useFetchCanvasStorage(hasCanvas);
+  const canvasSummary = useMemo(() => summarizeCanvasStorage(canvasStorage), [canvasStorage]);
 
   const agentIds = useMemo(
     () => [...new Set(items.map((item) => item.originAgentId).filter(Boolean))] as string[],
@@ -263,8 +275,6 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
         </Center>
       );
 
-    if (isLoadingInitial && items.length === 0) return <SkeletonCards count={8} />;
-
     if (items.length === 0)
       return (
         <Center className={styles.emptyState}>
@@ -301,7 +311,14 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
               </div>
               <div className={styles.cardList}>
                 {group.items.map((item) => (
-                  <WorkPreviewCard item={item} key={item.id} onOpen={handleOpen} />
+                  <WorkPreviewCard
+                    item={item}
+                    key={item.id}
+                    storage={
+                      item.resourceId ? canvasSummary.byCanvas.get(item.resourceId) : undefined
+                    }
+                    onOpen={handleOpen}
+                  />
                 ))}
               </div>
             </section>
@@ -310,7 +327,7 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
         <div aria-hidden ref={sentinelRef} style={{ height: 1 }} />
         {isLoadingMore ? (
           <Flexbox style={{ marginBlockStart: 12 }}>
-            <SkeletonCards count={4} />
+            <WorkGalleryCardsSkeleton count={4} />
           </Flexbox>
         ) : error ? (
           <div className={styles.loadMoreError}>
@@ -324,29 +341,62 @@ const WorkGallery = memo<WorkGalleryProps>(({ galleryKey }) => {
     );
   };
 
+  // The type switch lives in the page header, right next to the panel toggle. A
+  // header that only hosted the toggle left a blank band above a floating row.
+  // Mobile keeps the switch on its own row: there the header is the back +
+  // drawer pair, which a five-item switch would crowd.
+  const mobile = isMobileSurface();
+
+  const typeTabs = <WorksTypeTabs activeKey={galleryKey} />;
+
+  const typeBar =
+    mobile || galleryKey === 'canvas' ? (
+      <Flexbox className={styles.typeBar} gap={12}>
+        {mobile ? typeTabs : null}
+        {galleryKey === 'canvas' && <CanvasStorageSummary summary={canvasSummary} />}
+      </Flexbox>
+    ) : null;
+
+  const body =
+    isLoadingInitial && items.length === 0 ? (
+      <>
+        {typeBar}
+        <WorkGallerySkeleton />
+      </>
+    ) : (
+      <>
+        {typeBar}
+        {agentIds.length > 0 && (
+          <Flexbox horizontal align={'center'} className={styles.filterBar} gap={4}>
+            <Button
+              className={cx(styles.agentFilter, !activeAgentId && styles.agentFilterActive)}
+              size={'small'}
+              variant={'ghost'}
+              onClick={() => setActiveAgentId(null)}
+            >
+              {t('work.agentFilter.all')}
+            </Button>
+            {agentIds.map((agentId) => (
+              <AgentFilter
+                active={activeAgentId === agentId}
+                agentId={agentId}
+                key={agentId}
+                onSelect={setActiveAgentId}
+              />
+            ))}
+          </Flexbox>
+        )}
+        <Flexbox className={styles.scroll}>{renderBody()}</Flexbox>
+      </>
+    );
+
   return (
     <Flexbox className={styles.container}>
-      {agentIds.length > 0 && (
-        <Flexbox horizontal align={'center'} className={styles.filterBar} gap={4}>
-          <Button
-            className={cx(styles.agentFilter, !activeAgentId && styles.agentFilterActive)}
-            size={'small'}
-            type={'text'}
-            onClick={() => setActiveAgentId(null)}
-          >
-            {t('work.agentFilter.all')}
-          </Button>
-          {agentIds.map((agentId) => (
-            <AgentFilter
-              active={activeAgentId === agentId}
-              agentId={agentId}
-              key={agentId}
-              onSelect={setActiveAgentId}
-            />
-          ))}
-        </Flexbox>
-      )}
-      <Flexbox className={styles.scroll}>{renderBody()}</Flexbox>
+      <NavHeader
+        left={mobile ? undefined : typeTabs}
+        styles={mobile ? undefined : { left: { paddingInlineStart: 16 } }}
+      />
+      {body}
     </Flexbox>
   );
 });

@@ -26,3 +26,28 @@ export async function readSkillZip(
     throw error;
   }
 }
+
+/** One snapshot per identifier, served by the app's public download route. */
+export const getCatalogDownloadUrl = (identifier: string) => {
+  const base = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || '').replace(/\/$/, '');
+  return `${base}/market/skills/${encodeURIComponent(identifier)}/download`;
+};
+
+/** Share the same archive and missing-file handling with server-side installs. */
+export const getSkillZipResponse = async (identifier: string) => {
+  const zip = await readSkillZip(identifier);
+
+  if (!zip) {
+    return Response.json({ error: 'Skill archive not found' }, { status: 404 });
+  }
+
+  return new Response(new Uint8Array(zip), {
+    headers: {
+      'Content-Disposition': `attachment; filename="${identifier}.zip"`,
+      'Content-Length': String(zip.length),
+      'Content-Type': 'application/zip',
+      // Catalog snapshots are immutable; skip re-reading the file per install.
+      'Cache-Control': 'public, max-age=31536000, immutable',
+    },
+  });
+};

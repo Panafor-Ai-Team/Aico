@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -42,6 +42,15 @@ function makePackage(platform) {
   write('app/dist/panabot-openbot/OpenBot-LICENSE.txt', 'PolyForm');
   write('app/dist/panabot-openbot/OpenBot-NOTICE.txt', 'Synthetify Labs');
   write('app/dist/panabot-openbot/Arc-Pro-NOTICE.txt', 'https://uiarc.dev/license');
+  if (platform !== 'darwin') write('panabot-computer/LICENSE.md', 'fixture');
+  if (platform === 'linux') {
+    write('panabot-computer/cua-driver', 'fixture');
+    chmodSync(path.join(resources, 'panabot-computer/cua-driver'), 0o755);
+  }
+  if (platform === 'win32') {
+    write('panabot-computer/cua-driver.exe', 'fixture');
+    write('panabot-computer/cua-driver-uia.exe', 'fixture');
+  }
   const check = () =>
     verifyPanabotPackage({
       appOutDir: output,
@@ -66,7 +75,7 @@ it('reads nested resources from a real ASAR archive on the build host', async ()
   const asar = library('@electron/asar');
   const { check, resources } = makePackage('win32');
   const app = path.join(resources, 'app');
-  await asar.createPackage(app, path.join(resources, 'app.asar'));
+  await asar.createPackage(app, path.join(resources, 'core.asar'));
   rmSync(app, { recursive: true });
 
   expect(check).not.toThrow();
@@ -103,4 +112,10 @@ it('rejects an embedded environment and a missing controller', () => {
   rmSync(path.join(resources, 'app/dist/.env.local'));
   write('app/dist/main/index.js', 'panabotBrowser panabotDevice panabotIntegrations');
   expect(check).toThrow(/missing PanaBot main-process modules/);
+});
+
+it('rejects a Windows package missing the UIA driver', () => {
+  const { check, resources } = makePackage('win32');
+  rmSync(path.join(resources, 'panabot-computer/cua-driver-uia.exe'));
+  expect(check).toThrow(/cua-driver-uia/);
 });

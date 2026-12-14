@@ -5,10 +5,13 @@ export interface LocaleFontConfig {
   fontURL: string;
 }
 
+export const PERSIAN_FONT_URL = '/fonts/vazirmatn/font-face.css';
+export const PERSIAN_FALLBACK_FONT_FAMILY = 'Vazirmatn Persian';
+
 export const LOCALE_FONT_CONFIG: Partial<Record<Locales, LocaleFontConfig>> = {
   'fa-IR': {
     fontFamily: 'Vazirmatn',
-    fontURL: '/fonts/vazirmatn/font-face.css',
+    fontURL: PERSIAN_FONT_URL,
   },
 };
 

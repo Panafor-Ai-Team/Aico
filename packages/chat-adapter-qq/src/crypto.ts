@@ -1,10 +1,21 @@
 import { createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 
+/**
+ * PKCS8 DER prefix for Ed25519 private keys.
+ *
+ * ASN.1 structure:
+ *   SEQUENCE {
+ *     INTEGER 0 (version)
+ *     SEQUENCE { OID 1.3.101.112 (Ed25519) }
+ *     OCTET STRING { OCTET STRING { <32-byte seed> } }
+ *   }
+ */
 const ED25519_PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 
-function signingKey(secret: string) {
-  if (!secret) throw new Error('QQ client secret is required');
-  const seed = Buffer.alloc(32).fill(Buffer.from(secret));
+function webhookKey(clientSecret: string) {
+  const secret = Buffer.from(clientSecret);
+  if (!secret.length) throw new Error('Missing QQ client secret');
+  const seed = Buffer.alloc(32, secret);
   return createPrivateKey({
     format: 'der',
     key: Buffer.concat([ED25519_PKCS8_PREFIX, seed]),
@@ -12,26 +23,20 @@ function signingKey(secret: string) {
   });
 }
 
-export function signWebhookResponse(timestamp: string, text: string, secret: string): string {
-  return sign(null, Buffer.from(timestamp + text), signingKey(secret)).toString('hex');
+export function signWebhookResponse(timestamp: string, content: string, clientSecret: string) {
+  return sign(null, Buffer.from(timestamp + content), webhookKey(clientSecret)).toString('hex');
 }
 
-export function verifyWebhook(body: string, headers: Headers, secret: string): boolean {
-  const timestamp = headers.get('x-signature-timestamp');
-  const signature = headers.get('x-signature-ed25519');
-  if (
-    !secret ||
-    !timestamp ||
-    !/^\d{1,12}$/.test(timestamp) ||
-    !signature ||
-    !/^[\da-f]{128}$/i.test(signature)
-  )
+export function verifyWebhookRequest(headers: Headers, body: Buffer, clientSecret: string) {
+  const timestamp = headers.get('X-Signature-Timestamp');
+  const signature = headers.get('X-Signature-Ed25519');
+  if (!timestamp || !/^\d+$/.test(timestamp) || !signature || !/^[\da-f]{128}$/i.test(signature))
     return false;
-  if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 300) return false;
+
   return verify(
     null,
-    Buffer.from(timestamp + body),
-    createPublicKey(signingKey(secret)),
+    Buffer.concat([Buffer.from(timestamp), body]),
+    createPublicKey(webhookKey(clientSecret)),
     Buffer.from(signature, 'hex'),
   );
 }

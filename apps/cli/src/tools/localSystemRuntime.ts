@@ -6,8 +6,15 @@ import type {
 import { createFileSearchModule } from '@lobechat/local-file-shell';
 import { type ILocalSystemService, LocalSystemExecutionRuntime } from '@lobechat/tool-runtime';
 
-import { cliProductName } from '../pkg';
-import { editLocalFile, grepContent, listLocalFiles, readLocalFile, writeLocalFile } from './file';
+import { CLI_DISPLAY_NAME } from '../constants/identity';
+import {
+  editLocalFile,
+  grepContent,
+  type ImageUploader,
+  listLocalFiles,
+  readLocalFile,
+  writeLocalFile,
+} from './file';
 import { getCommandOutput, killCommand, runCommand } from './shell';
 
 /**
@@ -29,7 +36,7 @@ export interface LocalSystemToolOutput {
  * interface just requires them, so we fail loudly if one is ever reached.
  */
 const unsupported = (method: string) => (): Promise<never> =>
-  Promise.reject(new Error(`${method} is not supported by the ${cliProductName} CLI`));
+  Promise.reject(new Error(`${method} is not supported by the ${CLI_DISPLAY_NAME}`));
 
 const DEFAULT_FILE_SEARCH_LIMIT = 100;
 
@@ -66,7 +73,20 @@ const localSystemService: ILocalSystemService = {
   writeFile: writeLocalFile,
 };
 
-const runtime = new LocalSystemExecutionRuntime(localSystemService);
+const createRuntime = (uploadImage?: ImageUploader) =>
+  new LocalSystemExecutionRuntime({
+    ...localSystemService,
+    discoverAgentFiles: async (params) =>
+      (await import('@lobechat/device-control')).discoverAgentFiles(params),
+    readLocalFile: (params) => readLocalFile(params, uploadImage),
+  });
+
+const defaultRuntime = createRuntime();
+
+export interface LocalSystemToolContext {
+  /** Uploads images `readFile` returns, so vision models can see them. */
+  uploadImage?: ImageUploader;
+}
 
 /**
  * Route file/shell tool calls through `LocalSystemExecutionRuntime` so the
@@ -84,7 +104,11 @@ const runtime = new LocalSystemExecutionRuntime(localSystemService);
 export async function runLocalSystemTool(
   apiName: string,
   args: Record<string, any>,
+  { uploadImage }: LocalSystemToolContext = {},
 ): Promise<LocalSystemToolOutput | null> {
+  // The uploader carries per-call credentials, so it gets its own runtime.
+  const runtime = uploadImage ? createRuntime(uploadImage) : defaultRuntime;
+
   // `trustArgsCwd` — args reach the CLI only after the server runtime has
   // stripped any inbound `cwd` and re-injected the device-bound one, so the
   // `cwd` in `args` here is server-controlled rather than model-chosen.

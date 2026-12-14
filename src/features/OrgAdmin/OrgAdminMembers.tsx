@@ -1,10 +1,22 @@
 'use client';
 
 import { BarChart, BarList } from '@lobehub/charts';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, Select, Tabs, toast } from '@lobehub/ui/base-ui';
-import { DatePicker, Form, Input, InputNumber, Table } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import {
+  Block,
+  Button,
+  createStaticStyles,
+  DayjsDateRangePicker,
+  Flexbox,
+  Input,
+  InputNumber,
+  Select,
+  Table,
+  Tabs,
+  Tag,
+  Text,
+  toast,
+} from '@lobehub/ui';
+import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import dayjs from 'dayjs';
 import { Building2Icon, DollarSignIcon, UsersIcon, WalletIcon } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -30,12 +42,8 @@ import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
-import { aiModelService } from '@/services/aiModel';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
-
-/** Model types a team can be granted; embeddings are not user-selectable. */
-const TEAM_MODEL_TYPES = new Set(['chat', 'image', 'video', 'embedding']);
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   dangerCard: css`
@@ -124,20 +132,8 @@ export const OrgAdminMembers = () => {
   const phoneVerified = useUserStore((s) =>
     Boolean(userProfileSelectors.userProfile(s)?.phoneNumberVerified),
   );
-  const [form] = Form.useForm<InviteForm>();
-  const inviteType = Form.useWatch('identifierType', form) ?? 'email';
-  const [teamForm] = Form.useForm<{ name: string }>();
-  const [topupForm] = Form.useForm<FxTopupFormValues>();
-  const [allocForm] = Form.useForm<{
-    amountPi: number;
-    orgMemberId: string;
-    period: 'daily' | 'weekly' | 'monthly';
-  }>();
-  const allocMemberId = Form.useWatch('orgMemberId', allocForm);
-  const allocPeriod = Form.useWatch('period', allocForm);
   /** One FIN-003 key per in-flight allocate attempt (stable across retries / double-submit). */
   const allocIdempotencyKeyRef = useRef<string | null>(null);
-  const [upgradeForm] = Form.useForm<{ name: string }>();
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [inviting, setInviting] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -174,54 +170,31 @@ export const OrgAdminMembers = () => {
     data: roster,
     isLoading: loadingRoster,
     mutate,
-  } = useClientDataSWR(selectedOrgId ? ['aico-org-members', selectedOrgId] : null, () =>
+  } = useClientDataSWR(currentOrg ? ['aico-org-members', selectedOrgId] : null, () =>
     lambdaClient.organization.listMembers.query({ orgId: selectedOrgId }),
   );
 
   const { data: wallet, mutate: mutateWallet } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-wallet', selectedOrgId] : null,
+    currentOrg ? ['aico-org-wallet', selectedOrgId] : null,
     () => lambdaClient.organization.getOrgWallet.query({ orgId: selectedOrgId }),
   );
 
   const { data: teams, mutate: mutateTeams } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-teams', selectedOrgId] : null,
+    currentOrg ? ['aico-org-teams', selectedOrgId] : null,
     () => lambdaClient.organization.listTeams.query({ orgId: selectedOrgId }),
   );
 
-  // Same list the site's model switches use: the whole managed catalog, with
-  // hidden and free models already filtered out by the service.
-  const { data: catalogModels } = useClientDataSWR('aico-org-model-catalog', () =>
-    aiModelService.getAiProviderModelList('openrouter'),
-  );
-
-  const teamCatalogModels = useMemo(
-    () =>
-      (catalogModels || [])
-        .filter((model) => TEAM_MODEL_TYPES.has(model.type || 'chat'))
-        .map((model) => ({
-          approximatePricePerImage: model.pricing?.approximatePricePerImage,
-          approximatePricePerVideo: model.pricing?.approximatePricePerVideo,
-          displayName: model.displayName,
-          id: model.id,
-          pricing: model.pricing,
-          type: model.type,
-        })),
-    [catalogModels],
-  );
-
   const { data: dashboard, mutate: mutateDashboard } = useClientDataSWR(
-    selectedOrgId ? ['aico-org-dashboard', selectedOrgId] : null,
+    currentOrg ? ['aico-org-dashboard', selectedOrgId] : null,
     () => lambdaClient.organization.getDashboard.query({ orgId: selectedOrgId }),
   );
 
-  const { data: fx } = useClientDataSWR('aico-fx', () =>
+  const { data: fx } = useClientDataSWR(currentOrg ? 'aico-fx' : null, () =>
     lambdaClient.aicoBilling.getFxRate.query(),
   );
 
   const { data: usageChart, mutate: mutateUsageChart } = useClientDataSWR(
-    selectedOrgId
-      ? ['aico-org-usage-chart', selectedOrgId, rangeFrom, rangeTo, chartMemberId]
-      : null,
+    currentOrg ? ['aico-org-usage-chart', selectedOrgId, rangeFrom, rangeTo, chartMemberId] : null,
     () =>
       chartMemberId === 'all'
         ? lambdaClient.organization.getOrgUsageChart.query({
@@ -238,7 +211,7 @@ export const OrgAdminMembers = () => {
   );
 
   const { data: txHistory, mutate: mutateTxHistory } = useClientDataSWR(
-    selectedOrgId && tab === 'wallet'
+    currentOrg && tab === 'wallet'
       ? ['aico-org-tx-history', selectedOrgId, rangeFrom, rangeTo]
       : null,
     () =>
@@ -290,7 +263,7 @@ export const OrgAdminMembers = () => {
   const rangePicker = (
     <Flexbox horizontal align="center" gap={12} wrap="wrap">
       <Text type="secondary">{t('org.usageRange')}</Text>
-      <DatePicker.RangePicker
+      <DayjsDateRangePicker
         allowClear={false}
         value={[dayjs(rangeFrom), dayjs(rangeTo)]}
         onChange={(values) => {
@@ -317,7 +290,7 @@ export const OrgAdminMembers = () => {
       });
       // Modal is primary feedback (one-shot inviteUrl); listMembers never re-exposes the token.
       presentInviteLink(result.inviteUrl);
-      form.resetFields(['identifierValue']);
+      form.resetField('identifierValue');
       await mutate();
     } catch (error) {
       toastAicoError(error, t, 'org.invite.failed');
@@ -325,6 +298,108 @@ export const OrgAdminMembers = () => {
       setInviting(false);
     }
   };
+
+  const form = useForm<InviteForm>({
+    initialValues: { identifierType: 'email', identifierValue: '', role: 'member' },
+    onSubmit: (v) => {
+      void handleInvite(v);
+    },
+  });
+  const inviteType = useWatch(form, 'identifierType') ?? 'email';
+
+  const teamForm = useForm<{ name: string }>({
+    initialValues: { name: '' },
+    onSubmit: async (values) => {
+      if (!selectedOrgId || readOnly) return;
+      setBusy(true);
+      try {
+        await lambdaClient.organization.createTeam.mutate({
+          name: values.name,
+          orgId: selectedOrgId,
+        });
+        teamForm.reset();
+        await mutateTeams();
+      } catch (err) {
+        toastAicoError(err, t, 'org.teamFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+
+  const topupForm = useForm<FxTopupFormValues>();
+
+  const allocForm = useForm<{
+    amountPi?: number;
+    orgMemberId?: string;
+    period?: 'daily' | 'weekly' | 'monthly';
+  }>({
+    onSubmit: async (values) => {
+      if (!selectedOrgId || readOnly || !values.orgMemberId || !values.period || !values.amountPi) {
+        return;
+      }
+      if (!allocIdempotencyKeyRef.current) {
+        allocIdempotencyKeyRef.current =
+          typeof crypto !== 'undefined' && 'randomUUID' in crypto
+            ? crypto.randomUUID()
+            : `alloc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      }
+      setBusy(true);
+      try {
+        const allocated = await lambdaClient.organization.allocateMemberCredit.mutate({
+          amountUsd: piTokensToBilledUsdString(
+            Number(values.amountPi),
+            fx?.piPerUsd ?? DEFAULT_PI_PER_USD,
+          ),
+          idempotencyKey: allocIdempotencyKeyRef.current,
+          orgId: selectedOrgId,
+          orgMemberId: values.orgMemberId,
+          period: values.period,
+        });
+        if (allocated.keyProvisioned === false) {
+          toast.warning(
+            t(
+              allocated.keyProvisionError === 'PROVIDER_CAPACITY'
+                ? 'org.allocateKeyCapacity'
+                : 'org.allocateKeyFailed',
+            ),
+          );
+        } else {
+          toast.success(t('org.allocateSuccess'));
+        }
+        allocIdempotencyKeyRef.current = null;
+        allocForm.resetField('amountPi');
+        allocForm.resetField('period');
+        await refreshAll();
+      } catch (err) {
+        toastAicoError(err, t, 'org.allocateFailed');
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
+  const allocMemberId = useWatch(allocForm, 'orgMemberId');
+  const allocPeriod = useWatch(allocForm, 'period');
+
+  const upgradeForm = useForm<{ name: string }>({
+    initialValues: { name: '' },
+    onSubmit: async (values) => {
+      setBusy(true);
+      try {
+        const org = await lambdaClient.organization.convertToManagement.mutate(values);
+        toast.success(t('org.upgradeSuccess', { code: org.publicCode }));
+        await mutateMine();
+        setSelectedOrgId(org.id);
+        navigate(`/org/${org.id}/members`);
+      } catch (err) {
+        toastAicoError(err, t, 'org.upgradeFailed', {
+          phoneVerifyCallbackUrl: '/org',
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+  });
 
   const handleDeleteOrganization = async () => {
     if (!selectedOrgId) return;
@@ -378,29 +453,10 @@ export const OrgAdminMembers = () => {
               </Text>
               <Text type="secondary">{t('org.upgradeDesc')}</Text>
             </Flexbox>
-            <Form
-              form={upgradeForm}
-              layout="vertical"
-              onFinish={async (values) => {
-                setBusy(true);
-                try {
-                  const org = await lambdaClient.organization.convertToManagement.mutate(values);
-                  toast.success(t('org.upgradeSuccess', { code: org.publicCode }));
-                  await mutateMine();
-                  setSelectedOrgId(org.id);
-                  navigate(`/org/${org.id}/members`);
-                } catch (err) {
-                  toastAicoError(err, t, 'org.upgradeFailed', {
-                    phoneVerifyCallbackUrl: '/org',
-                  });
-                } finally {
-                  setBusy(false);
-                }
-              }}
-            >
-              <Form.Item label={t('org.companyName')} name="name" rules={[{ required: true }]}>
+            <Form form={upgradeForm} layout="vertical" variant="plain">
+              <Form.Field required label={t('org.companyName')} name="name">
                 <Input placeholder={t('org.companyNamePlaceholder')} />
-              </Form.Item>
+              </Form.Field>
               {phoneVerified ? (
                 <Button htmlType="submit" loading={busy} type="primary">
                   {t('org.upgradeSubmit')}
@@ -637,38 +693,34 @@ export const OrgAdminMembers = () => {
           <Block className={aicoPanelStyles.section} variant="outlined">
             <Flexbox gap={16}>
               <Text strong>{t('org.invite.title')}</Text>
-              <Form
-                disabled={readOnly}
-                form={form}
-                initialValues={{ identifierType: 'email', role: 'member' }}
-                layout="vertical"
-                onFinish={(v) => void handleInvite(v)}
-              >
+              <Form form={form} layout="vertical" variant="plain">
                 <Flexbox horizontal gap={12} wrap="wrap">
-                  <Form.Item
+                  <Form.Field
+                    required
                     label={t('org.invite.type')}
                     name="identifierType"
-                    rules={[{ required: true }]}
                     style={{ minWidth: 140 }}
                   >
                     <Select
+                      disabled={readOnly}
                       options={[
                         { label: t('org.invite.email'), value: 'email' },
                         { label: t('org.invite.phone'), value: 'phone' },
                       ]}
                       onChange={() => {
-                        form.setFieldValue('identifierValue', undefined);
+                        form.setValue('identifierValue', '');
                       }}
                     />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={inviteType === 'phone' ? t('org.invite.phone') : t('org.invite.email')}
                     name="identifierValue"
-                    rules={[{ required: true }]}
                     style={{ flex: 1, minWidth: 220 }}
                   >
                     <Input
                       autoComplete={inviteType === 'phone' ? 'tel' : 'email'}
+                      disabled={readOnly}
                       inputMode={inviteType === 'phone' ? 'tel' : 'email'}
                       type={inviteType === 'phone' ? 'tel' : 'email'}
                       placeholder={
@@ -677,20 +729,21 @@ export const OrgAdminMembers = () => {
                           : t('org.invite.emailPlaceholder')
                       }
                     />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={t('org.invite.role')}
                     name="role"
-                    rules={[{ required: true }]}
                     style={{ minWidth: 160 }}
                   >
                     <Select
+                      disabled={readOnly}
                       options={[
                         { label: t('org.role.admin'), value: 'admin' },
                         { label: t('org.role.member'), value: 'member' },
                       ]}
                     />
-                  </Form.Item>
+                  </Form.Field>
                 </Flexbox>
                 <Button disabled={readOnly} htmlType="submit" loading={inviting} type="primary">
                   {t('org.invite.submit')}
@@ -703,59 +756,16 @@ export const OrgAdminMembers = () => {
             <Flexbox gap={12}>
               <Text strong>{t('org.allocateTitle')}</Text>
               <Text type="secondary">{t('org.allocateHint')}</Text>
-              <Form
-                disabled={readOnly}
-                form={allocForm}
-                layout="vertical"
-                onFinish={async (values) => {
-                  if (!selectedOrgId) return;
-                  if (!allocIdempotencyKeyRef.current) {
-                    allocIdempotencyKeyRef.current =
-                      typeof crypto !== 'undefined' && 'randomUUID' in crypto
-                        ? crypto.randomUUID()
-                        : `alloc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-                  }
-                  setBusy(true);
-                  try {
-                    const allocated = await lambdaClient.organization.allocateMemberCredit.mutate({
-                      amountUsd: piTokensToBilledUsdString(
-                        Number(values.amountPi),
-                        fx?.piPerUsd ?? DEFAULT_PI_PER_USD,
-                      ),
-                      idempotencyKey: allocIdempotencyKeyRef.current,
-                      orgId: selectedOrgId,
-                      orgMemberId: values.orgMemberId,
-                      period: values.period,
-                    });
-                    if (allocated.keyProvisioned === false) {
-                      toast.warning(
-                        t(
-                          allocated.keyProvisionError === 'PROVIDER_CAPACITY'
-                            ? 'org.allocateKeyCapacity'
-                            : 'org.allocateKeyFailed',
-                        ),
-                      );
-                    } else {
-                      toast.success(t('org.allocateSuccess'));
-                    }
-                    allocIdempotencyKeyRef.current = null;
-                    allocForm.resetFields(['amountPi', 'period']);
-                    await refreshAll();
-                  } catch (err) {
-                    toastAicoError(err, t, 'org.allocateFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
+              <Form form={allocForm} layout="vertical" variant="plain">
                 <Flexbox horizontal gap={12} wrap="wrap">
-                  <Form.Item
+                  <Form.Field
+                    required
                     label={t('org.member')}
                     name="orgMemberId"
-                    rules={[{ required: true }]}
                     style={{ flex: 1, minWidth: 220 }}
                   >
                     <Select
+                      disabled={readOnly}
                       style={{ width: '100%' }}
                       options={(roster?.members || []).map((m) => {
                         const identity = m.email || m.username || m.publicCode || m.userId;
@@ -765,14 +775,15 @@ export const OrgAdminMembers = () => {
                         };
                       })}
                     />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={t('org.allocatePeriod')}
                     name="period"
-                    rules={[{ required: true }]}
                     style={{ minWidth: 160 }}
                   >
                     <Select
+                      disabled={readOnly}
                       style={{ width: '100%' }}
                       options={[
                         { label: t('org.period.daily'), value: 'daily' },
@@ -780,20 +791,21 @@ export const OrgAdminMembers = () => {
                         { label: t('org.period.monthly'), value: 'monthly' },
                       ]}
                     />
-                  </Form.Item>
-                  <Form.Item
+                  </Form.Field>
+                  <Form.Field
+                    required
                     label={t('org.amountPi')}
                     name="amountPi"
-                    rules={[{ required: true }]}
                     style={{ minWidth: 140 }}
                   >
                     <InputNumber
                       {...groupedNumberInputProps}
+                      disabled={readOnly}
                       min={1}
                       step={1000}
                       style={{ width: '100%' }}
                     />
-                  </Form.Item>
+                  </Form.Field>
                 </Flexbox>
                 <Text type="secondary">{t('org.allocatePeriodHint')}</Text>
                 {allocPeriod ? (
@@ -1011,33 +1023,15 @@ export const OrgAdminMembers = () => {
             <Flexbox gap={16}>
               <Text strong>{t('org.teamsTitle')}</Text>
               <Text type="secondary">{t('org.teamsHint')}</Text>
-              <Form
-                disabled={readOnly}
-                form={teamForm}
-                layout="inline"
-                onFinish={async (values) => {
-                  if (!selectedOrgId) return;
-                  setBusy(true);
-                  try {
-                    await lambdaClient.organization.createTeam.mutate({
-                      name: values.name,
-                      orgId: selectedOrgId,
-                    });
-                    teamForm.resetFields();
-                    await mutateTeams();
-                  } catch (err) {
-                    toastAicoError(err, t, 'org.teamFailed');
-                  } finally {
-                    setBusy(false);
-                  }
-                }}
-              >
-                <Form.Item name="name" rules={[{ required: true }]}>
-                  <Input placeholder={t('org.teamName')} />
-                </Form.Item>
-                <Button disabled={readOnly} htmlType="submit" loading={busy}>
-                  {t('org.teamCreate')}
-                </Button>
+              <Form form={teamForm} layout="vertical" variant="plain">
+                <Flexbox horizontal align="start" gap={12} wrap="wrap">
+                  <Form.Field required name="name">
+                    <Input disabled={readOnly} placeholder={t('org.teamName')} />
+                  </Form.Field>
+                  <Button disabled={readOnly} htmlType="submit" loading={busy}>
+                    {t('org.teamCreate')}
+                  </Button>
+                </Flexbox>
               </Form>
               <div className={aicoPanelStyles.tableScroll}>
                 <Table
@@ -1092,7 +1086,6 @@ export const OrgAdminMembers = () => {
               </div>
               {selectedOrgId && (
                 <TeamModelsForm
-                  models={teamCatalogModels}
                   orgId={selectedOrgId}
                   readOnly={readOnly}
                   teams={teams || []}
@@ -1125,7 +1118,7 @@ export const OrgAdminMembers = () => {
               </Flexbox>
               <Text type="secondary">{t('org.onlineTopupDisabledHint')}</Text>
               <Text type="secondary">{t('org.walletManualHint')}</Text>
-              <Form form={topupForm} layout="vertical">
+              <Form form={topupForm} layout="vertical" variant="plain">
                 <FxTopupFields
                   disabled
                   form={topupForm}

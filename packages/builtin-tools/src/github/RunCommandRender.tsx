@@ -2,8 +2,10 @@
 
 import type { BuiltinRenderProps } from '@lobechat/types';
 import { Flexbox, Highlighter, Text } from '@lobehub/ui';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import {
   getGithubOutput,
@@ -13,28 +15,17 @@ import {
   tryParseJson,
 } from './utils';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  exitCode: css`
-    margin-inline-start: 8px;
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-  `,
-  exitCodeError: css`
-    color: ${cssVar.colorError};
-  `,
-  exitCodeSuccess: css`
-    color: ${cssVar.colorSuccess};
-  `,
-  sectionLabel: css`
-    margin-block-end: 4px;
-    font-size: 12px;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const styles = stylex.create({
+  exitCode: { marginInlineStart: '8px', fontFamily: cssVar.fontFamilyCode, fontSize: '12px' },
+  exitCodeError: { color: cssVar.colorError },
+  exitCodeSuccess: { color: cssVar.colorSuccess },
+  sectionLabel: { marginBlockEnd: '4px', fontSize: '12px', color: cssVar.colorTextSecondary },
+});
 
 const GithubRunCommandRender = memo<
   BuiltinRenderProps<GithubRunCommandArgs, GithubRunCommandState>
 >(({ args, content, pluginState }) => {
+  const { t } = useTranslation('chat');
   const rawCommand = args?.command || '';
   const normalized = normalizeGhCommand(rawCommand);
 
@@ -57,15 +48,15 @@ const GithubRunCommandRender = memo<
     <Flexbox gap={12}>
       {normalized && (
         <div>
-          <Text className={styles.sectionLabel}>
-            Command
+          <Text className={stylex.props(styles.sectionLabel).className}>
+            {t('githubTool.command')}
             {success !== undefined && (
               <span
-                className={`${styles.exitCode} ${
-                  success ? styles.exitCodeSuccess : styles.exitCodeError
+                className={`${stylex.props(styles.exitCode).className} ${
+                  stylex.props(success ? styles.exitCodeSuccess : styles.exitCodeError).className
                 }`}
               >
-                exit {exitCode ?? (success ? 0 : 1)}
+                {t('githubTool.exit', { code: exitCode ?? (success ? 0 : 1) })}
               </span>
             )}
           </Text>
@@ -82,7 +73,9 @@ const GithubRunCommandRender = memo<
       )}
       {outputBody && (
         <div>
-          <Text className={styles.sectionLabel}>Output</Text>
+          <Text className={stylex.props(styles.sectionLabel).className}>
+            {t('githubTool.output')}
+          </Text>
           <Highlighter
             wrap
             language={outputLanguage}
@@ -96,8 +89,11 @@ const GithubRunCommandRender = memo<
       )}
       {stderr && (
         <div>
-          <Text className={styles.sectionLabel} style={{ color: cssVar.colorError }}>
-            Stderr
+          <Text
+            className={stylex.props(styles.sectionLabel).className}
+            style={{ color: cssVar.colorError }}
+          >
+            {t('githubTool.stderr')}
           </Text>
           <Highlighter
             wrap

@@ -17,6 +17,7 @@ const runtimeErrorMessages = new Map<string, string>([
     'The memory analysis provider denied access to the request.',
   ],
   [AgentRuntimeErrorType.RateLimitExceeded, rateLimitMessage],
+  ['QuotaLimitReached', 'The memory analysis provider reported insufficient quota.'],
   [
     AgentRuntimeErrorType.InsufficientQuota,
     'The memory analysis provider reported insufficient quota.',

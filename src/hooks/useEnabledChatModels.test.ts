@@ -42,9 +42,18 @@ describe('useEnabledChatModels', () => {
       selector({
         enabledChatModelList: [
           {
-            children: [{ id: 'openrouter/auto', displayName: 'Auto' }],
+            children: [
+              { id: 'openrouter/auto', displayName: 'Auto' },
+              { id: 'openai/gpt-4o-mini' },
+            ],
             id: 'openrouter',
             name: 'OpenRouter',
+            source: 'builtin',
+          },
+          {
+            children: [{ id: 'glm-5.3-flash' }],
+            id: 'cheapvibecode',
+            name: 'CVC',
             source: 'builtin',
           },
           { children: [{ id: 'gemini-flash' }], id: 'google', name: 'Google', source: 'builtin' },
@@ -54,7 +63,7 @@ describe('useEnabledChatModels', () => {
     );
   });
 
-  it('keeps only aico/openrouter providers when managed mode is on', async () => {
+  it('keeps only CVC chat models even with old cached OpenRouter rows when managed mode is on', async () => {
     useClientDataSWR.mockImplementation((key: unknown) => {
       if (key === 'aico-provider-status') return { data: { managed: true } };
       return { data: undefined };
@@ -63,8 +72,9 @@ describe('useEnabledChatModels', () => {
     const { useEnabledChatModels } = await import('./useEnabledChatModels');
     const { result } = renderHook(() => useEnabledChatModels());
 
-    expect(result.current.map((p) => p.id)).toEqual(['openrouter']);
+    expect(result.current.map((p) => p.id)).toEqual(['cheapvibecode']);
     expect(result.current[0]?.name).toBe('Panachat');
+    expect(result.current[0]?.children.map((m) => m.id)).toEqual(['glm-5.3-flash']);
   });
 
   it('keeps BYOK providers when managed mode is off', async () => {
@@ -76,7 +86,7 @@ describe('useEnabledChatModels', () => {
     const { useEnabledChatModels } = await import('./useEnabledChatModels');
     const { result } = renderHook(() => useEnabledChatModels());
 
-    expect(result.current.map((p) => p.id)).toEqual(['openrouter', 'google', 'openai']);
+    expect(result.current.map((p) => p.id)).toEqual(['cheapvibecode', 'google', 'openai']);
   });
 
   it('on org wallet shows team allow-list models without personal enable', async () => {
@@ -100,7 +110,7 @@ describe('useEnabledChatModels', () => {
     useClientDataSWR.mockImplementation((key: unknown) => {
       if (key === 'aico-provider-status') return { data: { managed: true } };
       if (Array.isArray(key) && key[0] === 'aico-my-allowed-models') {
-        return { data: { modelIds: ['openai/gpt-4o-mini'] } };
+        return { data: { modelIds: ['glm-5.3-flash'] } };
       }
       if (Array.isArray(key) && key[0] === 'aico-managed-model-catalog') {
         return {
@@ -109,14 +119,14 @@ describe('useEnabledChatModels', () => {
               abilities: { functionCall: true },
               displayName: 'GPT-4o mini',
               enabled: true,
-              id: 'openai/gpt-4o-mini',
+              id: 'glm-5.3-flash',
               type: 'chat',
             },
             {
               abilities: {},
               displayName: 'Other',
               enabled: true,
-              id: 'openai/gpt-4o',
+              id: 'gpt-5.6-luna',
               type: 'chat',
             },
           ],
@@ -129,8 +139,8 @@ describe('useEnabledChatModels', () => {
     const { result } = renderHook(() => useEnabledChatModels());
 
     expect(result.current).toHaveLength(1);
-    expect(result.current[0].id).toBe('openrouter');
-    expect(result.current[0].children.map((m) => m.id)).toEqual(['openai/gpt-4o-mini']);
+    expect(result.current[0].id).toBe('cheapvibecode');
+    expect(result.current[0].children.map((m) => m.id)).toEqual(['glm-5.3-flash']);
   });
 
   it('on org wallet hides team-granted models the platform admin disabled', async () => {
@@ -153,7 +163,7 @@ describe('useEnabledChatModels', () => {
     useClientDataSWR.mockImplementation((key: unknown) => {
       if (key === 'aico-provider-status') return { data: { managed: true } };
       if (Array.isArray(key) && key[0] === 'aico-my-allowed-models') {
-        return { data: { modelIds: ['openai/gpt-4o-mini', 'openai/gpt-4o'] } };
+        return { data: { modelIds: ['glm-5.3-flash', 'gpt-5.6-luna'] } };
       }
       if (Array.isArray(key) && key[0] === 'aico-managed-model-catalog') {
         return {
@@ -162,14 +172,14 @@ describe('useEnabledChatModels', () => {
               abilities: { functionCall: true },
               displayName: 'GPT-4o mini',
               enabled: false,
-              id: 'openai/gpt-4o-mini',
+              id: 'glm-5.3-flash',
               type: 'chat',
             },
             {
               abilities: {},
               displayName: 'Other',
               enabled: true,
-              id: 'openai/gpt-4o',
+              id: 'gpt-5.6-luna',
               type: 'chat',
             },
           ],
@@ -182,10 +192,10 @@ describe('useEnabledChatModels', () => {
     const { result } = renderHook(() => useEnabledChatModels());
 
     expect(result.current).toHaveLength(1);
-    expect(result.current[0].children.map((m) => m.id)).toEqual(['openai/gpt-4o']);
+    expect(result.current[0].children.map((m) => m.id)).toEqual(['gpt-5.6-luna']);
   });
 
-  it('on org wallet always includes Auto even when the team allow-list omits it', async () => {
+  it('on org wallet drops stale Auto aliases even with a legacy grant', async () => {
     useAicoBillingStore.mockImplementation((selector: any) =>
       selector({ context: { organizationId: 'org-1', source: 'organization' } }),
     );
@@ -194,17 +204,17 @@ describe('useEnabledChatModels', () => {
     useClientDataSWR.mockImplementation((key: unknown) => {
       if (key === 'aico-provider-status') return { data: { managed: true } };
       if (Array.isArray(key) && key[0] === 'aico-my-allowed-models') {
-        // Team allow-list was never backfilled with Auto.
-        return { data: { modelIds: ['openai/gpt-4o-mini'] } };
+        return { data: { modelIds: ['glm-5.3-flash', 'aico/auto', 'openrouter/auto'] } };
       }
       if (Array.isArray(key) && key[0] === 'aico-managed-model-catalog') {
         return {
           data: [
-            { abilities: {}, displayName: 'Auto', id: 'openrouter/auto', type: 'chat' },
+            { abilities: {}, enabled: false, id: 'openrouter/auto', type: 'chat' },
+            { abilities: {}, enabled: true, id: 'aico/auto', type: 'chat' },
             {
               abilities: {},
               displayName: 'GPT-4o mini',
-              id: 'openai/gpt-4o-mini',
+              id: 'glm-5.3-flash',
               type: 'chat',
             },
           ],
@@ -216,10 +226,7 @@ describe('useEnabledChatModels', () => {
     const { useEnabledChatModels } = await import('./useEnabledChatModels');
     const { result } = renderHook(() => useEnabledChatModels());
 
-    expect(result.current[0].children.map((m) => m.id)).toEqual([
-      'openrouter/auto',
-      'openai/gpt-4o-mini',
-    ]);
+    expect(result.current[0].children.map((m) => m.id)).toEqual(['glm-5.3-flash']);
   });
 
   describe('org access freshness', () => {

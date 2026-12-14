@@ -26,6 +26,19 @@ beforeEach(async () => {
 const byId = <T extends { id: string }>(rows: T[]) =>
   Object.fromEntries(rows.map((row) => [row.id, row])) as Record<string, T>;
 
+const imageIds = [
+  'gpt-image-2',
+  'gpt-image-2.5-flare',
+  'gpt-image-2.5-sunburst',
+  'gpt-image-2.6-flare',
+  'gpt-image-2.6-sunburst',
+];
+
+const imagePricing = {
+  approximatePricePerImage: 0.006,
+  units: [{ name: 'imageGeneration', rate: 0.006, strategy: 'fixed', unit: 'image' }],
+};
+
 describe('CheapVibeCode generation models', () => {
   it('adds the media models a text-only /v1/models never lists', async () => {
     const { OpenRouterModelCatalogModel } = await import('../openrouterModelCatalog');
@@ -38,8 +51,30 @@ describe('CheapVibeCode generation models', () => {
 
     const models = byId(await catalog.listAsProviderModels());
 
-    for (const id of ['gpt-image-2', 'gpt-image-2.5-sunburst', 'gpt-image-2.5-flare']) {
-      expect(models[id]).toMatchObject({ enabled: true, type: 'image' });
+    const pricingRows = byId(await catalog.listPricingRows());
+    for (const id of imageIds) {
+      expect(models[id]).toMatchObject({
+        enabled: true,
+        parameters: {
+          imageUrls: { maxCount: 16 },
+          quality: { default: 'medium', enum: ['low', 'medium', 'high', 'auto'] },
+          size: {
+            enum: expect.arrayContaining([
+              'auto',
+              '1024x1024',
+              '1536x1024',
+              '1024x1536',
+              '2048x2048',
+              '2048x1152',
+              '3840x2160',
+              '2160x3840',
+            ]),
+          },
+        },
+        pricing: imagePricing,
+        type: 'image',
+      });
+      expect(pricingRows[id].pricing).toEqual(imagePricing);
     }
     expect(models['kling-video-v3']).toMatchObject({ enabled: true, type: 'video' });
     expect(models['minimax-video-h3']).toMatchObject({ enabled: true, type: 'video' });
@@ -48,64 +83,6 @@ describe('CheapVibeCode generation models', () => {
     for (const id of ['nano-banana-2', 'grok-imagine-image', 'grok-imagine-video']) {
       expect(models[id]).toBeUndefined();
     }
-    // GPT Image 2 defaults to medium quality.
-    expect((models['gpt-image-2'] as any).parameters.quality.default).toBe('medium');
-    // GPT Image 2 shares the 2.5 quality-tiered fee (CVC prices them the same),
-    // so it must serve the same lookup table, not a priceless card.
-    expect(models['gpt-image-2'].pricing?.approximatePricePerImage).toEqual(expect.any(Number));
-    expect((models['gpt-image-2'] as any).pricing?.units?.[0]).toMatchObject({
-      name: 'imageGeneration',
-      strategy: 'lookup',
-      unit: 'image',
-    });
-    expect(
-      ((models['gpt-image-2'] as any).pricing?.units?.[0] as { lookup?: { prices?: object } })
-        .lookup?.prices,
-    ).toMatchObject({
-      auto: expect.any(Number),
-      high: expect.any(Number),
-      low: expect.any(Number),
-      medium: expect.any(Number),
-    });
-    // GPT Image 2.5 Sunburst / Flare: same Images surface as GPT Image 2, plus
-    // quality-tiered fixed CVC token pricing.
-    for (const id of ['gpt-image-2.5-sunburst', 'gpt-image-2.5-flare']) {
-      expect((models[id] as any).parameters.quality).toEqual({
-        default: 'medium',
-        enum: ['low', 'medium', 'high', 'auto'],
-      });
-      expect((models[id] as any).parameters.size.enum).toEqual(
-        expect.arrayContaining([
-          'auto',
-          '1024x1024',
-          '1536x1024',
-          '1024x1536',
-          '2048x2048',
-          '2048x1152',
-          '3840x2160',
-          '2160x3840',
-        ]),
-      );
-      expect((models[id] as any).parameters.imageUrls.maxCount).toBe(16);
-      expect(models[id].pricing?.approximatePricePerImage).toEqual(expect.any(Number));
-      expect(models[id].pricing?.units?.[0]).toMatchObject({
-        name: 'imageGeneration',
-        strategy: 'lookup',
-        unit: 'image',
-      });
-      expect(
-        (models[id].pricing?.units?.[0] as { lookup?: { prices?: object } }).lookup?.prices,
-      ).toMatchObject({
-        auto: expect.any(Number),
-        high: expect.any(Number),
-        low: expect.any(Number),
-        medium: expect.any(Number),
-      });
-    }
-    // CVC docs: quality=auto is charged as low.
-    const gptImagePrices = ((models['gpt-image-2'] as any).pricing?.units?.[0] as any).lookup
-      .prices;
-    expect(gptImagePrices.auto).toBe(gptImagePrices.low);
     // Kling: resolution × audio per-second lookup.
     expect(((models['kling-video-v3'] as any).pricing?.units?.[0] as any).lookup).toMatchObject({
       prices: {
@@ -167,13 +144,13 @@ describe('CheapVibeCode generation models', () => {
 
     const models = byId(await new OpenRouterModelCatalogModel(db).listAsProviderModels());
 
-    expect(models['gpt-image-2']).toMatchObject({ type: 'image' });
-    expect(models['gpt-image-2.5-sunburst']).toMatchObject({ type: 'image' });
-    expect(models['gpt-image-2.5-flare']).toMatchObject({ type: 'image' });
+    for (const id of imageIds) {
+      expect(models[id]).toMatchObject({ enabled: true, pricing: imagePricing, type: 'image' });
+    }
     expect(models['kling-video-v3']).toMatchObject({ type: 'video' });
   });
 
-  it('overlays GPT Image 2.5 pricing and quality schema on a row synced without them', async () => {
+  it('replaces stale image quality pricing and restores edit controls before sync', async () => {
     const { OpenRouterModelCatalogModel } = await import('../openrouterModelCatalog');
     await db.insert(openrouterModelCatalog).values([
       { enabled: true, id: 'openrouter/auto', payload: {}, syncedAt: new Date(), type: 'chat' },
@@ -181,7 +158,20 @@ describe('CheapVibeCode generation models', () => {
         enabled: true,
         id: 'gpt-image-2.5-sunburst',
         payload: { parameters: { prompt: { default: '' } } },
-        pricing: null,
+        pricing: {
+          approximatePricePerImage: 0.004,
+          units: [
+            {
+              lookup: {
+                prices: { high: 0.006, low: 0.002, medium: 0.004 },
+                pricingParams: ['quality'],
+              },
+              name: 'imageGeneration',
+              strategy: 'lookup',
+              unit: 'image',
+            },
+          ],
+        },
         syncedAt: new Date(),
         type: 'image',
       },
@@ -197,10 +187,7 @@ describe('CheapVibeCode generation models', () => {
       expect.arrayContaining(['auto', '1024x1024', '3840x2160', '2160x3840']),
     );
     expect(model.description).toMatch(/Sunburst/);
-    expect(model.pricing?.units?.[0]).toMatchObject({
-      name: 'imageGeneration',
-      strategy: 'lookup',
-    });
+    expect(model.pricing).toEqual(imagePricing);
   });
 
   it('lets GPT Image 2 take several reference images and Kling one first and last frame', async () => {
@@ -281,13 +268,16 @@ describe('CheapVibeCode generation models', () => {
       triggeredBy: 'test',
     });
 
-    await catalog.setModelsEnabled(['kling-video-v3'], false);
+    await catalog.setModelsEnabled(['kling-video-v3', 'gpt-image-2.6-flare'], false);
     await catalog.replaceCatalog({
       models: [{ id: 'glm-5.3', type: 'chat' }],
       triggeredBy: 'cron',
     });
 
-    expect(byId(await catalog.listAsProviderModels())['kling-video-v3'].enabled).toBe(false);
+    const models = byId(await catalog.listAsProviderModels());
+    expect(models['kling-video-v3'].enabled).toBe(false);
+    expect(models['gpt-image-2.6-flare'].enabled).toBe(false);
+    expect(models['gpt-image-2.6-sunburst'].enabled).toBe(true);
   });
 
   it('backfills reasoningEffort on reasoning chat models missing the extendParam', async () => {
@@ -304,6 +294,21 @@ describe('CheapVibeCode generation models', () => {
 
     const models = byId(await new OpenRouterModelCatalogModel(db).listAsProviderModels());
 
-    expect(models['gpt-5.6-terra'].settings?.extendParams).toContain('reasoningEffort');
+    expect(models['gpt-5.6-terra'].settings?.reasoningEffort).toEqual({
+      default: 'medium',
+      levels: ['low', 'medium', 'high'],
+    });
   });
+});
+
+it('can list and disable an unsynced generation card and counts only persisted matches', async () => {
+  const { OpenRouterModelCatalogModel } = await import('../openrouterModelCatalog');
+  const catalog = new OpenRouterModelCatalogModel(db);
+  const id = 'gpt-image-2.6-flare';
+  expect(byId(await catalog.listCoefficients())[id]?.enabled).toBe(true);
+  expect(await catalog.setModelsEnabled([id, id, 'unknown-id'], false)).toBe(1);
+  expect(byId(await catalog.listAsProviderModels())[id]?.enabled).toBe(false);
+  await catalog.replaceCatalog({ models: [], triggeredBy: 'test' });
+  expect(byId(await catalog.listCoefficients())[id]?.enabled).toBe(false);
+  expect(byId(await catalog.listAsProviderModels())[id]?.enabled).toBe(false);
 });

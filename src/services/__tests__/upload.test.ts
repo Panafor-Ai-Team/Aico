@@ -1,9 +1,22 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MAX_UPLOAD_FILE_SIZE, UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE } from '@lobechat/const';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fileEnv } from '@/envs/file';
-import { lambdaClient } from '@/libs/trpc/client';
+import { lambdaClient, scopedLambdaClient } from '@/libs/trpc/client';
 
-import { MULTIPART_UPLOAD_THRESHOLD, UPLOAD_NETWORK_ERROR, uploadService } from '../upload';
+import { hashFile } from '../hashFile';
+import {
+  UPLOAD_NETWORK_ERROR,
+  UPLOAD_STALL_TIMEOUT,
+  UPLOAD_STALLED_ERROR,
+  UploadRequestError,
+  uploadService,
+} from '../upload';
+
+const { mockHashHex, mockHashUpdate } = vi.hoisted(() => ({
+  mockHashHex: vi.fn(() => 'streamed-hash'),
+  mockHashUpdate: vi.fn(),
+}));
 
 vi.mock('@lobechat/model-runtime', () => ({
   parseDataUri: vi.fn(),
@@ -13,42 +26,59 @@ vi.mock('@lobechat/utils', () => ({
   uuid: () => 'mock-uuid',
 }));
 
-vi.mock('@/libs/trpc/client', () => ({
-  lambdaClient: {
-    multipartUpload: {
-      abortMultipartUpload: {
-        mutate: vi.fn(),
-      },
-      completeMultipartUpload: {
-        mutate: vi.fn(),
-      },
-      getPartUploadUrl: {
-        mutate: vi.fn(),
-      },
-      initiateMultipartUpload: {
-        mutate: vi.fn(),
-      },
-    },
+vi.mock('@/libs/trpc/client', () => {
+  const lambdaClient = {
     upload: {
+      abortS3MultipartUpload: {
+        mutate: vi.fn(),
+      },
+      abortS3Upload: {
+        mutate: vi.fn(),
+      },
+      completeS3MultipartUpload: {
+        mutate: vi.fn(),
+      },
+      createS3MultipartUpload: {
+        mutate: vi.fn(),
+      },
+      createS3MultipartUploadPartUrl: {
+        mutate: vi.fn(),
+      },
       createS3PreSignedUrl: {
         mutate: vi.fn(),
       },
     },
-  },
-}));
+  };
+  // Every scope shares one mock, so the assertions below see each call whichever scope made it.
+  return { lambdaClient, scopedLambdaClient: vi.fn(() => lambdaClient) };
+});
 
 vi.mock('js-sha256', () => ({
-  sha256: vi.fn((data) => {
-    if (data instanceof ArrayBuffer) {
-      return 'mock-hash-' + data.byteLength;
-    }
-    return 'mock-hash';
-  }),
+  sha256: {
+    create: vi.fn(() => ({ hex: mockHashHex, update: mockHashUpdate })),
+  },
 }));
 
 describe('UploadService', () => {
   const mockFile = new File(['test'], 'test.png', { type: 'image/png' });
   const mockPreSignUrl = 'https://example.com/presign';
+
+  beforeAll(() => {
+    Object.defineProperty(File.prototype, 'stream', {
+      configurable: true,
+      value: function () {
+        return new ReadableStream<Uint8Array>({
+          type: 'bytes',
+          start(controller) {
+            const byteController = controller as ReadableByteStreamController;
+            byteController.enqueue(new Uint8Array([1, 2, 3]));
+            byteController.close();
+          },
+        });
+      },
+      writable: true,
+    });
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
@@ -65,6 +95,7 @@ describe('UploadService', () => {
             setTimeout(() => handler({ target: { status: 200 } }), 0);
           }
         }),
+        getResponseHeader: vi.fn(() => 'etag-value'),
         open: vi.fn(),
         send: vi.fn(),
         setRequestHeader: vi.fn(),
@@ -73,7 +104,9 @@ describe('UploadService', () => {
           addEventListener: vi.fn(),
         },
       };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
+      global.XMLHttpRequest = vi.fn(function () {
+        return xhrMock;
+      }) as unknown as typeof XMLHttpRequest;
 
       // Mock createS3PreSignedUrl
       vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValue(mockPreSignUrl);
@@ -101,6 +134,22 @@ describe('UploadService', () => {
       expect(result.data.path).toBe(customPath);
     });
 
+    it('should reject files larger than the database size range before uploading', async () => {
+      const oversizedFile = new File(['test'], 'huge.bin', {
+        type: 'application/octet-stream',
+      });
+      Object.defineProperty(oversizedFile, 'size', {
+        configurable: true,
+        value: MAX_UPLOAD_FILE_SIZE + 1,
+      });
+
+      await expect(uploadService.uploadFileToS3(oversizedFile, {})).rejects.toThrow(
+        UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE,
+      );
+      expect(lambdaClient.upload.createS3PreSignedUrl.mutate).not.toHaveBeenCalled();
+      expect(lambdaClient.upload.createS3MultipartUpload.mutate).not.toHaveBeenCalled();
+    });
+
     it('should use custom directory when provided', async () => {
       const result = await uploadService.uploadFileToS3(mockFile, {
         directory: 'custom/dir',
@@ -108,58 +157,6 @@ describe('UploadService', () => {
 
       expect(result.success).toBe(true);
       expect(result.data.dirname).toContain('custom/dir');
-    });
-  });
-
-  describe('cancel before the upload starts', () => {
-    it('does not sign or send when the upload was already cancelled', async () => {
-      const xhrMock = {
-        open: vi.fn(),
-        send: vi.fn(),
-        setRequestHeader: vi.fn(),
-        upload: { addEventListener: vi.fn() },
-        addEventListener: vi.fn(),
-      };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
-      const abortController = new AbortController();
-      abortController.abort();
-      const onProgress = vi.fn();
-
-      await expect(
-        uploadService.uploadToServerS3(new File(['x'], 'a.txt', { type: 'text/plain' }), {
-          abortController,
-          onProgress,
-        }),
-      ).rejects.toThrow('Upload cancelled by user');
-
-      expect(lambdaClient.upload.createS3PreSignedUrl.mutate).not.toHaveBeenCalled();
-      expect(xhrMock.send).not.toHaveBeenCalled();
-      expect(onProgress).toHaveBeenCalledWith('cancelled', expect.anything());
-    });
-
-    it('does not send when cancelled while the URL was being signed', async () => {
-      const xhrMock = {
-        open: vi.fn(),
-        send: vi.fn(),
-        setRequestHeader: vi.fn(),
-        upload: { addEventListener: vi.fn() },
-        addEventListener: vi.fn(),
-      };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
-      const abortController = new AbortController();
-      vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockImplementationOnce(
-        async () => {
-          abortController.abort();
-          return 'https://storage.test/signed';
-        },
-      );
-
-      await expect(
-        uploadService.uploadToServerS3(new File(['x'], 'a.txt', { type: 'text/plain' }), {
-          abortController,
-        }),
-      ).rejects.toThrow('Upload cancelled by user');
-      expect(xhrMock.send).not.toHaveBeenCalled();
     });
   });
 
@@ -180,7 +177,9 @@ describe('UploadService', () => {
           addEventListener: vi.fn(),
         },
       };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
+      global.XMLHttpRequest = vi.fn(function () {
+        return xhrMock;
+      }) as unknown as typeof XMLHttpRequest;
 
       // Mock createS3PreSignedUrl
       vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValue(mockPreSignUrl);
@@ -193,9 +192,6 @@ describe('UploadService', () => {
         mimeType: 'image/png',
         type: 'base64',
       });
-
-      const { sha256 } = await import('js-sha256');
-      vi.mocked(sha256).mockReturnValue('base64-hash');
 
       const base64Data = 'data:image/png;base64,dGVzdA==';
       const result = await uploadService.uploadBase64ToS3(base64Data);
@@ -233,9 +229,6 @@ describe('UploadService', () => {
         type: 'base64',
       });
 
-      const { sha256 } = await import('js-sha256');
-      vi.mocked(sha256).mockReturnValue('custom-hash');
-
       const base64Data = 'data:image/png;base64,dGVzdA==';
       const result = await uploadService.uploadBase64ToS3(base64Data, {
         filename: 'custom-image',
@@ -263,7 +256,9 @@ describe('UploadService', () => {
           addEventListener: vi.fn(),
         },
       };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
+      global.XMLHttpRequest = vi.fn(function () {
+        return xhrMock;
+      }) as unknown as typeof XMLHttpRequest;
 
       // Mock createS3PreSignedUrl
       vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValue(mockPreSignUrl);
@@ -290,131 +285,12 @@ describe('UploadService', () => {
     });
   });
 
-  describe('uploadLargeFileToS3', () => {
-    const uploadId = 'test-upload-id';
-    let etagCounter = 0;
-
-    const createPartXhrMock = () => {
-      const etag = `"etag-${++etagCounter}"`;
-      return {
-        abort: vi.fn(),
-        addEventListener: vi.fn((event: string, handler: (e: unknown) => void) => {
-          if (event === 'load') {
-            setTimeout(() => handler({}), 0);
-          }
-        }),
-        getResponseHeader: vi.fn((name: string) => (name === 'ETag' ? etag : null)),
-        open: vi.fn(),
-        send: vi.fn(),
-        status: 200,
-        upload: {
-          addEventListener: vi.fn(),
-        },
-      };
-    };
-
-    beforeEach(() => {
-      etagCounter = 0;
-      global.XMLHttpRequest = vi.fn(() => createPartXhrMock()) as any;
-
-      vi.mocked(lambdaClient.multipartUpload.initiateMultipartUpload.mutate).mockResolvedValue({
-        key: `${fileEnv.NEXT_PUBLIC_S3_FILE_PATH}/1/mock-uuid.png`,
-        uploadId,
-      });
-      vi.mocked(lambdaClient.multipartUpload.getPartUploadUrl.mutate).mockImplementation(
-        async ({ partNumber }) => ({ url: `https://example.com/part-${partNumber}` }),
-      );
-      vi.mocked(lambdaClient.multipartUpload.completeMultipartUpload.mutate).mockResolvedValue({
-        success: true,
-      });
-      vi.mocked(lambdaClient.multipartUpload.abortMultipartUpload.mutate).mockResolvedValue({
-        success: true,
-      });
-    });
-
-    it('should upload a file end-to-end and assemble parts server-side', async () => {
-      const onProgress = vi.fn();
-      const result = await uploadService.uploadLargeFileToS3(mockFile, { onProgress });
-
-      expect(lambdaClient.multipartUpload.initiateMultipartUpload.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({ pathname: expect.any(String), totalSize: mockFile.size }),
-      );
-      expect(lambdaClient.multipartUpload.getPartUploadUrl.mutate).toHaveBeenCalledWith(
-        expect.objectContaining({ partNumber: 1, uploadId }),
-      );
-      expect(lambdaClient.multipartUpload.completeMultipartUpload.mutate).toHaveBeenCalledWith({
-        key: expect.any(String),
-        parts: [{ ETag: '"etag-1"', PartNumber: 1 }],
-        uploadId,
-      });
-      expect(lambdaClient.multipartUpload.abortMultipartUpload.mutate).not.toHaveBeenCalled();
-      expect(onProgress).toHaveBeenCalledWith(
-        'success',
-        expect.objectContaining({ progress: 100 }),
-      );
-      expect(result).toEqual({
-        date: '1',
-        dirname: `${fileEnv.NEXT_PUBLIC_S3_FILE_PATH}/1`,
-        filename: 'mock-uuid.png',
-        path: `${fileEnv.NEXT_PUBLIC_S3_FILE_PATH}/1/mock-uuid.png`,
-      });
-    });
-
-    it('should retry a failed part and still complete', async () => {
-      const getPartUrl = vi.mocked(lambdaClient.multipartUpload.getPartUploadUrl.mutate);
-      getPartUrl.mockRejectedValueOnce(new Error('network blip'));
-
-      const result = await uploadService.uploadLargeFileToS3(mockFile, {});
-
-      expect(getPartUrl).toHaveBeenCalledTimes(2);
-      expect(lambdaClient.multipartUpload.completeMultipartUpload.mutate).toHaveBeenCalled();
-      expect(result.path).toContain('mock-uuid.png');
-    });
-
-    it('should abort the S3 session when the upload is cancelled', async () => {
-      const onProgress = vi.fn();
-      const abortController = new AbortController();
-      abortController.abort();
-
-      await expect(
-        uploadService.uploadLargeFileToS3(mockFile, { abortController, onProgress }),
-      ).rejects.toThrow('Upload cancelled by user');
-
-      expect(lambdaClient.multipartUpload.abortMultipartUpload.mutate).toHaveBeenCalledWith({
-        key: expect.any(String),
-        uploadId,
-      });
-      expect(lambdaClient.multipartUpload.completeMultipartUpload.mutate).not.toHaveBeenCalled();
-      expect(onProgress).toHaveBeenCalledWith('cancelled', expect.anything());
-    });
-  });
-
-  describe('uploadFileToS3 routing', () => {
-    it('should route files over the threshold to multipart upload', async () => {
-      const largeFile = new File(['x'], 'big.bin', { type: 'application/octet-stream' });
-      Object.defineProperty(largeFile, 'size', { value: MULTIPART_UPLOAD_THRESHOLD + 1 });
-
-      const multipartSpy = vi
-        .spyOn(uploadService, 'uploadLargeFileToS3')
-        .mockResolvedValue({ date: '1', dirname: 'd', filename: 'f', path: 'p' });
-      const singleSpy = vi.spyOn(uploadService, 'uploadToServerS3');
-
-      const result = await uploadService.uploadFileToS3(largeFile, {});
-
-      expect(multipartSpy).toHaveBeenCalled();
-      expect(singleSpy).not.toHaveBeenCalled();
-      expect(result.success).toBe(true);
-
-      multipartSpy.mockRestore();
-      singleSpy.mockRestore();
-    });
-  });
-
   describe('uploadToServerS3', () => {
     beforeEach(() => {
       // Mock XMLHttpRequest
       const xhrMock = {
         addEventListener: vi.fn(),
+        getResponseHeader: vi.fn(() => 'etag-value'),
         open: vi.fn(),
         send: vi.fn(),
         setRequestHeader: vi.fn(),
@@ -423,7 +299,9 @@ describe('UploadService', () => {
           addEventListener: vi.fn(),
         },
       };
-      global.XMLHttpRequest = vi.fn(() => xhrMock) as any;
+      global.XMLHttpRequest = vi.fn(function () {
+        return xhrMock;
+      }) as unknown as typeof XMLHttpRequest;
 
       // Mock createS3PreSignedUrl
       vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValue(mockPreSignUrl);
@@ -449,6 +327,7 @@ describe('UploadService', () => {
         filename: 'mock-uuid.png',
         path: `${fileEnv.NEXT_PUBLIC_S3_FILE_PATH}/1/mock-uuid.png`,
       });
+      expect(xhr.send).toHaveBeenCalledWith(mockFile);
     });
 
     it('should report progress during upload', async () => {
@@ -499,6 +378,37 @@ describe('UploadService', () => {
       });
 
       await expect(uploadService.uploadToServerS3(mockFile, {})).rejects.toBe(UPLOAD_NETWORK_ERROR);
+      expect(lambdaClient.upload.abortS3Upload.mutate).toHaveBeenCalledWith({
+        pathname: expect.stringContaining('mock-uuid.png'),
+      });
+    });
+
+    it('should fail a PUT that stops sending bytes, but not one that keeps moving', async () => {
+      vi.useFakeTimers();
+      const xhr = new XMLHttpRequest();
+      Object.assign(xhr, { abort: vi.fn() });
+      let progress: ((event: Partial<ProgressEvent>) => void) | undefined;
+      vi.spyOn(xhr.upload, 'addEventListener').mockImplementation((event, handler) => {
+        // @ts-expect-error - mock implementation
+        if (event === 'progress') progress = handler;
+      });
+      vi.spyOn(xhr, 'addEventListener').mockImplementation(() => {});
+
+      try {
+        const result = uploadService.uploadToServerS3(mockFile, {});
+        const settled = expect(result).rejects.toThrow(UPLOAD_STALLED_ERROR);
+        await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT - 1000);
+        progress?.({ lengthComputable: true, loaded: 2, total: 4 });
+        await vi.advanceTimersByTimeAsync(UPLOAD_STALL_TIMEOUT - 1000);
+        expect(xhr.abort).not.toHaveBeenCalled();
+
+        await vi.advanceTimersByTimeAsync(1000);
+        await settled;
+        expect(xhr.abort).toHaveBeenCalled();
+        expect(lambdaClient.upload.abortS3Upload.mutate).toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it('should handle upload error', async () => {
@@ -514,7 +424,32 @@ describe('UploadService', () => {
         }
       });
 
-      await expect(uploadService.uploadToServerS3(mockFile, {})).rejects.toBe('Bad Request');
+      await expect(uploadService.uploadToServerS3(mockFile, {})).rejects.toMatchObject({
+        name: 'UploadRequestError',
+        status: 400,
+      });
+    });
+
+    it('should keep the status and storage code when HTTP/2 leaves statusText empty', async () => {
+      const xhr = new XMLHttpRequest();
+      vi.spyOn(xhr, 'addEventListener').mockImplementation((event, handler) => {
+        if (event === 'load') {
+          Object.assign(xhr, {
+            responseText:
+              '<?xml version="1.0"?><Error><Code>SignatureDoesNotMatch</Code><Message>The request signature we calculated does not match</Message></Error>',
+            status: 403,
+            statusText: '',
+          });
+          // @ts-expect-error - mock implementation
+          handler({});
+        }
+      });
+
+      const error = await uploadService.uploadToServerS3(mockFile, {}).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(UploadRequestError);
+      expect(error).toMatchObject({ code: 'SignatureDoesNotMatch', retryable: false, status: 403 });
+      expect((error as Error).message).toContain('HTTP 403 SignatureDoesNotMatch');
     });
 
     it('should use custom directory when provided', async () => {
@@ -549,5 +484,252 @@ describe('UploadService', () => {
 
       expect(result.path).toBe(customPath);
     });
+
+    it('reserves the upload in the pinned workspace instead of the active one', async () => {
+      const xhr = new XMLHttpRequest();
+      vi.spyOn(xhr, 'addEventListener').mockImplementation((event, handler) => {
+        if (event === 'load') {
+          // @ts-expect-error - mock implementation
+          handler({ target: { status: 200 } });
+        }
+      });
+      vi.mocked(scopedLambdaClient).mockClear();
+
+      await uploadService.uploadToServerS3(mockFile, { workspaceId: 'ws-channel' });
+
+      expect(scopedLambdaClient).toHaveBeenCalledWith('ws-channel');
+      expect(scopedLambdaClient).not.toHaveBeenCalledWith(undefined);
+    });
+
+    it('should upload large files as sequential S3 parts without buffering the whole file', async () => {
+      const largeFile = new File(['small fixture'], 'large.bin', {
+        type: 'application/octet-stream',
+      });
+      Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 + 1 });
+      const slice = vi
+        .spyOn(largeFile, 'slice')
+        .mockImplementation(() => new Blob(['part'], { type: largeFile.type }));
+      const arrayBuffer = vi.fn();
+      Object.defineProperty(largeFile, 'arrayBuffer', { value: arrayBuffer });
+
+      vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+        partSize: 40 * 1024 * 1024,
+        uploadId: 'upload-1',
+      });
+      vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockResolvedValue(
+        'https://example.com/part',
+      );
+      vi.mocked(lambdaClient.upload.completeS3MultipartUpload.mutate).mockResolvedValue({
+        success: true,
+      });
+
+      const xhr = new XMLHttpRequest();
+      vi.spyOn(xhr, 'addEventListener').mockImplementation((event, handler) => {
+        if (event === 'load') {
+          // @ts-expect-error test event only needs to trigger the registered handler
+          handler({});
+        }
+      });
+
+      await uploadService.uploadToServerS3(largeFile, {});
+
+      expect(lambdaClient.upload.createS3PreSignedUrl.mutate).not.toHaveBeenCalled();
+      expect(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).toHaveBeenCalledTimes(2);
+      expect(slice).toHaveBeenCalledTimes(2);
+      expect(xhr.send).toHaveBeenCalledTimes(2);
+      expect(arrayBuffer).not.toHaveBeenCalled();
+      expect(lambdaClient.upload.completeS3MultipartUpload.mutate).toHaveBeenCalledWith(
+        {
+          partCount: 2,
+          parts: [
+            { etag: 'etag-value', partNumber: 1 },
+            { etag: 'etag-value', partNumber: 2 },
+          ],
+          pathname: expect.stringContaining('mock-uuid.bin'),
+          uploadId: 'upload-1',
+        },
+        { signal: undefined },
+      );
+      expect(lambdaClient.upload.abortS3MultipartUpload.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should resend a multipart part that storage failed transiently', async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        const largeFile = new File(['small fixture'], 'large.bin');
+        Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 });
+        Object.defineProperty(largeFile, 'slice', {
+          value: vi.fn(() => new Blob(['part'])),
+        });
+        vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+          uploadId: 'upload-1',
+        });
+        vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockResolvedValue(
+          'https://example.com/part',
+        );
+        vi.mocked(lambdaClient.upload.completeS3MultipartUpload.mutate).mockResolvedValue({
+          success: true,
+        });
+
+        let attempts = 0;
+        const xhr = new XMLHttpRequest();
+        vi.spyOn(xhr, 'addEventListener').mockImplementation((event, handler) => {
+          if (event !== 'load') return;
+          attempts += 1;
+          // The last part fails once with S3's idle-socket timeout, then succeeds.
+          Object.assign(
+            xhr,
+            attempts === 2
+              ? {
+                  responseText: '<Error><Code>RequestTimeout</Code></Error>',
+                  status: 400,
+                  statusText: '',
+                }
+              : { responseText: '', status: 200, statusText: '' },
+          );
+          // @ts-expect-error - mock implementation
+          handler({});
+        });
+
+        const upload = uploadService.uploadToServerS3(largeFile, {});
+        await vi.runAllTimersAsync();
+        await upload;
+
+        expect(xhr.send).toHaveBeenCalledTimes(3);
+        expect(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).toHaveBeenCalledTimes(3);
+        expect(lambdaClient.upload.completeS3MultipartUpload.mutate).toHaveBeenCalledOnce();
+        expect(lambdaClient.upload.abortS3MultipartUpload.mutate).not.toHaveBeenCalled();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should not resend a multipart part that storage refused outright', async () => {
+      const largeFile = new File(['small fixture'], 'large.bin');
+      Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 });
+      Object.defineProperty(largeFile, 'slice', { value: vi.fn(() => new Blob(['part'])) });
+      vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+        uploadId: 'upload-1',
+      });
+      vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockResolvedValue(
+        'https://example.com/part',
+      );
+      vi.mocked(lambdaClient.upload.abortS3MultipartUpload.mutate).mockResolvedValue({
+        success: true,
+      });
+
+      const xhr = new XMLHttpRequest();
+      vi.spyOn(xhr, 'addEventListener').mockImplementation((event, handler) => {
+        if (event !== 'load') return;
+        Object.assign(xhr, {
+          responseText: '<Error><Code>AccessDenied</Code></Error>',
+          status: 403,
+          statusText: '',
+        });
+        // @ts-expect-error - mock implementation
+        handler({});
+      });
+
+      await expect(uploadService.uploadToServerS3(largeFile, {})).rejects.toMatchObject({
+        code: 'AccessDenied',
+        status: 403,
+      });
+      expect(xhr.send).toHaveBeenCalledOnce();
+      expect(lambdaClient.upload.abortS3MultipartUpload.mutate).toHaveBeenCalledOnce();
+      expect(lambdaClient.upload.completeS3MultipartUpload.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should abort the S3 multipart upload when a part cannot be signed', async () => {
+      const largeFile = new File(['small fixture'], 'large.bin');
+      Object.defineProperty(largeFile, 'size', { value: 64 * 1024 * 1024 });
+      vi.mocked(lambdaClient.upload.createS3MultipartUpload.mutate).mockResolvedValue({
+        uploadId: 'upload-1',
+      });
+      vi.mocked(lambdaClient.upload.createS3MultipartUploadPartUrl.mutate).mockRejectedValue(
+        new Error('signing failed'),
+      );
+      vi.mocked(lambdaClient.upload.abortS3MultipartUpload.mutate).mockResolvedValue({
+        success: true,
+      });
+
+      await expect(uploadService.uploadToServerS3(largeFile, {})).rejects.toThrow('signing failed');
+
+      expect(lambdaClient.upload.abortS3MultipartUpload.mutate).toHaveBeenCalledWith({
+        pathname: expect.any(String),
+        uploadId: 'upload-1',
+      });
+      expect(lambdaClient.upload.completeS3MultipartUpload.mutate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('signUpload', () => {
+    it('should PUT to the URL signed ahead, under the signed key, without signing again', async () => {
+      vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValue(mockPreSignUrl);
+      const xhrMock = {
+        addEventListener: vi.fn((event: string, handler: () => void) => {
+          if (event === 'load') handler();
+        }),
+        getResponseHeader: vi.fn(),
+        open: vi.fn(),
+        send: vi.fn(),
+        setRequestHeader: vi.fn(),
+        status: 200,
+        upload: { addEventListener: vi.fn() },
+      };
+      global.XMLHttpRequest = vi.fn(function () {
+        return xhrMock;
+      }) as unknown as typeof XMLHttpRequest;
+
+      const signed = uploadService.signUpload(mockFile)!;
+      const result = await uploadService.uploadToServerS3(mockFile, { signed });
+
+      expect(lambdaClient.upload.createS3PreSignedUrl.mutate).toHaveBeenCalledOnce();
+      expect(xhrMock.open).toHaveBeenCalledWith('PUT', mockPreSignUrl);
+      expect(result.path).toBe(signed.metadata.pathname);
+    });
+
+    it('should leave multipart-sized files unsigned', () => {
+      const largeFile = new File(['x'], 'large.bin');
+      Object.defineProperty(largeFile, 'size', { value: 65 * 1024 * 1024 });
+
+      expect(uploadService.signUpload(largeFile)).toBeUndefined();
+      expect(lambdaClient.upload.createS3PreSignedUrl.mutate).not.toHaveBeenCalled();
+    });
+
+    it('should release a skipped signed upload, but not one that never signed', async () => {
+      vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockResolvedValueOnce(
+        mockPreSignUrl,
+      );
+      await uploadService.releaseSignedUpload(uploadService.signUpload(mockFile)!);
+      expect(lambdaClient.upload.abortS3Upload.mutate).toHaveBeenCalledOnce();
+
+      vi.mocked(lambdaClient.upload.createS3PreSignedUrl.mutate).mockRejectedValueOnce(
+        new Error('quota exceeded'),
+      );
+      await uploadService.releaseSignedUpload(uploadService.signUpload(mockFile)!);
+      expect(lambdaClient.upload.abortS3Upload.mutate).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('should calculate a SHA-256 hash with a reusable BYOB buffer', async () => {
+    const file = new File(['fixture'], 'fixture.bin');
+    const arrayBuffer = vi.fn();
+    Object.defineProperty(file, 'arrayBuffer', { value: arrayBuffer });
+    Object.defineProperty(file, 'stream', {
+      value: () =>
+        new ReadableStream<Uint8Array>({
+          type: 'bytes',
+          start(controller) {
+            const byteController = controller as ReadableByteStreamController;
+            byteController.enqueue(new Uint8Array([1, 2]));
+            byteController.enqueue(new Uint8Array([3, 4]));
+            byteController.close();
+          },
+        }),
+    });
+
+    await expect(hashFile(file)).resolves.toBe('streamed-hash');
+    expect(mockHashUpdate).toHaveBeenCalledOnce();
+    expect(arrayBuffer).not.toHaveBeenCalled();
   });
 });

@@ -1,7 +1,6 @@
 'use client';
 
-import { Alert, Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { Alert, Button, Flexbox } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { createElement, memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,7 +11,24 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 const FundsBlockedAlert = memo(() => {
   const { t } = useTranslation('aico');
   const navigate = useWorkspaceAwareNavigate();
-  const { blocked, blockReason, showTrialCta } = useAicoBillingChatGate();
+  const { blocked, blockReason, loadFailed, retry, showTrialCta } = useAicoBillingChatGate();
+
+  if (loadFailed)
+    return (
+      <Flexbox paddingBlock={'0 6px'} paddingInline={12}>
+        <Alert
+          showIcon
+          closable={false}
+          title={t('billing.loadFailed')}
+          type="warning"
+          action={
+            <Button size="small" onClick={retry}>
+              {t('billing.retry')}
+            </Button>
+          }
+        />
+      </Flexbox>
+    );
 
   if (!blocked || !blockReason) return null;
 

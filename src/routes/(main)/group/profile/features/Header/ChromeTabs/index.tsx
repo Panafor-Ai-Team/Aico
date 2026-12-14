@@ -1,11 +1,20 @@
 'use client';
 
-import { Avatar, DropdownMenu, Flexbox, type MenuProps, Tooltip } from '@lobehub/ui';
-import { createStaticStyles, cx } from 'antd-style';
+import {
+  createStaticStyles,
+  cx,
+  type DropdownItem,
+  DropdownMenu,
+  Flexbox,
+  Tooltip,
+} from '@lobehub/ui';
 import { Plus } from 'lucide-react';
 import { type ReactNode } from 'react';
 import { memo, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import AgentAvatar from '@/components/AgentAvatar';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar: cv }) => ({
   addButton: css`
@@ -16,9 +25,9 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     align-items: center;
     justify-content: center;
 
-    width: 28px;
-    height: 28px;
-    border-radius: 6px;
+    width: ${densityVars.iconBox};
+    height: ${densityVars.iconBox};
+    border-radius: ${densityVars.radius};
 
     color: ${cv.colorTextTertiary};
 
@@ -65,10 +74,12 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
     gap: 6px;
     align-items: center;
 
-    height: 32px;
-    padding-block: 6px;
-    padding-inline: 12px;
-    border-radius: 8px;
+    height: ${densityVars.controlHeight};
+    padding-block: 4px;
+    padding-inline: ${densityVars.contentGap};
+    border-radius: ${densityVars.radius};
+
+    font-size: ${densityVars.fontSize};
 
     color: ${cv.colorTextTertiary};
 
@@ -104,6 +115,7 @@ const styles = createStaticStyles(({ css, cssVar: cv }) => ({
 
 export interface ChromeTabItem {
   avatar?: string;
+  backgroundColor?: string;
   icon?: ReactNode;
   id: string;
   isExternal?: boolean;
@@ -118,7 +130,7 @@ interface ChromeTabsProps {
    * When provided, the add button becomes a dropdown trigger showing these items.
    * Otherwise it falls back to calling `onAdd` directly on click.
    */
-  addMenuItems?: MenuProps['items'];
+  addMenuItems?: DropdownItem[];
   items: ChromeTabItem[];
   onAdd?: () => void;
   onChange: (id: string) => void;
@@ -158,11 +170,15 @@ const ChromeTabs = memo<ChromeTabsProps>(
               onClick={() => onChange(item.id)}
             >
               <Flexbox horizontal align="center" gap={6}>
-                {item.icon ? (
-                  item.icon
-                ) : item.avatar ? (
-                  <Avatar avatar={item.avatar} size={18} />
-                ) : null}
+                {item.icon || (
+                  <AgentAvatar
+                    agentId={item.id}
+                    avatar={item.avatar}
+                    background={item.backgroundColor}
+                    name={item.title}
+                    size={18}
+                  />
+                )}
                 <span className={styles.tabTitle}>{item.title}</span>
                 {item.isExternal && (
                   <span className={styles.externalTag}>{t('group.profile.external')}</span>

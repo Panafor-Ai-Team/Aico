@@ -1,6 +1,7 @@
+import { DEFAULT_EMBEDDING_PROVIDER, MANAGED_EMBEDDING_MODEL } from '@lobechat/business-const';
 import { type ProviderConfig } from '@lobechat/types';
-import { type AiFullModelCard, type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 import * as AiModels from 'model-bank';
+import { type AiFullModelCard, type LobeDefaultAiModelListItem, ModelProvider } from 'model-bank';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { getLLMConfig } from '@/envs/llm';
@@ -24,14 +25,17 @@ const groupModelsByProvider = (models: LobeDefaultAiModelListItem[]) =>
 
 export const genServerAiProvidersConfig = async (
   specificConfig: Record<any, ProviderSpecificConfig>,
+  providers: ModelProvider[] = Object.values(ModelProvider),
+  models?: LobeDefaultAiModelListItem[],
 ) => {
   const llmConfig = getLLMConfig() as Record<string, any>;
-  const builtinModels = groupModelsByProvider(await loadModels());
+  const allModels = models ?? (await loadModels());
+  const builtinModels = groupModelsByProvider(allModels);
   const staticModels = AiModels as unknown as Record<string, AiFullModelCard[] | undefined>;
 
-  // Process all providers concurrently
+  // Process only the requested providers, sharing one catalog snapshot.
   const providerConfigs = await Promise.all(
-    Object.values(ModelProvider).map(async (provider) => {
+    providers.map(async (provider) => {
       const providerUpperCase = provider.toUpperCase();
       const hasStaticModels = Object.hasOwn(staticModels, provider);
       const staticProviderModels = hasStaticModels ? staticModels[provider] : undefined;
@@ -43,13 +47,35 @@ export const genServerAiProvidersConfig = async (
         );
 
       const providerConfig = specificConfig[provider as keyof typeof specificConfig] || {};
+      // Old deployments can still supply OPENROUTER_MODEL_LIST. It must never
+      // re-enable generation or replace the dedicated embedding model.
+      if (provider === DEFAULT_EMBEDDING_PROVIDER) {
+        const serverModelLists = aiModels.filter(
+          (card) => card.type === 'embedding' && card.id === MANAGED_EMBEDDING_MODEL,
+        );
+        return {
+          config: {
+            enabled: providerConfig.enabled ?? true,
+            enabledModels: serverModelLists.map((card) => card.id),
+            serverModelLists,
+          },
+          provider,
+        };
+      }
+
       const modelString =
         process.env[providerConfig.modelListKey ?? `${providerUpperCase}_MODEL_LIST`];
 
       // Process extractEnabledModels and transformToAiModelList concurrently
       const [enabledModels, serverModelLists] = await Promise.all([
-        extractEnabledModels(provider, modelString, providerConfig.withDeploymentName || false),
+        extractEnabledModels(
+          provider,
+          modelString,
+          providerConfig.withDeploymentName || false,
+          allModels,
+        ),
         transformToAiModelList({
+          builtinModels: allModels,
           defaultModels: aiModels || [],
           modelString,
           providerId: provider,

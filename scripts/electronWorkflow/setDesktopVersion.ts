@@ -30,6 +30,59 @@ const rootDir = path.resolve(__dirname, '../..');
 
 // Path to the desktop app package.json
 const desktopPackageJsonPath = path.join(rootDir, 'apps/desktop/package.json');
+const distributionName = process.env.DESKTOP_PRODUCT_NAME?.trim() || branding.name;
+const brandName = distributionName || 'LobeHub';
+
+const resolvePackageBaseName = () => {
+  if (process.env.DESKTOP_PACKAGE_NAME) return process.env.DESKTOP_PACKAGE_NAME;
+  if (branding.scheme) return `${branding.scheme}-desktop`;
+  if (!distributionName) return 'lobehub-desktop';
+
+  const slug = distributionName
+    .toLowerCase()
+    .replaceAll(/[^\da-z]+/g, '-')
+    .replaceAll(/^-|-$/g, '');
+  if (!slug) {
+    console.error(
+      `❌ DESKTOP_PRODUCT_NAME "${distributionName}" has no ASCII letters or digits to derive a package name from; set DESKTOP_PACKAGE_NAME.`,
+    );
+    process.exit(1);
+  }
+  return `${slug}-desktop`;
+};
+
+const packageBaseName = resolvePackageBaseName();
+const buildDir = path.join(rootDir, 'apps/desktop/build');
+
+// Update app icon
+function updateAppIcon(type: 'beta' | 'nightly') {
+  console.log(`📦 Updating app icon for ${type} version...`);
+  try {
+    const iconSuffix = type === 'beta' ? 'beta' : 'nightly';
+    const iconMappings = [
+      { ext: '.png', source: `icon-${iconSuffix}.png`, target: 'icon.png' },
+      { ext: '.icns', source: `Icon-${iconSuffix}.icns`, target: 'Icon.icns' },
+      { ext: '.ico', source: `icon-${iconSuffix}.ico`, target: 'icon.ico' },
+    ];
+
+    for (const mapping of iconMappings) {
+      const sourceFile = path.join(buildDir, mapping.source);
+      const targetFile = path.join(buildDir, mapping.target);
+
+      if (fs.existsSync(sourceFile)) {
+        if (sourceFile !== targetFile) {
+          fs.copyFileSync(sourceFile, targetFile);
+          console.log(`  ✅ Copied ${mapping.source} to ${mapping.target}`);
+        }
+      } else {
+        console.warn(`  ⚠️ Warning: Source icon not found: ${sourceFile}`);
+      }
+    }
+  } catch (error) {
+    console.error('  ❌ Error updating icons:', error);
+    // Don't terminate the program, continue processing package.json
+  }
+}
 
 function updatePackageJson() {
   console.log(`⚙️ Updating ${desktopPackageJsonPath} for ${releaseType} version ${version}...`);
@@ -44,10 +97,34 @@ function updatePackageJson() {
     // Always update the version number
     packageJson.version = version;
 
-    const packageSuffix = releaseType === 'stable' ? '' : `-${releaseType}`;
-    const productSuffix = { beta: '-Beta', canary: '', nightly: '-Nightly', stable: '' };
-    packageJson.name = `${branding.scheme}-desktop${packageSuffix}`;
-    packageJson.productName = `${branding.name}${productSuffix[releaseType]}`;
+    switch (releaseType) {
+      case 'stable': {
+        packageJson.productName = brandName;
+        packageJson.name = packageBaseName;
+        console.log('🌟 Setting as Stable version.');
+        break;
+      }
+      case 'beta': {
+        packageJson.productName = `${brandName}-Beta`;
+        packageJson.name = `${packageBaseName}-beta`;
+        console.log('🧪 Setting as Beta version.');
+        updateAppIcon('beta');
+        break;
+      }
+      case 'nightly': {
+        packageJson.productName = `${brandName}-Nightly`;
+        packageJson.name = `${packageBaseName}-nightly`;
+        console.log('🌙 Setting as Nightly version.');
+        updateAppIcon('nightly');
+        break;
+      }
+      case 'canary': {
+        packageJson.productName = brandName;
+        packageJson.name = `${packageBaseName}-canary`;
+        console.log('🐤 Setting as Canary version (same app name and icon as stable).');
+        break;
+      }
+    }
 
     // Write back to file
     fs.writeJsonSync(desktopPackageJsonPath, packageJson, { spaces: 2 });

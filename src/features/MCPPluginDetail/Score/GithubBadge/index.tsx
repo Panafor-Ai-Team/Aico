@@ -1,12 +1,10 @@
-import { Markdown, Snippet, Tag } from '@lobehub/ui';
-import { Select } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { cssVar } from 'antd-style';
+import { cssVar, Divider, Select, Snippet, Tag } from '@lobehub/ui';
 import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 
 import { useDetailContext } from '../../DetailProvider';
 
@@ -19,7 +17,7 @@ const GithubBadge = memo(() => {
   const [selectedStyle, setSelectedStyle] = useState<BadgeStyle>('flat-square');
   const [selectedTheme, setSelectedTheme] = useState<BadgeTheme>('dark');
 
-  const pageUrl = urlJoin(OFFICIAL_SITE, 'mcp', identifier);
+  const pageUrl = urlJoin(OFFICIAL_SITE, 'marketplace/mcp', encodeURIComponent(identifier));
   const badgeUrl = urlJoin(OFFICIAL_SITE, 'badge/mcp', identifier);
   const styledBadgeUrl =
     selectedStyle === 'flat-square' ? badgeUrl : `${badgeUrl}?style=${selectedStyle}`;
@@ -65,7 +63,9 @@ const GithubBadge = memo(() => {
         height={selectedStyle === 'for-the-badge' ? 28 : 20}
         src={styledBadgeUrl}
       />
-      <Divider style={{ color: cssVar.colorTextDescription, fontSize: 12 }}>OR</Divider>
+      <Divider style={{ color: cssVar.colorTextDescription, fontSize: 12, marginBlock: 16 }}>
+        OR
+      </Divider>
       <Select
         options={themeOptions}
         prefix={<Tag style={{ marginRight: 4 }}>theme</Tag>}

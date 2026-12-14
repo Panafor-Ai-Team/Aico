@@ -6,6 +6,21 @@ import { DEFAULT_CVC_AUTO_ROUTE, LobeCheapVibeCodeAI, params } from './index';
 describe('LobeCheapVibeCodeAI', () => {
   // The usage ledger's hold assumes the upstream never produces more than the
   // injected output cap, so the cap must reach the request body unchanged.
+  it.each(['responses', 'chatCompletion'] as const)(
+    'uses only chat completions on CVC even for GPT-6 (%s)',
+    async (apiMode) => {
+      const instance = new LobeCheapVibeCodeAI({ apiKey: 'test', baseURL: 'http://127.0.0.1:1' });
+      const create = vi
+        .spyOn(instance.client.chat.completions, 'create')
+        .mockResolvedValue(new ReadableStream() as any);
+      vi.spyOn(instance.client.responses, 'create').mockRejectedValue(new Error('unsupported'));
+      await instance.chat({ apiMode, model: 'gpt-6', messages: [{ role: 'user', content: 'hi' }] });
+      expect(create).toHaveBeenCalledWith(
+        expect.objectContaining({ model: 'gpt-6' }),
+        expect.anything(),
+      );
+    },
+  );
   it('forwards max_tokens to the upstream request', async () => {
     const instance = new LobeCheapVibeCodeAI({ apiKey: 'test_api_key' });
     const create = vi

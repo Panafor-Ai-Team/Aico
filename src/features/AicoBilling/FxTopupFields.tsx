@@ -1,10 +1,7 @@
 'use client';
 
-// eslint-disable-next-line no-restricted-imports -- Text/Tag not in base-ui yet
-import { Text } from '@lobehub/ui';
-import { Form, InputNumber } from 'antd';
-import { type FormInstance } from 'antd/es/form';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles,InputNumber, Text } from '@lobehub/ui';
+import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
 
 import { formatPiTokens } from '@/features/AicoBilling/piToken';
@@ -81,12 +78,12 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-interface FxTopupFieldsProps {
+interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
   /** When true, show USD field too (platform/org admin credits). Default: toman only. */
   allowUsd?: boolean;
   chargeField?: FxTopupChargeField;
   disabled?: boolean;
-  form: FormInstance<FxTopupFormValues>;
+  form: FormInstance<T>;
   fxRate?: number;
   fxSource?: string;
   onChargeFieldChange?: (field: FxTopupChargeField) => void;
@@ -97,7 +94,7 @@ interface FxTopupFieldsProps {
   usdMin?: number;
 }
 
-export const FxTopupFields = ({
+export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
   allowUsd = false,
   chargeField = 'toman',
   disabled = false,
@@ -110,11 +107,12 @@ export const FxTopupFields = ({
   usdMin = 0.01,
   tomanLabelKey = 'wallet.amountToman',
   usdLabelKey = 'wallet.amountUsd',
-}: FxTopupFieldsProps) => {
+}: FxTopupFieldsProps<T>) => {
   const { t } = useTranslation('aico');
   const translate = t as LooseTFunction;
-  const amountToman = Form.useWatch('amountToman', form);
-  const amountUsd = Form.useWatch('amountUsd', form);
+  const typedForm = form as unknown as FormInstance<FxTopupFormValues>;
+  const amountToman = useWatch(typedForm, 'amountToman');
+  const amountUsd = useWatch(typedForm, 'amountUsd');
 
   return (
     <>
@@ -129,7 +127,7 @@ export const FxTopupFields = ({
       </div>
       {allowUsd ? (
         <div className={styles.row}>
-          <Form.Item
+          <Form.Field
             label={translate(tomanLabelKey)}
             name="amountToman"
             style={{ marginBottom: 0 }}
@@ -143,12 +141,12 @@ export const FxTopupFields = ({
               onChange={(value) => {
                 onChargeFieldChange?.('toman');
                 if (value != null && fxRate) {
-                  form.setFieldValue('amountUsd', Number((Number(value) / fxRate).toFixed(6)));
+                  typedForm.setValue('amountUsd', Number((Number(value) / fxRate).toFixed(6)));
                 }
               }}
             />
-          </Form.Item>
-          <Form.Item label={translate(usdLabelKey)} name="amountUsd" style={{ marginBottom: 0 }}>
+          </Form.Field>
+          <Form.Field label={translate(usdLabelKey)} name="amountUsd" style={{ marginBottom: 0 }}>
             <InputNumber
               {...groupedNumberInputProps}
               disabled={disabled}
@@ -158,14 +156,14 @@ export const FxTopupFields = ({
               onChange={(value) => {
                 onChargeFieldChange?.('usd');
                 if (value != null && fxRate) {
-                  form.setFieldValue('amountToman', Math.floor(Number(value) * fxRate));
+                  typedForm.setValue('amountToman', Math.floor(Number(value) * fxRate));
                 }
               }}
             />
-          </Form.Item>
+          </Form.Field>
         </div>
       ) : (
-        <Form.Item label={translate(tomanLabelKey)} name="amountToman" style={{ marginBottom: 0 }}>
+        <Form.Field label={translate(tomanLabelKey)} name="amountToman" style={{ marginBottom: 0 }}>
           <InputNumber
             {...groupedNumberInputProps}
             disabled={disabled}
@@ -173,7 +171,7 @@ export const FxTopupFields = ({
             step={1000}
             style={{ width: '100%' }}
           />
-        </Form.Item>
+        </Form.Field>
       )}
       <Text type="secondary">
         {t('wallet.previewPi', {

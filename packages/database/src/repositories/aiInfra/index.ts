@@ -1,9 +1,10 @@
 import {
   BRANDING_PROVIDER,
-  DEFAULT_MANAGED_PROVIDER_ID,
+  DEFAULT_EMBEDDING_PROVIDER,
+  isManagedProviderId,
+  isRetiredManagedModel,
+  MANAGED_EMBEDDING_MODEL,
   MANAGED_PROVIDER_ID,
-  MANAGED_PROVIDER_IDS,
-  type ManagedProviderId,
 } from '@lobechat/business-const';
 import { loadModels } from '@lobechat/business-model-bank/model-config';
 import type {
@@ -33,68 +34,12 @@ import { AiProviderModel } from '../../models/aiProvider';
 import { OpenRouterModelCatalogModel } from '../../models/openrouterModelCatalog';
 import type { LobeChatDatabase } from '../../type';
 
-const bootstraps = new WeakMap<LobeChatDatabase, { promise: Promise<void>; retryAt: number }>();
-
-/** Coalesce concurrent bootstrap requests and briefly back off after an empty response or error. */
-const bootstrapOpenRouterCatalog = (db: LobeChatDatabase, catalog: OpenRouterModelCatalogModel) => {
-  const previous = bootstraps.get(db);
-  if (previous && Date.now() < previous.retryAt) return previous.promise;
-
-  const sync = async () => {
-    const { fetchOpenRouterModels } = await import('@lobechat/model-runtime');
-    const live = await fetchOpenRouterModels();
-    if (!live.length) return;
-    await catalog.replaceCatalog({
-      models: live.map((model) => ({
-        abilities: {
-          ...(model.files ? { files: true } : {}),
-          ...(model.functionCall ? { functionCall: true } : {}),
-          ...(model.imageOutput ? { imageOutput: true } : {}),
-          ...(model.reasoning ? { reasoning: true } : {}),
-          ...(model.search ? { search: true } : {}),
-          ...(model.video ? { video: true } : {}),
-          ...(model.vision ? { vision: true } : {}),
-        },
-        contextWindowTokens: model.contextWindowTokens,
-        description: model.description,
-        displayName: model.displayName,
-        id: model.id,
-        parameters: model.parameters,
-        pricing: model.pricing,
-        releasedAt: model.releasedAt,
-        settings: model.settings,
-        type: model.type ?? 'chat',
-      })),
-      triggeredBy: 'bootstrap',
-    });
-  };
-  const entry = { promise: Promise.resolve(), retryAt: Infinity };
-  entry.promise = sync()
-    .catch((error) => {
-      console.warn('[ai-infra] OpenRouter catalog bootstrap sync failed', error);
-    })
-    .finally(() => {
-      entry.retryAt = Date.now() + 60_000;
-    });
-  bootstraps.set(db, entry);
-  return entry.promise;
-};
-
 /** @deprecated No-op — catalog prices are no longer marked up on the serve path. */
 export const __resetUsageMultiplierCache = () => undefined;
 
-/**
- * Provider ids that present the live managed catalog to users.
- *
- * `BRANDING_PROVIDER` is the configured slot, but a deployment that never sets
- * it still keeps every managed agent config under the historical `openrouter`
- * id — and so does the browser, whose `DEFAULT_PROVIDER` always resolves to it
- * because `AICO_MANAGED_PROVIDER` has no `NEXT_PUBLIC_` twin. Keying on the env
- * alone left that slot serving the static OpenRouter snapshot, so models an
- * admin switched on never reached the site.
- */
+// Never append stale user model rows to either managed catalog.
 const isManagedCatalogSlot = (providerId: string) =>
-  providerId === BRANDING_PROVIDER || providerId === DEFAULT_MANAGED_PROVIDER_ID;
+  providerId === BRANDING_PROVIDER || isManagedProviderId(providerId);
 
 type DecryptUserKeyVaults = (encryptKeyVaultsStr: string | null) => Promise<any>;
 
@@ -221,7 +166,7 @@ export class AiInfraRepos {
     const builtinModelList = await pMap(
       enabledProviders,
       async (provider) => {
-        const aiModels = await this.fetchBuiltinModels(provider.id, !!provider.enabled);
+        const aiModels = await this.fetchBuiltinModels(provider.id);
         const mergedModels = (aiModels || []).map<EnabledAiModel & { enabled?: boolean | null }>(
           (item) => {
             const user = allModels.find((m) => m.id === item.id && m.providerId === provider.id);
@@ -312,7 +257,12 @@ export class AiInfraRepos {
       );
 
     return [...builtinModels, ...appendedUserModels]
-      .filter((model) => isAiModelVisible(model) && !isFreeAiModel(model))
+      .filter(
+        (model) =>
+          !isRetiredManagedModel(model.providerId, model.id) &&
+          isAiModelVisible(model) &&
+          !isFreeAiModel(model),
+      )
       .sort((a, b) => (a?.sort ?? Infinity) - (b?.sort ?? Infinity)) as EnabledAiModel[];
   };
 
@@ -495,7 +445,12 @@ export class AiInfraRepos {
       (m) => builtinIds.has(m.id) || !AiModelModel.isPreferenceOnlyRow(m),
     );
 
-    mergedModel = mergedModel.filter((model) => isAiModelVisible(model) && !isFreeAiModel(model));
+    mergedModel = mergedModel.filter(
+      (model) =>
+        !isRetiredManagedModel(providerId, model.id) &&
+        isAiModelVisible(model) &&
+        !isFreeAiModel(model),
+    );
 
     let list = mergedModel.map((m) =>
       injectSearchSettings(providerId, m),
@@ -569,80 +524,28 @@ export class AiInfraRepos {
 
   private fetchBuiltinModels = async (
     providerId: string,
-    allowBootstrap = true,
   ): Promise<AiProviderModelListItem[] | undefined> => {
-    // Managed Aico traffic is resold upstream capacity. Prices shown for it are
-    // the provider's published coefficient as-is (the platform multiplier applies
-    // only to top-up yield), on every branch below including the static
-    // model-bank fallback. Every managed provider id is listed, not just the
-    // active one, so this holds across a switch in either direction.
-    const isManagedProvider =
-      providerId === 'openrouter' ||
-      providerId === BRANDING_PROVIDER ||
-      MANAGED_PROVIDER_IDS.includes(providerId as ManagedProviderId);
-    // The synced catalog holds exactly one provider's models — whichever is
-    // active — so it is only authoritative for that provider. Serving it under a
-    // managed provider that is no longer live would price and offer the other
-    // gateway's models, so a stale catalog is ignored rather than trusted.
-    //
-    // `BRANDING_PROVIDER` counts too, and must: it is the *slot* the managed
-    // experience lives in (the provider page, every stored model id), while
-    // `MANAGED_PROVIDER_ID` is the gateway currently behind it. The two are
-    // deliberately different under CheapVibeCode — the slot stays `openrouter`
-    // so saved agent configs keep working — so keying only on the gateway left
-    // the branded page serving the static model-bank snapshot of whatever the
-    // slot is named after, i.e. OpenRouter's catalogue at OpenRouter's prices.
-    const servesSyncedCatalog =
-      providerId === MANAGED_PROVIDER_ID || isManagedCatalogSlot(providerId);
-    // Whose markup and whose models: always the live gateway, never the slot.
-    const syncedCatalogProviderId = MANAGED_PROVIDER_ID;
     try {
-      // Aico platform catalog: when managed models have been synced, prefer
-      // them over the static model-bank snapshot so pricing/abilities stay fresh.
-      if (servesSyncedCatalog) {
-        const catalog = new OpenRouterModelCatalogModel(this.db);
-        // CVC's catalog is private. Until its first sync, combine its own
-        // snapshot with the same code-owned media cards as the synced catalog.
-        if (syncedCatalogProviderId !== 'openrouter') {
-          return this.withUsageMultiplier(
-            await catalog.listAsProviderModels(() => this.staticModelList(syncedCatalogProviderId)),
-            syncedCatalogProviderId,
-          );
-        }
-        if ((await catalog.count()) > 0) {
-          return this.withUsageMultiplier(
-            await catalog.listAsProviderModels(),
-            syncedCatalogProviderId,
-          );
-        }
+      if (!isManagedCatalogSlot(providerId)) return await this.staticModelList(providerId);
 
-        // OpenRouter's public listing can bootstrap an enabled provider on first use.
-        if (!allowBootstrap) {
-          return this.withUsageMultiplier(
-            await this.staticModelList(providerId),
-            syncedCatalogProviderId,
-          );
-        }
-        await bootstrapOpenRouterCatalog(this.db, catalog);
-        if ((await catalog.count()) > 0) {
-          return this.withUsageMultiplier(
-            await catalog.listAsProviderModels(),
-            syncedCatalogProviderId,
-          );
-        }
+      // These share storage, but never offer one gateway's models on the
+      // other. Before the first sync use the bundled CVC cards, offline.
+      const catalog = new OpenRouterModelCatalogModel(this.db);
+      if (providerId === DEFAULT_EMBEDDING_PROVIDER) {
+        return (await catalog.listAsProviderModels()).filter(
+          (model) => model.type === 'embedding' && model.id === MANAGED_EMBEDDING_MODEL,
+        );
       }
 
-      const builtin = await this.staticModelList(providerId);
-
-      // Reached on first setup or when the managed gateway is unreachable.
-      // The fallback goes through the same managed path as the synced catalog, so
-      // both serve prices in one convention.
-      return isManagedProvider
-        ? this.withUsageMultiplier(builtin, syncedCatalogProviderId)
-        : builtin;
+      const models = await catalog.listAsProviderModels(() =>
+        this.staticModelList(MANAGED_PROVIDER_ID),
+      );
+      return this.withUsageMultiplier(
+        models.filter((model) => model.type !== 'embedding'),
+        MANAGED_PROVIDER_ID,
+      );
     } catch (error) {
       console.error(error);
-      // maybe provider id not exist
     }
   };
 }

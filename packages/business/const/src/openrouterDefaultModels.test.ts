@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import {
   computeDefaultEnabledOpenRouterModelIds,
   DEFAULT_AUTO_IMAGE_MODEL_ID,
-  ensureOpenRouterAutoModel,
   ensureOpenRouterModels,
   isDefaultAutoImageModelId,
   isManagedAutoModelId,
@@ -14,131 +13,40 @@ import {
 } from './openrouterDefaultModels';
 
 describe('computeDefaultEnabledOpenRouterModelIds', () => {
-  it('always pins Auto plus the newest 4 chat models per family', () => {
+  it('resets to CVC generation and exactly one OpenRouter embedding', () => {
     const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-1', releasedAt: '2024-01-01', type: 'chat' },
-      { id: 'openai/gpt-2', releasedAt: '2024-06-01', type: 'chat' },
-      { id: 'openai/gpt-3', releasedAt: '2025-01-01', type: 'chat' },
-      { id: 'openai/gpt-4', releasedAt: '2025-06-01', type: 'chat' },
-      { id: 'openai/gpt-5', releasedAt: '2025-12-01', type: 'chat' },
-      { id: 'anthropic/claude-1', releasedAt: '2024-01-01', type: 'chat' },
-      { id: 'anthropic/claude-2', releasedAt: '2024-06-01', type: 'chat' },
-      { id: 'anthropic/claude-3', releasedAt: '2025-01-01', type: 'chat' },
-      { id: 'anthropic/claude-4', releasedAt: '2025-06-01', type: 'chat' },
-      { id: 'google/gemini-b', releasedAt: '2024-06-01', type: 'chat' },
-      { id: 'google/gemini-c', releasedAt: '2025-01-01', type: 'chat' },
-      { id: 'google/gemini-d', releasedAt: '2025-06-01', type: 'chat' },
-      { id: 'google/gemini-e', releasedAt: '2025-12-01', type: 'chat' },
-      { id: 'deepseek/deepseek-chat', releasedAt: '2026-01-01', type: 'chat' },
-    ]);
-
-    expect(enabled.has(OPENROUTER_AUTO_MODEL_ID)).toBe(true);
-    expect(enabled.has('openai/gpt-5')).toBe(true);
-    expect(enabled.has('openai/gpt-1')).toBe(false);
-    expect(enabled.has('deepseek/deepseek-chat')).toBe(false);
-  });
-
-  it('pins Auto even when the catalog snapshot omits it', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-4o', releasedAt: '2025-01-01', type: 'chat' },
-    ]);
-    expect(enabled.has(OPENROUTER_AUTO_MODEL_ID)).toBe(true);
-  });
-
-  it('pins Nano Banana Image-tab ids and :image siblings of default chat models', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'google/gemini-e', releasedAt: '2025-12-01', type: 'chat' },
-      { id: 'google/gemini-e:image', type: 'image' },
-      { id: 'google/gemini-3.1-flash-image-preview:image', type: 'image' },
-      { id: 'google/gemini-2.5-flash-image:image', type: 'image' },
-    ]);
-
-    expect(enabled.has('google/gemini-e:image')).toBe(true);
-    expect(enabled.has('google/gemini-3.1-flash-image-preview:image')).toBe(true);
-    expect(enabled.has('google/gemini-2.5-flash-image:image')).toBe(true);
-  });
-
-  it('enables every catalog image and video generator, not only Nano Banana', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-4o', releasedAt: '2025-01-01', type: 'chat' },
-      { id: 'black-forest-labs/flux-2', type: 'image' },
-      { id: 'openai/gpt-image-1:image', type: 'image' },
-      { id: 'google/veo-3', type: 'video' },
-      { id: 'deepseek/deepseek-chat', releasedAt: '2026-01-01', type: 'chat' },
-    ]);
-
-    expect(enabled.has('black-forest-labs/flux-2')).toBe(true);
-    expect(enabled.has('openai/gpt-image-1:image')).toBe(true);
-    expect(enabled.has('google/veo-3')).toBe(true);
-    expect(enabled.has('deepseek/deepseek-chat')).toBe(false);
-  });
-
-  it('pins gpt-4o even when newer generations push it out of the newest 4', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-4o', releasedAt: '2024-05-01', type: 'chat' },
-      { id: 'openai/gpt-5', releasedAt: '2025-08-01', type: 'chat' },
-      { id: 'openai/gpt-5.1', releasedAt: '2025-11-01', type: 'chat' },
-      { id: 'openai/gpt-5.2', releasedAt: '2026-01-01', type: 'chat' },
-      { id: 'openai/gpt-5.3', releasedAt: '2026-03-01', type: 'chat' },
-      { id: 'openai/gpt-5.4', releasedAt: '2026-05-01', type: 'chat' },
-    ]);
-
-    expect(enabled.has('openai/gpt-4o')).toBe(true);
-  });
-
-  it('pins DEFAULT_MINI_MODEL (gpt-4o-mini) even when newer generations push it out of the newest 4', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-4o-mini', releasedAt: '2024-07-18', type: 'chat' },
-      { id: 'openai/gpt-5', releasedAt: '2025-08-01', type: 'chat' },
-      { id: 'openai/gpt-5.1', releasedAt: '2025-11-01', type: 'chat' },
-      { id: 'openai/gpt-5.2', releasedAt: '2026-01-01', type: 'chat' },
-      { id: 'openai/gpt-5.3', releasedAt: '2026-03-01', type: 'chat' },
-      { id: 'openai/gpt-5.4', releasedAt: '2026-05-01', type: 'chat' },
-    ]);
-
-    expect(enabled.has('openai/gpt-4o-mini')).toBe(true);
-  });
-
-  it('enables every catalog embedding model', () => {
-    const enabled = computeDefaultEnabledOpenRouterModelIds([
-      { id: 'openai/gpt-4o', releasedAt: '2025-01-01', type: 'chat' },
+      { id: 'openai/gpt-4o', type: 'chat' },
+      { id: 'openai/gpt-4o-mini', type: 'chat' },
+      { id: 'glm-5.3-flash', type: 'chat' },
+      { id: 'openrouter/auto' },
       { id: 'openai/text-embedding-3-small', type: 'embedding' },
-      { id: 'openai/text-embedding-3-large', type: 'embedding' },
-      { id: 'google/text-embedding-005', type: 'embedding' },
+      { id: 'google/gemini-embedding-2', type: 'embedding' },
+      { id: 'meta/muse-image', type: 'image' },
+      { id: 'gpt-image-2', type: 'image' },
+      { id: 'kling-video-v3', type: 'video' },
+      { id: 'gpt-4o-transcribe', type: 'asr' },
     ]);
-
-    expect(enabled.has('openai/text-embedding-3-small')).toBe(true);
-    expect(enabled.has('openai/text-embedding-3-large')).toBe(true);
-    expect(enabled.has('google/text-embedding-005')).toBe(true);
+    expect(enabled).toEqual(
+      new Set([
+        'glm-5.3-flash',
+        'google/gemini-embedding-2',
+        'gpt-image-2',
+        'kling-video-v3',
+        'gpt-4o-transcribe',
+      ]),
+    );
   });
 });
 
 describe('pickPreferredDefaultOpenRouterModelId', () => {
-  it('prefers openrouter/auto over family models', () => {
+  it('never falls back to another gateway or a retired alias', () => {
     expect(
-      pickPreferredDefaultOpenRouterModelId([
-        'openai/gpt-4o',
-        OPENROUTER_AUTO_MODEL_ID,
-        'anthropic/claude-x',
-      ]),
-    ).toBe(OPENROUTER_AUTO_MODEL_ID);
-  });
-});
-
-describe('ensureOpenRouterAutoModel', () => {
-  it('injects Auto when missing', () => {
-    const result = ensureOpenRouterAutoModel([{ id: 'openai/gpt-4o' }], {
-      id: OPENROUTER_AUTO_MODEL_ID,
-    });
-    expect(result[0]?.id).toBe(OPENROUTER_AUTO_MODEL_ID);
-    expect(result).toHaveLength(2);
-  });
-
-  it('does not duplicate Auto', () => {
-    const result = ensureOpenRouterAutoModel([{ id: OPENROUTER_AUTO_MODEL_ID }], {
-      id: OPENROUTER_AUTO_MODEL_ID,
-    });
-    expect(result).toHaveLength(1);
+      pickPreferredDefaultOpenRouterModelId(['openai/gpt-4o', OPENROUTER_AUTO_MODEL_ID]),
+    ).toBeNull();
+    expect(pickPreferredDefaultOpenRouterModelId(['aico/auto', 'other', 'glm-5.3-flash'])).toBe(
+      'glm-5.3-flash',
+    );
+    expect(pickPreferredDefaultOpenRouterModelId(['claude-sonnet-5'])).toBe('claude-sonnet-5');
   });
 });
 
@@ -177,17 +85,15 @@ describe('isDefaultAutoImageModelId', () => {
 });
 
 describe('default auto image model', () => {
-  it('is GPT Image 2, with Muse still treated as a default for OpenRouter', () => {
+  it('uses GPT Image 2 without an OpenRouter fallback', () => {
     expect(DEFAULT_AUTO_IMAGE_MODEL_ID).toBe('gpt-image-2');
-    expect(isDefaultAutoImageModelId('meta/muse-image')).toBe(true);
+    expect(isDefaultAutoImageModelId('meta/muse-image')).toBe(false);
   });
 
   it('picks by preference order, not by list order', () => {
     const ids = ['meta/muse-image', 'gpt-image-2'];
     expect(pickDefaultAutoImageModel(ids, (id) => id)).toBe('gpt-image-2');
-    expect(pickDefaultAutoImageModel(['meta/muse-image:image'], (id) => id)).toBe(
-      'meta/muse-image:image',
-    );
+    expect(pickDefaultAutoImageModel(['meta/muse-image:image'], (id) => id)).toBeUndefined();
     expect(pickDefaultAutoImageModel(['some/other'], (id) => id)).toBeUndefined();
   });
 
@@ -223,7 +129,7 @@ describe('isManagedAutoModelId', () => {
     expect(isManagedAutoModelId(id)).toBe(false);
   });
 
-  it('keeps the storage id stable — agent configs and the pinned catalog row hold it', () => {
+  it('recognizes the historical id stored in old agent configs', () => {
     expect(MANAGED_AUTO_MODEL_ID).toBe('openrouter/auto');
   });
 });
@@ -247,16 +153,16 @@ describe('a gateway catalog with no vendor prefixes', () => {
     for (const model of cvcCatalog) {
       expect(enabled.has(model.id)).toBe(true);
     }
-    expect(enabled.has(OPENROUTER_AUTO_MODEL_ID)).toBe(true);
+    expect(enabled.has(OPENROUTER_AUTO_MODEL_ID)).toBe(false);
   });
 
-  it('still leaves a vendor-prefixed catalog curated', () => {
+  it('excludes a stale vendor-prefixed catalog', () => {
     const enabled = computeDefaultEnabledOpenRouterModelIds([
       { id: 'openai/gpt-4o' },
       { id: 'anthropic/claude-opus-5' },
       { id: 'some-vendor/tiny-experiment' },
     ]);
 
-    expect(enabled.has('some-vendor/tiny-experiment')).toBe(false);
+    expect(enabled.size).toBe(0);
   });
 });

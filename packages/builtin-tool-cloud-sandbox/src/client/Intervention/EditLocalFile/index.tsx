@@ -3,6 +3,7 @@
 import type { BuiltinInterventionProps } from '@lobechat/types';
 import { Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface EditLocalFileParams {
   all?: boolean;
@@ -12,16 +13,17 @@ interface EditLocalFileParams {
 }
 
 const EditLocalFile = memo<BuiltinInterventionProps<EditLocalFileParams>>(({ args }) => {
+  const { t } = useTranslation('chat');
   const { path, search, replace, all } = args;
 
   return (
     <Flexbox gap={8}>
       <Text>
-        Edit file: {path} {all && '(replace all)'}
+        {t('cloudSandbox.editFile', { path })} {all && t('cloudSandbox.replaceAll')}
       </Text>
       <Flexbox gap={4}>
         <Text style={{ fontSize: 12 }} type={'secondary'}>
-          Search:
+          {t('cloudSandbox.search')}
         </Text>
         <Highlighter
           wrap
@@ -35,7 +37,7 @@ const EditLocalFile = memo<BuiltinInterventionProps<EditLocalFileParams>>(({ arg
       </Flexbox>
       <Flexbox gap={4}>
         <Text style={{ fontSize: 12 }} type={'secondary'}>
-          Replace with:
+          {t('cloudSandbox.replaceWith')}
         </Text>
         <Highlighter
           wrap

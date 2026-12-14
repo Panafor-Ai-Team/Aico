@@ -550,6 +550,8 @@ export const createManagedBillingHooks = (params: {
       });
     },
 
+    onChatStreamError: async (error, { payload }) => fail(handles.get(payload), error),
+
     onEmbeddingsComplete: async (data, { payload }) =>
       finish(handles.get(payload), { failed: !data.success, usage: data.usage }),
 

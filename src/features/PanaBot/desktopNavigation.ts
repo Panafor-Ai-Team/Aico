@@ -13,9 +13,11 @@ interface SessionMemory {
 }
 
 export const PanabotNavigationContext = createContext<{
+  active: boolean;
   backToPanaChat: () => void;
   memory?: SessionMemory;
 }>({
+  active: false,
   backToPanaChat: () => {},
 });
 

@@ -8,22 +8,20 @@ import { useSignIn } from './useSignIn';
 
 const SignIn = () => {
   const {
+    agreementChecked,
+    continueWithAgreement,
     disableEmailPassword,
     disableSignUp,
     email,
     form,
     handleBackFromSent,
     handleBackToEmail,
-    handleCheckUser,
     handleForgotPassword,
     handleGoToPhone,
     handleGoToSignup,
     handleResendEmail,
     handleResendPhoneOtp,
-    handleSendPhoneOtp,
-    handleSignIn,
     handleSocialSignIn,
-    handleVerifyPhoneOtp,
     isSocialOnly,
     loading,
     oAuthSSOProviders,
@@ -35,6 +33,7 @@ const SignIn = () => {
     sessionExpired,
     sentInfo,
     serverConfigInit,
+    setAgreementChecked,
     socialLoading,
     step,
   } = useSignIn();
@@ -53,16 +52,16 @@ const SignIn = () => {
   if (step === 'phone' || step === 'phoneOtp')
     return (
       <SignInPhoneStep
+        agreementChecked={agreementChecked}
         loading={loading}
         otpForm={otpForm}
         phoneDisplay={phoneDisplay}
         phoneForm={phoneForm}
         resending={resending}
+        setAgreementChecked={setAgreementChecked}
         step={step}
         onBackToEmail={handleBackToEmail}
         onResend={handleResendPhoneOtp}
-        onSendOtp={handleSendPhoneOtp}
-        onVerifyOtp={handleVerifyPhoneOtp}
       />
     );
 
@@ -75,12 +74,13 @@ const SignIn = () => {
         loading={loading}
         onBackToEmail={handleBackToEmail}
         onForgotPassword={handleForgotPassword}
-        onSubmit={handleSignIn}
       />
     );
 
   return (
     <SignInEmailStep
+      agreementChecked={agreementChecked}
+      continueWithAgreement={continueWithAgreement}
       disableEmailPassword={disableEmailPassword}
       disableSignUp={disableSignUp}
       form={form as any}
@@ -89,8 +89,8 @@ const SignIn = () => {
       oAuthSSOProviders={oAuthSSOProviders}
       serverConfigInit={serverConfigInit}
       sessionExpired={sessionExpired}
+      setAgreementChecked={setAgreementChecked}
       socialLoading={socialLoading}
-      onCheckUser={handleCheckUser}
       onGoToPhone={handleGoToPhone}
       onGoToSignup={handleGoToSignup}
       onResetEmail={handleBackToEmail}

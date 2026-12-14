@@ -1,10 +1,8 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
-import { Form, Table } from 'antd';
-import { createStaticStyles } from 'antd-style';
+import { Block, Button, createStaticStyles,Flexbox, Table, Tag, Text, toast } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { CheckIcon, WalletIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -124,7 +122,7 @@ const WalletTransactions = ({ t }: { t: LooseTFunction }) => {
 export const AicoWallet = () => {
   const { t } = useTranslation('aico');
   const [busy, setBusy] = useState(false);
-  const [topupForm] = Form.useForm<FxTopupFormValues>();
+  const topupForm = useForm<FxTopupFormValues>();
   const phoneVerified = useUserStore((s) =>
     Boolean(userProfileSelectors.userProfile(s)?.phoneNumberVerified),
   );
@@ -263,7 +261,7 @@ export const AicoWallet = () => {
           </Flexbox>
           <Text type="secondary">{t('wallet.onlineTopupDisabledHint')}</Text>
           <Text type="secondary">{t('wallet.manualCreditHint')}</Text>
-          <Form form={topupForm} layout="vertical">
+          <Form form={topupForm} layout="vertical" variant="plain">
             <FxTopupFields
               disabled
               form={topupForm}

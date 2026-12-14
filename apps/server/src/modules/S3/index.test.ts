@@ -7,6 +7,8 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -14,7 +16,7 @@ import {
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { buildAttachmentContentDisposition, FileS3, S3 } from './index';
+import { FileS3, S3 } from './index';
 
 // Mock AWS SDK
 vi.mock('@aws-sdk/client-s3');
@@ -36,7 +38,7 @@ vi.mock('@/envs/file', () => ({
 
 // Mock utilities
 vi.mock('@/utils/url', () => ({
-  inferContentTypeFromImageUrl: vi.fn((key: string) => {
+  inferContentTypeFromImageUrl: vi.fn(function (key: string) {
     if (key.endsWith('.jpg') || key.endsWith('.jpeg')) return 'image/jpeg';
     if (key.endsWith('.png')) return 'image/png';
     if (key.endsWith('.gif')) return 'image/gif';
@@ -53,9 +55,11 @@ describe('S3', () => {
 
     // Setup S3Client mock
     mockS3ClientSend = vi.fn();
-    (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => ({
-      send: mockS3ClientSend,
-    }));
+    (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
+      return {
+        send: mockS3ClientSend,
+      };
+    });
 
     // Setup getSignedUrl mock
     mockGetSignedUrl = vi.fn().mockResolvedValue('https://presigned-url.example.com');
@@ -100,52 +104,6 @@ describe('S3', () => {
       });
     });
 
-    it('adds loopback hosts to NO_PROXY so local RustFS is not sent through HTTP_PROXY', () => {
-      const previousNoProxy = process.env.NO_PROXY;
-      const previousNoProxyLower = process.env.no_proxy;
-      process.env.NO_PROXY = 'example.com';
-      delete process.env.no_proxy;
-
-      try {
-        new S3('test-access-key', 'test-secret-key', 'http://localhost:9000', {
-          bucket: 'test-bucket',
-          forcePathStyle: true,
-        });
-
-        expect(process.env.NO_PROXY).toContain('example.com');
-        expect(process.env.NO_PROXY).toContain('localhost');
-        expect(process.env.NO_PROXY).toContain('127.0.0.1');
-        expect(S3Client).toHaveBeenCalledWith(
-          expect.objectContaining({
-            endpoint: 'http://localhost:9000',
-          }),
-        );
-      } finally {
-        if (previousNoProxy === undefined) delete process.env.NO_PROXY;
-        else process.env.NO_PROXY = previousNoProxy;
-        if (previousNoProxyLower === undefined) delete process.env.no_proxy;
-        else process.env.no_proxy = previousNoProxyLower;
-      }
-    });
-
-    it('uses a separate signing client when the public S3 endpoint differs from the SDK endpoint', () => {
-      new S3('test-access-key', 'test-secret-key', 'http://rustfs:9000', {
-        bucket: 'test-bucket',
-        forcePathStyle: true,
-        signingEndpoint: 'http://localhost:9000',
-      });
-
-      expect(S3Client).toHaveBeenCalledTimes(2);
-      expect(S3Client).toHaveBeenNthCalledWith(
-        1,
-        expect.objectContaining({ endpoint: 'http://rustfs:9000' }),
-      );
-      expect(S3Client).toHaveBeenNthCalledWith(
-        2,
-        expect.objectContaining({ endpoint: 'http://localhost:9000' }),
-      );
-    });
-
     it('should use default region when S3_REGION is not set', () => {
       const testEnvWithoutRegion = {
         S3_ACCESS_KEY_ID: 'test-access-key',
@@ -177,6 +135,54 @@ describe('S3', () => {
       );
     });
   });
+
+  describe('internal endpoint', () => {
+    const createS3 = (internalEndpoint?: string) =>
+      new S3('test-access-key', 'test-secret-key', 'http://localhost:9000', {
+        bucket: 'test-bucket',
+        internalEndpoint,
+      });
+
+    beforeEach(() => {
+      (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function (config: {
+        endpoint: string;
+      }) {
+        return { endpoint: config.endpoint, send: vi.fn().mockResolvedValue({}) };
+      });
+    });
+
+    it('sends server-side requests through the internal endpoint', async () => {
+      const s3 = createS3('http://rustfs:9000');
+
+      await s3.getFileMetadata('file.png');
+
+      const clients = (S3Client as unknown as ReturnType<typeof vi.fn>).mock.results.map(
+        (result) => result.value,
+      );
+      const internalClient = clients.find((client) => client.endpoint === 'http://rustfs:9000');
+      const publicClient = clients.find((client) => client.endpoint === 'http://localhost:9000');
+      expect(internalClient.send).toHaveBeenCalledTimes(1);
+      expect(publicClient.send).not.toHaveBeenCalled();
+    });
+
+    it('signs URLs for the public endpoint that browsers open', async () => {
+      const s3 = createS3('http://rustfs:9000');
+
+      await s3.createPreSignedUrl('file.png');
+      await s3.createPreSignedUrlForPreview('file.png');
+
+      for (const [client] of mockGetSignedUrl.mock.calls) {
+        expect(client.endpoint).toBe('http://localhost:9000');
+      }
+      expect(mockGetSignedUrl).toHaveBeenCalledTimes(2);
+    });
+
+    it('uses a single client when no internal endpoint is configured', () => {
+      createS3();
+
+      expect(S3Client).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe('FileS3', () => {
@@ -188,9 +194,11 @@ describe('FileS3', () => {
 
     // Setup S3Client mock
     mockS3ClientSend = vi.fn();
-    (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(() => ({
-      send: mockS3ClientSend,
-    }));
+    (S3Client as unknown as ReturnType<typeof vi.fn>).mockImplementation(function () {
+      return {
+        send: mockS3ClientSend,
+      };
+    });
 
     // Setup getSignedUrl mock
     mockGetSignedUrl = vi.fn().mockResolvedValue('https://presigned-url.example.com');
@@ -261,6 +269,31 @@ describe('FileS3', () => {
     });
   });
 
+  describe('listFileKeys', () => {
+    it('lists one bounded page of keys under the prefix', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({
+        Contents: [{ Key: 'downloads/2026-10-30/a' }, {}, { Key: 'downloads/2026-10-31/b' }],
+      });
+
+      await expect(s3.listFileKeys('downloads/', 50)).resolves.toEqual([
+        'downloads/2026-10-30/a',
+        'downloads/2026-10-31/b',
+      ]);
+      expect(ListObjectsV2Command).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        MaxKeys: 50,
+        Prefix: 'downloads/',
+      });
+    });
+
+    it('answers no keys for an empty prefix', async () => {
+      mockS3ClientSend.mockResolvedValue({});
+
+      await expect(new FileS3().listFileKeys('downloads/')).resolves.toEqual([]);
+    });
+  });
+
   describe('deleteFiles', () => {
     it('should delete multiple files with correct parameters', async () => {
       const s3 = new FileS3();
@@ -276,6 +309,20 @@ describe('FileS3', () => {
         },
       });
       expect(mockS3ClientSend).toHaveBeenCalled();
+    });
+
+    it('should split more than 1000 keys into multiple requests', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+
+      const keys = Array.from({ length: 2001 }, (_, i) => `file${i}.txt`);
+      await s3.deleteFiles(keys);
+
+      expect(mockS3ClientSend).toHaveBeenCalledTimes(3);
+      const sizes = vi
+        .mocked(DeleteObjectsCommand)
+        .mock.calls.map(([input]) => input.Delete!.Objects!.length);
+      expect(sizes).toEqual([1000, 1000, 1]);
     });
 
     it('should handle empty array', async () => {
@@ -312,6 +359,21 @@ describe('FileS3', () => {
       expect(result).toBe(mockContent);
     });
 
+    it('requests only a bounded byte range for a content preview', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({
+        Body: { transformToString: vi.fn().mockResolvedValue('# Preview') },
+      });
+
+      await s3.getFileContent('preview.md', 8192);
+
+      expect(GetObjectCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'preview.md',
+        Range: 'bytes=0-8191',
+      });
+    });
+
     it('should throw error when response body is missing', async () => {
       const s3 = new FileS3();
       mockS3ClientSend.mockResolvedValue({
@@ -322,17 +384,6 @@ describe('FileS3', () => {
         'No body in response with test-file.txt',
       );
     });
-  });
-
-  it('hands the S3 body stream to the document reader without buffering the object', async () => {
-    const bytes = new ReadableStream<Uint8Array>();
-    const buffer = vi.fn();
-    mockS3ClientSend.mockResolvedValue({
-      Body: { transformToByteArray: buffer, transformToWebStream: () => bytes },
-    });
-    expect(await new FileS3().getFileStream('document.pdf')).toBe(bytes);
-    expect(GetObjectCommand).toHaveBeenCalledWith({ Bucket: 'test-bucket', Key: 'document.pdf' });
-    expect(buffer).not.toHaveBeenCalled();
   });
 
   describe('getFileByteArray', () => {
@@ -439,6 +490,19 @@ describe('FileS3', () => {
       });
       expect(result).toBe('https://presigned-url.example.com');
     });
+
+    it('binds the declared content length into the PUT command', async () => {
+      const s3 = new FileS3();
+
+      await s3.createPreSignedUrl('upload-file.txt', 123);
+
+      expect(PutObjectCommand).toHaveBeenCalledWith({
+        ACL: 'public-read',
+        Bucket: 'test-bucket',
+        ContentLength: 123,
+        Key: 'upload-file.txt',
+      });
+    });
   });
 
   describe('createPreSignedUpload', () => {
@@ -455,6 +519,239 @@ describe('FileS3', () => {
       expect(result).toEqual({
         headers: { 'x-amz-acl': 'public-read' },
         url: 'https://presigned-url.example.com',
+      });
+    });
+
+    it('signs a private upload without the public-read ACL even when the bucket sets one', async () => {
+      const s3 = new FileS3();
+
+      const result = await s3.createPreSignedUpload('private-copy.zip', undefined, {
+        private: true,
+      });
+
+      expect(PutObjectCommand).toHaveBeenCalledWith({
+        ACL: undefined,
+        Bucket: 'test-bucket',
+        Key: 'private-copy.zip',
+      });
+      expect(result).toEqual({ headers: undefined, url: 'https://presigned-url.example.com' });
+    });
+  });
+
+  describe('multipart uploads', () => {
+    it('should create an upload and sign individual parts', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({ UploadId: 'upload-1' });
+
+      await expect(s3.createMultipartUpload('large.bin', 'application/octet-stream')).resolves.toBe(
+        'upload-1',
+      );
+      await expect(s3.createPreSignedUploadPartUrl('large.bin', 'upload-1', 2)).resolves.toBe(
+        'https://presigned-url.example.com',
+      );
+
+      expect(CreateMultipartUploadCommand).toHaveBeenCalledWith({
+        ACL: 'public-read',
+        Bucket: 'test-bucket',
+        ContentType: 'application/octet-stream',
+        Key: 'large.bin',
+      });
+      expect(UploadPartCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'large.bin',
+        PartNumber: 2,
+        UploadId: 'upload-1',
+      });
+    });
+
+    it('binds the expected content length into each signed part', async () => {
+      const s3 = new FileS3();
+
+      await s3.createPreSignedUploadPartUrl('large.bin', 'upload-1', 2, 123);
+
+      expect(UploadPartCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        ContentLength: 123,
+        Key: 'large.bin',
+        PartNumber: 2,
+        UploadId: 'upload-1',
+      });
+    });
+
+    it('should complete with ETags returned to the browser', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+
+      await s3.completeMultipartUpload('large.bin', 'upload-1', 2, [
+        { ETag: 'etag-2', PartNumber: 2 },
+        { ETag: 'etag-1', PartNumber: 1 },
+      ]);
+
+      expect(ListPartsCommand).not.toHaveBeenCalled();
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'large.bin',
+        MultipartUpload: {
+          Parts: [
+            { ETag: 'etag-1', PartNumber: 1 },
+            { ETag: 'etag-2', PartNumber: 2 },
+          ],
+        },
+        UploadId: 'upload-1',
+      });
+    });
+
+    it('should fall back to listing parts when CORS hides ETag', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValueOnce({
+        Parts: [
+          { ETag: 'etag-2', PartNumber: 2 },
+          { ETag: 'etag-1', PartNumber: 1 },
+        ],
+      });
+      mockS3ClientSend.mockResolvedValue({});
+
+      await s3.completeMultipartUpload('large.bin', 'upload-1', 2);
+
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'large.bin',
+        MultipartUpload: {
+          Parts: [
+            { ETag: 'etag-1', PartNumber: 1 },
+            { ETag: 'etag-2', PartNumber: 2 },
+          ],
+        },
+        UploadId: 'upload-1',
+      });
+    });
+
+    it('should reject completion when a part is missing', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValueOnce({ Parts: [{ ETag: 'etag-1', PartNumber: 1 }] });
+
+      await expect(s3.completeMultipartUpload('large.bin', 'upload-1', 2)).rejects.toThrow(
+        'has 1/2 parts',
+      );
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
+    });
+
+    it('validates listed part sizes before completing a reserved upload', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValueOnce({
+        Parts: [
+          { ETag: 'etag-1', PartNumber: 1, Size: 32 },
+          { ETag: 'etag-2', PartNumber: 2, Size: 5 },
+        ],
+      });
+      mockS3ClientSend.mockResolvedValue({});
+
+      await s3.completeMultipartUpload('large.bin', 'upload-1', 2, undefined, {
+        partSize: 32,
+        size: 37,
+      });
+
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalled();
+    });
+
+    it('rejects a reserved multipart upload with an unexpected part size', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValueOnce({
+        Parts: [
+          { ETag: 'etag-1', PartNumber: 1, Size: 31 },
+          { ETag: 'etag-2', PartNumber: 2, Size: 6 },
+        ],
+      });
+
+      await expect(
+        s3.completeMultipartUpload('large.bin', 'upload-1', 2, undefined, {
+          partSize: 32,
+          size: 37,
+        }),
+      ).rejects.toThrow('unexpected part size');
+      expect(CompleteMultipartUploadCommand).not.toHaveBeenCalled();
+    });
+
+    it('stops listing parts on the last page even when R2 still returns a next marker', async () => {
+      const s3 = new FileS3();
+      // Cloudflare R2: the last page reports IsTruncated=false but NextPartNumberMarker='2',
+      // and the page after it reports NextPartNumberMarker='0'. The SDK paginator looped on this.
+      mockS3ClientSend
+        .mockResolvedValueOnce({
+          IsTruncated: false,
+          NextPartNumberMarker: '2',
+          Parts: [
+            { ETag: 'etag-1', PartNumber: 1, Size: 32 },
+            { ETag: 'etag-2', PartNumber: 2, Size: 5 },
+          ],
+        })
+        .mockResolvedValueOnce({ IsTruncated: false, NextPartNumberMarker: '0' })
+        .mockResolvedValue({});
+
+      await s3.completeMultipartUpload('large.bin', 'upload-1', 2, undefined, {
+        partSize: 32,
+        size: 37,
+      });
+
+      expect(ListPartsCommand).toHaveBeenCalledTimes(1);
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          MultipartUpload: {
+            Parts: [
+              { ETag: 'etag-1', PartNumber: 1 },
+              { ETag: 'etag-2', PartNumber: 2 },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('follows truncated part listings and stops when the marker does not advance', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend
+        .mockResolvedValueOnce({
+          IsTruncated: true,
+          NextPartNumberMarker: '1',
+          Parts: [{ ETag: 'etag-1', PartNumber: 1 }],
+        })
+        .mockResolvedValueOnce({
+          IsTruncated: true,
+          NextPartNumberMarker: '1',
+          Parts: [
+            { ETag: 'etag-1', PartNumber: 1 },
+            { ETag: 'etag-2', PartNumber: 2 },
+          ],
+        })
+        .mockResolvedValue({});
+
+      await s3.completeMultipartUpload('large.bin', 'upload-1', 2);
+
+      expect(ListPartsCommand).toHaveBeenCalledTimes(2);
+      expect(ListPartsCommand).toHaveBeenLastCalledWith(
+        expect.objectContaining({ PartNumberMarker: '1', UploadId: 'upload-1' }),
+      );
+      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith(
+        expect.objectContaining({
+          MultipartUpload: {
+            Parts: [
+              { ETag: 'etag-1', PartNumber: 1 },
+              { ETag: 'etag-2', PartNumber: 2 },
+            ],
+          },
+        }),
+      );
+    });
+
+    it('should abort an unfinished upload', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+
+      await s3.abortMultipartUpload('large.bin', 'upload-1');
+
+      expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
+        Bucket: 'test-bucket',
+        Key: 'large.bin',
+        UploadId: 'upload-1',
       });
     });
   });
@@ -487,34 +784,21 @@ describe('FileS3', () => {
   });
 
   describe('createPreSignedUrlForDownload', () => {
-    it('should presign a GET that forces an attachment download with the file name', async () => {
+    it('should request attachment delivery with an encoded file name', async () => {
       const s3 = new FileS3();
 
-      const result = await s3.createPreSignedUrlForDownload('exports/report.pdf', 'report.pdf');
+      const result = await s3.createPreSignedUrlForDownload('video-file.mp4', '拼贴 动画.mp4');
 
       expect(GetObjectCommand).toHaveBeenCalledWith({
         Bucket: 'test-bucket',
-        Key: 'exports/report.pdf',
-        ResponseContentDisposition: `attachment; filename="report.pdf"; filename*=UTF-8''report.pdf`,
+        Key: 'video-file.mp4',
+        ResponseContentDisposition:
+          "attachment; filename*=UTF-8''%E6%8B%BC%E8%B4%B4%20%E5%8A%A8%E7%94%BB.mp4",
       });
       expect(mockGetSignedUrl).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
         expiresIn: 7200,
       });
       expect(result).toBe('https://presigned-url.example.com');
-    });
-  });
-
-  describe('buildAttachmentContentDisposition', () => {
-    it('should keep non-ASCII names in the UTF-8 form with an ASCII fallback', () => {
-      expect(buildAttachmentContentDisposition('گزارش (نهایی).pdf')).toBe(
-        `attachment; filename="_____ (_____).pdf"; filename*=UTF-8''${encodeURIComponent('گزارش')}%20%28${encodeURIComponent('نهایی')}%29.pdf`,
-      );
-    });
-
-    it('should neutralize quotes in the ASCII fallback', () => {
-      expect(buildAttachmentContentDisposition('a"b.txt')).toBe(
-        `attachment; filename="a_b.txt"; filename*=UTF-8''a%22b.txt`,
-      );
     });
   });
 
@@ -534,6 +818,20 @@ describe('FileS3', () => {
         Key: 'test-file.bin',
       });
       expect(mockS3ClientSend).toHaveBeenCalled();
+    });
+
+    it('keeps a private upload private even when uploads are public by default', async () => {
+      const s3 = new FileS3();
+      mockS3ClientSend.mockResolvedValue({});
+
+      const buffer = Buffer.from('{}');
+      await s3.uploadBuffer('exports/u/t.json', buffer, 'application/json', undefined, {
+        private: true,
+      });
+
+      expect(PutObjectCommand).toHaveBeenCalledWith(
+        expect.objectContaining({ ACL: undefined, Key: 'exports/u/t.json' }),
+      );
     });
 
     it('should upload buffer without content type', async () => {
@@ -581,80 +879,6 @@ describe('FileS3', () => {
         Body: '',
         Bucket: 'test-bucket',
         Key: 'empty.txt',
-      });
-    });
-  });
-
-  describe('multipart upload', () => {
-    it('should initiate a multipart upload and return the uploadId', async () => {
-      const s3 = new FileS3();
-      mockS3ClientSend.mockResolvedValue({ UploadId: 'test-upload-id' });
-
-      const uploadId = await s3.createMultipartUpload('large-file.bin', 'video/mp4');
-
-      expect(CreateMultipartUploadCommand).toHaveBeenCalledWith({
-        ACL: 'public-read',
-        Bucket: 'test-bucket',
-        ContentType: 'video/mp4',
-        Key: 'large-file.bin',
-      });
-      expect(uploadId).toBe('test-upload-id');
-    });
-
-    it('should throw when S3 returns no uploadId', async () => {
-      const s3 = new FileS3();
-      mockS3ClientSend.mockResolvedValue({});
-
-      await expect(s3.createMultipartUpload('large-file.bin')).rejects.toThrow(
-        'Failed to initiate multipart upload for large-file.bin',
-      );
-    });
-
-    it('should create a pre-signed URL for a part with 1-hour expiration', async () => {
-      const s3 = new FileS3();
-
-      const url = await s3.createPartUploadUrl('large-file.bin', 'test-upload-id', 2);
-
-      expect(UploadPartCommand).toHaveBeenCalledWith({
-        Bucket: 'test-bucket',
-        Key: 'large-file.bin',
-        PartNumber: 2,
-        UploadId: 'test-upload-id',
-      });
-      expect(mockGetSignedUrl).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
-        expiresIn: 3600,
-      });
-      expect(url).toBe('https://presigned-url.example.com');
-    });
-
-    it('should complete a multipart upload with collected ETags', async () => {
-      const s3 = new FileS3();
-      mockS3ClientSend.mockResolvedValue({});
-
-      const parts = [
-        { ETag: '"etag-1"', PartNumber: 1 },
-        { ETag: '"etag-2"', PartNumber: 2 },
-      ];
-      await s3.completeMultipartUpload('large-file.bin', 'test-upload-id', parts);
-
-      expect(CompleteMultipartUploadCommand).toHaveBeenCalledWith({
-        Bucket: 'test-bucket',
-        Key: 'large-file.bin',
-        MultipartUpload: { Parts: parts },
-        UploadId: 'test-upload-id',
-      });
-    });
-
-    it('should abort a multipart upload', async () => {
-      const s3 = new FileS3();
-      mockS3ClientSend.mockResolvedValue({});
-
-      await s3.abortMultipartUpload('large-file.bin', 'test-upload-id');
-
-      expect(AbortMultipartUploadCommand).toHaveBeenCalledWith({
-        Bucket: 'test-bucket',
-        Key: 'large-file.bin',
-        UploadId: 'test-upload-id',
       });
     });
   });

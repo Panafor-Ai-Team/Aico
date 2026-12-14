@@ -5,7 +5,7 @@ import {
   ExperienceMemoryItemSchema,
   PreferenceMemoryItemSchema,
   RemoveIdentityActionSchema,
-  UpdateIdentityActionSchema,
+  UpdateIdentityToolInputSchema,
 } from '@lobechat/memory-user-memory/schemas';
 import { formatMemorySearchResults } from '@lobechat/prompts';
 import type {
@@ -46,7 +46,7 @@ export interface MemoryRuntimeService {
   ) => Promise<RemoveIdentityMemoryResult>;
   searchMemory: (params: SearchMemoryParams) => Promise<SearchMemoryResult>;
   updateIdentityMemory: (
-    params: z.infer<typeof UpdateIdentityActionSchema>,
+    params: z.output<typeof UpdateIdentityToolInputSchema>,
   ) => Promise<UpdateIdentityMemoryResult>;
 }
 
@@ -119,7 +119,11 @@ export class MemoryExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     if (this.isReadOnly) return READ_ONLY_RESULT;
     try {
-      const input = ContextMemoryItemSchema.parse(params);
+      const input = ContextMemoryItemSchema.parse({
+        ...params,
+        details: params.details ?? '',
+        title: params.title ?? params.withContext?.title ?? params.summary,
+      });
       const result = await this.service.addContextMemory(input);
 
       if (!result.success) {
@@ -219,7 +223,38 @@ export class MemoryExecutionRuntime {
   ): Promise<BuiltinServerRuntimeOutput> {
     if (this.isReadOnly) return READ_ONLY_RESULT;
     try {
-      const input = PreferenceMemoryItemSchema.parse(params);
+      // Only omitted nullable fields are filled. Keep validation for malformed
+      // field types, evidence, the origin actor and the actual preference.
+      const pref = params.withPreference;
+      const app = pref?.appContext;
+      const origin = pref?.originContext;
+      const input = PreferenceMemoryItemSchema.parse({
+        ...params,
+        details: params.details ?? '',
+        title: params.title ?? params.summary,
+        withPreference: {
+          ...pref,
+          appContext:
+            app && typeof app === 'object' && !Array.isArray(app)
+              ? {
+                  app: app.app ?? null,
+                  feature: app.feature ?? null,
+                  route: app.route ?? null,
+                  surface: app.surface ?? null,
+                }
+              : (app ?? null),
+          originContext:
+            origin && typeof origin === 'object' && !Array.isArray(origin)
+              ? {
+                  actor: origin.actor,
+                  applicableWhen: origin.applicableWhen ?? null,
+                  notApplicableWhen: origin.notApplicableWhen ?? null,
+                  scenario: origin.scenario ?? null,
+                  trigger: origin.trigger ?? null,
+                }
+              : (origin ?? null),
+        },
+      });
       const result = await this.service.addPreferenceMemory(input);
 
       if (!result.success) {
@@ -240,11 +275,11 @@ export class MemoryExecutionRuntime {
   }
 
   async updateIdentityMemory(
-    params: z.infer<typeof UpdateIdentityActionSchema>,
+    params: z.input<typeof UpdateIdentityToolInputSchema>,
   ): Promise<BuiltinServerRuntimeOutput> {
     if (this.isReadOnly) return READ_ONLY_RESULT;
     try {
-      const input = UpdateIdentityActionSchema.parse(params);
+      const input = UpdateIdentityToolInputSchema.parse(params);
       const result = await this.service.updateIdentityMemory(input);
 
       if (!result.success) {

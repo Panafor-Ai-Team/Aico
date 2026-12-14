@@ -1,9 +1,7 @@
 'use client';
 
-import { SOCIAL_URL } from '@lobechat/business-const';
-import { Flexbox, Icon, Tag } from '@lobehub/ui';
-import { Tabs, type TabsItem } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { GITHUB_ISSUES, isUpstreamLink } from '@lobechat/const/url';
+import { createStaticStyles, Flexbox, Icon, Tabs, type TabsItem, Tag } from '@lobehub/ui';
 import {
   BookOpenIcon,
   BotIcon,
@@ -188,10 +186,10 @@ const Nav = memo<NavProps>(
             gap={12}
             style={{ marginInlineStart: 12, whiteSpace: 'nowrap' }}
           >
-            <a className={styles.link} href={SOCIAL_URL.discord} rel="noreferrer" target="_blank">
+            <a className={styles.link} href={GITHUB_ISSUES} rel="noreferrer" target="_blank">
               {t('mcp.details.nav.needHelp')}
             </a>
-            {github?.url && (
+            {github?.url && !isUpstreamLink(github.url) && (
               <>
                 <a className={styles.link} href={github.url} rel="noreferrer" target="_blank">
                   {t('mcp.details.nav.viewSourceCode')}

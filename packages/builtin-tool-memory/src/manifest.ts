@@ -92,7 +92,11 @@ export const MemoryManifest: BuiltinToolManifest = {
   api: [
     {
       description:
-        'Retrieve memories using one or more search queries plus optional filters for categories, tags, labels, relationships, and time range.',
+        'Retrieve memories using one or more search queries plus optional filters for categories, tags, labels, relationships, and time range. Context memories (ongoing projects, situations, environments) may be left out of default searches depending on the memory effort setting; to be sure to get them, include "context" in layers or set topK.contexts.',
+      // One reply once ran 500 searches, each with a rephrased query, and
+      // never answered. 20 leaves room for a multi-part question searched one
+      // intent at a time; past it the model is told to answer with what it has.
+      maxCallsPerOperation: 20,
       name: MemoryApiName.searchUserMemory,
       parameters: {
         additionalProperties: false,
@@ -109,9 +113,9 @@ export const MemoryManifest: BuiltinToolManifest = {
           },
           layers: {
             description:
-              'Optional memory layers to search. Must be an array even for one layer, for example ["preference"].',
+              'Optional memory layers to search. Must be an array even for one layer, for example ["preference"]. Include "context" to make sure context memories are searched (default searches may skip them).',
             items: {
-              enum: ['activity', 'context', 'experience', 'identity', 'preference'],
+              enum: ['activity', 'context', 'identity', 'preference'],
               type: 'string',
             },
             type: 'array',
@@ -160,11 +164,11 @@ export const MemoryManifest: BuiltinToolManifest = {
           },
           topK: {
             additionalProperties: false,
-            description: 'Optional limits on number of memories to return per layer.',
+            description:
+              'Optional limits on number of memories to return per layer. Limits are capped by the memory effort level; a positive contexts value opts in to context memories.',
             properties: {
               activities: { minimum: 0, type: 'integer' },
               contexts: { minimum: 0, type: 'integer' },
-              experiences: { minimum: 0, type: 'integer' },
               identities: { minimum: 0, type: 'integer' },
               preferences: { minimum: 0, type: 'integer' },
             },
@@ -182,6 +186,7 @@ export const MemoryManifest: BuiltinToolManifest = {
     {
       description:
         'List existing taxonomy options such as categories, tags, labels, statuses, roles, and relationships so memory retrieval and extraction can use the current vocabulary.',
+      maxCallsPerOperation: 20,
       name: MemoryApiName.queryTaxonomyOptions,
       parameters: {
         additionalProperties: false,
@@ -199,7 +204,7 @@ export const MemoryManifest: BuiltinToolManifest = {
             description:
               'Optional memory layers to scope the taxonomy lookup. Must be an array even for one layer.',
             items: {
-              enum: ['activity', 'context', 'experience', 'identity', 'preference'],
+              enum: ['activity', 'context', 'identity', 'preference'],
               type: 'string',
             },
             type: 'array',
@@ -225,7 +230,7 @@ export const MemoryManifest: BuiltinToolManifest = {
         additionalProperties: false,
         properties: {
           details: {
-            description: 'Optional detailed information',
+            description: 'Detailed information. Use an empty string when none is needed.',
             type: 'string',
           },
           memoryCategory: {
@@ -540,126 +545,6 @@ export const MemoryManifest: BuiltinToolManifest = {
     },
     {
       description:
-        'Record an experience memory capturing situation, actions, reasoning, outcomes, and confidence. Use for lessons, playbooks, or transferable know-how.',
-      name: MemoryApiName.addExperienceMemory,
-      parameters: {
-        additionalProperties: false,
-        properties: {
-          details: {
-            description: 'Optional detailed information',
-            type: 'string',
-          },
-          memoryCategory: {
-            description: 'Memory category',
-            type: 'string',
-          },
-          memoryType: {
-            description: 'Memory type',
-            enum: MEMORY_TYPES,
-            type: 'string',
-          },
-          summary: {
-            description: 'Concise overview of this specific memory',
-            type: 'string',
-          },
-          sourceIds: {
-            description:
-              'Stable source message ids that support this memory. Use [] when unavailable.',
-            items: { type: 'string' },
-            type: ['array', 'null'],
-          },
-          tags: {
-            description: 'Model generated tags that summarize the experience facets',
-            items: { type: 'string' },
-            type: 'array',
-          },
-          title: {
-            description: 'Brief descriptive title',
-            type: 'string',
-          },
-          withExperience: {
-            additionalProperties: false,
-            properties: {
-              action: {
-                description: 'Narrative describing actions taken or behaviors exhibited',
-                type: 'string',
-              },
-              keyLearning: {
-                description: 'Narrative describing key insights or lessons learned',
-                type: 'string',
-              },
-              knowledgeValueScore: {
-                description:
-                  'Numeric score (0-1) describing how reusable and shareable this experience is',
-                maximum: 1,
-                minimum: 0,
-                type: 'number',
-              },
-              labels: {
-                description: 'Model generated tags that summarize the experience facets',
-                items: { type: 'string' },
-                type: 'array',
-              },
-              possibleOutcome: {
-                description: 'Narrative describing potential outcomes or learnings',
-                type: 'string',
-              },
-              problemSolvingScore: {
-                description:
-                  'Numeric score (0-1) describing how effectively the problem was solved',
-                maximum: 1,
-                minimum: 0,
-                type: 'number',
-              },
-              reasoning: {
-                description: 'Narrative describing the thought process or motivations',
-                type: 'string',
-              },
-              scoreConfidence: {
-                description:
-                  'Numeric score (0-1 (0% to 100%)) describing confidence in the experience details',
-                maximum: 1,
-                minimum: 0,
-                type: 'number',
-              },
-              situation: {
-                description: 'Narrative describing the situation or event',
-                type: 'string',
-              },
-              type: {
-                description: 'Type of experience being recorded',
-                type: 'string',
-              },
-            },
-            required: [
-              'situation',
-              'reasoning',
-              'action',
-              'possibleOutcome',
-              'keyLearning',
-              'type',
-              'labels',
-              'problemSolvingScore',
-              'scoreConfidence',
-              'knowledgeValueScore',
-            ],
-            type: 'object',
-          },
-        },
-        required: [
-          'details',
-          'memoryCategory',
-          'memoryType',
-          'summary',
-          'tags',
-          'title',
-          'withExperience',
-        ],
-        type: 'object',
-      },
-    },
-    {
-      description:
         'Add an identity memory describing enduring facts about a person, their role, relationship, and supporting evidence. Use to track self/others identities.',
       name: MemoryApiName.addIdentityMemory,
       parameters: {
@@ -707,8 +592,8 @@ export const MemoryManifest: BuiltinToolManifest = {
               },
               role: {
                 description:
-                  'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists',
-                type: 'string',
+                  'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists, otherwise null',
+                type: ['string', 'null'],
               },
               scoreConfidence: { type: 'number' },
               sourceIds: {
@@ -756,7 +641,7 @@ export const MemoryManifest: BuiltinToolManifest = {
         additionalProperties: false,
         properties: {
           details: {
-            description: 'Optional detailed information',
+            description: 'Detailed information. Use an empty string when none is needed.',
             type: 'string',
           },
           memoryCategory: {
@@ -1001,7 +886,7 @@ export const MemoryManifest: BuiltinToolManifest = {
   meta: {
     avatar: '🧠',
     description:
-      'Store and recall user preferences, activities, identities, and experiences across conversations',
+      'Store and recall user preferences, activities, identities, and contexts across conversations',
     title: 'Memory',
   },
   systemRole: systemPrompt,

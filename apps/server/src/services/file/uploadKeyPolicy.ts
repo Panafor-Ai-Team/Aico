@@ -68,7 +68,7 @@ export const assertSafeUploadKey = (key: string) => {
 };
 
 interface ObjectMetadataReader {
-  getFileMetadata: (key: string) => Promise<{ lastModified?: Date }>;
+  getFileMetadata: (key: string) => Promise<unknown>;
 }
 
 /**

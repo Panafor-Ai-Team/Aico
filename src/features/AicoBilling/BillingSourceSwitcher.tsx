@@ -1,12 +1,12 @@
 'use client';
 
-import { Center, Flexbox, Skeleton, Text } from '@lobehub/ui';
-import { createStaticStyles, cx } from 'antd-style';
+import { Button, Center, createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, WalletIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
+import { SkeletonBar } from '@/components/Skeleton';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import { type LooseTFunction } from '@/types/looseTranslation';
 
@@ -82,7 +82,7 @@ const BillingSourceSwitcher = memo(() => {
   const { t } = useTranslation('aico');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const { activeSource, canSwitch, data, isLoading, isSelected, selectSource } =
+  const { activeSource, canSwitch, data, isLoading, isSelected, loadFailed, mutate, selectSource } =
     useAicoBillingSources();
 
   const menuItems = useMemo(() => {
@@ -141,15 +141,23 @@ const BillingSourceSwitcher = memo(() => {
         role="status"
         title={t('billing.preparingWallet')}
       >
-        <Skeleton.Button
-          active
-          shape="round"
-          size="small"
-          style={{ height: 28, minWidth: 96, width: 96 }}
-        />
+        <SkeletonBar height={28} radius={14} width={96} />
       </span>
     );
   }
+  if (loadFailed)
+    return (
+      <Button
+        size="small"
+        title={t('billing.loadFailed')}
+        onClick={() => {
+          void mutate().catch((err) => toastAicoError(err, t, 'billing.loadFailed'));
+        }}
+      >
+        {t('billing.retry')}
+      </Button>
+    );
+
   if (!activeSource) return null;
 
   const label = sourceLabel(activeSource, t);

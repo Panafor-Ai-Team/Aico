@@ -1,11 +1,11 @@
 'use client';
 
-import { ModelTag } from '@lobehub/icons';
 import { type ModelTagProps } from '@lobehub/icons';
 import { Tag } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
+import { ModelTag } from '@/components/LobeIcons';
 
 import { formatBrandedModelId, isBrandedOpenRouterModelId } from './brandedModelId';
 

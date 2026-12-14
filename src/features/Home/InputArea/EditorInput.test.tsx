@@ -51,6 +51,13 @@ vi.mock('@/features/ChatInput', () => ({
   ),
 }));
 
+vi.mock('@/features/ChatInput/hooks/useChatInputResourceAccess', () => ({
+  useChatInputResourceAccess: () => ({ canShowControls: false, isAccessLoading: false }),
+}));
+vi.mock('@/features/ChatInput/hooks/useEffectiveAgentMode', () => ({
+  useEffectiveAgentMode: () => ({ isAgentRuntimeMode: false, isPreferenceLoading: false }),
+}));
+
 vi.mock('./ModeSelect', () => ({
   default: () => <div data-testid="mode-select" />,
 }));
@@ -125,7 +132,8 @@ describe('HomeEditorInput thinking level', () => {
     expect(chatInputProviderProps).toHaveBeenCalledWith(
       expect.objectContaining({
         agentId: 'agt_inbox',
-        rightActions: ['modelLabel', 'reasoningEffort'],
+        // The v6 model chip contains the effort selector and reflects its current value.
+        rightActions: ['model'],
       }),
     );
   });

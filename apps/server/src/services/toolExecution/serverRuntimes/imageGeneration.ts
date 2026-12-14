@@ -13,6 +13,7 @@ import { imageRouter } from '@/server/routers/lambda/image';
 import { resolvePreferredGenerationBilling } from '@/server/services/aico/generationBilling';
 import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
+import { buildToolSpendOrigin } from './spendOrigin';
 import { type ServerRuntimeRegistration } from './types';
 
 /**
@@ -45,6 +46,7 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
 
     const callerContext = {
       clientIp: context.clientIp,
+      spendOrigin: buildToolSpendOrigin(context),
       userId: context.userId,
       workspaceId: context.workspaceId,
     };
@@ -54,10 +56,12 @@ export const imageGenerationRuntime: ServerRuntimeRegistration = {
     const generationTopicCaller = generationTopicRouter.createCaller(callerContext);
     const imageCaller = imageRouter.createCaller(callerContext);
     const billingModel = new AicoBillingModel(context.serverDB);
-    const aicoBilling = await resolvePreferredGenerationBilling(
-      (userId) => billingModel.getOrCreateUserWallet(userId),
-      context.userId,
-    );
+    const aicoBilling =
+      context.aicoBilling ??
+      (await resolvePreferredGenerationBilling(
+        (userId) => billingModel.getOrCreateUserWallet(userId),
+        context.userId,
+      ));
 
     return new ImageGenerationExecutionRuntime({
       createGenerationTopic: (type, title) =>

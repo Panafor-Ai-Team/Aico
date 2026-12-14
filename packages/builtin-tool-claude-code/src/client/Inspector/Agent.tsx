@@ -3,9 +3,8 @@
 import { AnimatedNumber } from '@lobechat/shared-tool-ui/components';
 import { inspectorTextStyles, shinyTextStyles } from '@lobechat/shared-tool-ui/styles';
 import type { BuiltinInspectorProps } from '@lobechat/types';
-import { Tooltip } from '@lobehub/ui';
+import { createStaticStyles, cx, Tooltip } from '@lobehub/ui';
 import { GroupBotIcon } from '@lobehub/ui/icons';
-import { createStaticStyles, cx } from 'antd-style';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -129,6 +128,13 @@ const useSubagentMetrics = (toolCallId: string | undefined): SubagentMetrics | n
  * users get a progress sense, and is hydrated from `thread.metadata` after
  * finalize. Model name lives in the tooltip to keep the inline row compact.
  */
+const SUBAGENT_TYPE_I18N_MAP = {
+  'Explore': 'builtins.lobe-claude-code.agent.subagentType.explore',
+  'Plan': 'builtins.lobe-claude-code.agent.subagentType.plan',
+  'general-purpose': 'builtins.lobe-claude-code.agent.subagentType.generalPurpose',
+  'statusline-setup': 'builtins.lobe-claude-code.agent.subagentType.statuslineSetup',
+} as const;
+
 export const AgentInspector = memo<BuiltinInspectorProps<AgentArgs>>(
   ({ args, partialArgs, isArgumentsStreaming, isLoading, toolCallId }) => {
     const { t } = useTranslation('plugin');
@@ -143,7 +149,12 @@ export const AgentInspector = memo<BuiltinInspectorProps<AgentArgs>>(
 
     const resolved = resolveCCSubagentType(subagentType);
     const Icon = resolved?.icon ?? GroupBotIcon;
-    const labelText = resolved?.label ?? fallbackLabel;
+    const labelText =
+      subagentType && Object.hasOwn(SUBAGENT_TYPE_I18N_MAP, subagentType)
+        ? t(SUBAGENT_TYPE_I18N_MAP[subagentType as keyof typeof SUBAGENT_TYPE_I18N_MAP], {
+            defaultValue: resolved?.label ?? fallbackLabel,
+          })
+        : (resolved?.label ?? fallbackLabel);
 
     const metrics = useSubagentMetrics(toolCallId);
 
@@ -190,8 +201,10 @@ export const AgentInspector = memo<BuiltinInspectorProps<AgentArgs>>(
       ) : null;
 
     return (
-      <div className={cx(inspectorTextStyles.root, isShiny && shinyTextStyles.shinyText)}>
-        <span className={styles.label}>Agent:</span>
+      <div className={inspectorTextStyles.root}>
+        <span className={cx(styles.label, isShiny && shinyTextStyles.shinyText)}>
+          {t('builtins.lobe-claude-code.agent.prefix')}
+        </span>
         <Icon className={styles.icon} size={14} />
         <span className={styles.label}>{labelText}</span>
         {description && (

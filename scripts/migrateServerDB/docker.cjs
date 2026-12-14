@@ -7,6 +7,7 @@ const {
   runDualJournal,
 } = require('./dualJournalRunner.cjs');
 const { PGVECTOR_HINT } = require('./errorHint');
+const { assertPgSearchReady, PgSearchNotReadyError } = require('./pgSearchGuard');
 
 if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL is not set, please set it in your environment variables.');
@@ -21,7 +22,6 @@ if (!process.env.DATABASE_URL) {
  */
 const runMigrations = async () => {
   console.log('[Database] Start to migration...');
-
   if (process.env.AICO_MIGRATION_RUNNER === 'stock') {
     throw new Error(
       "AICO_MIGRATION_RUNNER=stock is no longer supported: Drizzle's migrator runs one journal " +
@@ -44,8 +44,10 @@ const runMigrations = async () => {
         report.unknownRows.map((row) => row.createdAt).join(', '),
       );
     }
+    await assertPgSearchReady((sql) => connection.query(sql));
   } finally {
     connection.release();
+    await client.end();
   }
 
   console.log('✅ database migration pass.');
@@ -54,6 +56,11 @@ const runMigrations = async () => {
 };
 
 runMigrations().catch((err) => {
+  if (err instanceof PgSearchNotReadyError) {
+    console.error(err.message);
+    process.exit(1);
+  }
+
   console.error(
     '❌ Database migrate failed. Please check your database is valid and DATABASE_URL is set correctly. The error detail is below:',
   );

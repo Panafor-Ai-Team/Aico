@@ -2,18 +2,14 @@
 
 import { type AuthorizationPhase, type AuthorizationProgress } from '@lobechat/electron-client-ipc';
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
-import { Center, Flexbox, Icon, Input, Text } from '@lobehub/ui';
-import { Alert, Button } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { cssVar } from 'antd-style';
-import { Cloud, LogOutIcon, Server } from 'lucide-react';
+import { Alert, Button, Center, cssVar, Divider, Flexbox, Icon, Input, Text } from '@lobehub/ui';
+import { Cloud, LogOutIcon, Server, Undo2Icon } from 'lucide-react';
 import { memo, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import urlJoin from 'url-join';
 
 import { OFFICIAL_SITE } from '@/const/url';
 import { isDesktop } from '@/const/version';
-import OnboardingBackButton from '@/features/Onboarding/steps/OnboardingBackButton';
 import UserInfo from '@/features/User/UserInfo';
 import { useIMECompositionEvent } from '@/hooks/useIMECompositionEvent';
 import { useSignOut } from '@/hooks/useSignOut';
@@ -341,15 +337,22 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
               disabled={isSigningOut}
               icon={LogOutIcon}
               style={{ color: cssVar.colorTextDescription }}
-              type={'text'}
+              variant={'ghost'}
               onClick={handleSignOut}
             >
               {isSigningOut ? t('screen5.actions.signingOut') : t('screen5.actions.signOut')}
             </Button>
           ) : (
-            <OnboardingBackButton i18nNs={'desktop-onboarding'} onClick={onBack} />
+            <Button
+              icon={Undo2Icon}
+              style={{ color: cssVar.colorTextDescription }}
+              variant={'ghost'}
+              onClick={onBack}
+            >
+              {t('back')}
+            </Button>
           )}
-          <Button type={'primary'} onClick={onNext}>
+          <Button variant={'primary'} onClick={onNext}>
             {isStatusMode ? t('screen5.actions.done') : t('next')}
           </Button>
         </Flexbox>
@@ -375,7 +378,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
             block
             icon={Cloud}
             size={'large'}
-            type={'primary'}
+            variant={'primary'}
             onClick={() => setCloudLoginStatus('idle')}
           >
             {t('screen5.actions.tryAgain')}
@@ -391,7 +394,14 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
 
       return (
         <Flexbox gap={8} style={{ width: '100%' }}>
-          <Button block disabled={true} icon={Cloud} loading={true} size={'large'} type={'primary'}>
+          <Button
+            block
+            disabled={true}
+            icon={Cloud}
+            loading={true}
+            size={'large'}
+            variant={'primary'}
+          >
             {t('screen5.actions.signingIn')}
           </Button>
           <Text style={{ color: cssVar.colorTextDescription }} type={'secondary'}>
@@ -407,7 +417,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
             ) : (
               <div />
             )}
-            <Button size={'small'} type={'text'} onClick={handleCancelAuth}>
+            <Button size={'small'} variant={'ghost'} onClick={handleCancelAuth}>
               {t('screen5.actions.cancel')}
             </Button>
           </Flexbox>
@@ -422,7 +432,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
         icon={Cloud}
         loading={false}
         size={'large'}
-        type={'primary'}
+        variant={'primary'}
         onClick={handleCloudLogin}
       >
         {t('screen5.actions.signInCloud')}
@@ -444,7 +454,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
             title={t('authResult.failed.title')}
             type={'secondary'}
           />
-          <Button icon={Server} type={'primary'} onClick={() => setSelfhostLoginStatus('idle')}>
+          <Button icon={Server} variant={'primary'} onClick={() => setSelfhostLoginStatus('idle')}>
             {t('screen5.actions.tryAgain')}
           </Button>
         </Flexbox>
@@ -464,7 +474,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
             icon={Server}
             loading={true}
             size={'large'}
-            type={'primary'}
+            variant={'primary'}
           >
             {t('screen5.actions.connecting')}
           </Button>
@@ -481,7 +491,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
             ) : (
               <div />
             )}
-            <Button size={'small'} type={'text'} onClick={handleCancelAuth}>
+            <Button size={'small'} variant={'ghost'} onClick={handleCancelAuth}>
               {t('screen5.actions.cancel')}
             </Button>
           </Flexbox>
@@ -524,7 +534,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
           loading={false}
           size={'large'}
           style={{ width: '100%' }}
-          type={'primary'}
+          variant={'primary'}
           onClick={handleSelfhostConnect}
         >
           {t('screen5.actions.connectToServer')}
@@ -548,7 +558,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
           {hasLegacyLocalDb && (
             <Button
               style={{ padding: 0 }}
-              type={'link'}
+              variant={'link'}
               onClick={() =>
                 electronSystemService.openExternalLink(LEGACY_LOCAL_DB_MIGRATION_GUIDE_URL)
               }
@@ -560,7 +570,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
         {!showEndpoint ? (
           <Center width={'100%'}>
             <Button
-              type={'text'}
+              variant={'ghost'}
               style={{
                 color: cssVar.colorTextSecondary,
               }}
@@ -571,7 +581,7 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
           </Center>
         ) : (
           <>
-            <Divider>
+            <Divider style={{ marginBlock: 16 }}>
               <Text fontSize={12} type={'secondary'}>
                 OR
               </Text>
@@ -584,8 +594,15 @@ const LoginStep = memo<LoginStepProps>(({ mode = 'onboarding', onBack, onNext })
       </Flexbox>
       {canStart() && (
         <Flexbox horizontal justify={'space-between'} style={{ marginTop: 32 }}>
-          <OnboardingBackButton i18nNs={'desktop-onboarding'} onClick={onBack} />
-          <Button type={'primary'} onClick={onNext}>
+          <Button
+            icon={Undo2Icon}
+            style={{ color: cssVar.colorTextDescription }}
+            variant={'ghost'}
+            onClick={onBack}
+          >
+            {t('back')}
+          </Button>
+          <Button variant={'primary'} onClick={onNext}>
             {t('next')}
           </Button>
         </Flexbox>

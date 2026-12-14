@@ -5,34 +5,22 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getUserIdFromApiKey } from '../auth/apiKey';
 import { saveCredentials } from '../auth/credentials';
+import { OFFICIAL_SERVER_URL } from '../constants/urls';
+import type * as Settings from '../settings';
 import { loadSettings, saveSettings } from '../settings';
 import { log } from '../utils/logger';
 import { registerLoginCommand, resolveCommandExecutable } from './login';
 
-vi.mock(import('../pkg'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  cliProductName: 'Panachat',
-  cliProductSite: 'https://chat.panafor.com',
-}));
 vi.mock('../auth/apiKey', () => ({
   getUserIdFromApiKey: vi.fn(),
 }));
 vi.mock('../auth/credentials', () => ({
   saveCredentials: vi.fn(),
 }));
-vi.mock(import('../settings'), async (importOriginal) => ({
-  ...(await importOriginal()),
+vi.mock('../settings', async (importOriginal) => ({
+  ...(await importOriginal<typeof Settings>()),
   loadSettings: vi.fn().mockReturnValue(null),
   saveSettings: vi.fn(),
-}));
-
-vi.mock('../utils/logger', () => ({
-  log: {
-    debug: vi.fn(),
-    error: vi.fn(),
-    info: vi.fn(),
-    warn: vi.fn(),
-  },
 }));
 
 // Mock child_process to prevent browser opening
@@ -47,28 +35,43 @@ vi.mock('node:child_process', () => ({
 
 describe('login command', () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
+  const originalServer = process.env.LOBEHUB_SERVER;
   const originalApiKey = process.env.LOBEHUB_CLI_API_KEY;
   const originalPath = process.env.PATH;
   const originalPathext = process.env.PATHEXT;
   const originalSystemRoot = process.env.SystemRoot;
 
   beforeEach(() => {
+    vi.mocked(getUserIdFromApiKey).mockClear();
+    vi.mocked(saveCredentials).mockClear();
+    vi.mocked(loadSettings).mockClear();
+    vi.mocked(saveSettings).mockClear();
+    vi.mocked(log.info).mockClear();
+    vi.mocked(log.error).mockClear();
+    vi.mocked(log.warn).mockClear();
     vi.useFakeTimers();
     vi.stubGlobal('fetch', vi.fn());
     exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     vi.mocked(loadSettings).mockReturnValue(null);
+    delete process.env.LOBEHUB_SERVER;
     delete process.env.LOBEHUB_CLI_API_KEY;
   });
 
   afterEach(() => {
     vi.useRealTimers();
     exitSpy.mockRestore();
-    process.env.LOBEHUB_CLI_API_KEY = originalApiKey;
-    process.env.PATH = originalPath;
-    process.env.PATHEXT = originalPathext;
-    process.env.SystemRoot = originalSystemRoot;
-    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    restoreEnv('LOBEHUB_SERVER', originalServer);
+    restoreEnv('LOBEHUB_CLI_API_KEY', originalApiKey);
+    restoreEnv('PATH', originalPath);
+    restoreEnv('PATHEXT', originalPathext);
+    restoreEnv('SystemRoot', originalSystemRoot);
   });
+
+  function restoreEnv(name: string, value: string | undefined) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
 
   function createProgram() {
     const program = new Command();
@@ -84,8 +87,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://chat.panafor.com/verify',
-        verification_uri_complete: 'https://chat.panafor.com/verify?code=USER-CODE',
+        verification_uri: `${OFFICIAL_SERVER_URL}/verify`,
+        verification_uri_complete: `${OFFICIAL_SERVER_URL}/verify?code=USER-CODE`,
         ...overrides,
       }),
       ok: true,
@@ -121,12 +124,41 @@ describe('login command', () => {
 
   async function runLoginAndAdvanceTimers(program: Command, args: string[] = []) {
     const parsePromise = runLogin(program, args);
+    let parseError: unknown;
+    const observedParsePromise = parsePromise.then(
+      () => undefined,
+      (error: unknown) => {
+        parseError = error;
+      },
+    );
     // Advance timers to let sleep resolve in the polling loop
     for (let i = 0; i < 10; i++) {
       await vi.advanceTimersByTimeAsync(2000);
     }
-    return parsePromise;
+    await observedParsePromise;
+    if (parseError) throw parseError;
   }
+
+  it.each([
+    [undefined, [], 'https://saved.example.com'],
+    ['https://env.example.com/', [], 'https://env.example.com'],
+    [
+      'https://env.example.com',
+      ['--server', 'https://explicit.example.com'],
+      'https://explicit.example.com',
+    ],
+  ] as const)(
+    'resolves the explicit, environment and saved server for %s',
+    async (env, args, expected) => {
+      if (env) process.env.LOBEHUB_SERVER = env;
+      process.env.LOBEHUB_CLI_API_KEY = 'test';
+      vi.mocked(loadSettings).mockReturnValue({ serverUrl: 'https://saved.example.com/' });
+      vi.mocked(getUserIdFromApiKey).mockResolvedValue('user-123');
+      await runLogin(createProgram(), [...args]);
+      expect(getUserIdFromApiKey).toHaveBeenCalledWith('test', expected);
+      expect(saveSettings).toHaveBeenCalledWith({ serverUrl: expected });
+    },
+  );
 
   it('should complete login flow successfully', async () => {
     vi.mocked(fetch)
@@ -143,7 +175,7 @@ describe('login command', () => {
         refreshToken: 'refresh-tok',
       }),
     );
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://chat.panafor.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: OFFICIAL_SERVER_URL });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -154,9 +186,9 @@ describe('login command', () => {
     const program = createProgram();
     await runLogin(program);
 
-    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://chat.panafor.com');
+    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', OFFICIAL_SERVER_URL);
     expect(saveCredentials).not.toHaveBeenCalled();
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://chat.panafor.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: OFFICIAL_SERVER_URL });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -206,7 +238,42 @@ describe('login command', () => {
     });
   });
 
-  it('should clear existing gateway when logging into a different server', async () => {
+  it('should preserve existing gateway for environment api key on the official server', async () => {
+    process.env.LOBEHUB_CLI_API_KEY = '[REDACTED:api-key]';
+    vi.mocked(getUserIdFromApiKey).mockResolvedValue('user-123');
+    vi.mocked(loadSettings).mockReturnValueOnce({
+      gatewayUrl: 'https://gateway.example.com',
+      serverUrl: undefined,
+    });
+
+    const program = createProgram();
+    await runLogin(program);
+
+    expect(saveSettings).toHaveBeenCalledWith({
+      gatewayUrl: 'https://gateway.example.com',
+      serverUrl: OFFICIAL_SERVER_URL,
+    });
+  });
+
+  it('should preserve existing gateway for OIDC login on the official server', async () => {
+    vi.mocked(loadSettings).mockReturnValueOnce({
+      gatewayUrl: 'https://gateway.example.com',
+      serverUrl: undefined,
+    });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(deviceAuthResponse())
+      .mockResolvedValueOnce(tokenSuccessResponse());
+
+    const program = createProgram();
+    await runLoginAndAdvanceTimers(program);
+
+    expect(saveSettings).toHaveBeenCalledWith({
+      gatewayUrl: 'https://gateway.example.com',
+      serverUrl: OFFICIAL_SERVER_URL,
+    });
+  });
+
+  it("keeps the old server's gateway with it when logging into a different server", async () => {
     vi.mocked(loadSettings).mockReturnValueOnce({
       gatewayUrl: 'https://gateway.example.com',
       serverUrl: 'https://old.example.com',
@@ -218,7 +285,26 @@ describe('login command', () => {
     const program = createProgram();
     await runLoginAndAdvanceTimers(program, ['--server', 'https://new.example.com/']);
 
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://new.example.com' });
+    // Bound to the old server, so the new login never connects to it.
+    expect(saveSettings).toHaveBeenCalledWith({
+      deviceGatewayUrls: { 'https://old.example.com': 'https://gateway.example.com' },
+      serverUrl: 'https://new.example.com',
+    });
+  });
+
+  it('keeps a gateway saved with official cloud for official cloud when logging in elsewhere', async () => {
+    vi.mocked(loadSettings).mockReturnValueOnce({ gatewayUrl: 'http://localhost:8788' });
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(deviceAuthResponse())
+      .mockResolvedValueOnce(tokenSuccessResponse());
+
+    const program = createProgram();
+    await runLoginAndAdvanceTimers(program, ['--server', 'https://new.example.com/']);
+
+    expect(saveSettings).toHaveBeenCalledWith({
+      deviceGatewayUrls: { [OFFICIAL_SERVER_URL]: 'http://localhost:8788' },
+      serverUrl: 'https://new.example.com',
+    });
   });
 
   it('should strip trailing slash from server URL', async () => {
@@ -346,6 +432,52 @@ describe('login command', () => {
 
     expect(log.error).toHaveBeenCalledWith(expect.stringContaining('expired'));
     expect(exitSpy).toHaveBeenCalledWith(1);
+  });
+
+  describe('--pair', () => {
+    it('redeems the pairing code at the token endpoint without opening a browser', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(tokenSuccessResponse());
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', ' pair-code-123 ']);
+
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = vi.mocked(fetch).mock.calls[0]!;
+      expect(url).toBe(`${OFFICIAL_SERVER_URL}/oidc/token`);
+      const body = new URLSearchParams(String((init as RequestInit).body));
+      expect(body.get('device_code')).toBe('pair-code-123');
+      expect(body.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:device_code');
+      expect(log.info).not.toHaveBeenCalledWith(expect.stringContaining('Open this URL'));
+      expect(saveCredentials).toHaveBeenCalledWith(
+        expect.objectContaining({ accessToken: 'new-token', refreshToken: 'refresh-tok' }),
+      );
+      expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
+    });
+
+    it('reports a used or unknown pairing code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        tokenErrorResponse('invalid_grant', 'grant request is invalid'),
+      );
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', 'used-code']);
+
+      expect(log.error).toHaveBeenCalledWith(
+        expect.stringContaining('Pairing code is invalid or already used'),
+      );
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(saveCredentials).not.toHaveBeenCalled();
+    });
+
+    it('reports an expired pairing code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(tokenErrorResponse('expired_token'));
+
+      const program = createProgram();
+      await runLoginAndAdvanceTimers(program, ['--pair', 'old-code']);
+
+      expect(log.error).toHaveBeenCalledWith(expect.stringContaining('Pairing code expired'));
+      expect(exitSpy).toHaveBeenCalledWith(1);
+    });
   });
 
   it('should resolve Windows executable via PATHEXT', () => {

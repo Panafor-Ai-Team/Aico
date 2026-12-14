@@ -7,7 +7,7 @@ export default defineFixtures({
   fixtures: {
     crawlMultiPages: single({
       args: {
-        urls: ['https://lobehub.com', 'https://docs.lobehub.com'],
+        urls: ['https://example.org', 'https://docs.example.org'],
       },
       pluginState: {
         results: [
@@ -17,9 +17,9 @@ export default defineFixtures({
               content: 'LobeHub ships desktop and web experiences for AI collaboration.',
               description: 'Product homepage',
               title: 'LobeHub',
-              url: 'https://lobehub.com',
+              url: 'https://example.org',
             },
-            originalUrl: 'https://lobehub.com',
+            originalUrl: 'https://example.org',
           },
           {
             crawler: 'firecrawl',
@@ -27,15 +27,15 @@ export default defineFixtures({
               content: 'Developer documentation for routing, tooling, and local testing.',
               description: 'Docs homepage',
               title: 'LobeHub Docs',
-              url: 'https://docs.lobehub.com',
+              url: 'https://docs.example.org',
             },
-            originalUrl: 'https://docs.lobehub.com',
+            originalUrl: 'https://docs.example.org',
           },
         ],
       },
     }),
     crawlSinglePage: single({
-      args: { url: 'https://lobehub.com/blog' },
+      args: { url: 'https://example.org/blog' },
       pluginState: {
         results: [
           {
@@ -44,9 +44,9 @@ export default defineFixtures({
               content: 'Recent product updates and engineering notes.',
               description: 'Blog landing page',
               title: 'LobeHub Blog',
-              url: 'https://lobehub.com/blog',
+              url: 'https://example.org/blog',
             },
-            originalUrl: 'https://lobehub.com/blog',
+            originalUrl: 'https://example.org/blog',
           },
         ],
       },

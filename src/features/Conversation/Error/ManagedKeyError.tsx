@@ -1,8 +1,7 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
-import { Flexbox } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
+import { getLocalizedBrandingName } from '@lobechat/business-const';
+import { Button, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -30,7 +29,8 @@ interface ManagedKeyErrorProps {
 
 const ManagedKeyError = memo<ManagedKeyErrorProps>(
   ({ onNavigate, reason = 'funds', serverErrorCode }) => {
-    const { t } = useTranslation('aico');
+    const { t, i18n } = useTranslation('aico');
+    const brandName = getLocalizedBrandingName(i18n.language);
     const navigate = useWorkspaceAwareNavigate();
     const { blockReason, showTrialCta } = useAicoBillingChatGate();
     const { activeSource } = useAicoBillingSources();
@@ -44,8 +44,8 @@ const ManagedKeyError = memo<ManagedKeyErrorProps>(
       return (
         <BaseErrorForm
           avatar={<ProductLogo size={40} type={'flat'} />}
-          desc={t('errors.managedKey.wrongProviderDescription', { brandName: BRANDING_NAME })}
-          title={t('errors.managedKey.wrongProviderTitle', { brandName: BRANDING_NAME })}
+          desc={t('errors.managedKey.wrongProviderDescription', { brandName })}
+          title={t('errors.managedKey.wrongProviderTitle', { brandName })}
           action={
             <Button type={'primary'} onClick={() => onNavigate?.()}>
               {t('errors.managedKey.wrongProviderAction')}
@@ -74,7 +74,7 @@ const ManagedKeyError = memo<ManagedKeyErrorProps>(
       <BaseErrorForm
         avatar={<ProductLogo size={40} type={'flat'} />}
         desc={description}
-        title={t('errors.managedKey.title', { brandName: BRANDING_NAME })}
+        title={t('errors.managedKey.title', { brandName })}
         action={
           <Flexbox horizontal gap={8} wrap="wrap">
             <Button type={'primary'} onClick={goWallet}>

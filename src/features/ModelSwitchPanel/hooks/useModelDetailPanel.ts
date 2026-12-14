@@ -28,7 +28,7 @@ import type {
   PricingUnitName,
   TieredPricingUnit,
 } from 'model-bank';
-import { isReasoningBilledTwice } from 'model-bank';
+import { isReasoningBilledTwice } from 'model-bank/utils';
 import { useCallback, useMemo } from 'react';
 
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
@@ -127,11 +127,43 @@ const getFormattedUnitPrice = (
   };
 };
 
-const getPrice = (pricing: Pricing, isCreditPricing: boolean): TextPriceSummary => {
+const DECIMAL_PATTERN = /\d+\.(\d+)/g;
+
+/** The most decimals any number inside the given price texts carries (`0.075` -> 3). */
+const getMaxDecimals = (texts: (string | undefined)[]) =>
+  texts.reduce(
+    (max, text) =>
+      [...(text ?? '').matchAll(DECIMAL_PATTERN)].reduce(
+        (acc, match) => Math.max(acc, match[1].length),
+        max,
+      ),
+    0,
+  );
+
+/** Pad every number in a price text to `digits` decimals (`0.30` -> `0.300`). */
+const padDecimals = (text: string, digits: number) =>
+  text.replaceAll(DECIMAL_PATTERN, (match, fraction: string) =>
+    fraction.length >= digits ? match : match + '0'.repeat(digits - fraction.length),
+  );
+
+const alignPrice = (price: FormattedUnitPrice, digits: number): FormattedUnitPrice => ({
+  current: padDecimals(price.current, digits),
+  original: price.original === undefined ? undefined : padDecimals(price.original, digits),
+});
+
+export const getPrice = (pricing: Pricing, isCreditPricing = false): TextPriceSummary => {
+  const cachedInput = getFormattedUnitPrice(pricing, 'textInput_cacheRead', isCreditPricing);
+  const input = getFormattedUnitPrice(pricing, 'textInput', isCreditPricing);
+  const output = getFormattedUnitPrice(pricing, 'textOutput', isCreditPricing);
+  if (isCreditPricing) return { cachedInput, input, output };
+
+  const digits = getMaxDecimals(
+    [cachedInput, input, output].flatMap(({ current, original }) => [current, original]),
+  );
   return {
-    cachedInput: getFormattedUnitPrice(pricing, 'textInput_cacheRead', isCreditPricing),
-    input: getFormattedUnitPrice(pricing, 'textInput', isCreditPricing),
-    output: getFormattedUnitPrice(pricing, 'textOutput', isCreditPricing),
+    cachedInput: alignPrice(cachedInput, digits),
+    input: alignPrice(input, digits),
+    output: alignPrice(output, digits),
   };
 };
 
@@ -145,6 +177,7 @@ const UNIT_GROUP_MAP: Record<PricingUnitName, PricingGroup> = {
   imageInput: 'image',
   imageInput_cacheRead: 'image',
   imageOutput: 'image',
+  musicGeneration: 'audio',
   textInput: 'text',
   textInput_cacheRead: 'text',
   textInput_cacheWrite: 'text',
@@ -196,6 +229,7 @@ const UNIT_SORT_ORDER: Record<PricingUnitName, number> = {
   audioInput: 0,
   audioOutput: 1,
   audioInput_cacheRead: 2,
+  musicGeneration: 3,
   videoInput: 0,
   videoGeneration: 1,
 };
@@ -206,6 +240,7 @@ const UNIT_LABEL_MAP: Record<string, string> = {
   millionCharacters: '/M chars',
   millionTokens: '/M tokens',
   second: '/s',
+  song: '/song',
   video: '/video',
 };
 
@@ -232,6 +267,7 @@ const formatUnitRate = (
 
   if (unit.strategy === 'tiered') {
     const tiers = (unit as TieredPricingUnit).tiers;
+    if (tiers.length === 0) return { current: '--' };
     if (tiers.length === 1) {
       const price = formatRate(tiers[0].rate);
       return {
@@ -257,7 +293,7 @@ const formatUnitRate = (
 
   if (unit.strategy === 'lookup') {
     const entries = Object.entries(unit.lookup.prices);
-    if (entries.length === 0) return { current: '-' };
+    if (entries.length === 0) return { current: '--' };
 
     if (entries.length === 1) {
       const [key, price] = entries[0];
@@ -284,7 +320,7 @@ const formatUnitRate = (
     return { current: formatRange(formatRate(lowPrice), formatRate(highPrice)), original };
   }
 
-  return { current: '-' };
+  return { current: '--' };
 };
 
 interface PricingGroupData {
@@ -454,20 +490,42 @@ export const useModelDetailPanel = ({
     [isCreditPricing, t],
   );
 
+  // Align comparable dollar amounts only. Managed coefficients and π use their own format.
+  const decimalsByUnit = useMemo(() => {
+    const digits = new Map<string, number>();
+    if (displayPricing && !isCreditPricing) {
+      for (const unit of displayPricing.units) {
+        const price = formatUnitRate(unit, displayPricing.currency as ModelPriceCurrency);
+        const precision = getMaxDecimals([price.current, price.original]);
+        digits.set(unit.unit, Math.max(digits.get(unit.unit) ?? 0, precision));
+      }
+    }
+    return digits;
+  }, [displayPricing, isCreditPricing]);
+
   const formatUnitPrice = useCallback(
-    (unit: PricingUnit) =>
-      formatUnitRate(unit, displayPricing?.currency as ModelPriceCurrency, isCreditPricing),
-    [displayPricing?.currency, isCreditPricing],
+    (unit: PricingUnit) => {
+      const price = formatUnitRate(
+        unit,
+        displayPricing?.currency as ModelPriceCurrency,
+        isCreditPricing,
+      );
+      const digits = decimalsByUnit.get(unit.unit);
+      return digits ? alignPrice(price, digits) : price;
+    },
+    [decimalsByUnit, displayPricing?.currency, isCreditPricing],
   );
 
   const getUnitPriceSuffix = useCallback(
     (unit: PricingUnit['unit']) => {
-      if (!isCreditPricing) {
-        return unit === 'millionTokens'
-          ? t('ModelSwitchPanel.detail.pricing.perMillionTokens')
-          : getCreditsUnitLabel(unit);
-      }
-      return isTokenUnit(unit) ? '' : getCreditsUnitLabel(unit);
+      if (isCreditPricing && isTokenUnit(unit)) return '';
+      if (unit === 'video') return getCreditsUnitLabel(unit);
+
+      return UNIT_LABEL_MAP[unit]
+        ? t(`ModelSwitchPanel.detail.pricing.suffix.${unit}` as any, {
+            defaultValue: UNIT_LABEL_MAP[unit],
+          })
+        : '';
     },
     [getCreditsUnitLabel, isCreditPricing, t],
   );
@@ -495,6 +553,7 @@ export const useModelDetailPanel = ({
       ? '∞'
       : t('ModelSwitchPanel.detail.contextTokens', {
           amount: formatTokenNumber(model.contextWindowTokens),
+          defaultValue: '{{amount}} tokens',
         });
   }, [model?.contextWindowTokens, t]);
 

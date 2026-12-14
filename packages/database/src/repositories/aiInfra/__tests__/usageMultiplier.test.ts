@@ -28,28 +28,43 @@ beforeEach(async () => {
   await db.delete(openrouterModelCatalog);
   vi.restoreAllMocks();
   __resetUsageMultiplierCache();
-  repo = new AiInfraRepos(db, 'test-user-id', { openrouter: { enabled: true } });
+  repo = new AiInfraRepos(db, 'test-user-id', {
+    cheapvibecode: { enabled: true },
+    openrouter: { enabled: true },
+  });
 }, 30_000);
 
 describe('π yield — raw catalog prices on the model serve path', () => {
-  it('shares an offline bootstrap attempt across concurrent readers and backs off', async () => {
+  it('reads the local fallback without fetching the OpenRouter catalog', async () => {
     const { fetchOpenRouterModels } = await import('@lobechat/model-runtime');
     vi.mocked(fetchOpenRouterModels).mockClear();
-    await repo['fetchBuiltinModels']('openrouter', false);
-    expect(fetchOpenRouterModels).not.toHaveBeenCalled();
     await Promise.all([
       repo['fetchBuiltinModels']('openrouter'),
-      repo['fetchBuiltinModels']('openrouter'),
+      repo['fetchBuiltinModels']('cheapvibecode'),
     ]);
-    await repo['fetchBuiltinModels']('openrouter');
-    expect(fetchOpenRouterModels).toHaveBeenCalledTimes(1);
+    expect(fetchOpenRouterModels).not.toHaveBeenCalled();
+  });
+
+  it('falls back to bundled chat models if only the retired router remains in storage', async () => {
+    await db.insert(openrouterModelCatalog).values({
+      enabled: true,
+      id: 'openrouter/auto',
+      payload: {},
+      syncedAt: new Date(),
+      type: 'chat',
+    });
+
+    const models = await repo['fetchBuiltinModels']('cheapvibecode');
+    const ids = models?.map((model) => model.id);
+    expect(ids).toContain('glm-5.3-flash');
+    expect(ids).not.toContain('openrouter/auto');
   });
 
   it('serves catalog prices without platform markup (margin is at top-up)', async () => {
     await new OpenRouterModelCatalogModel(db).replaceCatalog({
       models: [
         {
-          id: 'openai/gpt-test',
+          id: 'gpt-test',
           payload: {
             // The raw OpenRouter JSON carries its own pricing shape — it must not
             // survive the spread into a client-visible response.
@@ -64,32 +79,32 @@ describe('π yield — raw catalog prices on the model serve path', () => {
       triggeredBy: 'test',
     });
 
-    const models = (await (repo as any).fetchBuiltinModels('openrouter')) as any[];
+    const models = (await (repo as any).fetchBuiltinModels('cheapvibecode')) as any[];
 
-    expect(rate(models, 'openai/gpt-test')).toBeCloseTo(3, 10);
-    expect(models.find((m) => m.id === 'openai/gpt-test')).not.toHaveProperty('pricing.prompt');
+    expect(rate(models, 'gpt-test')).toBeCloseTo(3, 10);
+    expect(models.find((m) => m.id === 'gpt-test')).not.toHaveProperty('pricing.prompt');
   });
 
   it('serves the static model-bank fallback at raw rates too', async () => {
     vi.spyOn(repo as any, 'getModelBankModels').mockResolvedValue([
       {
-        id: 'fallback/model',
+        id: 'fallback-model',
         pricing: {
           units: [{ name: 'textInput', rate: 2, strategy: 'fixed', unit: 'millionTokens' }],
         },
-        providerId: 'openrouter',
+        providerId: 'cheapvibecode',
         type: 'chat',
       },
     ]);
 
-    const models = (await (repo as any).fetchBuiltinModels('openrouter')) as any[];
+    const models = (await (repo as any).fetchBuiltinModels('cheapvibecode')) as any[];
 
-    expect(rate(models, 'fallback/model')).toBeCloseTo(2, 10);
+    expect(rate(models, 'fallback-model')).toBeCloseTo(2, 10);
   });
 });
 
 describe('per-model coefficients on the serve path', () => {
-  const MODEL_ID = 'test/override-ignored-model';
+  const MODEL_ID = 'override-ignored-model';
 
   beforeEach(async () => {
     await db
@@ -101,7 +116,7 @@ describe('per-model coefficients on the serve path', () => {
     await db.insert(platformModelMultiplierOverrides).values({
       modelId: MODEL_ID,
       multiplierBp: 40_000,
-      providerId: 'openrouter',
+      providerId: 'cheapvibecode',
     });
     await new OpenRouterModelCatalogModel(db).replaceCatalog({
       models: [
@@ -116,7 +131,7 @@ describe('per-model coefficients on the serve path', () => {
       triggeredBy: 'test',
     });
 
-    const models = (await (repo as any).fetchBuiltinModels('openrouter')) as any[];
+    const models = (await (repo as any).fetchBuiltinModels('cheapvibecode')) as any[];
 
     expect(rate(models, MODEL_ID)).toBeCloseTo(0.16, 10);
   });

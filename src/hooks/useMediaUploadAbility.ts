@@ -32,17 +32,39 @@ export const isUploadBlockedByAbility = (
   return !abilities.canUploadDocument;
 };
 
+interface MultimodalUnderstandingMediaAbilityInput {
+  enableMultimodalUnderstanding: boolean;
+  fallbackConfigured: boolean;
+  fallbackModelAbilities?: {
+    audio?: boolean;
+    video?: boolean;
+    vision?: boolean;
+  };
+  supportToolUse: boolean;
+}
+
+export const getMultimodalUnderstandingMediaAbility = ({
+  enableMultimodalUnderstanding,
+  fallbackConfigured,
+  fallbackModelAbilities,
+  supportToolUse,
+}: MultimodalUnderstandingMediaAbilityInput) => {
+  const canUseMultimodalUnderstanding =
+    enableMultimodalUnderstanding && fallbackConfigured && supportToolUse;
+
+  return {
+    audio: canUseMultimodalUnderstanding && fallbackModelAbilities?.audio !== false,
+    video: canUseMultimodalUnderstanding && fallbackModelAbilities?.video !== false,
+    vision: canUseMultimodalUnderstanding && fallbackModelAbilities?.vision !== false,
+  };
+};
+
 export const useMediaUploadAbility = (model: string, provider: string, agentId?: string) => {
   const rawVision = useModelSupportVision(model, provider);
   const rawVideo = useModelSupportVideo(model, provider);
   const rawAudio = useModelSupportAudio(model, provider);
   const rawFiles = useModelSupportFiles(model, provider);
   const supportToolUse = useModelSupportToolUse(model, provider);
-  // Prefer the switcher-visible entry's abilities: they are the freshest
-  // served copy (the org catalog re-syncs on a poll while the raw
-  // runtime-state snapshot only refreshes on mount/focus). A just-enabled
-  // ability otherwise stays rejected until a page refresh. Explicit flags win;
-  // unknown falls back to the raw lookup so a transient list never blocks.
   const { list: enabledChatModelList } = useEnabledChatModelsState();
   const listedAbilities = findChatModelInList(enabledChatModelList, model, provider)?.abilities;
   const supportVision = listedAbilities?.vision ?? rawVision;
@@ -62,16 +84,12 @@ export const useMediaUploadAbility = (model: string, provider: string, agentId?:
     ),
   );
   const fallbackConfigured = !!(multimodalUnderstanding?.model && multimodalUnderstanding.provider);
-  const fallbackSupportAudio = fallbackConfigured && fallbackModel?.abilities?.audio !== false;
-  const fallbackSupportVision = fallbackConfigured && fallbackModel?.abilities?.vision !== false;
-  const fallbackSupportVideo = fallbackConfigured && fallbackModel?.abilities?.video !== false;
-  const canUseMultimodalUnderstanding = enableMultimodalUnderstanding && supportToolUse;
-
-  const heterogeneousAgentType = useAgentStore((s) =>
-    agentId
-      ? agentByIdSelectors.getAgencyConfigById(agentId)(s)?.heterogeneousProvider?.type
-      : undefined,
-  );
+  const fallbackAbility = getMultimodalUnderstandingMediaAbility({
+    enableMultimodalUnderstanding,
+    fallbackConfigured,
+    fallbackModelAbilities: fallbackModel?.abilities,
+    supportToolUse,
+  });
 
   // In agent mode (tool calls) or heterogeneous agents (Claude Code / Codex, etc.) the agent
   // can parse any file via scripts/terminal, so the upload should not be gated on the model's
@@ -89,19 +107,15 @@ export const useMediaUploadAbility = (model: string, provider: string, agentId?:
     return {
       canUploadAudio: true,
       canUploadDocument: true,
-      // Kimi's one-shot `--prompt` mode has no attachment argument, and ReadMediaFile is only
-      // registered for vision-capable local models, which LobeHub cannot determine beforehand.
-      canUploadImage: heterogeneousAgentType !== 'kimi-code',
+      canUploadImage: true,
       canUploadVideo: true,
     };
   }
 
   return {
-    canUploadAudio: supportAudio || (canUseMultimodalUnderstanding && fallbackSupportAudio),
-    // Default true — RAG handles document extraction for all models.
-    // Only block when model explicitly declares files: false.
+    canUploadAudio: supportAudio || fallbackAbility.audio,
     canUploadDocument: supportFiles !== false,
-    canUploadImage: supportVision || (canUseMultimodalUnderstanding && fallbackSupportVision),
-    canUploadVideo: supportVideo || (canUseMultimodalUnderstanding && fallbackSupportVideo),
+    canUploadImage: supportVision || fallbackAbility.vision,
+    canUploadVideo: supportVideo || fallbackAbility.video,
   };
 };

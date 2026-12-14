@@ -1,9 +1,9 @@
 'use client';
 
 import { type SkillItem } from '@lobechat/types';
-import { CopyButton, Highlighter, Markdown } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { CopyButton, createStaticStyles, Highlighter, Markdown } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   codeWrapper: css`
@@ -48,7 +48,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   `,
 }));
 
-const getLanguage = (fileName: string): string => {
+export const getLanguage = (fileName: string): string => {
   const ext = fileName.toLowerCase().split('.').pop();
   switch (ext) {
     case 'js':
@@ -173,12 +173,14 @@ interface ContentViewerProps {
 
 const ContentViewer = memo<ContentViewerProps>(
   ({ skillDetail, selectedFile, contentMap, liveContent }) => {
+    const { t } = useTranslation('setting');
+
     if (selectedFile === 'SKILL.md') {
       const displayContent = liveContent ?? skillDetail?.content;
       if (!displayContent) {
         return (
           <div className={styles.docWrapper}>
-            <p style={{ opacity: 0.45 }}>No content</p>
+            <p style={{ opacity: 0.45 }}>{t('agentSkillDetail.noContent')}</p>
           </div>
         );
       }

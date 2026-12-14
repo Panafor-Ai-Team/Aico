@@ -45,6 +45,7 @@ const testState = vi.hoisted(() => ({
   provider: 'openai',
   selectionPolicy: 'member' as 'fixed' | 'member',
   selectModel: vi.fn(),
+  setPendingNewTopicModel: vi.fn(),
   topicPin: undefined as { model: string; provider: string } | undefined,
   updateTopicModel: vi.fn(),
 }));
@@ -77,16 +78,16 @@ vi.mock('@/hooks/useEnabledChatModels', () => ({
 vi.mock('@/store/chat', () => ({
   useChatStore: <T,>(selector: StoreSelector<T, Record<string, unknown>>) =>
     selector({
-      activeTopicId: testState.activeTopicId,
-      topicPin: testState.topicPin,
+      setPendingNewTopicModel: testState.setPendingNewTopicModel,
       updateTopicModel: testState.updateTopicModel,
     }),
 }));
 
-vi.mock('@/store/chat/slices/topic/selectors', () => ({
-  topicSelectors: {
-    activeTopicModel: (s: { topicPin: unknown }) => s.topicPin,
-  },
+vi.mock('@/features/ChatInput/hooks/useTopicId', () => ({
+  useTopicId: () => testState.activeTopicId,
+}));
+vi.mock('@/features/ChatInput/hooks/useEffectiveModel', () => ({
+  useTopicModel: () => testState.topicPin,
 }));
 
 vi.mock('@/store/agent', () => ({
@@ -115,9 +116,15 @@ describe('isModelInList / pickUnavailableModelFallback', () => {
     expect(isModelInList(orgList, 'gpt-4o', 'openai')).toBe(false);
   });
 
-  it('prefers Auto, else the first listed model', () => {
+  it('skips retired router aliases and never invents a choice', () => {
+    expect(isModelInList(orgList, 'openrouter/auto', 'aico')).toBe(false);
+    expect(
+      pickUnavailableModelFallback([
+        { ...orgList[0], children: [{ abilities: {}, id: 'aico/auto' }] },
+      ]),
+    ).toBeUndefined();
     expect(pickUnavailableModelFallback(orgList)).toEqual({
-      model: 'openrouter/auto',
+      model: 'glm-5-flash',
       provider: 'aico',
     });
     expect(
@@ -146,6 +153,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     testState.provider = 'openai';
     testState.selectionPolicy = 'member';
     testState.selectModel = vi.fn();
+    testState.setPendingNewTopicModel = vi.fn();
     testState.topicPin = undefined;
     testState.updateTopicModel = vi.fn();
   });
@@ -168,7 +176,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     renderHook(() => useAutoSwitchUnavailableModel());
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
     expect(testState.selectModel).toHaveBeenCalledWith({
-      model: 'openrouter/auto',
+      model: 'gpt-4o',
       provider: 'openai',
     });
   });
@@ -181,7 +189,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     expect(testState.selectModel).not.toHaveBeenCalled();
   });
 
-  it('switches to Auto when the wallet change strands the model', () => {
+  it('switches to an available team model when the wallet change strands the model', () => {
     const { rerender } = renderHook(() => useAutoSwitchUnavailableModel());
 
     // Personal -> organization: new settled list lacks the model.
@@ -190,7 +198,7 @@ describe('useAutoSwitchUnavailableModel', () => {
 
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
     expect(testState.selectModel).toHaveBeenCalledWith({
-      model: 'openrouter/auto',
+      model: 'glm-5-flash',
       provider: 'aico',
     });
   });
@@ -203,7 +211,7 @@ describe('useAutoSwitchUnavailableModel', () => {
 
     testState.list = [
       {
-        children: [{ abilities: {}, id: 'openrouter/auto' }],
+        children: [{ abilities: {}, id: 'other-model' }],
         id: 'openai',
         name: 'OpenAI',
         source: 'builtin',
@@ -213,19 +221,19 @@ describe('useAutoSwitchUnavailableModel', () => {
 
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
     expect(testState.selectModel).toHaveBeenCalledWith({
-      model: 'openrouter/auto',
+      model: 'other-model',
       provider: 'openai',
     });
   });
 
-  it('switches an org-wallet revocation to the org Auto fallback', () => {
+  it('waits for an eligible model when only a retired route remains', () => {
     testState.list = orgList;
     testState.model = 'glm-5-flash';
     testState.provider = 'aico';
     const { rerender } = renderHook(() => useAutoSwitchUnavailableModel());
     expect(testState.selectModel).not.toHaveBeenCalled();
 
-    // Team allow-list shrinks: only Auto remains.
+    // A stale client still has the obsolete row.
     testState.list = [
       {
         children: [{ abilities: {}, id: 'openrouter/auto' }],
@@ -236,11 +244,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     ];
     rerender();
 
-    expect(testState.selectModel).toHaveBeenCalledTimes(1);
-    expect(testState.selectModel).toHaveBeenCalledWith({
-      model: 'openrouter/auto',
-      provider: 'aico',
-    });
+    expect(testState.selectModel).not.toHaveBeenCalled();
   });
 
   it('waits for the settled list instead of switching mid-reload', () => {
@@ -266,11 +270,35 @@ describe('useAutoSwitchUnavailableModel', () => {
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
 
     // Store catches up with the switch; further renders stay quiet.
-    testState.model = 'openrouter/auto';
+    testState.model = 'glm-5-flash';
     testState.provider = 'aico';
     rerender();
     rerender();
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('repairs old managed selections even with stale catalog data', () => {
+    testState.list = orgList;
+    testState.provider = 'aico';
+    testState.model = 'openrouter/auto';
+    testState.activeTopicId = 'topic-1';
+    testState.topicPin = { model: 'aico/auto', provider: 'aico' };
+    renderHook(() => useAutoSwitchUnavailableModel());
+    const expected = { model: 'glm-5-flash', provider: 'aico' };
+    expect(testState.selectModel).toHaveBeenCalledWith(expected);
+    expect(testState.updateTopicModel).toHaveBeenCalledWith('topic-1', expected);
+  });
+
+  it('replaces a retired carry-over for a blank chat without writing to an outer topic', () => {
+    testState.topicPin = { model: 'openrouter/auto', provider: 'aico' };
+    renderHook(() => useAutoSwitchUnavailableModel());
+    expect(testState.setPendingNewTopicModel).toHaveBeenCalledWith({
+      agentId: 'agent-id',
+      model: 'gpt-4o',
+      provider: 'openai',
+    });
+    expect(testState.updateTopicModel).not.toHaveBeenCalled();
+    expect(testState.selectModel).not.toHaveBeenCalled();
   });
 
   it('never switches a locked selection, even when the model is revoked', () => {
@@ -301,7 +329,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     expect(testState.selectModel).not.toHaveBeenCalled();
     expect(testState.updateTopicModel).toHaveBeenCalledTimes(1);
     expect(testState.updateTopicModel).toHaveBeenCalledWith('topic-1', {
-      model: 'openrouter/auto',
+      model: 'gpt-4o',
       provider: 'openai',
     });
   });
@@ -315,7 +343,7 @@ describe('useAutoSwitchUnavailableModel', () => {
     expect(testState.selectModel).toHaveBeenCalledTimes(1);
     expect(testState.updateTopicModel).toHaveBeenCalledTimes(1);
     expect(testState.updateTopicModel).toHaveBeenCalledWith('topic-1', {
-      model: 'openrouter/auto',
+      model: 'gpt-4o',
       provider: 'openai',
     });
   });

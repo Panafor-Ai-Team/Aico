@@ -3,9 +3,13 @@ import { homedir, platform } from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 
+import { getHarnessDefinition } from '../adapters/definitions';
+import type { HarnessCliDetection } from '../adapters/types';
 import type { LocalHeterogeneousAgentType } from '../config';
 import { HETEROGENEOUS_AGENT_CONFIGS } from '../config';
 import { resolveCliSpawnPlan } from './cliSpawn';
+import { findCommandInUserBinDirs } from './userBinDirs';
+import { findWslCommandCandidates, invalidateWslCache, isWslCommand } from './wsl';
 
 /**
  * Shared resolver for external CLI-agent binaries.
@@ -32,6 +36,7 @@ export type HeterogeneousCliAgentType = LocalHeterogeneousAgentType;
  */
 export interface CliCommandStatus {
   available: boolean;
+  error?: string;
   path?: string;
   /**
    * PATH used to resolve/validate the command, surfaced only when it differs
@@ -44,24 +49,20 @@ export interface CliCommandStatus {
   version?: string;
 }
 
-interface ValidateOptions {
-  rejectPattern?: RegExp;
-  validateFlag?: string;
-  /** Capability-probe argv. Defaults to `--help`. */
-  validateHelpArgs?: string[];
-  /** Additional `--help` markers that must all be present after version validation. */
-  validateHelpKeywords?: string[];
-  validateKeywords?: string[];
-  validatePattern?: RegExp;
-  versionFlag?: string;
-}
+type ValidateOptions = HarnessCliDetection;
 
 interface ResolvedCommand {
   env?: NodeJS.ProcessEnv;
   path: string;
+  resolvedPathEnv?: string;
 }
 
-const VERSION_PATTERN = /v?(\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?)/;
+interface RecoveredProbeEnvironment {
+  env: NodeJS.ProcessEnv;
+  resolvedPathEnv: string;
+}
+
+const VERSION_PATTERN = /v?(\d+\.\d+\.\d+(?:-[\dA-Za-z.-]+)?(?:\+[\dA-Za-z.-]+)?)/;
 
 const extractVersion = (versionBanner: string): string | undefined =>
   versionBanner.match(VERSION_PATTERN)?.[1];
@@ -116,6 +117,35 @@ const isPathLikeCommand = (command: string): boolean =>
     ? path.win32.isAbsolute(command) || /[\\/]/.test(command)
     : path.isAbsolute(command) || command.includes(path.sep);
 
+/**
+ * A login *interactive* shell has to load the user's full interactive config —
+ * oh-my-zsh, plugins, nvm — before it can print PATH. On a developer machine
+ * that is over a second when idle, and this probe runs while the machine is
+ * busy doing the very work that needed the CLI. Three seconds left barely more
+ * than twice the idle cost, and a machine under load spent it, which surfaced
+ * as "CLI not found" for a CLI that was installed and had just run.
+ */
+const LOGIN_SHELL_PATH_TIMEOUT_MS = 10_000;
+
+/**
+ * Surfaced on `CliCommandStatus.error` so callers can tell a slow machine from
+ * a missing binary. Matched by `isLoginShellTimeoutStatus`.
+ */
+export const LOGIN_SHELL_TIMEOUT_STATUS_ERROR =
+  'Timed out reading PATH from the login shell while looking for the CLI';
+
+/** Whether a detection result failed because the shell probe ran out of time. */
+export const isLoginShellTimeoutStatus = (status?: { error?: string }): boolean =>
+  status?.error === LOGIN_SHELL_TIMEOUT_STATUS_ERROR;
+
+/** Distinguishes "the probe ran out of time" from "the shell had nothing". */
+export class LoginShellPathTimeoutError extends Error {
+  constructor() {
+    super('Timed out reading PATH from the login shell');
+    this.name = 'LoginShellPathTimeoutError';
+  }
+}
+
 const getLoginShellPath = async (): Promise<string | undefined> => {
   if (isWindows()) return undefined;
 
@@ -124,7 +154,7 @@ const getLoginShellPath = async (): Promise<string | undefined> => {
 
   try {
     const { stdout } = await execFilePromise(shell, ['-ilc', 'printf "%s" "$PATH"'], {
-      timeout: 3000,
+      timeout: LOGIN_SHELL_PATH_TIMEOUT_MS,
       windowsHide: true,
     });
 
@@ -133,14 +163,67 @@ const getLoginShellPath = async (): Promise<string | undefined> => {
       .map((line) => line.trim())
       .reverse()
       .find((line) => line.includes(path.delimiter));
-  } catch {
+  } catch (error) {
+    // `execFile` kills the child on timeout and reports it as a signal, so a
+    // slow shell and a hostile one are told apart here rather than downstream.
+    if ((error as { killed?: boolean })?.killed) throw new LoginShellPathTimeoutError();
     return undefined;
   }
 };
 
-const getCachedLoginShellPath = async (): Promise<string | undefined> => {
-  shellPathPromise ??= getLoginShellPath();
+/**
+ * The login-shell PATH, resolved once per process.
+ *
+ * It used to be discarded the moment it settled, so a Rescan could observe PATH
+ * edits made by an installer while the app was running. That put a
+ * second-long, timeout-prone subprocess on the critical path of *every* spawn —
+ * and since the caller detects with `force`, every session paid it. The value
+ * is cached for the process now and `invalidateLoginShellPathCache()` gives
+ * Rescan the same freshness explicitly.
+ *
+ * A probe that *timed out* is deliberately not cached — that is the transient
+ * case, and pinning it would leave the process believing there is no login
+ * PATH until restart. A probe that completed is cached even when it found
+ * nothing, because that is a real answer rather than a missed one.
+ */
+let cachedShellPath: { value: string | undefined } | undefined;
+/**
+ * Bumped on every invalidation. A probe that started before a Rescan carries
+ * the older generation and is refused the cache when it lands — without this,
+ * a ten-second probe in flight would write the pre-Rescan PATH back moments
+ * after the user asked for a fresh one, which is precisely the edit they were
+ * trying to make visible.
+ */
+let shellPathGeneration = 0;
+
+const getCurrentLoginShellPath = async (): Promise<string | undefined> => {
+  if (cachedShellPath) return cachedShellPath.value;
+
+  if (!shellPathPromise) {
+    const generation = shellPathGeneration;
+    shellPathPromise = getLoginShellPath()
+      .then((value) => {
+        if (generation === shellPathGeneration) cachedShellPath = { value };
+        return value;
+      })
+      .finally(() => {
+        if (generation === shellPathGeneration) shellPathPromise = undefined;
+      });
+  }
   return shellPathPromise;
+};
+
+/**
+ * Drop the cached login-shell PATH so the next probe re-reads it, and disown
+ * any probe already running so its result cannot satisfy or repopulate the
+ * fresh scan.
+ */
+export const invalidateLoginShellPathCache = (): void => {
+  // A Rescan must also see agents installed inside WSL since the last scan.
+  invalidateWslCache();
+  cachedShellPath = undefined;
+  shellPathGeneration += 1;
+  shellPathPromise = undefined;
 };
 
 // Machine-wide then per-user PATH, the two halves Windows concatenates into a
@@ -198,7 +281,7 @@ const readMergedWindowsRegistryPath = async (): Promise<string | undefined> => {
  * answer for the process lifetime would re-create the staleness it fixes: a
  * CLI installed after the first failed scan would stay "not installed" until
  * the app restarted. `reg query` is a couple of short-lived processes, and it
- * only runs when `where` already came up empty.
+ * only runs after the complete inherited-environment pass fails.
  */
 const getWindowsRegistryPath = async (): Promise<string | undefined> => {
   registryPathPromise ??= readMergedWindowsRegistryPath().finally(() => {
@@ -219,6 +302,48 @@ const mergePathValues = (...values: Array<string | undefined>): string | undefin
     });
 
   return segments.length > 0 ? segments.join(path.delimiter) : undefined;
+};
+
+/**
+ * The PATH a child spawned by this process should search: the login shell's
+ * PATH (the Windows registry's on Windows) merged ahead of the inherited one.
+ *
+ * Use when: a long-lived host started by a service manager (launchd, systemd)
+ * spawns user tools — `npx`, `uvx`, nvm-installed binaries — that only the
+ * user's login shell puts on PATH.
+ * Returns: the inherited PATH when nothing could be recovered; never throws.
+ */
+export const resolveUserSpawnPath = async (
+  currentPath: string | undefined = process.env.PATH,
+): Promise<string | undefined> => {
+  try {
+    const recovered = isWindows()
+      ? await getWindowsRegistryPath()
+      : await getCurrentLoginShellPath();
+    return mergePathValues(recovered, currentPath) ?? currentPath;
+  } catch {
+    return currentPath;
+  }
+};
+
+const recoverProbeEnvironment = async (
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<RecoveredProbeEnvironment | undefined> => {
+  const recoveredPath = isWindows()
+    ? await getWindowsRegistryPath()
+    : await getCurrentLoginShellPath();
+  const currentPath = probeEnv?.PATH ?? process.env.PATH;
+  const resolvedPathEnv = mergePathValues(recoveredPath, currentPath);
+
+  if (!resolvedPathEnv || resolvedPathEnv === currentPath) return;
+
+  return {
+    env: {
+      ...(probeEnv ?? process.env),
+      PATH: resolvedPathEnv,
+    },
+    resolvedPathEnv,
+  };
 };
 
 const getCommandPathLines = async (
@@ -252,37 +377,21 @@ const getCommandPathLines = async (
  * makes detection immune to unknown shim shapes instead of chasing them with
  * more regexes.
  */
-const resolveCommandCandidates = async (command: string): Promise<ResolvedCommand[]> => {
+const resolveCommandCandidates = async (
+  command: string,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<ResolvedCommand[]> => {
   const trimmedCommand = command.trim();
   if (!trimmedCommand) return [];
 
+  const resolvedPathEnv = probeEnv?.PATH === process.env.PATH ? undefined : probeEnv?.PATH;
+
   if (isPathLikeCommand(trimmedCommand)) {
-    return [{ path: trimmedCommand }];
+    return [{ env: probeEnv, path: trimmedCommand, resolvedPathEnv }];
   }
 
   const whichCommand = isWindows() ? 'where' : 'which';
-  let lines = await getCommandPathLines(whichCommand, trimmedCommand);
-  let lookupEnv: NodeJS.ProcessEnv | undefined;
-
-  if (!lines) {
-    // PATH recovery, per platform: macOS/Linux re-read the login shell's PATH,
-    // Windows re-reads the registry environment (the inherited block is a
-    // creation-time snapshot that never picks up a later install).
-    const recoveredPath = isWindows()
-      ? await getWindowsRegistryPath()
-      : await getCachedLoginShellPath();
-    const lookupPath = mergePathValues(recoveredPath, process.env.PATH);
-
-    if (lookupPath && lookupPath !== process.env.PATH) {
-      const fallbackEnv = {
-        ...process.env,
-        PATH: lookupPath,
-      };
-      lines = await getCommandPathLines(whichCommand, trimmedCommand, fallbackEnv);
-      if (lines) lookupEnv = fallbackEnv;
-    }
-  }
-
+  const lines = await getCommandPathLines(whichCommand, trimmedCommand, probeEnv);
   if (!lines) return [];
 
   // Windows `where` lists every PATHEXT match (e.g. for `codex` npm ships a
@@ -290,12 +399,13 @@ const resolveCommandCandidates = async (command: string): Promise<ResolvedComman
   // ones we can execute, still in PATH order.
   if (isWindows()) {
     return pickWindowsRunnables(lines).map((runnablePath) => ({
-      env: lookupEnv,
+      env: probeEnv,
       path: runnablePath,
+      resolvedPathEnv,
     }));
   }
 
-  return [{ env: lookupEnv, path: lines[0] }];
+  return [{ env: probeEnv, path: lines[0], resolvedPathEnv }];
 };
 
 const quoteWindowsShellToken = (token: string): string =>
@@ -361,13 +471,13 @@ const execProbe = async (
     });
   }
 
-  const spawnPlan = await resolveCliSpawnPlan(command, args);
+  const spawnPlan = await resolveCliSpawnPlan(command, args, env);
   if (isWindows() && spawnPlan.command === command && isWindowsShimPath(command)) {
     return UNRESOLVED_SHIM;
   }
 
   return execFilePromise(spawnPlan.command, spawnPlan.args, {
-    env,
+    env: spawnPlan.env ?? env,
     timeout: 5000,
     windowsHide: true,
   });
@@ -378,16 +488,16 @@ const execProbe = async (
  * matching `--version` output against a keyword or output pattern (avoids
  * collisions with an unrelated executable of the same name).
  */
-export const detectValidatedCommand = async (
+const detectValidatedCommandInEnvironment = async (
   command: string,
   options: ValidateOptions,
+  probeEnv?: NodeJS.ProcessEnv,
 ): Promise<CliCommandStatus> => {
   const trimmedCommand = command.trim();
   if (!trimmedCommand) return { available: false };
   if (isWindows() && WINDOWS_SHELL_METAS.test(trimmedCommand)) return { available: false };
 
   const {
-    rejectPattern,
     validateFlag = '--version',
     validateHelpArgs = ['--help'],
     validateHelpKeywords,
@@ -399,11 +509,14 @@ export const detectValidatedCommand = async (
   // Resolve via where/which BEFORE invoking. On Windows this is what discovers
   // npm-installed shims like `claude.cmd` under %APPDATA%\npm — `execFile`
   // alone won't apply PATHEXT and can't run .cmd files directly.
-  const candidates = await resolveCommandCandidates(trimmedCommand);
-  if (candidates.length === 0) return { available: false };
+  const candidates = await resolveCommandCandidates(trimmedCommand, probeEnv);
+  const resolvedPathEnv = probeEnv?.PATH === process.env.PATH ? undefined : probeEnv?.PATH;
+  if (candidates.length === 0) {
+    return resolvedPathEnv ? { available: false, resolvedPathEnv } : { available: false };
+  }
 
   const validateCandidate = async (
-    { env, path: resolvedPath }: ResolvedCommand,
+    { env, path: resolvedPath, resolvedPathEnv }: ResolvedCommand,
     viaShell: boolean,
   ): Promise<CliCommandStatus | typeof UNRESOLVED_SHIM> => {
     let result;
@@ -417,9 +530,6 @@ export const detectValidatedCommand = async (
     const output = `${result.stdout}\n${result.stderr}`.trim();
     const firstLine = output.split(/\r?\n/)[0]!.trim();
     const loweredOutput = output.toLowerCase();
-    if (rejectPattern?.test(firstLine) || rejectPattern?.test(output)) {
-      return { available: false };
-    }
     const matchesKeyword = validateKeywords?.some((keyword) =>
       loweredOutput.includes(keyword.toLowerCase()),
     );
@@ -434,13 +544,13 @@ export const detectValidatedCommand = async (
       return { available: false };
     }
 
-    // Kimi Code shares the `kimi` executable name with the retired Python
-    // kimi-cli. Both can print a valid version, so capability-probe the exact
-    // resolved binary before accepting it as the stream-json runtime.
+    // Some command names and version banners identify multiple products. When
+    // configured, capability-probe the exact resolved binary before accepting
+    // it as the runtime this adapter needs.
     if (validateHelpKeywords?.length) {
       let helpResult;
       try {
-        helpResult = await execProbe(resolvedPath, validateHelpArgs, env, viaShell);
+        helpResult = await execProbe(resolvedPath, [...validateHelpArgs], env, viaShell);
       } catch {
         return { available: false };
       }
@@ -473,12 +583,11 @@ export const detectValidatedCommand = async (
     return {
       available: true,
       path: resolvedPath,
-      // `env` is set only when resolution fell back to a recovered PATH (login
-      // shell on macOS/Linux, registry on Windows). Surface that PATH so the
-      // spawn site can carry it into the child env — otherwise a
-      // `#!/usr/bin/env node` shim resolved here can't find `node` under the
-      // leaner inherited PATH (Finder-launched Electron).
-      resolvedPathEnv: env?.PATH,
+      // Surface a caller-supplied or recovered PATH when it differs from the
+      // detector process, so the spawn site can preserve the environment that
+      // made validation succeed. Otherwise an `#!/usr/bin/env node` shim can
+      // validate here but fail when launched from a leaner host environment.
+      resolvedPathEnv,
       // CLIs format their banners differently (`codex-cli 0.147.0`,
       // `1.2.3 (Claude Code)`, etc.). Keep validation against the original
       // output, but expose only the version so every consumer renders the same
@@ -507,62 +616,73 @@ export const detectValidatedCommand = async (
     if (status !== UNRESOLVED_SHIM && status.available) return status;
   }
 
-  return { available: false };
+  return resolvedPathEnv ? { available: false, resolvedPathEnv } : { available: false };
 };
 
-const HETEROGENEOUS_CLI_AGENT_OPTIONS = {
-  'amp': {
-    validateFlag: '--help',
-    validateKeywords: ['Amp CLI'],
-    versionFlag: '--version',
-  },
-  'claude-code': {
-    validateKeywords: ['claude code'],
-  },
-  'codebuddy': {
-    // CodeBuddy prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'codex': {
-    validateKeywords: ['codex'],
-  },
-  'cursor': {
-    validateFlag: '--help',
-    validatePattern: /^Usage: agent[\s\S]*Cursor Agent/im,
-  },
-  'grok-build': {
-    validateHelpArgs: ['agent', '--help'],
-    validateHelpKeywords: ['agent', 'stdio'],
-    validateKeywords: ['grok'],
-    validatePattern:
-      /^grok\s+v?\d+\.\d+\.\d+(?:[-+][\dA-Z.-]+)?(?:\s+\([^)]+\))?(?:\s+\[[^\]]+\])?$/i,
-  },
-  'kimi-code': {
-    validateHelpKeywords: ['--prompt', '--output-format'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'opencode': {
-    // OpenCode prints only a bare version (for example `1.18.3`) for
-    // `--version`, without a product-name prefix.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'pi': {
-    // Pi prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'qoder': {
-    // Qoder prints a bare semantic version for `--version`.
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-  'trae': {
-    // TRAE Enterprise releases may print either a product-prefixed version or
-    // a bare semver. Reject the unrelated open-source trajectory runner even
-    // when its executable has been renamed.
-    rejectPattern: /^trae-cli\b/i,
-    validateKeywords: ['trae', 'traecode'],
-    validatePattern: /^v?\d+\.\d+\.\d+(?:[-+][\dA-Za-z.-]+)?$/,
-  },
-} as const satisfies Record<HeterogeneousCliAgentType, ValidateOptions>;
+const isProbeableCommand = (command: string): boolean => {
+  const trimmedCommand = command.trim();
+  return trimmedCommand.length > 0 && !(isWindows() && WINDOWS_SHELL_METAS.test(trimmedCommand));
+};
+
+/**
+ * Validate an ordered command chain with candidate precedence above environment
+ * precedence: candidate 1 inherited → candidate 1 recovered → candidate 2
+ * inherited → candidate 2 recovered. PATH recovery is attempted at most once
+ * and reused, so lookup misses and validation failures share the same edge
+ * without letting a well-known fallback outrank the user's login-PATH command.
+ */
+export const detectValidatedCommandCandidates = async (
+  commands: string[],
+  options: ValidateOptions,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<CliCommandStatus> => {
+  let lastStatus: CliCommandStatus = { available: false };
+  let recoveryAttempted = false;
+  let recovered: RecoveredProbeEnvironment | undefined;
+
+  for (const command of commands) {
+    const inheritedStatus = await detectValidatedCommandInEnvironment(command, options, probeEnv);
+    if (inheritedStatus.available) return inheritedStatus;
+    lastStatus = inheritedStatus;
+
+    // Invalid Windows shell expressions must not trigger even the registry
+    // helper processes used for PATH recovery. A WSL command runs on the WSL
+    // side's own PATH, so a recovered Windows PATH can't help it either.
+    if (!isProbeableCommand(command) || isWslCommand(command)) continue;
+
+    if (!recoveryAttempted) {
+      recoveryAttempted = true;
+      try {
+        recovered = await recoverProbeEnvironment(probeEnv);
+      } catch (error) {
+        // A timed-out shell probe is not evidence the CLI is missing, and
+        // reporting it as such sends the user to reinstall software that is
+        // already there. Say what actually happened instead.
+        if (error instanceof LoginShellPathTimeoutError) {
+          return { ...lastStatus, available: false, error: LOGIN_SHELL_TIMEOUT_STATUS_ERROR };
+        }
+        throw error;
+      }
+    }
+    if (!recovered) continue;
+
+    const recoveredStatus = await detectValidatedCommandInEnvironment(
+      command,
+      options,
+      recovered.env,
+    );
+    if (recoveredStatus.available) return recoveredStatus;
+    lastStatus = recoveredStatus;
+  }
+
+  return lastStatus;
+};
+
+export const detectValidatedCommand = async (
+  command: string,
+  options: ValidateOptions,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<CliCommandStatus> => detectValidatedCommandCandidates([command], options, probeEnv);
 
 // The default (bare) command each agent type is shipped to run. The well-known
 // fallback locations below hold *this* binary, so they may only be probed when
@@ -577,6 +697,14 @@ export const DEFAULT_HETERO_COMMAND = Object.fromEntries(
 // desktop app bundles a functional CLI inside its app bundle without symlinking it.
 const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[] => {
   switch (agentType) {
+    case 'antigravity': {
+      if (platform() === 'win32') {
+        const localAppData = process.env.LOCALAPPDATA;
+        return localAppData ? [path.win32.join(localAppData, 'agy', 'bin', 'agy.exe')] : [];
+      }
+      if (platform() !== 'darwin' && platform() !== 'linux') return [];
+      return [path.join(homedir(), '.local', 'bin', 'agy')];
+    }
     case 'amp': {
       if (platform() !== 'darwin' && platform() !== 'linux') return [];
 
@@ -630,18 +758,46 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
 
       if (platform() !== 'darwin') return [];
 
-      // Codex.app was renamed to ChatGPT.app. Prefer the current bundle name,
-      // while keeping Codex.app as a fallback for older installations.
-      return ['ChatGPT.app', 'Codex.app'].flatMap((appBundleName) => {
-        const bundledCli = path.join(appBundleName, 'Contents', 'Resources', 'codex');
+      // Codex.app was renamed to ChatGPT.app. ChatGPT.app 26.9 then moved the
+      // CLI from `Resources/codex` into a self-contained `Resources/codex-cli/`
+      // package whose `codex-package.json` declares `bin/codex` as the
+      // entrypoint. Probe newest first; legacy Codex.app only ever shipped the
+      // flat binary.
+      return [
+        path.join('ChatGPT.app', 'Contents', 'Resources', 'codex-cli', 'bin', 'codex'),
+        path.join('ChatGPT.app', 'Contents', 'Resources', 'codex'),
+        path.join('Codex.app', 'Contents', 'Resources', 'codex'),
+      ].flatMap((bundledCli) => [
+        path.join('/Applications', bundledCli),
+        path.join(homedir(), 'Applications', bundledCli),
+      ]);
+    }
+    case 'copilot': {
+      if (platform() === 'win32') {
+        return [path.join(homedir(), 'AppData', 'Roaming', 'npm', 'copilot.cmd')];
+      }
+      if (platform() !== 'darwin' && platform() !== 'linux') return [];
 
-        return [
-          path.join('/Applications', bundledCli),
-          path.join(homedir(), 'Applications', bundledCli),
-        ];
-      });
+      return [
+        path.join(homedir(), '.local', 'bin', 'copilot'),
+        path.join(homedir(), '.bun', 'bin', 'copilot'),
+        path.join(homedir(), '.npm-global', 'bin', 'copilot'),
+        path.join(homedir(), 'Library', 'pnpm', 'copilot'),
+      ];
     }
     case 'cursor': {
+      // Cursor's Windows installer (`irm 'https://cursor.com/install?win32=true' | iex`)
+      // puts its `agent.cmd` launcher in `%LOCALAPPDATA%\cursor-agent` and only adds
+      // that to the registry User PATH, which an already-running app never sees.
+      if (platform() === 'win32') {
+        const localAppData = process.env.LOCALAPPDATA;
+        if (!localAppData) return [];
+
+        return [
+          path.win32.join(localAppData, 'cursor-agent', 'agent.cmd'),
+          path.win32.join(localAppData, 'cursor-agent', 'cursor-agent.cmd'),
+        ];
+      }
       if (platform() !== 'darwin' && platform() !== 'linux') return [];
       return [
         path.join(homedir(), '.local', 'bin', 'agent'),
@@ -649,6 +805,23 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
         // alias as a fallback when another CLI shadows the generic `agent`.
         path.join(homedir(), '.local', 'bin', 'cursor-agent'),
       ];
+    }
+    case 'droid': {
+      if (platform() === 'win32') {
+        return [path.join(homedir(), 'AppData', 'Roaming', 'npm', 'droid.cmd')];
+      }
+      if (platform() !== 'darwin' && platform() !== 'linux') return [];
+
+      return [
+        path.join(homedir(), '.local', 'bin', 'droid'),
+        path.join(homedir(), '.bun', 'bin', 'droid'),
+        path.join(homedir(), '.npm-global', 'bin', 'droid'),
+        path.join(homedir(), 'Library', 'pnpm', 'droid'),
+      ];
+    }
+    case 'devin': {
+      if (platform() !== 'darwin' && platform() !== 'linux') return [];
+      return [path.join(homedir(), '.local', 'bin', 'devin')];
     }
     case 'grok-build': {
       if (platform() === 'win32') {
@@ -698,9 +871,24 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
       ];
     }
     case 'trae': {
-      // TRAE CLI is distributed through TRAE Enterprise and has no verified
-      // cross-platform standalone install location. Resolve it from PATH only.
-      return [];
+      if (platform() === 'win32') {
+        const localAppData = process.env.LOCALAPPDATA;
+        if (!localAppData) return [];
+
+        const currentBinDir = path.win32.join(localAppData, 'Programs', 'TraeCLI', 'bin');
+        const legacyBinDir = path.win32.join(localAppData, 'trae-cli', 'bin');
+        return [
+          path.win32.join(currentBinDir, 'traex.exe'),
+          path.win32.join(legacyBinDir, 'traecli.exe'),
+          path.win32.join(legacyBinDir, 'trae-cli.exe'),
+        ];
+      }
+      if (platform() !== 'darwin' && platform() !== 'linux') return [];
+
+      return [
+        path.join(homedir(), '.local', 'bin', 'traecli'),
+        path.join(homedir(), '.local', 'bin', 'trae-cli'),
+      ];
     }
     default: {
       return [];
@@ -711,37 +899,104 @@ const getWellKnownCommandPaths = (agentType: HeterogeneousCliAgentType): string[
 export const detectHeterogeneousCliCommand = async (
   agentType: HeterogeneousCliAgentType,
   command: string,
+  probeEnv?: NodeJS.ProcessEnv,
 ): Promise<CliCommandStatus> => {
-  const commandName = command
-    .trim()
-    .split(/[\\/]/)
-    .at(-1)
-    ?.replace(/\.(?:bat|cmd|exe)$/i, '');
-  // `trae-cli` belongs to the unrelated open-source trajectory runner. LobeHub
-  // integrates only the TRAE Enterprise `traecli acp serve` runtime.
-  if (agentType === 'trae' && commandName?.toLowerCase() === 'trae-cli') {
-    return { available: false };
-  }
-
-  const validator = HETEROGENEOUS_CLI_AGENT_OPTIONS[agentType];
+  const validator = getHarnessDefinition(agentType)?.cliDetection;
   if (!validator) return { available: false };
-
-  const status = await detectValidatedCommand(command, validator);
-  if (status.available) return status;
 
   // The default command missing from PATH may still live at a well-known install
   // location (e.g. the Codex desktop app's bundled CLI). Only probe those for the
   // default command: the well-known paths hold the *default* binary, so applying
   // them to a custom command (e.g. `claude-beta`) would silently resolve it to
   // stock `claude` instead of reporting the configured command as missing.
-  if (command.trim() === DEFAULT_HETERO_COMMAND[agentType]) {
-    for (const candidate of getWellKnownCommandPaths(agentType)) {
-      const fallbackStatus = await detectValidatedCommand(candidate, validator);
-      if (fallbackStatus.available) return fallbackStatus;
-    }
-  }
+  const isDefaultCommand = command.trim() === DEFAULT_HETERO_COMMAND[agentType];
+  if (!isDefaultCommand) return detectValidatedCommandCandidates([command], validator, probeEnv);
 
+  const names = [command, ...(DEFAULT_COMMAND_ALIASES[agentType] ?? [])];
+  const status = await detectValidatedCommandCandidates(
+    [...names, ...getWellKnownCommandPaths(agentType)],
+    validator,
+    probeEnv,
+  );
+  const swept = await detectInUserBinDirs(status, names, validator, probeEnv);
+  return detectInWslWhenMissing(swept, names, validator);
+};
+
+// Other names an agent's installer gives the default binary. Cursor's creates
+// `agent` and the unambiguous `cursor-agent` alias, which is the one left
+// standing when another tool's `agent` comes first on PATH.
+const DEFAULT_COMMAND_ALIASES: Partial<Record<HeterogeneousCliAgentType, string[]>> = {
+  cursor: ['cursor-agent'],
+};
+
+/** Same-environment copy of `env` with `file`'s folder put first on PATH. */
+const withFolderOnPath = (file: string, env?: NodeJS.ProcessEnv): NodeJS.ProcessEnv => {
+  const base = env ?? process.env;
+  const windows = isWindows();
+  const dir = windows ? path.win32.dirname(file) : path.posix.dirname(file);
+  const delimiter = windows ? ';' : ':';
+  // A copied Windows environment keeps the variable's own spelling (`Path`).
+  // Written back as `PATH`, which Node passes ahead of `Path` to the child.
+  const key =
+    base.PATH === undefined && windows
+      ? Object.keys(base).find((name) => name.toLowerCase() === 'path')
+      : 'PATH';
+  const current = (key && base[key]) || '';
+  const onPath = current
+    .split(delimiter)
+    .some((entry) => (windows ? entry.toLowerCase() === dir.toLowerCase() : entry === dir));
+  return onPath ? base : { ...base, PATH: current ? `${dir}${delimiter}${current}` : dir };
+};
+
+/**
+ * When PATH and the agent's own install locations have nothing, look through
+ * the folders every package and version manager installs CLIs into
+ * (`userBinDirs`): an `npm i -g` under nvm or fnm, a bun / pnpm / Volta global,
+ * a Scoop or winget shim. Each hit is validated with its own folder first on
+ * PATH — an npm CLI under nvm is a `#!/usr/bin/env node` script whose `node`
+ * sits beside it — and that PATH is handed to the spawn site with the result.
+ */
+export const detectInUserBinDirs = async (
+  status: CliCommandStatus,
+  commandNames: string[],
+  options: ValidateOptions,
+  probeEnv?: NodeJS.ProcessEnv,
+): Promise<CliCommandStatus> => {
+  if (status.available) return status;
+
+  const candidates = await findCommandInUserBinDirs(commandNames, {
+    env: probeEnv ?? process.env,
+  }).catch(() => []);
+  for (const candidate of candidates) {
+    const found = await detectValidatedCommandInEnvironment(
+      candidate,
+      options,
+      withFolderOnPath(candidate, probeEnv),
+    );
+    if (found.available) return found;
+  }
   return status;
+};
+
+/**
+ * When nothing on the Windows side answers, look for the command inside WSL.
+ * Only then: probing a distro may boot its VM, which a user whose agents are
+ * all on Windows should never pay for. A hit is a `wsl://` command that
+ * `resolveCliSpawnPlan` launches through `wsl.exe`. No-op off Windows.
+ */
+export const detectInWslWhenMissing = async (
+  status: CliCommandStatus,
+  commandNames: string[],
+  options: ValidateOptions,
+): Promise<CliCommandStatus> => {
+  if (status.available || !isWindows()) return status;
+
+  const candidates: string[] = [];
+  for (const name of commandNames) candidates.push(...(await findWslCommandCandidates(name)));
+  if (candidates.length === 0) return status;
+
+  const wslStatus = await detectValidatedCommandCandidates(candidates, options);
+  return wslStatus.available ? wslStatus : status;
 };
 
 /**
@@ -759,6 +1014,8 @@ export interface ResolvedHeteroCommand {
    * login-shell PATH; undefined when nothing extra is needed.
    */
   pathEnv?: string;
+  /** Version the validating `--version` probe reported; undefined when not resolved. */
+  version?: string;
 }
 
 /**
@@ -788,7 +1045,7 @@ export const resolveHeteroSpawnCommand = async (
   try {
     const status = await detectHeterogeneousCliCommand(agentType, defaultCommand);
     if (status.available && status.path) {
-      return { command: status.path, pathEnv: status.resolvedPathEnv };
+      return { command: status.path, pathEnv: status.resolvedPathEnv, version: status.version };
     }
   } catch {
     // best-effort: fall through to the bare command below

@@ -1,12 +1,13 @@
 'use client';
 
 import { agentDisplayName } from '@lobechat/types';
-import { Avatar, Flexbox, Markdown, Skeleton, Text } from '@lobehub/ui';
+import { Flexbox, Markdown, Skeleton, Text } from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { DEFAULT_AVATAR, DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@/const/meta';
+import AgentAvatar from '@/components/AgentAvatar';
+import { DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@/const/meta';
 import { contextSelectors, useConversationStore } from '@/features/Conversation/store';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
@@ -18,7 +19,7 @@ const AgentInfo = memo(() => {
   // Scope the welcome to the conversation's agent, not the global
   // `activeAgentId`. In the multi-tab desktop app `activeAgentId` is shared and
   // can momentarily point at another tab's agent (or the inbox), which used to
-  // flash this card back to the inbox's default identity.
+  // flash this card back to the inbox "Lobe AI" identity.
   const agentId = useConversationStore(contextSelectors.agentId) || '';
   const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
   const isInbox = !!inboxAgentId && agentId === inboxAgentId;
@@ -43,10 +44,10 @@ const AgentInfo = memo(() => {
   if (isLoading) {
     return (
       <Flexbox gap={12}>
-        <Skeleton.Avatar active shape={'square'} size={64} />
-        <Skeleton.Button active style={{ height: 32, width: 200 }} />
+        <Skeleton.Avatar shape={'square'} size={64} />
+        <Skeleton height={32} width={200} />
         <Flexbox width={'min(100%, 640px)'}>
-          <Skeleton active paragraph={{ rows: 2 }} title={false} />
+          <Skeleton.Text rows={2} />
         </Flexbox>
       </Flexbox>
     );
@@ -54,9 +55,11 @@ const AgentInfo = memo(() => {
 
   return (
     <Flexbox gap={12}>
-      <Avatar
-        avatar={isInbox ? meta.avatar || DEFAULT_INBOX_AVATAR : meta.avatar || DEFAULT_AVATAR}
+      <AgentAvatar
+        agentId={agentId}
+        avatar={isInbox ? meta.avatar || DEFAULT_INBOX_AVATAR : meta.avatar}
         background={meta.backgroundColor}
+        name={displayTitle}
         shape={'square'}
         size={64}
       />

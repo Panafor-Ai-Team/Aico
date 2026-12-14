@@ -1,37 +1,40 @@
-/**
- * Which upstream gateway backs the managed (`BRANDING_PROVIDER`) experience.
- *
- * Read here rather than from `@lobechat/env` because `packages/database` needs
- * it to resolve the per-provider usage multiplier and cannot depend on the env
- * package. The env schema (`packages/env/src/aico.ts`) remains the documented
- * home of the variable; this is the same literal read, mirroring how
- * `BRANDING_PROVIDER` is handled in `./branding`.
- *
- * Deliberately has no `NEXT_PUBLIC_` twin: the value is only meaningful on the
- * server, where every managed-provider decision is made. In a browser bundle it
- * resolves to the default, which is correct because no client code should be
- * branching on it — use `BRANDING_PROVIDER` for anything user-visible.
- */
-export const MANAGED_PROVIDER_IDS = ['openrouter', 'cheapvibecode'] as const;
+import { BRANDING_NAME, BRANDING_PROVIDER } from './branding';
 
+// Both names occur in historical agent configs and key ownership records.
+// Only CVC is a generation gateway. OpenRouter supplies Gemini embeddings.
+export const MANAGED_PROVIDER_IDS = ['openrouter', 'cheapvibecode'] as const;
 export type ManagedProviderId = (typeof MANAGED_PROVIDER_IDS)[number];
 
-export const DEFAULT_MANAGED_PROVIDER_ID: ManagedProviderId = 'openrouter';
+export const DEFAULT_MANAGED_PROVIDER_ID = 'cheapvibecode';
+export const MANAGED_PROVIDER_ID: ManagedProviderId = DEFAULT_MANAGED_PROVIDER_ID;
 
-const resolveManagedProvider = (value: string | undefined): ManagedProviderId => {
-  const trimmed = value?.trim();
-  return MANAGED_PROVIDER_IDS.includes(trimmed as ManagedProviderId)
-    ? (trimmed as ManagedProviderId)
-    : DEFAULT_MANAGED_PROVIDER_ID;
+export const isManagedProviderId = (provider: string) =>
+  provider === 'aico' || (MANAGED_PROVIDER_IDS as readonly string[]).includes(provider);
+
+const AUTO_MODEL_SUFFIX = 'auto';
+
+/** Legacy spellings saved by older agents, topic pins and usage records. */
+export const isManagedAutoModelId = (modelId: string | null | undefined): boolean => {
+  const id = modelId?.trim().toLowerCase();
+  if (!id) return false;
+  if (id === AUTO_MODEL_SUFFIX) return true;
+
+  const slash = id.lastIndexOf('/');
+  if (slash < 0 || id.slice(slash + 1) !== AUTO_MODEL_SUFFIX) return false;
+
+  const prefix = id.slice(0, slash);
+  return (
+    prefix === 'aico' ||
+    prefix === BRANDING_NAME.trim().toLowerCase() ||
+    (MANAGED_PROVIDER_IDS as readonly string[]).includes(prefix)
+  );
 };
 
-/**
- * The managed provider in force for this deployment.
- *
- * Exactly one is live at a time, and that is load-bearing:
- * `user_wallets.raw_capacity_micro_usd` is a single blended pool denominated in
- * the active provider's raw USD, bought at whatever multiplier was in force at
- * top-up time. Running two managed providers simultaneously would need wallet
- * capacity split per provider first.
- */
-export const MANAGED_PROVIDER_ID = resolveManagedProvider(process.env.AICO_MANAGED_PROVIDER);
+// CVC publishes bare model ids. Namespaced ids in a stored snapshot
+// belong to the previous gateway and must never be offered for generation.
+export const isCvcModelId = (id: string) => !!id && !id.includes('/') && !isManagedAutoModelId(id);
+
+// Scope aliases such as bare "auto" to our own catalog. A custom provider
+// can legitimately publish a model under that name.
+export const isRetiredManagedModel = (provider: string, model: string) =>
+  (provider === BRANDING_PROVIDER || isManagedProviderId(provider)) && isManagedAutoModelId(model);

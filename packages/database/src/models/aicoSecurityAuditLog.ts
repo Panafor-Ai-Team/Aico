@@ -9,6 +9,8 @@ export type AicoSecurityAuditAction =
   | 'platform.credit.org_add'
   | 'platform.credit.user_add'
   | 'platform.admin.add'
+  | 'platform.user.deactivate'
+  | 'platform.user.reactivate'
   | 'org.member.invite'
   | 'org.member.remove'
   | 'org.member.role_update'

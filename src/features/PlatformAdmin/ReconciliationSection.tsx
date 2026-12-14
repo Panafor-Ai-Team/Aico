@@ -5,10 +5,7 @@
  * or "Run now"), the CVC float against what live keys can still spend, and
  * each check's findings.
  */
-import { Block, Flexbox, Tag, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
-import { Table } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import { Block, Button, createStaticStyles, cssVar, Flexbox, Table, Tag, Text, toast } from '@lobehub/ui';
 import { RefreshCwIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

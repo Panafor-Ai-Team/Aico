@@ -1,9 +1,9 @@
-import { Flexbox } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { cssVar, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useAgentContext } from '@/features/Conversation/useAgentContext';
+import { useFetchActiveTopicDetail } from '@/hooks/useFetchActiveTopicDetail';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/selectors';
 import { useSessionStore } from '@/store/session';
@@ -24,6 +24,10 @@ const TitleTags = memo(() => {
     topicId ? topicSelectors.getTopicById(topicId)(s)?.title : undefined,
   );
   const isGroupSession = useSessionStore(sessionSelectors.isCurrentSessionGroupSession);
+
+  // Archived topics fall out of the sidebar list fetch — pull their detail by
+  // id so the title doesn't degrade to the "new topic" placeholder.
+  useFetchActiveTopicDetail();
 
   if (isGroupSession) {
     return (

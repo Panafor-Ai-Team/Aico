@@ -1,4 +1,6 @@
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
+
+import { densityVars } from '@/styles/densityVars';
 
 // Model names, badges and usage coefficients are always English, so the model list popups
 // (panel, provider submenu) are pinned LTR even when the app runs RTL. The detail popup is
@@ -29,10 +31,15 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
       padding-inline: 8px;
       border-radius: ${cssVar.borderRadiusSM};
     }
-  `,
-  groupHeader: css`
-    width: 100%;
-    color: ${cssVar.colorTextSecondary};
+
+    html[data-density='compact'] & [role='menuitem'] {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
   `,
   list: css`
     position: relative;
@@ -53,6 +60,33 @@ export const styles = createStaticStyles(({ css, cssVar }) => ({
     padding-block: 8px;
     padding-inline: 8px;
     border-radius: ${cssVar.borderRadiusSM};
+
+    html[data-density='compact'] & {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
+  `,
+  rowTrigger: css`
+    padding-block: 8px;
+    padding-inline: 8px;
+
+    html[data-density='compact'] & {
+      min-height: ${densityVars.controlHeight};
+      padding-block: calc((${densityVars.controlHeight} - 20px) / 2);
+      border-radius: ${densityVars.radius};
+
+      font-size: ${densityVars.fontSize};
+      line-height: 20px;
+    }
+  `,
+  // A listed model the viewer cannot pick: dimmed, and no pointer since a click does nothing.
+  rowDisabled: css`
+    cursor: not-allowed;
+    opacity: 0.5;
   `,
   menuItemActive: css`
     background: ${cssVar.colorFillTertiary};

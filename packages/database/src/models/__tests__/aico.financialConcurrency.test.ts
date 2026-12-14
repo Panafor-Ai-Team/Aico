@@ -187,6 +187,7 @@ describe('Aico financial concurrency & money invariants (Phase 2)', () => {
     const budget = await orgModel.getMemberBudget(memberA.id);
 
     expect(balance).toBeGreaterThanOrEqual(0);
+    expect(results.some((result) => result.status === 'fulfilled')).toBe(true);
     // set-cap: all target $20 — first debits $20; later identical sets are no-ops
     expect(Number(budget?.periodAmountMicroUsd ?? 0)).toBe(usd(20));
     expect(Number(budget?.periodAmountMicroUsd ?? 0) + balance).toBe(usd(50));
@@ -833,6 +834,35 @@ describe('Stage D: allocate', () => {
         expect(await orgModel.getMemberBudget(memberA.id)).toBeFalsy();
       },
     );
+
+    it.skipIf(!isServerDb())('rechecks membership after waiting for a budget lock', async () => {
+      const { memberA, org } = await setupOrgWithUsd(100);
+      await allocate(org.id, memberA.id, 10);
+      const locked = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const removal = serverDB.transaction(async (tx) => {
+        await tx
+          .select()
+          .from(memberBudgets)
+          .where(eq(memberBudgets.orgMemberId, memberA.id))
+          .for('update');
+        locked.resolve();
+        await release.promise;
+        await tx
+          .update(organizationMembers)
+          .set({ status: 'revocation_pending' })
+          .where(eq(organizationMembers.id, memberA.id));
+      });
+      await Promise.race([locked.promise, removal]);
+      const pending = expect(allocate(org.id, memberA.id, 50)).rejects.toThrow('MEMBER_NOT_ACTIVE');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      release.resolve();
+      await Promise.all([removal, pending]);
+      expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(usd(90));
+      expect(Number((await orgModel.getMemberBudget(memberA.id))?.periodAmountMicroUsd)).toBe(
+        usd(10),
+      );
+    });
 
     it('still funds an active member', async () => {
       const { memberA, org } = await setupOrgWithUsd(100);

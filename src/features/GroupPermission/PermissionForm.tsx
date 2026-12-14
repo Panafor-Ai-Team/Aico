@@ -1,14 +1,21 @@
 'use client';
 
-import type { AgentModelSelectionPolicy } from '@lobechat/types';
-import type { FormGroupItemType } from '@lobehub/ui';
-import { Empty, Form, Icon } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
-import { Bot, InfoIcon, LockIcon, MonitorSmartphone, UsersIcon } from 'lucide-react';
+import type { AgentModelSelectionPolicy, AgentTopicSharePolicy } from '@lobechat/types';
+import { Alert, Button, createStaticStyles, Empty, Icon } from '@lobehub/ui';
+import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import {
+  Bot,
+  InfoIcon,
+  LockIcon,
+  MonitorSmartphone,
+  Share2,
+  UserRoundPlus,
+  UsersIcon,
+} from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAgentGroupTransferToMemberAction } from '@/business/client/hooks/useAgentGroupTransferToMemberAction';
 import AsyncError from '@/components/AsyncError';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import PolicySelect, { type PolicyOption } from '@/features/ResourcePermission/PolicySelect';
@@ -35,12 +42,13 @@ interface PermissionFormProps {
 }
 
 const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
-  const { t } = useTranslation('setting');
+  const { t } = useTranslation(['setting', 'agent']);
   const {
     accessError,
     accessLevel,
     accessLoading,
     canEditConfig,
+    canEditPolicies,
     canFixExecutionTarget,
     canManageAccess,
     executionTargetPolicy,
@@ -52,9 +60,20 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     setAccessLevel,
     setExecutionTargetPolicy,
     setModelPolicy,
+    setTopicSharePolicy,
+    topicSharePolicy,
   } = useGroupPermission(groupId);
+  const form = useForm();
+  // Handing the group to another member used to sit in the sidebar row menu;
+  // null when the viewer may not start it (or the deployment has no such flow).
+  const openTransfer = useAgentGroupTransferToMemberAction(groupId);
 
   const accessOptions = useAccessLevelOptions({ accessLevel, isPrivate });
+
+  // Same authority as the Agent page: these write the supervisor agent's
+  // policy keys, which the server accepts only from its creator or the
+  // workspace owner and silently drops from anyone else's save.
+  const policiesDisabled = !canEditConfig || !canEditPolicies;
   const labelKeys = getSelectionPolicyLabelKeys(isPrivate);
   const sections = resolveGroupPermissionSections({
     accessError,
@@ -63,6 +82,26 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     isPrivate,
     isWorkspaceGroup,
   });
+
+  // Deliberately not a `member`/`fixed` pair like the rows below: sharing is a
+  // capability, not a setting members switch, so the labels name who may do it.
+  const topicSharePolicyOptions = useMemo(
+    (): PolicyOption<AgentTopicSharePolicy>[] => [
+      {
+        desc: t('permission.page.groupTopicSharePolicyMemberDesc'),
+        icon: UsersIcon,
+        label: t('settingAgent.topicSharePolicy.membersCanShare'),
+        value: 'member',
+      },
+      {
+        desc: t('permission.page.groupTopicSharePolicyRestrictedDesc'),
+        icon: LockIcon,
+        label: t('settingAgent.topicSharePolicy.membersCannotShare'),
+        value: 'restricted',
+      },
+    ],
+    [t],
+  );
 
   const modelPolicyOptions = useMemo(
     (): PolicyOption<AgentModelSelectionPolicy>[] => [
@@ -121,7 +160,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
     );
   }
 
-  const memberGroup: FormGroupItemType | undefined = sections.showAccessCard
+  const memberGroup: FormGroupItem | undefined = sections.showAccessCard
     ? {
         children: [
           {
@@ -146,6 +185,33 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
             desc: t(sections.accessDescKey),
             label: t('permission.page.accessLevelLabel'),
           },
+          // Group topics are stored against the supervisor agent, so this row
+          // writes the same field the Agent Permission page does. Without it
+          // the policy would still apply to group conversations with no way to
+          // see or change it from the group.
+          ...(sections.showConfigCard
+            ? [
+                {
+                  avatar: (
+                    <span className={styles.rowIcon}>
+                      <Icon icon={Share2} size={16} />
+                    </span>
+                  ),
+                  children: (
+                    <PolicySelect
+                      disabled={policiesDisabled}
+                      options={topicSharePolicyOptions}
+                      value={topicSharePolicy}
+                      onChange={setTopicSharePolicy}
+                    />
+                  ),
+                  desc: canEditPolicies
+                    ? t('permission.page.groupTopicSharePolicyDesc')
+                    : t('permission.noManagePermission'),
+                  label: t('settingAgent.topicSharePolicy.title'),
+                },
+              ]
+            : []),
         ],
         title: t('permission.page.memberGroup'),
       }
@@ -154,7 +220,7 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
   // Both rows write to the supervisor agent. Until group detail resolves one
   // there is no row to write to, so the whole card waits rather than offering
   // controls whose save would silently target nothing.
-  const configGroup: FormGroupItemType | undefined = sections.showConfigCard
+  const configGroup: FormGroupItem | undefined = sections.showConfigCard
     ? {
         children: [
           {
@@ -165,13 +231,15 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
             ),
             children: (
               <PolicySelect
-                disabled={!canEditConfig}
+                disabled={policiesDisabled}
                 options={modelPolicyOptions}
                 value={modelPolicy}
                 onChange={setModelPolicy}
               />
             ),
-            desc: t('permission.page.groupModelPolicyDesc'),
+            desc: canEditPolicies
+              ? t('permission.page.groupModelPolicyDesc')
+              : t('permission.noManagePermission'),
             label: t('settingAgent.modelPolicy.title'),
           },
           {
@@ -182,17 +250,41 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
             ),
             children: (
               <PolicySelect
-                disabled={!canEditConfig}
+                disabled={policiesDisabled}
                 options={executionPolicyOptions}
                 value={executionTargetPolicy}
                 onChange={setExecutionTargetPolicy}
               />
             ),
-            desc: t('permission.page.groupDevicePolicyDesc'),
+            desc: canEditPolicies
+              ? t('permission.page.groupDevicePolicyDesc')
+              : t('permission.noManagePermission'),
             label: t('settingAgent.devicePolicy.title'),
           },
         ],
         title: t('permission.page.configGroup'),
+      }
+    : undefined;
+
+  const ownershipGroup: FormGroupItem | undefined = openTransfer
+    ? {
+        children: [
+          {
+            avatar: (
+              <span className={styles.rowIcon}>
+                <Icon icon={UserRoundPlus} size={16} />
+              </span>
+            ),
+            children: (
+              <Button onClick={openTransfer}>
+                {t('transfer.transferToMember', { ns: 'agent' })}
+              </Button>
+            ),
+            desc: t('permission.page.groupTransferDesc'),
+            label: t('permission.page.transferLabel'),
+          },
+        ],
+        title: t('permission.page.ownershipGroup'),
       }
     : undefined;
 
@@ -216,9 +308,14 @@ const PermissionForm = memo<PermissionFormProps>(({ groupId }) => {
       ) : null}
       <Form
         collapsible={false}
-        items={[...(memberGroup ? [memberGroup] : []), ...(configGroup ? [configGroup] : [])]}
+        form={form}
         itemsType={'group'}
         variant={'filled'}
+        items={[
+          ...(memberGroup ? [memberGroup] : []),
+          ...(configGroup ? [configGroup] : []),
+          ...(ownershipGroup ? [ownershipGroup] : []),
+        ]}
         {...FORM_STYLE}
       />
     </>

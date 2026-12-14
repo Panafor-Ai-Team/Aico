@@ -1,26 +1,20 @@
 'use client';
 
 import { Flexbox, Text } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { Trash2 } from 'lucide-react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import type { RemoveIdentityMemoryParams } from '../../types';
 import { getRemoveIdentityViewModel } from './identityMemoryViewModel';
 import { memoryCardStyles as styles } from './MemoryCardParts';
 
-const localStyles = createStaticStyles(({ css, cssVar }) => ({
-  id: css`
-    font-family: ${cssVar.fontFamilyCode};
-    font-size: 12px;
-    color: ${cssVar.colorTextQuaternary};
-  `,
-  reason: css`
-    font-size: 13px;
-    line-height: 1.6;
-    color: ${cssVar.colorTextSecondary};
-  `,
-}));
+const localStyles = stylex.create({
+  id: { fontFamily: cssVar.fontFamilyCode, fontSize: '12px', color: cssVar.colorTextQuaternary },
+  reason: { fontSize: '13px', lineHeight: 1.6, color: cssVar.colorTextSecondary },
+});
 
 export interface RemovedIdentityCardProps {
   data?: RemoveIdentityMemoryParams;
@@ -31,6 +25,7 @@ export interface RemovedIdentityCardProps {
  * matters after the fact: why the identity was dropped.
  */
 export const RemovedIdentityCard = memo<RemovedIdentityCardProps>(({ data }) => {
+  const { t } = useTranslation('memory');
   const { id, isEmpty, reason } = getRemoveIdentityViewModel(data);
 
   if (isEmpty) return null;
@@ -41,15 +36,15 @@ export const RemovedIdentityCard = memo<RemovedIdentityCardProps>(({ data }) => 
         <Trash2 size={14} />
         <Flexbox flex={1}>
           <Text fontSize={13} weight={500}>
-            Identity removed
+            {t('card.identityRemoved')}
           </Text>
         </Flexbox>
-        {id && <span className={localStyles.id}>{id}</span>}
+        {id && <span {...stylex.props(localStyles.id)}>{id}</span>}
       </Flexbox>
 
       {reason && (
         <Flexbox className={styles.content}>
-          <div className={localStyles.reason}>{reason}</div>
+          <div {...stylex.props(localStyles.reason)}>{reason}</div>
         </Flexbox>
       )}
     </Flexbox>

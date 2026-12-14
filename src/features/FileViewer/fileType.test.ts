@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isMarkdownFile, isPdfFile } from './fileType';
+import { isAudioFile, isPdfFile } from './fileType';
 
 describe('isPdfFile', () => {
   it('detects PDF files by MIME type', () => {
@@ -52,25 +52,30 @@ describe('isPdfFile', () => {
   });
 });
 
-describe('isMarkdownFile', () => {
-  it('detects Markdown by MIME type', () => {
-    expect(isMarkdownFile({ fileType: 'text/markdown' })).toBe(true);
-    expect(isMarkdownFile({ fileType: 'text/x-markdown' })).toBe(true);
-    expect(isMarkdownFile({ fileType: 'text/markdown; charset=utf-8' })).toBe(true);
-    expect(isMarkdownFile({ fileType: 'markdown' })).toBe(true);
+describe('isAudioFile', () => {
+  it('detects audio files by MIME type', () => {
+    expect(isAudioFile({ fileType: 'audio/mpeg' })).toBe(true);
+    expect(isAudioFile({ fileType: 'audio/wav' })).toBe(true);
+    expect(isAudioFile({ fileType: 'AUDIO/OGG; codecs=opus' })).toBe(true);
+    expect(isAudioFile({ fileType: 'mp3' })).toBe(true);
   });
 
-  it('detects Markdown by extension when the MIME type is generic', () => {
-    expect(isMarkdownFile({ fileName: 'report.md', fileType: 'application/octet-stream' })).toBe(
+  it('detects audio files by extension when the MIME type is missing or generic', () => {
+    expect(isAudioFile({ fileName: 'minimax-speech-2.8-turbo-sample.mp3' })).toBe(true);
+    expect(isAudioFile({ fileName: 'voice.M4A' })).toBe(true);
+    expect(isAudioFile({ fileName: 'voice.flac', fileType: 'application/octet-stream' })).toBe(
       true,
     );
-    expect(isMarkdownFile({ fileName: 'README.MARKDOWN' })).toBe(true);
-    expect(isMarkdownFile({ fileName: 'page.mdx', fileType: '' })).toBe(true);
   });
 
-  it('rejects other files', () => {
-    expect(isMarkdownFile({ fileName: 'notes.txt', fileType: 'text/plain' })).toBe(false);
-    expect(isMarkdownFile({ fileName: 'readme.md.zip', fileType: 'application/zip' })).toBe(false);
-    expect(isMarkdownFile({})).toBe(false);
+  it('leaves container formats without an audio MIME type to the video renderer', () => {
+    expect(isAudioFile({ fileName: 'clip.ogg' })).toBe(false);
+    expect(isAudioFile({ fileName: 'clip.webm', fileType: 'video/webm' })).toBe(false);
+    expect(isAudioFile({ fileType: 'video/ogg' })).toBe(false);
+  });
+
+  it('rejects non-audio files', () => {
+    expect(isAudioFile({ fileName: 'notes.md', fileType: 'text/markdown' })).toBe(false);
+    expect(isAudioFile({})).toBe(false);
   });
 });

@@ -337,9 +337,9 @@ describe('immutable-limit provider — personal wallet', () => {
     const remaining = await keys.getUserRemaining(userId);
 
     expect(remaining.usageKnown).toBe(true);
-    // $5 of raw spend across two keys, billed at the 1.2x the top-ups bought at.
-    expect(remaining.usageMicroUsd).toBe(usd(6));
-    expect(remaining.remainingMicroUsd).toBe(usd(20) - usd(6));
+    // $5 of raw spend across two keys, billed at the 1.25x the top-ups bought at.
+    expect(remaining.usageMicroUsd).toBe(usd(6.25));
+    expect(remaining.remainingMicroUsd).toBe(usd(20) - usd(6.25));
   });
 
   it('never rotates on an unreadable key — an unrevokable key minted on a guess cannot be taken back', async () => {
@@ -500,9 +500,9 @@ describe('resize in place (AICO_CVC_RESIZE_IN_PLACE) — personal wallet', () =>
       Number(wallet?.rawCapacityMicroUsd),
     );
 
-    // Spend reads the same as it would across two keys: $4 raw at 1.2x.
+    // Spend reads the same as it would across two keys: $4 raw at 1.25x.
     const remaining = await keys.getUserRemaining(userId);
-    expect(remaining.usageMicroUsd).toBe(usd(4.8));
+    expect(remaining.usageMicroUsd).toBe(usd(5));
   });
 
   it('does not touch the key when the wallet is not being topped up', async () => {
@@ -570,39 +570,41 @@ describe('resize in place (AICO_CVC_RESIZE_IN_PLACE) — personal wallet', () =>
   });
 });
 
-describe('immutable-limit provider — member budgets', () => {
-  const setupMember = async () => {
-    const orgModel = new OrganizationModel(db);
-    const org = await orgModel.createOrganization({ name: 'Imm Org', ownerUserId: userId });
-    await orgModel.addManualCredit({
-      amountMicroUsd: usd(100),
-      amountToman: 5_000_000,
-      createdByUserId: userId,
-      fxRateTomanPerUsd: 50_000,
-      orgId: org.id,
-    });
-    const invite = await orgModel.createInvite({
-      identifierType: 'email',
-      identifierValue: 'imm-member@example.com',
-      invitedByUserId: userId,
-      orgId: org.id,
-      role: 'member',
-    });
-    const { member } = await orgModel.acceptInvite({
-      email: 'imm-member@example.com',
-      token: invite.token,
-      userId: memberUserId,
-    });
-    await orgModel.allocateMemberCredit({
+const setupMember = async () => {
+  const orgModel = new OrganizationModel(db);
+  const org = await orgModel.createOrganization({ name: 'Imm Org', ownerUserId: userId });
+  await orgModel.addManualCredit({
+    amountMicroUsd: usd(100),
+    amountToman: 5_000_000,
+    createdByUserId: userId,
+    fxRateTomanPerUsd: 50_000,
+    orgId: org.id,
+  });
+  const invite = await orgModel.createInvite({
+    identifierType: 'email',
+    identifierValue: 'imm-member@example.com',
+    invitedByUserId: userId,
+    orgId: org.id,
+    role: 'member',
+  });
+  const { member } = await orgModel.acceptInvite({
+    email: 'imm-member@example.com',
+    token: invite.token,
+    userId: memberUserId,
+  });
+  const allocate = (amountUsd: number) =>
+    orgModel.allocateMemberCredit({
       createdByUserId: userId,
       orgId: org.id,
       orgMemberId: member.id,
       period: 'daily',
-      periodAmountMicroUsd: usd(12),
+      periodAmountMicroUsd: usd(amountUsd),
     });
-    return { member, org, orgModel };
-  };
+  await allocate(12);
+  return { allocate, member, org, orgModel };
+};
 
+describe('immutable-limit provider — member budgets', () => {
   it('mints against the cycle cap and records the limit', async () => {
     const provider = new ImmutableProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
@@ -612,10 +614,10 @@ describe('immutable-limit provider — member budgets', () => {
     expect(created.created).toBe(true);
 
     const budget = await orgModel.getMemberBudget(member.id);
-    // $12 of billed allowance at 1.2x buys $10 of raw upstream spend.
-    expect(budget?.managedKeyLimitMicroUsd).toBe(usd(10));
-    // No periodic reset exists upstream, so none is claimed.
-    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(10);
+    // CVC sizes and meters the $12 allowance at the same 1.25x rate.
+    expect(budget?.checkpointMultiplierBp).toBe(12_500);
+    expect(budget?.managedKeyLimitMicroUsd).toBe(usd(9.6));
+    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(9.6);
   });
 
   it('moves the checkpoint baseline to the counter at a period boundary, not to zero', async () => {
@@ -629,32 +631,26 @@ describe('immutable-limit provider — member budgets', () => {
 
     // Zeroing here would re-meter the $3 the closing cycle already settled.
     expect(settled?.nextCycleBaselineMicroUsd).toBe(usd(3));
-    expect(settled?.usageMicroUsd).toBe(usd(3.6));
+    expect(settled?.usageMicroUsd).toBe(usd(3.75));
   });
 
   it('carries billed usage into the checkpoint when a budget increase forces a new key', async () => {
     const provider = new ImmutableProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
-    const { member, org, orgModel } = await setupMember();
+    const { allocate, member, orgModel } = await setupMember();
     const first = await keys.ensureMemberKey(member.id);
     provider.spend(first.keyId!, 4);
 
-    await orgModel.allocateMemberCredit({
-      createdByUserId: userId,
-      orgId: org.id,
-      orgMemberId: member.id,
-      period: 'daily',
-      periodAmountMicroUsd: usd(24),
-    });
+    await allocate(24);
     const second = await keys.ensureMemberKey(member.id);
 
     expect(second.keyId).not.toBe(first.keyId);
     const budget = await orgModel.getMemberBudget(member.id);
-    // $4 raw already spent, billed at 1.2x, frozen before the new baseline.
-    expect(Number(budget?.billedUsageBeforeBaselineMicroUsd)).toBe(usd(4.8));
+    // $4 raw already spent, billed at 1.25x, frozen before the new baseline.
+    expect(Number(budget?.billedUsageBeforeBaselineMicroUsd)).toBe(usd(5));
     expect(Number(budget?.usageBaselineMicroUsd)).toBe(0);
-    // The replacement covers only what the cycle has left: ($24 − $4.8) / 1.2.
-    expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(16));
+    // The replacement covers only what the cycle has left: ($24 − $5) / 1.25.
+    expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(15.2));
   });
 
   it('freezes a disabled member key by secret and unfreezes it once the budget is active', async () => {
@@ -748,7 +744,7 @@ describe('immutable-limit provider — member budgets', () => {
     const settled = await keys.settleMemberPeriod(member.id);
 
     expect(settled?.nextCycleBaselineMicroUsd).toBe(usd(3));
-    expect(settled?.usageMicroUsd).toBe(usd(3.6));
+    expect(settled?.usageMicroUsd).toBe(usd(3.75));
     expect(provider.frozen.has(created.keyId!)).toBe(true);
   });
 
@@ -763,9 +759,9 @@ describe('immutable-limit provider — member budgets', () => {
 
     const reclaimed = await keys.reclaimMemberKey({ orgId: org.id, orgMemberId: member.id });
 
-    // $12 cap − $3 raw × 1.2.
-    expect(reclaimed?.remainingMicroUsd).toBe(usd(8.4));
-    expect(reclaimed?.usageMicroUsd).toBe(usd(3.6));
+    // $12 cap − $3 raw × 1.25.
+    expect(reclaimed?.remainingMicroUsd).toBe(usd(8.25));
+    expect(reclaimed?.usageMicroUsd).toBe(usd(3.75));
     expect(provider.frozen.has(created.keyId!)).toBe(true);
   });
 
@@ -788,7 +784,7 @@ describe('immutable-limit provider — member budgets', () => {
   });
 
   describe('R1 fallback when the frozen key cannot be read', () => {
-    /** A removed member whose $3 raw ($3.60 billed) was synced before removal. */
+    /** A removed member whose $3 raw ($3.75 billed) was synced before removal. */
     const removedAfterSync = async () => {
       const provider = new RevocableImmutableProvider();
       const keys = new AicoOpenRouterKeyService(db, provider);
@@ -819,9 +815,9 @@ describe('immutable-limit provider — member budgets', () => {
       await reclaimJob(org.id, member.id);
       await processKeyOutbox(db, { keyService: keys });
 
-      // $12 cap − $3.60 synced usage.
+      // $12 cap − $3.75 synced usage.
       const after = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
-      expect(after).toBe(before + usd(8.4));
+      expect(after).toBe(before + usd(8.25));
       expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('settled');
       const ledgerRow = await db.query.walletTransactions.findFirst({
         where: eq(walletTransactions.orgMemberId, member.id),
@@ -832,8 +828,8 @@ describe('immutable-limit provider — member budgets', () => {
         estimatedReclaim: {
           capMicroUsd: usd(12),
           pendingMicroUsd: 0,
-          refundedMicroUsd: usd(8.4),
-          settledUsageMicroUsd: usd(3.6),
+          refundedMicroUsd: usd(8.25),
+          settledUsageMicroUsd: usd(3.75),
         },
       });
       const alert = await db.query.aicoSecurityAlertState.findFirst({
@@ -875,8 +871,8 @@ describe('immutable-limit provider — member budgets', () => {
 
       const reclaimed = await keys.reclaimMemberKey({ orgId: org.id, orgMemberId: member.id });
 
-      expect(reclaimed?.remainingMicroUsd).toBe(usd(8.4));
-      expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.4));
+      expect(reclaimed?.remainingMicroUsd).toBe(usd(8.25));
+      expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.25));
     });
 
     it.each([
@@ -915,9 +911,9 @@ describe('immutable-limit provider — member budgets', () => {
         await reclaimJob(org.id, member.id);
         await processKeyOutbox(db, { keyService: keys });
 
-        // $12 cap − $3.60 used — never the $116.40 the key still reports.
+        // $12 cap − $3.75 used — never the $121.25 the key still reports.
         expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(
-          before + usd(8.4),
+          before + usd(8.25),
         );
         const alert = await db.query.aicoSecurityAlertState.findFirst({
           where: eq(aicoSecurityAlertState.id, `reclaim.refund_over_cap:${member.id}`),
@@ -933,7 +929,7 @@ describe('immutable-limit provider — member budgets', () => {
 
           const reclaimed = await keys.reclaimMemberKey({ orgId: org.id, orgMemberId: member.id });
 
-          expect(reclaimed?.remainingMicroUsd).toBe(usd(116.4));
+          expect(reclaimed?.remainingMicroUsd).toBe(usd(121.25));
         } finally {
           flags.AICO_FIX_SA_RECLAIM_GUARD = true;
         }
@@ -995,7 +991,7 @@ describe('immutable-limit provider — member budgets', () => {
         });
 
         expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(
-          before + usd(8.4),
+          before + usd(8.25),
         );
       });
     });
@@ -1038,7 +1034,7 @@ describe('immutable-limit provider — member budgets', () => {
 
         const reclaimed = await keys.reclaimMemberKey({ orgId: org.id, orgMemberId: member.id });
 
-        expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.4));
+        expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.25));
       });
 
       it('AICO_FIX_SA_RECLAIM_GUARD=0 restores the estimate on a refused freeze', async () => {
@@ -1050,7 +1046,7 @@ describe('immutable-limit provider — member budgets', () => {
 
           const reclaimed = await keys.reclaimMemberKey({ orgId: org.id, orgMemberId: member.id });
 
-          expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.4));
+          expect(reclaimed?.estimated?.refundedMicroUsd).toBe(usd(8.25));
         } finally {
           flags.AICO_FIX_SA_RECLAIM_GUARD = true;
         }
@@ -1082,13 +1078,35 @@ describe('immutable-limit provider — member budgets', () => {
     });
     expect(job?.status).toBe('succeeded');
     expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('settled');
-    expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(before + usd(8.4));
+    expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(
+      before + usd(8.25),
+    );
+  });
+
+  it('carries old-rate usage into a replacement metered at the active rate', async () => {
+    const provider = new ImmutableProvider();
+    const keys = new AicoOpenRouterKeyService(db, provider);
+    const { allocate, member, orgModel } = await setupMember();
+    const first = await keys.ensureMemberKey(member.id);
+    await db
+      .update(memberBudgets)
+      .set({ checkpointMultiplierBp: 12_000 })
+      .where(eq(memberBudgets.orgMemberId, member.id));
+    provider.spend(first.keyId!, 4);
+    await allocate(24);
+
+    const next = await keys.ensureMemberKey(member.id);
+    expect(next.keyId).not.toBe(first.keyId);
+    expect(provider.keys.get(next.keyId!)!.limitUsd).toBe(15.36);
+    expect((await orgModel.getMemberBudget(member.id))?.checkpointMultiplierBp).toBe(12_500);
+    provider.spend(next.keyId!, 1);
+    expect((await keys.syncMemberCycleUsage(member.id))?.settledUsageMicroUsd).toBe(usd(6.05));
   });
 
   it("a re-allocated member gets a key sized to the cap, not the old key's lifetime baseline", async () => {
     const provider = new RevocableImmutableProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
-    const { member, org, orgModel } = await setupMember();
+    const { allocate, member, orgModel } = await setupMember();
     await keys.ensureMemberKey(member.id);
     // The state a reclaim leaves after many renewals moved the baseline onto
     // the old key's lifetime counter: key cleared, checkpoint kept.
@@ -1106,24 +1124,18 @@ describe('immutable-limit provider — member budgets', () => {
       })
       .where(eq(memberBudgets.orgMemberId, member.id));
 
-    await orgModel.allocateMemberCredit({
-      createdByUserId: userId,
-      orgId: org.id,
-      orgMemberId: member.id,
-      period: 'daily',
-      periodAmountMicroUsd: usd(12),
-    });
+    await allocate(12);
     const created = await keys.ensureMemberKey(member.id);
 
-    // $12 at 1.2x buys $10 raw on a key whose counter starts at zero.
-    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(10);
+    // $12 at 1.25x buys $9.60 raw on a key whose counter starts at zero.
+    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(9.6);
     const budget = await orgModel.getMemberBudget(member.id);
     expect(Number(budget?.usageBaselineMicroUsd)).toBe(0);
-    expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(10));
+    expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(9.6));
     // Spend on the new key is metered from its first dollar.
     provider.spend(created.keyId!, 2);
     const synced = await keys.syncMemberCycleUsage(member.id);
-    expect(Number(synced?.settledUsageMicroUsd)).toBe(usd(2.4));
+    expect(Number(synced?.settledUsageMicroUsd)).toBe(usd(2.5));
   });
 
   it('a revoke that commits while renewal is settling is not refunded twice or re-activated', async () => {
@@ -1147,7 +1159,7 @@ describe('immutable-limit provider — member budgets', () => {
         createdByUserId: userId,
         orgId: org.id,
         orgMemberId,
-        remainingMicroUsd: usd(8.4),
+        remainingMicroUsd: usd(8.25),
       });
       return settled;
     };
@@ -1159,7 +1171,9 @@ describe('immutable-limit provider — member budgets', () => {
     expect(budget?.renewalStatus).toBe('settled');
     expect(Number(budget?.periodAmountMicroUsd)).toBe(0);
     // Credited once, by the revoke — not again by the renewal.
-    expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(before + usd(8.4));
+    expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(
+      before + usd(8.25),
+    );
   });
 
   it('a revoke that commits before renewal marks the batch pending keeps the budget settled', async () => {
@@ -1254,9 +1268,9 @@ describe('immutable-limit provider — member budgets', () => {
   it('a member revoked after spending gets a key for the full re-allocated cap', async () => {
     const provider = new RevocableImmutableProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
-    const { member, org, orgModel } = await setupMember();
+    const { allocate, member, org, orgModel } = await setupMember();
     const first = await keys.ensureMemberKey(member.id);
-    // $9 raw of the $10 raw key: $10.80 billed of the $12 cap, synced and then
+    // $9 of the $9.60 raw limit costs $11.25 of the $12 cap, synced and then
     // revoked — the settled budget keeps that usage.
     provider.spend(first.keyId!, 9);
     await keys.syncMemberCycleUsage(member.id);
@@ -1264,25 +1278,19 @@ describe('immutable-limit provider — member budgets', () => {
     await orgModel.reclaimMemberRemainingCredit({
       orgId: org.id,
       orgMemberId: member.id,
-      remainingMicroUsd: usd(1.2),
+      remainingMicroUsd: usd(0.75),
     });
     expect(Number((await orgModel.getMemberBudget(member.id))?.settledUsageMicroUsd)).toBe(
-      usd(10.8),
+      usd(11.25),
     );
 
     // Less than the closed cycle already spent: before R7 this minted nothing.
-    await orgModel.allocateMemberCredit({
-      createdByUserId: userId,
-      orgId: org.id,
-      orgMemberId: member.id,
-      period: 'daily',
-      periodAmountMicroUsd: usd(6),
-    });
+    await allocate(6);
     const created = await keys.ensureMemberKey(member.id);
 
     expect(created.created).toBe(true);
-    // $6 at 1.2x is $5 raw, all of it spendable on the new key.
-    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(5);
+    // The new key has $4.80 in raw capacity for a $6 cap.
+    expect(provider.keys.get(created.keyId!)!.limitUsd).toBe(4.8);
   });
 
   it('never renews a member who is being removed', async () => {
@@ -1328,22 +1336,16 @@ describe('immutable-limit provider — member budgets', () => {
   it('deletes the retired member key once its replacement is persisted', async () => {
     const provider = new RevocableImmutableProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
-    const { member, org, orgModel } = await setupMember();
+    const { allocate, member, orgModel } = await setupMember();
     const first = await keys.ensureMemberKey(member.id);
     provider.spend(first.keyId!, 4);
-    await orgModel.allocateMemberCredit({
-      createdByUserId: userId,
-      orgId: org.id,
-      orgMemberId: member.id,
-      period: 'daily',
-      periodAmountMicroUsd: usd(24),
-    });
+    await allocate(24);
 
     const second = await keys.ensureMemberKey(member.id);
 
     expect([...provider.keys.keys()]).toEqual([second.keyId]);
     expect(Number((await orgModel.getMemberBudget(member.id))?.managedKeyLimitMicroUsd)).toBe(
-      usd(16),
+      usd(15.2),
     );
   });
 
@@ -1355,19 +1357,73 @@ describe('immutable-limit provider — member budgets', () => {
       resizeFlag.AICO_CVC_RESIZE_IN_PLACE = false;
     });
 
+    it('preserves previous charges when a live counter moves to the CVC rate', async () => {
+      const provider = new ResizableProvider();
+      const keys = new AicoOpenRouterKeyService(db, provider);
+      const { member, orgModel } = await setupMember();
+      const first = await keys.ensureMemberKey(member.id);
+      await db
+        .update(memberBudgets)
+        .set({ checkpointMultiplierBp: 12_000 })
+        .where(eq(memberBudgets.orgMemberId, member.id));
+      provider.spend(first.keyId!, 4);
+
+      // A failed read must not reprice the counter or resize the key on a guess.
+      provider.readFails = true;
+      expect(await keys.ensureMemberKey(member.id)).toMatchObject({
+        created: false,
+        keyId: first.keyId,
+        unverified: true,
+      });
+      expect(provider.resizes).toHaveLength(0);
+      expect((await orgModel.getMemberBudget(member.id))?.checkpointMultiplierBp).toBe(12_000);
+
+      provider.readFails = false;
+      expect((await keys.ensureMemberKey(member.id)).keyId).toBe(first.keyId);
+      // $4 raw already spent at 1.20x leaves $7.20 billed, or $5.76 raw, for future calls.
+      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(9.76);
+      expect(await orgModel.getMemberBudget(member.id)).toMatchObject({
+        billedUsageBeforeBaselineMicroUsd: usd(4.8),
+        checkpointMultiplierBp: 12_500,
+        usageBaselineMicroUsd: usd(4),
+      });
+      provider.spend(first.keyId!, 1);
+      expect((await keys.syncMemberCycleUsage(member.id))?.settledUsageMicroUsd).toBe(usd(6.05));
+    });
+
+    it('keeps a replacement key when a late resize responds for the old key', async () => {
+      const provider = new ResizableProvider();
+      const keys = new AicoOpenRouterKeyService(db, provider);
+      const { allocate, member, orgModel } = await setupMember();
+      await keys.ensureMemberKey(member.id);
+      await allocate(24);
+      const resize = provider.resizeKey;
+      provider.resizeKey = async (params) => {
+        const reply = await resize(params);
+        await orgModel.updateMemberOpenRouterKey({
+          ciphertext: 'replacement',
+          keyId: 'new-key',
+          managedKeyLimitMicroUsd: usd(8),
+          orgMemberId: member.id,
+        });
+        return reply;
+      };
+
+      expect((await keys.ensureMemberKey(member.id)).unverified).toBe(true);
+      expect(await orgModel.getMemberBudget(member.id)).toMatchObject({
+        managedKeyLimitMicroUsd: usd(8),
+        openrouterKeyCiphertext: 'replacement',
+        openrouterKeyId: 'new-key',
+      });
+    });
+
     it('a raised cap resizes the same key and keeps the checkpoint on its counter', async () => {
       const provider = new ResizableProvider();
       const keys = new AicoOpenRouterKeyService(db, provider);
-      const { member, org, orgModel } = await setupMember();
+      const { allocate, member, orgModel } = await setupMember();
       const first = await keys.ensureMemberKey(member.id);
       provider.spend(first.keyId!, 4);
-      await orgModel.allocateMemberCredit({
-        createdByUserId: userId,
-        orgId: org.id,
-        orgMemberId: member.id,
-        period: 'daily',
-        periodAmountMicroUsd: usd(24),
-      });
+      await allocate(24);
 
       const again = await keys.ensureMemberKey(member.id);
 
@@ -1377,32 +1433,26 @@ describe('immutable-limit provider — member budgets', () => {
       // No rotation: nothing frozen into the checkpoint, the counter carries on.
       expect(Number(budget?.usageBaselineMicroUsd ?? 0)).toBe(0);
       expect(Number(budget?.billedUsageBeforeBaselineMicroUsd ?? 0)).toBe(0);
-      // $24 at 1.2x buys $20 raw on the same counter — the $4 already used included.
-      expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(20));
-      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(20);
+      // $24 at 1.25x buys $19.20 raw on the same counter — the $4 already used included.
+      expect(Number(budget?.managedKeyLimitMicroUsd)).toBe(usd(19.2));
+      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(19.2);
     });
 
     it('a cut cap reduces the same key, never below what it already used', async () => {
       const provider = new ResizableProvider();
       const keys = new AicoOpenRouterKeyService(db, provider);
-      const { member, org, orgModel } = await setupMember();
+      const { allocate, member, orgModel } = await setupMember();
       const first = await keys.ensureMemberKey(member.id);
       provider.spend(first.keyId!, 4);
-      await orgModel.allocateMemberCredit({
-        createdByUserId: userId,
-        orgId: org.id,
-        orgMemberId: member.id,
-        period: 'daily',
-        periodAmountMicroUsd: usd(6),
-      });
+      await allocate(6);
 
       await keys.ensureMemberKey(member.id);
 
       expect(provider.keys.size).toBe(1);
-      // $6 at 1.2x is $5 raw; the key keeps the $4 it spent and $1 of headroom.
-      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(5);
+      // The $6 cap covers $4 already spent and $0.80 of unused raw capacity.
+      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(4.8);
       expect(Number((await orgModel.getMemberBudget(member.id))?.managedKeyLimitMicroUsd)).toBe(
-        usd(5),
+        usd(4.8),
       );
     });
 
@@ -1427,8 +1477,8 @@ describe('immutable-limit provider — member budgets', () => {
       const again = await keys.ensureMemberKey(member.id);
 
       expect(again.keyId).toBe(first.keyId);
-      // The new cycle's $10 raw sits on top of the $3 the old one used.
-      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(13);
+      // The new cycle's $9.60 raw sits on top of the $3 the old one used.
+      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(12.6);
       // Nothing spent yet this cycle, even though the key's counter reads $3.
       const synced = await keys.syncMemberCycleUsage(member.id);
       expect(Number(synced?.settledUsageMicroUsd)).toBe(0);
@@ -1448,12 +1498,12 @@ describe('immutable-limit provider — member budgets', () => {
       expect(outcome.status).toBe('reissued');
       expect(outcome.keyId).not.toBe(first.keyId);
       expect([...provider.keys.keys()]).toEqual([outcome.keyId]);
-      // $12 at 1.2x is $10 raw, $4 of it spent: the new key gets the $6 left.
-      expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(6);
+      // Of the $9.60 raw allowance, $4 is spent and $5.60 transfers to the new key.
+      expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(5.6);
       const budget = await orgModel.getMemberBudget(member.id);
       expect(budget?.openrouterKeyId).toBe(outcome.keyId);
       // The spend on the retired key is billed into the checkpoint, not forgotten.
-      expect(Number(budget?.billedUsageBeforeBaselineMicroUsd)).toBe(usd(4.8));
+      expect(Number(budget?.billedUsageBeforeBaselineMicroUsd)).toBe(usd(5));
     });
 
     it('leaves a budget that must not spend on its frozen key', async () => {
@@ -1487,8 +1537,8 @@ describe('admin key operations — personal wallet', () => {
 
     expect(outcome.status).toBe('reissued');
     expect([...provider.keys.keys()]).toEqual([outcome.keyId]);
-    // $12 at 1.2x bought $10 raw; $4 spent leaves $6 on the new key.
-    expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(6);
+    // The $12 deposit bought $9.60 raw. Spending $4 leaves $5.60 on the new key.
+    expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(5.6);
     const wallet = await readWallet();
     expect(wallet?.openrouterKeyId).toBe(outcome.keyId);
     expect(wallet?.rawUsageBeforeKeyMicroUsd).toBe(usd(4));
@@ -1522,6 +1572,38 @@ describe('admin key operations — personal wallet', () => {
       resizeFlag.AICO_CVC_RESIZE_IN_PLACE = false;
     });
 
+    it.each(['raise', 'shrink'])(
+      'preserves a replacement personal key during a late %s',
+      async (operation) => {
+        resizeFlag.AICO_CVC_RESIZE_IN_PLACE = true;
+        const provider = new ResizableProvider();
+        const keys = new AicoOpenRouterKeyService(db, provider);
+        await creditUser(12);
+        await keys.ensureUserKey(userId);
+        if (operation === 'shrink') await debit(6);
+        else await creditUser(12);
+        const resize = provider.resizeKey;
+        provider.resizeKey = async (params) => {
+          const reply = await resize(params);
+          await new AicoBillingModel(db).updateUserOpenRouterKey({
+            ciphertext: 'replacement',
+            keyId: 'new-key',
+            managedKeyLimitMicroUsd: usd(8),
+            userId,
+          });
+          return reply;
+        };
+        if (operation === 'shrink')
+          expect((await keys.shrinkUserKey(userId)).status).toBe('ambiguous');
+        else expect((await keys.ensureUserKey(userId)).unverified).toBe(true);
+        expect(await readWallet()).toMatchObject({
+          managedKeyLimitMicroUsd: usd(8),
+          openrouterKeyCiphertext: 'replacement',
+          openrouterKeyId: 'new-key',
+        });
+      },
+    );
+
     it('reduces the same key in place', async () => {
       resizeFlag.AICO_CVC_RESIZE_IN_PLACE = true;
       const provider = new ResizableProvider();
@@ -1535,9 +1617,9 @@ describe('admin key operations — personal wallet', () => {
         keyId: first.keyId,
         status: 'resized',
       });
-      // Half the grant gone: $10 raw of capacity becomes $5.
-      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(5);
-      expect((await readWallet())?.managedKeyLimitMicroUsd).toBe(usd(5));
+      // Removing half the grant reduces raw capacity from $9.60 to $4.80.
+      expect(provider.keys.get(first.keyId!)!.limitUsd).toBe(4.8);
+      expect((await readWallet())?.managedKeyLimitMicroUsd).toBe(usd(4.8));
     });
 
     it('freezes the key when a debit leaves nothing unspent and the limit cannot move', async () => {
@@ -1546,13 +1628,13 @@ describe('admin key operations — personal wallet', () => {
       await creditUser(12);
       const first = await keys.ensureUserKey(userId);
       provider.spend(first.keyId!, 2);
-      // Persist the $2.40 billed spend so the debit sees what is available.
+      // Persist the $2.50 billed spend so the debit sees what is available.
       await keys.getUserRemaining(userId, { persist: true });
-      await debit(9.6);
+      await debit(9.5);
 
       await keys.shrinkUserKey(userId);
 
-      // The old key still had $8 raw of headroom upstream; leaving it live
+      // The old key still had $7.60 raw of headroom upstream; leaving it live
       // would let the user spend exactly what was just taken back.
       expect(provider.frozen.has(first.keyId!)).toBe(true);
     });
@@ -1569,8 +1651,8 @@ describe('admin key operations — personal wallet', () => {
 
       expect(outcome.status).toBe('reissued');
       expect([...provider.keys.keys()]).toEqual([outcome.keyId]);
-      // $5 raw left, $2 already spent on the retired key.
-      expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(3);
+      // Of the $4.80 raw capacity, $2 was already spent on the retired key.
+      expect(provider.keys.get(outcome.keyId!)!.limitUsd).toBe(2.8);
     });
   });
 });
@@ -1661,40 +1743,6 @@ describe('Stage C: a key follows the money', () => {
   });
 
   describe('R8: a cut cap the key could not follow', () => {
-    const setupMember = async () => {
-      const orgModel = new OrganizationModel(db);
-      const org = await orgModel.createOrganization({ name: 'C Org', ownerUserId: userId });
-      await orgModel.addManualCredit({
-        amountMicroUsd: usd(100),
-        amountToman: 5_000_000,
-        createdByUserId: userId,
-        fxRateTomanPerUsd: 50_000,
-        orgId: org.id,
-      });
-      const invite = await orgModel.createInvite({
-        identifierType: 'email',
-        identifierValue: 'imm-member@example.com',
-        invitedByUserId: userId,
-        orgId: org.id,
-        role: 'member',
-      });
-      const { member } = await orgModel.acceptInvite({
-        email: 'imm-member@example.com',
-        token: invite.token,
-        userId: memberUserId,
-      });
-      const allocate = (amountUsd: number) =>
-        orgModel.allocateMemberCredit({
-          createdByUserId: userId,
-          orgId: org.id,
-          orgMemberId: member.id,
-          period: 'daily',
-          periodAmountMicroUsd: usd(amountUsd),
-        });
-      await allocate(12);
-      return { allocate, member, org, orgModel };
-    };
-
     it('replaces a key that kept refunded headroom when the limit cannot move', async () => {
       const provider = new RevocableImmutableProvider();
       const keys = new AicoOpenRouterKeyService(db, provider);
@@ -1704,13 +1752,13 @@ describe('Stage C: a key follows the money', () => {
 
       const again = await keys.ensureMemberKey(member.id);
 
-      // $6 at 1.2x is $5 raw; the old key still carried $10 the org was refunded.
+      // The new $6 cap buys $4.80 raw. The old key still carried $9.60.
       expect(again.created).toBe(true);
       expect(again.keyId).not.toBe(first.keyId);
       expect([...provider.keys.keys()]).toEqual([again.keyId]);
-      expect(provider.keys.get(again.keyId!)!.limitUsd).toBe(5);
+      expect(provider.keys.get(again.keyId!)!.limitUsd).toBe(4.8);
       expect(Number((await orgModel.getMemberBudget(member.id))?.managedKeyLimitMicroUsd)).toBe(
-        usd(5),
+        usd(4.8),
       );
     });
 
@@ -1848,38 +1896,6 @@ describe('Stage D: usage sync against a budget that moved on', () => {
     }
   }
 
-  const setupMember = async () => {
-    const orgModel = new OrganizationModel(db);
-    const org = await orgModel.createOrganization({ name: 'Sync Org', ownerUserId: userId });
-    await orgModel.addManualCredit({
-      amountMicroUsd: usd(100),
-      amountToman: 5_000_000,
-      createdByUserId: userId,
-      fxRateTomanPerUsd: 50_000,
-      orgId: org.id,
-    });
-    const invite = await orgModel.createInvite({
-      identifierType: 'email',
-      identifierValue: 'imm-member@example.com',
-      invitedByUserId: userId,
-      orgId: org.id,
-      role: 'member',
-    });
-    const { member } = await orgModel.acceptInvite({
-      email: 'imm-member@example.com',
-      token: invite.token,
-      userId: memberUserId,
-    });
-    await orgModel.allocateMemberCredit({
-      createdByUserId: userId,
-      orgId: org.id,
-      orgMemberId: member.id,
-      period: 'daily',
-      periodAmountMicroUsd: usd(12),
-    });
-    return { member, orgModel };
-  };
-
   it('D5: a sync that read the key before a renewal does not write the old cycle into the new one', async () => {
     const provider = new BusyProvider();
     const keys = new AicoOpenRouterKeyService(db, provider);
@@ -1916,7 +1932,7 @@ describe('Stage D: usage sync against a budget that moved on', () => {
     await keys.syncMemberCycleUsage(member.id);
 
     expect(Number((await orgModel.getMemberBudget(member.id))?.settledUsageMicroUsd)).toBe(
-      usd(3.6),
+      usd(3.75),
     );
   });
 });

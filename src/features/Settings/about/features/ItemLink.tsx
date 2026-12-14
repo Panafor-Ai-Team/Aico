@@ -1,5 +1,5 @@
-import { Flexbox, Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { productLink } from '@lobechat/const/url';
+import { cssVar, Flexbox, Icon } from '@lobehub/ui';
 import { type LucideIcon } from 'lucide-react';
 import { SquareArrowOutUpRight } from 'lucide-react';
 import { memo } from 'react';
@@ -12,6 +12,7 @@ export interface ItemLinkProps {
 }
 
 const ItemLink = memo<ItemLinkProps>(({ label, href }) => {
+  if (!productLink(href)) return null;
   return (
     <a href={href} rel="noreferrer" style={{ color: 'inherit' }} target="_blank">
       <Flexbox horizontal align={'center'} gap={8}>

@@ -18,7 +18,7 @@ vi.mock('@/features/EditorModal', () => ({
   openEditorModal: mockOpenEditorModal,
 }));
 
-vi.mock('@lobehub/ui/base-ui', () => ({
+vi.mock('@lobehub/ui', () => ({
   toast: { error: mockToastError },
 }));
 

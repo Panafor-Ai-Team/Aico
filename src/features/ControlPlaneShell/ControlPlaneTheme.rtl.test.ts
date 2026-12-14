@@ -14,8 +14,7 @@ describe('ControlPlaneTheme RTL chrome', () => {
     'utf8',
   );
 
-  it('mounts GlobalStyle so tab pills align under dir=rtl', () => {
-    expect(source).toContain("from '@/styles'");
-    expect(source).toContain('<GlobalStyle />');
+  it('loads global.css so tab pills align under dir=rtl', () => {
+    expect(source).toContain("import '@/styles/global.css';");
   });
 });

@@ -1,13 +1,14 @@
-import { getLocalizedBrandingInboxName } from '@lobechat/business-const';
-import { DEFAULT_AVATAR, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { INBOX_SESSION_ID } from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
-import { Avatar, preventDefault } from '@lobehub/ui';
+import { preventDefault } from '@lobehub/ui';
 import { Command } from 'cmdk';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import AgentAvatar from '@/components/AgentAvatar';
+import Avatar from '@/components/Avatar';
 import { useAgentStore } from '@/store/agent';
-import { builtinAgentSelectors } from '@/store/agent/selectors/builtinAgentSelectors';
+import { agentSelectors, builtinAgentSelectors } from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
 
@@ -15,11 +16,12 @@ import { useCommandMenuContext } from './CommandMenuContext';
 import { styles } from './styles';
 
 const AskAgentCommands = memo(() => {
-  const { t, i18n } = useTranslation('common');
-  const inboxName = getLocalizedBrandingInboxName(i18n.language);
+  const { t } = useTranslation('common');
   const { search, setSearch, setSelectedAgent } = useCommandMenuContext();
 
   const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
+  const inboxTitle = useAgentStore(agentSelectors.inboxAgentDisplayName);
+  const inboxAvatar = useAgentStore(agentSelectors.inboxAgentAvatar);
   const allAgents = useHomeStore(homeAgentListSelectors.allAgents);
 
   // Check if search starts with "@"
@@ -33,7 +35,10 @@ const AskAgentCommands = memo(() => {
 
   // Filter agents based on the query after "@"
   const filteredAgents = useMemo(() => {
-    const agents = allAgents.filter((item) => item.type === 'agent');
+    // Lobe AI has its own fixed `@` row, so its list item is left out.
+    const agents = allAgents.filter(
+      (item) => item.type === 'agent' && item.slug !== INBOX_SESSION_ID,
+    );
     if (!mentionQuery) {
       return agents.slice(0, 10);
     }
@@ -58,20 +63,20 @@ const AskAgentCommands = memo(() => {
   if (!isAtMention) return null;
 
   // Check if the default assistant matches the query
-  const showLobeAI = !mentionQuery || inboxName.toLowerCase().includes(mentionQuery.toLowerCase());
+  const showLobeAI = !mentionQuery || inboxTitle.toLowerCase().includes(mentionQuery.toLowerCase());
 
   return (
     <Command.Group heading={t('cmdk.mentionAgent')}>
-      {/* @default assistant option */}
+      {/* @<default assistant> option */}
       {showLobeAI && (
         <Command.Item
           value="@lobe-ai"
           onMouseDown={preventDefault}
-          onSelect={() => handleAgentSelect(inboxAgentId, inboxName, DEFAULT_INBOX_AVATAR)}
+          onSelect={() => handleAgentSelect(inboxAgentId, inboxTitle, inboxAvatar)}
         >
-          <Avatar emojiScaleWithBackground avatar={DEFAULT_INBOX_AVATAR} shape="square" size={18} />
+          <Avatar emojiScaleWithBackground avatar={inboxAvatar} shape="square" size={18} />
           <div className={styles.itemContent}>
-            <div className={styles.itemLabel}>@{inboxName}</div>
+            <div className={styles.itemLabel}>@{inboxTitle}</div>
           </div>
         </Command.Item>
       )}
@@ -86,13 +91,14 @@ const AskAgentCommands = memo(() => {
             handleAgentSelect(
               agent.id,
               agentDisplayName(agent, t('defaultAgent')),
-              typeof agent.avatar === 'string' ? agent.avatar : DEFAULT_AVATAR,
+              typeof agent.avatar === 'string' ? agent.avatar : '',
             )
           }
         >
-          <Avatar
-            emojiScaleWithBackground
-            avatar={typeof agent.avatar === 'string' ? agent.avatar : DEFAULT_AVATAR}
+          <AgentAvatar
+            agentId={agent.id}
+            avatar={typeof agent.avatar === 'string' ? agent.avatar : undefined}
+            name={agentDisplayName(agent, t('defaultAgent'))}
             shape="square"
             size={18}
           />

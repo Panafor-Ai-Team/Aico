@@ -22,11 +22,13 @@ describe('getMarketBaseUrl', () => {
     expect(getMarketBaseUrl()).toBe('https://market.example.com');
   });
 
-  it('falls back to the build-time URL, then upstream', () => {
+  it('only enables sign-in on a configured independent market', () => {
     vi.stubEnv('NEXT_PUBLIC_MARKET_BASE_URL', 'https://baked.example.com');
     expect(getMarketBaseUrl()).toBe('https://baked.example.com');
 
     vi.stubEnv('NEXT_PUBLIC_MARKET_BASE_URL', '');
-    expect(getMarketBaseUrl()).toBe('https://market.lobehub.com');
+    expect(getMarketBaseUrl()).toBeUndefined();
+    setInjected('https://market.lobehub.com');
+    expect(getMarketBaseUrl()).toBeUndefined();
   });
 });

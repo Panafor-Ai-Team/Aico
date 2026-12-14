@@ -15,9 +15,9 @@ type ReasoningEffortLevel = (typeof REASONING_EFFORT_LEVELS)[number];
  * (`reasoning_effort`). Callers use it to skip rendering their own wrapper.
  */
 export const useSupportsReasoningEffort = (model?: string, provider?: string) =>
-  useAiInfraStore(aiModelSelectors.modelExtendParams(model ?? '', provider ?? ''))?.includes(
-    'reasoningEffort',
-  ) ?? false;
+  Boolean(
+    useAiInfraStore(aiModelSelectors.modelReasoningEffortSettings(model ?? '', provider ?? '')),
+  );
 
 /**
  * Read and write the thinking level (`chatConfig.reasoningEffort`) of one agent.

@@ -1,9 +1,9 @@
-import { Block, Icon, InputPassword, Text } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { Form } from 'antd';
+import { Block, Button, Icon, InputPassword, Text } from '@lobehub/ui';
+import { Form } from '@lobehub/ui/form';
 import { Lock } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
+import InlineErrorText from '@/components/InlineErrorText';
 import { PASSWORD_MIN_LENGTH } from '@/libs/better-auth/plugins/password-policy';
 
 import { useResetPassword } from './useResetPassword';
@@ -20,7 +20,7 @@ export const ResetPasswordContent = ({
   onSuccessRedirect,
 }: ResetPasswordContentProps) => {
   const { t } = useTranslation('auth');
-  const { form, handleResetPassword, loading } = useResetPassword({
+  const { form, formError, loading } = useResetPassword({
     email,
     onSuccessRedirect,
     token,
@@ -30,30 +30,25 @@ export const ResetPasswordContent = ({
     return (
       <Block padding={24}>
         <Text align={'center'} fontSize={16}>
-          {t('betterAuth.resetPassword.invalidToken')}
+          {t('betterAuth.resetPassword.linkExpired')}
         </Text>
       </Block>
     );
   }
 
   return (
-    <Form form={form} layout="vertical" onFinish={handleResetPassword}>
-      <Form.Item
+    <Form form={form} gap={0} layout="vertical">
+      <Form.Field
         name="newPassword"
-        rules={[
-          { message: t('betterAuth.errors.passwordRequired'), required: true },
-          { message: t('betterAuth.errors.passwordMinLength'), min: PASSWORD_MIN_LENGTH },
-          { max: 64, message: t('betterAuth.errors.passwordMaxLength') },
-          {
-            message: t('betterAuth.errors.passwordFormat'),
-            validator: (_, value) => {
-              if (!value) return Promise.resolve();
-              const hasLetter = /[a-z]/i.test(value);
-              const hasNumber = /\d/.test(value);
-              return hasLetter && hasNumber ? Promise.resolve() : Promise.reject();
-            },
-          },
-        ]}
+        style={{ gap: 0, paddingBlock: '0 24px' }}
+        validate={(value: string) => {
+          if (!value) return t('betterAuth.errors.passwordRequired');
+          if (value.length < PASSWORD_MIN_LENGTH) return t('betterAuth.errors.passwordMinLength');
+          if (value.length > 64) return t('betterAuth.errors.passwordMaxLength');
+          const hasLetter = /[a-z]/i.test(value);
+          const hasNumber = /\d/.test(value);
+          if (!hasLetter || !hasNumber) return t('betterAuth.errors.passwordFormat');
+        }}
       >
         <InputPassword
           autoComplete="new-password"
@@ -68,19 +63,15 @@ export const ResetPasswordContent = ({
             />
           }
         />
-      </Form.Item>
-      <Form.Item
-        dependencies={['newPassword']}
+      </Form.Field>
+      <Form.Field
+        deps={['newPassword']}
         name="confirmPassword"
-        rules={[
-          { message: t('betterAuth.resetPassword.confirmPasswordRequired'), required: true },
-          ({ getFieldValue }) => ({
-            validator(_, value) {
-              if (!value || getFieldValue('newPassword') === value) return Promise.resolve();
-              return Promise.reject(new Error(t('betterAuth.resetPassword.passwordMismatch')));
-            },
-          }),
-        ]}
+        style={{ gap: 0, paddingBlock: '0 24px' }}
+        validate={(value: string, values: { newPassword: string }) => {
+          if (!value) return t('betterAuth.resetPassword.confirmPasswordRequired');
+          if (values.newPassword !== value) return t('betterAuth.resetPassword.passwordMismatch');
+        }}
       >
         <InputPassword
           autoComplete="new-password"
@@ -95,12 +86,11 @@ export const ResetPasswordContent = ({
             />
           }
         />
-      </Form.Item>
-      <Form.Item style={{ marginBottom: 0 }}>
-        <Button block htmlType="submit" loading={loading} size="large" type="primary">
-          {t('betterAuth.resetPassword.submit')}
-        </Button>
-      </Form.Item>
+      </Form.Field>
+      {formError && <InlineErrorText style={{ marginBlockEnd: 12 }}>{formError}</InlineErrorText>}
+      <Button block htmlType="submit" loading={loading} size="large" variant="primary">
+        {t('betterAuth.resetPassword.submit')}
+      </Button>
     </Form>
   );
 };

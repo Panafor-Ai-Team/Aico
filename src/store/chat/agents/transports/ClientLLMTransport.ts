@@ -183,9 +183,32 @@ class ClientLLMRetryPolicy implements LLMRetryPolicy {
     return resolveLLMRetryBudget(provider, CLIENT_LLM_RETRY_POLICY, error);
   }
 
-  async waitForRetry(delayMs: number): Promise<void> {
-    await sleep(delayMs);
-  }
+  /**
+   * Wakes early when the operation is aborted. `callLlm` re-checks for an
+   * interrupt right after this resolves, so Stop during a backoff (up to 30s
+   * between attempts) ends the run at once instead of keeping the spinner
+   * until the delay elapses.
+   *
+   * An arrow field because `callLlm` invokes it unbound.
+   */
+  waitForRetry = async (delayMs: number): Promise<void> => {
+    const signal = this.get().operations[this.operationId]?.abortController?.signal;
+    if (!signal) {
+      await sleep(delayMs);
+      return;
+    }
+    if (signal.aborted) return;
+
+    await new Promise<void>((resolve) => {
+      const wake = () => {
+        clearTimeout(timer);
+        signal.removeEventListener('abort', wake);
+        resolve();
+      };
+      const timer = setTimeout(wake, delayMs);
+      signal.addEventListener('abort', wake, { once: true });
+    });
+  };
 }
 
 interface ClientLLMTransportOptions {
@@ -254,7 +277,9 @@ export class ClientLLMTransport implements LLMTransport {
         onToolCallsUpdate: (tools) => this.dispatchMessage(assistantMessageId, { tools }),
         toggleToolCallingStreaming: this.context.get().internal_toggleToolCallingStreaming,
         transformToolCalls: (calls) =>
-          this.context.get().internal_transformToolCalls(calls, offeredToolNames),
+          this.context
+            .get()
+            .internal_transformToolCalls(calls, offeredToolNames, input.context.resolvedTools),
         uploadBase64Image: (data) =>
           getFileStoreState()
             .uploadBase64FileWithProgress(data)
@@ -286,7 +311,9 @@ export class ClientLLMTransport implements LLMTransport {
         },
         {
           ...modelParameters.options,
+          expectedPayer: operation.context.expectedPayer,
           metadata: this.context.metadata,
+          operationId: this.context.operationId,
           onErrorHandle: (error) => {
             streamError = createStreamExecutionError(error);
           },
@@ -389,6 +416,9 @@ export class ClientLLMTransport implements LLMTransport {
     let streamError: unknown;
 
     await chatService.getChatCompletion(payload as any, {
+      expectedPayer: this.context.get().operations[this.context.operationId]?.context.expectedPayer,
+      // Context-compression summaries bill under the run that triggered them.
+      operationId: this.context.operationId,
       onErrorHandle: (error) => {
         streamError = createStreamExecutionError(error);
         handlers?.onError?.(streamError);
@@ -408,6 +438,8 @@ export class ClientLLMTransport implements LLMTransport {
         if (streamChunk.type === 'reasoning') reasoning += streamChunk.text;
       },
       signal,
+      topicId:
+        this.context.get().operations[this.context.operationId]?.context.topicId ?? undefined,
     });
 
     if (streamError) throw streamError;

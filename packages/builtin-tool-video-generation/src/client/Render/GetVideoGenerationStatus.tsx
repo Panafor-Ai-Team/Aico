@@ -1,31 +1,58 @@
 'use client';
 
-import type { BuiltinRenderProps } from '@lobechat/types';
-import { Block } from '@lobehub/ui';
+import type { BuiltinRenderProps, VideoGenerationAsset } from '@lobechat/types';
+import { Alert, Block, Text } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import MessageVideo from '@/components/MessageVideo';
 
 import type { GetVideoGenerationStatusParams, GetVideoGenerationStatusState } from '../../types';
-import { VideoGenerationResult } from './GenerateVideo';
+
+const styles = stylex.create({
+  body: { display: 'flex', flexDirection: 'column', gap: '8px', padding: '12px' },
+  status: { fontFamily: cssVar.fontFamilyCode, fontSize: '12px', color: cssVar.colorTextSecondary },
+});
+
+const getAssetUrl = (state?: GetVideoGenerationStatusState) => {
+  const asset = state?.generation?.asset;
+  return asset?.url || asset?.originalUrl;
+};
+
+const getPosterUrl = (state?: GetVideoGenerationStatusState) => {
+  const asset = state?.generation?.asset as null | VideoGenerationAsset | undefined;
+  return asset?.coverUrl || asset?.thumbnailUrl;
+};
 
 export const GetVideoGenerationStatusRender = memo<
   BuiltinRenderProps<GetVideoGenerationStatusParams, GetVideoGenerationStatusState>
->(({ args, pluginState }) => {
-  const generationId = pluginState?.generationId || args?.generationId;
-  const asyncTaskId = pluginState?.asyncTaskId || args?.asyncTaskId;
-  if (!generationId || !asyncTaskId) return null;
+>(({ pluginError, pluginState }) => {
+  const { t } = useTranslation('plugin');
+  const url = getAssetUrl(pluginState);
+
+  if (pluginError) {
+    return (
+      <Alert
+        showIcon
+        description={pluginError.message}
+        title={t('builtins.lobe-video-generation.render.statusCheckFailed')}
+        type={'error'}
+      />
+    );
+  }
+
+  if (!pluginState) return null;
 
   return (
     <Block variant={'outlined'} width={'100%'}>
-      <VideoGenerationResult
-        key={`${generationId}-${asyncTaskId}`}
-        task={{
-          asset: pluginState?.generation?.asset,
-          asyncTaskId,
-          error: pluginState?.error,
-          generationId,
-          status: pluginState?.status,
-        }}
-      />
+      <div {...stylex.props(styles.body)}>
+        <Text as={'span'} className={stylex.props(styles.status).className}>
+          {t(`builtins.lobe-video-generation.render.status.${pluginState.status}`)}
+        </Text>
+        {url && <MessageVideo maxHeight={560} poster={getPosterUrl(pluginState)} src={url} />}
+      </div>
     </Block>
   );
 });

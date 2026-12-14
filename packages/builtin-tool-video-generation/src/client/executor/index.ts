@@ -14,9 +14,7 @@ import { videoService } from '@/services/video';
 import { getAgentStoreState } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
-import { filterHiddenProviderModels } from '@/utils/aiProvider';
 
-import { isVideoGenerationProvider } from '../../defaultModel';
 import { VideoGenerationExecutionRuntime } from '../../ExecutionRuntime';
 import { VideoGenerationManifest } from '../../manifest';
 import type {
@@ -24,83 +22,100 @@ import type {
   GetVideoGenerationStatusParams,
   GetVideoModelParametersParams,
   ListVideoModelsParams,
-  VideoGenerationCreateVideoResult,
   VideoGenerationModelSummary,
   VideoGenerationProviderModels,
 } from '../../types';
 import { VideoGenerationApiName } from '../../types';
 
-const normalizeModel = (
-  model: AiModelForSelect | AiProviderModelListItem,
-): VideoGenerationModelSummary => ({
+const normalizeStoreModel = (model: AiModelForSelect): VideoGenerationModelSummary => ({
+  approximatePricePerVideo: model.approximatePricePerVideo,
   description: model.description,
   displayName: model.displayName,
   id: model.id,
   parameters: model.parameters as VideoModelParamsSchema | undefined,
-  pricePerVideo: 'pricePerVideo' in model ? model.pricePerVideo : undefined,
+  pricePerVideo: model.pricePerVideo,
   pricing: model.pricing,
   releasedAt: model.releasedAt,
 });
 
-const withTotal = (providers: VideoGenerationProviderModels[]) => {
-  const nonEmpty = providers.filter((item) => item.models.length > 0);
-  return {
-    providers: nonEmpty,
-    totalModels: nonEmpty.reduce((sum, item) => sum + item.models.length, 0),
-  };
-};
+const normalizeRawModel = (model: AiProviderModelListItem): VideoGenerationModelSummary => ({
+  description: model.description,
+  displayName: model.displayName,
+  id: model.id,
+  parameters: model.parameters as VideoModelParamsSchema | undefined,
+  pricing: model.pricing,
+  releasedAt: model.releasedAt,
+});
 
-const createClientVideoGenerationRuntime = (topicVisibility?: 'private' | 'public') =>
-  new VideoGenerationExecutionRuntime({
+const toLimitedProviders = (
+  providers: VideoGenerationProviderModels[],
+  limit: number,
+): VideoGenerationProviderModels[] =>
+  providers.map((provider) => ({ ...provider, models: provider.models.slice(0, limit) }));
+
+const createClientVideoGenerationRuntime = (topicVisibility?: 'private' | 'public') => {
+  return new VideoGenerationExecutionRuntime({
     createGenerationTopic: (type, title) =>
       generationTopicService.createTopic(type, topicVisibility, title),
-    createVideo: async (payload) =>
-      (await videoService.createVideo(payload)) as VideoGenerationCreateVideoResult,
+    createVideo: (payload) => videoService.createVideo(payload),
     getGenerationStatus: async ({ asyncTaskId, generationId }) => {
       const result = await generationService.getGenerationStatus(generationId, asyncTaskId);
-      return { ...result, asyncTaskId, generationId };
+      return {
+        ...result,
+        asyncTaskId,
+        generationId,
+      };
     },
+    getVideoModelLatencies: (models) => videoService.getModelLatencies(models),
     listVideoModels: async ({ provider, limit }) => {
-      // Same surface as Create → Video in Aico mode: wallet-backed providers only.
-      const storeProviders = aiProviderSelectors
-        .enabledVideoModelList(getAiInfraStoreState())
-        .filter((item) => isVideoGenerationProvider(item.id))
-        .filter((item) => !provider || item.id === provider);
+      const storeProviders = aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState());
+      const filteredStoreProviders = provider
+        ? storeProviders.filter((item) => item.id === provider)
+        : storeProviders;
 
-      if (storeProviders.length > 0) {
-        return withTotal(
-          storeProviders.map((item) => ({
-            id: item.id,
-            models: item.children.slice(0, limit).map(normalizeModel),
-            name: item.name,
-          })),
-        );
+      const mappedStoreProviders: VideoGenerationProviderModels[] = filteredStoreProviders
+        .map((item) => ({
+          id: item.id,
+          models: item.children.map(normalizeStoreModel),
+          name: item.name,
+        }))
+        .filter((item) => item.models.length > 0);
+
+      if (mappedStoreProviders.length > 0) {
+        const providers = toLimitedProviders(mappedStoreProviders, limit);
+        return {
+          providers,
+          totalModels: providers.reduce((sum, item) => sum + item.models.length, 0),
+        };
       }
 
       const runtimeState = await aiProviderService.getAiProviderRuntimeState();
-      const hiddenBuiltinModels = runtimeState.hiddenBuiltinModels ?? [];
-      const enabledProviders = runtimeState.enabledVideoAiProviders
-        .filter((item) => isVideoGenerationProvider(item.id))
-        .filter((item) => !provider || item.id === provider);
-
+      const enabledProviders = provider
+        ? runtimeState.enabledVideoAiProviders.filter((item) => item.id === provider)
+        : runtimeState.enabledVideoAiProviders;
       const providers = await Promise.all(
         enabledProviders.map(async (item) => {
           const models = await aiModelService.getAiProviderModelList(item.id, {
             enabled: true,
+            limit,
             type: 'video',
           });
-          const visibleModels = filterHiddenProviderModels(models, item.id, hiddenBuiltinModels);
           return {
             id: item.id,
-            models: visibleModels.slice(0, limit).map(normalizeModel),
+            models: models.map(normalizeRawModel),
             name: item.name || item.id,
           };
         }),
       );
+      const nonEmptyProviders = providers.filter((item) => item.models.length > 0);
 
-      return withTotal(providers);
+      return {
+        providers: nonEmptyProviders,
+        totalModels: nonEmptyProviders.reduce((sum, item) => sum + item.models.length, 0),
+      };
     },
   });
+};
 
 class VideoGenerationExecutor extends BaseExecutor<typeof VideoGenerationApiName> {
   readonly identifier = VideoGenerationManifest.identifier;

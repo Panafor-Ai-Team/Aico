@@ -4,7 +4,7 @@ import { createServer, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
 
-import { MANAGED_AUTO_MODEL_ID, OPENROUTER_AUTO_DISPLAY_NAME } from '@lobechat/business-const';
+import { MANAGED_AUTO_MODEL_ID } from '@lobechat/business-const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { PanabotScope } from '~common/panabot/contracts';
@@ -279,7 +279,7 @@ describe('desktop device, account and model boundary', () => {
           ],
         },
         'aiModel.getAiProviderModelList': [
-          { id: 'managed/test', settings: { extendParams: ['reasoningEffort'] } },
+          { id: 'managed/test', settings: { reasoningEffort: { levels: ['low', 'high'] } } },
           { id: MANAGED_AUTO_MODEL_ID, displayName: MANAGED_AUTO_MODEL_ID, enabled: autoEnabled },
           { id: 'aico/auto' },
           { id: 'claude-fixture', description: 'One line', displayName: 'Claude Fixture' },
@@ -813,12 +813,16 @@ describe('desktop device, account and model boundary', () => {
       prompt: 'Check which desktop windows are open.',
       type: 'startRun',
     });
-    await vi.waitFor(async () => {
-      const { runs, artifacts } = await snapshot(s);
-      expect(runs[0]).toMatchObject({ reason: 'PANABOT_TOOL_LIMIT', status: 'needs_review' });
-      expect(runs[0].result).toBeFalsy();
-      expect(artifacts).toHaveLength(0);
-    });
+    // 32 tool round trips; the 1s default expires when the whole project runs in parallel.
+    await vi.waitFor(
+      async () => {
+        const { runs, artifacts } = await snapshot(s);
+        expect(runs[0]).toMatchObject({ reason: 'PANABOT_TOOL_LIMIT', status: 'needs_review' });
+        expect(runs[0].result).toBeFalsy();
+        expect(artifacts).toHaveLength(0);
+      },
+      { timeout: 10_000 },
+    );
     const lastRequest = calls.findLast(({ path }) => path === '/webapi/chat/aico');
     expect(lastRequest?.body.messages[0].content).toContain('Tool execution has ended');
     expect(lastRequest?.body.tools ?? []).toHaveLength(0);
@@ -1417,27 +1421,20 @@ describe('desktop device, account and model boundary', () => {
     await expect(snapshot(s)).rejects.toThrow('PANABOT_SCOPE_DENIED');
   });
 
-  it('offers branded Auto first and honors its reasoning level without catalog metadata', async () => {
+  it('lists only available models and honors a concrete model’s reasoning levels', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
     const models = await runtime.model.models(s);
-    expect(models.map(({ id }) => id)).toEqual([MANAGED_AUTO_MODEL_ID, 'managed/test']);
-    expect(models[0]).toMatchObject({
-      label: OPENROUTER_AUTO_DISPLAY_NAME,
-      reasoningEfforts: ['low', 'medium', 'high'],
-    });
+    expect(models.map(({ id }) => id)).toEqual(['managed/test']);
+    expect(models[0].reasoningEfforts).toEqual(['low', 'high']);
     const personal = await runtime.model.models(await scope());
-    expect(personal.map(({ id }) => id)).toEqual([
-      MANAGED_AUTO_MODEL_ID,
-      'managed/test',
-      'claude-fixture',
-    ]);
-    expect(personal[2]).toMatchObject({ description: 'One line', provider: 'anthropic' });
-    expect(personal[2]).not.toHaveProperty('reasoningEfforts');
+    expect(personal.map(({ id }) => id)).toEqual(['managed/test', 'claude-fixture']);
+    expect(personal[1]).toMatchObject({ description: 'One line', provider: 'anthropic' });
+    expect(personal[1]).not.toHaveProperty('reasoningEfforts');
 
-    const id = await bot(s, 'aico/auto', 'high');
+    const id = await bot(s, models[0].id, 'high');
     expect((await snapshot(s)).bots[0]).toMatchObject({
-      model: MANAGED_AUTO_MODEL_ID,
+      model: 'managed/test',
       reasoningEffort: 'high',
     });
     await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
@@ -1445,30 +1442,33 @@ describe('desktop device, account and model boundary', () => {
     expect(calls.find((call) => call.method === 'POST')).toMatchObject({
       body: {
         aicoBilling: { organizationId: 'acme', source: 'organization' },
-        model: MANAGED_AUTO_MODEL_ID,
+        model: 'managed/test',
         reasoning_effort: 'high',
       },
     });
   });
 
-  it('honors disabled Auto rows even when an older agent still uses Auto', async () => {
-    runtime.setConsent(true);
-    const s = await scope();
-    const id = await bot(s, MANAGED_AUTO_MODEL_ID);
-    autoEnabled = false;
-    expect((await runtime.model.models(s)).map(({ id }) => id)).toEqual([
-      'managed/test',
-      'claude-fixture',
-    ]);
-    await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
-    await vi.waitFor(async () =>
-      expect((await snapshot(s)).runs[0]).toMatchObject({
-        reason: 'PANABOT_MODEL_DENIED',
-        status: 'blocked',
-      }),
-    );
-    expect(calls.some((call) => call.method === 'POST')).toBe(false);
-  });
+  it.each([true, false])(
+    'never dispatches a legacy Auto bot (old row enabled=%s)',
+    async (enabled) => {
+      runtime.setConsent(true);
+      const s = await scope();
+      const id = await bot(s, MANAGED_AUTO_MODEL_ID);
+      autoEnabled = enabled;
+      expect((await runtime.model.models(s)).map(({ id }) => id)).toEqual([
+        'managed/test',
+        'claude-fixture',
+      ]);
+      await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
+      await vi.waitFor(async () =>
+        expect((await snapshot(s)).runs[0]).toMatchObject({
+          reason: 'PANABOT_MODEL_DENIED',
+          status: 'blocked',
+        }),
+      );
+      expect(calls.some((call) => call.method === 'POST')).toBe(false);
+    },
+  );
 
   it('blocks a depleted wallet, keeps the original payer, and lets an explicit retry use the selected model', async () => {
     runtime.setConsent(true);

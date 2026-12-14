@@ -5,15 +5,10 @@ import type {
   ContextBuildOutput,
 } from '@lobechat/agent-runtime';
 import {
-  didPreviousTurnGenerateImage,
-  findPendingUserMessageText,
-  hasPreviousImageGeneration,
-  isImageGenerationUserIntent,
-  resolveDirectImageGenerationToolCall,
-  resolveForcedImageGenerationToolChoice,
-} from '@lobechat/builtin-tool-image-generation';
-import { resolveDirectVideoGenerationToolCall } from '@lobechat/builtin-tool-video-generation';
-import { ToolResolver, type ToolsEngine } from '@lobechat/context-engine';
+  ToolResolver,
+  type ToolsEngine,
+  tryCountRequestPayloadTokens,
+} from '@lobechat/context-engine';
 import type { MessageMetadata } from '@lobechat/types';
 import { TraceNameMap } from '@lobechat/types';
 import { dedupeBy } from '@lobechat/utils';
@@ -74,7 +69,6 @@ export class ClientContextBuilder implements ContextBuilder {
       enabledToolIds: resolvedTools.enabledToolIds,
       tools: resolvedTools.tools.length > 0 ? resolvedTools.tools : undefined,
     };
-    const { agentConfig } = promptAgentConfig;
     const { agentId, groupId, subAgentId, topicId } = operation.context;
     const effectiveAgentId = groupId && subAgentId ? subAgentId : agentId;
     const assistantMessageId = (input.payload as { assistantMessageId?: string })
@@ -86,67 +80,50 @@ export class ClientContextBuilder implements ContextBuilder {
       {
         agentId: effectiveAgentId || undefined,
         additionalContexts: input.payload.additionalContexts,
+        attachmentPreviewFileIds: input.payload.attachmentPreviewFileIds,
+        discoveryExcludedToolIds: this.context.agentConfig.enabledToolIds ?? [],
+        discoveryManifests:
+          input.state.operationToolSet?.manifestMap ?? input.state.toolManifestMap,
         groupId,
         messages,
         model: input.model,
         provider: input.provider,
         resolvedAgentConfig: promptAgentConfig,
         topicId: topicId ?? undefined,
-        ...agentConfig.params,
       },
       {
         initialContext: this.context.runtimeContext?.initialContext,
         metadata: this.context.metadata,
         stepContext: this.context.runtimeContext?.stepContext,
         trace: chatService.mapChatTrace({
-          topicId: topicId ?? undefined,
           traceId: operation.metadata?.traceId,
+          topicId: topicId ?? undefined,
           traceName: TraceNameMap.Conversation,
         }),
       },
     );
     const { messages: preparedMessages = [], ...params } = prepared.params;
 
-    const latestUserText = findPendingUserMessageText(preparedMessages);
-    // Video first: "make a video from this photo" names a photo too.
-    // Prefer raw display messages for image intent so assistantGroup nesting and
-    // pipeline injectors on prepared rows cannot hide a second clear photo ask.
-    const directToolCall =
-      resolveDirectVideoGenerationToolCall({
-        executorMap: resolvedTools.executorMap,
-        messages: preparedMessages,
-        sourceMap: resolvedTools.sourceMap,
-      }) ??
-      resolveDirectImageGenerationToolCall({
-        executorMap: resolvedTools.executorMap,
-        historyMessages: messages,
-        messages: preparedMessages,
-        sourceMap: resolvedTools.sourceMap,
-      });
-    const toolChoice =
-      !directToolCall &&
-      isImageGenerationUserIntent(latestUserText, {
-        hasPreviousGenerated: hasPreviousImageGeneration(messages),
-        previousTurnGeneratedImage: didPreviousTurnGenerateImage(messages),
-      })
-        ? resolveForcedImageGenerationToolChoice(resolvedTools.tools)
-        : undefined;
-
     return {
-      ...(directToolCall ? { directToolCalls: [directToolCall] } : {}),
+      // The client transport sends these messages and `params.tools` as-is.
+      contextAccounting: tryCountRequestPayloadTokens({
+        messages: preparedMessages,
+        tools: params.tools,
+      }),
       messages: preparedMessages,
       modelParameters: {
         options: prepared.options,
         params: {
           ...params,
-          ...(toolChoice ? { tool_choice: toolChoice as unknown as string } : {}),
+          // The client transport builds the request from these params alone,
+          // so a forced or configured preserveThinking must ride here too.
+          ...(typeof prepared.preserveThinking === 'boolean' && {
+            preserveThinking: prepared.preserveThinking,
+          }),
         },
       } satisfies ClientLLMModelParameters,
-      preserveThinking:
-        typeof prepared.params.preserveThinking === 'boolean'
-          ? prepared.params.preserveThinking
-          : undefined,
-      replayAssistantReasoning: true,
+      preserveThinking: prepared.preserveThinking,
+      replayAssistantReasoning: prepared.replayAssistantReasoning ?? false,
       resolvedTools,
     };
   }
@@ -172,10 +149,24 @@ export class ClientContextBuilder implements ContextBuilder {
 
     if (!additional.tools?.length) return this.context.agentConfig;
 
+    // A tool the run deferred starts with a narrowed manifest; once activated,
+    // the engine's full one takes its place instead of losing to it below.
+    const deferredManifestMap = input.state.operationToolSet?.deferredManifestMap ?? {};
+    const promotedManifests = new Map(
+      additional.enabledManifests
+        .filter((manifest) => deferredManifestMap[manifest.identifier])
+        .map((manifest) => [manifest.identifier, manifest]),
+    );
+
     return {
       ...this.context.agentConfig,
       enabledManifests: dedupeBy(
-        [...(this.context.agentConfig.enabledManifests ?? []), ...additional.enabledManifests],
+        [
+          ...(this.context.agentConfig.enabledManifests ?? []).map(
+            (manifest) => promotedManifests.get(manifest.identifier) ?? manifest,
+          ),
+          ...additional.enabledManifests,
+        ],
         (manifest) => manifest.identifier,
       ),
       enabledToolIds: [

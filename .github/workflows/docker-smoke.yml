@@ -41,29 +41,8 @@ env:
   S3_ENDPOINT: https://smoke-mock-s3.localhost
 
 jobs:
-  # First job: make the repo public before the image jobs run (all PR
-  # workflows start in parallel on the event; this gate serializes ours).
-  # Steps are skipped on workflow_dispatch so those runs neither flip
-  # visibility nor block `needs`.
-  repo-public:
-    name: Repo public (gate)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v6
-
-      - name: Make repository public
-        if: github.event_name == 'pull_request'
-        uses: ./.github/actions/set-repo-visibility
-        with:
-          visibility: public
-          token: ${{ secrets.REPO_ADMIN_PAT }}
-
   chat:
     name: Chat image boots and migrates
-    needs: repo-public
     runs-on: ubuntu-latest
     timeout-minutes: 60
     services:
@@ -145,19 +124,22 @@ jobs:
           # (no lockfile, so a cached install layer could otherwise keep an old one).
           docker exec -w /app app /bin/node -e "
             const fs = require('fs');
-            const floor = [1, 32, 2];
             const dir = 'node_modules/.pnpm';
-            const prefix = '@modelcontextprotocol+sdk@';
-            const found = fs.existsSync(dir)
-              ? fs.readdirSync(dir).filter((d) => d.startsWith(prefix))
-              : [];
-            if (found.length === 0) console.log('::warning::no @modelcontextprotocol/sdk copy found in ' + dir);
-            for (const d of found) {
-              // e.g. @modelcontextprotocol+sdk@1.32.2_@cfworker+json-schema@4.1.4_zod@3.25.76
-              const v = d.slice(prefix.length).split('_')[0].split('.').map(Number);
-              const ok = v[0] !== floor[0] ? v[0] > floor[0] : v[1] !== floor[1] ? v[1] > floor[1] : v[2] >= floor[2];
-              console.log(d, ok ? 'ok' : 'BELOW FLOOR');
-              if (!ok) process.exitCode = 1;
+            const entries = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+            for (const [prefix, floor] of [
+              ['@modelcontextprotocol+sdk@', [1, 32, 2]],
+              ['better-auth@', [1, 7, 16]],
+            ]) {
+              const found = entries.filter((d) => d.startsWith(prefix));
+              if (found.length === 0) console.log('::warning::no ' + prefix + ' copy found in ' + dir);
+              for (const d of found) {
+                const raw = d.slice(prefix.length).split('_')[0];
+                const v = raw.split('.').map(Number);
+                const ok = v.length === 3 && v.every(Number.isInteger) &&
+                  (v[0] !== floor[0] ? v[0] > floor[0] : v[1] !== floor[1] ? v[1] > floor[1] : v[2] >= floor[2]);
+                console.log(d, ok ? 'ok' : 'BELOW FLOOR');
+                if (!ok) process.exitCode = 1;
+              }
             }
           "
 
@@ -167,7 +149,6 @@ jobs:
 
   control-plane:
     name: Control-plane image boots
-    needs: repo-public
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

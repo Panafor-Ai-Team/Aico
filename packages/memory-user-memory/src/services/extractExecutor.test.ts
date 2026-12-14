@@ -1,108 +1,73 @@
 import type { LobeChatDatabase } from '@lobechat/database';
-import type { GenerateObjectPayload } from '@lobechat/model-runtime';
+import type { GenerateObjectPayload, ModelRuntime } from '@lobechat/model-runtime';
 import { LayersEnum, MemorySourceType } from '@lobechat/types';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ExtractorRunOptions, MemoryExtractionJob } from '../types';
 import { MemoryExtractionService } from './extractExecutor';
 
-const decision = Object.fromEntries(
-  Object.values(LayersEnum).map((layer) => [layer, { reasoning: 'new', shouldExtract: true }]),
-);
-const layerModels = {
-  activity: 'extract',
-  context: 'extract',
-  experience: 'extract',
-  identity: 'extract',
-  preference: 'extract',
-};
-const job = { source: MemorySourceType.ChatTopic, sourceId: 'topic', userId: 'user' };
-const options = {
-  contextProvider: { buildContext: vi.fn() },
-  retrievedContexts: ['conversation shared by all layers'],
+const gatekeeperDecision = {
+  activity: { reasoning: 'not needed', shouldExtract: false },
+  context: { reasoning: 'extract context', shouldExtract: true },
+  experience: { reasoning: 'not needed', shouldExtract: false },
+  identity: { reasoning: 'not needed', shouldExtract: false },
+  preference: { reasoning: 'not needed', shouldExtract: false },
 };
 
-const setup = (models = layerModels, invalidExperience = false) => {
-  const gatekeeper = vi.fn().mockResolvedValue(decision);
-  const layerExtractor = vi.fn(async (payload: GenerateObjectPayload) => {
-    if (payload.schema?.name === 'memory_layers') {
-      return {
-        activity: { memories: [] },
-        context: { memories: [] },
-        experience: { memories: invalidExperience ? [{}] : [] },
-        preference: { memories: [] },
-      };
-    }
-    if (payload.schema?.name === 'identity_extraction') return { add: [], remove: [], update: [] };
-    return { memories: [] };
-  });
-  const service = new MemoryExtractionService({
-    batchCompatibleLayers: true,
-    config: { gateModel: 'decision', layerModels: models },
-    db: {} as LobeChatDatabase,
-    runtimes: {
-      gatekeeper: { generateObject: gatekeeper },
-      layerExtractor: { generateObject: layerExtractor },
+const job: MemoryExtractionJob = {
+  source: MemorySourceType.ChatTopic,
+  sourceId: 'source-that-must-not-be-inferred',
+  userId: 'user-that-must-not-be-inferred',
+};
+
+const buildOptions = (topicId?: string): ExtractorRunOptions<never> => ({
+  contextProvider: {
+    buildContext: vi.fn(),
+  },
+  retrievedContexts: ['conversation'],
+  topicId,
+});
+
+describe('MemoryExtractionService topic metadata', () => {
+  const generateObject = vi.fn(
+    async (payload: GenerateObjectPayload, _options?: { metadata: Record<string, unknown> }) =>
+      payload.schema?.name === 'gatekeeper_decision' ? gatekeeperDecision : { memories: [] },
+  );
+  const runtime = { generateObject } as unknown as ModelRuntime;
+  const service = new MemoryExtractionService<never>({
+    config: {
+      gateModel: 'gate-model',
+      layerModels: {
+        [LayersEnum.Activity]: 'layer-model',
+        [LayersEnum.Context]: 'layer-model',
+        [LayersEnum.Experience]: 'layer-model',
+        [LayersEnum.Identity]: 'layer-model',
+        [LayersEnum.Preference]: 'layer-model',
+      },
     },
-  });
-  return { gatekeeper, layerExtractor, service };
-};
-
-describe('batched memory extraction', () => {
-  it('analyzes every layer with one gatekeeper, one batch and one identity call', async () => {
-    const { gatekeeper, layerExtractor, service } = setup();
-
-    const result = await service.run(job, options);
-
-    expect(gatekeeper).toHaveBeenCalledOnce();
-    expect(layerExtractor).toHaveBeenCalledTimes(2);
-    expect(layerExtractor).toHaveBeenCalledWith(
-      expect.objectContaining({
-        messages: expect.arrayContaining([
-          { content: 'conversation shared by all layers', role: 'user' },
-        ]),
-        schema: expect.objectContaining({
-          name: 'memory_layers',
-          schema: expect.objectContaining({
-            required: expect.arrayContaining(['activity', 'context', 'experience', 'preference']),
-          }),
-        }),
-      }),
-      { metadata: { trigger: 'memory' } },
-    );
-    expect(result?.outputs).toMatchObject({
-      activity: { data: { memories: [] } },
-      context: { data: { memories: [] } },
-      experience: { data: { memories: [] } },
-      identity: { data: { add: [], remove: [], update: [] } },
-      preference: { data: { memories: [] } },
-    });
+    db: {} as LobeChatDatabase,
+    runtimes: { gatekeeper: runtime, layerExtractor: runtime },
   });
 
-  it('regenerates only the invalid layer of a partial batch', async () => {
-    const { layerExtractor, service } = setup(layerModels, true);
+  beforeEach(() => {
+    generateObject.mockClear();
+  });
 
-    const result = await service.run(job, options);
+  it('keeps each optional topic scoped to its gatekeeper and layer calls on a shared runtime', async () => {
+    await service.run(job, buildOptions('topic-a'));
+    await service.run(job, buildOptions('topic-b'));
+    await service.run(job, buildOptions());
 
-    expect(layerExtractor.mock.calls.map(([payload]) => payload.schema?.name).sort()).toEqual([
-      'experience_extraction',
-      'identity_extraction',
-      'memory_layers',
+    expect(generateObject).toHaveBeenCalledTimes(6);
+    const taskId = generateObject.mock.calls[4][1]?.metadata.taskId;
+    expect(taskId).toMatch(/^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/);
+    expect(generateObject.mock.calls.map(([, options]) => options?.metadata)).toEqual([
+      { topicId: 'topic-a', trigger: 'memory' },
+      { topicId: 'topic-a', trigger: 'memory' },
+      { topicId: 'topic-b', trigger: 'memory' },
+      { topicId: 'topic-b', trigger: 'memory' },
+      { taskId, trigger: 'memory' },
+      { taskId, trigger: 'memory' },
     ]);
-    expect(result?.outputs.experience).toEqual({ data: { memories: [] } });
-  });
-
-  it('preserves per-layer model overrides', async () => {
-    const { layerExtractor, service } = setup({ ...layerModels, context: 'custom-model' });
-
-    await service.run(job, options);
-
-    expect(layerExtractor).toHaveBeenCalledTimes(5);
-    expect(layerExtractor).toHaveBeenCalledWith(
-      expect.objectContaining({
-        model: 'custom-model',
-        schema: expect.objectContaining({ name: 'context_extraction' }),
-      }),
-      expect.anything(),
-    );
   });
 });

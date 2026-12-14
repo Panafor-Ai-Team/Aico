@@ -1,43 +1,59 @@
+import { AttachmentsManifest } from '@lobechat/builtin-tool-attachments';
+import { AuvManifest } from '@lobechat/builtin-tool-auv';
+import { DashboardManifest } from '@lobechat/builtin-tool-dashboard';
+import { WebhookManifest } from '@lobechat/builtin-tool-webhook';
+import type * as ConstModule from '@lobechat/const';
 import { type ToolManifest } from '@lobechat/types';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createAgentToolsEngine, createToolsEngine, getEnabledTools } from './index';
 
+const desktopEnv = vi.hoisted(() => ({ enabled: false }));
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<typeof ConstModule>()),
+  get isDesktop() {
+    return desktopEnv.enabled;
+  },
+}));
+afterEach(() => {
+  desktopEnv.enabled = false;
+});
+
+vi.mock(import('@/store/tool/slices/builtin/projection'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  runtimeUninstalledBuiltinTools: () => [],
+}));
+
 // Mock the store and helper dependencies
+let mockConnectors: any[] = [];
+// No conversation listing here: the local lists stand in (see index.runConnectors.test.ts)
+vi.mock('@/services/runConnectors', () => ({ getRunConnectors: () => undefined }));
+
 vi.mock('@/store/tool', () => ({
   getToolStoreState: () => ({
-    connectors: [],
+    connectors: mockConnectors,
+    // The rows behind `installedPluginManifestList`: an installed plugin is a
+    // connector, so the agent's on/off switch applies to it.
+    get installedPlugins() {
+      return mockInstalledPluginManifestList().map((manifest) => ({
+        identifier: manifest.identifier,
+      }));
+    },
     builtinTools: [
+      { identifier: AuvManifest.identifier, manifest: AuvManifest, type: 'builtin' as const },
       {
-        identifier: 'lobe-goal',
-        manifest: {
-          api: [
-            {
-              description: 'Create a goal',
-              name: 'createGoal',
-              parameters: { properties: {}, type: 'object' },
-            },
-          ],
-          identifier: 'lobe-goal',
-          meta: { avatar: '🎯', title: 'Goal' },
-          type: 'builtin',
-        } as unknown as ToolManifest,
+        identifier: DashboardManifest.identifier,
+        manifest: DashboardManifest,
         type: 'builtin' as const,
       },
       {
-        identifier: 'lobe-user-memory',
-        manifest: {
-          api: [
-            {
-              description: 'Search user memories',
-              name: 'searchUserMemory',
-              parameters: { properties: {}, type: 'object' },
-            },
-          ],
-          identifier: 'lobe-user-memory',
-          meta: { avatar: '🧠', title: 'Memory' },
-          type: 'builtin',
-        } as unknown as ToolManifest,
+        identifier: AttachmentsManifest.identifier,
+        manifest: AttachmentsManifest,
+        type: 'builtin' as const,
+      },
+      {
+        identifier: WebhookManifest.identifier,
+        manifest: WebhookManifest,
         type: 'builtin' as const,
       },
       {
@@ -126,31 +142,6 @@ vi.mock('@/store/tool', () => ({
         type: 'builtin' as const,
       },
       {
-        identifier: 'lobe-cloud-sandbox',
-        manifest: {
-          api: [
-            {
-              description: 'List files in the cloud sandbox',
-              name: 'listFiles',
-              parameters: {
-                properties: {
-                  path: { type: 'string' },
-                },
-                required: ['path'],
-                type: 'object',
-              },
-            },
-          ],
-          identifier: 'lobe-cloud-sandbox',
-          meta: {
-            title: 'Cloud Sandbox',
-            avatar: 'C',
-          },
-          type: 'builtin',
-        } as unknown as ToolManifest,
-        type: 'builtin' as const,
-      },
-      {
         identifier: 'lobe-image-generation',
         manifest: {
           api: [
@@ -170,6 +161,31 @@ vi.mock('@/store/tool', () => ({
           meta: {
             title: 'Image Generation',
             avatar: 'I',
+          },
+          type: 'builtin',
+        } as unknown as ToolManifest,
+        type: 'builtin' as const,
+      },
+      {
+        identifier: 'lobe-video-generation',
+        manifest: {
+          api: [
+            {
+              description: 'Generate video',
+              name: 'generateVideo',
+              parameters: {
+                properties: {
+                  prompt: { type: 'string' },
+                },
+                required: ['prompt'],
+                type: 'object',
+              },
+            },
+          ],
+          identifier: 'lobe-video-generation',
+          meta: {
+            avatar: 'V',
+            title: 'Video Generation',
           },
           type: 'builtin',
         } as unknown as ToolManifest,
@@ -196,12 +212,15 @@ vi.mock('@/store/tool/selectors', () => ({
 }));
 
 let mockServerConfig: { toolNameMaxLength?: number } = {};
-
-let mockGoalsCapability = false;
+let mockFeatureFlags: { enableDashboard?: boolean; enableWebhook?: boolean } = {};
 
 vi.mock('@/store/serverConfig', () => ({
-  getServerConfigStoreState: () => ({ serverConfig: mockServerConfig }),
-  isClientCapabilityEnabled: (capability: string) => capability === 'goals' && mockGoalsCapability,
+  getServerConfigStoreState: () => ({
+    featureFlags: mockFeatureFlags,
+    serverConfig: mockServerConfig,
+  }),
+  // Connector manifests ask whether MCP Apps are on (`buildClientConnectorManifests`)
+  serverConfigSelectors: { enableMcpApps: () => false },
 }));
 
 let mockIsCanUseFC = true;
@@ -210,27 +229,46 @@ vi.mock('../isCanUseFC', () => ({
   isCanUseFC: () => mockIsCanUseFC,
 }));
 
-let mockIsCloudSandboxEnabled = false;
 let mockCurrentAgentPlugins: string[] = [];
 let mockCurrentAgentDisabledPlugins: string[] = [];
-let mockCurrentChatConfig: { enableAgentMode?: boolean; memory?: { enabled?: boolean } } = {};
+/** Explicit `auto` entries: what turns a connector on without pinning it. */
+let mockCurrentAgentAutoPlugins: string[] = [];
+let mockCurrentChatConfig: {
+  enableAgentMode?: boolean;
+  memory?: { enabled?: boolean };
+  skillActivateMode?: 'auto' | 'manual';
+  toolMode?: 'agent' | 'chat' | 'custom';
+} = {};
 let mockImageOutputSupport = false;
 
 vi.mock('@/store/agent', () => ({
   getAgentStoreState: () => ({}),
 }));
 
+let mockCurrentAgentVisibility: 'private' | 'public' | undefined;
+
 vi.mock('@/store/agent/selectors', () => ({
   agentSelectors: {
+    currentAgentConfig: () => ({
+      plugins: [
+        ...mockCurrentAgentPlugins,
+        ...mockCurrentAgentAutoPlugins.map((identifier) => ({ identifier, mode: 'auto' })),
+        ...mockCurrentAgentDisabledPlugins.map((identifier) => ({ identifier, mode: 'disabled' })),
+      ],
+    }),
     currentAgentDisabledPlugins: () => mockCurrentAgentDisabledPlugins,
     currentAgentPlugins: () => mockCurrentAgentPlugins,
+    currentAgentVisibility: () => mockCurrentAgentVisibility,
     hasEnabledKnowledgeBases: () => false,
   },
   agentChatConfigSelectors: {
     currentChatConfig: () => mockCurrentChatConfig,
-    isCloudSandboxEnabled: () => mockIsCloudSandboxEnabled,
-    isLocalSystemEnabled: () => false,
     isMemoryToolEnabled: () => false,
+  },
+  chatConfigByIdSelectors: {
+    // A local target only resolves on the desktop; elsewhere the run has no
+    // execution environment.
+    getExecutionTargetById: () => () => (desktopEnv.enabled ? 'local' : 'none'),
   },
 }));
 
@@ -246,9 +284,6 @@ vi.mock('@/store/user', () => ({
 }));
 
 vi.mock('@/store/user/selectors', () => ({
-  labPreferSelectors: {
-    enableInAppBrowser: () => false,
-  },
   settingsSelectors: {
     memoryEnabled: () => false,
   },
@@ -271,12 +306,53 @@ describe('toolEngineering', () => {
     mockUseApplicationBuiltinSearchTool = true;
     mockCurrentAgentPlugins = [];
     mockCurrentAgentDisabledPlugins = [];
+    mockCurrentAgentAutoPlugins = [];
     mockIsCanUseFC = true;
     mockCurrentChatConfig = {};
     mockImageOutputSupport = false;
     mockServerConfig = {};
-    mockIsCloudSandboxEnabled = false;
-    delete (window as any).global_serverConfigStore;
+    mockFeatureFlags = {};
+    mockConnectors = [];
+    mockCurrentAgentVisibility = undefined;
+  });
+
+  describe('feature-flagged tools', () => {
+    const generate = (explicit = false) =>
+      createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' }).generateToolsDetailed({
+        context: { isExplicitActivation: explicit },
+        toolIds: [DashboardManifest.identifier],
+        model: 'gpt-4',
+        provider: 'openai',
+      });
+
+    it('never offers builtin-dashboard while the dashboard flag is off, even when pinned', () => {
+      mockCurrentAgentPlugins = [DashboardManifest.identifier];
+      mockFeatureFlags = { enableDashboard: false };
+      expect(generate().enabledToolIds).not.toContain(DashboardManifest.identifier);
+    });
+
+    it('offers the previously pinned dashboard only after activation once the flag is on', () => {
+      mockCurrentAgentPlugins = [DashboardManifest.identifier];
+      mockFeatureFlags = { enableDashboard: true };
+      expect(generate().enabledToolIds).not.toContain(DashboardManifest.identifier);
+      expect(generate(true).enabledToolIds).toContain(DashboardManifest.identifier);
+    });
+  });
+
+  describe('server-only tools', () => {
+    it('never offers the webhook tools to a run the browser executes, even pinned and flagged on', () => {
+      mockCurrentAgentPlugins = [WebhookManifest.identifier];
+      mockFeatureFlags = { enableWebhook: true };
+      const result = createAgentToolsEngine({
+        model: 'gpt-4',
+        provider: 'openai',
+      }).generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [WebhookManifest.identifier],
+      });
+      expect(result.enabledToolIds).not.toContain(WebhookManifest.identifier);
+    });
   });
 
   // `TOOL_NAME_MAX_LENGTH` is a server env, but this path generates tool names in
@@ -327,33 +403,6 @@ describe('toolEngineering', () => {
   });
 
   describe('createToolsEngine', () => {
-    describe('Aico goals capability gate', () => {
-      afterEach(() => {
-        mockGoalsCapability = false;
-      });
-
-      it('never offers the goal tool while the goals capability is off', () => {
-        const result = createToolsEngine().generateTools({
-          model: 'gpt-4',
-          provider: 'openai',
-          toolIds: ['lobe-goal'],
-        });
-
-        expect(result).toBeUndefined();
-      });
-
-      it('offers the goal tool once the operator enabled goals', () => {
-        mockGoalsCapability = true;
-        const result = createToolsEngine().generateTools({
-          model: 'gpt-4',
-          provider: 'openai',
-          toolIds: ['lobe-goal'],
-        });
-
-        expect(result?.map((tool) => tool.function.name)).toEqual(['lobe-goal____createGoal']);
-      });
-    });
-
     it('should generate tools array for enabled plugins', () => {
       const toolsEngine = createToolsEngine();
       const result = toolsEngine.generateTools({
@@ -409,7 +458,7 @@ describe('toolEngineering', () => {
   });
 
   describe('createChatToolsEngine', () => {
-    it('should not enable image generation in chat mode without a media offer', () => {
+    it('should not auto-enable image generation in chat mode', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
       mockImageOutputSupport = false;
 
@@ -427,20 +476,34 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable image generation in chat mode when media offer is on, even with native image output', () => {
+    it('should enable image generation in chat mode when the tool is pinned', () => {
+      mockCurrentChatConfig = { enableAgentMode: false };
+      mockCurrentAgentPlugins = ['lobe-image-generation'];
+      mockImageOutputSupport = false;
+
+      const toolsEngine = createAgentToolsEngine({
+        model: 'claude-sonnet',
+        provider: 'anthropic',
+      });
+
+      const result = toolsEngine.generateToolsDetailed({
+        toolIds: ['lobe-image-generation'],
+        model: 'claude-sonnet',
+        provider: 'anthropic',
+      });
+
+      expect(result.enabledToolIds).toContain('lobe-image-generation');
+    });
+
+    it('should not enable image generation in chat mode when model has native image output', () => {
       mockCurrentChatConfig = { enableAgentMode: false };
       mockCurrentAgentPlugins = ['lobe-image-generation'];
       mockImageOutputSupport = true;
 
-      const toolsEngine = createAgentToolsEngine(
-        {
-          model: 'gpt-image-chat',
-          provider: 'openai',
-        },
-        undefined,
-        undefined,
-        { mediaGenerationOffer: { image: true, video: false } },
-      );
+      const toolsEngine = createAgentToolsEngine({
+        model: 'gpt-image-chat',
+        provider: 'openai',
+      });
 
       const result = toolsEngine.generateToolsDetailed({
         toolIds: ['lobe-image-generation'],
@@ -448,7 +511,7 @@ describe('toolEngineering', () => {
         provider: 'openai',
       });
 
-      expect(result.enabledToolIds).toContain('lobe-image-generation');
+      expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
     it('should not enable image generation in chat mode when model cannot call tools', () => {
@@ -470,91 +533,40 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    // Regression: on a deployment with no sandbox backend the Market provider
-    // 401s and the client turns that into a LobeHub sign-in popup — so the tool
-    // must never reach the model in the first place.
-    describe('cloud sandbox deployment gate', () => {
-      const setServerConfig = (serverConfig: Record<string, unknown>) => {
-        (window as any).global_serverConfigStore = { getState: () => ({ serverConfig }) };
-      };
+    it('should enable video generation in chat mode when the tool is pinned', () => {
+      mockCurrentChatConfig = { enableAgentMode: false };
+      mockCurrentAgentPlugins = ['lobe-video-generation'];
 
-      const buildEnabledToolIds = () => {
-        const toolsEngine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
-
-        return toolsEngine.generateToolsDetailed({
-          model: 'gpt-4',
-          provider: 'openai',
-          toolIds: [],
-        }).enabledToolIds;
-      };
-
-      it('should drop the cloud sandbox tool when the deployment has no sandbox backend', () => {
-        mockIsCloudSandboxEnabled = true;
-        setServerConfig({ enableCloudSandbox: false });
-
-        expect(buildEnabledToolIds()).not.toContain('lobe-cloud-sandbox');
+      const toolsEngine = createAgentToolsEngine({
+        model: 'claude-sonnet',
+        provider: 'anthropic',
       });
 
-      it('should keep the cloud sandbox tool when the deployment has a sandbox backend', () => {
-        mockIsCloudSandboxEnabled = true;
-        setServerConfig({ enableCloudSandbox: true });
-
-        expect(buildEnabledToolIds()).toContain('lobe-cloud-sandbox');
+      const result = toolsEngine.generateToolsDetailed({
+        toolIds: ['lobe-video-generation'],
+        model: 'claude-sonnet',
+        provider: 'anthropic',
       });
 
-      it('should stay permissive when the server config has not hydrated yet', () => {
-        mockIsCloudSandboxEnabled = true;
-        setServerConfig({});
-
-        expect(buildEnabledToolIds()).toContain('lobe-cloud-sandbox');
-      });
-
-      it('should still drop the tool when the agent is not on the cloud runtime', () => {
-        mockIsCloudSandboxEnabled = false;
-        setServerConfig({ enableCloudSandbox: true });
-
-        expect(buildEnabledToolIds()).not.toContain('lobe-cloud-sandbox');
-      });
+      expect(result.enabledToolIds).toContain('lobe-video-generation');
     });
 
-    // Aico operator switch: `AICO_USER_MEMORY_ENABLED=0` must win over an agent
-    // that has memory turned on, so the model is never offered the memory tool.
-    describe('user memory operator switch', () => {
-      const setServerConfig = (serverConfig: Record<string, unknown>) => {
-        (window as any).global_serverConfigStore = { getState: () => ({ serverConfig }) };
-      };
+    it('should not enable video generation in chat mode when model cannot call tools', () => {
+      mockCurrentChatConfig = { enableAgentMode: false };
+      mockIsCanUseFC = false;
 
-      const buildEnabledToolIds = () =>
-        createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' }).generateToolsDetailed({
-          model: 'gpt-4',
-          provider: 'openai',
-          toolIds: ['lobe-user-memory'],
-        }).enabledToolIds;
-
-      it('drops the memory tool when the server turned memory off', () => {
-        const previous = mockCurrentChatConfig;
-        mockCurrentChatConfig = { memory: { enabled: true } };
-        try {
-          setServerConfig({ enableUserMemory: false });
-          expect(buildEnabledToolIds()).not.toContain('lobe-user-memory');
-        } finally {
-          mockCurrentChatConfig = previous;
-        }
+      const toolsEngine = createAgentToolsEngine({
+        model: 'plain-text-model',
+        provider: 'test',
       });
 
-      it('keeps the agent setting in charge when the switch is on or not hydrated', () => {
-        const previous = mockCurrentChatConfig;
-        mockCurrentChatConfig = { memory: { enabled: true } };
-        try {
-          setServerConfig({ enableUserMemory: true });
-          expect(buildEnabledToolIds()).toContain('lobe-user-memory');
-
-          setServerConfig({});
-          expect(buildEnabledToolIds()).toContain('lobe-user-memory');
-        } finally {
-          mockCurrentChatConfig = previous;
-        }
+      const result = toolsEngine.generateToolsDetailed({
+        toolIds: [],
+        model: 'plain-text-model',
+        provider: 'test',
       });
+
+      expect(result.enabledToolIds).not.toContain('lobe-video-generation');
     });
 
     it('should include web browsing tool as default when no tools are provided', () => {
@@ -586,10 +598,7 @@ describe('toolEngineering', () => {
         provider: 'openai',
       });
 
-      // lobe-agent is always-on (alwaysOnToolIds), so it rides along with user tools.
-      // Image generation is intent/pin gated and off for plain text turns.
-      expect(result.enabledToolIds).toEqual(['search', 'lobe-web-browsing', 'lobe-agent']);
-      expect(result.enabledToolIds).toHaveLength(3);
+      expect(result.enabledToolIds).toEqual(['search', 'lobe-web-browsing']);
     });
 
     it('should enable lobe-agent when it is injected into runtime plugin ids', () => {
@@ -606,11 +615,13 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).toContain('lobe-agent');
     });
 
-    it('should enable lobe-agent by default since it is always-on', () => {
-      const toolsEngine = createAgentToolsEngine({
-        model: 'deepseek-chat',
-        provider: 'deepseek',
-      });
+    it.each([true, false])('enables lobe-attachments only with oversized files (%s)', (flag) => {
+      const toolsEngine = createAgentToolsEngine(
+        { model: 'deepseek-chat', provider: 'deepseek' },
+        undefined,
+        undefined,
+        { hasOversizedFiles: flag },
+      );
 
       const result = toolsEngine.generateToolsDetailed({
         model: 'deepseek-chat',
@@ -618,27 +629,31 @@ describe('toolEngineering', () => {
         toolIds: [],
       });
 
-      expect(result.enabledToolIds).toContain('lobe-agent');
+      expect(result.enabledToolIds.includes('lobe-attachments')).toBe(flag);
     });
 
-    it('should honor an explicit disabled policy for an always-on builtin tool', () => {
+    it('makes Lobe Agent callable after discovery and honors an explicit disable', () => {
+      const model = { model: 'deepseek-chat', provider: 'deepseek' };
+      const activation = {
+        ...model,
+        context: { isExplicitActivation: true },
+        skipDefaultTools: true,
+        toolIds: ['lobe-agent'],
+      };
+      const engine = createAgentToolsEngine(model);
+
+      expect(engine.generateToolsDetailed({ ...model, toolIds: [] }).enabledToolIds).not.toContain(
+        'lobe-agent',
+      );
+      expect(engine.generateToolsDetailed(activation).enabledToolIds).toEqual(['lobe-agent']);
+
       mockCurrentAgentDisabledPlugins = ['lobe-agent'];
-
-      const toolsEngine = createAgentToolsEngine({
-        model: 'deepseek-chat',
-        provider: 'deepseek',
-      });
-
-      const result = toolsEngine.generateToolsDetailed({
-        model: 'deepseek-chat',
-        provider: 'deepseek',
-        toolIds: [],
-      });
-
-      expect(result.enabledToolIds).not.toContain('lobe-agent');
+      expect(
+        createAgentToolsEngine(model).generateToolsDetailed(activation).enabledToolIds,
+      ).toEqual([]);
     });
 
-    it('should use chat-mode defaults when the model does not support function calling', () => {
+    it('should keep agent-mode defaults and mark every tool incompatible when the model cannot call functions', () => {
       mockIsCanUseFC = false;
 
       const toolsEngine = createAgentToolsEngine({
@@ -652,8 +667,11 @@ describe('toolEngineering', () => {
         toolIds: [],
       });
 
+      // The stored mode is not demoted to chat mode for a non-FC model (same
+      // rule as the server runtime); the engine reports the incompatibility
+      // per tool instead.
       expect(result.enabledToolIds).toEqual([]);
-      expect(result.filteredTools).not.toContainEqual({
+      expect(result.filteredTools).toContainEqual({
         id: 'lobe-agent',
         reason: 'incompatible',
       });
@@ -663,9 +681,7 @@ describe('toolEngineering', () => {
       });
     });
 
-    it('should not enable image generation in agent mode without a media offer', () => {
-      mockImageOutputSupport = false;
-
+    it('should not enable image generation by default in agent mode', () => {
       const toolsEngine = createAgentToolsEngine({
         model: 'gpt-4',
         provider: 'openai',
@@ -680,52 +696,8 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-image-generation');
     });
 
-    it('should enable image generation in agent mode when media offer is on', () => {
-      mockImageOutputSupport = true;
-
-      const toolsEngine = createAgentToolsEngine(
-        {
-          model: 'gpt-image-chat',
-          provider: 'openai',
-        },
-        undefined,
-        undefined,
-        { mediaGenerationOffer: { image: true, video: false } },
-      );
-
-      const result = toolsEngine.generateToolsDetailed({
-        model: 'gpt-image-chat',
-        provider: 'openai',
-        toolIds: [],
-      });
-
-      expect(result.enabledToolIds).toContain('lobe-image-generation');
-    });
-
-    it('should not enable image generation in agent mode when model cannot call tools', () => {
-      mockIsCanUseFC = false;
-      mockImageOutputSupport = false;
-
-      const toolsEngine = createAgentToolsEngine(
-        {
-          model: 'plain-text-model',
-          provider: 'test',
-        },
-        undefined,
-        undefined,
-        { mediaGenerationOffer: { image: true, video: false } },
-      );
-
-      const result = toolsEngine.generateToolsDetailed({
-        model: 'plain-text-model',
-        provider: 'test',
-        toolIds: [],
-      });
-
-      expect(result.enabledToolIds).not.toContain('lobe-image-generation');
-    });
-
-    it('should allow image generation explicit activation in agent mode', () => {
+    it('should allow opted-in image generation explicit activation in agent mode', () => {
+      mockCurrentAgentAutoPlugins = ['lobe-image-generation'];
       const toolsEngine = createAgentToolsEngine({
         model: 'gpt-4',
         provider: 'openai',
@@ -758,11 +730,11 @@ describe('toolEngineering', () => {
       expect(result.enabledToolIds).not.toContain('lobe-web-browsing');
       expect(result.filteredTools).toContainEqual({
         id: 'lobe-web-browsing',
-        reason: 'disabled',
+        reason: 'not_found',
       });
     });
 
-    it('should enable web browsing with isExplicitActivation even when useApplicationBuiltinSearchTool is false', () => {
+    it('keeps web browsing unavailable to explicit activation when application search is off', () => {
       mockUseApplicationBuiltinSearchTool = false;
 
       const toolsEngine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
@@ -774,12 +746,11 @@ describe('toolEngineering', () => {
         skipDefaultTools: true,
       });
 
-      expect(result.enabledToolIds).toContain('lobe-web-browsing');
-      expect(result.filteredTools).toEqual([]);
-      expect(result.tools).toHaveLength(1);
+      expect(result.enabledToolIds).not.toContain('lobe-web-browsing');
+      expect(result.tools).toBeUndefined();
     });
 
-    it('should bypass all enableChecker filters with isExplicitActivation', () => {
+    it('only allows explicit activation of manifests present in the run', () => {
       mockUseApplicationBuiltinSearchTool = false;
       mockInstalledPluginManifestList = () => [
         {
@@ -810,9 +781,7 @@ describe('toolEngineering', () => {
         skipDefaultTools: true,
       });
 
-      // Both should be enabled despite their normal filters
-      expect(result.enabledToolIds).toContain('stdio-mcp-plugin');
-      expect(result.enabledToolIds).toContain('lobe-web-browsing');
+      expect(result.enabledToolIds).toEqual(['stdio-mcp-plugin']);
     });
 
     it('does NOT let isExplicitActivation enable a plugin the agent has disabled', () => {
@@ -894,16 +863,255 @@ describe('toolEngineering', () => {
         id === 'http-mcp-plugin'
           ? { customParams: { mcp: { type: 'http' } }, identifier: id }
           : undefined;
-      mockCurrentAgentPlugins = ['http-mcp-plugin'];
+      mockCurrentAgentAutoPlugins = ['http-mcp-plugin'];
 
       const toolsEngine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
       const result = toolsEngine.generateToolsDetailed({
+        // A connector that is on is found through the activator.
+        context: { isExplicitActivation: true },
         toolIds: ['http-mcp-plugin'],
         model: 'gpt-4',
         provider: 'openai',
       });
 
       expect(result.enabledToolIds).toContain('http-mcp-plugin');
+    });
+  });
+
+  describe('private (私人) workspace connectors', () => {
+    const connector = (identifier: string, visibility: 'private' | 'public') => ({
+      credentials: null,
+      id: `${identifier}-id`,
+      identifier,
+      isEnabled: true,
+      mcpConnectionType: 'http',
+      mcpServerUrl: `https://${identifier}.example.com/mcp`,
+      metadata: null,
+      name: identifier,
+      sourceType: 'custom',
+      status: 'connected',
+      tools: [
+        {
+          crudType: 'read',
+          description: 'Search',
+          displayName: 'Search',
+          id: `${identifier}-search`,
+          inputSchema: { properties: {}, type: 'object' },
+          permission: 'auto',
+          toolName: 'search',
+          userConnectorId: `${identifier}-id`,
+        },
+      ],
+      visibility,
+    });
+
+    const enabledConnectorIds = (manifestContext?: { isSubAgent?: boolean; scope?: string }) => {
+      mockConnectors = [connector('ws-linear', 'public'), connector('my-notion', 'private')];
+      mockCurrentAgentPlugins = ['ws-linear', 'my-notion'];
+      return (
+        createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' }, undefined, manifestContext)
+          // A connector that is on reaches the model through the activator
+          .generateToolsDetailed({
+            context: { isExplicitActivation: true },
+            model: 'gpt-4',
+            provider: 'openai',
+            toolIds: ['ws-linear', 'my-notion'],
+          })
+          .enabledToolIds.filter((id) => id.startsWith('ws-linear') || id.startsWith('my-notion'))
+          .sort()
+      );
+    };
+
+    it('keeps them away from a workspace agent', () => {
+      mockCurrentAgentVisibility = 'public';
+
+      expect(enabledConnectorIds()).toEqual(['ws-linear']);
+    });
+
+    it("offers them in a private agent's own conversation", () => {
+      mockCurrentAgentVisibility = 'private';
+
+      // A private row is a tool set of its own, under its row-suffixed prefix
+      expect(enabledConnectorIds({ scope: 'main' })).toEqual(['my-notion-mynotion', 'ws-linear']);
+    });
+
+    it.each([
+      { scope: 'group' },
+      { scope: 'group_agent' },
+      { isSubAgent: true, scope: 'sub_agent' },
+    ])('keeps them out of a private agent run in %o', (manifestContext) => {
+      mockCurrentAgentVisibility = 'private';
+
+      expect(enabledConnectorIds(manifestContext)).toEqual(['ws-linear']);
+    });
+
+    describe('a private and a shared row of one identifier', () => {
+      // The owner's private connection and the workspace's shared one of the
+      // same identifier, each with its own tool list
+      const withTool = (visibility: 'private' | 'public', toolName: string) => {
+        const row = connector('team-docs', visibility);
+        return {
+          ...row,
+          id: `team-docs-${visibility}`,
+          tools: [{ ...row.tools[0], id: `${visibility}-tool`, toolName }],
+        };
+      };
+      const privateRow = withTool('private', 'search_mine');
+      const sharedRow = withTool('public', 'search_team');
+
+      const toolNames = (rows: unknown[], manifestContext?: { scope?: string }) => {
+        mockConnectors = rows;
+        mockCurrentAgentPlugins = ['team-docs'];
+        return createAgentToolsEngine(
+          { model: 'gpt-4', provider: 'openai' },
+          undefined,
+          manifestContext,
+        )
+          .generateToolsDetailed({
+            context: { isExplicitActivation: true },
+            model: 'gpt-4',
+            provider: 'openai',
+            toolIds: ['team-docs'],
+          })
+          .tools?.map((tool) => tool.function.name);
+      };
+
+      it('offers the private agent both rows, each under its own prefix, in either list order', () => {
+        // Regression: both rows reached the identifier-keyed manifest map and
+        // the last one won, so the model could get one row's schema while the
+        // server ran the other. Each row is now its own tool set.
+        mockCurrentAgentVisibility = 'private';
+
+        for (const rows of [
+          [privateRow, sharedRow],
+          [sharedRow, privateRow],
+        ]) {
+          expect(
+            toolNames(rows, { scope: 'main' })?.filter((name) => name.includes('search')),
+          ).toEqual(
+            expect.arrayContaining([
+              'team-docs____search_team____mcp',
+              'team-docs-teamdocs____search_mine____mcp',
+            ]),
+          );
+        }
+      });
+
+      it("builds a workspace agent's manifest from the shared row", () => {
+        mockCurrentAgentVisibility = 'public';
+
+        const names = toolNames([privateRow, sharedRow]);
+        expect(names?.some((name) => name.includes('search_team'))).toBe(true);
+        expect(names?.some((name) => name.includes('search_mine'))).toBe(false);
+      });
+    });
+  });
+
+  describe('connector discovery', () => {
+    const connectorManifest = {
+      api: [
+        {
+          description: 'Run the tool',
+          name: 'run',
+          parameters: { properties: {}, required: [], type: 'object' },
+        },
+      ],
+      identifier: 'gmail-mcp',
+      meta: { title: 'Gmail MCP' },
+      type: 'default',
+    } as unknown as ToolManifest;
+
+    const generate = (
+      options: { explicit?: boolean; pluginIds?: string[]; toolIds?: string[] } = {},
+    ) =>
+      createAgentToolsEngine(
+        { model: 'gpt-4', provider: 'openai' },
+        options.pluginIds,
+      ).generateToolsDetailed({
+        context: options.explicit ? { isExplicitActivation: true } : undefined,
+        model: 'gpt-4',
+        provider: 'openai',
+        skipDefaultTools: true,
+        toolIds: options.toolIds ?? ['gmail-mcp'],
+      });
+
+    beforeEach(() => {
+      mockInstalledPluginManifestList = () => [connectorManifest];
+    });
+
+    it('offers an unconfigured connector only after activation', () => {
+      expect(generate().enabledToolIds).toEqual([]);
+      expect(generate({ explicit: true }).enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('leaves a connector that is on to the activator instead of invoking it up front', () => {
+      mockCurrentAgentAutoPlugins = ['gmail-mcp'];
+
+      expect(generate().enabledToolIds).toEqual([]);
+      expect(generate({ explicit: true }).enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('reads a connector pinned before the two-state switch as on, not invoked up front', () => {
+      mockCurrentAgentPlugins = ['gmail-mcp'];
+
+      expect(generate().enabledToolIds).toEqual([]);
+      expect(generate({ explicit: true }).enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('defers an enabled connector despite a legacy manual preference', () => {
+      mockCurrentAgentAutoPlugins = ['gmail-mcp'];
+      mockCurrentChatConfig = { skillActivateMode: 'manual' };
+
+      expect(generate().enabledToolIds).toEqual([]);
+      expect(generate({ explicit: true }).enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('invokes a connector that is on directly in custom mode, which has no activator either', () => {
+      mockCurrentAgentAutoPlugins = ['gmail-mcp'];
+      mockCurrentChatConfig = { toolMode: 'custom' };
+
+      expect(generate().enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('reads the switches of the agent that is executing, not the active one', () => {
+      // The active (parent) agent has the connector off; the sub-agent turned it on.
+      const runAgent = { plugins: [{ identifier: 'gmail-mcp', mode: 'auto' as const }] };
+      const generateFor = (explicit: boolean) =>
+        createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' }, undefined, undefined, {
+          runAgent,
+        }).generateToolsDetailed({
+          context: explicit ? { isExplicitActivation: true } : undefined,
+          model: 'gpt-4',
+          provider: 'openai',
+          skipDefaultTools: true,
+          toolIds: ['gmail-mcp'],
+        });
+
+      expect(generateFor(false).enabledToolIds).toEqual([]);
+      expect(generateFor(true).enabledToolIds).toEqual(['gmail-mcp']);
+    });
+
+    it('hides a connector the active agent has on from an executing agent that has it off', () => {
+      mockCurrentAgentAutoPlugins = ['gmail-mcp'];
+
+      const result = createAgentToolsEngine(
+        { model: 'gpt-4', provider: 'openai' },
+        undefined,
+        undefined,
+        { runAgent: { plugins: [{ identifier: 'gmail-mcp', mode: 'disabled' }] } },
+      ).generateToolsDetailed({
+        context: { isExplicitActivation: true },
+        model: 'gpt-4',
+        provider: 'openai',
+        skipDefaultTools: true,
+        toolIds: ['gmail-mcp'],
+      });
+
+      expect(result.enabledToolIds).toEqual([]);
+    });
+
+    it('invokes a connector this turn mentions even when the agent has it off', () => {
+      expect(generate({ pluginIds: ['gmail-mcp'] }).enabledToolIds).toEqual(['gmail-mcp']);
     });
   });
 
@@ -932,5 +1140,39 @@ describe('toolEngineering', () => {
         expect(result).toEqual([]);
       });
     });
+  });
+});
+
+// https://github.com/lobehub/lobehub/pull/19051
+describe('Computer Use activation', () => {
+  it('loads the native API only after activation in standalone Electron', () => {
+    desktopEnv.enabled = true;
+    mockCurrentAgentAutoPlugins = [AuvManifest.identifier];
+    const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
+    expect(
+      engine.generateToolsDetailed({ model: 'gpt-4', provider: 'openai', toolIds: [] })
+        .enabledToolIds,
+    ).not.toContain(AuvManifest.identifier);
+    expect(
+      engine.generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [AuvManifest.identifier],
+        context: { isExplicitActivation: true },
+      }).enabledToolIds,
+    ).toContain(AuvManifest.identifier);
+  });
+  it('does not let explicit activation bypass the Web platform restriction', () => {
+    desktopEnv.enabled = false;
+    mockCurrentAgentAutoPlugins = [AuvManifest.identifier];
+    const engine = createAgentToolsEngine({ model: 'gpt-4', provider: 'openai' });
+    expect(
+      engine.generateToolsDetailed({
+        model: 'gpt-4',
+        provider: 'openai',
+        toolIds: [AuvManifest.identifier],
+        context: { isExplicitActivation: true },
+      }).enabledToolIds,
+    ).not.toContain(AuvManifest.identifier);
   });
 });

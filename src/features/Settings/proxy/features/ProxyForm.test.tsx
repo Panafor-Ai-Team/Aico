@@ -3,15 +3,9 @@
  */
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FormInstance } from 'antd';
-import type { ComponentProps, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import ProxyForm from './ProxyForm';
-
-interface MockFormValues {
-  [key: string]: unknown;
-}
 
 const setProxySettingsMock = vi.hoisted(() => vi.fn());
 const testProxyConfigMock = vi.hoisted(() => vi.fn());
@@ -26,12 +20,6 @@ const defaultProxySettings = {
   proxyServer: '',
   proxyType: 'http',
 } as const;
-
-vi.mock('react-i18next', () => ({
-  useTranslation: () => ({
-    t: (key: string) => key,
-  }),
-}));
 
 vi.mock('@/services/electron/settings', () => ({
   desktopSettingsService: {
@@ -52,11 +40,13 @@ vi.mock('@/store/electron', () => ({
 
 vi.mock('./SaveBar', () => ({
   default: ({
+    error,
     isDirty,
     isSaving,
     onReset,
     onSave,
   }: {
+    error?: string;
     isDirty: boolean;
     isSaving: boolean;
     onReset: () => void;
@@ -64,6 +54,7 @@ vi.mock('./SaveBar', () => ({
   }) =>
     isDirty ? (
       <div>
+        {error && <div role="alert">{error}</div>}
         <button disabled={isSaving} onClick={onReset}>
           proxy.resetButton
         </button>
@@ -74,137 +65,13 @@ vi.mock('./SaveBar', () => ({
     ) : null,
 }));
 
-// Stub the base-ui Button (test-connection) to a native button — it needs a
-// MotionProvider the app sets up globally but the unit env doesn't. Keep
-// type="button" to match the real Button's default htmlType and avoid
-// implicitly submitting the surrounding form.
-vi.mock('@lobehub/ui/base-ui', () => ({
-  Button: ({
-    children,
-    disabled,
-    onClick,
-  }: {
-    children?: ReactNode;
-    disabled?: boolean;
-    onClick?: () => void;
-  }) => (
-    <button disabled={disabled} type="button" onClick={onClick}>
-      {children}
-    </button>
-  ),
-  RadioGroup: ({
-    disabled,
-    onChange,
-    options,
-    value,
-  }: {
-    disabled?: boolean;
-    onChange?: (value: string) => void;
-    options?: Array<string | { disabled?: boolean; label?: ReactNode; value: string }>;
-    value?: string;
-  }) => (
-    <div role="radiogroup">
-      {options?.map((option) => {
-        const item = typeof option === 'string' ? { label: option, value: option } : option;
-        return (
-          <label key={item.value}>
-            <input
-              checked={value === item.value}
-              disabled={disabled || item.disabled}
-              type="radio"
-              value={item.value}
-              onChange={() => onChange?.(item.value)}
-            />
-            {item.label}
-          </label>
-        );
-      })}
-    </div>
-  ),
-  Switch: ({
-    checked,
-    disabled,
-    onChange,
-  }: {
-    checked?: boolean;
-    disabled?: boolean;
-    onChange?: (checked: boolean) => void;
-  }) => (
-    <button
-      aria-checked={!!checked}
-      disabled={disabled}
-      role="switch"
-      type="button"
-      onClick={() => onChange?.(!checked)}
-    />
-  ),
+vi.mock('@lobehub/ui', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   toast: {
     error: toastErrorMock,
     success: toastSuccessMock,
   },
 }));
-
-vi.mock('@lobehub/ui', async () => {
-  const { Form: AntdForm } = await import('antd');
-
-  const GroupedForm = Object.assign(
-    ({
-      form,
-      initialValues,
-      items,
-      onValuesChange,
-    }: {
-      form?: FormInstance<MockFormValues>;
-      initialValues?: MockFormValues;
-      items: Array<{
-        children: Array<{
-          children: ReactNode;
-          label?: ReactNode;
-          name?: string;
-          rules?: ComponentProps<typeof AntdForm.Item>['rules'];
-          valuePropName?: string;
-        }>;
-      }>;
-      onValuesChange?: (changedValues: MockFormValues, values: MockFormValues) => void;
-    }) => (
-      <AntdForm form={form} initialValues={initialValues} onValuesChange={onValuesChange}>
-        {items.map((group, groupIndex) => (
-          <div key={groupIndex}>
-            {group.children.map((item, itemIndex) =>
-              item.name ? (
-                <AntdForm.Item
-                  key={`${groupIndex}-${item.name}-${itemIndex}`}
-                  label={item.label}
-                  name={item.name}
-                  rules={item.rules}
-                  valuePropName={item.valuePropName}
-                >
-                  {item.children}
-                </AntdForm.Item>
-              ) : (
-                <div key={`${groupIndex}-${itemIndex}`}>
-                  {item.label ? <div>{item.label}</div> : null}
-                  {item.children}
-                </div>
-              ),
-            )}
-          </div>
-        ))}
-      </AntdForm>
-    ),
-    { useForm: AntdForm.useForm },
-  );
-
-  return {
-    Flexbox: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
-    Form: GroupedForm,
-    Skeleton: () => <div>loading</div>,
-    toast: {
-      error: toastErrorMock,
-      success: toastSuccessMock,
-    },
-  };
-});
 
 describe('ProxyForm', () => {
   beforeEach(() => {
@@ -237,8 +104,8 @@ describe('ProxyForm', () => {
 
     await waitFor(() => {
       expect(setProxySettingsMock).not.toHaveBeenCalled();
-      expect(screen.getByText('proxy.validation.serverRequired')).toBeInTheDocument();
-      expect(screen.getByText('proxy.validation.portRequired')).toBeInTheDocument();
+      expect(screen.getAllByText('proxy.validation.serverRequired')).toHaveLength(2);
+      expect(screen.getAllByText('proxy.validation.portRequired')).toHaveLength(2);
     });
   });
 
@@ -252,8 +119,8 @@ describe('ProxyForm', () => {
 
     await waitFor(() => {
       expect(testProxyConfigMock).not.toHaveBeenCalled();
-      expect(screen.getByText('proxy.validation.serverRequired')).toBeInTheDocument();
-      expect(screen.getByText('proxy.validation.portRequired')).toBeInTheDocument();
+      expect(screen.getAllByText('proxy.validation.serverRequired')).toHaveLength(2);
+      expect(screen.getAllByText('proxy.validation.portRequired')).toHaveLength(2);
     });
 
     expect(toastErrorMock).not.toHaveBeenCalled();
@@ -265,14 +132,14 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
     await user.click(screen.getByRole('button', { name: 'proxy.resetButton' }));
 
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: 'proxy.resetButton' })).not.toBeInTheDocument();
-      expect(screen.getByRole('textbox', { name: 'proxy.server' })).toHaveValue('');
-      expect(screen.getByRole('textbox', { name: 'proxy.port' })).toHaveValue('');
+      expect(screen.getByPlaceholderText('127.0.0.1')).toHaveValue('');
+      expect(screen.getByPlaceholderText('7890')).toHaveValue('');
     });
   });
 
@@ -282,8 +149,8 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
     await user.click(screen.getAllByRole('switch')[1]);
 
     expect(screen.getByPlaceholderText('proxy.username_placeholder')).toBeInTheDocument();
@@ -304,8 +171,8 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '70000');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '70000');
     await user.click(screen.getByRole('button', { name: 'proxy.saveButton' }));
 
     await waitFor(() => {
@@ -320,8 +187,8 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
     await user.click(screen.getByRole('button', { name: 'proxy.saveButton' }));
 
     await waitFor(() => {
@@ -336,21 +203,22 @@ describe('ProxyForm', () => {
     });
   });
 
-  it('reverts the enable switch and shows an error when auto-saving fails', async () => {
+  it('reverts the enable switch and shows the error on the switch, not a toast, when auto-saving fails', async () => {
     const user = userEvent.setup({ delay: null });
 
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
 
     setProxySettingsMock.mockRejectedValueOnce(new Error('boom'));
 
     await user.click(screen.getAllByRole('switch')[0]);
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith('proxy.saveFailed');
+      expect(screen.getByText('proxy.saveFailedRetry')).toBeInTheDocument();
+      expect(toastErrorMock).not.toHaveBeenCalled();
       expect(screen.getAllByRole('switch')[0]).toHaveAttribute('aria-checked', 'true');
     });
   });
@@ -363,8 +231,8 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
     await user.click(screen.getByRole('button', { name: 'proxy.testButton' }));
 
     await waitFor(() => {
@@ -389,12 +257,36 @@ describe('ProxyForm', () => {
     render(<ProxyForm />);
 
     await user.click(screen.getAllByRole('switch')[0]);
-    await user.type(screen.getByRole('textbox', { name: 'proxy.server' }), '127.0.0.1');
-    await user.type(screen.getByRole('textbox', { name: 'proxy.port' }), '7890');
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
     await user.click(screen.getByRole('button', { name: 'proxy.testButton' }));
 
     await waitFor(() => {
-      expect(toastErrorMock).toHaveBeenCalledWith('proxy.testFailed: connect ECONNREFUSED');
+      expect(screen.getByText('proxy.testFailed. proxy.testFailedHint')).toBeInTheDocument();
+      expect(toastErrorMock).not.toHaveBeenCalled();
     });
+    // The raw provider message stays folded until the user asks for it.
+    expect(screen.queryByText('connect ECONNREFUSED')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'asyncState.showDetails' }));
+    expect(screen.getByText('connect ECONNREFUSED')).toBeInTheDocument();
+  });
+
+  it('shows a failed Save in the Save bar instead of a toast, and keeps the changes', async () => {
+    const user = userEvent.setup({ delay: null });
+
+    render(<ProxyForm />);
+
+    await user.click(screen.getAllByRole('switch')[0]);
+    await user.type(screen.getByPlaceholderText('127.0.0.1'), '127.0.0.1');
+    await user.type(screen.getByPlaceholderText('7890'), '7890');
+
+    setProxySettingsMock.mockRejectedValueOnce(new Error('boom'));
+    await user.click(await screen.findByRole('button', { name: 'proxy.saveButton' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent('proxy.saveFailedRetry');
+    });
+    expect(toastErrorMock).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'proxy.saveButton' })).toBeInTheDocument();
   });
 }, 10000);

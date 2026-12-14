@@ -3,6 +3,7 @@
 import type { BuiltinInterventionProps } from '@lobechat/types';
 import { Flexbox, Highlighter, Text } from '@lobehub/ui';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 interface RunCommandParams {
   background?: boolean;
@@ -19,20 +20,21 @@ const formatTimeout = (ms?: number) => {
 };
 
 const RunCommand = memo<BuiltinInterventionProps<RunCommandParams>>(({ args }) => {
+  const { t } = useTranslation('chat');
   const { command, timeout, background } = args;
   return (
     <Flexbox gap={8}>
       <Flexbox horizontal justify={'space-between'}>
-        <Text>Execute command in cloud sandbox</Text>
+        <Text>{t('cloudSandbox.runCommand')}</Text>
         <Flexbox horizontal gap={8}>
           {background && (
             <Text style={{ fontSize: 12 }} type={'secondary'}>
-              background
+              {t('cloudSandbox.background')}
             </Text>
           )}
           {timeout && (
             <Text style={{ fontSize: 12 }} type={'secondary'}>
-              timeout: {formatTimeout(timeout)}
+              {t('cloudSandbox.timeout', { duration: formatTimeout(timeout) })}
             </Text>
           )}
         </Flexbox>

@@ -8,7 +8,7 @@ export type CronAuthFailure = {
  * Returns a failure payload, or null when the request is authorized.
  */
 export const assertCronAuth = (
-  req: { headers: { get(name: string): string | null } },
+  req: { headers: { get: (name: string) => string | null } },
   secret: string | undefined = process.env.CRON_SECRET,
 ): CronAuthFailure | null => {
   if (!secret) {

@@ -1,5 +1,16 @@
 import type { ChunkMetadata, FileChunk } from '@lobechat/types';
-import { and, asc, cosineDistance, count, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  cosineDistance,
+  count,
+  desc,
+  eq,
+  inArray,
+  isNull,
+  notExists,
+  sql,
+} from 'drizzle-orm';
 import { chunk } from 'es-toolkit/compat';
 
 import type { NewChunkItem, NewUnstructuredChunkItem } from '../schemas';
@@ -9,9 +20,11 @@ import {
   embeddings,
   fileChunks,
   files,
+  knowledgeBaseFiles,
   unstructuredChunks,
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
+import { insertInBatches } from '../utils/batchInsert';
 import { buildWorkspacePayload, buildWorkspaceWhere } from '../utils/workspace';
 
 export class ChunkModel {
@@ -65,14 +78,18 @@ export class ChunkModel {
           ),
         );
 
-      const result = await trx
-        .insert(chunks)
-        .values(
-          params.map((p) =>
-            buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, p),
-          ),
-        )
-        .returning();
+      const result: (typeof chunks.$inferSelect)[] = [];
+      await insertInBatches(params, async (batch) => {
+        const created = await trx
+          .insert(chunks)
+          .values(
+            batch.map((p) =>
+              buildWorkspacePayload({ userId: this.userId, workspaceId: this.workspaceId }, p),
+            ),
+          )
+          .returning();
+        result.push(...created);
+      });
 
       const fileChunksData = result.map((chunk) => ({
         chunkId: chunk.id,
@@ -81,9 +98,7 @@ export class ChunkModel {
         workspaceId: this.workspaceId ?? null,
       }));
 
-      if (fileChunksData.length > 0) {
-        await trx.insert(fileChunks).values(fileChunksData);
-      }
+      await insertInBatches(fileChunksData, (batch) => trx.insert(fileChunks).values(batch));
 
       return result;
     });
@@ -193,11 +208,40 @@ export class ChunkModel {
     return data[0]?.count ?? 0;
   };
 
+  private searchableFile = (
+    excluded?: string[],
+    callerAgentVisibility?: 'private' | 'public' | null,
+  ) => {
+    if (!this.workspaceId) return;
+    return and(
+      this.fileChunksOwnership(),
+      buildWorkspaceWhere(
+        { callerAgentVisibility, userId: this.userId, workspaceId: this.workspaceId },
+        files,
+      ),
+      excluded?.length
+        ? notExists(
+            this.db
+              .select({ id: knowledgeBaseFiles.fileId })
+              .from(knowledgeBaseFiles)
+              .where(
+                and(
+                  eq(knowledgeBaseFiles.fileId, files.id),
+                  inArray(knowledgeBaseFiles.knowledgeBaseId, excluded),
+                ),
+              ),
+          )
+        : undefined,
+    );
+  };
+
   semanticSearch = async ({
+    excludedKnowledgeBaseIds,
     embedding,
     model,
     fileIds,
   }: {
+    excludedKnowledgeBaseIds?: string[];
     embedding: number[];
     model: string;
     fileIds: string[] | undefined;
@@ -223,7 +267,8 @@ export class ChunkModel {
       .where(
         and(
           this.ownership(),
-          fileIds ? this.fileChunksOwnership() : undefined,
+          this.searchableFile(excludedKnowledgeBaseIds),
+          !this.workspaceId && fileIds ? this.fileChunksOwnership() : undefined,
           fileIds ? inArray(fileChunks.fileId, fileIds) : undefined,
         ),
       )
@@ -237,11 +282,15 @@ export class ChunkModel {
   };
 
   semanticSearchForChat = async ({
+    callerAgentVisibility,
+    excludedKnowledgeBaseIds,
     embedding,
     model,
     fileIds,
     topK = 15,
   }: {
+    callerAgentVisibility?: 'private' | 'public' | null;
+    excludedKnowledgeBaseIds?: string[];
     embedding: number[];
     model: string;
     fileIds: string[] | undefined;
@@ -269,7 +318,15 @@ export class ChunkModel {
       .innerJoin(embeddings, and(eq(chunks.id, embeddings.chunkId), eq(embeddings.model, model)))
       .leftJoin(fileChunks, eq(chunks.id, fileChunks.chunkId))
       .leftJoin(files, eq(files.id, fileChunks.fileId))
-      .where(and(inArray(fileChunks.fileId, fileIds), this.ownership(), this.fileChunksOwnership()))
+      .where(
+        and(
+          inArray(fileChunks.fileId, fileIds),
+          this.ownership(),
+          this.workspaceId
+            ? this.searchableFile(excludedKnowledgeBaseIds, callerAgentVisibility)
+            : this.fileChunksOwnership(),
+        ),
+      )
       .orderBy((t) => desc(t.similarity))
       // Relaxed to 15 for now
       .limit(topK);

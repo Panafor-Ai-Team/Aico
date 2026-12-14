@@ -1,4 +1,4 @@
-import { DEFAULT_MINI_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_MINI_PROVIDER, isManagedProviderId } from '@lobechat/business-const';
 import { DEFAULT_MINI_MODEL, DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 
 import {
@@ -75,6 +75,8 @@ const parseExtractionRunner = (): MemoryExtractionRunner => {
 
 export interface MemoryExtractionPrivateConfig {
   agentBenchmarkLoCoMo: MemoryAgentConfig;
+  /** Memory consolidation (contexts / dossiers); falls back to the persona writer. */
+  agentConsolidation: MemoryAgentConfig;
   agentGateKeeper: MemoryAgentConfig;
   agentGateKeeperPreferredModels?: string[];
   agentGateKeeperPreferredProviders?: string[];
@@ -82,7 +84,14 @@ export interface MemoryExtractionPrivateConfig {
   agentLayerExtractorPreferredModels?: string[];
   agentLayerExtractorPreferredProviders?: string[];
   agentPersonaWriter: MemoryAgentConfig;
+  agentPersonaWriterPreferredModels?: string[];
+  agentPersonaWriterPreferredProviders?: string[];
   concurrency?: number;
+  /**
+   * UTC hour at which the hourly run also starts the incremental consolidation of every
+   * consolidated user; undefined disables it.
+   */
+  consolidationNightlyHourUtc?: number;
   embedding: MemoryAgentConfig;
   embeddingPreferredModels?: string[];
   embeddingPreferredProviders?: string[];
@@ -182,20 +191,17 @@ const parseLayerExtractorAgent = (fallbackModel: string): MemoryLayerExtractorCo
   };
 };
 
-/**
- * Embeddings default to `DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM` (OpenRouter), not to
- * the layer extractor's provider: the managed chat gateway (CheapVibeCode) serves no
- * embeddings route, so inheriting its provider and chat model made every memory
- * embedding 404. Only the `MEMORY_USER_MEMORY_EMBEDDING_*` env overrides the default.
- */
 const parseEmbeddingAgent = (
   credentialSources: { apiKey?: string; provider?: string }[],
 ): MemoryAgentConfig => {
   const { model: defaultModel, provider: defaultProvider } =
     DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM;
-  const model = process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL || defaultModel;
-  const provider =
-    process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER || defaultProvider || DEFAULT_MINI_PROVIDER;
+  const requested = process.env.MEMORY_USER_MEMORY_EMBEDDING_PROVIDER || defaultProvider;
+  const managed = isManagedProviderId(requested);
+  const model = managed
+    ? defaultModel
+    : process.env.MEMORY_USER_MEMORY_EMBEDDING_MODEL || defaultModel;
+  const provider = managed ? defaultProvider : requested;
   // Reuse another agent's key only when it belongs to the same provider; otherwise a
   // chat-gateway key would be sent to the embedding provider.
   const sharedApiKey = credentialSources.find(
@@ -236,6 +242,25 @@ const parsePersonaWriterAgent = (
     contextLimit: parseTokenLimitEnv(process.env.MEMORY_USER_MEMORY_PERSONA_WRITER_CONTEXT_LIMIT),
     model,
     provider,
+  };
+};
+
+const parseConsolidationAgent = (fallback: MemoryAgentConfig): MemoryAgentConfig => {
+  const provider = process.env.MEMORY_USER_MEMORY_CONSOLIDATION_PROVIDER;
+  // Credentials only carry over when the provider is not overridden to a different one.
+  const inherit = !provider || provider.toLowerCase() === (fallback.provider || '').toLowerCase();
+
+  return {
+    apiKey:
+      process.env.MEMORY_USER_MEMORY_CONSOLIDATION_API_KEY ??
+      (inherit ? fallback.apiKey : undefined),
+    baseURL:
+      process.env.MEMORY_USER_MEMORY_CONSOLIDATION_BASE_URL ??
+      (inherit ? fallback.baseURL : undefined),
+    contextLimit: fallback.contextLimit,
+    language: process.env.MEMORY_USER_MEMORY_CONSOLIDATION_LANGUAGE ?? fallback.language,
+    model: process.env.MEMORY_USER_MEMORY_CONSOLIDATION_MODEL || fallback.model,
+    provider: provider || fallback.provider,
   };
 };
 
@@ -285,12 +310,17 @@ export const parseMemoryExtractionConfig = (): MemoryExtractionPrivateConfig => 
   const agentBenchmarkLoCoMo = parseBenchmarkLoCoMoAgent(agentGateKeeper);
   const agentLayerExtractor = parseLayerExtractorAgent(agentGateKeeper.model);
   const agentPersonaWriter = parsePersonaWriterAgent(agentGateKeeper.model);
+  const agentConsolidation = parseConsolidationAgent(agentPersonaWriter);
+  const nightlyHourRaw = process.env.MEMORY_USER_MEMORY_CONSOLIDATION_NIGHTLY_HOUR ?? '18';
+  const consolidationNightlyHourUtc =
+    /^\d+$/.test(nightlyHourRaw) && Number(nightlyHourRaw) < 24
+      ? Number(nightlyHourRaw)
+      : undefined;
   const embedding = parseEmbeddingAgent([agentGateKeeper, agentLayerExtractor]);
   const extractorObservabilityS3 = parseExtractorAgentObservabilityS3();
   const featureFlags = {
     enableBenchmarkLoCoMo: process.env.MEMORY_USER_MEMORY_FEATURE_FLAG_BENCHMARK_LOCOMO === 'true',
   };
-  // Topics the in-server runner (`extractLocalRunner`) extracts at once; default 5 there.
   const concurrencyRaw = process.env.MEMORY_USER_MEMORY_CONCURRENCY;
   const concurrency =
     concurrencyRaw !== undefined
@@ -351,6 +381,12 @@ export const parseMemoryExtractionConfig = (): MemoryExtractionPrivateConfig => 
   const agentLayerExtractorPreferredModels = parsePreferredList(
     process.env.MEMORY_USER_MEMORY_LAYER_EXTRACTOR_PREFERRED_MODELS,
   );
+  const agentPersonaWriterPreferredProviders = parsePreferredList(
+    process.env.MEMORY_USER_MEMORY_PERSONA_WRITER_PREFERRED_PROVIDERS,
+  );
+  const agentPersonaWriterPreferredModels = parsePreferredList(
+    process.env.MEMORY_USER_MEMORY_PERSONA_WRITER_PREFERRED_MODELS,
+  );
 
   return {
     agentBenchmarkLoCoMo,
@@ -360,7 +396,11 @@ export const parseMemoryExtractionConfig = (): MemoryExtractionPrivateConfig => 
     agentLayerExtractor,
     agentLayerExtractorPreferredModels,
     agentLayerExtractorPreferredProviders,
+    agentConsolidation,
+    consolidationNightlyHourUtc,
     agentPersonaWriter,
+    agentPersonaWriterPreferredModels,
+    agentPersonaWriterPreferredProviders,
     concurrency,
     embedding,
     embeddingPreferredModels,

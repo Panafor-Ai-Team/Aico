@@ -1,10 +1,20 @@
 'use client';
 
-import { ActionIcon, Block, DropdownMenu, Flexbox, Icon, stopPropagation } from '@lobehub/ui';
-import { Button, confirmModal, createModal } from '@lobehub/ui/base-ui';
+import { parsePluginEntry } from '@lobechat/types';
+import {
+  ActionIcon,
+  Block,
+  Button,
+  confirmModal,
+  createModal,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  stopPropagation,
+} from '@lobehub/ui';
 import isEqual from 'fast-deep-equal';
 import { t as translate } from 'i18next';
-import { MoreVerticalIcon, Plus, Trash2 } from 'lucide-react';
+import { MoreHorizontalIcon, Plus, Trash2 } from 'lucide-react';
 import React, { memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,6 +29,7 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useToolStore } from '@/store/tool';
 import { mcpStoreSelectors, pluginSelectors } from '@/store/tool/selectors';
+import { connectorSelectors } from '@/store/tool/slices/connector/selectors';
 import { type DiscoverMcpItem } from '@/types/discover';
 
 import { itemStyles } from '../style';
@@ -35,9 +46,9 @@ const openSkillDetailModal = (identifier: string) =>
     width: 800,
   });
 
-const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => {
+const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier, manifestUrl }) => {
   const styles = itemStyles;
-  const { t } = useTranslation('plugin');
+  const { t } = useTranslation(['plugin', 'setting', 'discover']);
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
 
@@ -56,9 +67,12 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     isEqual,
   );
 
-  const [togglePlugin, isPluginEnabledInAgent] = useAgentStore((s) => [
+  const [togglePlugin, removePlugin, hasPluginEntry] = useAgentStore((s) => [
     s.togglePlugin,
-    agentSelectors.currentAgentPlugins(s).includes(identifier),
+    s.removePlugin,
+    (agentSelectors.currentAgentConfig(s)?.plugins ?? []).some(
+      (entry) => parsePluginEntry(entry).identifier === identifier,
+    ),
   ]);
   const { isAuthenticated, signIn } = useMarketAuth();
 
@@ -68,7 +82,7 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     if (!canCreate || !canEdit) return;
     if (isCloudMcp && !isAuthenticated) {
       try {
-        await signIn('mcp');
+        if (!(await signIn('mcp'))) return;
       } catch {
         return;
       }
@@ -77,7 +91,7 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     const isSuccess = await installMCPPlugin(identifier);
 
     if (isSuccess) {
-      await togglePlugin(identifier);
+      await togglePlugin(identifier, true);
     }
   };
 
@@ -85,7 +99,14 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
     await cancelInstallMCPPlugin(identifier);
   };
 
+  const fromApps = useToolStore(connectorSelectors.connectedPublicMcp(identifier, manifestUrl));
   const renderAction = () => {
+    if (fromApps)
+      return (
+        <Button disabled size="small">
+          {t('discover:plugins.installed')}
+        </Button>
+      );
     if (installed) {
       return (
         <DropdownMenu
@@ -103,25 +124,30 @@ const Item = memo<DiscoverMcpItem>(({ name, description, icon, identifier }) => 
                 confirmModal({
                   okButtonProps: { danger: true },
                   onOk: async () => {
-                    if (isPluginEnabledInAgent) {
-                      await togglePlugin(identifier, false);
+                    if (hasPluginEntry) {
+                      await removePlugin(identifier);
                     }
                     await unInstallPlugin(identifier);
                   },
-                  title: t('store.actions.confirmUninstall'),
+                  content: t('store.actions.confirmUninstall'),
+                  okText: t('store.actions.uninstall'),
+                  title: t('store.actions.uninstall'),
                 });
               },
             },
           ]}
         >
-          <ActionIcon icon={MoreVerticalIcon} />
+          <ActionIcon
+            aria-label={t('connectorMarket.action.manage', { ns: 'setting' })}
+            icon={MoreHorizontalIcon}
+          />
         </DropdownMenu>
       );
     }
 
     if (installing) {
       return (
-        <Button size="small" type="fill" onClick={handleCancel}>
+        <Button size="small" variant="secondary" onClick={handleCancel}>
           {t('store.actions.cancel')}
         </Button>
       );

@@ -1,9 +1,7 @@
 import { APPLE_APP_STORE_ID, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
-import { OG_URL } from '@lobechat/const';
+import { isCustomORG, OFFICIAL_URL, OG_URL } from '@lobechat/const';
 import urlJoin from 'url-join';
 
-import { OFFICIAL_URL } from '@/const/url';
-import { isCustomORG } from '@/const/version';
 import { translation } from '@/libs/i18n/serverTranslation';
 import { normalizeLocale } from '@/locales/resources';
 

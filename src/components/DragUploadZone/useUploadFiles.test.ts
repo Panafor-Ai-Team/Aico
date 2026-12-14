@@ -1,72 +1,44 @@
-import { act, renderHook } from '@testing-library/react';
-import { type Mock } from 'vitest';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 
-import type * as mediaUploadAbilityModule from '@/hooks/useMediaUploadAbility';
-import { useMediaUploadAbility } from '@/hooks/useMediaUploadAbility';
-import { useFileStore } from '@/store/file';
+import { partitionFilesByMediaAbility } from './useUploadFiles';
 
-import { useUploadFiles } from './useUploadFiles';
+const file = (name: string, type: string): File => new File(['x'], name, { type });
 
-vi.mock('@/hooks/useMediaUploadAbility', async (importOriginal) => ({
-  ...(await importOriginal<typeof mediaUploadAbilityModule>()),
-  useMediaUploadAbility: vi.fn(),
-}));
-vi.mock('@/store/file');
+const allAllowed = { canUploadAudio: true, canUploadImage: true, canUploadVideo: true };
 
-const mockedUseVisualMediaUploadAbility = vi.mocked(useMediaUploadAbility);
-const mockedUseFileStore = vi.mocked(useFileStore);
+describe('partitionFilesByMediaAbility', () => {
+  it('accepts everything when the model can receive all media', () => {
+    const files = [
+      file('a.png', 'image/png'),
+      file('b.mp4', 'video/mp4'),
+      file('c.txt', 'text/plain'),
+    ];
+    const { accepted, rejected } = partitionFilesByMediaAbility(files, allAllowed);
+    expect(accepted).toEqual(files);
+    expect(rejected).toEqual([]);
+  });
 
-describe('useUploadFiles', () => {
-  let uploadChatFiles: Mock;
-
-  beforeEach(() => {
-    uploadChatFiles = vi.fn();
-    mockedUseFileStore.mockImplementation((selector: any) => selector({ uploadChatFiles } as any));
-    mockedUseVisualMediaUploadAbility.mockReturnValue({
+  it('rejects media the model cannot receive and keeps the rest', () => {
+    const image = file('a.png', 'image/png');
+    const audio = file('b.mp3', 'audio/mpeg');
+    const doc = file('c.pdf', 'application/pdf');
+    const { accepted, rejected } = partitionFilesByMediaAbility([image, audio, doc], {
       canUploadAudio: false,
-      canUploadDocument: true,
+      canUploadImage: false,
+      canUploadVideo: true,
+    });
+    expect(accepted).toEqual([doc]);
+    expect(rejected).toEqual([image, audio]);
+  });
+
+  it('non-media files are never rejected', () => {
+    const doc = file('c.md', 'text/markdown');
+    const { accepted, rejected } = partitionFilesByMediaAbility([doc], {
+      canUploadAudio: false,
       canUploadImage: false,
       canUploadVideo: false,
     });
-  });
-
-  it('drops an image file the model cannot receive and still uploads the rest', async () => {
-    const { result } = renderHook(() =>
-      useUploadFiles({ agentId: 'agent-1', model: 'model', provider: 'provider' }),
-    );
-
-    const imageFile = new File([''], 'test.png', { type: 'image/png' });
-    const docFile = new File([''], 'doc.pdf', { type: 'application/pdf' });
-
-    await act(async () => {
-      await result.current.handleUploadFiles([imageFile, docFile]);
-    });
-
-    // Regression: previously the document branch always returned `true`
-    // unconditionally, so this filtering only ever caught image/video/audio —
-    // a model with files: false would still get PDFs uploaded to it.
-    expect(uploadChatFiles).toHaveBeenCalledWith([docFile], 'agent-1');
-  });
-
-  it('drops a document when the model has files: false', async () => {
-    mockedUseVisualMediaUploadAbility.mockReturnValue({
-      canUploadAudio: false,
-      canUploadDocument: false,
-      canUploadImage: false,
-      canUploadVideo: false,
-    });
-
-    const { result } = renderHook(() =>
-      useUploadFiles({ agentId: 'agent-1', model: 'model', provider: 'provider' }),
-    );
-
-    const docFile = new File([''], 'doc.pdf', { type: 'application/pdf' });
-
-    await act(async () => {
-      await result.current.handleUploadFiles([docFile]);
-    });
-
-    expect(uploadChatFiles).not.toHaveBeenCalled();
+    expect(accepted).toEqual([doc]);
+    expect(rejected).toEqual([]);
   });
 });

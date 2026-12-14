@@ -3,15 +3,14 @@ import { describe, expect, it, vi } from 'vitest';
 import { AicoChatGuard } from './chatGuard';
 
 describe('AicoChatGuard', () => {
-  it('treats aico and openrouter as managed providers', () => {
-    expect(AicoChatGuard.isManagedProvider('aico')).toBe(true);
-    expect(AicoChatGuard.isManagedProvider('openrouter')).toBe(true);
-    expect(AicoChatGuard.isManagedProvider('openai')).toBe(false);
+  it.each(['aico', 'openrouter', 'cheapvibecode'])('routes managed chat alias %s to CVC', (id) => {
+    expect(AicoChatGuard.isManagedProvider(id)).toBe(true);
+    expect(AicoChatGuard.resolveRuntimeProvider(id)).toBe('cheapvibecode');
   });
 
-  it('maps aico runtime to openrouter', () => {
-    expect(AicoChatGuard.resolveRuntimeProvider('aico')).toBe('openrouter');
-    expect(AicoChatGuard.resolveRuntimeProvider('openrouter')).toBe('openrouter');
+  it('leaves unmanaged providers alone', () => {
+    expect(AicoChatGuard.isManagedProvider('openai')).toBe(false);
+    expect(AicoChatGuard.resolveRuntimeProvider('openai')).toBe('openai');
   });
 
   describe('C10: legacy first-match org lookup', () => {

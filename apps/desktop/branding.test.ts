@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
@@ -6,8 +7,54 @@ import config from './electron-builder.mjs';
 import { getModuleFilesConfig } from './module-deps.config.mjs';
 import { getNativeModulesFilesConfig } from './native-deps.config.mjs';
 import packageJson from './package.json';
+import { buildShellStrings } from './scripts/buildShellStrings.mjs';
 
 describe('desktop branding', () => {
+  it('ships up-to-date, localized startup copy without unresolved product names', async () => {
+    const packaged = JSON.parse(
+      await readFile(new URL('./shell/update/strings.json', import.meta.url), 'utf8'),
+    );
+    expect(packaged).toEqual(await buildShellStrings());
+    for (const locale of ['en-US', 'fa-IR', 'fr-FR', 'zh-CN']) {
+      expect(Object.keys(packaged[locale]).sort()).toEqual(Object.keys(packaged['en-US']).sort());
+      expect(JSON.stringify(packaged[locale])).not.toMatch(/LobeHub|{{appName}}/);
+    }
+  });
+
+  it('ships our mark in the shell and keeps recovery windows on the product brand', async () => {
+    const load = (path: string) => readFile(new URL('./shell/' + path, import.meta.url), 'utf8');
+    const page = await load('update/index.html');
+    expect(page).toContain('brand-icon.png');
+    expect(config.files).toContain('resources/brand-icon.png');
+    for (const file of ['main.js', 'rescue/index.js', 'update/index.js', 'update/index.html']) {
+      expect(await load(file)).not.toMatch(/['">`]LobeHub/);
+    }
+  });
+
+  it('loads the installer configuration through native Node ESM', () => {
+    const script =
+      "import config from './electron-builder.mjs'; if(!config.beforePack)process.exit(1)";
+    execFileSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: import.meta.dirname,
+      stdio: 'pipe',
+    });
+  });
+  it('ships both native drivers and defaults updates to the product repository', () => {
+    expect(config.publish).toContainEqual({
+      provider: 'github',
+      owner: 'Panafor-Ai-Team',
+      repo: 'Aico',
+    });
+    expect(config.win.extraResources).toContainEqual(
+      expect.objectContaining({
+        to: 'panabot-computer',
+        filter: ['cua-driver.exe', 'cua-driver-uia.exe'],
+      }),
+    );
+    expect(config.linux.extraResources).toContainEqual(
+      expect.objectContaining({ to: 'panabot-computer', filter: ['cua-driver'] }),
+    );
+  });
   it('uses the Panachat identity and icons in the installer', () => {
     expect(packageJson.productName).toMatch(/^Panachat(?:-Beta|-Nightly)?$/);
     expect(config.appId).toBe('com.panafor.panachat');

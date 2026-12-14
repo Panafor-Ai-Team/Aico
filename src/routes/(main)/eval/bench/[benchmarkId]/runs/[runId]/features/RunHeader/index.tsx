@@ -2,10 +2,19 @@
 
 import { AGENT_PROFILE_URL } from '@lobechat/const';
 import type { AgentEvalRunDetail } from '@lobechat/types';
-import { ActionIcon, Avatar, copyToClipboard, Flexbox, Highlighter, Markdown } from '@lobehub/ui';
-import { Button, confirmModal, toast } from '@lobehub/ui/base-ui';
-import { Tag } from 'antd';
-import { createStaticStyles, cssVar } from 'antd-style';
+import {
+  ActionIcon,
+  Button,
+  confirmModal,
+  copyToClipboard,
+  createStaticStyles,
+  cssVar,
+  Flexbox,
+  Highlighter,
+  Markdown,
+  Tag,
+  toast,
+} from '@lobehub/ui';
 import {
   ArrowLeft,
   ChevronDown,
@@ -20,12 +29,16 @@ import { memo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceSlug } from '@/business/client/hooks/useActiveWorkspaceSlug';
+import AgentAvatar from '@/components/AgentAvatar';
+import { benchmarkDatasetPath, runBackPath } from '@/features/LobeBench/experimentNavigation';
+import { useIsLobeBenchBenchmark } from '@/features/LobeBench/useIsLobeBenchBenchmark';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { buildWorkspaceAwarePath } from '@/features/Workspace/workspaceAwarePath';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { createRunEditModal } from '@/routes/(main)/eval/bench/[benchmarkId]/features/RunEditModal';
 import StatusBadge from '@/routes/(main)/eval/features/StatusBadge';
 import { useEvalStore } from '@/store/eval';
+import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css }) => ({
   backLink: css`
@@ -67,7 +80,7 @@ const styles = createStaticStyles(({ css }) => ({
     overflow: auto;
 
     max-height: 300px;
-    padding: 12px;
+    padding: ${densityVars.contentGap};
     border-radius: ${cssVar.borderRadiusSM};
 
     font-size: ${cssVar.fontSize};
@@ -190,6 +203,9 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
   const canStart = run.status === 'idle' || run.status === 'failed' || run.status === 'aborted';
   const [starting, setStarting] = useState(false);
   const [showConfig, setShowConfig] = useState(false);
+  const lobeBench = useIsLobeBenchBenchmark(benchmarkId);
+  const backPath = runBackPath({ benchmarkId, experimentId: run.experimentId, lobeBench });
+  const backToExperiment = lobeBench && backPath.includes('/experiments/');
 
   const snapshot = run.config?.agentSnapshot;
   const agentTitle = run.targetAgent?.title || t('run.detail.agent.unnamed');
@@ -214,7 +230,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
       okText: t('run.actions.delete'),
       onOk: async () => {
         await deleteRun(run.id);
-        navigate(`/eval/bench/${benchmarkId}`);
+        navigate(backPath);
       },
       title: t('run.actions.delete'),
     });
@@ -264,9 +280,11 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
   return (
     <Flexbox gap={16}>
       {/* Back link */}
-      <WorkspaceLink className={styles.backLink} to={`/eval/bench/${benchmarkId}`}>
+      <WorkspaceLink className={styles.backLink} to={backPath}>
         <ArrowLeft size={16} />
-        {t('run.detail.backToBenchmark')}
+        {backToExperiment
+          ? t('lobeBench.attempt.backToExperiment')
+          : t('run.detail.backToBenchmark')}
       </WorkspaceLink>
 
       {/* Header band — results-led: run name + status prominent, meta as a quiet stat row */}
@@ -290,7 +308,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                 <WorkspaceLink
                   className={styles.datasetLink}
                   target="_blank"
-                  to={`/eval/bench/${benchmarkId}/datasets/${run.dataset.id}`}
+                  to={benchmarkDatasetPath(run.dataset.id, lobeBench)}
                 >
                   <span className={styles.metaItem}>{run.dataset.name}</span>
                 </WorkspaceLink>
@@ -311,7 +329,13 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                   }}
                 >
                   <span className={styles.metaItem}>
-                    <Avatar avatar={agentAvatar} size={16} />
+                    <AgentAvatar
+                      agentId={run.targetAgentId}
+                      avatar={agentAvatar}
+                      name={agentTitle}
+                      shape={'circle'}
+                      size={16}
+                    />
                     {agentTitle}
                   </span>
                 </Flexbox>
@@ -337,7 +361,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
               <Button
                 icon={<Play size={14} />}
                 loading={starting}
-                type="primary"
+                variant="primary"
                 onClick={handleStart}
               >
                 {t('run.actions.start')}
@@ -376,7 +400,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
             {/* System Role */}
             {snapshot.systemRole && (
               <div className={styles.configSection}>
-                <div className={styles.configSectionLabel}>System Role</div>
+                <div className={styles.configSectionLabel}>{t('run.detail.config.systemRole')}</div>
                 <div className={styles.systemRole}>
                   <Markdown variant="chat">{snapshot.systemRole}</Markdown>
                 </div>
@@ -385,7 +409,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
             {/* Plugins */}
             {snapshot.plugins && snapshot.plugins.length > 0 && (
               <div className={styles.configSection}>
-                <div className={styles.configSectionLabel}>Plugins</div>
+                <div className={styles.configSectionLabel}>{t('run.detail.config.plugins')}</div>
                 <Flexbox horizontal gap={4} wrap="wrap">
                   {snapshot.plugins.map((plugin) => (
                     <Tag key={plugin}>{plugin}</Tag>
@@ -399,7 +423,9 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                 <Flexbox horizontal gap={12}>
                   {snapshot.chatConfig && (
                     <Flexbox flex={1} gap={0} style={{ minWidth: 0 }}>
-                      <div className={styles.configSectionLabel}>Chat Config</div>
+                      <div className={styles.configSectionLabel}>
+                        {t('run.detail.config.chatConfig')}
+                      </div>
                       <Highlighter
                         language="json"
                         style={{ fontSize: 12, maxHeight: 300, overflow: 'auto' }}
@@ -411,7 +437,7 @@ const RunHeader = memo<RunHeaderProps>(({ run, benchmarkId, hideStart }) => {
                   )}
                   {snapshot.params && (
                     <Flexbox flex={1} gap={0} style={{ minWidth: 0 }}>
-                      <div className={styles.configSectionLabel}>Params</div>
+                      <div className={styles.configSectionLabel}>{t('run.detail.config.params')}</div>
                       <Highlighter
                         language="json"
                         style={{ fontSize: 12, maxHeight: 300, overflow: 'auto' }}

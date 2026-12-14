@@ -5,7 +5,7 @@ import {
   type RuntimeImageGenParamsKeys,
   type RuntimeImageGenParamsValue,
 } from 'model-bank';
-import { extractDefaultValues } from 'model-bank';
+import { extractDefaultValues } from 'model-bank/standardParameters';
 
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
@@ -13,6 +13,8 @@ import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 import { settingsSelectors } from '@/store/user/slices/settings/selectors';
+import { type MediaProviders, reusableMediaModel } from '@/store/utils/reusableMediaModel';
+import { isAutomaticGifSize } from '@/utils/normalizeImageGenerationParams';
 
 import {
   normalizeImageInputOnSchemaSwitch,
@@ -27,8 +29,9 @@ import { adaptSizeToRatio, parseRatio } from '../../utils/size';
  * This function is exported only for testing purposes.
  * Do not use this function directly in application code.
  */
-export function getModelAndDefaults(model: string, provider: string) {
-  const enabledImageModelList = aiProviderSelectors.enabledImageModelList(getAiInfraStoreState());
+export function getModelAndDefaults(model: string, provider: string, providers?: MediaProviders) {
+  const enabledImageModelList =
+    providers ?? aiProviderSelectors.enabledImageModelList(getAiInfraStoreState());
 
   const providerItem = enabledImageModelList.find((providerItem) => providerItem.id === provider);
   if (!providerItem) {
@@ -57,8 +60,8 @@ export function getModelAndDefaults(model: string, provider: string) {
  * Internal utility to derive initial config for a given provider/model.
  * Not exported; tests should cover through public actions.
  */
-function prepareModelConfigState(model: string, provider: string) {
-  const { defaultValues, parametersSchema } = getModelAndDefaults(model, provider);
+function prepareModelConfigState(model: string, provider: string, providers?: MediaProviders) {
+  const { defaultValues, parametersSchema } = getModelAndDefaults(model, provider, providers);
   const initialActiveRatio = calculateInitialAspectRatio(parametersSchema, defaultValues);
 
   return {
@@ -284,11 +287,16 @@ export class GenerationConfigActionImpl {
     );
   };
 
-  setModelAndProviderOnSelect = (model: string, provider: string): void => {
+  setModelAndProviderOnSelect = (
+    model: string,
+    provider: string,
+    providers?: MediaProviders,
+  ): void => {
     const previousParameters = this.#get().parameters;
     const { defaultValues, parametersSchema, initialActiveRatio } = prepareModelConfigState(
       model,
       provider,
+      providers,
     );
 
     const parameters = preserveImageInputParams(
@@ -343,12 +351,26 @@ export class GenerationConfigActionImpl {
   };
 
   reuseSettings = (
-    model: string,
-    provider: string,
+    savedModel: string,
+    savedProvider: string,
     settings: Partial<RuntimeImageGenParams>,
-  ): void => {
-    const { defaultValues, parametersSchema } = getModelAndDefaults(model, provider);
-    const parameters = preserveReusableSettings(settings, defaultValues, parametersSchema);
+    providers: MediaProviders = aiProviderSelectors.enabledImageModelList(getAiInfraStoreState()),
+  ): boolean => {
+    const selection = reusableMediaModel(savedModel, savedProvider, providers);
+    if (!selection) return false;
+    const { model, provider } = selection;
+    const { defaultValues, parametersSchema } = getModelAndDefaults(model, provider, providers);
+    const current = this.#get();
+    // A GIF batch has no manual size to reuse. Keep the current static size when staying on
+    // the same model, so switching back to PNG restores the user's choice.
+    const reusableSettings =
+      current.model === model &&
+      current.provider === provider &&
+      settings.size === undefined &&
+      isAutomaticGifSize(model, settings.outputFormat)
+        ? { ...settings, size: current.parameters.size }
+        : settings;
+    const parameters = preserveReusableSettings(reusableSettings, defaultValues, parametersSchema);
 
     this.#set(
       () => ({
@@ -360,6 +382,7 @@ export class GenerationConfigActionImpl {
       false,
       `reuseSettings/${model}/${provider}`,
     );
+    return true;
   };
 
   reuseSeed = (seed: number): void => {
@@ -379,6 +402,7 @@ export class GenerationConfigActionImpl {
     isLogin?: boolean,
     lastSelectedImageModel?: string,
     lastSelectedImageProvider?: string,
+    providers?: MediaProviders,
   ): void => {
     const { _initializeDefaultImageConfig } = this.#get();
     const { defaultImageNum } = settingsSelectors.currentImageSettings(useUserStore.getState());
@@ -388,6 +412,7 @@ export class GenerationConfigActionImpl {
         const { defaultValues, parametersSchema, initialActiveRatio } = prepareModelConfigState(
           lastSelectedImageModel,
           lastSelectedImageProvider,
+          providers,
         );
 
         this.#set(

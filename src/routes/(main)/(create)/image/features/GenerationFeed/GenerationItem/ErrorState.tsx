@@ -1,10 +1,9 @@
 'use client';
 
 import { scrubVendorNames } from '@lobechat/const';
-import { Block, Center, Icon, Text } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
 import { ImageOffIcon } from 'lucide-react';
-import { memo, useMemo } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import defaultErrorLocale from '@/locales/default/error';
@@ -19,24 +18,63 @@ import { getThumbnailMaxWidth } from './utils';
 const providerContentModerationErrorKeys = [
   'response.ProviderContentModeration',
   'response.ProviderContentModerationWarning',
+  'response.ProviderImageContentModerationCooldown',
   'response.ProviderImageContentModerationWarning',
 ] as const;
 
 const providerContentModerationKeyByDefaultMessage = new Map<
   string,
   (typeof providerContentModerationErrorKeys)[number]
->(providerContentModerationErrorKeys.map((key) => [defaultErrorLocale[key], key]));
+>([
+  ...providerContentModerationErrorKeys.map((key) => [defaultErrorLocale[key], key] as const),
+  // Older tasks persisted this message instead of a locale key.
+  ['Content policy check failed. Please revise your prompt.', 'response.ProviderContentModeration'],
+]);
 
 // Error state component
 export const ErrorState = memo<ErrorStateProps>(
   ({ generation, generationBatch, aspectRatio, onDelete, onCopyError }) => {
     const { t } = useTranslation('image');
-    const { t: tError } = useTranslation(['error', 'modelRuntime']);
+    const { t: tError, i18n } = useTranslation(['error', 'modelRuntime']);
+    const taskError = generation.task.error;
+    const retryAt = typeof taskError?.body === 'object' ? taskError.body?.retryAt : undefined;
+    const retryTime = retryAt ? Date.parse(retryAt) : NaN;
+    const [retryClock, setRetryClock] = useState(0);
+    const cooldownExpired = retryTime <= Date.now();
 
-    const rawErrorMessage = useMemo(() => {
+    useEffect(() => {
+      const remaining = retryTime - Date.now();
+      if (!Number.isFinite(remaining) || remaining <= 0) return;
+
+      /** Recheck after background-tab suspension and avoid overflowing long timers. */
+      const timer = setTimeout(
+        () => setRetryClock((clock) => clock + 1),
+        Math.min(remaining, 60_000),
+      );
+      return () => clearTimeout(timer);
+    }, [retryTime, retryClock]);
+
+    const rawMessage = useMemo(() => {
       if (!generation.task.error) return '';
 
       const error = generation.task.error;
+      if (
+        error.name === AsyncTaskErrorType.ProviderContentModeration &&
+        Number.isFinite(retryTime)
+      ) {
+        if (cooldownExpired) {
+          return tError('response.ProviderImageContentModerationCooldownExpired');
+        }
+
+        const time = new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          timeZoneName: 'short',
+        }).format(retryTime);
+        return tError('response.ProviderImageContentModerationCooldownUntil', { time });
+      }
       const errorBody = typeof error.body === 'string' ? error.body : error.body?.detail;
       const translateErrorKey = (translationKey: string, fallbackKey?: string) => {
         const translated = tError(translationKey as any);
@@ -79,10 +117,15 @@ export const ErrorState = memo<ErrorStateProps>(
 
       // Fallback to original error message
       return errorBody || error.name || 'Unknown error';
-    }, [generation.task.error, tError]);
-
-    // Async-task errors bypass the tRPC formatter, so scrub gateway names (D-018).
-    const errorMessage = rawErrorMessage ? scrubVendorNames(rawErrorMessage) : rawErrorMessage;
+    }, [
+      generation.task.error,
+      tError,
+      i18n.resolvedLanguage,
+      i18n.language,
+      retryTime,
+      cooldownExpired,
+    ]);
+    const errorMessage = scrubVendorNames(rawMessage);
 
     const isProviderContentModerationError =
       generation.task.error?.name === AsyncTaskErrorType.ProviderContentModeration;

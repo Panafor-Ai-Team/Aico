@@ -3,7 +3,11 @@ import { and, eq } from 'drizzle-orm';
 import { AicoBillingModel } from '@/database/models/aicoBilling';
 import { OrganizationModel, type ReclaimBudgetSnapshot } from '@/database/models/organization';
 import { users } from '@/database/schemas';
-import { aicoKeyOutbox, organizationMembers } from '@/database/schemas/aicoOrganization';
+import {
+  aicoKeyOutbox,
+  memberBudgets,
+  organizationMembers,
+} from '@/database/schemas/aicoOrganization';
 import type { LobeChatDatabase } from '@/database/type';
 import {
   applyMultiplierMicroUsd,
@@ -110,10 +114,14 @@ const locks = new Map<string, Promise<unknown>>();
 const runExclusive = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
   const tail = locks.get(key) ?? Promise.resolve();
   const result = tail.then(fn, fn);
-  locks.set(
-    key,
-    result.catch(() => undefined),
+  const next = result.then(
+    () => undefined,
+    () => undefined,
   );
+  locks.set(key, next);
+  void next.then(() => {
+    if (locks.get(key) === next) locks.delete(key);
+  });
   return result;
 };
 
@@ -419,13 +427,6 @@ export class AicoOpenRouterKeyService {
   };
 
   /**
-   * Freeze or unfreeze a live key on a provider whose limits are fixed at mint
-   * (CheapVibeCode). Best-effort: the pre-flight gate is still what refuses an
-   * unfunded or inactive subject, so a failure here is logged, never thrown.
-   * Unfreezing an active key is a no-op upstream, which is what lets the ensure
-   * paths call it without tracking whether the key was frozen.
-   */
-  /**
    * `AICO_CVC_RESIZE_IN_PLACE`: move a live key to `targetMicro` on its own
    * counter instead of minting a replacement.
    *
@@ -450,7 +451,8 @@ export class AicoOpenRouterKeyService {
     },
     params: {
       active: boolean;
-      persistLimit: (micro: number) => Promise<unknown>;
+      /** A lost key or cycle returns no row. Stop before editing or rotating it. */
+      persistLimit: (micro: number) => Promise<object | undefined>;
       targetMicro: number;
     },
   ): Promise<'ambiguous' | 'resized' | 'unavailable'> => {
@@ -463,7 +465,7 @@ export class AicoOpenRouterKeyService {
     const targetMicro = Math.max(0, Math.trunc(params.targetMicro));
     const raising = targetMicro > storedMicro;
     const hash = row.openrouterKeyId;
-    if (raising) await params.persistLimit(targetMicro);
+    if (raising && !(await params.persistLimit(targetMicro))) return 'ambiguous';
 
     let info: ManagedKeyInfo;
     try {
@@ -480,7 +482,7 @@ export class AicoOpenRouterKeyService {
           hash,
           message,
         });
-        if (raising) await params.persistLimit(storedMicro);
+        if (raising && !(await params.persistLimit(storedMicro))) return 'ambiguous';
         return 'unavailable';
       }
       console.error('[aico] managed key resize outcome unknown; not retried', { hash });
@@ -505,10 +507,11 @@ export class AicoOpenRouterKeyService {
     }
 
     if (info.limit == null) throw new Error('Managed key resize returned no limit');
-    await params.persistLimit(Number(openRouterUsdToMicroFloor(info.limit)));
-    return 'resized';
+    const saved = await params.persistLimit(Number(openRouterUsdToMicroFloor(info.limit)));
+    return saved ? 'resized' : 'ambiguous';
   };
 
+  /** Best effort. The policy gate also refuses inactive or unfunded budgets. */
   private setFixedLimitKeyActive = async (
     row: { openrouterKeyCiphertext?: string | null; openrouterKeyId: string },
     active: boolean,
@@ -590,10 +593,13 @@ export class AicoOpenRouterKeyService {
     checkpoint: UsageMultiplierCheckpoint;
     /** D5: the epoch the checkpoint was read at; the write only lands in that cycle. */
     expectedLedgerEpoch?: number;
+    expectedKeyId?: string;
+    nextBp?: number;
     orgMemberId: string;
     rawUsage: number | null;
   }): Promise<{ bp: number; checkpoint: UsageMultiplierCheckpoint; degraded: boolean }> => {
-    const bp = await this.billingModel.getUsageMultiplierBp();
+    const bp =
+      params.nextBp ?? (await this.billingModel.getUsageMultiplierBp(this.managed.providerId));
     const currentBp = Number(params.checkpoint.checkpointMultiplierBp ?? bp);
     if (currentBp === bp) {
       return { bp, checkpoint: params.checkpoint, degraded: params.rawUsage === null };
@@ -614,15 +620,16 @@ export class AicoOpenRouterKeyService {
       nextBp: bp,
       rawUsage: params.rawUsage,
     });
-    await this.orgModel.updateMemberBudgetCheckpoint({
+    const saved = await this.orgModel.updateMemberBudgetCheckpoint({
       billedUsageBeforeBaselineMicroUsd: rebased.billedUsageBeforeBaselineMicroUsd,
       checkpointMultiplierBp: bp,
+      expectedKeyId: params.expectedKeyId,
       expectedLedgerEpoch: params.expectedLedgerEpoch,
       orgMemberId: params.orgMemberId,
       usageBaselineMicroUsd: rebased.usageBaselineMicroUsd,
     });
 
-    return { bp, checkpoint: { ...rebased, checkpointMultiplierBp: bp }, degraded: false };
+    return { bp, checkpoint: { ...rebased, checkpointMultiplierBp: bp }, degraded: !saved };
   };
 
   /**
@@ -841,15 +848,6 @@ export class AicoOpenRouterKeyService {
   };
 
   /**
-   * The member-budget counterpart of {@link rotateUserKeyIfUnderfunded}.
-   *
-   * The replacement key's counter restarts at zero, so the checkpoint baseline
-   * moves to zero with it and the usage it had already metered is frozen into
-   * `billedUsageBeforeBaselineMicroUsd` at the rate it was billed at. That is
-   * the same arithmetic a multiplier change performs, and it is why a member
-   * budget needs no carried raw figure of its own.
-   */
-  /**
    * The member-budget counterpart of {@link migrateUserKeyToActiveProvider}.
    *
    * Identical in shape to {@link rotateMemberKeyIfUnderfunded}, except the final
@@ -916,6 +914,7 @@ export class AicoOpenRouterKeyService {
       const encrypted = await this.encryptKey(created.key);
       await this.orgModel.updateMemberOpenRouterKey({
         billedUsageBeforeBaselineMicroUsd: billedBeforeMicro,
+        checkpointMultiplierBp: params.bp,
         ciphertext: encrypted,
         keyId: created.hash,
         managedKeyLimitMicroUsd: this.managed.capabilities.readKeyBySecret ? nextLimitMicro : null,
@@ -934,6 +933,7 @@ export class AicoOpenRouterKeyService {
     return { created: true, keyId: created.hash };
   };
 
+  /** Freeze the old counter at its checkpoint rate. The new counter starts at zero. */
   private rotateMemberKeyIfUnderfunded = async (params: {
     bp: number;
     /** Mint a replacement even when the key still covers the cycle (reissue). */
@@ -997,6 +997,7 @@ export class AicoOpenRouterKeyService {
       const encrypted = await this.encryptKey(created.key);
       const row = await this.orgModel.updateMemberOpenRouterKey({
         billedUsageBeforeBaselineMicroUsd: rotated.billedUsageBeforeBaselineMicroUsd,
+        checkpointMultiplierBp: params.bp,
         ciphertext: encrypted,
         ...(aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
           ? { expectedKeyId: params.budget.openrouterKeyId }
@@ -1099,6 +1100,7 @@ export class AicoOpenRouterKeyService {
             persistLimit: (micro) =>
               this.billingModel.updateUserOpenRouterKey({
                 ciphertext: wallet.openrouterKeyCiphertext as string,
+                expectedKeyId: wallet.openrouterKeyId as string,
                 keyId: wallet.openrouterKeyId as string,
                 managedKeyLimitMicroUsd: micro,
                 userId,
@@ -1225,6 +1227,7 @@ export class AicoOpenRouterKeyService {
           persistLimit: (micro) =>
             this.billingModel.updateUserOpenRouterKey({
               ciphertext: row.openrouterKeyCiphertext as string,
+              expectedKeyId: row.openrouterKeyId as string,
               keyId: row.openrouterKeyId as string,
               managedKeyLimitMicroUsd: micro,
               userId,
@@ -1312,7 +1315,7 @@ export class AicoOpenRouterKeyService {
       if (inactive) return { keyId: row.openrouterKeyId, status: 'kept' } as const;
 
       const { created, keyId } = await this.rotateMemberKeyIfUnderfunded({
-        bp: await this.billingModel.getUsageMultiplierBp(),
+        bp: await this.billingModel.getUsageMultiplierBp(this.managed.providerId),
         budget: {
           billedUsageBeforeBaselineMicroUsd: row.billedUsageBeforeBaselineMicroUsd,
           checkpointMultiplierBp: row.checkpointMultiplierBp,
@@ -1407,14 +1410,14 @@ export class AicoOpenRouterKeyService {
       // FIN-001: never use reservedMicroUsd here — it may include pending next-period funds.
       const cycleCapMicro = currentCycleLimitMicroUsd(budget);
       // AICO-180: the funded cap is billed; the key limit is the raw spend it buys.
-      const bp = await this.billingModel.getUsageMultiplierBp();
-      const limitMicro = keyLimitFromBilled({
-        balance: cycleCapMicro,
-        baselineRaw: Number(budget.usageBaselineMicroUsd ?? 0),
-        billedBefore: Number(budget.billedUsageBeforeBaselineMicroUsd ?? 0),
-        bp,
-      });
-      const limitUsd = microToOpenRouterLimitUsd(limitMicro);
+      const bp = await this.billingModel.getUsageMultiplierBp(this.managed.providerId);
+      const limitFor = (checkpoint: UsageMultiplierCheckpoint) =>
+        keyLimitFromBilled({
+          balance: cycleCapMicro,
+          baselineRaw: Number(checkpoint.usageBaselineMicroUsd ?? 0),
+          billedBefore: Number(checkpoint.billedUsageBeforeBaselineMicroUsd ?? 0),
+          bp,
+        });
       const shouldDisable =
         subjectInactive ||
         !budget.isActive ||
@@ -1428,10 +1431,8 @@ export class AicoOpenRouterKeyService {
         !isStaleManagedKeyId(budget.openrouterKeyId) &&
         this.isCurrentProviderKey(budget.managedKeyProviderId);
 
-      // Same reason as the personal path: the mint at the bottom of this method
-      // adds `usageBaselineMicroUsd` back into the limit, which is only correct
-      // for a key whose counter already carries that baseline. A replacement on
-      // a different gateway starts at zero, so it needs the rotation treatment.
+      // A replacement on another gateway starts at zero. Carry billed usage
+      // without adding the retired key's raw baseline to its new limit.
       if (
         !hasLiveKey &&
         hasValidManagedKeyId(budget.openrouterKeyId) &&
@@ -1448,35 +1449,53 @@ export class AicoOpenRouterKeyService {
       }
 
       if (hasLiveKey && !this.managed.capabilities.updateLimit) {
-        // The limit cannot be raised. `shouldDisable` is honoured by the
-        // pre-flight gate in `AicoManagedPolicy.authorize()`, which refuses an
-        // inactive or unfunded budget before the key is ever handed to a
-        // runtime; freezing the key upstream is defence in depth behind it, and
-        // unfreezing is what a renewed or reactivated budget needs.
         const liveKey = {
+          managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
           openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
           openrouterKeyId: budget.openrouterKeyId as string,
         };
         await this.setFixedLimitKeyActive(liveKey, !shouldDisable);
         if (shouldDisable) return { created: false, keyId: budget.openrouterKeyId };
 
-        // The key's counter is continuous, and renewal re-bases the checkpoint
-        // on it, so `limitMicro` is already the absolute limit this cycle needs —
-        // up for a renewal or a raised cap, down for a cut one.
-        const outcome = await this.resizeFixedLimitKey(
-          { ...liveKey, managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd },
-          {
-            active: true,
-            persistLimit: (micro) =>
-              this.orgModel.updateMemberOpenRouterKey({
-                ciphertext: budget.openrouterKeyCiphertext as string,
-                keyId: budget.openrouterKeyId as string,
-                managedKeyLimitMicroUsd: micro,
-                orgMemberId,
-              }),
-            targetMicro: limitMicro,
+        // A continuous counter includes usage at the old rate. Freeze that spend
+        // before sizing the remaining allowance, only if the key and cycle still match.
+        let checkpoint: UsageMultiplierCheckpoint = budget;
+        if (
+          aicoEnv.AICO_CVC_RESIZE_IN_PLACE &&
+          this.managed.resizeKey &&
+          budget.checkpointMultiplierBp !== bp
+        ) {
+          const read = await this.readManagedKey(liveKey);
+          const synced = await this.syncMemberCheckpoint({
+            checkpoint,
+            expectedKeyId: liveKey.openrouterKeyId,
+            expectedLedgerEpoch: budget.ledgerEpoch,
+            nextBp: bp,
+            orgMemberId,
+            rawUsage: read?.rawUsedMicro ?? null,
+          });
+          if (synced.degraded)
+            return { created: false, keyId: liveKey.openrouterKeyId, unverified: true };
+          checkpoint = synced.checkpoint;
+        }
+        const outcome = await this.resizeFixedLimitKey(liveKey, {
+          active: true,
+          persistLimit: async (micro) => {
+            const [saved] = await this.db
+              .update(memberBudgets)
+              .set({ managedKeyLimitMicroUsd: micro })
+              .where(
+                and(
+                  eq(memberBudgets.id, budget.id),
+                  eq(memberBudgets.openrouterKeyId, liveKey.openrouterKeyId),
+                  eq(memberBudgets.ledgerEpoch, budget.ledgerEpoch),
+                ),
+              )
+              .returning({ id: memberBudgets.id });
+            return saved;
           },
-        );
+          targetMicro: limitFor(checkpoint),
+        });
         if (outcome !== 'unavailable') {
           return {
             created: false,
@@ -1489,14 +1508,7 @@ export class AicoOpenRouterKeyService {
 
         const rotatedMember = await this.rotateMemberKeyIfUnderfunded({
           bp,
-          budget: {
-            billedUsageBeforeBaselineMicroUsd: budget.billedUsageBeforeBaselineMicroUsd,
-            checkpointMultiplierBp: budget.checkpointMultiplierBp,
-            managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
-            openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
-            openrouterKeyId: budget.openrouterKeyId as string,
-            usageBaselineMicroUsd: budget.usageBaselineMicroUsd,
-          },
+          budget: { ...checkpoint, ...liveKey },
           cycleCapMicro,
           orgMemberId,
           shrinkOversized: true,
@@ -1506,6 +1518,8 @@ export class AicoOpenRouterKeyService {
           : { created: rotatedMember.created, keyId: rotatedMember.keyId };
       }
 
+      const limitMicro = limitFor(budget);
+      const limitUsd = microToOpenRouterLimitUsd(limitMicro);
       if (hasLiveKey && this.managed.updateKey) {
         try {
           await this.managed.updateKey({
@@ -1530,12 +1544,8 @@ export class AicoOpenRouterKeyService {
         return { created: false, keyId: null };
       }
 
-      // R6 (2026-10): a fresh key's counter starts at zero. On a provider whose
-      // counter never resets, the stored baseline is the *old* key's lifetime
-      // counter (renewal moves it there), and minting with it gave the new key
-      // `oldBaseline + cap/M` of headroom metered as zero — free spend after a
-      // reclaim and re-allocation. Restart the checkpoint at the new key's zero
-      // and carry what this cycle already spent as billed usage instead.
+      // A fresh key starts at zero. Carry this cycle's billed usage and discard
+      // the previous key's lifetime baseline when re-allocating a budget.
       const freshCheckpoint = this.managed.capabilities.nativePeriodicLimits
         ? null
         : {
@@ -1548,14 +1558,7 @@ export class AicoOpenRouterKeyService {
             ),
             usageBaselineMicroUsd: 0,
           };
-      const mintLimitMicro = freshCheckpoint
-        ? keyLimitFromBilled({
-            balance: cycleCapMicro,
-            baselineRaw: 0,
-            billedBefore: freshCheckpoint.billedUsageBeforeBaselineMicroUsd,
-            bp,
-          })
-        : limitMicro;
+      const mintLimitMicro = freshCheckpoint ? limitFor(freshCheckpoint) : limitMicro;
       if (mintLimitMicro <= 0) return { created: false, keyId: null };
 
       this.assertMintAllowed();
@@ -1569,6 +1572,7 @@ export class AicoOpenRouterKeyService {
         const encrypted = await this.encryptKey(created.key);
         const row = await this.orgModel.updateMemberOpenRouterKey({
           ...freshCheckpoint,
+          checkpointMultiplierBp: bp,
           ciphertext: encrypted,
           ...(aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
             ? { expectedKeyId: budget.openrouterKeyId ?? null }
@@ -1936,7 +1940,7 @@ export class AicoOpenRouterKeyService {
     // is denominated in billed micro-USD, so convert before returning. Read the
     // same counter the key limit is enforced against, since the checkpoint
     // baseline is expressed in those units.
-    const bp = await this.billingModel.getUsageMultiplierBp();
+    const bp = await this.billingModel.getUsageMultiplierBp(this.managed.providerId);
     const rawUsage = this.rawMeteredUsageMicro(budget, info);
     // With no period counter the last settled figure is the most we can honestly
     // claim was spent; lifetime usage would over-state it and under-refund the org.

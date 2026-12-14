@@ -46,6 +46,10 @@ case "$1" in
     ((n > ${FAKE_PULL_FAILS:-0})) || { echo "Error response from daemon: net/http: TLS handshake timeout" >&2; exit 1; }
     echo "Status: Downloaded newer image for $2"
     ;;
+  exec) exit "${ARCHIVE_STATUS:-0}" ;;
+  inspect)
+    if [[ "$*" == *'io.panafor.permission-schema'* ]]; then echo "${ACTIVE_SCHEMA:-legacy}"; fi
+    ;;
   cp)
     # `docker cp <svc>:/app/public/<dir>/assets/. <dest>/` — log the source and
     # drop one chunk into <dest>, or fail with FAKE_CP_FAIL=1.
@@ -64,6 +68,7 @@ case "$1" in
   image)
     shift
     # `image inspect <ref>` succeeds for the refs listed in $tmp/present.
+    if [[ "$*" == *'io.panafor.permission-schema'* ]]; then echo "${NEXT_SCHEMA:-legacy}"; exit; fi
     if [[ "$1" == inspect ]]; then
       grep -qxF "$2" "$FAKE_DIR/present" 2>/dev/null
       exit
@@ -81,7 +86,7 @@ export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp"
 "$DEPLOY" help | grep -q 'Panachat blue-green remote deploy' || fail "executing the script must run main"
 
 CP=ghcr.io/panafor-ai-team/panachat-control-plane
-export PANACHAT_INFRA_ENV_FILE="$tmp/infra.env" PANACHAT_STATE_DIR="$tmp/state"
+export PANACHAT_APP_ENV_FILE="$tmp/app.env" PANACHAT_INFRA_ENV_FILE="$tmp/infra.env" PANACHAT_STATE_DIR="$tmp/state"
 export PANACHAT_PULL_BACKOFF_SEC=0 PANACHAT_PULL_TIMEOUT_SEC=2
 # shellcheck source-path=SCRIPTDIR source=panachat-deploy-remote.sh
 source "$DEPLOY"
@@ -184,12 +189,24 @@ prune_dangling_images >"$tmp/out.log" 2>&1 || fail "a failed prune must not fail
 grep -q 'Pruning untagged panachat images failed (ignored): .*already running' "$tmp/out.log" ||
   fail "a failed prune must say so: $(cat "$tmp/out.log")"
 
+# Exercise the real backup invocation before stubbing it for the slot tests.
+(
+  ROOT="$tmp/canary"
+  mkdir -p "$ROOT/scripts"
+  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@"\n' > "$ROOT/scripts/panachat-backup.sh"
+  chmod +x "$ROOT/scripts/panachat-backup.sh"
+  PANACHAT_ENV=canary run_backup > "$tmp/canary-args"
+  grep -Fxq -- '--strict' "$tmp/canary-args" || fail "production pre-deploy backup must be strict"
+  PANACHAT_ENV=preview run_backup > "$tmp/preview-args"
+  if grep -Fxq -- '--strict' "$tmp/preview-args"; then fail "preview used production backup policy"; fi
+) || fail "pre-deploy backup options"
+
 # 9–11 drive cmd_deploy with the host side effects stubbed out. compose and the
 # nginx flip are logged to $tmp/compose with the control-plane ref compose sees.
 APP=ghcr.io/panafor-ai-team/panachat
 require_env_files() { :; }
 assert_db_fingerprint_matches() { :; }
-run_backup() { :; }
+run_backup() { [[ "${FAKE_BACKUP_FAILED:-0}" != 1 ]]; }
 sync_app_url_to_slot() { :; }
 wait_healthy() { :; }
 verify_slot_spa() { :; }
@@ -204,7 +221,7 @@ wait_control_plane() { [[ "${FAKE_CP_UNHEALTHY:-0}" != 1 ]]; }
 
 reset_deploy() {
   reset_fake
-  unset FAKE_PULL_FAIL_REF FAKE_CP_UNHEALTHY
+  unset FAKE_PULL_FAIL_REF FAKE_CP_UNHEALTHY PANACHAT_SKILL_ZIP_DIR
   rm -rf "$tmp/compose" "$tmp/state"
   printf 'PANACHAT_IMAGE=%s:old\nPANACHAT_CONTROL_PLANE_IMAGE=%s:old\n' "$APP" "$CP" >"$tmp/infra.env"
   cp "$tmp/infra.env" "$tmp/infra.env.before"
@@ -220,6 +237,113 @@ run_deploy() {
   ) >"$tmp/out.log" 2>&1
   rc=$?
 }
+
+# Respect Compose precedence without evaluating app settings as shell code.
+APP_ENV_FILE="$tmp/app.env"
+compose() {
+  [[ "$*" == "config --environment" ]] || fail "unexpected compose invocation"
+  if [[ "${FAKE_COMPOSE_DB:-configured}" == configured ]]; then echo PANACHAT_DB_NAME=app_db; fi
+  cat "$APP_ENV_FILE"
+}
+(
+  set -e
+  unset PANACHAT_SKILL_ZIP_DIR
+  mkdir -p "$tmp/archive path"
+  printf 'fixture' > "$tmp/archive path/sample.zip"
+  printf 'PANACHAT_SKILL_ZIP_DIR=%s\n' "$tmp/archive path" > "$APP_ENV_FILE"
+  load_infra_defaults
+  [[ "$PANACHAT_SKILL_ZIP_DIR" == "$tmp/archive path" ]] || fail "app archive path lost"
+  verify_skill_archive_dir || fail "configured archives unavailable"
+  PANACHAT_SKILL_ZIP_DIR="$tmp"
+  if verify_skill_archive_dir; then fail "empty mount accepted"; fi
+  PANACHAT_SKILL_ZIP_DIR=custom
+  load_infra_defaults
+  [[ "$PANACHAT_SKILL_ZIP_DIR" == "$HOST_DEPLOY_DIR/custom" ]] || fail "relative archive override lost"
+) || fail "skill directory resolution"
+reset_deploy
+export ARCHIVE_STATUS=1
+run_deploy
+unset ARCHIVE_STATUS
+((rc != 0)) && ! grep -q "^flip " "$tmp/compose" || fail "unreadable ZIP on new slot allowed"
+: > "$APP_ENV_FILE"
+
+reset_deploy
+export LOBE_DB_NAME=unrelated_db
+run_deploy
+unset LOBE_DB_NAME
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "wrong production database accepted"
+reset_deploy
+export FAKE_COMPOSE_DB=missing
+run_deploy
+unset FAKE_COMPOSE_DB
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "missing production database name accepted"
+reset_deploy
+export POSTGRES_VOLUME_NAME=other_postgres_data
+run_deploy
+unset POSTGRES_VOLUME_NAME
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "wrong production volume target accepted"
+
+reset_deploy
+export FAKE_BACKUP_FAILED=1
+run_deploy
+unset FAKE_BACKUP_FAILED
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "deployment proceeded after backup failure"
+
+reset_deploy
+export PANACHAT_SKIP_BACKUP=1
+run_deploy
+unset PANACHAT_SKIP_BACKUP
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "backup bypassed on canary"
+
+# First install must never bypass the migration bridge or the backup check.
+# Record the first side effect, then stop before writing any deployment files.
+for existing in state blue green postgres volume failed-ps failed-volume fresh; do
+  reset_deploy
+  (
+    set -e
+    export PANACHAT_STACK=isolated PANACHAT_VOLUME_PREFIX=isolated_db
+    if [[ "$existing" == state ]]; then mkdir -p "$STATE_DIR"; touch "$STATE_FILE"; fi
+    docker() {
+      case "$1" in
+        ps)
+          [[ "$existing" != failed-ps ]] || return 1
+          echo isolated-extra-blue
+          case "$existing" in blue|green|postgres) echo "isolated-$existing" ;; esac
+          ;;
+        volume)
+          [[ "$existing" != failed-volume ]] || return 1
+          echo isolated_db_old_postgres_data
+          if [[ "$existing" == volume ]]; then echo isolated_db_postgres_data; fi
+          ;;
+        *) return 2 ;;
+      esac
+    }
+    ensure_state_dir() { touch "$tmp/compose"; exit 0; }
+    cmd_bootstrap "$APP:new"
+  ) >"$tmp/out.log" 2>&1
+  rc=$?
+  if [[ "$existing" == fresh ]]; then
+    ((rc == 0)) && [[ -f "$tmp/compose" ]] || fail "fresh bootstrap blocked"
+  else
+    ((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "bootstrap accepted $existing"
+    cmp -s "$tmp/infra.env" "$tmp/infra.env.before" || fail "bootstrap rewrote infra before preflight"
+  fi
+done
+
+# Mixed schema deployments must stop before compose starts the migration.
+for pair in 'legacy member' 'member legacy' 'bridge legacy' 'member bridge' 'bridge member' 'legacy bridge'; do
+  reset_deploy
+  read -r ACTIVE_SCHEMA NEXT_SCHEMA <<<"$pair"
+  export ACTIVE_SCHEMA NEXT_SCHEMA
+  run_deploy
+  case "$pair" in
+    'legacy member'|'member legacy'|'bridge legacy')
+      ((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "unsafe schema transition $pair"
+      ;;
+    *) ((rc == 0)) || fail "compatible schema transition $pair: $(cat "$tmp/out.log")" ;;
+  esac
+done
+unset ACTIVE_SCHEMA NEXT_SCHEMA
 
 # 9. A control-plane pull that fails aborts before any slot, nginx or .env change.
 reset_deploy

@@ -101,6 +101,34 @@ describe('assertAicoBillingAllowsChat', () => {
     expect(getMyBillingSources).not.toHaveBeenCalled();
   });
 
+  it('refuses to switch to a different source after the selected organization disappears', async () => {
+    const selected = { organizationId: 'other', source: 'organization' as const };
+    setAicoBillingContext(selected);
+    getMyBillingSources.mockResolvedValue(fundedSources);
+    await expect(assertAicoBillingAllowsChat('aico')).rejects.toThrow(
+      'MEMBER_BUDGET_NOT_ALLOCATED',
+    );
+    expect(useAicoBillingStore.getState().context).toEqual(selected);
+  });
+
+  it('does not redirect an in-flight request when the wallet changes', async () => {
+    setAicoBillingContext({ source: 'personal' });
+    getMyBillingSources.mockResolvedValue(fundedSources);
+    const pending = assertAicoBillingAllowsChat('aico');
+    const current = { organizationId: 'org-9', source: 'organization' as const };
+    setAicoBillingContext(current);
+    await expect(pending).rejects.toThrow('BILLING_SOURCE_CHANGED');
+    expect(useAicoBillingStore.getState().context).toEqual(current);
+  });
+
+  it('does not send a queued personal message after switching to a funded organization', async () => {
+    setAicoBillingContext({ organizationId: 'org-9', source: 'organization' });
+    getMyBillingSources.mockResolvedValue(fundedSources);
+    await expect(assertAicoBillingAllowsChat('aico', { source: 'personal' })).rejects.toThrow(
+      'BILLING_SOURCE_CHANGED',
+    );
+  });
+
   it('allows funded selected org source without live upstream sync', async () => {
     setAicoBillingContext({ organizationId: 'org-9', source: 'organization' });
     getMyBillingSources.mockResolvedValue(fundedSources);

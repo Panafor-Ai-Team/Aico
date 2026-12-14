@@ -197,6 +197,20 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # The Intel rebuild of get-windows and node-mac-permissions uses
+      # node-gyp 9, whose Python entry point still imports distutils.
+      - name: Set up Python for Intel Mac native modules
+        if: matrix.name == 'macos-intel'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.11'
+
+      - name: Verify the Intel Mac node-gyp interpreter
+        if: matrix.name == 'macos-intel'
+        run: |
+          python -c 'from distutils.version import StrictVersion'
+          echo "NODE_GYP_FORCE_PYTHON=$(command -v python)" >> "$GITHUB_ENV"
+
       - name: Setup build environment
         uses: ./.github/actions/desktop-build-setup
         with:
@@ -370,6 +384,7 @@ jobs:
       - name: Upload to Release
         uses: softprops/action-gh-release@v1
         with:
+          target_commitish: ${{ github.sha }}
           # 手动触发时使用输入的版本号创建 tag
           tag_name: ${{ github.event_name == 'workflow_dispatch' && format('v{0}', needs.check-stable.outputs.version) || github.event.release.tag_name }}
           # Draft unless publish_release is ticked: electron-updater ignores drafts

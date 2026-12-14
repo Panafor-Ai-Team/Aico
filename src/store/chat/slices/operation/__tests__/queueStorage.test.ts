@@ -13,6 +13,11 @@ import {
 } from '../queueStorage';
 import type { QueuedMessage } from '../types';
 
+vi.mock('@/libs/swr/useCacheScope', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isScopeTrusted: () => true,
+}));
+
 const NOW = Date.now();
 
 const message = (id: string, overrides: Partial<QueuedMessage> = {}): QueuedMessage => ({

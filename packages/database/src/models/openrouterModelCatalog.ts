@@ -1,25 +1,18 @@
 import {
   computeDefaultEnabledOpenRouterModelIds,
-  ensureOpenRouterAutoModel,
   ensureOpenRouterModels,
+  isCvcModelId,
+  isManagedAutoModelId,
+  MANAGED_EMBEDDING_MODEL,
   MANAGED_PROVIDER_ID,
-  OPENROUTER_AUTO_DISPLAY_NAME,
-  OPENROUTER_AUTO_MODEL_ID,
 } from '@lobechat/business-const';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AiProviderModelListItem, ModelAbilities, Pricing } from 'model-bank';
-import { AiModelSourceEnum, normalizeAiModelType } from 'model-bank';
 import {
-  cheapVibeCodeGptImage2Parameters,
-  cheapVibeCodeGptImage25Parameters,
-  cheapVibeCodeGptImage25Pricing,
-} from 'model-bank/imageParameters';
-import {
-  cheapVibeCodeKlingVideoV3Parameters,
-  cheapVibeCodeKlingVideoV3Pricing,
-  cheapVibeCodeMiniMaxVideoH3Parameters,
-  cheapVibeCodeMiniMaxVideoH3Pricing,
-} from 'model-bank/videoParameters';
+  AiModelSourceEnum,
+  CHEAPVIBECODE_GENERATION_CATALOG_CARDS,
+  normalizeAiModelType,
+} from 'model-bank';
 
 import {
   type NewOpenrouterModelCatalog,
@@ -65,30 +58,7 @@ export type OpenRouterCatalogModelInput = {
 
 const SYNC_STATE_ID = 'default';
 
-const AUTO_CATALOG_CARD: OpenRouterCatalogModelInput = {
-  // The router itself never appears in an upstream listing, so no sync ever
-  // persists abilities for it — yet it resolves tool requests to tool-capable
-  // models and image requests to vision-capable models at runtime
-  // (`resolveAutoModel` keeps dedicated tool and vision slots). Without
-  // `functionCall` the chat mode switcher disables the agent option for the
-  // product default model ("current model does not support tool calling"),
-  // and without `vision` image uploads are rejected the same way.
-  abilities: { functionCall: true, vision: true },
-  contextWindowTokens: 2_000_000,
-  description:
-    'Routes each request to the best available model based on context length, topic, and complexity.',
-  displayName: OPENROUTER_AUTO_DISPLAY_NAME,
-  id: OPENROUTER_AUTO_MODEL_ID,
-  type: 'chat',
-};
-
-/**
- * OpenRouter serves embeddings through a dedicated `/embeddings` endpoint, not
- * through the general `/models` chat-completions listing this catalog syncs from
- * — so embedding models never appear in a live sync snapshot on their own. Inject
- * the ones the product relies on (system-agent memory embedding default) so they
- * exist in the catalog as ordinary rows, enabled like any other new id.
- */
+// CVC has no embedding endpoint. Keep the dedicated Gemini card available before sync.
 const EMBEDDING_CATALOG_CARDS: OpenRouterCatalogModelInput[] = [
   {
     // Must match `DEFAULT_EMBEDDING_MODEL`. Rate is OpenRouter's listed text input
@@ -96,76 +66,11 @@ const EMBEDDING_CATALOG_CARDS: OpenRouterCatalogModelInput[] = [
     contextWindowTokens: 8192,
     description: 'Google Gemini embedding model for memory search and knowledge-base retrieval.',
     displayName: 'Gemini Embedding 2',
-    id: 'google/gemini-embedding-2',
+    id: MANAGED_EMBEDDING_MODEL,
     pricing: {
       units: [{ name: 'textInput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' }],
     },
     type: 'embedding',
-  },
-];
-
-/**
- * CheapVibeCode's media models. Its `/v1/models` lists only text-output models, so
- * image, video and transcription models never arrive through a sync. This list is
- * kept by hand against the "Media" section of CVC's portal docs (2026-10-28) —
- * update it when CVC adds or retires a media model.
- * Injected only while CheapVibeCode is the live gateway, so an OpenRouter
- * catalog never offers ids its upstream would reject.
- */
-const CHEAPVIBECODE_GENERATION_CATALOG_CARDS: OpenRouterCatalogModelInput[] = [
-  {
-    displayName: 'GPT Image 2',
-    id: 'gpt-image-2',
-    parameters: cheapVibeCodeGptImage2Parameters,
-    // CVC's own announcement prices 2.5 Sunburst/Flare the same as GPT Image 2,
-    // so GPT Image 2 shares their quality-tiered token fee.
-    pricing: cheapVibeCodeGptImage25Pricing,
-    type: 'image',
-  },
-  {
-    description:
-      'GPT Image 2.5 Sunburst — image generation and editing with quality tiers and sizes through 4K.',
-    displayName: 'GPT Image 2.5 Sunburst',
-    id: 'gpt-image-2.5-sunburst',
-    parameters: cheapVibeCodeGptImage25Parameters,
-    pricing: cheapVibeCodeGptImage25Pricing,
-    type: 'image',
-  },
-  {
-    description:
-      'GPT Image 2.5 Flare — image generation and editing with quality tiers and sizes through 4K.',
-    displayName: 'GPT Image 2.5 Flare',
-    id: 'gpt-image-2.5-flare',
-    parameters: cheapVibeCodeGptImage25Parameters,
-    pricing: cheapVibeCodeGptImage25Pricing,
-    type: 'image',
-  },
-  {
-    description:
-      'Kling Video V3 — 3–15 sec video at 720p, 1080p or 4K from text, a first frame, or first and last frames, with optional audio.',
-    displayName: 'Kling Video V3',
-    id: 'kling-video-v3',
-    parameters: cheapVibeCodeKlingVideoV3Parameters,
-    pricing: cheapVibeCodeKlingVideoV3Pricing,
-    type: 'video',
-  },
-  {
-    description:
-      'MiniMax Video H3 — 4–15 sec video with audio at 768p or 2K, from first/last frames or up to 4 reference images.',
-    displayName: 'MiniMax Video H3',
-    id: 'minimax-video-h3',
-    parameters: cheapVibeCodeMiniMaxVideoH3Parameters,
-    pricing: cheapVibeCodeMiniMaxVideoH3Pricing,
-    type: 'video',
-  },
-  {
-    // `/v1/audio/transcriptions`: WAV only, up to 25 MiB, no `prompt`. Charged by
-    // verified audio duration at coefficient ×1; CVC publishes no per-second rate,
-    // so no price is shown rather than a guessed one.
-    description: 'GPT-4o Transcribe — speech to text from WAV audio up to 25 MiB.',
-    displayName: 'GPT-4o Transcribe',
-    id: 'gpt-4o-transcribe',
-    type: 'asr',
   },
 ];
 
@@ -221,7 +126,7 @@ const withManagedGenerationCards = (
 
 /**
  * CheapVibeCode reasoning models expose thinking level as `reasoning_effort`.
- * Catalogs synced before that tagging lack `settings.extendParams`, so Params
+ * Catalogs synced before that tagging lack `settings.reasoningEffort`, so Params
  * would hide the control until the next cron. Inject on the serve path when the
  * live gateway is CVC and the row already claims reasoning ability.
  */
@@ -234,42 +139,28 @@ const withCheapVibeCodeReasoningEffort = (
     if (model.type && model.type !== 'chat') return model;
     if (!model.abilities?.reasoning) return model;
 
-    const extendParams = model.settings?.extendParams ?? [];
-    if (extendParams.includes('reasoningEffort')) return model;
+    if (model.settings?.reasoningEffort) return model;
 
     return {
       ...model,
       settings: {
         ...model.settings,
-        extendParams: [...extendParams, 'reasoningEffort'],
+        reasoningEffort: {
+          default: 'medium',
+          levels: ['low', 'medium', 'high'],
+        },
       },
     };
   });
 };
 
 /**
- * Stamp router abilities onto the served Auto card. Rows written before
- * `AUTO_CATALOG_CARD` published them still read as `abilities: {}`, and an
- * upstream snapshot may contribute its own ability-less Auto row — both must
- * serve as tool-capable and vision-capable without waiting for the next cron
- * sync, because agent mode (and every other `functionCall` gate) and image
- * uploads (gated on `vision`) key off served abilities.
- */
-const withAutoRouterAbilities = (models: AiProviderModelListItem[]): AiProviderModelListItem[] =>
-  models.map((model) =>
-    model.id === OPENROUTER_AUTO_MODEL_ID
-      ? { ...model, abilities: { ...model.abilities, functionCall: true, vision: true } }
-      : model,
-  );
-
-/**
  * CheapVibeCode publishes no per-model tool/vision flags, so every concrete
  * row arrives ability-less and agent mode plus image uploads strand on all of
- * them (only the hand-stamped Auto works). Stamp tool calling and vision onto
+ * them. Stamp tool calling and vision onto
  * every managed chat row at serve time to match what the gateway honors.
  * Gated on the live gateway: an OpenRouter-backed catalog keeps its truthful
- * per-model flags. `reasoning` deliberately stays upstream-truthful (it drives
- * controls and Auto routing, not just gating).
+ * per-model flags. Preserve the published reasoning controls on both gateways.
  */
 export const withCheapVibeCodeChatAbilities = (
   models: AiProviderModelListItem[],
@@ -277,7 +168,7 @@ export const withCheapVibeCodeChatAbilities = (
 ): AiProviderModelListItem[] => {
   if (managedProviderId !== 'cheapvibecode') return models;
   return models.map((model) => {
-    if ((model.type || 'chat') !== 'chat' || model.id === OPENROUTER_AUTO_MODEL_ID) return model;
+    if ((model.type || 'chat') !== 'chat' || isManagedAutoModelId(model.id)) return model;
     return { ...model, abilities: { ...model.abilities, functionCall: true, vision: true } };
   });
 };
@@ -314,6 +205,50 @@ const EMBEDDING_PROVIDER_CARDS: AiProviderModelListItem[] = EMBEDDING_CATALOG_CA
   type: (normalizeAiModelType(card.type) ?? 'embedding') as AiProviderModelListItem['type'],
 }));
 
+const catalogRow = (model: OpenRouterCatalogModelInput, now: Date): NewOpenrouterModelCatalog => {
+  const {
+    abilities,
+    contextWindowTokens,
+    description,
+    displayName,
+    enabled: _ignoredEnabled,
+    id,
+    pricing,
+    releasedAt,
+    settings,
+    type,
+    ...rest
+  } = model;
+
+  return {
+    abilities: abilities ?? {},
+    contextWindowTokens: contextWindowTokens ?? null,
+    description: description ?? null,
+    displayName: displayName ?? null,
+    // Only reaches the table on insert; the upsert below leaves `enabled`
+    // alone so an existing row keeps whatever the admin set.
+    enabled: true,
+    id,
+    payload: {
+      ...rest,
+      abilities,
+      contextWindowTokens,
+      description,
+      displayName: displayName ?? null,
+      id,
+      pricing,
+      releasedAt,
+      settings,
+      type,
+    },
+    pricing: pricing ?? null,
+    releasedAt: releasedAt ? releasedAt.slice(0, 10) : null,
+    settings: settings ?? {},
+    syncedAt: now,
+    type: normalizeAiModelType(type) || 'chat',
+  };
+};
+
 export class OpenRouterModelCatalogModel {
   private db: LobeChatDatabase;
 
@@ -322,8 +257,7 @@ export class OpenRouterModelCatalogModel {
   }
 
   /**
-   * Pricing inputs for every catalog row, enabled or not: a disabled model may
-   * still be reached through Auto, and it must be priced when it is.
+   * Include disabled models so a request already in flight can still be priced.
    */
   listPricingRows = async () =>
     this.db
@@ -424,16 +358,33 @@ export class OpenRouterModelCatalogModel {
       return (rate * tokensPerUsd) / 1_000_000;
     };
 
-    return rows.map((row) => {
-      const coefficient = coefficientOf(row);
-      return {
-        displayName: row.displayName ?? null,
-        enabled: row.enabled,
-        id: row.id,
-        publishedBp:
-          Number.isFinite(coefficient) && coefficient > 0 ? Math.round(coefficient * 10_000) : null,
-      };
-    });
+    // Include the same bundled cards the user can see before the first sync.
+    const present = new Set(rows.map((row) => row.id));
+    for (const card of [...EMBEDDING_CATALOG_CARDS, ...managedGenerationCatalogCards()]) {
+      if (present.has(card.id)) continue;
+      const row = catalogRow(card, new Date());
+      rows.push({
+        displayName: card.displayName ?? null,
+        enabled: true,
+        id: card.id,
+        payload: row.payload ?? {},
+        pricing: row.pricing ?? null,
+      });
+    }
+    return rows
+      .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
+      .map((row) => {
+        const coefficient = coefficientOf(row);
+        return {
+          displayName: row.displayName ?? null,
+          enabled: row.enabled,
+          id: row.id,
+          publishedBp:
+            Number.isFinite(coefficient) && coefficient > 0
+              ? Math.round(coefficient * 10_000)
+              : null,
+        };
+      });
   };
 
   /**
@@ -444,16 +395,28 @@ export class OpenRouterModelCatalogModel {
     if (ids.length === 0) return 0;
 
     const now = new Date();
-    const CHUNK = 200;
-    for (let i = 0; i < ids.length; i += CHUNK) {
-      const chunk = ids.slice(i, i + CHUNK);
-      await this.db
-        .update(openrouterModelCatalog)
-        .set({ enabled, updatedAt: now })
-        .where(inArray(openrouterModelCatalog.id, chunk));
-    }
-
-    return ids.length;
+    const unique = [...new Set(ids)];
+    const cards = [...EMBEDDING_CATALOG_CARDS, ...managedGenerationCatalogCards()].filter((card) =>
+      unique.includes(card.id),
+    );
+    return this.db.transaction(async (tx) => {
+      if (cards.length) {
+        await tx
+          .insert(openrouterModelCatalog)
+          .values(cards.map((card) => catalogRow(card, now)))
+          .onConflictDoNothing();
+      }
+      let count = 0;
+      for (let i = 0; i < unique.length; i += 200) {
+        const updated = await tx
+          .update(openrouterModelCatalog)
+          .set({ enabled, updatedAt: now })
+          .where(inArray(openrouterModelCatalog.id, unique.slice(i, i + 200)))
+          .returning({ id: openrouterModelCatalog.id });
+        count += updated.length;
+      }
+      return count;
+    });
   };
 
   listAsProviderModels = async (
@@ -461,75 +424,58 @@ export class OpenRouterModelCatalogModel {
   ): Promise<AiProviderModelListItem[]> => {
     const rows = await this.db.select().from(openrouterModelCatalog);
 
-    const rowModels = rows.map((row) => {
-      // AICO-180: `payload` is the raw OpenRouter model JSON. Drop every
-      // cost-bearing field before spreading it into a client-visible response —
-      // the `pricing` rebuilt below is the only price a caller may see.
-      const { pricing: _rawPricing, ...payload } = (row.payload ?? {}) as Record<string, unknown>;
-      const isAuto = row.id === OPENROUTER_AUTO_MODEL_ID;
-      return {
-        ...payload,
-        abilities: (row.abilities ?? {}) as ModelAbilities,
-        contextWindowTokens: row.contextWindowTokens ?? undefined,
-        description: row.description ?? undefined,
-        displayName: isAuto ? OPENROUTER_AUTO_DISPLAY_NAME : (row.displayName ?? undefined),
-        // The stored flag is authoritative: it is what the platform admin edits,
-        // and the only thing deciding whether the site offers this model.
-        // Per-user overrides still layer on top, from `ai_models`.
-        enabled: row.enabled,
-        id: row.id,
-        pricing: (row.pricing ?? undefined) as Pricing | undefined,
-        releasedAt: row.releasedAt ?? undefined,
-        settings: (row.settings ?? undefined) as AiProviderModelListItem['settings'],
-        source: AiModelSourceEnum.Remote,
-        type: normalizeAiModelType(row.type),
-      } as AiProviderModelListItem;
-    });
+    const rowModels = rows
+      .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
+      .map((row) => {
+        // AICO-180: `payload` is the raw OpenRouter model JSON. Drop every
+        // cost-bearing field before spreading it into a client-visible response —
+        // the `pricing` rebuilt below is the only price a caller may see.
+        const { pricing: _rawPricing, ...payload } = (row.payload ?? {}) as Record<string, unknown>;
+        return {
+          ...payload,
+          abilities: (row.abilities ?? {}) as ModelAbilities,
+          contextWindowTokens: row.contextWindowTokens ?? undefined,
+          description: row.description ?? undefined,
+          displayName: row.displayName ?? undefined,
+          // The stored flag is authoritative: it is what the platform admin edits,
+          // and the only thing deciding whether the site offers this model.
+          // Per-user overrides still layer on top, from `ai_models`.
+          enabled: row.enabled,
+          id: row.id,
+          pricing: (row.pricing ?? undefined) as Pricing | undefined,
+          releasedAt: row.releasedAt ?? undefined,
+          settings: (row.settings ?? undefined) as AiProviderModelListItem['settings'],
+          source: AiModelSourceEnum.Remote,
+          type: normalizeAiModelType(row.type),
+        } as AiProviderModelListItem;
+      });
+    // A stale snapshot can still contain Gemini or media after all
+    // namespaced chat rows are gone. Preserve their existing enabled flags.
+    const hasChat = rowModels.some((model) => (model.type ?? 'chat') === 'chat');
     const models =
-      rows.length === 0 && loadEmptyCatalogFallback ? await loadEmptyCatalogFallback() : rowModels;
-    const mapped = withAutoRouterAbilities(
-      withCheapVibeCodeChatAbilities(
-        withCheapVibeCodeReasoningEffort(
-          withManagedGenerationCards(withoutRetiredCodeOwnedRows(models)),
-        ),
+      !hasChat && loadEmptyCatalogFallback
+        ? ensureOpenRouterModels(
+            rowModels,
+            (await loadEmptyCatalogFallback()).filter(
+              (model) => (model.type ?? 'chat') === 'chat' && isCvcModelId(model.id),
+            ),
+          )
+        : rowModels;
+    const mapped = withCheapVibeCodeChatAbilities(
+      withCheapVibeCodeReasoningEffort(
+        withManagedGenerationCards(withoutRetiredCodeOwnedRows(models)),
       ),
     );
 
-    if (mapped.some((m) => m.id === OPENROUTER_AUTO_MODEL_ID)) {
-      // Serve path must be self-healing: a catalog synced before the embedding
-      // injection (or never re-synced) has no embedding rows, which leaves the
-      // memory-embedding default disabled. Backfill the same cards
-      // `replaceCatalog` injects at sync time.
-      return ensureOpenRouterModels(mapped, [
-        ...EMBEDDING_PROVIDER_CARDS,
-        ...managedGenerationCatalogCards().map(toProviderCard),
-      ]);
-    }
-
-    return [
-      {
-        // `withAutoRouterAbilities` above only covers rows; the injected card
-        // carries the same abilities explicitly so the literal is never a lie.
-        abilities: { functionCall: true, vision: true },
-        contextWindowTokens: AUTO_CATALOG_CARD.contextWindowTokens,
-        description: AUTO_CATALOG_CARD.description,
-        displayName: OPENROUTER_AUTO_DISPLAY_NAME,
-        enabled: true,
-        id: OPENROUTER_AUTO_MODEL_ID,
-        source: AiModelSourceEnum.Remote,
-        type: 'chat',
-      } as AiProviderModelListItem,
-      ...ensureOpenRouterModels(mapped, [
-        ...EMBEDDING_PROVIDER_CARDS,
-        ...managedGenerationCatalogCards().map(toProviderCard),
-      ]),
-    ];
+    // Keep the embedding and generation cards available before the first sync.
+    return ensureOpenRouterModels(mapped, [
+      ...EMBEDDING_PROVIDER_CARDS,
+      ...managedGenerationCatalogCards().map(toProviderCard),
+    ]);
   };
 
   /**
-   * Recompute and persist `enabled` flags from the current catalog rows
-   * (latest 4 chat models per openai / anthropic / google, pinned chat ids,
-   * plus all image/video/embedding models).
+   * Reset to CVC generation models and the dedicated Gemini embedding row.
    *
    * Destructive: `enabled` is the platform admin's setting, so this discards
    * every choice they have made and returns the catalog to the curated
@@ -577,7 +523,7 @@ export class OpenRouterModelCatalogModel {
   /**
    * Replace the catalog with a fresh OpenRouter snapshot.
    *
-   * Always keeps product Auto. `enabled` is deliberately *not* refreshed for
+   * `enabled` is deliberately *not* refreshed for
    * rows that already exist — it is the platform admin's setting, and a sync
    * that recomputed it would silently revert their choices. New ids arrive
    * enabled, so a model added upstream reaches the site without an extra step.
@@ -588,7 +534,7 @@ export class OpenRouterModelCatalogModel {
   }): Promise<OpenRouterCatalogSyncStatus> => {
     const now = new Date();
     const models = ensureOpenRouterModels(
-      ensureOpenRouterAutoModel(params.models, AUTO_CATALOG_CARD),
+      params.models.filter((model) => (model.type ?? 'chat') === 'chat' && isCvcModelId(model.id)),
       [...EMBEDDING_CATALOG_CARDS, ...managedGenerationCatalogCards()],
     );
     const incomingIds = models.map((m) => m.id);
@@ -598,63 +544,14 @@ export class OpenRouterModelCatalogModel {
       .from(openrouterModelCatalog);
     const existingIds = new Set(existing.map((r) => r.id));
 
-    const addedModelIds = incomingIds.filter(
-      (id) => !existingIds.has(id) && id !== OPENROUTER_AUTO_MODEL_ID,
-    );
-    const removedModelIds = existing
-      .filter((r) => !incomingIds.includes(r.id) && r.id !== OPENROUTER_AUTO_MODEL_ID)
-      .map((r) => r.id);
+    const addedModelIds = incomingIds.filter((id) => !existingIds.has(id));
+    const removedModelIds = existing.filter((r) => !incomingIds.includes(r.id)).map((r) => r.id);
 
-    const rows: NewOpenrouterModelCatalog[] = models.map((model) => {
-      const {
-        abilities,
-        contextWindowTokens,
-        description,
-        displayName,
-        enabled: _ignoredEnabled,
-        id,
-        pricing,
-        releasedAt,
-        settings,
-        type,
-        ...rest
-      } = model;
-
-      const resolvedDisplayName =
-        id === OPENROUTER_AUTO_MODEL_ID ? OPENROUTER_AUTO_DISPLAY_NAME : (displayName ?? null);
-
-      return {
-        abilities: abilities ?? {},
-        contextWindowTokens: contextWindowTokens ?? null,
-        description: description ?? null,
-        displayName: resolvedDisplayName,
-        // Only reaches the table on insert; the upsert below leaves `enabled`
-        // alone so an existing row keeps whatever the admin set.
-        enabled: true,
-        id,
-        payload: {
-          ...rest,
-          abilities,
-          contextWindowTokens,
-          description,
-          displayName: resolvedDisplayName,
-          id,
-          pricing,
-          releasedAt,
-          settings,
-          type,
-        },
-        pricing: pricing ?? null,
-        releasedAt: releasedAt ? releasedAt.slice(0, 10) : null,
-        settings: settings ?? {},
-        syncedAt: now,
-        type: normalizeAiModelType(type) || 'chat',
-      };
-    });
+    const rows = models.map((model) => catalogRow(model, now));
 
     await this.db.transaction(async (tx) => {
       if (incomingIds.length > 0) {
-        // Delete rows that disappeared from OpenRouter (never drop Auto)
+        // Retire stale rows, including synthetic entries from older releases.
         const stale = removedModelIds;
         if (stale.length > 0) {
           await tx.delete(openrouterModelCatalog).where(inArray(openrouterModelCatalog.id, stale));

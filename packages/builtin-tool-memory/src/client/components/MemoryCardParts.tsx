@@ -1,9 +1,9 @@
 'use client';
 
-import { Accordion, AccordionItem, Flexbox, Tag, Text, Tooltip } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { Accordion, createStaticStyles, Flexbox, Tag, Text, Tooltip } from '@lobehub/ui';
 import type { ReactNode } from 'react';
 import { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { highlightTextStyles } from '@/styles';
 
@@ -145,36 +145,39 @@ interface SummaryAccordionProps {
  * richer layer-specific content to lead with instead.
  */
 export const SummaryAccordion = memo<SummaryAccordionProps>(({ details, summary, tags }) => {
+  const { t } = useTranslation('memory');
   if (!summary && tags.length === 0) return null;
 
   return (
-    <Accordion gap={0}>
-      <AccordionItem
-        itemKey="summary"
-        paddingBlock={8}
-        paddingInline={8}
-        styles={{
-          base: { marginBlock: 4, marginInline: 4 },
-        }}
-        title={
-          <Text fontSize={12} type={'secondary'} weight={500}>
-            Summary
-          </Text>
-        }
-      >
-        <Flexbox gap={8} paddingBlock={'8px 12px'} paddingInline={8}>
-          {summary && <div className={memoryCardStyles.summary}>{summary}</div>}
-          {details && <div className={memoryCardStyles.detail}>{details}</div>}
-          {tags.length > 0 && (
-            <Flexbox horizontal className={memoryCardStyles.tags} gap={8} wrap={'wrap'}>
-              {tags.map((tag, index) => (
-                <Tag key={index}>{tag}</Tag>
-              ))}
+    <Accordion
+      gap={0}
+      items={[
+        {
+          children: (
+            <Flexbox gap={8} paddingBlock={'8px 12px'} paddingInline={8}>
+              {summary && <div className={memoryCardStyles.summary}>{summary}</div>}
+              {details && <div className={memoryCardStyles.detail}>{details}</div>}
+              {tags.length > 0 && (
+                <Flexbox horizontal className={memoryCardStyles.tags} gap={8} wrap={'wrap'}>
+                  {tags.map((tag, index) => (
+                    <Tag key={index}>{tag}</Tag>
+                  ))}
+                </Flexbox>
+              )}
             </Flexbox>
-          )}
-        </Flexbox>
-      </AccordionItem>
-    </Accordion>
+          ),
+          key: 'summary',
+          title: (
+            <Text fontSize={12} type={'secondary'} weight={500}>
+              {t('card.summary')}
+            </Text>
+          ),
+        },
+      ]}
+      styles={{
+        item: { marginBlock: 4, marginInline: 4 },
+      }}
+    />
   );
 });
 

@@ -1,37 +1,33 @@
 import { Block, Flexbox, Text } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
-import { formatBrandedModelId } from '@/components/Branding/brandedModelId';
+import { ModelIcon } from '@/components/LobeIcons';
+import { densityTokens } from '@/styles/density.stylex';
 import { type DiscoverProviderDetailModelItem } from '@/types/discover';
 
-const styles = createStaticStyles(({ css, cssVar }) => {
-  return {
-    desc: css`
-      flex: 1;
-      margin: 0 !important;
-      font-size: 14px !important;
-      color: ${cssVar.colorTextSecondary};
-    `,
-    title: css`
-      margin: 0 !important;
-      font-size: 14px !important;
-      font-weight: 500 !important;
-
-      &:hover {
-        color: ${cssVar.colorLink};
-      }
-    `,
-  };
+const styles = stylex.create({
+  desc: {
+    flex: '1',
+    margin: '0',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    color: cssVar.colorTextSecondary,
+  },
+  title: {
+    margin: '0',
+    fontSize: densityTokens['--lobe-density-font-size'],
+    fontWeight: 500,
+    color: { 'default': null, ':hover': cssVar.colorLink },
+  },
 });
 
 const RelatedItem = memo<DiscoverProviderDetailModelItem>(({ description, id, displayName }) => {
   const { t } = useTranslation('models');
   return (
     <Block horizontal gap={12} key={id} padding={12} variant={'outlined'}>
-      <BrandedModelIcon model={id} size={40} style={{ flex: 'none' }} type={'avatar'} />
+      <ModelIcon model={id} size={40} style={{ flex: 'none' }} type={'avatar'} />
       <Flexbox
         flex={1}
         gap={6}
@@ -39,17 +35,17 @@ const RelatedItem = memo<DiscoverProviderDetailModelItem>(({ description, id, di
           overflow: 'hidden',
         }}
       >
-        <Text ellipsis as={'h2'} className={styles.title}>
-          {displayName || formatBrandedModelId(id)}
+        <Text ellipsis as={'h2'} className={stylex.props(styles.title).className}>
+          {displayName || id}
         </Text>
         <Text
           as={'p'}
-          className={styles.desc}
+          className={stylex.props(styles.desc).className}
           ellipsis={{
             rows: 2,
           }}
         >
-          {t(`${id}.description`, { defaultValue: description })}
+          {description && t(`${id}.description`, { defaultValue: description })}
         </Text>
       </Flexbox>
     </Block>

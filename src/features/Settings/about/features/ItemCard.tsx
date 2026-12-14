@@ -1,5 +1,5 @@
-import { Block, Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
+import { productLink } from '@lobechat/const/url';
+import { Block, cssVar, Icon } from '@lobehub/ui';
 import { type LucideIcon } from 'lucide-react';
 import { memo } from 'react';
 
@@ -11,6 +11,7 @@ export interface ItemCardProps {
 }
 
 const ItemCard = memo<ItemCardProps>(({ label, icon, href }) => {
+  if (!productLink(href)) return null;
   return (
     <a href={href} rel="noreferrer" style={{ color: 'inherit' }} target="_blank">
       <Block clickable horizontal gap={12} paddingBlock={12} paddingInline={18}>

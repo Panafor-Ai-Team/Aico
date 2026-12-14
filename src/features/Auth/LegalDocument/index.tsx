@@ -1,8 +1,7 @@
 'use client';
 
 import { BRANDING_EMAIL, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
-import { Flexbox, Text } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles,Flexbox, Text } from '@lobehub/ui';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link } from 'react-router';

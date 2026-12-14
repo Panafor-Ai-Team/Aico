@@ -1,27 +1,25 @@
 'use client';
-
-import { ActionIcon, Flexbox, Text } from '@lobehub/ui';
-import { Switch, Tabs } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
+import { ActionIcon, Divider, Flexbox, Switch, Tabs, Text } from '@lobehub/ui';
 import { Images } from 'lucide-react';
-import { memo, useEffect, useRef } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { getBusinessGenerationSendAreaPrefix } from '@/business/client/hooks/useBusinessChatInputSendAreaPrefix';
-import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
 import { loginRequired } from '@/components/Error/loginRequiredNotification';
+import { ModelIcon } from '@/components/LobeIcons';
 import Action from '@/features/ChatInput/ActionBar/components/Action';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import PromptTransformAction from '@/features/PromptTransform/PromptTransformAction';
 import { useEnabledImageModels } from '@/hooks/useEnabledImageModels';
 import { useFetchAiImageConfig } from '@/hooks/useFetchAiImageConfig';
+import { useGenerationLink } from '@/hooks/useGenerationLink';
 import { useIsDark } from '@/hooks/useIsDark';
 import { usePermission } from '@/hooks/usePermission';
-import { useQueryState } from '@/hooks/useQueryParam';
 import {
   ConfigAction,
   GenerationMediaModeSegment,
   GenerationModelNotice,
+  GenerationPromptBlockedNotice,
   GenerationPromptInput,
   GenerationVisibilitySelector,
   InlineImageReference,
@@ -30,9 +28,11 @@ import {
 import {
   CfgSliderInput,
   DimensionControlGroup,
+  FrameCountSliderInput,
+  FrameDurationSliderInput,
   ImageNum,
+  OutputFormatSelect,
   QualitySelect,
-  ReasoningEffortSelect,
   ResolutionSelect,
   SeedNumberInput,
   SizeSelect,
@@ -97,7 +97,7 @@ const PromptExtendItem = memo(() => {
     const options = enumValues.map((item) => ({
       disabled: !canCreate,
       key: item,
-      label: item,
+      label: t(`config.promptExtend.options.${item}`, { defaultValue: item }),
     }));
 
     return (
@@ -154,6 +154,10 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   } = useImageReferenceUpload();
   const isCreating = useImageStore(createImageSelectors.isCreating);
   const createImage = useImageStore((s) => s.createImage);
+  const blockedPrompt = useImageStore(createImageSelectors.blockedPrompt);
+  const dismissBlockedPrompt = useImageStore((s) => s.dismissBlockedPrompt);
+  // Editing the prompt dismisses the notice: it only describes the submitted text.
+  const isPromptBlocked = blockedPrompt !== undefined && blockedPrompt === value;
   const setModelAndProviderOnSelect = useImageStore((s) => s.setModelAndProviderOnSelect);
   const activeGenerationTopicId = useImageStore(generationTopicSelectors.activeGenerationTopicId);
   const activeGenerationTopic = useImageStore((s) =>
@@ -169,7 +173,6 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const currentProvider = useImageStore(imageGenerationConfigSelectors.provider);
   const isInit = useImageStore((s) => s.isInit);
   const isSupportQuality = useImageStore(isSupportedParamSelector('quality'));
-  const isSupportReasoningEffort = useImageStore(isSupportedParamSelector('reasoningEffort'));
   const isSupportResolution = useImageStore(isSupportedParamSelector('resolution'));
   const isSupportSize = useImageStore(isSupportedParamSelector('size'));
   const isSupportSeed = useImageStore(isSupportedParamSelector('seed'));
@@ -178,8 +181,12 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
   const isSupportPromptExtend = useImageStore(isSupportedParamSelector('promptExtend'));
   const isSupportWatermark = useImageStore(isSupportedParamSelector('watermark'));
   const isSupportWebSearch = useImageStore(isSupportedParamSelector('webSearch'));
+  const isSupportOutputFormat = useImageStore(isSupportedParamSelector('outputFormat'));
+  const isSupportFrameCount = useImageStore(isSupportedParamSelector('frameCount'));
+  const isSupportFrameDurationMs = useImageStore(isSupportedParamSelector('frameDurationMs'));
+  const isAnimatedOutput = useImageStore(imageGenerationConfigSelectors.isAnimatedOutput);
   const isLogin = useUserStore(authSelectors.isLogin);
-  const enabledImageModelList = useEnabledImageModels().list;
+  const { list: enabledImageModelList, isLoading: loadingModels } = useEnabledImageModels();
   const isModelConfigReady = useAiInfraStore((s) =>
     aiProviderSelectors.isInitAiProviderRuntimeState(s),
   );
@@ -188,10 +195,18 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
 
   useFetchAiImageConfig();
 
-  const [promptParam, setPromptParam] = useQueryState('prompt');
-  const [modelParam, setModelParam] = useQueryState('model');
-  const hasProcessedPrompt = useRef(false);
-  const hasProcessedModel = useRef(false);
+  const ready = isInit && isModelConfigReady && !loadingModels;
+  useGenerationLink({
+    canGenerate: Boolean(isLogin && canCreate),
+    currentModel,
+    currentProvider,
+    generate: createImage,
+    isModelUnavailable,
+    providers: enabledImageModelList,
+    ready,
+    selectModel: setModelAndProviderOnSelect,
+    setPrompt: setValue,
+  });
 
   const handleGenerate = async () => {
     if (!canCreate) return;
@@ -201,75 +216,11 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       return;
     }
 
+    if (!ready || isModelUnavailable) return;
     await createImage();
   };
 
-  useEffect(() => {
-    if (modelParam && !hasProcessedModel.current && isInit) {
-      const targetModel = modelParam;
-
-      for (const providerGroup of enabledImageModelList) {
-        const found = providerGroup.children.some((m) => m.id === targetModel);
-        if (found) {
-          setModelAndProviderOnSelect(targetModel, providerGroup.id);
-          break;
-        }
-      }
-
-      hasProcessedModel.current = true;
-      setModelParam(null);
-    }
-  }, [modelParam, isInit, enabledImageModelList, setModelAndProviderOnSelect, setModelParam]);
-
-  useEffect(() => {
-    if (promptParam && !hasProcessedPrompt.current && isLogin && canCreate) {
-      // Bail WITHOUT consuming the param while the model deep-link is still settling
-      // or the provider runtime config isn't ready — otherwise a valid deep link
-      // permanently skips auto-generate (see lobehub/lobehub#17400):
-      // 1. `?model=` still present: the model effect hasn't applied it yet, so
-      //    `isModelUnavailable` in this closure is stale (from the pre-model render).
-      //    Consuming now would set `hasProcessedPrompt` / clear the param before the
-      //    model resolves. Instead we wait; once the model effect clears `modelParam`
-      //    this effect re-runs with a fresh `isModelUnavailable` for the applied model.
-      // 2. Config not ready: the resolver returns undefined (so `isModelUnavailable`
-      //    is `false`) while the aiProvider runtime state is still loading, which would
-      //    auto-fire against a possibly-disabled provider. Wait until it settles.
-      // 3. Generation config not initialized: before `initializeImageConfig` finishes,
-      //    the selection is still the hard-coded default, so availability would be
-      //    evaluated against a model the init step is about to replace.
-      if (modelParam || !isModelConfigReady || !isInit) return;
-
-      const decodedPrompt = decodeURIComponent(promptParam);
-      setValue(decodedPrompt);
-      hasProcessedPrompt.current = true;
-      setPromptParam(null);
-
-      // Config is ready and the selected model is genuinely unavailable — this path
-      // bypasses the generate button, so without the guard it would fire a request
-      // against a disabled provider (see lobehub/lobehub#17400).
-      if (isModelUnavailable) return;
-
-      const timeoutId = window.setTimeout(async () => {
-        await createImage();
-      }, 100);
-
-      return () => {
-        window.clearTimeout(timeoutId);
-      };
-    }
-  }, [
-    promptParam,
-    modelParam,
-    isLogin,
-    canCreate,
-    isModelConfigReady,
-    isInit,
-    isModelUnavailable,
-    setValue,
-    setPromptParam,
-    createImage,
-  ]);
-
+  // `canDropImage` is false while GIF output is selected (see `useImageReferenceUpload`).
   const showInlineRef = canDropImage;
   const hasRefImages = imagePreviewUrls.length > 0;
   const displayVisibility = activeGenerationTopic
@@ -286,13 +237,18 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
       {showTitle && <PromptTitle />}
       <GenerationModelNotice notice={modelNotice} ns={'image'} />
       <GenerationPromptInput
-        disableGenerate={!isInit || isModelUnavailable}
+        disableGenerate={!ready || isModelUnavailable}
         disabled={!canCreate}
         generateLabel={t('generation.actions.generate')}
         generatingLabel={t('generation.status.generating')}
         isCreating={isCreating}
         isDarkMode={isDarkMode}
         value={value}
+        header={
+          isPromptBlocked ? (
+            <GenerationPromptBlockedNotice onClose={dismissBlockedPrompt} />
+          ) : undefined
+        }
         inlineContent={
           showInlineRef ? (
             <InlineImageReference
@@ -319,17 +275,17 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
               enabledList={enabledImageModelList}
               model={currentModel ?? undefined}
               openOnHover={false}
-              placement="bottomLeft"
+              placement="topLeft"
               pricingMode="image"
               provider={currentProvider ?? undefined}
               onModelChange={async ({ model, provider }) => {
                 if (!canCreate) return;
 
-                setModelAndProviderOnSelect(model, provider);
+                setModelAndProviderOnSelect(model, provider, enabledImageModelList);
               }}
             >
               <ActionIcon
-                icon={<BrandedModelIcon model={currentModel ?? ''} size={22} />}
+                icon={<ModelIcon model={currentModel ?? ''} size={22} />}
                 size={{
                   blockSize: 36,
                   size: 20,
@@ -346,10 +302,25 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
                       <QualitySelect />
                     </Flexbox>
                   )}
-                  {isSupportReasoningEffort && (
+                  {isSupportOutputFormat && (
                     <Flexbox gap={6}>
-                      <Text fontSize={12}>{t('config.reasoningEffort.label')}</Text>
-                      <ReasoningEffortSelect />
+                      <Text fontSize={12}>{t('config.outputFormat.label')}</Text>
+                      <OutputFormatSelect
+                        // In-flight uploads count too: they land as references after finishing.
+                        disableAnimated={hasRefImages || uploadingPreviews.length > 0}
+                      />
+                    </Flexbox>
+                  )}
+                  {isAnimatedOutput && isSupportFrameCount && (
+                    <Flexbox gap={6}>
+                      <Text fontSize={12}>{t('config.frameCount.label')}</Text>
+                      <FrameCountSliderInput />
+                    </Flexbox>
+                  )}
+                  {isAnimatedOutput && isSupportFrameDurationMs && (
+                    <Flexbox gap={6}>
+                      <Text fontSize={12}>{t('config.frameDurationMs.label')}</Text>
+                      <FrameDurationSliderInput />
                     </Flexbox>
                   )}
                   {isSupportResolution && (
@@ -413,6 +384,7 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
         }
         rightActions={
           <>
+            {getBusinessGenerationSendAreaPrefix()}
             <PromptTransformAction
               mode={'image'}
               prompt={value}
@@ -427,7 +399,6 @@ const PromptInput = ({ showTitle = false }: PromptInputProps) => {
               visibility={displayVisibility}
               onChange={setNewGenerationTopicVisibility}
             />
-            {getBusinessGenerationSendAreaPrefix()}
           </>
         }
         onGenerate={handleGenerate}

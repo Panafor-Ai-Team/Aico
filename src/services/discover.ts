@@ -10,6 +10,7 @@ import {
   type PluginEventRequest,
 } from '@lobehub/market-types';
 
+import { getMarketBaseUrl } from '@/layout/AuthProvider/MarketAuth/baseUrl';
 import { lambdaClient } from '@/libs/trpc/client';
 import { globalHelpers } from '@/store/global/helpers';
 import { useUserStore } from '@/store/user';
@@ -159,7 +160,7 @@ class DiscoverService {
   };
 
   getMcpList = async (params: McpQueryParams = {}): Promise<McpListResponse> => {
-    await this.safeInjectMPToken();
+    if (getMarketBaseUrl()) await this.safeInjectMPToken();
 
     const locale = globalHelpers.getCurrentLanguage();
     return lambdaClient.market.getMcpList.query({
@@ -171,7 +172,7 @@ class DiscoverService {
   };
 
   getMCPPluginList = async (params: MCPPluginListParams): Promise<McpListResponse> => {
-    await this.safeInjectMPToken();
+    if (getMarketBaseUrl()) await this.safeInjectMPToken();
 
     const locale = globalHelpers.getCurrentLanguage();
 
@@ -221,7 +222,7 @@ class DiscoverService {
     // if user don't allow tracing, just not report installation
     const allow = userGeneralSettingsSelectors.telemetry(useUserStore.getState());
 
-    if (!allow) return;
+    if (!allow || (!getMarketBaseUrl() && !this.isMarketTrustedClientEnabled())) return;
     await this.safeInjectMPToken();
 
     const reportData = {
@@ -246,7 +247,7 @@ class DiscoverService {
     // if user don't allow tracing , just not report calling
     const allow = userGeneralSettingsSelectors.telemetry(useUserStore.getState());
 
-    if (!allow) return;
+    if (!allow || (!getMarketBaseUrl() && !this.isMarketTrustedClientEnabled())) return;
 
     await this.safeInjectMPToken();
 
@@ -257,7 +258,7 @@ class DiscoverService {
 
   reportMcpEvent = async (eventData: PluginEventRequest) => {
     const allow = userGeneralSettingsSelectors.telemetry(useUserStore.getState());
-    if (!allow) return;
+    if (!allow || (!getMarketBaseUrl() && !this.isMarketTrustedClientEnabled())) return;
 
     await this.safeInjectMPToken();
 

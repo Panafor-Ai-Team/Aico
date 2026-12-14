@@ -1,3 +1,6 @@
+import type { ContextReplaySnapshot } from '@lobechat/types';
+import { isEqual } from 'es-toolkit';
+
 import type {
   AgentRuntimeHost,
   ContextBuildOutput,
@@ -5,6 +8,7 @@ import type {
   LLMRetryPolicy,
   LLMTrace,
   LLMTransport,
+  RuntimeMessageRef,
 } from '../transport';
 import type {
   AgentEvent,
@@ -13,6 +17,7 @@ import type {
   CallLLMPayload,
   InstructionExecutor,
 } from '../types';
+import { withLlmAttemptCount } from '../utils/llmCalls';
 import { getLLMRetryDelayMs, shouldRetryLLM } from '../utils/runtimeRetry';
 import { finalizeCallLlmTurn, persistInterruptedCallLlmResult } from './callLlmFinalizer';
 
@@ -100,6 +105,7 @@ const executePreparedCall = async (
   let errorHandled = false;
   let lastOutput: LLMAttemptOutput | undefined;
   let terminalError: unknown;
+  let attemptsMade = 0;
 
   try {
     // Clear photo asks: skip the chat model and run generateImage the same way
@@ -122,8 +128,10 @@ const executePreparedCall = async (
     }
 
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      await prepared.context.beforeDispatch?.();
       const execution = await runWithTrace(trace, () =>
         llm.runAttempt({
+          assistantMessageId: prepared.assistantMessageId,
           attempt,
           context: prepared.context,
           events,
@@ -135,10 +143,13 @@ const executePreparedCall = async (
         }),
       );
       lastOutput = execution.output;
+      attemptsMade = attempt;
 
       if (execution.ok) {
         return await finalizeCallLlmTurn({
           assistantMessageId: prepared.assistantMessageId,
+          attempts: attemptsMade,
+          contextAccounting: prepared.context.contextAccounting,
           events,
           host,
           model: prepared.model,
@@ -196,6 +207,7 @@ const executePreparedCall = async (
       if (interrupted) {
         await persistInterruptedCallLlmResult({
           assistantMessageId: prepared.assistantMessageId,
+          contextAccounting: prepared.context.contextAccounting,
           host,
           output: execution.output,
         });
@@ -209,10 +221,13 @@ const executePreparedCall = async (
           retryBudget,
         });
       });
-      throw error;
+      throw withLlmAttemptCount(error, attemptsMade);
     }
 
-    throw new Error('LLM execution retry loop exited unexpectedly');
+    throw withLlmAttemptCount(
+      new Error('LLM execution retry loop exited unexpectedly'),
+      attemptsMade,
+    );
   } catch (error) {
     terminalError = error;
     if (!errorHandled) {
@@ -220,6 +235,7 @@ const executePreparedCall = async (
       if (interrupted && lastOutput) {
         await persistInterruptedCallLlmResult({
           assistantMessageId: prepared.assistantMessageId,
+          contextAccounting: prepared.context.contextAccounting,
           host,
           output: lastOutput,
         });
@@ -233,7 +249,7 @@ const executePreparedCall = async (
         });
       });
     }
-    throw error;
+    throw withLlmAttemptCount(error, attemptsMade);
   } finally {
     await trace?.close(terminalError);
   }
@@ -259,7 +275,7 @@ const assertPreparedCallContext = (
   if (!messages.some((message) => message.role !== 'system')) {
     throw new Error(
       `call_llm produced no non-system messages for ${prepared.provider}/${prepared.model} ` +
-        `(topic=${prepared.state.metadata?.topicId ?? 'n/a'}, step=${stepIndex}); refusing to dispatch`,
+        `(topic=${prepared.state.origin?.topicId ?? 'n/a'}, step=${stepIndex}); refusing to dispatch`,
     );
   }
 };
@@ -286,6 +302,14 @@ const pickSeedField = (source: object, key: string) => {
   return value === undefined ? undefined : value;
 };
 
+/** Epoch ms of a stored creation time; JSON events carry numbers, not `Date`s. */
+const toSeedTime = (value: unknown): number | undefined => {
+  if (value === null || value === undefined) return;
+  const time =
+    value instanceof Date ? value.getTime() : new Date(value as number | string).getTime();
+  return Number.isFinite(time) ? time : undefined;
+};
+
 const buildAssistantMessageSeed = (
   assistantMessage: { id: string },
   seed: object = assistantMessage,
@@ -293,6 +317,9 @@ const buildAssistantMessageSeed = (
   id: assistantMessage.id,
   ...(pickSeedField(seed, 'agentId') !== undefined && {
     agentId: pickSeedField(seed, 'agentId'),
+  }),
+  ...(toSeedTime(pickSeedField(seed, 'createdAt')) !== undefined && {
+    createdAt: toSeedTime(pickSeedField(seed, 'createdAt')),
   }),
   ...(pickSeedField(seed, 'groupId') !== undefined && {
     groupId: pickSeedField(seed, 'groupId'),
@@ -312,6 +339,27 @@ const buildAssistantMessageSeed = (
     topicId: pickSeedField(seed, 'topicId'),
   }),
 });
+
+/**
+ * A steer message the server joined into the running turn is created after
+ * the step's `step_start` snapshot, so the client has no copy of it. Ship it
+ * with `stream_start` (the preflight read already loaded it) so the client
+ * shows it above this step's reply instead of only after the step ends.
+ */
+const buildSteerParentSeed = (parent: RuntimeMessageRef | undefined) => {
+  if (parent?.role !== 'user' || !parent.metadata?.steer) return;
+
+  const createdAt = toSeedTime(parent.createdAt);
+
+  return {
+    content: parent.content ?? '',
+    ...(createdAt !== undefined && { createdAt }),
+    id: parent.id,
+    metadata: parent.metadata,
+    parentId: parent.parentId ?? null,
+    role: 'user' as const,
+  };
+};
 
 /**
  * Package-owned `call_llm` executor entry point.
@@ -339,9 +387,10 @@ export const callLlm =
     }
 
     const parentId = llmPayload.parentId || llmPayload.parentMessageId;
+    let parentMessage: RuntimeMessageRef | undefined;
     if (parentId) {
-      const parentExists = await transports.messages.findById(parentId);
-      if (!parentExists) {
+      parentMessage = await transports.messages.findById(parentId);
+      if (!parentMessage) {
         const error = createConversationParentMissingError(parentId);
         await transports.stream.publishEvent({
           data: formatErrorEventData(error, 'parent_message_preflight'),
@@ -380,9 +429,9 @@ export const callLlm =
       ? { id: existingAssistantMessageId }
       : await transports.messages.createAssistantMessage(
           {
-            agentId: state.metadata!.agentId!,
+            agentId: (operation.agentId ?? state.origin?.agentId) as string,
             content: '',
-            groupId: state.metadata?.groupId ?? undefined,
+            groupId: state.origin?.groupId ?? undefined,
             // Creation provenance (metadata.operationId): ties the row to the
             // operation that produced it so the id survives client reloads.
             metadata: { operationId: operation.operationId },
@@ -390,8 +439,8 @@ export const callLlm =
             parentId,
             provider,
             role: 'assistant',
-            threadId: state.metadata?.threadId,
-            topicId: state.metadata?.topicId,
+            threadId: state.origin?.threadId,
+            topicId: state.origin?.topicId,
           },
           {
             /**
@@ -408,11 +457,13 @@ export const callLlm =
       ? ((await transports.messages.findById(existingAssistantMessageId)) ?? assistantMessage)
       : assistantMessage;
     const stepLabel = (instruction as { stepLabel?: string }).stepLabel;
+    const steerParentSeed = buildSteerParentSeed(parentMessage);
 
     await transports.stream.publishEvent({
       data: {
         assistantMessage: buildAssistantMessageSeed(assistantMessage, assistantMessageSeed),
         model,
+        ...(steerParentSeed && { parentMessage: steerParentSeed }),
         provider,
         ...(stepLabel && { stepLabel }),
       },
@@ -420,8 +471,15 @@ export const callLlm =
       type: 'stream_start',
     });
 
-    const context = await contextBuilder
+    const persistedSnapshot = assistantMessageSeed.metadata?.contextReplay as
+      ContextReplaySnapshot | undefined;
+    const contextReplay = {
+      invocationId: assistantMessage.id,
+      committedSnapshot: persistedSnapshot,
+    };
+    let context = await contextBuilder
       .build({
+        contextReplay,
         model,
         payload: llmPayload,
         provider,
@@ -437,6 +495,23 @@ export const callLlm =
       });
 
     try {
+      if (context.contextReplaySnapshot) {
+        if (!transports.messages.commitContextReplay)
+          throw new Error('Context snapshots require durable message persistence');
+        const winner = await transports.messages.commitContextReplay(
+          assistantMessage.id,
+          context.contextReplaySnapshot,
+        );
+        if (!isEqual(winner, { ...context.contextReplaySnapshot, createdBy: winner.createdBy })) {
+          context = await contextBuilder.build({
+            model,
+            payload: llmPayload,
+            provider,
+            state,
+            contextReplay: { invocationId: assistantMessage.id, committedSnapshot: winner },
+          });
+        }
+      }
       const prepared: PreparedCallLlmInput = {
         assistantMessageId: assistantMessage.id,
         context,
@@ -448,7 +523,8 @@ export const callLlm =
       assertPreparedCallContext(prepared, operation.stepIndex);
       const trace = llm.createTrace?.({
         assistantMessageId: assistantMessage.id,
-        conversationId: state.metadata?.topicId,
+        context,
+        conversationId: state.origin?.topicId,
         model,
         provider,
       });

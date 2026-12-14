@@ -5,20 +5,21 @@ import type { App } from '@/core/App';
 
 import NotificationCtr from '../NotificationCtr';
 
-const { ipcMainHandleMock } = vi.hoisted(() => ({
+const { desktopEnv, ipcMainHandleMock, loggerMock } = vi.hoisted(() => ({
+  desktopEnv: { DESKTOP_APP_ID: undefined as string | undefined },
   ipcMainHandleMock: vi.fn(),
-}));
-
-vi.mock('@/const/dir', () => ({ resourcesDir: '/mock/resources' }));
-
-// Mock logger
-vi.mock('@/utils/logger', () => ({
-  createLogger: () => ({
+  loggerMock: {
     debug: vi.fn(),
     error: vi.fn(),
     info: vi.fn(),
     warn: vi.fn(),
-  }),
+  },
+}));
+
+vi.mock('@/env', () => ({ getDesktopEnv: () => desktopEnv }));
+
+vi.mock('@/utils/logger', () => ({
+  createLogger: () => loggerMock,
 }));
 
 // Mock electron
@@ -27,7 +28,11 @@ vi.mock('electron', () => {
     on: vi.fn(),
     show: vi.fn(),
   };
-  const MockNotification = vi.fn(() => mockNotificationInstance) as any;
+  // `Notification` is instantiated with `new` by the production code, so the mock
+  // implementation must be constructable (vitest 5 rejects arrow functions).
+  const MockNotification = vi.fn(function () {
+    return mockNotificationInstance;
+  }) as any;
   MockNotification.isSupported = vi.fn(() => true);
 
   return {
@@ -73,6 +78,11 @@ const mockBrowserManager = {
 };
 
 const mockApp = {
+  i18n: {
+    getCurrentLanguage: () => 'en-US',
+    ns: () => (key: string, params?: { appName: string }) =>
+      key === 'notification.testBody' ? params?.appName + ' test' : 'Test',
+  },
   browserManager: mockBrowserManager,
 } as unknown as App;
 
@@ -84,6 +94,13 @@ describe('NotificationCtr', () => {
     ipcMainHandleMock.mockClear();
     vi.useFakeTimers();
     controller = new NotificationCtr(mockApp);
+  });
+
+  it('uses the product name in the desktop notification test', async () => {
+    const { Notification } = await import('electron');
+
+    await controller.requestNotificationPermission();
+    expect(Notification).toHaveBeenCalledWith(expect.objectContaining({ body: 'Panachat test' }));
   });
 
   afterEach(() => {
@@ -117,21 +134,24 @@ describe('NotificationCtr', () => {
 
       controller.afterAppReady();
 
-      expect(app.setAppUserModelId).toHaveBeenCalledWith('com.panafor.panachat');
+      expect(app.setAppUserModelId).toHaveBeenCalledWith('com.lobehub.chat');
 
       vi.mocked(windows).mockReturnValue(false);
     });
 
-    it('should handle macOS platform', async () => {
-      const { macOS } = await import('@/utils/platform');
-      const { Notification } = await import('electron');
-      vi.mocked(macOS).mockReturnValue(true);
+    it("should use the distribution's app ID on Windows when one is configured", async () => {
+      const { windows } = await import('@/utils/platform');
+      const { app, Notification } = await import('electron');
+      vi.mocked(windows).mockReturnValue(true);
       vi.mocked(Notification.isSupported).mockReturnValue(true);
+      desktopEnv.DESKTOP_APP_ID = 'com.acme.work';
 
-      // Should not throw
-      expect(() => controller.afterAppReady()).not.toThrow();
+      controller.afterAppReady();
 
-      vi.mocked(macOS).mockReturnValue(false);
+      expect(app.setAppUserModelId).toHaveBeenCalledWith('com.acme.work');
+
+      desktopEnv.DESKTOP_APP_ID = undefined;
+      vi.mocked(windows).mockReturnValue(false);
     });
   });
 
@@ -151,6 +171,28 @@ describe('NotificationCtr', () => {
         error: 'Desktop notifications not supported',
         success: false,
       });
+    });
+
+    it('does not log the avatar data URL', async () => {
+      const { Notification } = await import('electron');
+      vi.mocked(Notification.isSupported).mockReturnValue(true);
+      mockBrowserWindow.isVisible.mockReturnValue(true);
+      mockBrowserWindow.isFocused.mockReturnValue(true);
+      mockBrowserWindow.isMinimized.mockReturnValue(false);
+
+      const avatarDataUrl = `data:image/png;base64,${'A'.repeat(80)}`;
+      await controller.showDesktopNotification({
+        ...params,
+        sender: { avatarDataUrl, conversationId: 'a1', name: 'Agent' },
+      });
+
+      expect(loggerMock.debug).toHaveBeenCalledWith(
+        'Received desktop notification request:',
+        expect.objectContaining({
+          sender: { avatarDataUrl: '[redacted]', conversationId: 'a1', name: 'Agent' },
+        }),
+      );
+      expect(JSON.stringify(loggerMock.debug.mock.calls)).not.toContain(avatarDataUrl);
     });
 
     it('should skip notification when window is visible and focused', async () => {
@@ -181,7 +223,6 @@ describe('NotificationCtr', () => {
       expect(Notification).toHaveBeenCalledWith({
         body: 'Test body',
         hasReply: false,
-        icon: expect.stringMatching(/brand-icon\.png$/),
         silent: false,
         timeoutType: 'default',
         title: 'Test title',
@@ -294,25 +335,6 @@ describe('NotificationCtr', () => {
       expect(mockBrowserWindow.flashFrame).toHaveBeenCalledWith(true);
     });
 
-    it('should bounce dock on macOS when attention is requested', async () => {
-      const { app, Notification } = await import('electron');
-      const { macOS } = await import('@/utils/platform');
-      vi.mocked(macOS).mockReturnValue(true);
-      vi.mocked(Notification.isSupported).mockReturnValue(true);
-      mockBrowserWindow.isVisible.mockReturnValue(false);
-
-      const promise = controller.showDesktopNotification({
-        ...params,
-        requestAttention: true,
-      });
-      vi.advanceTimersByTime(100);
-      await promise;
-
-      expect(app.dock.bounce).toHaveBeenCalledWith('informational');
-
-      vi.mocked(macOS).mockReturnValue(false);
-    });
-
     it('should register click handler to show main window', async () => {
       const { Notification } = await import('electron');
       vi.mocked(Notification.isSupported).mockReturnValue(true);
@@ -320,7 +342,9 @@ describe('NotificationCtr', () => {
 
       // Get the mock instance that will be created
       const mockInstance = { on: vi.fn(), show: vi.fn() };
-      vi.mocked(Notification).mockReturnValue(mockInstance as any);
+      vi.mocked(Notification).mockImplementation(function () {
+        return mockInstance as any;
+      });
 
       const promise = controller.showDesktopNotification(params);
       vi.advanceTimersByTime(100);
@@ -343,7 +367,7 @@ describe('NotificationCtr', () => {
       const { Notification } = await import('electron');
       vi.mocked(Notification.isSupported).mockReturnValue(true);
       mockBrowserWindow.isVisible.mockReturnValue(false);
-      vi.mocked(Notification).mockImplementationOnce(() => {
+      vi.mocked(Notification).mockImplementationOnce(function () {
         throw new Error('Notification error');
       });
 
@@ -359,7 +383,7 @@ describe('NotificationCtr', () => {
       const { Notification } = await import('electron');
       vi.mocked(Notification.isSupported).mockReturnValue(true);
       mockBrowserWindow.isVisible.mockReturnValue(false);
-      vi.mocked(Notification).mockImplementationOnce(() => {
+      vi.mocked(Notification).mockImplementationOnce(function () {
         throw 'string error';
       });
 

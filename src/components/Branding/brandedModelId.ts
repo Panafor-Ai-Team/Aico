@@ -47,3 +47,6 @@ export const formatBrandedProviderId = (provider: string): string => {
   if (!isBrandedOpenRouterProvider(provider)) return provider;
   return BRANDING_NAME;
 };
+
+export const getBrandedModelLabel = (id: string, displayName?: string | null) =>
+  formatBrandedModelId(displayName || id);

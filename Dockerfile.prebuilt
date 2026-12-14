@@ -4,6 +4,7 @@
 #   docker build -f Dockerfile.prebuilt -t aico/lobehub:local .
 
 FROM node:24-slim
+LABEL io.panafor.permission-schema="member"
 
 WORKDIR /app
 
@@ -23,6 +24,7 @@ COPY packages/database/migrations-aico ./migrations-aico
 COPY docs/changelog ./docs/changelog
 COPY scripts/migrateServerDB/docker.cjs ./docker.cjs
 COPY scripts/migrateServerDB/errorHint.js ./errorHint.js
+COPY scripts/migrateServerDB/pgSearchGuard.js ./pgSearchGuard.js
 COPY scripts/migrateServerDB/dualJournalRunner.cjs ./dualJournalRunner.cjs
 COPY scripts/serverLauncher/startServer.js ./startServer.js
 COPY scripts/_shared ./scripts/_shared

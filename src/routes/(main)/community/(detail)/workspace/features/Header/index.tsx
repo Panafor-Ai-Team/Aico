@@ -1,8 +1,17 @@
 'use client';
 
-import { ActionIcon, Avatar, Flexbox, Skeleton, Text, Tooltip, TooltipGroup } from '@lobehub/ui';
-import { Button } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
+import { isUpstreamLink } from '@lobechat/const/url';
+import {
+  ActionIcon,
+  Avatar,
+  Button,
+  cssVar,
+  Flexbox,
+  Skeleton,
+  Text,
+  Tooltip,
+  TooltipGroup,
+} from '@lobehub/ui';
 import { ExternalLink, Globe, Settings } from 'lucide-react';
 import { memo, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +25,7 @@ const normalizeUrl = (input?: string | null) => {
   return input;
 };
 
-const getWorkspacePublicProfileUrl = (username: string) => `/community/org/${username}`;
+const getWorkspacePublicProfileUrl = (username: string) => `/marketplace/org/${username}`;
 
 const WorkspaceHeader = memo(() => {
   const { t } = useTranslation('discover');
@@ -58,7 +67,7 @@ const WorkspaceHeader = memo(() => {
             )}
           </Flexbox>
           {isLoading ? (
-            <Skeleton.Button active style={{ height: 32, width: 140 }} />
+            <Skeleton height={32} width={140} />
           ) : (
             <Flexbox horizontal gap={8}>
               {publicProfileUrl && (
@@ -70,7 +79,7 @@ const WorkspaceHeader = memo(() => {
                 <Button
                   icon={Settings}
                   shape={'round'}
-                  type={'primary'}
+                  variant={'primary'}
                   onClick={onEditWorkspaceProfile}
                 >
                   {t(isSetup ? 'user.setupWorkspaceProfile' : 'user.editWorkspaceProfile')}
@@ -84,7 +93,7 @@ const WorkspaceHeader = memo(() => {
 
         <TooltipGroup>
           <Flexbox horizontal align={'center'} gap={8}>
-            {user.socialLinks?.website && (
+            {user.socialLinks?.website && !isUpstreamLink(user.socialLinks.website) && (
               <Tooltip title={user.socialLinks?.website}>
                 <a href={user?.socialLinks?.website} rel="noopener noreferrer" target="_blank">
                   <ActionIcon icon={Globe} size={20} variant={'outlined'} />

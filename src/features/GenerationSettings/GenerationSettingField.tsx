@@ -1,20 +1,20 @@
 'use client';
 
-import { Flexbox } from '@lobehub/ui';
-import { Select } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Flexbox, Select } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  label: css`
-    font-size: 12px;
-    line-height: 1.6;
-    color: ${cssVar.colorTextTertiary};
-  `,
-  select: css`
-    width: 100%;
-  `,
-}));
+const styles = stylex.create({
+  label: {
+    color: cssVar.colorTextTertiary,
+    fontSize: 12,
+    lineHeight: 1.6,
+  },
+  select: {
+    width: '100%',
+  },
+});
 
 export interface GenerationSettingOption {
   label: string;
@@ -33,9 +33,9 @@ interface GenerationSettingFieldProps {
 const GenerationSettingField = memo<GenerationSettingFieldProps>(
   ({ disabled, label, onChange, options, value }) => (
     <Flexbox flex={1} gap={4} style={{ minWidth: 120 }}>
-      <div className={styles.label}>{label}</div>
+      <div {...stylex.props(styles.label)}>{label}</div>
       <Select
-        className={styles.select}
+        {...stylex.props(styles.select)}
         disabled={disabled}
         options={options}
         size={'small'}

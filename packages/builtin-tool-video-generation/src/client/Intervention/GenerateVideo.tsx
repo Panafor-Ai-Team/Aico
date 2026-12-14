@@ -1,8 +1,7 @@
 'use client';
 
 import type { BuiltinInterventionProps } from '@lobechat/types';
-import { Block, Flexbox } from '@lobehub/ui';
-import { createStaticStyles } from 'antd-style';
+import { Block, createStaticStyles, Flexbox } from '@lobehub/ui';
 import { resolveVideoModelParamsSchema, type VideoModelParamsSchema } from 'model-bank';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -74,7 +73,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
 const GenerateVideoIntervention = memo<BuiltinInterventionProps<GenerateVideoParams>>(
   ({ args, onArgsChange, registerBeforeApprove }) => {
     const { t } = useTranslation('plugin');
-    const { isManagedStatusLoading, list } = useEnabledVideoModels();
+    const { isLoading, list } = useEnabledVideoModels();
     const [settingPicks, setSettingPicks] = useState<Partial<Record<VideoSettingKey, string>>>({});
 
     const request = useMemo(() => {
@@ -132,7 +131,7 @@ const GenerateVideoIntervention = memo<BuiltinInterventionProps<GenerateVideoPar
       return registerBeforeApprove('video-generation-settings-confirm', async () => {
         if (!request) {
           throw new Error(
-            isManagedStatusLoading
+            isLoading
               ? 'Video models are still loading. Wait a moment and try again.'
               : 'No video generation model is available on this account yet.',
           );
@@ -145,7 +144,7 @@ const GenerateVideoIntervention = memo<BuiltinInterventionProps<GenerateVideoPar
           provider: request.provider,
         });
       });
-    }, [args, isManagedStatusLoading, onArgsChange, registerBeforeApprove, request]);
+    }, [args, isLoading, onArgsChange, registerBeforeApprove, request]);
 
     const optionLabel = useCallback(
       (key: VideoSettingKey, value: string) =>
@@ -157,7 +156,7 @@ const GenerateVideoIntervention = memo<BuiltinInterventionProps<GenerateVideoPar
 
     const statusLabel = request
       ? t('builtins.lobe-video-generation.intervention.description', { model: request.modelName })
-      : isManagedStatusLoading
+      : isLoading
         ? t('builtins.lobe-video-generation.intervention.loading')
         : t('builtins.lobe-video-generation.intervention.noModels');
 

@@ -1,20 +1,19 @@
 'use client';
 
-import { Github } from '@lobehub/icons';
-import { ActionIcon, Flexbox, stopPropagation } from '@lobehub/ui';
-import { cssVar, useResponsive } from 'antd-style';
+import { productLink } from '@lobechat/const/url';
+import { ActionIcon, cssVar, Flexbox, stopPropagation, useResponsive } from '@lobehub/ui';
 import { GlobeIcon } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import urlJoin from 'url-join';
 
-import { BrandedProviderCombine } from '@/components/Branding/BrandedProviderCombine';
+import { ProviderCombine } from '@/components/LobeIcons';
 
 import { useDetailContext } from './DetailProvider';
 
 const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
   const { t } = useTranslation('providers');
   const { description, identifier, url, modelsUrl, name } = useDetailContext();
+  const website = productLink(url) || productLink(modelsUrl);
   const { mobile = isMobile } = useResponsive();
 
   return (
@@ -30,10 +29,10 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
         }}
       >
         <Flexbox align={'flex-start'} width={'100%'}>
-          <BrandedProviderCombine provider={identifier} size={mobile ? 32 : 48} />
+          <ProviderCombine provider={identifier} size={mobile ? 32 : 48} />
           <Flexbox horizontal align={'center'} gap={4}>
-            {Boolean(url || modelsUrl) ? (
-              <a href={url || (modelsUrl as string)} rel="noreferrer" target="_blank">
+            {website ? (
+              <a href={website} rel="noreferrer" target="_blank">
                 @{name}
               </a>
             ) : (
@@ -42,28 +41,11 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
           </Flexbox>
         </Flexbox>
         <Flexbox horizontal align={'center'}>
-          {Boolean(url || modelsUrl) && (
-            <a
-              href={(url || modelsUrl) as string}
-              rel="noreferrer"
-              target="_blank"
-              onClick={stopPropagation}
-            >
+          {website && (
+            <a href={website} rel="noreferrer" target="_blank" onClick={stopPropagation}>
               <ActionIcon color={cssVar.colorTextDescription} icon={GlobeIcon} />
             </a>
           )}
-
-          <a
-            rel="noreferrer"
-            target="_blank"
-            href={urlJoin(
-              'https://github.com/lobehub/lobe-chat-agents/tree/main/locales',
-              identifier as string,
-            )}
-            onClick={stopPropagation}
-          >
-            <ActionIcon fill={cssVar.colorTextDescription} icon={Github} />
-          </a>
         </Flexbox>
       </Flexbox>
 
@@ -75,7 +57,7 @@ const Header = memo<{ mobile?: boolean }>(({ mobile: isMobile }) => {
           color: cssVar.colorTextSecondary,
         }}
       >
-        {t(`${identifier}.description`, { defaultValue: description })}
+        {description && t(`${identifier}.description`, { defaultValue: description })}
       </Flexbox>
     </Flexbox>
   );

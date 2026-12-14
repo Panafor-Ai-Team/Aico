@@ -171,15 +171,8 @@ export const cheapVibeCodeGptImage2Parameters: ModelParamsSchema = {
   imageUrls: { default: [], maxCount: 16, maxFileSize: 5 * 1024 * 1024 },
 };
 
-/**
- * GPT Image 2.5 Sunburst / Flare behind CheapVibeCode. Same Images API surface
- * as {@link cheapVibeCodeGptImage2Parameters} (quality, size through 4K, up to
- * 16 reference images on `/v1/images/edits`). CVC charges a fixed token fee by
- * quality tier, independent of size.
- */
-export const cheapVibeCodeGptImage25Parameters: ModelParamsSchema = {
-  ...cheapVibeCodeGptImage2Parameters,
-};
+// All GPT Image 2 variants share the same CVC generation and edit controls.
+export const cheapVibeCodeGptImage25Parameters = cheapVibeCodeGptImage2Parameters;
 
 /**
  * Fixed per-image CheapVibeCode token charge for Nano Banana 2: a single
@@ -223,28 +216,13 @@ export const cheapVibeCodeGrokImagineImagePricing: Pricing = {
   ],
 };
 
-/**
- * Fixed per-image CheapVibeCode token charge for GPT Image 2.5 Sunburst / Flare:
- * low 50K · medium 100K · high 150K. `auto` quality is billed as medium until
- * CVC documents otherwise. Converted at {@link cheapVibeCodeTokensToUsd}.
- */
-export const cheapVibeCodeGptImage25Pricing: Pricing = {
-  approximatePricePerImage: cheapVibeCodeTokensToUsd(100_000),
-  units: [
-    {
-      lookup: {
-        prices: {
-          // CVC docs: `quality=auto` is served and charged as `low`.
-          auto: cheapVibeCodeTokensToUsd(50_000),
-          high: cheapVibeCodeTokensToUsd(150_000),
-          low: cheapVibeCodeTokensToUsd(50_000),
-          medium: cheapVibeCodeTokensToUsd(100_000),
-        },
-        pricingParams: ['quality'],
-      },
-      name: 'imageGeneration',
-      strategy: 'lookup',
-      unit: 'image',
-    },
-  ],
+// https://ru.cheapvibecode.ru/en/models — the charge is per output image,
+// independent of quality, size and the number of reference images.
+const gptImage2Rate = cheapVibeCodeTokensToUsd(150_000);
+
+export const cheapVibeCodeGptImage2Pricing: Pricing = {
+  approximatePricePerImage: gptImage2Rate,
+  units: [{ name: 'imageGeneration', rate: gptImage2Rate, strategy: 'fixed', unit: 'image' }],
 };
+
+export const cheapVibeCodeGptImage25Pricing = cheapVibeCodeGptImage2Pricing;

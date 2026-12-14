@@ -9,7 +9,7 @@ describe('urlRules', () => {
   });
 
   it('should have valid rule structure for each rule', () => {
-    crawUrlRules.forEach((rule, index) => {
+    crawUrlRules.forEach((rule) => {
       expect(rule).toHaveProperty('urlPattern');
       expect(typeof rule.urlPattern).toBe('string');
       expect(rule.urlPattern.length).toBeGreaterThan(0);
@@ -37,7 +37,7 @@ describe('urlRules', () => {
       );
 
       expect(sogouRule).toBeDefined();
-      expect(sogouRule?.impls).toEqual(['search1api']);
+      expect(sogouRule?.impls).toEqual(['search1api', 'naive', 'jina']);
     });
 
     it('should match YouTube links', () => {
@@ -46,7 +46,7 @@ describe('urlRules', () => {
       );
 
       expect(youtubeRule).toBeDefined();
-      expect(youtubeRule?.impls).toEqual(['search1api']);
+      expect(youtubeRule?.impls).toEqual(['search1api', 'naive', 'jina']);
     });
 
     it('should match Reddit links', () => {
@@ -55,7 +55,7 @@ describe('urlRules', () => {
       );
 
       expect(redditRule).toBeDefined();
-      expect(redditRule?.impls).toEqual(['search1api']);
+      expect(redditRule?.impls).toEqual(['search1api', 'naive', 'jina']);
     });
 
     it('should match GitHub blob links with URL transformation', () => {
@@ -65,7 +65,7 @@ describe('urlRules', () => {
 
       expect(githubBlobRule).toBeDefined();
       expect(githubBlobRule?.impls).toEqual(['naive', 'jina']);
-      expect(githubBlobRule?.urlTransform).toBe('https://github.com/$1/$2/raw/refs/heads/$3/$4');
+      expect(githubBlobRule?.urlTransform).toBe('https://github.com/$1/$2/raw/$3/$4');
       expect(githubBlobRule?.filterOptions?.enableReadability).toBe(false);
     });
 
@@ -174,7 +174,7 @@ describe('urlRules', () => {
     const validImpls = ['naive', 'jina', 'browserless', 'search1api', 'exa', 'firecrawl', 'tavily'];
 
     it('should only use valid crawler implementations', () => {
-      crawUrlRules.forEach((rule, index) => {
+      crawUrlRules.forEach((rule) => {
         if (rule.impls) {
           rule.impls.forEach((impl) => {
             expect(validImpls).toContain(impl);
@@ -186,7 +186,7 @@ describe('urlRules', () => {
 
   describe('filter options validation', () => {
     it('should have valid filter options structure', () => {
-      crawUrlRules.forEach((rule, index) => {
+      crawUrlRules.forEach((rule) => {
         if (rule.filterOptions) {
           const { filterOptions } = rule;
 
@@ -204,7 +204,7 @@ describe('urlRules', () => {
 
   describe('URL transformation validation', () => {
     it('should have valid URL transformation templates', () => {
-      crawUrlRules.forEach((rule, index) => {
+      crawUrlRules.forEach((rule) => {
         if (rule.urlTransform) {
           // Check if URL transform contains placeholder groups
           expect(rule.urlTransform).toMatch(/\$\d+/);

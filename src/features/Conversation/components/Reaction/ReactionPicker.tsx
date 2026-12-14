@@ -1,10 +1,12 @@
 'use client';
 
-import { ActionIcon, Flexbox, Tooltip } from '@lobehub/ui';
-import { Popover } from 'antd';
-import { createStaticStyles, useTheme } from 'antd-style';
+import data from '@emoji-mart/data';
+import Picker from '@emoji-mart/react';
+import { ActionIcon, Flexbox, Popover, Tooltip, useTheme } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { PlusIcon, SmilePlus } from 'lucide-react';
-import { type FC, lazy, memo, type ReactNode, Suspense, useState } from 'react';
+import { type FC, memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePermission } from '@/hooks/usePermission';
@@ -16,78 +18,36 @@ import { useConversationStore } from '../../store';
 
 const QUICK_REACTIONS = ['👍', '👎', '❤️', '😄', '😂', '😅', '🎉', '😢', '🤔', '🚀'];
 
-// The emoji-mart dataset is ~4.6 MB raw. It must NOT be in the entry bundle —
-// load it only when the user opens the full picker (rare), not on every chat render.
-const LazyEmojiPicker = lazy(() =>
-  Promise.all([import('@emoji-mart/data'), import('@emoji-mart/react')]).then(
-    ([{ default: data }, { default: Picker }]) => ({
-      default: ({
-        locale,
-        theme,
-        onSelect,
-      }: {
-        locale: string;
-        theme: 'dark' | 'light';
-        onSelect: (emoji: any) => void;
-      }) => (
-        <Picker
-          data={data}
-          locale={locale}
-          previewPosition="none"
-          skinTonePosition="none"
-          theme={theme}
-          onEmojiSelect={onSelect}
-        />
-      ),
-    }),
-  ),
-);
-
-const styles = createStaticStyles(({ css, cssVar }) => ({
-  emojiButton: css`
-    cursor: pointer;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 32px;
-    height: 32px;
-    border-radius: ${cssVar.borderRadius};
-
-    font-size: 18px;
-
-    transition: all 0.2s;
-
-    &:hover {
-      transform: scale(1.1);
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  moreButton: css`
-    cursor: pointer;
-
-    display: flex;
-    align-items: center;
-    justify-content: center;
-
-    width: 32px;
-    height: 32px;
-    border-radius: ${cssVar.borderRadius};
-
-    color: ${cssVar.colorTextTertiary};
-
-    transition: all 0.2s;
-
-    &:hover {
-      color: ${cssVar.colorText};
-      background: ${cssVar.colorFillSecondary};
-    }
-  `,
-  pickerContainer: css`
-    padding: 4px;
-  `,
-}));
+const styles = stylex.create({
+  emojiButton: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: cssVar.borderRadius,
+    fontSize: '18px',
+    transition: 'all 0.2s',
+    transform: { 'default': null, ':hover': 'scale(1.1)' },
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  moreButton: {
+    cursor: 'pointer',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    width: '32px',
+    height: '32px',
+    borderRadius: cssVar.borderRadius,
+    color: { 'default': cssVar.colorTextTertiary, ':hover': cssVar.colorText },
+    transition: 'all 0.2s',
+    backgroundColor: { 'default': null, ':hover': cssVar.colorFillSecondary },
+    backgroundImage: { 'default': null, ':hover': 'none' },
+  },
+  pickerContainer: { padding: '4px' },
+});
 
 interface ReactionPickerProps {
   messageId: string;
@@ -120,21 +80,27 @@ const ReactionPicker: FC<ReactionPickerProps> = memo(({ messageId, trigger }) =>
   };
 
   const content = showFullPicker ? (
-    <Suspense fallback={null}>
-      <LazyEmojiPicker
-        locale={locale?.split('-')[0] || 'en'}
-        theme={theme.appearance === 'dark' ? 'dark' : 'light'}
-        onSelect={(emoji: any) => handleSelect(emoji.native)}
-      />
-    </Suspense>
+    <Picker
+      data={data}
+      locale={locale?.split('-')[0] || 'en'}
+      previewPosition="none"
+      skinTonePosition="none"
+      theme={theme.appearance === 'dark' ? 'dark' : 'light'}
+      onEmojiSelect={(emoji: any) => handleSelect(emoji.native)}
+    />
   ) : (
-    <Flexbox horizontal className={styles.pickerContainer} gap={4} wrap="wrap">
+    <Flexbox
+      horizontal
+      className={stylex.props(styles.pickerContainer).className}
+      gap={4}
+      wrap="wrap"
+    >
       {QUICK_REACTIONS.map((emoji) => (
-        <div className={styles.emojiButton} key={emoji} onClick={() => handleSelect(emoji)}>
+        <div {...stylex.props(styles.emojiButton)} key={emoji} onClick={() => handleSelect(emoji)}>
           {emoji}
         </div>
       ))}
-      <div className={styles.moreButton} onClick={() => setShowFullPicker(true)}>
+      <div {...stylex.props(styles.moreButton)} onClick={() => setShowFullPicker(true)}>
         <PlusIcon size={16} />
       </div>
     </Flexbox>
@@ -145,8 +111,8 @@ const ReactionPicker: FC<ReactionPickerProps> = memo(({ messageId, trigger }) =>
       arrow={false}
       content={content}
       open={open}
-      overlayInnerStyle={{ padding: 0 }}
       placement="top"
+      styles={{ content: { padding: 0 } }}
       trigger="click"
       onOpenChange={handleOpenChange}
     >

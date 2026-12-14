@@ -17,12 +17,14 @@ import {
  * `getBuiltinRenderDisplayControl` as a fallback.
  */
 const FixedClaudeCodeRenderDisplayControls: Record<string, RenderDisplayControl> = {
-  [ClaudeCodeApiName.Edit]: 'expand',
-  [ClaudeCodeApiName.SendMessage]: 'expand',
+  [ClaudeCodeApiName.Edit]: 'collapsed',
+  // A message to a subagent is internal coordination, often a long English
+  // prompt; the one-line "Message subagent <summary>" row is enough by default.
+  [ClaudeCodeApiName.SendMessage]: 'collapsed',
   [ClaudeCodeApiName.TaskList]: 'expand',
   [ClaudeCodeApiName.TaskUpdate]: 'expand',
   [ClaudeCodeApiName.TodoWrite]: 'expand',
-  [ClaudeCodeApiName.Write]: 'expand',
+  [ClaudeCodeApiName.Write]: 'collapsed',
   ...Object.fromEntries(
     LINEAR_MCP_TOOL_NAMES.map((tool) => [`${LINEAR_MCP_PREFIX}${tool}`, 'expand']),
   ),

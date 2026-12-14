@@ -10,7 +10,10 @@ export {
   pickDefaultVideoModel,
   VIDEO_GENERATION_PROVIDERS,
 } from './defaultModel';
-export type { VideoGenerationRuntimeService } from './ExecutionRuntime';
+export {
+  VideoGenerationExecutionRuntime,
+  type VideoGenerationRuntimeService,
+} from './ExecutionRuntime';
 export { VideoGenerationManifest } from './manifest';
 export { systemPrompt } from './systemRole';
 export {
@@ -29,6 +32,8 @@ export {
   type VideoGenerationCreateVideoPayload,
   type VideoGenerationCreateVideoResult,
   VideoGenerationIdentifier,
+  type VideoGenerationModelLatency,
+  type VideoGenerationModelRef,
   type VideoGenerationModelSummary,
   type VideoGenerationProviderModels,
 } from './types';

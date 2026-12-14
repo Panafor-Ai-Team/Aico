@@ -10,27 +10,82 @@ import { WAIT_TIMEOUT } from '../../support/world';
  * any step that measures after one must settle it first.
  */
 const settleBox = async (world: CustomWorld, target: Locator) => {
+  // Two consecutive quiet windows, not one: `expect.poll` runs its predicate
+  // immediately, so a single pair of equal samples taken before the motion even
+  // starts would report "settled" with the scroll still pending.
+  let quiet = 0;
+
   await expect
     .poll(
       async () => {
         const before = await target.boundingBox();
         await world.page.waitForTimeout(80);
         const after = await target.boundingBox();
-        return before?.x === after?.x && before?.y === after?.y;
+        const stable =
+          before !== null && after !== null && before.x === after.x && before.y === after.y;
+        quiet = stable ? quiet + 1 : 0;
+        return quiet;
       },
       { timeout: WAIT_TIMEOUT },
     )
-    .toBe(true);
+    .toBeGreaterThanOrEqual(2);
 };
 
 const settleRail = (world: CustomWorld) =>
   settleBox(world, world.page.locator('[data-testid="home-rail"]:visible'));
+
+/**
+ * Drive the dashboard scroller back to the top and prove it landed. Steps that
+ * measure pinned chrome against the columns only hold at scrollTop 0, and an
+ * equal-and-opposite wheel is not enough to establish that: nothing observes
+ * whether the gesture was applied, so a swallowed one leaves the next step
+ * comparing a fixed control against a column that is still scrolled away.
+ */
+const scrollToTop = async (world: CustomWorld) => {
+  // Inline arrows only inside `evaluate` — see the `__name` note below.
+  await expect
+    .poll(
+      async () =>
+        world.page.evaluate(() => {
+          const main = document.querySelector<HTMLElement>('[data-testid="home-main"]');
+          if (!main) return null;
+
+          for (let node = main.parentElement; node; node = node.parentElement)
+            if (['auto', 'scroll'].includes(getComputedStyle(node).overflowY)) {
+              node.scrollTo({ behavior: 'instant', top: 0 });
+              return node.scrollTop;
+            }
+
+          return null;
+        }),
+      { timeout: WAIT_TIMEOUT },
+    )
+    .toBe(0);
+};
 
 Given('用户在受限宽度下打开 Home 页面', async function (this: CustomWorld) {
   // Keep the desktop width while constraining the height so a fresh E2E account's
   // single rail card still overflows and exposes the real ScrollArea scrollbar.
   await this.page.setViewportSize({ height: 360, width: 1500 });
   await this.page.goto('/');
+  // Home opens in one column on the Minimal preset by default; this scenario is
+  // about the two-column layout, so store the Full preset (every widget shown)
+  // and the rail preference and reload, as a user who opened them would.
+  await this.page.evaluate(() => {
+    const status = JSON.parse(localStorage.getItem('LOBE_SYSTEM_STATUS') ?? '{}');
+    localStorage.setItem(
+      'LOBE_SYSTEM_STATUS',
+      JSON.stringify({
+        ...status,
+        hiddenHomeWidgets: [],
+        // Chosen in the customize panel, so the Minimal migration keeps it.
+        homeCustomized: true,
+        showHomePortrait: true,
+        showHomeRail: true,
+      }),
+    );
+  });
+  await this.page.reload();
 
   await expect(this.page.locator('[data-testid="home-rail"]:visible')).toBeVisible({
     timeout: WAIT_TIMEOUT,
@@ -107,7 +162,14 @@ Then('Home 滚动应同时带动主列与右栏', async function (this: CustomWo
 
   // Wheel over the main column, not the rail: the point is that a gesture
   // anywhere in the dashboard moves the whole dashboard.
-  await main.hover({ position: { x: 40, y: 40 } });
+  //
+  // Place the pointer from the measured box instead of `main.hover()`: hover
+  // waits for the element to be stable and to receive events, and this dashboard
+  // keeps micro-updating while the other parallel scenarios are running, so that
+  // wait can burn the whole step budget and surface as a bare 30s timeout with
+  // no result. A pointer move is always delivered; whether the gesture actually
+  // scrolled the dashboard is what the assertions below decide.
+  await this.page.mouse.move(mainBefore!.x + 40, mainBefore!.y + 40);
   await this.page.mouse.wheel(0, 200);
   await settleBox(this, main);
 
@@ -119,8 +181,7 @@ Then('Home 滚动应同时带动主列与右栏', async function (this: CustomWo
   expect(mainShift).toBeGreaterThan(0);
   expect(railBefore!.y - railAfter!.y).toBeCloseTo(mainShift, 0);
 
-  await this.page.mouse.wheel(0, -200);
-  await settleBox(this, main);
+  await scrollToTop(this);
 });
 
 Then('Home 右栏应保持卡片与页面边缘的分层间距', async function (this: CustomWorld) {
@@ -153,6 +214,11 @@ Then('Home 右栏折叠控制应固定在页面右上角', async function (this:
   const toggle = this.page.locator('[data-testid="home-rail-toggle"]:visible');
 
   await expect(toggle).toBeVisible({ timeout: WAIT_TIMEOUT });
+
+  // "Pinned to the top-right corner" is a claim about the resting page, so this
+  // step establishes its own scroll position rather than inheriting whatever the
+  // preceding wheel gesture left behind.
+  await scrollToTop(this);
 
   const [mainBox, expandedBox, viewportWidth] = await Promise.all([
     main.boundingBox(),

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { filterHiddenWidgetSections, hasVisibleRailWidget } from './hiddenWidgets';
-import { resolveInboxScopeToggleSection } from './scopeTogglePlacement';
 
 const assembled = [
   { key: 'needsYou' },
@@ -74,18 +73,6 @@ describe('hasVisibleRailWidget', () => {
     expect(hasVisibleRailWidget({ ...railColumn, hiddenWidgets: ['running', 'news'] })).toBe(true);
   });
 
-  // Covers both kinds of section the rail never shows: the ones this column
-  // suppresses by prop, and the main column's own recents/tasks — counting
-  // either would keep an empty rail on screen forever.
-  it('drops the rail once every widget it hosts is off, ignoring the ones it never shows', () => {
-    expect(
-      hasVisibleRailWidget({
-        ...railColumn,
-        hiddenWidgets: ['goals', 'running', 'news', 'suggestions'],
-      }),
-    ).toBe(false);
-  });
-
   it('drops the rail when every widget is off', () => {
     expect(
       hasVisibleRailWidget({
@@ -98,75 +85,30 @@ describe('hasVisibleRailWidget', () => {
   it('keeps a column that hosts needs-you and unread on the same hidden set', () => {
     expect(hasVisibleRailWidget({ hiddenWidgets: ['running', 'news', 'suggestions'] })).toBe(true);
   });
-});
 
-describe('resolveInboxScopeToggleSection', () => {
-  const populated = { needsYouCount: 2, runningCount: 1, unreadCount: 3 };
+  // The usage widget is a business slot: it must hold the rail open only where
+  // the slot actually renders something, or an OSS page hiding the other rail
+  // widgets would keep an empty rail on screen.
+  it('counts the usage widget only while its slot is active', () => {
+    const everythingElseHidden = {
+      ...railColumn,
+      hiddenWidgets: ['goals', 'running', 'news', 'suggestions'],
+    };
 
-  it('keeps the scope toggle on needs-you while that widget is visible', () => {
-    expect(resolveInboxScopeToggleSection({ ...populated, hiddenWidgets: [] })).toBe('needsYou');
+    // Covers both kinds of section the rail never shows: the ones this column
+    // suppresses by prop, and the main column's own recents/tasks — counting
+    // either would keep an empty rail on screen forever.
+    expect(hasVisibleRailWidget(everythingElseHidden)).toBe(false);
+    expect(hasVisibleRailWidget({ ...everythingElseHidden, usageActive: true })).toBe(true);
   });
 
-  it('moves the scope toggle to unread when needs-you is hidden', () => {
-    expect(resolveInboxScopeToggleSection({ ...populated, hiddenWidgets: ['needsYou'] })).toBe(
-      'unread',
-    );
-  });
-
-  it('falls through to running when both leading widgets are hidden', () => {
+  it('drops the rail once an active usage widget is switched off with the rest', () => {
     expect(
-      resolveInboxScopeToggleSection({ ...populated, hiddenWidgets: ['needsYou', 'unread'] }),
-    ).toBe('running');
-  });
-
-  it('gives up the scope toggle only once every host widget is hidden', () => {
-    expect(
-      resolveInboxScopeToggleSection({
-        ...populated,
-        hiddenWidgets: ['needsYou', 'unread', 'running'],
+      hasVisibleRailWidget({
+        ...railColumn,
+        hiddenWidgets: ['goals', 'running', 'news', 'suggestions', 'usage'],
+        usageActive: true,
       }),
-    ).toBeNull();
-  });
-
-  it('suppresses a section through the task-mode props as well as the hidden set', () => {
-    expect(
-      resolveInboxScopeToggleSection({
-        ...populated,
-        hiddenWidgets: [],
-        hideNeedsYou: true,
-        hideUnread: true,
-      }),
-    ).toBe('running');
-  });
-
-  it('still leads with unread in the main column when needs-you is hidden', () => {
-    expect(
-      resolveInboxScopeToggleSection({
-        ...populated,
-        hiddenWidgets: ['needsYou'],
-        preferUnread: true,
-      }),
-    ).toBe('unread');
-  });
-
-  it('skips a hidden unread widget even when the main column prefers it', () => {
-    expect(
-      resolveInboxScopeToggleSection({
-        ...populated,
-        hiddenWidgets: ['unread'],
-        preferUnread: true,
-      }),
-    ).toBe('needsYou');
-  });
-
-  it('skips sections with nothing in them and lands on the one that has content', () => {
-    expect(
-      resolveInboxScopeToggleSection({
-        hiddenWidgets: [],
-        needsYouCount: 0,
-        runningCount: 0,
-        unreadCount: 4,
-      }),
-    ).toBe('unread');
+    ).toBe(false);
   });
 });

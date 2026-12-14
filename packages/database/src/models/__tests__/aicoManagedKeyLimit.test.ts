@@ -177,6 +177,50 @@ describe('member_budgets.managed_key_limit_micro_usd', () => {
     expect(row?.managedKeyLimitMicroUsd).toBe(8_000_000);
   });
 
+  it('writes the rate with a new key and preserves it on a limit-only update', async () => {
+    const { member } = await setupMember();
+    const key = { ciphertext: 'cipher-1', keyId: 'key-1', orgMemberId: member.id };
+
+    const created = await orgModel.updateMemberOpenRouterKey({
+      ...key,
+      checkpointMultiplierBp: 13_500,
+      managedKeyLimitMicroUsd: 8_000_000,
+    });
+    expect(created?.checkpointMultiplierBp).toBe(13_500);
+
+    const resized = await orgModel.updateMemberOpenRouterKey({
+      ...key,
+      managedKeyLimitMicroUsd: 9_000_000,
+    });
+    expect(resized?.checkpointMultiplierBp).toBe(13_500);
+  });
+
+  it('discards a counter read from a key that was replaced during a rate change', async () => {
+    const { member } = await setupMember();
+    const current = await orgModel.updateMemberOpenRouterKey({
+      checkpointMultiplierBp: 12_500,
+      ciphertext: 'cipher-2',
+      keyId: 'key-2',
+      orgMemberId: member.id,
+    });
+
+    const stale = await orgModel.updateMemberBudgetCheckpoint({
+      billedUsageBeforeBaselineMicroUsd: usd(4.8),
+      checkpointMultiplierBp: 13_500,
+      expectedKeyId: 'key-1',
+      expectedLedgerEpoch: current!.ledgerEpoch,
+      orgMemberId: member.id,
+      usageBaselineMicroUsd: usd(4),
+    });
+
+    expect(stale).toBeUndefined();
+    expect(await orgModel.getMemberBudget(member.id)).toMatchObject({
+      checkpointMultiplierBp: 12_500,
+      openrouterKeyId: 'key-2',
+      usageBaselineMicroUsd: 0,
+    });
+  });
+
   it('defaults to null for a freshly allocated budget', async () => {
     const { member } = await setupMember();
 

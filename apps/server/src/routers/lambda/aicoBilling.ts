@@ -1,4 +1,4 @@
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { BRANDING_NAME, DEFAULT_PROVIDER } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import { eq } from 'drizzle-orm';
@@ -515,7 +515,11 @@ export const aicoBillingRouter = router({
   getManagedProviderStatus: billingProcedure.query(async ({ ctx }) => {
     const [wallet, trialActive, orgs] = await Promise.all([
       ctx.billingModel.getUserWallet(ctx.userId),
-      ctx.billingModel.isTrialActive(ctx.userId),
+      !isProduction() && aicoEnv.AICO_ALLOW_TRIAL
+        ? ctx.billingModel
+            .getTrialConfig()
+            .then((config) => config.enabled && ctx.billingModel.isTrialActive(ctx.userId))
+        : false,
       ctx.organizationModel.listForUser(ctx.userId),
     ]);
 
@@ -529,7 +533,12 @@ export const aicoBillingRouter = router({
           if (!me) return false;
           const budget = await ctx.organizationModel.getMemberBudget(me.id);
           const held = Math.max(0, Number(budget?.heldMicroUsd ?? 0));
-          return Boolean(budget?.isActive && cycleRemainingMicroUsd(budget) - held > 0);
+          return Boolean(
+            budget?.isActive &&
+            budget.renewalStatus !== 'renewal_pending' &&
+            budget.renewalStatus !== 'renewal_failed' &&
+            cycleRemainingMicroUsd(budget) - held > 0,
+          );
         }),
       )
     ).some(Boolean);
@@ -540,20 +549,20 @@ export const aicoBillingRouter = router({
     // sources) hostage and freezes the chat input. Held errs toward showing
     // credit; server placeHold remains the authoritative funds check.
     const hasPersonalCredit = isSharedInferenceKey()
-      ? Boolean(wallet) &&
+      ? Boolean(wallet?.isActive) &&
         (
           await ctx.keyService
             .getUserRemaining(ctx.userId, { live: false, persist: false })
             .catch(() => ({ remainingMicroUsd: 0 }))
         ).remainingMicroUsd > 0
-      : Boolean(wallet?.openrouterKeyId);
+      : Boolean(wallet?.isActive && hasValidManagedKeyId(wallet.openrouterKeyId));
 
     return {
       brandName: BRANDING_NAME,
       hasCredit: hasPersonalCredit || trialActive || hasOrgCredit,
       managed: true,
       providerId: 'aico',
-      runtimeProviderId: 'openrouter',
+      runtimeProviderId: DEFAULT_PROVIDER,
     };
   }),
 });

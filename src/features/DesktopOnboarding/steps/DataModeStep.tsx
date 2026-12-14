@@ -1,13 +1,10 @@
 'use client';
 
-import { Block, Empty, Flexbox, Text } from '@lobehub/ui';
-import { Button, Checkbox } from '@lobehub/ui/base-ui';
-import { cssVar } from 'antd-style';
-import { HeartHandshake } from 'lucide-react';
+import { Block, Button, Checkbox, cssVar, Empty, Flexbox, Text } from '@lobehub/ui';
+import { HeartHandshake, Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import OnboardingBackButton from '@/features/Onboarding/steps/OnboardingBackButton';
 import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
@@ -71,7 +68,7 @@ const DataModeStep = memo<DataModeStepProps>(({ onBack, onNext }) => {
           <Empty
             description={t('screen4.share.description')}
             icon={HeartHandshake}
-            padding={0}
+            style={{ padding: 0 }}
             title={t('screen4.share.title')}
             type={'page'}
             descriptionProps={{
@@ -117,9 +114,18 @@ const DataModeStep = memo<DataModeStepProps>(({ onBack, onNext }) => {
         {t('screen4.footerNote')}
       </Text>
       <OnboardingFooterActions
-        left={<OnboardingBackButton i18nNs={'desktop-onboarding'} onClick={onBack} />}
+        left={
+          <Button
+            icon={Undo2Icon}
+            style={{ color: cssVar.colorTextDescription }}
+            variant={'ghost'}
+            onClick={onBack}
+          >
+            {t('back')}
+          </Button>
+        }
         right={
-          <Button type={'primary'} onClick={onNext}>
+          <Button variant={'primary'} onClick={onNext}>
             {t('next')}
           </Button>
         }

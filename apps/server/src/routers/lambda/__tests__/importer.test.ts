@@ -9,19 +9,34 @@ const mockGetFileContent = vi.fn();
 const mockDeleteFile = vi.fn();
 const mockImportData = vi.fn();
 const mockImportPgData = vi.fn();
+const mockRequireActive = vi.fn();
+const mockReleaseBestEffort = vi.fn();
 
 vi.mock('@/database/repositories/dataImporter', () => ({
-  DataImporterRepos: vi.fn().mockImplementation(() => ({
-    importData: mockImportData,
-    importPgData: mockImportPgData,
-  })),
+  DataImporterRepos: vi.fn().mockImplementation(function () {
+    return {
+      importData: mockImportData,
+      importPgData: mockImportPgData,
+    };
+  }),
 }));
 
 vi.mock('@/server/services/file', () => ({
-  FileService: vi.fn().mockImplementation(() => ({
-    getFileContent: mockGetFileContent,
-    deleteFile: mockDeleteFile,
-  })),
+  FileService: vi.fn().mockImplementation(function () {
+    return {
+      getFileContent: mockGetFileContent,
+      deleteFile: mockDeleteFile,
+    };
+  }),
+}));
+
+vi.mock('@/server/services/fileUpload', () => ({
+  FileUploadService: vi.fn().mockImplementation(function () {
+    return {
+      requireActive: mockRequireActive,
+      releaseBestEffort: mockReleaseBestEffort,
+    };
+  }),
 }));
 
 describe('importerRouter', () => {
@@ -51,6 +66,7 @@ describe('importerRouter', () => {
   };
 
   beforeEach(() => {
+    mockRequireActive.mockResolvedValue({ id: 'upload' });
     mockGetFileContent.mockResolvedValue(mockFileContent);
     mockImportData.mockResolvedValue(mockImportResult);
     mockImportPgData.mockResolvedValue(mockImportResult);
@@ -74,7 +90,27 @@ describe('importerRouter', () => {
       expect(result).toEqual(mockImportResult);
       expect(mockGetFileContent).toHaveBeenCalledWith('test.json');
       expect(mockImportData).toHaveBeenCalledWith(JSON.parse(mockFileContent));
-      expect(mockDeleteFile).toHaveBeenCalledWith('test.json');
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+    });
+
+    it('refuses unreserved paths before reading or removing anything', async () => {
+      mockRequireActive.mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
+      await expect(
+        importerRouter.createCaller(ctx).importByFile({ pathname: 'unreserved' }),
+      ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockGetFileContent).not.toHaveBeenCalled();
+      expect(mockDeleteFile).not.toHaveBeenCalled();
+      expect(mockReleaseBestEffort).not.toHaveBeenCalled();
+    });
+
+    it('releases a reserved temporary upload after importing it', async () => {
+      mockRequireActive.mockResolvedValue({ id: 'upload-1', status: 'active' });
+      const caller = importerRouter.createCaller(ctx);
+
+      await caller.importByFile({ pathname: 'test.json' });
+
+      expect(mockReleaseBestEffort).toHaveBeenCalledWith('test.json');
+      expect(mockDeleteFile).not.toHaveBeenCalled();
     });
 
     it('should handle PG data import', async () => {

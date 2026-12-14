@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
 import querystring from 'node:querystring';
 import { URL } from 'node:url';
 
 import type { DataSyncConfig, DesktopBootstrapIdentity } from '@lobechat/electron-client-ipc';
 import { safeStorage, session as electronSession } from 'electron';
 
-import { OFFICIAL_CLOUD_SERVER } from '@/const/env';
+import { isDev, OFFICIAL_CLOUD_SERVER } from '@/const/env';
+import { refreshAppSignIn, withdrawAppSignIn } from '@/modules/cliEmbedding/appSignInFile';
 import GatewayConnectionService from '@/services/gatewayConnectionSrv';
 import { appendVercelCookie } from '@/utils/http-headers';
 import { createLogger } from '@/utils/logger';
@@ -45,7 +47,6 @@ const logger = createLogger('controllers:RemoteServerConfigCtr');
 export default class RemoteServerConfigCtr extends ControllerModule {
   private readonly sessionListeners = new Set<() => void>();
 
-  /** Device services use this to drop account-scoped resources synchronously on identity changes. */
   onSessionChange(listener: () => void): () => void {
     this.sessionListeners.add(listener);
     return () => this.sessionListeners.delete(listener);
@@ -54,6 +55,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
   private notifySessionChange() {
     for (const listener of this.sessionListeners) listener();
   }
+
   static override readonly groupName = 'remoteServer';
   /**
    * Key used to store encrypted tokens in electron-store.
@@ -63,20 +65,17 @@ export default class RemoteServerConfigCtr extends ControllerModule {
   /**
    * Normalize legacy config that used local storageMode.
    * Local mode has been removed; fall back to cloud.
+   * Persistence belongs to explicit configuration updates, not reads.
    */
   private normalizeConfig = (config: DataSyncConfig): DataSyncConfig => {
     // Use type assertion to handle legacy 'local' value from stored data
     if ((config.storageMode as string) !== 'local') return config;
 
-    const nextConfig: DataSyncConfig = {
+    return {
       ...config,
       remoteServerUrl: config.remoteServerUrl || OFFICIAL_CLOUD_SERVER,
       storageMode: 'cloud',
     };
-
-    this.app.storeManager.set('dataSyncConfig', nextConfig);
-
-    return nextConfig;
   };
 
   /**
@@ -144,10 +143,23 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     const merged = this.normalizeConfig({ ...prev, ...config });
     storeManager.set('dataSyncConfig', merged);
     if (
+      prev?.active !== merged.active ||
       prev?.remoteServerUrl !== merged.remoteServerUrl ||
       prev?.storageMode !== merged.storageMode
-    )
+    ) {
       this.notifySessionChange();
+    }
+
+    // The device gateway connection belongs to the login it was opened for.
+    // Pointing at another server, or deactivating this one, ends that login:
+    // close it and drop whatever was resolved for it before anything reconnects.
+    const [prevServerUrl, nextServerUrl] = await Promise.all([
+      this.getRemoteServerUrl(prev),
+      this.getRemoteServerUrl(merged),
+    ]);
+    if (prevServerUrl !== nextServerUrl || (prev.active && !merged.active)) {
+      await this.app.getService(GatewayConnectionService)?.disconnect();
+    }
 
     this.broadcastRemoteServerConfigUpdated();
 
@@ -241,7 +253,6 @@ export default class RemoteServerConfigCtr extends ControllerModule {
    * @param expiresIn Token expiration time in seconds (optional)
    */
   async saveTokens(accessToken: string, refreshToken: string, expiresIn?: number) {
-    logger.info('Saving encrypted tokens');
     const previousSubject = this.sessionListeners.size
       ? this.getDesktopBootstrapIdentity().userId
       : undefined;
@@ -249,9 +260,11 @@ export default class RemoteServerConfigCtr extends ControllerModule {
       if (
         this.sessionListeners.size &&
         previousSubject !== this.getDesktopBootstrapIdentity().userId
-      )
+      ) {
         this.notifySessionChange();
+      }
     };
+    logger.info('Saving encrypted tokens');
 
     // Calculate expiration time if provided
     if (expiresIn) {
@@ -277,6 +290,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
         lastRefreshAt: this.lastRefreshAt,
         refreshToken: this.encryptedRefreshToken,
       });
+      this.pushRefreshedAccessToken(accessToken);
       notifyIfChanged();
       return;
     }
@@ -299,7 +313,26 @@ export default class RemoteServerConfigCtr extends ControllerModule {
       lastRefreshAt: this.lastRefreshAt,
       refreshToken: this.encryptedRefreshToken,
     });
+
+    this.pushRefreshedAccessToken(accessToken);
     notifyIfChanged();
+  }
+
+  /**
+   * Hand a freshly stored access token to everything that holds a copy of it:
+   * the live device-gateway socket, and the sign-in file `lh` reads inside
+   * local agent runs (which would otherwise keep the expired token).
+   *
+   * The gateway client caches the token it was constructed with and replays it
+   * on every backoff / heartbeat reconnect, while the token itself is rotated
+   * here (AuthCtr's auto-refresh timer). Without this push the refresh only
+   * became visible after the connection had already been torn down and rejected
+   * — the socket dropped, the client replayed the stale token, and `auth_failed`
+   * left the device offline.
+   */
+  private pushRefreshedAccessToken(accessToken: string) {
+    this.app.getService(GatewayConnectionService)?.updatePersonalToken(accessToken);
+    void refreshAppSignIn(accessToken);
   }
 
   /**
@@ -382,6 +415,8 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     logger.debug(`Deleting tokens from store key: ${this.encryptedTokensKey}`);
     this.app.storeManager.delete(this.encryptedTokensKey);
     this.notifySessionChange();
+    // Signed out: agent runs must not keep acting as the previous user.
+    await withdrawAppSignIn();
 
     // Disconnect gateway when tokens are cleared (logout / token refresh failure)
     const gatewaySrv = this.app.getService(GatewayConnectionService);
@@ -509,9 +544,12 @@ export default class RemoteServerConfigCtr extends ControllerModule {
       if (!response.ok) {
         // Try to parse error response
         const errorData = await response.json().catch(() => ({}));
-        const errorMessage = `Token refresh failed: ${response.status} ${response.statusText} ${
-          errorData.error_description || errorData.error || ''
-        }`.trim();
+        // Keep the OIDC code so AuthCtr can distinguish revoked grants from transient failures.
+        const errorDetail = [errorData.error, errorData.error_description]
+          .filter(Boolean)
+          .join(' ');
+        const errorMessage =
+          `Token refresh failed: ${response.status} ${response.statusText} ${errorDetail}`.trim();
         logger.error(errorMessage, errorData);
         return { error: errorMessage, success: false };
       }
@@ -573,10 +611,43 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     return this.lastRefreshAt;
   }
 
+  // Before windows open: the main window picks onboarding vs app from this config.
+  beforeAppReady() {
+    const login = this.readDevRemoteLogin();
+    if (!login) return;
+    logger.info(`Dev login: signing in to ${login.remoteServerUrl}`);
+    this.app.storeManager.set('dataSyncConfig', {
+      active: true,
+      remoteServerUrl: login.remoteServerUrl,
+      storageMode: 'selfHost',
+    });
+    this.app.storeManager.set('desktopOnboardingCompleted', true);
+  }
+
   // Initialize by loading tokens from store when the controller is ready
   // We might need a dedicated lifecycle method if constructor is too early for storeManager
   afterAppReady() {
+    const login = this.readDevRemoteLogin();
+    // safeStorage encrypts only once the app is ready. No refresh token exists for a minted
+    // login; the access token outlives the dev session.
+    if (login) void this.saveTokens(login.accessToken, 'dev-login', login.expiresIn);
     this.loadTokensFromStore();
+  }
+
+  /**
+   * Dev builds only: a sign-in to a local server without the OAuth flow. The dev launcher
+   * (`electron-dev.sh start-local`) mints an access token with the local server's own signing key
+   * and points LOBE_DESKTOP_DEV_REMOTE_LOGIN at a file holding it. Tokens are then stored the
+   * normal way, so keychain encryption and the `lh` sign-in file stay the app's business.
+   */
+  private readDevRemoteLogin() {
+    const file = process.env.LOBE_DESKTOP_DEV_REMOTE_LOGIN;
+    if (!isDev || !file) return;
+    return JSON.parse(readFileSync(file, 'utf8')) as {
+      accessToken: string;
+      expiresIn: number;
+      remoteServerUrl: string;
+    };
   }
 
   async getRemoteServerUrl(config?: DataSyncConfig) {
@@ -600,7 +671,7 @@ export default class RemoteServerConfigCtr extends ControllerModule {
     const session = electronSession.fromPartition(partition);
 
     session.webRequest.onBeforeSendHeaders(
-      { urls: [`https://*.lobehub.com/*`] },
+      { urls: [`https://lobehub.com/*`, `https://*.lobehub.com/*`] },
       async (details, callback) => {
         const requestHeaders = { ...details.requestHeaders };
 

@@ -87,10 +87,10 @@ export const useFetchAiImageConfig = () => {
   const isUserStateInit = useUserStore((s) => s.isUserStateInit);
   const isUserStateReady = isUserStateInit || isActualLogout;
 
-  const { list: enabledImageModelList, isManagedStatusLoading } = useEnabledImageModels();
+  const { list: enabledImageModelList, isLoading } = useEnabledImageModels();
 
   const isReadyForInit =
-    isStatusInit && isInitAiProviderRuntimeState && isUserStateReady && !isManagedStatusLoading;
+    isStatusInit && isInitAiProviderRuntimeState && isUserStateReady && !isLoading;
 
   const { lastSelectedImageModel, lastSelectedImageProvider } = useGlobalStore((s) => ({
     lastSelectedImageModel: s.status.lastSelectedImageModel,
@@ -124,9 +124,16 @@ export const useFetchAiImageConfig = () => {
 
   useEffect(() => {
     if (!isInitializedImageConfig && isReadyForInit) {
-      initializeImageConfig(isLogin, initParams.model, initParams.provider);
+      initializeImageConfig(isLogin, initParams.model, initParams.provider, enabledImageModelList);
     }
-  }, [isReadyForInit, isInitializedImageConfig, isLogin, initParams, initializeImageConfig]);
+  }, [
+    isReadyForInit,
+    isInitializedImageConfig,
+    isLogin,
+    initParams,
+    initializeImageConfig,
+    enabledImageModelList,
+  ]);
 
   // Heal sticky defaults (e.g. OpenRouter before `:image` builtins existed) once
   // the enabled image list is ready and the current selection is unavailable.
@@ -139,7 +146,7 @@ export const useFetchAiImageConfig = () => {
     if (!preferred) return;
     if (preferred.model === currentModel && preferred.provider === currentProvider) return;
 
-    setModelAndProviderOnSelect(preferred.model, preferred.provider);
+    setModelAndProviderOnSelect(preferred.model, preferred.provider, enabledImageModelList);
   }, [
     isInitializedImageConfig,
     isReadyForInit,

@@ -17,7 +17,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/database/models/aicoBilling', () => ({
-  AicoBillingModel: vi.fn().mockImplementation(() => ({ getUserWallet: mocks.getUserWallet })),
+  AicoBillingModel: vi.fn().mockImplementation(function () {
+    return { getUserWallet: mocks.getUserWallet };
+  }),
 }));
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
@@ -112,6 +114,13 @@ describe('initServerModelRuntime', () => {
 });
 
 describe('toServerCallModelId', () => {
+  it('uses a concrete model for older managed agents and preserves unrelated provider ids', () => {
+    expect(toServerCallModelId('aico', 'openrouter/auto')).toBe(
+      DEFAULT_MINI_SYSTEM_AGENT_ITEM.model,
+    );
+    expect(toServerCallModelId('openai', 'auto')).toBe('auto');
+  });
+
   it('maps managed ids onto the live gateway and keeps BYOK ids', () => {
     expect(toServerCallModelId('aico', 'openai/gpt-4o-mini')).toBe(
       toLiveManagedModelId('openai/gpt-4o-mini'),

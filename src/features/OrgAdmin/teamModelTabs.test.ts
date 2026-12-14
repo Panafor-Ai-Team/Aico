@@ -5,6 +5,7 @@ import {
   buildTeamModelTabs,
   collectEnableAllModelIds,
   formatCoefficientLabel,
+  getTeamCatalog,
   getTeamModelCost,
   isAlwaysOnTeamModel,
 } from './teamModelTabs';
@@ -85,11 +86,12 @@ describe('buildTeamModelTabs', () => {
   it('shows embedding infra only in the all tab, with no type tab', () => {
     const tabs = buildTeamModelTabs([
       { id: 'c1', type: 'chat' },
+      { id: 'google/gemini-embedding-2', type: 'embedding' },
       { id: 'openai/text-embedding-3-small', type: 'embedding' },
     ]);
 
     expect(tabs.map((tab) => tab.type)).toEqual(['all', 'chat']);
-    expect(tabs[0].items.map((model) => model.id)).toEqual(['c1', 'openai/text-embedding-3-small']);
+    expect(tabs[0].items.map((model) => model.id)).toEqual(['c1', 'google/gemini-embedding-2']);
   });
 });
 
@@ -110,13 +112,18 @@ describe('collectEnableAllModelIds', () => {
     expect(collectEnableAllModelIds([])).toEqual([]);
   });
 
-  it('excludes always-on infra (Auto router, embeddings) from rule rows', () => {
+  it('omits stale Auto rows from all tabs and keeps embeddings out of team grants', () => {
     const tabs = buildTeamModelTabs([
       { id: OPENROUTER_AUTO_MODEL_ID, type: 'chat' },
+      { id: 'aico/auto', type: 'chat' },
       { id: 'c1', type: 'chat' },
-      { id: 'openai/text-embedding-3-small', type: 'embedding' },
+      { id: 'google/gemini-embedding-2', type: 'embedding' },
     ]);
 
+    expect(tabs.map((tab) => tab.items.map((model) => model.id))).toEqual([
+      ['c1', 'google/gemini-embedding-2'],
+      ['c1'],
+    ]);
     expect(collectEnableAllModelIds(tabs)).toEqual(['c1']);
   });
 });
@@ -185,7 +192,7 @@ describe('getTeamModelCost', () => {
   it('returns null for embedding infra (no per-team cost display)', () => {
     expect(
       getTeamModelCost({
-        id: 'openai/text-embedding-3-small',
+        id: 'google/gemini-embedding-2',
         pricing: {
           currency: 'USD',
           units: [{ name: 'textInput', rate: 0.02, strategy: 'fixed', unit: 'millionTokens' }],
@@ -197,11 +204,9 @@ describe('getTeamModelCost', () => {
 });
 
 describe('isAlwaysOnTeamModel', () => {
-  it('is true for the Auto router and embedding infra, false for grantable models', () => {
-    expect(isAlwaysOnTeamModel({ id: OPENROUTER_AUTO_MODEL_ID, type: 'chat' })).toBe(true);
-    expect(isAlwaysOnTeamModel({ id: 'openai/text-embedding-3-small', type: 'embedding' })).toBe(
-      true,
-    );
+  it('marks only embeddings as always on', () => {
+    expect(isAlwaysOnTeamModel({ id: OPENROUTER_AUTO_MODEL_ID, type: 'chat' })).toBe(false);
+    expect(isAlwaysOnTeamModel({ id: 'google/gemini-embedding-2', type: 'embedding' })).toBe(true);
     expect(isAlwaysOnTeamModel({ id: 'c1', type: 'chat' })).toBe(false);
     expect(isAlwaysOnTeamModel({ id: 'i1', type: 'image' })).toBe(false);
   });
@@ -222,4 +227,23 @@ describe('formatCoefficientLabel', () => {
     expect(formatCoefficientLabel({ kind: 'per-image', piAmount: '1,000' })).toBeNull();
     expect(formatCoefficientLabel({ kind: 'per-video', piAmount: '2,000' })).toBeNull();
   });
+});
+
+it('uses the CVC catalog for bulk grants and excludes disabled models', async () => {
+  const models = await getTeamCatalog(async (provider) =>
+    provider === 'cheapvibecode'
+      ? [
+          { id: 'glm-5.3-flash', type: 'chat' },
+          { id: 'kling-video-v3', type: 'video' },
+          { enabled: false, id: 'disabled', type: 'chat' },
+          { id: 'openrouter/auto', type: 'chat' },
+          { id: 'openai/gpt-image-2', type: 'image' },
+          { id: 'gpt-4o-transcribe', type: 'asr' },
+        ]
+      : [{ id: 'google/gemini-embedding-2', type: 'embedding' }],
+  );
+  expect(collectEnableAllModelIds(buildTeamModelTabs(models))).toEqual([
+    'glm-5.3-flash',
+    'kling-video-v3',
+  ]);
 });

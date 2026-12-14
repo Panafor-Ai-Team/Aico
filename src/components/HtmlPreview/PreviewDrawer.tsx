@@ -1,21 +1,15 @@
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
+import { extractHtmlTitle } from '@lobechat/html-artifact';
 import { exportFile } from '@lobechat/utils/client';
-import { Block, Flexbox, Highlighter, HtmlPreview } from '@lobehub/ui';
-import { Button, Drawer, Tabs } from '@lobehub/ui/base-ui';
-import { createStaticStyles } from 'antd-style';
+import { Block, Button, Drawer, Flexbox, Highlighter, HtmlPreview, Tabs } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
 import { Code2, Download, Eye } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { isDesktop } from '@/const/version';
 
-import { ensurePreviewableHtmlDocument } from './detectHtml';
-
-const styles = createStaticStyles(({ css }) => ({
-  container: css`
-    height: 100%;
-  `,
-}));
+const styles = stylex.create({ container: { height: '100%' } });
 
 const hideHtmlPreviewActions = () => null;
 
@@ -29,13 +23,6 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
   const { t } = useTranslation('components');
   const [mode, setMode] = useState<'preview' | 'code'>('preview');
 
-  const htmlContent = ensurePreviewableHtmlDocument(content);
-
-  const extractTitle = useCallback(() => {
-    const m = htmlContent.match(/<title>([\S\s]*?)<\/title>/i);
-    return m ? m[1].trim() : undefined;
-  }, [htmlContent]);
-
   const sanitizeFileName = useCallback((name: string) => {
     return name
       .replaceAll(/["*/:<>?\\|]/g, '-')
@@ -45,10 +32,10 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
   }, []);
 
   const onDownload = useCallback(() => {
-    const title = extractTitle();
+    const title = extractHtmlTitle(content);
     const base = title ? sanitizeFileName(title) : `chat-html-preview-${Date.now()}`;
-    exportFile(htmlContent, `${base}.html`);
-  }, [htmlContent, extractTitle, sanitizeFileName]);
+    exportFile(content, `${base}.html`);
+  }, [content, sanitizeFileName]);
 
   const extra = (
     <Flexbox horizontal align={'center'} gap={8}>
@@ -76,7 +63,7 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
         ]}
         onChange={(key) => setMode(key as 'preview' | 'code')}
       />
-      <Button icon={<Download size={16} />} type={'fill'} onClick={onDownload}>
+      <Button icon={<Download size={16} />} variant={'secondary'} onClick={onDownload}>
         {t('HtmlPreview.actions.download')}
       </Button>
     </Flexbox>
@@ -97,21 +84,21 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
       onClose={onClose}
     >
       {mode === 'preview' ? (
-        <Block className={styles.container}>
+        <Block className={stylex.props(styles.container).className}>
           <HtmlPreview
             actionsRender={hideHtmlPreviewActions}
             copyable={false}
-            defaultMode="preview"
             downloadable={false}
             style={{ height: '100%' }}
             styles={{ iframe: { height: '100%' } }}
+            title={t('HtmlPreview.iframeTitle')}
             variant={'borderless'}
           >
-            {htmlContent}
+            {content}
           </HtmlPreview>
         </Block>
       ) : (
-        <Block className={styles.container}>
+        <Block className={stylex.props(styles.container).className}>
           <Highlighter
             language={'html'}
             showLanguage={false}
@@ -127,4 +114,5 @@ const HtmlPreviewDrawer = memo<HtmlPreviewDrawerProps>(({ content, open, onClose
 
 HtmlPreviewDrawer.displayName = 'HtmlPreviewDrawer';
 
+/**  Superseded by Canvas (`lobe-canvas`); kept so existing conversations keep rendering. */
 export default HtmlPreviewDrawer;

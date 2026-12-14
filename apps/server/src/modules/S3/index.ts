@@ -6,6 +6,8 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
+  ListPartsCommand,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -16,8 +18,6 @@ import { z } from 'zod';
 
 import { fileEnv } from '@/envs/file';
 import { YEAR } from '@/utils/units';
-
-import { ensureLocalNoProxyEnv, resolveS3SdkEndpoint } from './localEndpoint';
 
 export const fileSchema = z.object({
   Key: z.string(),
@@ -31,49 +31,28 @@ export type FileType = z.infer<typeof fileSchema>;
 
 const DEFAULT_S3_REGION = 'us-east-1';
 const PUBLIC_READ_ACL_HEADER = 'public-read';
+// S3 DeleteObjects rejects more than 1000 keys per request.
+const DELETE_OBJECTS_MAX_KEYS = 1000;
+// A multipart upload has at most 10,000 parts, so the part-number marker advances at most that often.
+const MAX_LIST_PARTS_PAGES = 10_000;
 
-/**
- * RFC 6266 attachment header: an ASCII `filename` fallback plus the UTF-8
- * `filename*` form so non-Latin names (e.g. Persian) survive the download.
- */
-export const buildAttachmentContentDisposition = (filename: string): string => {
-  const asciiFallback = filename.replaceAll(/[^\u0020-\u007E]/g, '_').replaceAll(/["\\]/g, '_');
-  const encoded = encodeURIComponent(filename).replaceAll(
+const encodeContentDispositionFilename = (fileName: string) =>
+  encodeURIComponent(fileName || 'download').replaceAll(
     /['()*]/g,
-    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`,
   );
-
-  return `attachment; filename="${asciiFallback || 'download'}"; filename*=UTF-8''${encoded}`;
-};
 
 export interface PreSignedUpload {
   headers?: Record<string, string>;
   url: string;
 }
 
-const createS3Client = (
-  accessKeyId: string,
-  secretAccessKey: string,
-  endpoint: string,
-  options?: { forcePathStyle?: boolean; region?: string },
-) =>
-  new S3Client({
-    credentials: {
-      accessKeyId,
-      secretAccessKey,
-    },
-    endpoint,
-    forcePathStyle: options?.forcePathStyle,
-    region: options?.region || DEFAULT_S3_REGION,
-    // refs: https://github.com/lobehub/lobe-chat/pull/5479
-    requestChecksumCalculation: 'WHEN_REQUIRED',
-    responseChecksumValidation: 'WHEN_REQUIRED',
-  });
-
 export class S3 {
+  /** Sends requests from this server, through the internal endpoint when one is set. */
   private readonly client: S3Client;
 
-  private readonly signingClient: S3Client;
+  /** Signs URLs that browsers and model providers open, so it keeps the public endpoint. */
+  private readonly presignClient: S3Client;
 
   private readonly bucket: string;
 
@@ -86,9 +65,10 @@ export class S3 {
     options?: {
       bucket?: string;
       forcePathStyle?: boolean;
+      /** Endpoint this server reaches S3 through, when `endpoint` is only reachable from outside. */
+      internalEndpoint?: string;
       region?: string;
       setAcl?: boolean;
-      signingEndpoint?: string;
     },
   ) {
     if (!accessKeyId || !secretAccessKey || !endpoint)
@@ -98,18 +78,26 @@ export class S3 {
     this.bucket = options?.bucket;
     this.setAcl = options?.setAcl || false;
 
-    ensureLocalNoProxyEnv();
+    const createClient = (clientEndpoint: string) =>
+      new S3Client({
+        credentials: {
+          accessKeyId,
+          secretAccessKey,
+        },
+        endpoint: clientEndpoint,
+        forcePathStyle: options?.forcePathStyle,
+        region: options?.region || DEFAULT_S3_REGION,
+        // refs: https://github.com/lobehub/lobe-chat/pull/5479
+        requestChecksumCalculation: 'WHEN_REQUIRED',
+        responseChecksumValidation: 'WHEN_REQUIRED',
+      });
 
-    const clientOptions = {
-      forcePathStyle: options?.forcePathStyle,
-      region: options?.region,
-    };
-
-    this.client = createS3Client(accessKeyId, secretAccessKey, endpoint, clientOptions);
-    this.signingClient =
-      options?.signingEndpoint && options.signingEndpoint !== endpoint
-        ? createS3Client(accessKeyId, secretAccessKey, options.signingEndpoint, clientOptions)
-        : this.client;
+    const internalEndpoint = options?.internalEndpoint;
+    this.presignClient = createClient(endpoint);
+    this.client =
+      internalEndpoint && internalEndpoint !== endpoint
+        ? createClient(internalEndpoint)
+        : this.presignClient;
   }
 
   public async deleteFile(key: string) {
@@ -122,18 +110,64 @@ export class S3 {
   }
 
   public async deleteFiles(keys: string[]) {
-    const command = new DeleteObjectsCommand({
-      Bucket: this.bucket,
-      Delete: { Objects: keys.map((key) => ({ Key: key })) },
-    });
+    const batches = [];
+    for (let i = 0; i < keys.length; i += DELETE_OBJECTS_MAX_KEYS) {
+      batches.push(keys.slice(i, i + DELETE_OBJECTS_MAX_KEYS));
+    }
+    if (batches.length === 0) batches.push([]);
 
-    return this.client.send(command);
+    const results = [];
+    for (const batch of batches) {
+      const command = new DeleteObjectsCommand({
+        Bucket: this.bucket,
+        Delete: { Objects: batch.map((key) => ({ Key: key })) },
+      });
+      results.push(await this.client.send(command));
+    }
+
+    return results.at(-1)!;
   }
 
-  public async getFileContent(key: string): Promise<string> {
+  /**
+   * Up to `limit` keys under `prefix`, in the bucket's lexical order — one
+   * page, never the whole listing, so a caller sweeping a prefix stays bounded.
+   */
+  public async listFileKeys(prefix: string, limit = 1000): Promise<string[]> {
+    const response = await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, MaxKeys: limit, Prefix: prefix }),
+    );
+
+    return (response.Contents ?? []).flatMap((object) => (object.Key ? [object.Key] : []));
+  }
+
+  /** Like listFileKeys, with each object's ETag (unquoted) and size. */
+  public async listFileObjects(
+    prefix: string,
+    limit = 1000,
+  ): Promise<{ etag: string; key: string; size: number }[]> {
+    const response = await this.client.send(
+      new ListObjectsV2Command({ Bucket: this.bucket, MaxKeys: limit, Prefix: prefix }),
+    );
+
+    return (response.Contents ?? []).flatMap((object) =>
+      object.Key
+        ? [
+            {
+              etag: (object.ETag ?? '').replaceAll('"', ''),
+              key: object.Key,
+              size: object.Size ?? 0,
+            },
+          ]
+        : [],
+    );
+  }
+
+  public async getFileContent(key: string, byteLength?: number): Promise<string> {
+    const boundedLength = byteLength ? Math.max(1, Math.floor(byteLength)) : undefined;
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
+      ...(boundedLength ? { Range: `bytes=0-${boundedLength - 1}` } : {}),
     });
 
     const response = await this.client.send(command);
@@ -143,14 +177,6 @@ export class S3 {
     }
 
     return response.Body.transformToString();
-  }
-
-  public async getFileStream(key: string): Promise<ReadableStream<Uint8Array>> {
-    const { Body } = await this.client.send(
-      new GetObjectCommand({ Bucket: this.bucket, Key: key }),
-    );
-    if (!Body) throw new Error(`No body in response with ${key}`);
-    return Body.transformToWebStream();
   }
 
   public async getFileByteArray(key: string): Promise<Uint8Array> {
@@ -174,7 +200,7 @@ export class S3 {
    */
   public async getFileMetadata(
     key: string,
-  ): Promise<{ contentLength: number; contentType?: string; lastModified?: Date }> {
+  ): Promise<{ contentLength: number; contentType?: string }> {
     const command = new HeadObjectCommand({
       Bucket: this.bucket,
       Key: key,
@@ -185,99 +211,175 @@ export class S3 {
     return {
       contentLength: response.ContentLength ?? 0,
       contentType: response.ContentType,
-      lastModified: response.LastModified,
     };
   }
 
-  public async createPreSignedUrl(key: string): Promise<string> {
-    const upload = await this.createPreSignedUpload(key);
+  public async createPreSignedUrl(key: string, contentLength?: number): Promise<string> {
+    const upload = await this.createPreSignedUpload(key, contentLength);
     return upload.url;
   }
 
-  public async createPreSignedUpload(key: string): Promise<PreSignedUpload> {
+  /**
+   * A presigned PUT for one object. `private` signs it without the public-read
+   * ACL `S3_SET_ACL` otherwise applies — for a transient copy that must only be
+   * reachable through a short-lived signed GET.
+   */
+  public async createPreSignedUpload(
+    key: string,
+    contentLength?: number,
+    options?: { private?: boolean },
+  ): Promise<PreSignedUpload> {
+    const publicRead = this.setAcl && !options?.private;
     const command = new PutObjectCommand({
-      ACL: this.setAcl ? PUBLIC_READ_ACL_HEADER : undefined,
+      ACL: publicRead ? PUBLIC_READ_ACL_HEADER : undefined,
       Bucket: this.bucket,
+      ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
       Key: key,
     });
 
-    const url = await getSignedUrl(this.signingClient, command, { expiresIn: 3600 });
+    const url = await getSignedUrl(this.presignClient, command, { expiresIn: 3600 });
 
     return {
-      headers: this.setAcl ? { 'x-amz-acl': PUBLIC_READ_ACL_HEADER } : undefined,
+      headers: publicRead ? { 'x-amz-acl': PUBLIC_READ_ACL_HEADER } : undefined,
       url,
     };
   }
 
-  /**
-   * Initiate an S3 multipart upload session for large files.
-   * Part numbers are 1-indexed (1 to 10,000); minimum part size is 5MB except the last part.
-   */
   public async createMultipartUpload(key: string, contentType?: string): Promise<string> {
-    const command = new CreateMultipartUploadCommand({
-      ACL: this.setAcl ? PUBLIC_READ_ACL_HEADER : undefined,
-      Bucket: this.bucket,
-      ContentType: contentType,
-      Key: key,
-    });
+    const response = await this.client.send(
+      new CreateMultipartUploadCommand({
+        ACL: this.setAcl ? PUBLIC_READ_ACL_HEADER : undefined,
+        Bucket: this.bucket,
+        ContentType: contentType || undefined,
+        Key: key,
+      }),
+    );
 
-    const response = await this.client.send(command);
-
-    if (!response.UploadId) {
-      throw new Error(`Failed to initiate multipart upload for ${key}`);
-    }
+    if (!response.UploadId) throw new Error(`S3 did not return an upload id for ${key}`);
 
     return response.UploadId;
   }
 
-  /**
-   * Generate a pre-signed URL for uploading a single part (1-hour expiration).
-   */
-  public async createPartUploadUrl(
+  public async createPreSignedUploadPartUrl(
     key: string,
     uploadId: string,
     partNumber: number,
+    contentLength?: number,
   ): Promise<string> {
     const command = new UploadPartCommand({
       Bucket: this.bucket,
+      ...(contentLength === undefined ? {} : { ContentLength: contentLength }),
       Key: key,
       PartNumber: partNumber,
       UploadId: uploadId,
     });
 
-    return getSignedUrl(this.signingClient, command, { expiresIn: 3600 });
+    return getSignedUrl(this.presignClient, command, { expiresIn: 3600 });
   }
 
   /**
-   * Assemble uploaded parts into the final object. ETags must be collected
-   * from each part upload response and passed with their 1-indexed part numbers.
+   * Lists every uploaded part of a multipart upload.
+   *
+   * Pages by `IsTruncated` instead of the SDK's `paginateListParts`, which only
+   * checks that `NextPartNumberMarker` is present. Cloudflare R2 returns that
+   * marker on the last page too (`IsTruncated: false, NextPartNumberMarker: '2'`)
+   * and `'0'` on the empty page after it, so the SDK paginator re-lists the parts
+   * forever and the request hangs until the gateway times out.
    */
+  private async listMultipartParts(key: string, uploadId: string) {
+    const parts = new Map<number, { ETag: string; PartNumber: number; Size?: number }>();
+    let marker: string | undefined;
+
+    for (let page = 0; page < MAX_LIST_PARTS_PAGES; page++) {
+      const result = await this.client.send(
+        new ListPartsCommand({
+          Bucket: this.bucket,
+          Key: key,
+          PartNumberMarker: marker,
+          UploadId: uploadId,
+        }),
+      );
+
+      for (const part of result.Parts ?? []) {
+        if (!part.ETag || !part.PartNumber) continue;
+        parts.set(part.PartNumber, {
+          ETag: part.ETag,
+          PartNumber: part.PartNumber,
+          Size: part.Size,
+        });
+      }
+
+      const next = result.NextPartNumberMarker;
+      // Stop on the last page, and on any marker that does not move forward.
+      if (!result.IsTruncated || !next || Number(next) <= Number(marker ?? 0)) {
+        return [...parts.values()];
+      }
+      marker = next;
+    }
+
+    throw new Error(
+      `S3 multipart upload ${uploadId} lists more than ${MAX_LIST_PARTS_PAGES} pages`,
+    );
+  }
+
   public async completeMultipartUpload(
     key: string,
     uploadId: string,
-    parts: Array<{ ETag: string; PartNumber: number }>,
-  ): Promise<void> {
-    const command = new CompleteMultipartUploadCommand({
-      Bucket: this.bucket,
-      Key: key,
-      MultipartUpload: { Parts: parts },
-      UploadId: uploadId,
-    });
+    expectedPartCount: number,
+    uploadedParts?: Array<{ ETag: string; PartNumber: number }>,
+    expectedFile?: { partSize: number; size: number },
+  ) {
+    const parts: Array<{ ETag: string; PartNumber: number; Size?: number }> =
+      uploadedParts && !expectedFile ? [...uploadedParts] : [];
 
-    await this.client.send(command);
+    if (!uploadedParts || expectedFile)
+      parts.push(...(await this.listMultipartParts(key, uploadId)));
+
+    parts.sort((a, b) => a.PartNumber - b.PartNumber);
+    const hasAllParts =
+      parts.length === expectedPartCount &&
+      parts.every((part, index) => part.PartNumber === index + 1);
+
+    if (!hasAllParts) {
+      throw new Error(
+        `S3 multipart upload ${uploadId} has ${parts.length}/${expectedPartCount} parts`,
+      );
+    }
+
+    if (expectedFile) {
+      const hasExpectedSizes = parts.every((part, index) => {
+        const expectedSize =
+          index === expectedPartCount - 1
+            ? expectedFile.size - expectedFile.partSize * (expectedPartCount - 1)
+            : expectedFile.partSize;
+        return part.Size === expectedSize;
+      });
+
+      if (!hasExpectedSizes) {
+        throw new Error(`S3 multipart upload ${uploadId} has an unexpected part size`);
+      }
+    }
+
+    return this.client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: this.bucket,
+        Key: key,
+        MultipartUpload: {
+          Parts: parts.map(({ ETag, PartNumber }) => ({ ETag, PartNumber })),
+        },
+        UploadId: uploadId,
+      }),
+    );
   }
 
-  /**
-   * Abort a multipart upload session to clean up orphaned parts in S3.
-   */
-  public async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
-    const command = new AbortMultipartUploadCommand({
-      Bucket: this.bucket,
-      Key: key,
-      UploadId: uploadId,
-    });
-
-    await this.client.send(command);
+  public async abortMultipartUpload(key: string, uploadId: string) {
+    return this.client.send(
+      new AbortMultipartUploadCommand({
+        Bucket: this.bucket,
+        Key: key,
+        UploadId: uploadId,
+      }),
+    );
   }
 
   public async createPreSignedUrlForPreview(key: string, expiresIn?: number): Promise<string> {
@@ -286,62 +388,25 @@ export class S3 {
       Key: key,
     });
 
-    return getSignedUrl(this.signingClient, command, {
+    return getSignedUrl(this.presignClient, command, {
       expiresIn: expiresIn ?? fileEnv.S3_PREVIEW_URL_EXPIRE_IN,
     });
   }
 
-  /**
-   * Pre-signed GET that makes the browser save the object as `filename`
-   * (`Content-Disposition: attachment`) instead of rendering it inline.
-   */
   public async createPreSignedUrlForDownload(
     key: string,
-    filename: string,
+    fileName: string,
     expiresIn?: number,
   ): Promise<string> {
     const command = new GetObjectCommand({
       Bucket: this.bucket,
       Key: key,
-      ResponseContentDisposition: buildAttachmentContentDisposition(filename),
+      ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeContentDispositionFilename(fileName)}`,
     });
 
-    return getSignedUrl(this.signingClient, command, {
+    return getSignedUrl(this.presignClient, command, {
       expiresIn: expiresIn ?? fileEnv.S3_PREVIEW_URL_EXPIRE_IN,
     });
-  }
-
-  /** Upload one bounded part at a time, including when the Blob is backed by a file. */
-  public async uploadBlob(key: string, blob: Blob, contentType?: string): Promise<void> {
-    const partSize = 8 * 1024 * 1024;
-    if (blob.size <= partSize) {
-      await this.uploadBuffer(key, Buffer.from(await blob.arrayBuffer()), contentType);
-      return;
-    }
-
-    const uploadId = await this.createMultipartUpload(key, contentType);
-    try {
-      const parts: Array<{ ETag: string; PartNumber: number }> = [];
-      for (let offset = 0; offset < blob.size; offset += partSize) {
-        const partNumber = parts.length + 1;
-        const buffer = Buffer.from(await blob.slice(offset, offset + partSize).arrayBuffer());
-        const { ETag } = await this.client.send(
-          new UploadPartCommand({
-            Body: buffer,
-            Bucket: this.bucket,
-            Key: key,
-            PartNumber: partNumber,
-            UploadId: uploadId,
-          }),
-        );
-        if (!ETag) throw new Error(`Missing ETag for upload part ${partNumber}`);
-        parts.push({ ETag, PartNumber: partNumber });
-      }
-      await this.completeMultipartUpload(key, uploadId, parts);
-    } catch (error) {
-      await this.abortMultipartUpload(key, uploadId);
-      throw error;
-    }
   }
 
   /**
@@ -352,17 +417,30 @@ export class S3 {
     buffer: Buffer,
     contentType?: string,
     cacheControl?: string,
+    /**
+     * `abortSignal` cancels an upload whose result the caller no longer wants
+     * written. `ifMatch` makes the write conditional on the stored object still
+     * having that ETag, so a caller holding a cached copy cannot overwrite a
+     * newer one; the store answers 412 instead.
+     */
+    options?: {
+      abortSignal?: AbortSignal;
+      ifMatch?: string;
+      /** Never grant public read, even when S3_SET_ACL makes uploads public (e.g. data exports). */
+      private?: boolean;
+    },
   ) {
     const command = new PutObjectCommand({
-      ACL: this.setAcl ? 'public-read' : undefined,
+      ACL: this.setAcl && !options?.private ? 'public-read' : undefined,
       Body: buffer,
       Bucket: this.bucket,
       CacheControl: cacheControl,
       ContentType: contentType,
+      IfMatch: options?.ifMatch,
       Key: path,
     });
 
-    return this.client.send(command);
+    return this.client.send(command, { abortSignal: options?.abortSignal });
   }
 
   public async uploadContent(path: string, content: string) {
@@ -396,18 +474,12 @@ export class S3 {
 
 export class FileS3 extends S3 {
   constructor() {
-    const publicEndpoint = fileEnv.S3_ENDPOINT;
-    const sdkEndpoint = resolveS3SdkEndpoint(publicEndpoint, fileEnv.S3_INTERNAL_ENDPOINT);
-
-    super(fileEnv.S3_ACCESS_KEY_ID, fileEnv.S3_SECRET_ACCESS_KEY, sdkEndpoint, {
+    super(fileEnv.S3_ACCESS_KEY_ID, fileEnv.S3_SECRET_ACCESS_KEY, fileEnv.S3_ENDPOINT, {
       bucket: fileEnv.S3_BUCKET,
       forcePathStyle: fileEnv.S3_ENABLE_PATH_STYLE,
+      internalEndpoint: fileEnv.S3_INTERNAL_ENDPOINT,
       region: fileEnv.S3_REGION,
       setAcl: fileEnv.S3_SET_ACL,
-      signingEndpoint:
-        publicEndpoint && sdkEndpoint && publicEndpoint !== sdkEndpoint
-          ? publicEndpoint
-          : undefined,
     });
   }
 }

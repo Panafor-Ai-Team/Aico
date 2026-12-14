@@ -1,4 +1,4 @@
-import { join } from 'node:path';
+import path from 'node:path';
 
 import * as dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
@@ -11,8 +11,10 @@ import {
   readTracks,
   runDualJournal,
 } from './dualJournal/runner';
-// @ts-ignore tsgo handle esm import cjs and compatibility issues
+// @ts-ignore tsrs handle esm import cjs and compatibility issues
 import { DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
+import { assertPgSearchReady, PgSearchNotReadyError } from './pgSearchGuard';
+import { runWithLockRetry } from './retry';
 
 // Load environment variables in priority order:
 // 1. .env (lowest priority)
@@ -25,7 +27,7 @@ dotenvExpand.expand(dotenv.config({ override: true, path: `.env.${env}` })); // 
 dotenvExpand.expand(dotenv.config({ override: true, path: `.env.${env}.local` })); // Load .env.[env].local and override
 
 /** Directory holding both journals: `migrations/` (upstream-shaped) and `migrations-aico/`. */
-const migrationsRoot = join(__dirname, '../../packages/database');
+const migrationsRoot = path.join(__dirname, '../../packages/database');
 
 /**
  * Both journals through the dual-journal runner (docs/aico/MIGRATION_LEDGER_SPIKE.md), with
@@ -73,6 +75,7 @@ const runDualJournalMigrations = async () => {
         `⚠️ Skipped ${report.skipped.length} ParadeDB BM25 migration(s). Full-text BM25 search will be unavailable until pg_search is supported.`,
       );
     }
+    await assertPgSearchReady((sql: string) => connection.query(sql));
   } finally {
     connection.release();
     await pool.end();
@@ -81,8 +84,7 @@ const runDualJournalMigrations = async () => {
 
 const runMigrations = async () => {
   const time = Date.now();
-
-  await runDualJournalMigrations();
+  await runWithLockRetry(() => runDualJournalMigrations());
 
   console.log('✅ database migration pass. use: %s ms', Date.now() - time);
 
@@ -94,6 +96,11 @@ const connectionString = process.env.DATABASE_URL;
 // only migrate database if the connection string is available
 if (connectionString) {
   runMigrations().catch((err) => {
+    if (err instanceof PgSearchNotReadyError) {
+      console.error(err.message);
+      process.exit(1);
+    }
+
     console.error('❌ Database migrate failed:', err);
 
     // The dual-journal runner wraps the database error as `cause`.

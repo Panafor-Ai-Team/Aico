@@ -50,6 +50,29 @@ describe('OpenRouterModelCatalogModel', () => {
     expect(rows.find((row) => row.id === 'no-cap')?.maxOutput).toBeNull();
   });
 
+  it('keeps stale OpenRouter rows out of CVC even before the next sync', async () => {
+    await db.insert(openrouterModelCatalog).values(
+      [
+        { id: 'openai/gpt-4o-mini', type: 'chat' },
+        { id: 'openai/text-embedding-3-small', type: 'embedding' },
+        { id: 'google/gemini-embedding-2', type: 'embedding' },
+      ].map((model) => ({ ...model, enabled: true, payload: {}, syncedAt: new Date() })),
+    );
+    const rows = await catalog.listAsProviderModels(
+      async () => [{ id: 'glm-5.3-flash', type: 'chat', enabled: true }] as any,
+    );
+    expect(rows.filter((m) => m.type === 'chat').map((m) => m.id)).toEqual(['glm-5.3-flash']);
+    expect(rows.filter((m) => m.type === 'embedding').map((m) => m.id)).toEqual([
+      'google/gemini-embedding-2',
+    ]);
+    expect((await catalog.listCoefficients()).map((m) => m.id).sort()).toEqual(
+      rows
+        .filter((m) => m.type !== 'chat')
+        .map((m) => m.id)
+        .sort(),
+    );
+  });
+
   it('starts with never-synced status', async () => {
     await expect(catalog.getSyncStatus()).resolves.toMatchObject({
       lastStatus: 'never',
@@ -61,38 +84,38 @@ describe('OpenRouterModelCatalogModel', () => {
   it('enables every model in a fresh snapshot, whatever its family or age', async () => {
     await catalog.replaceCatalog({
       models: [
-        { displayName: 'GPT old', id: 'openai/gpt-old', releasedAt: '2024-01-01', type: 'chat' },
-        { displayName: 'GPT 1', id: 'openai/gpt-1', releasedAt: '2024-06-01', type: 'chat' },
-        { displayName: 'GPT 2', id: 'openai/gpt-2', releasedAt: '2025-01-01', type: 'chat' },
-        { displayName: 'GPT 3', id: 'openai/gpt-3', releasedAt: '2025-06-01', type: 'chat' },
-        { displayName: 'GPT 4', id: 'openai/gpt-4', releasedAt: '2025-12-01', type: 'chat' },
+        { displayName: 'GPT old', id: 'gpt-old', releasedAt: '2024-01-01', type: 'chat' },
+        { displayName: 'GPT 1', id: 'gpt-1', releasedAt: '2024-06-01', type: 'chat' },
+        { displayName: 'GPT 2', id: 'gpt-2', releasedAt: '2025-01-01', type: 'chat' },
+        { displayName: 'GPT 3', id: 'gpt-3', releasedAt: '2025-06-01', type: 'chat' },
+        { displayName: 'GPT 4', id: 'gpt-4', releasedAt: '2025-12-01', type: 'chat' },
         {
           displayName: 'Claude',
-          id: 'anthropic/claude-1',
+          id: 'claude-1',
           releasedAt: '2025-01-01',
           type: 'chat',
         },
         {
           displayName: 'Gemini',
-          id: 'google/gemini-1',
+          id: 'gemini-1',
           releasedAt: '2025-01-01',
           type: 'chat',
         },
         {
           displayName: 'DeepSeek',
-          id: 'deepseek/deepseek-chat',
+          id: 'deepseek-chat',
           releasedAt: '2026-01-01',
           type: 'chat',
         },
         {
           displayName: 'DALL-E',
-          id: 'openai/dall-e',
+          id: 'dall-e',
           releasedAt: '2026-01-01',
           type: 'image',
         },
         {
           displayName: 'Veo 3',
-          id: 'google/veo-3',
+          id: 'veo-3',
           releasedAt: '2026-01-01',
           type: 'video',
         },
@@ -103,50 +126,52 @@ describe('OpenRouterModelCatalogModel', () => {
     const rows = await catalog.listAsProviderModels();
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
 
-    expect(byId['openai/gpt-4'].enabled).toBe(true);
-    expect(byId['openai/gpt-3'].enabled).toBe(true);
-    expect(byId['openai/gpt-2'].enabled).toBe(true);
-    expect(byId['openai/gpt-1'].enabled).toBe(true);
-    expect(byId['anthropic/claude-1'].enabled).toBe(true);
-    expect(byId['google/gemini-1'].enabled).toBe(true);
-    expect(byId['openai/dall-e'].enabled).toBe(true);
-    expect(byId['google/veo-3'].enabled).toBe(true);
+    expect(byId['gpt-4'].enabled).toBe(true);
+    expect(byId['gpt-3'].enabled).toBe(true);
+    expect(byId['gpt-2'].enabled).toBe(true);
+    expect(byId['gpt-1'].enabled).toBe(true);
+    expect(byId['claude-1'].enabled).toBe(true);
+    expect(byId['gemini-1'].enabled).toBe(true);
+    expect(byId['dall-e']).toBeUndefined();
+    expect(byId['gpt-image-2'].enabled).toBe(true);
+    expect(byId['veo-3']).toBeUndefined();
+    expect(byId['kling-video-v3'].enabled).toBe(true);
     // Neither the oldest model of a curated family nor a vendor outside
-    // openai/anthropic/google is held back any more — the admin decides.
-    expect(byId['openai/gpt-old'].enabled).toBe(true);
-    expect(byId['deepseek/deepseek-chat'].enabled).toBe(true);
+    // google is held back any more — the admin decides.
+    expect(byId['gpt-old'].enabled).toBe(true);
+    expect(byId['deepseek-chat'].enabled).toBe(true);
 
     const status = await catalog.getSyncStatus();
     expect(status).toMatchObject({
       lastStatus: 'success',
       lastTriggeredBy: 'manual:admin',
-      // Input models + product Auto + injected embedding cards
-      modelCount: 12,
+      // Eight chat models, eight CVC media cards and Gemini.
+      modelCount: 17,
     });
   });
 
   it('preserves an admin-set enabled flag across a re-sync, and enables new ids', async () => {
     await catalog.replaceCatalog({
       models: [
-        { displayName: 'GPT-A', id: 'openai/gpt-a', releasedAt: '2025-01-01', type: 'chat' },
-        { displayName: 'Claude', id: 'anthropic/claude-a', releasedAt: '2025-01-01', type: 'chat' },
+        { displayName: 'GPT-A', id: 'gpt-a', releasedAt: '2025-01-01', type: 'chat' },
+        { displayName: 'Claude', id: 'claude-a', releasedAt: '2025-01-01', type: 'chat' },
       ],
       triggeredBy: 'manual:admin',
     });
 
     // The admin turns one model off. A sync must not undo that.
-    await catalog.setModelsEnabled(['openai/gpt-a'], false);
+    await catalog.setModelsEnabled(['gpt-a'], false);
 
     await catalog.replaceCatalog({
       models: [
         {
           displayName: 'GPT-A refreshed',
-          id: 'openai/gpt-a',
+          id: 'gpt-a',
           releasedAt: '2024-01-01',
           type: 'chat',
         },
-        { displayName: 'GPT-B', id: 'openai/gpt-b', releasedAt: '2026-01-01', type: 'chat' },
-        { displayName: 'Gemini', id: 'google/gemini-b', releasedAt: '2025-06-01', type: 'chat' },
+        { displayName: 'GPT-B', id: 'gpt-b', releasedAt: '2026-01-01', type: 'chat' },
+        { displayName: 'Gemini', id: 'gemini-b', releasedAt: '2025-06-01', type: 'chat' },
       ],
       triggeredBy: 'cron',
     });
@@ -155,19 +180,19 @@ describe('OpenRouterModelCatalogModel', () => {
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
 
     // Still off, while every other column refreshes from the snapshot.
-    expect(byId['openai/gpt-a'].enabled).toBe(false);
-    expect(byId['openai/gpt-a'].displayName).toBe('GPT-A refreshed');
+    expect(byId['gpt-a'].enabled).toBe(false);
+    expect(byId['gpt-a'].displayName).toBe('GPT-A refreshed');
     // Ids the catalog has not seen before arrive enabled.
-    expect(byId['openai/gpt-b'].enabled).toBe(true);
-    expect(byId['google/gemini-b'].enabled).toBe(true);
-    expect(byId['anthropic/claude-a']).toBeUndefined();
+    expect(byId['gpt-b'].enabled).toBe(true);
+    expect(byId['gemini-b'].enabled).toBe(true);
+    expect(byId['claude-a']).toBeUndefined();
 
     const status = await catalog.getSyncStatus();
     expect(status).toMatchObject({
       lastStatus: 'success',
       lastTriggeredBy: 'cron',
-      // Remaining models + product Auto + injected embedding cards
-      modelCount: 5,
+      // Three chat models and nine built-in media and embedding cards.
+      modelCount: 12,
     });
     expect(status.lastSyncedAt).toBeTruthy();
   });
@@ -175,23 +200,23 @@ describe('OpenRouterModelCatalogModel', () => {
   it('turns models back on in bulk', async () => {
     await catalog.replaceCatalog({
       models: [
-        { displayName: 'GPT-A', id: 'openai/gpt-a', releasedAt: '2025-01-01', type: 'chat' },
-        { displayName: 'GPT-B', id: 'openai/gpt-b', releasedAt: '2025-01-01', type: 'chat' },
+        { displayName: 'GPT-A', id: 'gpt-a', releasedAt: '2025-01-01', type: 'chat' },
+        { displayName: 'GPT-B', id: 'gpt-b', releasedAt: '2025-01-01', type: 'chat' },
       ],
       triggeredBy: 'manual:admin',
     });
 
-    await catalog.setModelsEnabled(['openai/gpt-a', 'openai/gpt-b'], false);
-    await expect(catalog.setModelsEnabled(['openai/gpt-a', 'openai/gpt-b'], true)).resolves.toBe(2);
+    await catalog.setModelsEnabled(['gpt-a', 'gpt-b'], false);
+    await expect(catalog.setModelsEnabled(['gpt-a', 'gpt-b'], true)).resolves.toBe(2);
 
     const byId = Object.fromEntries((await catalog.listAsProviderModels()).map((r) => [r.id, r]));
-    expect(byId['openai/gpt-a'].enabled).toBe(true);
-    expect(byId['openai/gpt-b'].enabled).toBe(true);
+    expect(byId['gpt-a'].enabled).toBe(true);
+    expect(byId['gpt-b'].enabled).toBe(true);
   });
 
   it('records sync errors without clearing prior success metadata', async () => {
     await catalog.replaceCatalog({
-      models: [{ displayName: 'X', id: 'openai/x', type: 'chat' }],
+      models: [{ displayName: 'X', id: 'x', type: 'chat' }],
       triggeredBy: 'cron',
     });
 
@@ -204,8 +229,7 @@ describe('OpenRouterModelCatalogModel', () => {
       lastError: 'OpenRouter down',
       lastStatus: 'error',
       lastTriggeredBy: 'manual:ops',
-      // openai/x + product Auto + injected embedding cards
-      modelCount: 3,
+      modelCount: 10,
     });
     expect(afterError.lastSyncedAt).toBeTruthy();
 
@@ -217,7 +241,7 @@ describe('OpenRouterModelCatalogModel', () => {
       triggeredBy: 'manual:ops',
     });
     expect(history[1]).toMatchObject({
-      addedModelIds: expect.arrayContaining(['openai/x']),
+      addedModelIds: expect.arrayContaining(['x']),
       status: 'success',
       triggeredBy: 'cron',
     });
@@ -226,24 +250,24 @@ describe('OpenRouterModelCatalogModel', () => {
   it('records added and removed model ids across syncs', async () => {
     await catalog.replaceCatalog({
       models: [
-        { displayName: 'A', id: 'openai/a', type: 'chat' },
-        { displayName: 'B', id: 'openai/b', type: 'chat' },
+        { displayName: 'A', id: 'a', type: 'chat' },
+        { displayName: 'B', id: 'b', type: 'chat' },
       ],
       triggeredBy: 'manual:1',
     });
 
     await catalog.replaceCatalog({
       models: [
-        { displayName: 'B', id: 'openai/b', type: 'chat' },
-        { displayName: 'C', id: 'openai/c', type: 'chat' },
+        { displayName: 'B', id: 'b', type: 'chat' },
+        { displayName: 'C', id: 'c', type: 'chat' },
       ],
       triggeredBy: 'manual:2',
     });
 
     const [latest] = await catalog.listSyncRuns(1);
     expect(latest).toMatchObject({
-      addedModelIds: ['openai/c'],
-      removedModelIds: ['openai/a'],
+      addedModelIds: ['c'],
+      removedModelIds: ['a'],
       status: 'success',
       triggeredBy: 'manual:2',
     });
@@ -251,7 +275,7 @@ describe('OpenRouterModelCatalogModel', () => {
 
   it('injects the default embedding model even when the live sync omits it, and keeps it enabled', async () => {
     await catalog.replaceCatalog({
-      models: [{ displayName: 'GPT-A', id: 'openai/gpt-a', type: 'chat' }],
+      models: [{ displayName: 'GPT-A', id: 'gpt-a', type: 'chat' }],
       triggeredBy: 'manual:admin',
     });
 
@@ -259,9 +283,9 @@ describe('OpenRouterModelCatalogModel', () => {
     const embedding = rows.find((r) => r.id === 'google/gemini-embedding-2');
     expect(embedding).toMatchObject({ enabled: true, type: 'embedding' });
 
-    // Stays present and enabled across a re-sync too, same as product Auto.
+    // Stays present and enabled across a re-sync.
     await catalog.replaceCatalog({
-      models: [{ displayName: 'GPT-B', id: 'openai/gpt-b', type: 'chat' }],
+      models: [{ displayName: 'GPT-B', id: 'gpt-b', type: 'chat' }],
       triggeredBy: 'cron',
     });
     const rowsAfterResync = await catalog.listAsProviderModels();
@@ -278,7 +302,7 @@ describe('OpenRouterModelCatalogModel', () => {
       {
         displayName: 'GPT-A',
         enabled: true,
-        id: 'openai/gpt-a',
+        id: 'gpt-a',
         payload: {},
         releasedAt: '2025-01-01',
         syncedAt: now,
@@ -314,7 +338,7 @@ describe('OpenRouterModelCatalogModel', () => {
       },
       {
         enabled: false,
-        id: 'openai/new',
+        id: 'glm-5.3-flash',
         payload: {},
         releasedAt: '2025-12-01',
         syncedAt: now,
@@ -322,12 +346,12 @@ describe('OpenRouterModelCatalogModel', () => {
       },
     ]);
 
-    await expect(catalog.reseedDefaultEnabledFlags()).resolves.toBe(2);
+    await expect(catalog.reseedDefaultEnabledFlags()).resolves.toBe(1);
 
     const rows = await catalog.listAsProviderModels();
     const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-    expect(byId['openai/new'].enabled).toBe(true);
-    expect(byId['deepseek/old'].enabled).toBe(false);
+    expect(byId['glm-5.3-flash'].enabled).toBe(true);
+    expect(byId['deepseek/old']).toBeUndefined();
   });
 
   it('recovers the published CVC coefficient from the synced pricing', async () => {
@@ -365,40 +389,34 @@ describe('OpenRouterModelCatalogModel', () => {
     expect(byId(await catalog.listCoefficients())['claude-opus-5']).toBeNull();
   });
 
-  it('serves the Auto router as tool-capable: agent mode depends on functionCall', async () => {
-    // Regression: the Auto card carried no abilities, so `isModelSupportToolUse`
-    // was false for the product default model and the chat mode switcher showed
-    // the agent option disabled ("current model does not support tool calling").
-    // Auto resolves tool requests to tool-capable models at runtime
-    // (`resolveAutoModel` has dedicated tool slots), so it must serve
-    // `functionCall: true`.
+  it('never invents a chat model for an empty or partially synced catalog', async () => {
+    const empty = await catalog.listAsProviderModels();
+    expect(empty.filter((model) => model.type === 'chat')).toEqual([]);
     await catalog.replaceCatalog({
       models: [{ id: 'glm-5.3-flash', type: 'chat' }],
       triggeredBy: 'test',
     });
-
     const rows = await catalog.listAsProviderModels();
-    expect(rows.find((r) => r.id === 'openrouter/auto')?.abilities).toMatchObject({
-      functionCall: true,
-      vision: true,
-    });
+    expect(rows.filter((m) => m.type === 'chat').map((m) => m.id)).toEqual(['glm-5.3-flash']);
+    expect(await catalog.listPricingRows()).not.toContainEqual(
+      expect.objectContaining({ id: 'openrouter/auto' }),
+    );
   });
 
-  it('serves the Auto router as vision-capable: image uploads depend on vision', async () => {
-    // Regression: the Auto card carried no `vision`, so `canUploadImage` was
-    // false for the product default model and image uploads were rejected
-    // ("current model does not support this type of upload"). Auto routes
-    // image requests to vision-capable models at runtime (`resolveAutoModel`
-    // keeps dedicated vision slots), so it must serve `vision: true`.
-    await catalog.replaceCatalog({
-      models: [{ id: 'glm-5.3-flash', type: 'chat' }],
-      triggeredBy: 'test',
-    });
-
-    const rows = await catalog.listAsProviderModels();
-    expect(rows.find((r) => r.id === 'openrouter/auto')?.abilities).toMatchObject({
-      vision: true,
-    });
+  it('excludes aliases from the static fallback and preserves real model capabilities', async () => {
+    const rows = await catalog.listAsProviderModels(
+      async () =>
+        [
+          { id: 'openrouter/auto', type: 'chat' },
+          { id: 'glm-5.3-flash', abilities: { functionCall: true }, type: 'chat' },
+        ] as any,
+    );
+    expect(rows.filter((m) => m.type === 'chat')).toEqual([
+      expect.objectContaining({
+        id: 'glm-5.3-flash',
+        abilities: expect.objectContaining({ functionCall: true }),
+      }),
+    ]);
   });
 
   describe('withCheapVibeCodeChatAbilities', () => {
@@ -417,7 +435,7 @@ describe('OpenRouterModelCatalogModel', () => {
           vision: true,
         });
       }
-      // Existing flags survive; Auto keeps its dedicated stamp; non-chat untouched.
+      // Existing flags survive. Legacy aliases and non-chat models are untouched.
       expect(mapped.find((m) => m.id === 'mimo-v2.5')?.abilities).toMatchObject({
         reasoning: true,
       });
@@ -430,26 +448,39 @@ describe('OpenRouterModelCatalogModel', () => {
     });
   });
 
-  it('backfills functionCall for Auto rows synced before the ability was published', async () => {
-    // Rows persisted by older syncs carry `abilities: {}`; they must read as
-    // tool-capable on the serve path without waiting for the next cron sync.
-    const now = new Date();
-    await db.insert(openrouterModelCatalog).values([
-      {
-        abilities: {},
-        displayName: 'Panachat Auto',
-        enabled: true,
+  it.each([true, false])(
+    'ignores old Auto rows (enabled=%s) immediately and retires them at sync',
+    async (enabled) => {
+      await db.insert(openrouterModelCatalog).values({
         id: 'openrouter/auto',
+        enabled,
         payload: {},
-        syncedAt: now,
+        syncedAt: new Date(),
         type: 'chat',
-      },
-    ]);
-
-    const rows = await catalog.listAsProviderModels();
-    expect(rows.find((r) => r.id === 'openrouter/auto')?.abilities).toMatchObject({
-      functionCall: true,
-      vision: true,
-    });
-  });
+      });
+      expect(await catalog.listAsProviderModels()).not.toContainEqual(
+        expect.objectContaining({ id: 'openrouter/auto' }),
+      );
+      expect(await catalog.listCoefficients()).not.toContainEqual(
+        expect.objectContaining({ id: 'openrouter/auto' }),
+      );
+      await catalog.replaceCatalog({
+        models: [{ id: 'aico/auto' }, { id: 'openrouter/auto' }, { id: 'real-model' }],
+        triggeredBy: 'test',
+      });
+      expect((await catalog.listPricingRows()).map((r) => r.id).sort()).toEqual([
+        'google/gemini-embedding-2',
+        'gpt-4o-transcribe',
+        'gpt-image-2',
+        'gpt-image-2.5-flare',
+        'gpt-image-2.5-sunburst',
+        'gpt-image-2.6-flare',
+        'gpt-image-2.6-sunburst',
+        'kling-video-v3',
+        'minimax-video-h3',
+        'real-model',
+      ]);
+      expect((await catalog.listSyncRuns())[0].removedModelIds).toContain('openrouter/auto');
+    },
+  );
 });

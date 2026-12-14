@@ -12,14 +12,11 @@ import { useChatStore } from '../../../../store';
 import { createMockAgentConfig, TEST_IDS } from './fixtures';
 import { resetTestEnvironment, setupMockSelectors, spyOnMessageService } from './helpers';
 
-vi.mock('zustand/traditional');
-
 vi.mock('../transports/hetero/heterogeneousAgentExecutor', () => ({
   executeHeterogeneousAgent: vi.fn(),
 }));
 
 vi.mock('@/libs/trpc/client', () => ({
-  getNonJsonHttpStatus: vi.fn(() => undefined),
   lambdaClient: {
     session: { updateSession: { mutate: vi.fn().mockResolvedValue(undefined) } },
   },
@@ -64,7 +61,7 @@ describe('sendMessage refused by the server on a new topic', () => {
     act(() => {
       useChatStore.setState({
         activeAgentId: agentId,
-        activeTopicId: undefined,
+        activeTopicId: null,
         executeClientAgent: vi.fn(),
         executeGatewayAgent: vi.fn().mockRejectedValue(new Error('AgentConcurrencyLimitExceeded')),
         isGatewayModeEnabled: () => true,
@@ -86,44 +83,6 @@ describe('sendMessage refused by the server on a new topic', () => {
     expect(agentRunSelectors.isCurrentSendMessageError(state)).toBe(
       'AgentConcurrencyLimitExceeded',
     );
-    expect(getDraft(messageMapKey({ agentId, threadId: null, topicId: null }))).toEqual(typedDraft);
-  });
-
-  it('falls back to the captured editor data when the sending composer is already gone', async () => {
-    const { result } = renderHook(() => useChatStore());
-    const agentId = TEST_IDS.SESSION_ID;
-    // The Home composer unmounts as soon as the route commits, so by the time
-    // the server refuses the run its editor no longer reports content.
-    const unmountedEditor = {
-      clearContent: vi.fn(),
-      getJSONState: vi.fn(() => ({ root: { children: [], type: 'root' } })),
-      getMarkdownContent: vi.fn(() => ''),
-      setDocument: vi.fn(),
-      setJSONState: vi.fn(),
-    };
-
-    act(() => {
-      useChatStore.setState({
-        activeAgentId: agentId,
-        activeTopicId: undefined,
-        executeClientAgent: vi.fn(),
-        executeGatewayAgent: vi.fn().mockRejectedValue(new Error('AgentConcurrencyLimitExceeded')),
-        isGatewayModeEnabled: () => true,
-        mainInputEditor: unmountedEditor as any,
-        refreshMessages: vi.fn(),
-        refreshTopic: vi.fn(),
-      });
-    });
-
-    await act(async () => {
-      await result.current.sendMessage({
-        context: { agentId, threadId: null, topicId: null },
-        editorData: typedDraft,
-        inputEditor: unmountedEditor as any,
-        message: 'hello',
-      });
-    });
-
     expect(getDraft(messageMapKey({ agentId, threadId: null, topicId: null }))).toEqual(typedDraft);
   });
 });

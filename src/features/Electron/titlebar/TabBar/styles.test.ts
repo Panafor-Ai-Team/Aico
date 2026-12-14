@@ -24,6 +24,12 @@ const ruleBody = (selector: string): string => {
   throw new Error(`unbalanced rule: ${selector}`);
 };
 
+it('only truncates tab titles when they overflow in either direction', () => {
+  const title = source.split('tabTitle: css`')[1]?.split('`')[0];
+  expect(title).toMatch(/text-overflow:\s*ellipsis/);
+  expect(title).not.toContain('mask-image');
+});
+
 describe('icon tier', () => {
   const body = ruleBody("&[data-tier='icon']");
 

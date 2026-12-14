@@ -1,6 +1,5 @@
-import { Icon } from '@lobehub/ui';
-import { cssVar } from 'antd-style';
-import { CheckIcon, CircleAlert, CircleX, Loader2 } from 'lucide-react';
+import { cssVar, Icon, Spin } from '@lobehub/ui';
+import { CheckIcon, CircleX } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -19,7 +18,7 @@ const ServerStatusControl = memo<ServerStatusControlProps>(
 
     // Loading states
     if (isConnecting || isWaitingAuth) {
-      return <Icon spin color={cssVar.colorTextDescription} icon={Loader2} />;
+      return <Spin size="small" style={{ color: cssVar.colorTextDescription }} />;
     }
 
     // No server yet - show nothing (click to connect)
@@ -34,13 +33,7 @@ const ServerStatusControl = memo<ServerStatusControlProps>(
       }
 
       case ComposioServerStatus.PENDING_AUTH: {
-        return (
-          <Icon
-            color={cssVar.colorWarning}
-            icon={CircleAlert}
-            title={t('tools.composio.authRequired', { defaultValue: 'Authentication Required' })}
-          />
-        );
+        return null;
       }
 
       case ComposioServerStatus.ERROR: {

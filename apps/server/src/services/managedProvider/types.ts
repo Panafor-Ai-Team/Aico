@@ -55,14 +55,14 @@ export interface ManagedKeyCredential {
    * authenticating as the key (CVC). Never logged, never returned to a client.
    */
   apiKey?: string;
-  /** The provider's own id/hash for the key, as stored in `openrouter_key_id`. */
-  hash: string;
   /**
    * The caller expects this key may be frozen, and a frozen key answers 401. The
    * 401 still throws; it just is not logged as a provider warning. Reconciliation
    * sets it for keys the books say have nothing left to spend.
    */
   expectUnauthorized?: boolean;
+  /** The provider's own id/hash for the key, as stored in `openrouter_key_id`. */
+  hash: string;
   /**
    * The allowance this key was minted with, in USD.
    *

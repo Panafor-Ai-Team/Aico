@@ -1,5 +1,6 @@
 'use client';
 
+import { isUpstreamLink } from '@lobechat/const/url';
 import { Center, Empty, Markdown } from '@lobehub/ui';
 import { FileText } from 'lucide-react';
 import { type ReactNode } from 'react';
@@ -24,11 +25,11 @@ const MarkdownRender = memo<{ children?: string }>(({ children }) => {
 
   return (
     <Markdown
-      allowHtml
       enableImageGallery={false}
       enableLatex={false}
       components={{
         a: ({ href, ...rest }: { children?: ReactNode; href?: string }) => {
+          if (isUpstreamLink(href)) return rest.children === href ? null : rest.children;
           if (href && href.startsWith('http'))
             return <a {...rest} href={href} rel="noreferrer" target="_blank" />;
           return rest?.children;
@@ -41,9 +42,9 @@ const MarkdownRender = memo<{ children?: string }>(({ children }) => {
         img: ({ src, ...rest }: { alt?: string; src?: string | Blob }) => {
           // FIXME ignore experimental blob image prop passing
           if (typeof src !== 'string') return null;
-          if (src.includes('glama.ai')) return null;
+          if (isUpstreamLink(src) || src.includes('glama.ai')) return null;
 
-          if (src.startsWith('http')) return <img src={src} {...rest} />;
+          if (src.startsWith('http')) return <img alt={rest.alt ?? ''} src={src} {...rest} />;
           return null;
         },
       }}

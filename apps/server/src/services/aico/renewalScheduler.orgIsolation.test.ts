@@ -7,6 +7,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as AicoBillingModule from '@/database/models/aicoBilling';
 import { OrganizationModel } from '@/database/models/organization';
 import { users } from '@/database/schemas';
 import {
@@ -24,7 +25,7 @@ import type { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyS
 
 const { multiplierMock } = vi.hoisted(() => ({ multiplierMock: vi.fn() }));
 vi.mock('@/database/models/aicoBilling', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/database/models/aicoBilling')>();
+  const actual = await importOriginal<typeof AicoBillingModule>();
   class AicoBillingModel extends actual.AicoBillingModel {
     constructor(...args: ConstructorParameters<typeof actual.AicoBillingModel>) {
       super(...args);

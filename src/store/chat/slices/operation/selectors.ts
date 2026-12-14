@@ -7,6 +7,10 @@ import {
   AI_RUNTIME_OPERATION_TYPES,
   INPUT_LOADING_OPERATION_TYPES,
   isQueueBlockingOperation,
+  isSendableQueuedMessage,
+  QUEUE_BLOCKING_OPERATION_TYPES,
+  SEND_NOW_CANCEL_REASON,
+  TOPIC_VISIBLY_RUNNING_OPERATION_TYPES,
 } from './types';
 
 // === Basic Queries ===
@@ -228,6 +232,37 @@ const getOperationsByContext =
   };
 
 /**
+ * Whether a later conversation operation has taken ownership of this context.
+ *
+ * A run can publish `visible_output_end` before its terminal snapshot arrives,
+ * which intentionally lets the next send start. The old snapshot must not then
+ * replace the newer turn's optimistic messages. Status is deliberately ignored:
+ * the newer send may already have handed off to its runtime (or even settled),
+ * but its later registration in the context index still proves that the older
+ * snapshot is superseded. The index is local insertion order, so it remains
+ * monotonic even when restored server timestamps and the client clock differ.
+ * Child operations stay within their parent's turn and therefore cannot claim
+ * conversation ownership from that turn's terminal reconciliation.
+ */
+const hasNewerConversationOperation =
+  (operationId: string, context: Operation['context']) =>
+  (s: ChatStoreState): boolean => {
+    const operation = s.operations[operationId];
+    if (!operation || !context.agentId) return false;
+
+    const operations = getOperationsByContext({ ...context, agentId: context.agentId })(s);
+    const operationIndex = operations.findIndex((candidate) => candidate.id === operationId);
+    if (operationIndex < 0) return false;
+
+    return operations
+      .slice(operationIndex + 1)
+      .some(
+        (candidate) =>
+          !candidate.parentOperationId && QUEUE_BLOCKING_OPERATION_TYPES.includes(candidate.type),
+      );
+  };
+
+/**
  * Check if there's a running operation in a specific context
  * Use this for loading states in components that display a specific conversation
  */
@@ -254,23 +289,6 @@ const isAgentRuntimeRunningByContext =
         AI_RUNTIME_OPERATION_TYPES.includes(op.type) &&
         op.status === 'running' &&
         !op.metadata.isAborting,
-    );
-  };
-
-/**
- * Check if a `sendMessage` (persist / create-topic phase) is running in a
- * specific context bucket — the window between the optimistic tmp_* messages
- * and the server's persisted ones, before any agent-runtime op exists.
- */
-const isSendingMessageByContext =
-  (context: MessageMapKeyInput) =>
-  (s: ChatStoreState): boolean => {
-    if (!context.agentId) return false;
-
-    const operations = getOperationsByContext(context)(s);
-
-    return operations.some(
-      (op) => op.type === 'sendMessage' && op.status === 'running' && !op.metadata.isAborting,
     );
   };
 
@@ -313,6 +331,85 @@ const getRunningQueueBlockingOperationIds =
   };
 
 /**
+ * Whether the run a context's queue waits behind sends it only once the whole
+ * run ends, instead of at the next step boundary.
+ *
+ * Heterogeneous CLI runs (Claude Code, Codex, …) cannot hand the turn back
+ * mid-run: a local `execHeterogeneousAgent` drains the queue after the CLI
+ * exits, and a Gateway run the server dispatched to an external producer
+ * (`heteroType`) drains it in `heteroFinish`. Read from the running operation,
+ * not the conversation's agent config, which can differ from what actually
+ * runs (an `@Agent` route, a legacy CLI agent recovered from its model id).
+ *
+ * A Gateway run whose producer went unreported (`heteroType` undefined: an
+ * older server or topic marker) may be a CLI run, so it promises the later
+ * timing, as the Gateway lifecycle treats it (`heteroType !== null`). A group
+ * member's run is skipped: its supervisor's run owns the queue.
+ *
+ * With nothing holding the queue locally, the queue still waits behind its
+ * idle host: a Gateway CLI socket that closes without its terminal completes
+ * the local op, yet the server keeps the producer running until `heteroFinish`.
+ */
+const isQueueDrainedAtRunEnd =
+  (context: MessageMapKeyInput) =>
+  (s: ChatStoreState): boolean => {
+    if (!context.agentId) return false;
+    const hasQueuedMessages = getQueuedMessages(context)(s).length > 0;
+    const isCliRun = (op: Operation) => {
+      if (op.metadata.liveSteer) return false;
+      if (op.type === 'execHeterogeneousAgent') return true;
+      if (op.type !== 'execServerAgentRuntime') return false;
+
+      const parent = op.parentOperationId ? s.operations[op.parentOperationId] : undefined;
+      return parent?.type !== 'execServerAgentRuntime' && op.metadata.heteroType !== null;
+    };
+
+    const blocking = getOperationsByContext(context)(s).filter((op) =>
+      isQueueBlockingOperation(op, { hasQueuedMessages }),
+    );
+    if (blocking.length > 0) return blocking.some(isCliRun);
+
+    const host = getIdleQueueHost(context)(s);
+    return !!host && isCliRun(host);
+  };
+
+/**
+ * Whether a running run the context's queue waits behind is known to take no
+ * messages mid-run (`steerUnsupported`). Unlike {@link isQueueDrainedAtRunEnd},
+ * a run whose ability is still unknown does not count: this is what decides
+ * whether "restart agents that can't steer" stops it.
+ */
+const isRunSteerUnsupported =
+  (context: MessageMapKeyInput) =>
+  (s: ChatStoreState): boolean => {
+    if (!context.agentId) return false;
+    const hasQueuedMessages = getQueuedMessages(context)(s).length > 0;
+    return getOperationsByContext(context)(s).some(
+      (op) => !!op.metadata.steerUnsupported && isQueueBlockingOperation(op, { hasQueuedMessages }),
+    );
+  };
+
+const getOperationTurnStartTime = (op: Operation) =>
+  op.metadata.turnStartTime ?? op.metadata.startTime;
+
+const isTurnTimedOperation = (op: Operation) =>
+  AI_RUNTIME_OPERATION_TYPES.includes(op.type) || op.metadata.turnStartTime !== undefined;
+
+const getLatestAgentRuntimeTurnStartTime =
+  (context: MessageMapKeyInput) =>
+  (s: ChatStoreState): number | undefined => {
+    if (!context.agentId) return undefined;
+
+    let latest: Operation | undefined;
+    for (const op of getOperationsByContext(context)(s)) {
+      if (!AI_RUNTIME_OPERATION_TYPES.includes(op.type)) continue;
+      if (!latest || op.metadata.startTime > latest.metadata.startTime) latest = op;
+    }
+
+    return latest ? getOperationTurnStartTime(latest) : undefined;
+  };
+
+/**
  * Get the earliest start time for a running agent runtime operation in a
  * specific context. This anchors visible elapsed-time UI to the top-level
  * runtime op instead of short-lived sub-operations.
@@ -334,10 +431,8 @@ const getAgentRuntimeStartTimeByContext =
         continue;
       }
 
-      startTime =
-        startTime === undefined
-          ? op.metadata.startTime
-          : Math.min(startTime, op.metadata.startTime);
+      const turnStartTime = getOperationTurnStartTime(op);
+      startTime = startTime === undefined ? turnStartTime : Math.min(startTime, turnStartTime);
     }
 
     return startTime;
@@ -355,14 +450,12 @@ const getVisibleAgentRuntimeStartTimeByContext =
     let startTime: number | undefined;
 
     for (const op of operations) {
-      if (!AI_RUNTIME_OPERATION_TYPES.includes(op.type) || !isVisiblyRunningOperation(op)) {
+      if (!isTurnTimedOperation(op) || !isVisiblyRunningOperation(op)) {
         continue;
       }
 
-      startTime =
-        startTime === undefined
-          ? op.metadata.startTime
-          : Math.min(startTime, op.metadata.startTime);
+      const turnStartTime = getOperationTurnStartTime(op);
+      startTime = startTime === undefined ? turnStartTime : Math.min(startTime, turnStartTime);
     }
 
     return startTime;
@@ -415,7 +508,35 @@ const isInputVisiblyLoadingByContext =
     const hasRunning = operations.some(
       (op) => INPUT_LOADING_OPERATION_TYPES.includes(op.type) && isRunningOperation(op),
     );
-    return hasRunning && getQueuedMessages(context)(s).length > 0;
+    if (hasRunning) return getQueuedMessages(context)(s).length > 0;
+
+    return isSteerHandoffPending(context)(s);
+  };
+
+/**
+ * Whether a sent message is still on its way to the agent in a specific context.
+ *
+ * Use when:
+ * - The composer decides between a loading Send and Stop. While `sendMessage`
+ *   creates the message (and, for a new conversation, its topic) no run exists
+ *   yet, so the send is shown as pending rather than as a run to stop.
+ *
+ * Returns:
+ * - `true` while a `sendMessage` op runs with no AI runtime op running beside it.
+ *   `sendMessage` completes right as it hands off to its runtime op, so the two
+ *   only overlap for that hand-off.
+ */
+const isSendDispatchPendingByContext =
+  (context: MessageMapKeyInput) =>
+  (s: ChatStoreState): boolean => {
+    if (!context.agentId) return false;
+
+    const running = getOperationsByContext(context)(s).filter(isRunningOperation);
+
+    return (
+      running.some((op) => op.type === 'sendMessage') &&
+      !running.some((op) => AI_RUNTIME_OPERATION_TYPES.includes(op.type))
+    );
   };
 
 // === Backward Compatibility ===
@@ -455,20 +576,40 @@ const isAgentVisiblyRunning =
     return false;
   };
 
+/** Check visible runtime loading across all agents and topics in a chat group. */
+const isGroupVisiblyRunning =
+  (groupId: string) =>
+  (s: ChatStoreState): boolean => {
+    for (const type of AI_RUNTIME_OPERATION_TYPES) {
+      const operationIds = s.operationsByType[type] || [];
+      if (
+        operationIds.some((id) => {
+          const op = s.operations[id];
+          return op && isVisiblyRunningOperation(op) && op.context.groupId === groupId;
+        })
+      )
+        return true;
+    }
+    return false;
+  };
+
 /**
  * Whether a turn is visibly in progress for a topic on THIS client — the whole
- * send → run pipeline (see INPUT_LOADING_OPERATION_TYPES), matched by the
- * operation context's topicId regardless of agent/group/thread.
+ * send → run pipeline (see TOPIC_VISIBLY_RUNNING_OPERATION_TYPES), matched by
+ * the operation context's topicId regardless of agent/group/thread.
  *
  * Drives the sidebar topic spinner. Persisted `topic.status === 'running'`
  * covers runs owned by other clients / the server; this covers what status
  * cannot: client-mode runs (which never persist a status) and the startup
  * window of gateway/hetero runs before the server writes `running`.
+ *
+ * Whatever this reports as running must also be retirable by
+ * `settleAllUnbackedTopicRuns` — see TOPIC_VISIBLY_RUNNING_OPERATION_TYPES.
  */
 const isTopicVisiblyRunning =
   (topicId: string) =>
   (s: ChatStoreState): boolean => {
-    for (const type of INPUT_LOADING_OPERATION_TYPES) {
+    for (const type of TOPIC_VISIBLY_RUNNING_OPERATION_TYPES) {
       const operationIds = s.operationsByType[type] || [];
       const hasRunning = operationIds.some((id) => {
         const op = s.operations[id];
@@ -487,7 +628,7 @@ const isTopicVisiblyRunning =
  */
 const visiblyRunningTopicIds = (s: ChatStoreState): Set<string> => {
   const ids = new Set<string>();
-  for (const type of INPUT_LOADING_OPERATION_TYPES) {
+  for (const type of TOPIC_VISIBLY_RUNNING_OPERATION_TYPES) {
     for (const id of s.operationsByType[type] || []) {
       const op = s.operations[id];
       if (op && isVisiblyRunningOperation(op) && op.context.topicId) {
@@ -496,6 +637,21 @@ const visiblyRunningTopicIds = (s: ChatStoreState): Set<string> => {
     }
   }
   return ids;
+};
+
+/**
+ * Whether ANY topic row is visibly running on this client. Backs the sidebar's
+ * candidate gate for the stale-run sweep: without a candidate there is nothing
+ * to retire, so the sweep must not poll the server at all.
+ */
+const hasVisiblyRunningTopic = (s: ChatStoreState): boolean => {
+  for (const type of TOPIC_VISIBLY_RUNNING_OPERATION_TYPES) {
+    for (const id of s.operationsByType[type] || []) {
+      const op = s.operations[id];
+      if (op && isVisiblyRunningOperation(op) && op.context.topicId) return true;
+    }
+  }
+  return false;
 };
 
 /**
@@ -732,19 +888,19 @@ const isMessageInToolCalling =
  */
 const getRunningToolOperationStartTime = (
   type: OperationType,
+  toolCallId: string,
   s: ChatStoreState,
-  { toolCallId, toolMessageId }: { toolCallId: string; toolMessageId?: string },
 ) => {
   const operationIds = s.operationsByType[type] ?? [];
   let startTime: number | undefined;
 
   for (const id of operationIds) {
     const operation = s.operations[id];
-    if (!operation || operation.status !== 'running') continue;
-
-    const matchesToolCall = !!toolCallId && operation.metadata.tool_call_id === toolCallId;
-    const matchesToolMessage = !!toolMessageId && operation.context.messageId === toolMessageId;
-    if (!matchesToolCall && !matchesToolMessage) {
+    if (
+      !operation ||
+      operation.status !== 'running' ||
+      operation.metadata.tool_call_id !== toolCallId
+    ) {
       continue;
     }
 
@@ -761,17 +917,13 @@ const getRunningToolOperationStartTime = (
  * Get the stable start time for a running tool call.
  * Prefer the actual execution phase; fall back to the parent tool call while
  * the execution operation has not been created yet.
- *
- * `toolMessageId` also matches the execution operation, whose context carries
- * the tool message id, so a tool call id missing from operation metadata does
- * not hide the running state.
  */
 const getRunningToolCallStartTime =
-  (toolCallId: string, toolMessageId?: string) =>
+  (toolCallId: string) =>
   (s: ChatStoreState): number | undefined => {
     return (
-      getRunningToolOperationStartTime('executeToolCall', s, { toolCallId, toolMessageId }) ??
-      getRunningToolOperationStartTime('toolCalling', s, { toolCallId })
+      getRunningToolOperationStartTime('executeToolCall', toolCallId, s) ??
+      getRunningToolOperationStartTime('toolCalling', toolCallId, s)
     );
   };
 
@@ -900,6 +1052,38 @@ const getQueuedMessages = (context: MessageMapKeyInput) => (s: ChatStoreState) =
   return s.queuedMessages[messageMapKey(context)] ?? [];
 };
 
+const getIdleQueueHost = (context: MessageMapKeyInput) => (s: ChatStoreState) => {
+  // A steer that may already be with the agent waits for the user, not a hand-off.
+  if (!getQueuedMessages(context)(s).some(isSendableQueuedMessage)) return;
+
+  let latest: Operation | undefined;
+  for (const op of getOperationsByContext(context)(s)) {
+    if (!INPUT_LOADING_OPERATION_TYPES.includes(op.type)) continue;
+    if (isRunningOperation(op)) return;
+    if (!AI_RUNTIME_OPERATION_TYPES.includes(op.type)) continue;
+    if (!latest || op.metadata.startTime > latest.metadata.startTime) latest = op;
+  }
+
+  return latest;
+};
+
+// A successful top-level run always drains its queue into a steered send, so a
+// queue sitting behind a completed run is the hand-off window, not a stale queue.
+const isDrainingQueueHost = (host?: Operation): boolean =>
+  host?.status === 'completed' && !host.metadata.endedWithoutCompletion;
+
+const isQueueDrainPending = (context: MessageMapKeyInput) => (s: ChatStoreState) =>
+  isDrainingQueueHost(getIdleQueueHost(context)(s));
+
+// Send now keeps its item queued until the interrupt is confirmed; that wait is
+// part of the hand-off too, but its own send must not be re-queued.
+const isSteerHandoffPending = (context: MessageMapKeyInput) => (s: ChatStoreState) => {
+  const host = getIdleQueueHost(context)(s);
+  if (isDrainingQueueHost(host)) return true;
+
+  return host?.status === 'cancelled' && host.metadata.cancelReason === SEND_NOW_CANCEL_REASON;
+};
+
 /**
  * Operation Selectors
  */
@@ -917,6 +1101,7 @@ export const operationSelectors = {
   getOperationById,
   getOperationContextFromMessage,
   getAgentRuntimeStartTimeByContext,
+  getLatestAgentRuntimeTurnStartTime,
   getOperationsByContext,
   getOperationsByMessage,
   getOperationsByType,
@@ -924,6 +1109,7 @@ export const operationSelectors = {
   getRunningQueueBlockingOperationIds,
   getRunningToolCallStartTime,
   hasAnyRunningOperation,
+  hasNewerConversationOperation,
   hasRunningOperationByContext,
   hasRunningOperationType,
   /** @deprecated Use isAgentRuntimeRunning instead */
@@ -935,6 +1121,7 @@ export const operationSelectors = {
 
   isAgentRunning,
   isAgentVisiblyRunning,
+  isGroupVisiblyRunning,
   isAgentRuntimeRunning,
   isAgentRuntimeVisiblyRunning,
   isAgentUnreadCompleted,
@@ -942,6 +1129,7 @@ export const operationSelectors = {
   isAgentRuntimeVisiblyRunningByContext,
   isInputLoadingByContext,
   isInputVisiblyLoadingByContext,
+  isSendDispatchPendingByContext,
   isAnyMessageLoading,
   isContinuing,
   isInSearchWorkflow,
@@ -956,14 +1144,19 @@ export const operationSelectors = {
   isMessageProcessing,
   isMessageRegenerating,
   isRegenerating,
+  isQueueDrainedAtRunEnd,
+  isRunSteerUnsupported,
+  isQueueDrainPending,
   isSendingMessage,
-  isSendingMessageByContext,
+  isSteerHandoffPending,
+  hasVisiblyRunningTopic,
   isTopicUnreadCompleted,
   isTopicVisiblyRunning,
   unreadCompletedCountForTopics,
   visiblyRunningTopicIds,
 
   // Message Queue
+  getIdleQueueHost,
   getQueuedMessages,
   queuedMessageCount,
 };

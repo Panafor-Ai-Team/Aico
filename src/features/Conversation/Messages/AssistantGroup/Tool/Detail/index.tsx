@@ -4,10 +4,12 @@ import { safeParsePartialJSON } from '@lobechat/utils';
 import { Flexbox } from '@lobehub/ui';
 import { memo, Suspense } from 'react';
 
+import { useIsTimedOutUnanswered } from '../../../../hooks/useDeadlineClock';
 import AbortResponse from './AbortResponse';
 import LoadingPlaceholder from './LoadingPlaceholder';
 import RejectedResponse from './RejectedResponse';
 import ToolRender from './Render';
+import { shouldShowCustomToolRender } from './shouldShowCustomToolRender';
 
 interface RenderProps {
   apiName: string;
@@ -52,12 +54,27 @@ const Render = memo<RenderProps>(
     isToolCalling,
     showCustomToolRender,
   }) => {
+    // A question whose producer stopped waiting is no longer offered as a card
+    // (`getPendingInterventions` drops it), so the inline row is the only place
+    // left to say what happened — returning null here would leave a silent gap
+    // where the tool call was.
+    // Live: flips at the producer's deadline even when nothing else re-renders
+    // this row, so the row speaks up the moment the card leaves the screen.
+    const timedOut = useIsTimedOutUnanswered(intervention, result?.state);
+
     // Pending interventions are rendered in the bottom InterventionBar, not inline
-    if (toolMessageId && intervention?.status === 'pending' && !disableEditing) {
+    if (!timedOut && toolMessageId && intervention?.status === 'pending' && !disableEditing) {
       return null;
     }
 
-    if (intervention?.status === 'rejected') {
+    if (timedOut) {
+      return <RejectedResponse timedOut apiName={apiName} />;
+    }
+
+    // The producer gave up because its session ended (the run stopped): no one
+    // rejected anything, and the raw reason is not copy.
+    const sessionEnded = intervention?.rejectedReason === 'session_ended';
+    if (intervention?.status === 'rejected' && !sessionEnded) {
       return (
         <RejectedResponse
           apiName={apiName}
@@ -67,8 +84,8 @@ const Render = memo<RenderProps>(
       );
     }
 
-    if (intervention?.status === 'aborted') {
-      return <AbortResponse />;
+    if (intervention?.status === 'aborted' || intervention?.status === 'rejected') {
+      return <AbortResponse sessionEnded={sessionEnded} />;
     }
 
     // Handle arguments streaming state
@@ -115,7 +132,6 @@ const Render = memo<RenderProps>(
             content={result.content || ''}
             messageId={toolMessageId}
             pluginState={result.state}
-            showCustomToolRender={result.error ? false : showCustomToolRender}
             toolCallId={toolCallId}
             plugin={{
               apiName,
@@ -123,6 +139,12 @@ const Render = memo<RenderProps>(
               identifier,
               type: type as any,
             }}
+            showCustomToolRender={shouldShowCustomToolRender({
+              apiName,
+              identifier,
+              result,
+              showCustomToolRender,
+            })}
           />
         </Flexbox>
       </Suspense>

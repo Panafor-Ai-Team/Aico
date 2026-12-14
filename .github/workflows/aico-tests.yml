@@ -19,29 +19,8 @@ permissions:
   contents: read
 
 jobs:
-  # First job: make the repo public before the suites run (all PR workflows
-  # start in parallel on the event; this gate serializes ours). Steps are
-  # skipped on workflow_call/workflow_dispatch so those runs neither flip
-  # visibility nor block `needs`.
-  repo-public:
-    name: Repo public (gate)
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Checkout
-        if: github.event_name == 'pull_request'
-        uses: actions/checkout@v6
-
-      - name: Make repository public
-        if: github.event_name == 'pull_request'
-        uses: ./.github/actions/set-repo-visibility
-        with:
-          visibility: public
-          token: ${{ secrets.REPO_ADMIN_PAT }}
-
   suites:
     name: Aico billing, migration and security suites
-    needs: repo-public
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -71,14 +50,22 @@ jobs:
           src/models/__tests__/aico
           src/models/__tests__/organization
 
-      - name: Billing, managed keys, policy, MCP / connector and auth
+      - name: Billing, managed keys, policy and ModelRuntime
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
         run: >-
-          bunx vitest run --silent='passed-only'
+          bunx vitest run --maxWorkers=2 --silent='passed-only'
           apps/server/src/services/aico
           apps/server/src/services/openrouter
           apps/server/src/services/managedProvider
           apps/server/src/modules/ModelRuntime
           apps/server/src/routers/lambda/__tests__/aico
+
+      - name: Organization, MCP / connector and auth
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: >-
+          bunx vitest run --maxWorkers=2 --silent='passed-only'
           apps/server/src/routers/lambda/__tests__/organization
           apps/server/src/services/mcp
           apps/server/src/services/connector

@@ -1,5 +1,4 @@
-import { toast } from '@lobehub/ui/base-ui';
-import { t } from 'i18next';
+import { toast } from '@lobehub/ui';
 
 const CHUNK_ERROR_PATTERNS = [
   'Failed to fetch dynamically imported module', // Chrome / Vite
@@ -10,9 +9,6 @@ const CHUNK_ERROR_PATTERNS = [
   'Loading CSS chunk', // Webpack CSS
   'ChunkLoadError', // Webpack error name
 ];
-
-const FALLBACK_REFRESH_MESSAGE =
-  'There is a new version for the web app. Refresh the page to update';
 
 /**
  * Detect whether an error (or its message) was caused by a failed chunk / dynamic import.
@@ -28,7 +24,6 @@ export function isChunkLoadError(error: unknown): boolean {
 }
 
 const RELOAD_KEY = 'lobe-chunk-reload';
-const TOAST_KEY = 'lobe-chunk-reload-toast';
 
 const notifiedErrors = new WeakSet<object>();
 
@@ -43,72 +38,8 @@ function isAlreadyNotified(error: unknown): boolean {
   return false;
 }
 
-function getRefreshMessage(): string {
-  const message = t('chunkError.refreshRequired', {
-    defaultValue: FALLBACK_REFRESH_MESSAGE,
-    ns: 'common',
-  });
-
-  // i18n may not be ready yet (early boot); never surface the raw key.
-  if (!message || message === 'chunkError.refreshRequired') {
-    return FALLBACK_REFRESH_MESSAGE;
-  }
-
-  return message;
-}
-
-/**
- * Returns true while reloading the page would destroy work in flight (a message
- * being sent, a reply streaming, a queued follow-up).
- */
-export type ChunkReloadBlocker = () => boolean;
-
-const reloadBlockers = new Set<ChunkReloadBlocker>();
-
-/**
- * Register a check that postpones the chunk-error auto-reload. Returns an
- * unregister function.
- *
- * Why: a tab opened before a deploy requests chunk hashes that no longer exist.
- * The first send in such a tab lazily loads a few UI chunks (route meta, token
- * tag); their 404 used to reload the page immediately, killing the send that
- * had just been saved — the user saw their message vanish and had to send it
- * again.
- */
-export const registerChunkReloadBlocker = (blocker: ChunkReloadBlocker): (() => void) => {
-  reloadBlockers.add(blocker);
-  return () => {
-    reloadBlockers.delete(blocker);
-  };
-};
-
-const isReloadBlocked = () =>
-  [...reloadBlockers].some((blocker) => {
-    try {
-      return blocker();
-    } catch {
-      // A broken check must not pin the tab on stale chunks forever.
-      return false;
-    }
-  });
-
-export const DEFERRED_RELOAD_POLL_MS = 1000;
-/**
- * Consecutive idle checks required before a deferred reload fires. One idle
- * tick can fall between the composer clearing and the send operation starting.
- */
-const DEFERRED_RELOAD_IDLE_TICKS = 2;
-
-let deferredReloadTimer: ReturnType<typeof setInterval> | undefined;
-
-const reloadNow = () => {
-  sessionStorage.setItem(RELOAD_KEY, '1');
-  window.location.reload();
-};
-
 /**
  * Auto-reload on chunk load error. Uses sessionStorage to prevent infinite reload loops.
- * The reload waits while a registered blocker reports work in flight.
  */
 export function notifyChunkError(error?: unknown): void {
   if (isAlreadyNotified(error)) return;
@@ -117,42 +48,10 @@ export function notifyChunkError(error?: unknown): void {
   // that is still missing after the reload lands on the toast instead of
   // re-arming another reload.
   if (sessionStorage.getItem(RELOAD_KEY)) {
-    // Toast at most once per tab session — distinct Error instances after a
-    // deploy must not spam the user.
-    if (sessionStorage.getItem(TOAST_KEY)) return;
-
-    sessionStorage.setItem(TOAST_KEY, '1');
-    toast.error(getRefreshMessage());
+    toast.error('There is a new version for the web app. Refresh the page to update');
     return;
   }
 
-  // A reload is already scheduled for when the current work settles.
-  if (deferredReloadTimer) return;
-
-  if (!isReloadBlocked()) {
-    reloadNow();
-    return;
-  }
-
-  let idleTicks = 0;
-  deferredReloadTimer = setInterval(() => {
-    if (isReloadBlocked()) {
-      idleTicks = 0;
-      return;
-    }
-
-    idleTicks += 1;
-    if (idleTicks < DEFERRED_RELOAD_IDLE_TICKS) return;
-
-    clearInterval(deferredReloadTimer);
-    deferredReloadTimer = undefined;
-    reloadNow();
-  }, DEFERRED_RELOAD_POLL_MS);
+  sessionStorage.setItem(RELOAD_KEY, '1');
+  window.location.reload();
 }
-
-/** Test-only: drop scheduled reloads and blockers between cases. */
-export const __resetChunkErrorStateForTest = () => {
-  if (deferredReloadTimer) clearInterval(deferredReloadTimer);
-  deferredReloadTimer = undefined;
-  reloadBlockers.clear();
-};

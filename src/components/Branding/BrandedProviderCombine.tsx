@@ -1,9 +1,9 @@
 'use client';
 
-import { ProviderCombine } from '@lobehub/icons';
 import { type ComponentProps, memo } from 'react';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
+import { ProviderCombine } from '@/components/LobeIcons';
 import { isCustomBranding } from '@/const/version';
 
 import { isBrandedOpenRouterProvider } from './brandedModelId';

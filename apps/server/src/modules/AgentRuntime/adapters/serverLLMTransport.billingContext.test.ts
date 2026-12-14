@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
+  resolveProviderResponseApiMode: async () => undefined,
   initModelRuntimeFromDB: mocks.initModelRuntimeFromDB,
 }));
 
@@ -63,6 +64,22 @@ describe('ServerLLMTransport billing context (Aico managed providers)', () => {
   // without a billing context, so every model call failed with
   // BILLING_CONTEXT_REQUIRED and no scheduled task could ever produce a reply.
 
+  it('sends the same legacy model mapping to authorization and execution', async () => {
+    const chat = vi.fn().mockResolvedValue(new Response(''));
+    mocks.initModelRuntimeFromDB.mockResolvedValue({ chat });
+    const transport = new ServerLLMTransport(makeCtx());
+    const model =
+      toLiveManagedModelId('openai/gpt-4o-mini') === 'openai/gpt-4o-mini'
+        ? 'glm-5.3-flash'
+        : 'openai/gpt-4o-mini';
+    await transport.stream({ messages: [], model, provider: 'aico' }).catch(() => undefined);
+    expect(chat.mock.calls[0][0].model).toBe(mocks.initModelRuntimeFromDB.mock.calls[0][4].modelId);
+    const attempt = vi
+      .spyOn(transport as any, 'runAttemptWithRuntime')
+      .mockResolvedValue({ ok: true });
+    await transport.runAttempt(makeInput({ model, provider: 'aico' }));
+    expect((attempt.mock.calls[0][0] as any).model).toBe(toLiveManagedModelId(model));
+  });
   it('bills a managed call to the personal wallet by default and names the model', async () => {
     await runAttempt(new ServerLLMTransport(makeCtx()));
 
@@ -132,4 +149,11 @@ describe('ServerLLMTransport billing context (Aico managed providers)', () => {
     ]);
     expect(mocks.getUserWallet).toHaveBeenCalledTimes(1);
   });
+});
+
+it('reuses the payer frozen at enqueue even if wallet preference changed', async () => {
+  const aicoBilling = { source: 'organization', organizationId: 'team' };
+  await runAttempt(new ServerLLMTransport({ ...makeCtx(), modelRuntimeConfig: { aicoBilling } }));
+  expect(mocks.initModelRuntimeFromDB.mock.calls[0][4].billingContext).toEqual(aicoBilling);
+  expect(mocks.getUserWallet).not.toHaveBeenCalled();
 });

@@ -1,8 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
-  getOverlayModelLabel,
-  isOverlayModelBrandedIcon,
+  canSubmitOverlayPrompt,
   resolveOverlayModelSelectionPayload,
   shouldShowOverlayModelSelector,
 } from './ChatPanel';
@@ -51,6 +50,23 @@ describe('ChatPanel', () => {
     });
   });
 
+  it('allows sending a prompt without any screenshot', () => {
+    expect(canSubmitOverlayPrompt({ prompt: 'hello', selections: [] })).toBe(true);
+    expect(canSubmitOverlayPrompt({ prompt: '   ', selections: [] })).toBe(false);
+  });
+
+  it('waits for attached screenshots to finish uploading before sending', () => {
+    expect(
+      canSubmitOverlayPrompt({
+        prompt: 'hello',
+        selections: [{ uploadStatus: 'ready' }, { uploadStatus: 'uploading' }],
+      }),
+    ).toBe(false);
+    expect(
+      canSubmitOverlayPrompt({ prompt: 'hello', selections: [{ uploadStatus: 'ready' }] }),
+    ).toBe(true);
+  });
+
   it('hides the model selector and omits model payload for heterogeneous agents', () => {
     const heterogeneousAgent = {
       heterogeneousType: 'codex',
@@ -88,17 +104,5 @@ describe('ChatPanel', () => {
       modelId: 'gpt-4.1',
       provider: 'openai',
     });
-  });
-
-  it('uses the product logo and label for managed model aliases and display names', () => {
-    expect(getOverlayModelLabel('openrouter/auto')).toBe('panachat/auto');
-    expect(getOverlayModelLabel('cheapvibecode/auto')).toBe('panachat/auto');
-    expect(getOverlayModelLabel('openrouter/auto', 'OpenRouter Auto')).toBe('Panachat Auto');
-    expect(getOverlayModelLabel('glm-5.3', 'GLM 5.3 (CVC)')).toBe('GLM 5.3 (Panachat)');
-    expect(isOverlayModelBrandedIcon('openrouter/auto')).toBe(true);
-    expect(isOverlayModelBrandedIcon('glm-5.3', 'cheapvibecode')).toBe(true);
-
-    expect(getOverlayModelLabel('gpt-4.1')).toBe('gpt-4.1');
-    expect(isOverlayModelBrandedIcon('gpt-4.1')).toBe(false);
   });
 });

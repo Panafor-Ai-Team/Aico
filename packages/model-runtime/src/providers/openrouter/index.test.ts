@@ -3,7 +3,6 @@ import { BRANDING_NAME, OFFICIAL_URL } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { LobeOpenAICompatibleRuntime } from '../../core/BaseAI';
-import { testProvider } from '../../providerTestUtils';
 import { LobeOpenRouterAI, params } from './index';
 
 const loadModelsMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
@@ -11,20 +10,6 @@ const loadModelsMock = vi.hoisted(() => vi.fn().mockResolvedValue([]));
 vi.mock('@lobechat/business-model-bank/model-config', () => ({
   loadModels: loadModelsMock,
 }));
-
-const provider = 'openrouter';
-const defaultBaseURL = 'https://openrouter.ai/api/v1';
-
-testProvider({
-  provider,
-  defaultBaseURL,
-  chatModel: 'mistralai/mistral-7b-instruct:free',
-  Runtime: LobeOpenRouterAI,
-  chatDebugEnv: 'DEBUG_OPENROUTER_CHAT_COMPLETION',
-  test: {
-    skipAPICall: true,
-  },
-});
 
 // Mock the console.error to avoid polluting test output
 vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -44,6 +29,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
+
+const stubModelsResponse = (models: unknown[]) =>
+  vi.stubGlobal(
+    'fetch',
+    vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ data: models }),
+    }),
+  );
 
 describe('LobeOpenRouterAI - custom features', () => {
   describe('Params Export', () => {
@@ -104,13 +98,6 @@ describe('LobeOpenRouterAI - custom features', () => {
   });
 
   describe('Constructor Options', () => {
-    it('should set default headers', () => {
-      const instance = new LobeOpenRouterAI({ apiKey: 'test' });
-      expect(instance).toBeDefined();
-      // Headers are set in constructorOptions but not directly accessible
-      // We can verify by checking that the instance was created successfully
-    });
-
     it('should use custom base URL when provided', () => {
       const customBaseURL = 'https://custom.openrouter.ai/api/v1';
       const instance = new LobeOpenRouterAI({ apiKey: 'test', baseURL: customBaseURL });
@@ -495,7 +482,7 @@ describe('LobeOpenRouterAI - custom features', () => {
   });
 
   describe('models mapping', () => {
-    it('should map extendParams for gpt-5.x reasoning and verbosity', async () => {
+    it('should declare the effort control for gpt-5.x reasoning and verbosity', async () => {
       const mockModels = [
         {
           architecture: { input_modalities: ['text'] },
@@ -529,31 +516,25 @@ describe('LobeOpenRouterAI - custom features', () => {
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        } as any),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
       const gpt55 = models.find((m) => m.id === 'openai/gpt-5.5');
       const gpt52 = models.find((m) => m.id === 'openai/gpt-5.2-mini');
       const gpt51 = models.find((m) => m.id === 'openai/gpt-5.1-mini');
 
-      expect(gpt55?.settings?.extendParams).toEqual(
-        expect.arrayContaining(['gpt5_2ReasoningEffort', 'textVerbosity']),
-      );
-      expect(gpt52?.settings?.extendParams).toEqual(
-        expect.arrayContaining(['gpt5_2ReasoningEffort', 'textVerbosity']),
-      );
-      expect(gpt51?.settings?.extendParams).toEqual(
-        expect.arrayContaining(['gpt5_1ReasoningEffort', 'textVerbosity']),
-      );
+      expect(gpt55?.settings?.extendParams).toEqual(['textVerbosity']);
+      // No documented default: it resolves at runtime (middle level for these ids).
+      expect(gpt55?.settings?.reasoningEffort).toEqual({
+        levels: ['none', 'low', 'medium', 'high', 'xhigh'],
+      });
+      expect(gpt52?.settings?.reasoningEffort).toEqual(gpt55?.settings?.reasoningEffort);
+      expect(gpt51?.settings?.extendParams).toEqual(['textVerbosity']);
+      const gpt51Levels = gpt51?.settings?.reasoningEffort?.levels;
+      expect(gpt51Levels).toEqual(['none', 'low', 'medium', 'high']);
     });
 
-    it('should map thinkingLevel for gemini-3 flash/pro reasoning', async () => {
+    it('should declare the effort control for gemini-3 flash/pro reasoning', async () => {
       const mockModels = [
         {
           architecture: { input_modalities: ['text'] },
@@ -577,22 +558,16 @@ describe('LobeOpenRouterAI - custom features', () => {
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        } as any),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
       const geminiPro = models.find((m) => m.id === 'google/gemini-3-pro');
       const geminiFlash = models.find((m) => m.id === 'google/gemini-3-flash');
 
-      expect(geminiPro?.settings?.extendParams).toEqual(expect.arrayContaining(['thinkingLevel2']));
-      expect(geminiFlash?.settings?.extendParams).toEqual(
-        expect.arrayContaining(['thinkingLevel']),
-      );
+      const proEffort = geminiPro?.settings?.reasoningEffort;
+      expect(proEffort).toEqual({ levels: ['low', 'high'] });
+      const flashLevels = geminiFlash?.settings?.reasoningEffort?.levels;
+      expect(flashLevels).toEqual(['minimal', 'low', 'medium', 'high']);
     });
   });
 
@@ -605,38 +580,21 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'openai/gpt-4',
-          canonical_slug: 'openai/gpt-4',
           name: 'OpenAI: GPT-4',
           created: 1679587200,
           description: 'GPT-4 model',
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'gpt-4',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00003',
             completion: '0.00006',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: ['tools', 'temperature'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -658,37 +616,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'anthropic/claude-3-opus',
-          canonical_slug: 'anthropic/claude-3-opus',
           name: 'Anthropic: Claude 3 Opus',
           created: 1679587200,
           context_length: 200000,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text', 'image'],
-            output_modalities: ['text'],
-            tokenizer: 'claude',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text', 'image'] },
           pricing: {
             prompt: '0.000015',
             completion: '0.000075',
           },
-          top_provider: {
-            context_length: 200000,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 200000, max_completion_tokens: 4096 },
           supported_parameters: ['tools', 'reasoning'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -700,37 +641,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'deepseek/deepseek-chat',
-          canonical_slug: 'deepseek/deepseek-chat',
           name: 'DeepSeek: Chat',
           created: 1679587200,
           context_length: 32768,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'deepseek',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00000014',
             completion: '0.00000028',
           },
-          top_provider: {
-            context_length: 32768,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 32768, max_completion_tokens: 4096 },
           supported_parameters: ['tools'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -742,37 +666,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'deepseek/deepseek-r1',
-          canonical_slug: 'deepseek/deepseek-r1',
           name: 'DeepSeek: DeepSeek R1',
           created: 1679587200,
           context_length: 64000,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'deepseek',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00000055',
             completion: '0.0000022',
           },
-          top_provider: {
-            context_length: 64000,
-            max_completion_tokens: 8192,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 64000, max_completion_tokens: 8192 },
           supported_parameters: ['reasoning'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -784,37 +691,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'free/model',
-          canonical_slug: 'free/model',
           name: 'Provider: Free Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0',
             completion: '0',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -826,37 +716,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'free/model',
-          canonical_slug: 'free/model',
           name: 'Provider: Free Model (free)',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0',
             completion: '0',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -869,37 +742,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'vision/model',
-          canonical_slug: 'vision/model',
           name: 'Vision Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text+image->text',
-            input_modalities: ['text', 'image'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text', 'image'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1005,37 +861,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'function/model',
-          canonical_slug: 'function/model',
           name: 'Function Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: ['tools', 'temperature'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1047,37 +886,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'reasoning/model',
-          canonical_slug: 'reasoning/model',
           name: 'Reasoning Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: ['reasoning', 'temperature'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1089,39 +911,22 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'pricing/model',
-          canonical_slug: 'pricing/model',
           name: 'Pricing Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
             input_cache_read: '0.000001',
             input_cache_write: '0.0000015',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1154,37 +959,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'no-cache-pricing/model',
-          canonical_slug: 'no-cache-pricing/model',
           name: 'No Cache Pricing Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1206,37 +994,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'invalid-pricing/model',
-          canonical_slug: 'invalid-pricing/model',
           name: 'Invalid Pricing Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '-1',
             completion: '-1',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1249,37 +1020,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'context/model',
-          canonical_slug: 'context/model',
           name: 'Context Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1291,37 +1045,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'fallback-context/model',
-          canonical_slug: 'fallback-context/model',
           name: 'Fallback Context Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 0,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 0, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1333,37 +1070,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'maxoutput/model',
-          canonical_slug: 'maxoutput/model',
           name: 'Max Output Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1375,37 +1095,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'null-maxoutput/model',
-          canonical_slug: 'null-maxoutput/model',
           name: 'Null Max Output Model',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: null,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: null },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1418,37 +1121,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'released/model',
-          canonical_slug: 'released/model',
           name: 'Released Model',
           created: 1679587200, // 2023-03-23
           context_length: 8192,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1494,37 +1180,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'minimal/model',
-          canonical_slug: 'minimal/model',
           name: 'Minimal Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: [],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: [] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1539,37 +1208,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'simple/model',
-          canonical_slug: 'simple/model',
           name: 'Simple Model Name',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1581,55 +1233,27 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'model-1',
-          canonical_slug: 'model-1',
           name: 'Provider: Model 1',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: { prompt: '0.00001', completion: '0.00002' },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: ['tools'],
         },
         {
           id: 'model-2',
-          canonical_slug: 'model-2',
           name: 'Provider: Model 2',
           created: 1679587200,
           context_length: 8192,
-          architecture: {
-            modality: 'text+image->text',
-            input_modalities: ['text', 'image'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text', 'image'] },
           pricing: { prompt: '0.00002', completion: '0.00004' },
-          top_provider: {
-            context_length: 8192,
-            max_completion_tokens: 4096,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 8192, max_completion_tokens: 4096 },
           supported_parameters: ['reasoning'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1647,37 +1271,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'advanced/model',
-          canonical_slug: 'advanced/model',
           name: 'Advanced Model',
           created: 1679587200,
           context_length: 128000,
-          architecture: {
-            modality: 'text+image->text',
-            input_modalities: ['text', 'image'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text', 'image'] },
           pricing: {
             prompt: '0.00003',
             completion: '0.00009',
           },
-          top_provider: {
-            context_length: 128000,
-            max_completion_tokens: 8192,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 128000, max_completion_tokens: 8192 },
           supported_parameters: ['tools', 'reasoning', 'temperature'],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1691,37 +1298,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'empty-modalities/model',
-          canonical_slug: 'empty-modalities/model',
           name: 'Empty Modalities Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: [],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: [] },
           pricing: {
             prompt: '0.00001',
             completion: '0.00002',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1733,37 +1323,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'null-pricing/model',
-          canonical_slug: 'null-pricing/model',
           name: 'Null Pricing Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: null,
             completion: null,
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1780,37 +1353,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'zero-pricing/model',
-          canonical_slug: 'zero-pricing/model',
           name: 'Zero Pricing Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0',
             completion: '0',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1827,37 +1383,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'mixed-free/model',
-          canonical_slug: 'mixed-free/model',
           name: 'Mixed Free Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0',
             completion: '0.00001',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1871,37 +1410,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'expensive/model',
-          canonical_slug: 'expensive/model',
           name: 'Expensive Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '1.5',
             completion: '3.0',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1920,37 +1442,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'test/model',
-          canonical_slug: 'test/model',
           name: 'Test Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: undefined,
             completion: undefined,
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -1962,37 +1467,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'invalid-price/model',
-          canonical_slug: 'invalid-price/model',
           name: 'Invalid Price Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '-1',
             completion: '-1',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 
@@ -2004,37 +1492,20 @@ describe('LobeOpenRouterAI - custom features', () => {
       const mockModels = [
         {
           id: 'micro-price/model',
-          canonical_slug: 'micro-price/model',
           name: 'Micro Price Model',
           created: 1679587200,
           context_length: 4096,
-          architecture: {
-            modality: 'text->text',
-            input_modalities: ['text'],
-            output_modalities: ['text'],
-            tokenizer: 'default',
-            instruct_type: null,
-          },
+          architecture: { input_modalities: ['text'] },
           pricing: {
             prompt: '0.0000001',
             completion: '0.0000002',
           },
-          top_provider: {
-            context_length: 4096,
-            max_completion_tokens: 2048,
-            is_moderated: false,
-          },
+          top_provider: { context_length: 4096, max_completion_tokens: 2048 },
           supported_parameters: [],
         },
       ];
 
-      vi.stubGlobal(
-        'fetch',
-        vi.fn().mockResolvedValue({
-          ok: true,
-          json: async () => ({ data: mockModels }),
-        }),
-      );
+      stubModelsResponse(mockModels);
 
       const models = await params.models();
 

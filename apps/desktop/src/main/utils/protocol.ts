@@ -1,31 +1,58 @@
+import { app } from 'electron';
+
 import { getDesktopEnv } from '@/env';
-import { dev } from '@/utils/platform';
-import branding from '~common/branding.json';
 
 import type { McpSchema, ProtocolUrlParsed } from '../types/protocol';
 
-const releaseChannels = ['beta', 'canary', 'nightly'] as const;
-type AppChannel = 'stable' | (typeof releaseChannels)[number];
+export type AppChannel = 'stable' | 'beta' | 'nightly';
 
-const getAppChannel = (): AppChannel =>
-  releaseChannels.find((channel) => channel === getDesktopEnv().UPDATE_CHANNEL) ?? 'stable';
+/**
+ * The distribution's scheme, lowercased: `new URL()` lowercases the scheme it
+ * parses, so a mixed-case value would never match an incoming link. The build
+ * rejects non-lowercase values (electron-builder.mjs); this keeps the runtime
+ * consistent even if one slips through.
+ */
+const getSchemeOverride = () => getDesktopEnv().DESKTOP_PROTOCOL_SCHEME?.toLowerCase();
 
 export const getProtocolScheme = (): string => {
-  if (dev()) return `${branding.scheme}-dev`;
-  const channel = getAppChannel();
-  return channel === 'stable' ? branding.scheme : `${branding.scheme}-${channel}`;
+  // A distribution owns its scheme outright. The heuristics below only know
+  // upstream's names, so a renamed build would fall through to `lobehub` and
+  // fight an official install on the same machine for its deep links.
+  const override = getSchemeOverride();
+  if (override) return override;
+
+  // In Electron environment, version can be determined in multiple ways
+  const bundleId = app.name;
+  const appPath = app.getPath('exe');
+
+  // Determine by bundle identifier
+  if (bundleId?.toLowerCase().includes('nightly')) return 'lobehub-nightly';
+  if (bundleId?.toLowerCase().includes('beta')) return 'lobehub-beta';
+  if (bundleId?.includes('dev')) return 'lobehub-dev';
+
+  // Determine by executable file path
+  if (appPath?.toLowerCase().includes('nightly')) return 'lobehub-nightly';
+  if (appPath?.toLowerCase().includes('beta')) return 'lobehub-beta';
+  if (appPath?.includes('dev')) return 'lobehub-dev';
+
+  return 'lobehub';
 };
 
-export const getVersionInfo = (): { channel: AppChannel; protocolScheme: string } => ({
-  channel: getAppChannel(),
-  protocolScheme: getProtocolScheme(),
-});
+export const getVersionInfo = (): { channel: AppChannel; protocolScheme: string } => {
+  const protocolScheme = getProtocolScheme();
 
-const supportedProtocols = new Set([
-  `${branding.scheme}:`,
-  `${branding.scheme}-dev:`,
-  ...releaseChannels.map((channel) => `${branding.scheme}-${channel}:`),
-]);
+  let appChannel: AppChannel = 'stable';
+  if (protocolScheme.includes('nightly')) {
+    appChannel = 'nightly';
+  } else if (protocolScheme.includes('beta')) {
+    appChannel = 'beta';
+  }
+
+  return {
+    channel: appChannel,
+    protocolScheme,
+  };
+};
 
 /**
  * Validate MCP Schema object structure
@@ -70,14 +97,14 @@ function validateMcpSchema(schema: any): schema is McpSchema {
 }
 
 /**
- * Parse panachat:// protocol URL (supports multi-version protocols)
+ * Parse lobehub:// protocol URL (supports multi-version protocols)
  *
  * Supported URL formats:
- * - panachat://plugin/install?id=figma&schema=xxx&marketId=lobehub
- * - panachat://plugin/configure?id=xxx&...
- * - panachat-beta://plugin/install?id=figma&schema=xxx&marketId=lobehub
- * - panachat-nightly://plugin/install?id=figma&schema=xxx&marketId=lobehub
- * - panachat-dev://plugin/install?id=figma&schema=xxx&marketId=lobehub
+ * - lobehub://plugin/install?id=figma&schema=xxx&marketId=lobehub
+ * - lobehub://plugin/configure?id=xxx&...
+ * - lobehub-bet://plugin/install?id=figma&schema=xxx&marketId=lobehub
+ * - lobehub-nightly://plugin/install?id=figma&schema=xxx&marketId=lobehub
+ * - lobehub-dev://plugin/install?id=figma&schema=xxx&marketId=lobehub
  *
  * @param url Protocol URL
  * @returns Parse result, including basic structure and all query parameters
@@ -87,12 +114,15 @@ export const parseProtocolUrl = (url: string): ProtocolUrlParsed | null => {
     const parsedUrl = new URL(url);
 
     // Support multiple protocol schemes
-    if (!supportedProtocols.has(parsedUrl.protocol)) {
+    const validProtocols = ['lobehub:', 'lobehub-dev:', 'lobehub-nightly:', 'lobehub-beta:'];
+    const override = getSchemeOverride();
+    if (override) validProtocols.push(`${override}:`);
+    if (!validProtocols.includes(parsedUrl.protocol)) {
       return null;
     }
 
     // For custom protocols, after URL parsing:
-    // panachat://plugin/install -> hostname: "plugin", pathname: "/install"
+    // lobehub://plugin/install -> hostname: "plugin", pathname: "/install"
     const urlType = parsedUrl.hostname; // "plugin"
     const pathParts = parsedUrl.pathname.split('/').filter(Boolean); // ["install"]
 
@@ -135,10 +165,10 @@ export function generateRFCProtocolUrl(params: {
   marketId?: string;
   /** MCP Schema object */
   schema: McpSchema;
-  /** Protocol scheme for the desktop release channel. */
+  /** Protocol scheme (default: lobehub) */
   scheme?: string;
 }): string {
-  const { id, schema, marketId, scheme = branding.scheme } = params;
+  const { id, schema, marketId, scheme = 'lobehub' } = params;
 
   // Validate schema.identifier matches id
   if (schema.identifier !== id) {
@@ -183,7 +213,7 @@ export function generateRFCProtocolUrl(params: {
  *     identifier: 'edgeone-mcp',
  *     name: 'EdgeOne MCP',
  *     author: 'Higress Team',
- *     description: 'EdgeOne API integration for Panachat',
+ *     description: 'EdgeOne API integration for LobeChat',
  *     version: '1.0.0',
  *     config: {
  *       type: 'stdio',
@@ -193,6 +223,6 @@ export function generateRFCProtocolUrl(params: {
  *   },
  *   marketId: 'higress'
  * });
- * // Result: panachat://plugin/install?id=edgeone-mcp&schema=%7B%22identifier%22%3A...&marketId=higress
+ * // Result: lobehub://plugin/install?id=edgeone-mcp&schema=%7B%22identifier%22%3A...&marketId=higress
  * ```
  */

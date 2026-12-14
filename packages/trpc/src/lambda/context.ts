@@ -1,7 +1,9 @@
+import { WORK_TYPES_HEADER } from '@lobechat/const';
 import { type Context as OtContext } from '@lobechat/observability-otel/api';
-import { type ClientSecretPayload } from '@lobechat/types';
+import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
 import { parseClientMetadata } from '@lobechat/utils/server';
+import { TRPCError } from '@trpc/server';
 import { parse } from 'cookie';
 import debug from 'debug';
 import { type NextRequest } from 'next/server';
@@ -11,30 +13,29 @@ import { canUseWorkspaceApiKeys } from '@/business/server/workspaceApiKey';
 import { getServerDB } from '@/database/core/db-adaptor';
 import { ApiKeyModel } from '@/database/models/apiKey';
 import { PlatformAdminUserModel } from '@/database/models/platformAdminUser';
+import type { WorkTypeOptIn } from '@/database/models/work/registry';
 import { hasActiveWorkspaceMembership } from '@/database/models/workspace';
 import { ADMIN_SESSION_COOKIE, hashSessionToken } from '@/database/utils/operatorPassword';
+import { normalizeWorkspaceId } from '@/database/utils/workspace';
 import { authEnv, LOBE_CHAT_OIDC_AUTH_HEADER } from '@/envs/auth';
 import { extractTraceContext } from '@/libs/observability/traceparent';
 import { assertOIDCUserActive, isOIDCUserInactiveError } from '@/libs/oidc-provider/access-control';
 import { validateOIDCJWT } from '@/libs/oidc-provider/jwt';
+import {
+  type LlmRelayRequest,
+  readLlmRelayRequest,
+} from '@/server/modules/AgentRuntime/llmRelay/requestScope';
 import { isApiKeyExpired, validateApiKeyFormat } from '@/utils/apiKey';
+import { getRequestClientGeo, type RequestClientGeo } from '@/utils/requestClientGeo';
+import { getRequestClientIP } from '@/utils/requestClientIP';
+
+import { describeOIDCAuthFailure, setAuthFailureHeader } from '../utils/authFailure';
+import type { HeteroOperationCapability } from '../utils/internalJwt';
+import { HETERO_OPERATION_JWT_PURPOSE } from '../utils/internalJwt';
 
 // Create context logger namespace
 const log = debug('lobe-trpc:lambda:context');
 const LOBE_CHAT_API_KEY_HEADER = 'X-API-Key';
-
-const extractClientIp = (request: NextRequest): string | undefined => {
-  const forwardedFor = request.headers.get('x-forwarded-for');
-  if (forwardedFor) {
-    const ip = forwardedFor.split(',')[0]?.trim();
-    if (ip) return ip;
-  }
-
-  const realIp = request.headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp;
-
-  return undefined;
-};
 
 interface ValidatedApiKey {
   scopes: string[] | null;
@@ -85,6 +86,12 @@ export interface OIDCAuth {
 }
 
 export interface AuthContext {
+  // Add OIDC authentication information
+  /**
+   * The agent on whose behalf this call runs, used for attribution in durable
+   * records (e.g. who reassigned a task).
+   */
+  actingAgentId?: string | null;
   adminId?: string | null;
   /**
    * Set only when the request authenticated via an API key: the key's
@@ -92,19 +99,65 @@ export interface AuthContext {
    * request used another auth method and scope enforcement does not apply.
    */
   apiKeyScopes?: string[] | null;
+  /**
+   * Where the request came from, located by an edge the server verifies (`getRequestClientGeo`);
+   * `undefined` when none did. Never taken from client input.
+   */
+  clientGeo?: RequestClientGeo | null;
   clientIp?: string | null;
   clientMetadata?: ClientMetadata;
+  /**
+   * Set with `heteroOperationScope`: what the operation token was minted for,
+   * so a route open to several capabilities can tell which of its writes this
+   * token may make (`file.createFile` files acceptance evidence only for a
+   * Task run).
+   */
+  heteroOperationCapabilities?: HeteroOperationCapability[];
+  /**
+   * Set only when a `hetero-operation` token was let through to one of its
+   * routes (acceptance evidence, or tool-result image upload): the operation
+   * it was minted for. Those routes must keep their writes and reads on this
+   * operation — see `authorizeHeteroOperationEvidence`.
+   */
+  heteroOperationScope?: string;
   jwtPayload?: ClientSecretPayload | null;
+  /**
+   * The browser tab this request came from, when it subscribed a one-shot
+   * relay channel for the request's LLM calls (provider only reachable from
+   * the user's device). See `runWithLlmRelayRequest`.
+   */
+  llmRelay?: LlmRelayRequest;
   marketAccessToken?: string;
-  // Add OIDC authentication information
   oidcAuth?: OIDCAuth | null;
   oidcClientId?: string;
   resHeaders?: Headers;
+  /**
+   * Origin attribution for spend produced by this call, forwarded to the
+   * billing points the procedure reaches.
+   *
+   * SECURITY: never derived from request headers or any other client input —
+   * it decides who a charge is billed against, so a client could otherwise
+   * forge another user's attribution. Populated ONLY by a server-side
+   * `createCaller` (see the tool-execution server runtimes), where the values
+   * come from the already-authorized run context.
+   */
+  spendOrigin?: SpendOrigin;
   traceContext?: OtContext;
   userAgent?: string;
   userId?: string | null;
   workspaceId?: string | null;
+  workTypeOptIn?: WorkTypeOptIn;
 }
+
+const readWorkTypeOptIn = (headers: Headers): WorkTypeOptIn => {
+  const types = new Set(
+    (headers.get(WORK_TYPES_HEADER) ?? '').split(',').map((type) => type.trim()),
+  );
+  return {
+    ...(types.has('artboard') && { includeArtboardWorks: true }),
+    ...(types.has('file') && { includeFileWorks: true }),
+  };
+};
 
 /**
  * Inner function for `createContext` where we create the context.
@@ -112,33 +165,54 @@ export interface AuthContext {
  */
 export const createContextInner = async (params?: {
   adminId?: string | null;
+  /** See {@link AuthContext.actingAgentId} — server-side callers only. */
+  actingAgentId?: string | null;
   apiKeyScopes?: string[] | null;
+  authFailure?: string;
+  clientGeo?: RequestClientGeo | null;
   clientMetadata?: ClientMetadata;
   clientIp?: string | null;
+  llmRelay?: LlmRelayRequest;
   marketAccessToken?: string;
   oidcAuth?: OIDCAuth | null;
   oidcClientId?: string;
+  /** See {@link AuthContext.spendOrigin} — server-side callers only. */
+  spendOrigin?: SpendOrigin;
   traceContext?: OtContext;
   userAgent?: string;
   userId?: string | null;
+  workTypeOptIn?: WorkTypeOptIn;
   workspaceId?: string | null;
 }): Promise<AuthContext> => {
   log('createContextInner called with params: %O', params);
   const responseHeaders = new Headers();
+  if (params?.authFailure && !params.userId) {
+    setAuthFailureHeader(responseHeaders, params.authFailure);
+  }
 
   return {
     adminId: params?.adminId,
+    actingAgentId: params?.actingAgentId,
     apiKeyScopes: params?.apiKeyScopes,
+    clientGeo: params?.clientGeo,
     clientMetadata: params?.clientMetadata || { type: 'unknown' },
     clientIp: params?.clientIp,
+    llmRelay: params?.llmRelay,
     marketAccessToken: params?.marketAccessToken,
     oidcAuth: params?.oidcAuth,
     oidcClientId: params?.oidcClientId,
     resHeaders: responseHeaders,
+    spendOrigin: params?.spendOrigin,
     traceContext: params?.traceContext,
     userAgent: params?.userAgent,
     userId: params?.userId,
-    workspaceId: params?.workspaceId,
+    workTypeOptIn: params?.workTypeOptIn ?? {},
+    // A blank scope is not a workspace. Callers that "resolve" one (an empty
+    // header, a blank env var, a `?? ''` on the way through) would otherwise
+    // hand `''` to every model, and each write would fail on the `workspaces`
+    // foreign key instead of landing in personal data. `undefined` is how the
+    // rest of the context already spells "no workspace".
+    workspaceId: normalizeWorkspaceId(params?.workspaceId) ?? undefined,
   };
 };
 
@@ -150,6 +224,7 @@ export type LambdaContext = Awaited<ReturnType<typeof createContextInner>>;
  */
 export const createLambdaContext = async (request: NextRequest): Promise<LambdaContext> => {
   const clientMetadata = parseClientMetadata(request.headers);
+  const workTypeOptIn = readWorkTypeOptIn(request.headers);
 
   // Dev-only mock / debug header auth. Disabled on the control plane so a
   // published :3020 with NODE_ENV=development cannot elevate to platformAdmin
@@ -169,6 +244,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       adminId: process.env.AICO_MOCK_ADMIN_ID || undefined,
       clientMetadata,
       userId: process.env.MOCK_DEV_USER_ID,
+      workTypeOptIn,
     });
   }
 
@@ -176,7 +252,8 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
   // for API-response caching see https://trpc.io/docs/v11/caching
 
   const userAgent = request.headers.get('user-agent') || undefined;
-  const clientIp = extractClientIp(request);
+  const clientIp = getRequestClientIP(request.headers);
+  const clientGeo = getRequestClientGeo(request.headers);
 
   // get marketAccessToken from cookies
   const cookieHeader = request.headers.get('cookie');
@@ -188,11 +265,19 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
   log('marketAccessToken from cookie:', marketAccessToken ? '[HIDDEN]' : 'undefined');
   const workspaceId = request.headers.get('X-Workspace-Id')?.trim() || undefined;
 
+  // One-shot relay headers name one channel for one procedure: procedures of a
+  // batch would share it (and its call ids). The browser sends relayed calls
+  // unbatched, so a batch is never relayed.
+  const isBatch = request.nextUrl.searchParams.get('batch') === '1';
+
   const commonContext = {
+    clientGeo,
     clientMetadata,
     clientIp,
+    llmRelay: isBatch ? undefined : readLlmRelayRequest(request.headers),
     marketAccessToken,
     userAgent,
+    workTypeOptIn,
     workspaceId,
   };
 
@@ -305,14 +390,32 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     });
   }
 
+  // Keep workspace validation outside the authentication fallback handlers.
+  // Returning this promise (without awaiting it there) propagates access and DB
+  // errors instead of trying another identity.
+  const scopedContext = async (params: NonNullable<Parameters<typeof createContextInner>[0]>) => {
+    if (params.workspaceId && params.userId) {
+      const member = await hasActiveWorkspaceMembership(await getServerDB(), {
+        userId: params.userId,
+        workspaceId: params.workspaceId,
+      });
+      if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'Workspace access denied' });
+    }
+    return createContextInner({
+      ...params,
+      workspaceId: params.userId ? params.workspaceId : undefined,
+    });
+  };
   let userId;
   let oidcAuth;
+  let authFailure: string | undefined;
 
   // Prioritize checking for OIDC authentication (both standard Authorization and custom Oidc-Auth headers)
   if (authEnv.ENABLE_OIDC) {
     log('OIDC enabled, attempting OIDC authentication');
     const oidcAuthToken = request.headers.get(LOBE_CHAT_OIDC_AUTH_HEADER);
     log('Oidc-Auth header: %s', oidcAuthToken ? 'exists' : 'not found');
+    if (!oidcAuthToken) authFailure = 'no_token';
 
     try {
       if (oidcAuthToken) {
@@ -320,14 +423,26 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
         // so banned/deleted accounts cannot keep using an already-issued token.
         const tokenInfo = await validateOIDCJWT(oidcAuthToken);
 
+        const operationClaims =
+          tokenInfo.tokenData.purpose === HETERO_OPERATION_JWT_PURPOSE
+            ? {
+                capabilities: tokenInfo.payload.capabilities,
+                iss: tokenInfo.payload.iss,
+                model: tokenInfo.payload.model,
+                operation_id: tokenInfo.payload.operation_id,
+                provider_id: tokenInfo.payload.provider_id,
+                workspace_id: tokenInfo.payload.workspace_id,
+              }
+            : undefined;
         oidcAuth = {
           payload: tokenInfo.tokenData,
           ...tokenInfo.tokenData, // Spread payload into oidcAuth
+          ...operationClaims,
           sub: tokenInfo.userId, // Use tokenData as payload
         };
-        userId = tokenInfo.userId;
         const db = await getServerDB();
-        await assertOIDCUserActive(db, userId);
+        await assertOIDCUserActive(db, tokenInfo.userId);
+        userId = tokenInfo.userId;
         log('OIDC authentication successful, userId: %s', userId);
 
         const oidcClientId =
@@ -335,7 +450,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
 
         // If OIDC authentication is successful, return context immediately
         log('OIDC authentication successful, creating context and returning');
-        return createContextInner({
+        return scopedContext({
           oidcAuth,
           oidcClientId,
           ...commonContext,
@@ -347,8 +462,9 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       if (isOIDCUserInactiveError(error)) {
         log('OIDC user is inactive, rejecting request without fallback auth');
         console.error('OIDC authentication failed for inactive user:', error);
-        return createContextInner({
+        return scopedContext({
           ...commonContext,
+          authFailure: 'user_inactive',
           traceContext,
           userId: null,
         });
@@ -356,7 +472,8 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
 
       // If OIDC authentication fails, log error and continue with other authentication methods
       if (oidcAuthToken) {
-        log('OIDC authentication failed, error: %O', error);
+        authFailure = describeOIDCAuthFailure(error);
+        log('OIDC authentication failed (%s), error: %O', authFailure, error);
         console.error('OIDC authentication failed, trying other methods:', error);
       }
     }
@@ -378,8 +495,9 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       log('Better Auth authentication failed, no valid session');
     }
 
-    return createContextInner({
+    return scopedContext({
       ...commonContext,
+      authFailure,
       traceContext,
       userId,
     });
@@ -393,5 +511,5 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     'All authentication methods attempted, returning final context, userId: %s',
     userId || 'not authenticated',
   );
-  return createContextInner({ ...commonContext, traceContext, userId });
+  return scopedContext({ ...commonContext, authFailure, traceContext, userId });
 };

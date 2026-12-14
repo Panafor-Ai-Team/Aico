@@ -1,9 +1,9 @@
 import { Command } from 'commander';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerProjectCommand } from './project';
 
-const { mockClient } = vi.hoisted(() => ({
+const { mockClient, mockResolveWorkspaceId } = vi.hoisted(() => ({
   mockClient: {
     project: {
       acceptCompletion: { mutate: vi.fn() },
@@ -13,7 +13,6 @@ const { mockClient } = vi.hoisted(() => ({
       delete: { mutate: vi.fn() },
       detail: { query: vi.fn() },
       list: { query: vi.fn() },
-      moveTask: { mutate: vi.fn() },
       rejectCompletion: { mutate: vi.fn() },
       removeAgent: { mutate: vi.fn() },
       removeKnowledgeBase: { mutate: vi.fn() },
@@ -22,15 +21,22 @@ const { mockClient } = vi.hoisted(() => ({
       update: { mutate: vi.fn() },
       updateStatus: { mutate: vi.fn() },
     },
+    projectWorkingDirectory: {
+      getEnvironment: { query: vi.fn() },
+      updateEnvironment: { mutate: vi.fn() },
+    },
     task: { create: { mutate: vi.fn() } },
+    workspace: { getById: { query: vi.fn() } },
   },
+  mockResolveWorkspaceId: vi.fn(),
 }));
 
 vi.mock('../api/client', () => ({ getTrpcClient: vi.fn().mockResolvedValue(mockClient) }));
+vi.mock('../api/workspace', () => ({ resolveWorkspaceId: mockResolveWorkspaceId }));
+vi.mock('../settings', () => ({ resolveServerUrl: () => 'https://app.example.com' }));
 vi.mock('../utils/logger', () => ({
   log: { error: vi.fn(), info: vi.fn(), warn: vi.fn() },
 }));
-
 function createProgram() {
   const program = new Command();
   program.exitOverride();
@@ -41,7 +47,23 @@ function createProgram() {
 describe('project command', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockResolveWorkspaceId.mockReturnValue(undefined);
     vi.spyOn(console, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('links the project page in view --json output', async () => {
+    mockClient.project.detail.query.mockResolvedValue({
+      data: { project: { id: 'prj_1', name: 'Apollo' } },
+    });
+    await createProgram().parseAsync(['node', 'test', 'project', 'view', 'prj_1', '--json']);
+    expect(JSON.parse(vi.mocked(console.log).mock.calls.at(-1)![0])).toMatchObject({
+      project: { id: 'prj_1' },
+      url: 'https://app.example.com/project/prj_1',
+    });
   });
 
   it('creates a project', async () => {
@@ -63,6 +85,15 @@ describe('project command', () => {
       name: 'Apollo',
       visibility: 'private',
     });
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('https://app.example.com/project/prj_1'),
+    );
+  });
+
+  it('creates a project without an identifier', async () => {
+    mockClient.project.create.mutate.mockResolvedValue({ data: { id: 'prj_2' } });
+    await createProgram().parseAsync(['node', 'test', 'project', 'create', '--name', 'Apollo']);
+    expect(mockClient.project.create.mutate).toHaveBeenCalledWith({ name: 'Apollo' });
   });
 
   it('binds an agent with its project role', async () => {
@@ -86,7 +117,11 @@ describe('project command', () => {
   });
 
   it('creates a task directly in the project', async () => {
-    mockClient.task.create.mutate.mockResolvedValue({ data: { identifier: 'T-1' } });
+    mockResolveWorkspaceId.mockReturnValue('ws-1');
+    mockClient.workspace.getById.query.mockResolvedValue({ id: 'ws-1', slug: 'lobehub' });
+    mockClient.task.create.mutate.mockResolvedValue({
+      data: { id: 'task_1', identifier: 'T-1' },
+    });
     await createProgram().parseAsync([
       'node',
       'test',
@@ -106,6 +141,9 @@ describe('project command', () => {
       parentTaskId: undefined,
       projectId: 'prj_1',
     });
+    expect(console.log).toHaveBeenCalledWith(
+      expect.stringContaining('https://app.example.com/lobehub/task/T-1'),
+    );
   });
 
   it('requests and accepts human completion review', async () => {
@@ -125,6 +163,39 @@ describe('project command', () => {
     expect(mockClient.project.acceptCompletion.mutate).toHaveBeenCalledWith({
       comment: 'Approved',
       id: 'prj_1',
+    });
+  });
+});
+
+describe('project env edit', () => {
+  // Regression: `--add-repo <url[@ref]...>` was not variadic under commander, so
+  // the value arrived as a string and every character became a repository.
+  it('adds each --add-repo value as one repository, with its ref', async () => {
+    mockClient.projectWorkingDirectory.getEnvironment.query.mockResolvedValue({
+      data: { configuration: { sources: [] } },
+    });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+
+    await createProgram().parseAsync([
+      'node',
+      'test',
+      'project',
+      'env',
+      'edit',
+      'prj_1',
+      '--add-repo',
+      'https://github.com/acme/app@feature/foo',
+      'https://github.com/acme/lib',
+    ]);
+
+    expect(mockClient.projectWorkingDirectory.updateEnvironment.mutate).toHaveBeenCalledWith({
+      configuration: {
+        sources: [
+          { kind: 'git', ref: 'feature/foo', url: 'https://github.com/acme/app' },
+          { kind: 'git', url: 'https://github.com/acme/lib' },
+        ],
+      },
+      projectId: 'prj_1',
     });
   });
 });

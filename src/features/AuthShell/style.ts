@@ -1,8 +1,9 @@
-import { createStaticStyles } from 'antd-style';
+import { createStaticStyles } from '@lobehub/ui';
 
 export const styles = createStaticStyles(({ css, cssVar }) => ({
-  divider: css`
-    height: 24px;
+  embeddedContainer: css`
+    overflow: auto;
+    background: ${cssVar.colorBgContainer};
   `,
 
   innerContainerDark: css`

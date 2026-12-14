@@ -2,13 +2,14 @@ import { ErrorBoundary } from '@lobehub/ui';
 import { type PropsWithChildren } from 'react';
 import { memo } from 'react';
 
-import { useModelHasContextWindowToken } from '@/hooks/useModelHasContextWindowToken';
 import dynamic from '@/libs/next/dynamic';
+
+import { useShowContextWindow } from './useShowContextWindow';
 
 const LargeTokenContent = dynamic(() => import('./TokenTag'), { ssr: false });
 
 const Token = memo<PropsWithChildren>(({ children }) => {
-  const showTag = useModelHasContextWindowToken();
+  const showTag = useShowContextWindow();
 
   return showTag && children;
 });

@@ -10,12 +10,13 @@ import { type UsageLog } from '@/types/usage/usageRecord';
 import { formatNumber } from '@/utils/format';
 
 import { type UsageChartProps } from '../../../types';
+import { spendPrecision } from './computeSpend';
 
 const computeMonth = (
   data: UsageLog[],
 ): {
   calls: number | string;
-  spend: number | string;
+  spend: number;
 } => {
   if (!data || data?.length === 0) return { calls: 0, spend: 0 };
 
@@ -24,7 +25,7 @@ const computeMonth = (
 
   return {
     calls: formatNumber(calls),
-    spend: formatNumber(spend),
+    spend,
   };
 };
 
@@ -39,7 +40,7 @@ const MonthSpend = memo<UsageChartProps>(({ data, isLoading }) => {
       title={<TitleWithPercentage title={t('usage.cards.month.title')} />}
       statistic={{
         description: <Statistic title={t('usage.cards.month.modelCalls')} value={calls} />,
-        precision: 2,
+        precision: spendPrecision(spend),
         prefix: '$',
         value: spend,
       }}

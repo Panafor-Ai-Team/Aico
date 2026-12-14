@@ -148,7 +148,7 @@ const main = async () => {
   const upstreamFolder = extractMigrationsAtRef(repoRoot, upstreamRef);
 
   // The single journal every database and image before the split used (0000–0160).
-  const aicoToday = readTrack('aico-today', buildLegacyJournal(mainFolder, aicoFolder));
+
   const upstream = readTrack('upstream', upstreamFolder);
   const main = readTrack('main', mainFolder);
   const aicoOwn = readTrack('aico', aicoFolder);
@@ -156,8 +156,17 @@ const main = async () => {
   const tracks: MigrationTrack[] = [upstream, aicoOwn];
   // Today, before that merge: the two journals as shipped.
   const splitTracks: MigrationTrack[] = [main, aicoOwn];
+  // Releases since M1 ship upstream's 0131 and migrate the main track before Aico.
+  const legacy = main.entries.some(({ tag }) => tag === AICO_EQUIVALENT_OF_UPSTREAM_0131);
+  const todayTracks = legacy
+    ? [readTrack('aico-today', buildLegacyJournal(mainFolder, aicoFolder))]
+    : splitTracks;
+  const aicoToday = { name: 'today', entries: todayTracks.flatMap((track) => track.entries) };
   const equivalences = AICO_EQUIVALENCES;
-  if (equivalences[UPSTREAM_0131] !== whenOf(mainFolder, AICO_EQUIVALENT_OF_UPSTREAM_0131)) {
+  if (
+    legacy &&
+    equivalences[UPSTREAM_0131] !== whenOf(mainFolder, AICO_EQUIVALENT_OF_UPSTREAM_0131)
+  ) {
     throw new Error('AICO_EQUIVALENCES no longer points upstream 0131 at Aico 0134');
   }
 
@@ -177,6 +186,7 @@ const main = async () => {
       main: main.entries.length,
       upstream: upstream.entries.length,
     },
+    legacy,
     todayRef: todayRef ?? 'working tree',
     upstreamRef,
   };
@@ -184,7 +194,7 @@ const main = async () => {
   /** A database migrated the way Aico production is today. */
   const buildToday = async () => {
     const db = await createDb();
-    await runDualJournal({ executor: db.executor, skip, tracks: [aicoToday] });
+    await runDualJournal({ executor: db.executor, skip, tracks: todayTracks });
     return db;
   };
 
@@ -199,6 +209,23 @@ const main = async () => {
   {
     const db = await buildToday();
     const seedFailures = await seedBilling(db.executor);
+    // Exercise the bridge build on both schemas, including a rollback write
+    // beside a member-specific grant. Never relax the new partial indexes.
+    await db.executor.exec(
+      `ALTER TABLE resource_permissions ADD COLUMN IF NOT EXISTS user_id text`,
+    );
+    await db.executor.exec(
+      `INSERT INTO workspaces (id,slug,name,primary_owner_id) VALUES ('spike-ws','spike-ws','Spike','spike-user')`,
+    );
+    const grant = (level: string) =>
+      db.executor.query(
+        `INSERT INTO resource_permissions
+      (workspace_id, resource_type, resource_id, access_level) VALUES ('spike-ws','agent','a',$1)
+      ON CONFLICT (workspace_id, resource_type, resource_id) WHERE user_id IS NULL
+      DO UPDATE SET access_level = excluded.access_level`,
+        [level],
+      );
+    await grant('view');
     const before = await dataChecksums(db.executor);
     const report = await runDualJournal({ equivalences, executor: db.executor, skip, tracks });
     const after = await dataChecksums(db.executor);
@@ -215,7 +242,22 @@ const main = async () => {
       seedFailures,
       unknownRows: report.unknownRows.length,
     };
-    results.S4_oldImageAfterFullRun = { pending: oldImagePending };
+    await db.executor.exec(`INSERT INTO resource_permissions
+      (workspace_id,resource_type,resource_id,user_id,access_level) VALUES ('spike-ws','agent','a','spike-user','edit')`);
+    await grant('none');
+    const permissions = await db.executor.query(
+      `SELECT user_id,access_level FROM resource_permissions WHERE workspace_id='spike-ws' ORDER BY user_id NULLS FIRST`,
+    );
+    if (
+      permissions.length !== 2 ||
+      permissions[0].access_level !== 'none' ||
+      permissions[1].access_level !== 'edit'
+    )
+      throw new Error('Bridge overwrote member permission');
+    const rollback = await runDualJournal({ executor: db.executor, skip, tracks: todayTracks });
+    results.S4_oldImageAfterFullRun = {
+      pending: [...oldImagePending, ...rollback.applied, ...rollback.skipped],
+    };
     await db.close();
   }
 
@@ -358,7 +400,7 @@ const main = async () => {
     const previousImage = await runDualJournal({
       executor: db.executor,
       skip,
-      tracks: [aicoToday],
+      tracks: todayTracks,
     });
     results.S10_freshSplitInstall = {
       applied: first.applied.length + first.skipped.length,
@@ -432,7 +474,10 @@ const checkResults = (results: Record<string, any>, { aicoOwnCount }: { aicoOwnC
     `S2: fixtures failed to seed: ${s2.seedFailures.join('; ')}`,
   );
   expect(s2.unknownRows === 0, `S2: ${s2.unknownRows} ledger row(s) match no entry`);
-  expect(s2.equivalent.includes(UPSTREAM_0131), 'S2: upstream 0131 not satisfied by Aico 0134');
+  expect(
+    s2.equivalent.includes(UPSTREAM_0131) === results.legacy,
+    'S2: unexpected 0131 equivalence',
+  );
   expect(
     s2.drift.every((tag: string) => EXPECTED_UPSTREAM_DRIFT.has(tag)),
     `S2: unexpected drift ${s2.drift.join(', ')}`,

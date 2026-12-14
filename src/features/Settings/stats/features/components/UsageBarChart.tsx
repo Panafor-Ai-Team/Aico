@@ -1,17 +1,19 @@
 import { type BarChartProps } from '@lobehub/charts';
 import { BarChart, ChartTooltipFrame, ChartTooltipRow } from '@lobehub/charts';
-import { Flexbox, Text } from '@lobehub/ui';
-import { Divider } from 'antd';
+import { Divider, Flexbox, Text } from '@lobehub/ui';
 
-import { formatNumber, formatTokenNumber } from '@/utils/format';
+import { formatTokenNumber } from '@/utils/format';
+
+import { formatSpend } from '../usage/UsageCards/computeSpend';
 
 interface UsageBarChartProps extends BarChartProps {
   showType: 'spend' | 'token';
 }
 
-export const UsageBarChart = ({ ...props }: UsageBarChartProps) => (
+export const UsageBarChart = ({ showType, ...props }: UsageBarChartProps) => (
   <BarChart
     {...props}
+    valueFormatter={(num) => (showType === 'spend' ? formatSpend(num) : formatTokenNumber(num))}
     customTooltip={({ active, payload, label }) => {
       if (active && payload) {
         const sum = payload.reduce(
@@ -26,7 +28,7 @@ export const UsageBarChart = ({ ...props }: UsageBarChartProps) => (
               </Text>
               {sum !== 0 && (
                 <span style={{ fontWeight: 'bold' }}>
-                  {props.showType === 'spend' ? formatNumber(sum, 2) : formatTokenNumber(sum)}
+                  {showType === 'spend' ? formatSpend(sum) : formatTokenNumber(sum)}
                 </span>
               )}
             </Flexbox>
@@ -45,11 +47,7 @@ export const UsageBarChart = ({ ...props }: UsageBarChartProps) => (
                         color={color}
                         key={`id-${idx}`}
                         name={name}
-                        value={
-                          props.showType === 'spend'
-                            ? formatNumber(value, 2)
-                            : formatTokenNumber(value)
-                        }
+                        value={showType === 'spend' ? formatSpend(value) : formatTokenNumber(value)}
                       />
                     ) : null,
                   )}
@@ -61,8 +59,5 @@ export const UsageBarChart = ({ ...props }: UsageBarChartProps) => (
       }
       return null;
     }}
-    valueFormatter={(num) =>
-      props.showType === 'spend' ? formatNumber(num, 2) : formatTokenNumber(num)
-    }
   />
 );

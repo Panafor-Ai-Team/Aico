@@ -4,6 +4,7 @@ import type { BuiltinRenderProps } from '@lobechat/types';
 import { Avatar, Button, Flexbox, Tag } from '@lobehub/ui';
 import { CheckCircle, Download, Package, Search } from 'lucide-react';
 import { memo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { useAgentStore } from '@/store/agent';
@@ -17,6 +18,7 @@ interface ToolItemProps {
 }
 
 const ToolItem = memo<ToolItemProps>(({ tool }) => {
+  const { t } = useTranslation(['chat', 'common']);
   const { isAuthenticated, signIn } = useMarketAuth();
   const [localInstalling, setLocalInstalling] = useState(false);
 
@@ -46,7 +48,7 @@ const ToolItem = memo<ToolItemProps>(({ tool }) => {
     try {
       const isSuccess = await installMCPPlugin(tool.identifier);
       if (isSuccess) {
-        await togglePlugin(tool.identifier);
+        await togglePlugin(tool.identifier, true);
       }
     } finally {
       setLocalInstalling(false);
@@ -73,7 +75,7 @@ const ToolItem = memo<ToolItemProps>(({ tool }) => {
           <span style={{ fontWeight: 600 }}>{tool.name}</span>
           {tool.author && (
             <span style={{ color: 'var(--lobe-text-tertiary)', fontSize: 12 }}>
-              by {tool.author}
+              {t('agentBuilder.searchMarketTools.byAuthor', { author: tool.author })}
             </span>
           )}
         </Flexbox>
@@ -105,15 +107,15 @@ const ToolItem = memo<ToolItemProps>(({ tool }) => {
         {installed || tool.installed ? (
           <Flexbox horizontal align="center" gap={4} style={{ color: 'var(--lobe-success-6)' }}>
             <CheckCircle size={14} />
-            <span style={{ fontSize: 12 }}>Installed</span>
+            <span style={{ fontSize: 12 }}>{t('agentBuilder.searchMarketTools.installed')}</span>
           </Flexbox>
         ) : isInstalling ? (
-          <Button size="small" variant="filled" onClick={handleCancel}>
-            Cancel
+          <Button size="small" variant="secondary" onClick={handleCancel}>
+            {t('cancel', { ns: 'common' })}
           </Button>
         ) : (
-          <Button icon={<Download size={14} />} size="small" type="primary" onClick={handleInstall}>
-            Install
+          <Button icon={<Download size={14} />} size="small" onClick={handleInstall}>
+            {t('agentBuilder.searchMarketTools.install')}
           </Button>
         )}
       </Flexbox>
@@ -123,28 +125,35 @@ const ToolItem = memo<ToolItemProps>(({ tool }) => {
 
 const SearchMarketTools = memo<BuiltinRenderProps<SearchMarketToolsParams, SearchMarketToolsState>>(
   ({ pluginState }) => {
+    const { t } = useTranslation('chat');
     const { tools, totalCount, query } = pluginState || { tools: [], totalCount: 0 };
 
     if (!tools || tools.length === 0) {
       return (
         <Flexbox align="center" gap={8} style={{ color: 'var(--lobe-text-tertiary)', padding: 16 }}>
           <Search size={24} />
-          <span>No tools found{query ? ` for "${query}"` : ''}.</span>
+          <span>
+            {query
+              ? t('agentBuilder.searchMarketTools.noToolsFor', { query })
+              : t('agentBuilder.searchMarketTools.noTools')}
+          </span>
         </Flexbox>
       );
     }
 
-    const installedCount = tools.filter((t) => t.installed).length;
+    const installedCount = tools.filter((item) => item.installed).length;
 
     return (
       <Flexbox gap={12}>
         <Flexbox horizontal align="center" gap={8}>
           <Package size={16} style={{ color: 'var(--lobe-primary-6)' }} />
           <span style={{ fontWeight: 500 }}>
-            {query ? `Search results for "${query}"` : 'Available Tools'}
+            {query
+              ? t('agentBuilder.searchMarketTools.resultsFor', { query })
+              : t('agentBuilder.searchMarketTools.availableTools')}
           </span>
           <span style={{ color: 'var(--lobe-text-tertiary)', fontSize: 12 }}>
-            ({totalCount} total, {installedCount} installed)
+            {t('agentBuilder.searchMarketTools.summary', { installedCount, totalCount })}
           </span>
         </Flexbox>
         <Flexbox gap={8}>

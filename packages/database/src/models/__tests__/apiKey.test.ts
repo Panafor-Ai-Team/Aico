@@ -1,8 +1,14 @@
 // @vitest-environment node
+import {
+  API_KEY_PREFIX,
+  MAX_API_KEY_PREFIX_BYTES,
+  validateApiKeyFormat,
+} from '@lobechat/utils/apiKey';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { hashApiKey } from '@/utils/server/apiKeyHash';
+import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
+import { hashApiKey, hashApiKeyWithSecret } from '@/utils/server/apiKeyHash';
 
 import { getTestDB } from '../../core/getTestDB';
 import { apiKeys, users, workspaces } from '../../schemas';
@@ -15,10 +21,13 @@ const userId = 'api-key-model-test-user-id';
 const validKeyVaultsSecret = 'ofQiJCXLF8mYemwfMWLOHoHimlPu91YmLfU7YZ4lreQ=';
 
 let apiKeyModel: ApiKeyModel;
+let originalFallbackSecret: string | undefined;
 let originalKeyVaultsSecret: string | undefined;
 
 beforeEach(async () => {
+  originalFallbackSecret = process.env.KEY_VAULTS_FALLBACK_SECRET;
   originalKeyVaultsSecret = process.env.KEY_VAULTS_SECRET;
+  delete process.env.KEY_VAULTS_FALLBACK_SECRET;
   process.env.KEY_VAULTS_SECRET = validKeyVaultsSecret;
   apiKeyModel = new ApiKeyModel(serverDB, userId);
   await serverDB.delete(users);
@@ -28,7 +37,10 @@ beforeEach(async () => {
 afterEach(async () => {
   await serverDB.delete(users).where(eq(users.id, userId));
   await serverDB.delete(apiKeys).where(eq(apiKeys.userId, userId));
-  process.env.KEY_VAULTS_SECRET = originalKeyVaultsSecret;
+  if (originalFallbackSecret === undefined) delete process.env.KEY_VAULTS_FALLBACK_SECRET;
+  else process.env.KEY_VAULTS_FALLBACK_SECRET = originalFallbackSecret;
+  if (originalKeyVaultsSecret === undefined) delete process.env.KEY_VAULTS_SECRET;
+  else process.env.KEY_VAULTS_SECRET = originalKeyVaultsSecret;
 });
 
 describe('ApiKeyModel', () => {
@@ -46,7 +58,8 @@ describe('ApiKeyModel', () => {
       expect(result.enabled).toBe(params.enabled);
       // The stored record never carries the plaintext; the show-once reveal is
       // `createWithPlaintext` (DATA-009).
-      expect(result.key).not.toMatch(/^sk-lh-[\da-z]{16}$/);
+      expect(result.key).toBeDefined();
+      expect(validateApiKeyFormat(result.key)).toBe(false);
       expect(result.userId).toBe(userId);
 
       const apiKey = await serverDB.query.apiKeys.findFirst({
@@ -74,11 +87,30 @@ describe('ApiKeyModel', () => {
     it('reveals plaintext only through the explicit one-time create method', async () => {
       const created = await apiKeyModel.createWithPlaintext({ name: 'One-time Key' });
 
-      expect(created.key).toMatch(/^sk-lh-[\da-z]{16}$/);
+      expect(created.key.startsWith(API_KEY_PREFIX)).toBe(true);
+      expect(created.key.slice(API_KEY_PREFIX.length)).toMatch(/^[\da-z]{58}$/);
 
       const stored = await apiKeyModel.findById(created.id);
       expect(stored?.key).not.toBe(created.key);
       expect(stored?.key).toContain(':');
+    });
+
+    it.each([
+      ['ascii', 'p'.repeat(MAX_API_KEY_PREFIX_BYTES)],
+      ['multibyte', `${'界'.repeat(22)}p`],
+    ])('stores the longest supported %s-prefixed key in the key column', async (_, prefix) => {
+      const key = `${prefix}${'a'.repeat(32)}`;
+      const gateKeeper = await KeyVaultsGateKeeper.initWithEnvKey();
+      const encrypted = await gateKeeper.encrypt(key);
+
+      expect(encrypted).toHaveLength(256);
+
+      const [row] = await serverDB
+        .insert(apiKeys)
+        .values({ key: encrypted, keyHash: hashApiKey(key), name: 'Longest Key', userId })
+        .returning();
+
+      expect(row.key).toBe(encrypted);
     });
   });
 
@@ -267,7 +299,7 @@ describe('ApiKeyModel', () => {
   describe('findByKey', () => {
     it('should find API key by key value without custom hasher', async () => {
       // Use a valid hex format key since validateApiKeyFormat checks for hex pattern
-      const validKey = 'sk-lh-abcdef0123456789';
+      const validKey = `${API_KEY_PREFIX}abcdef0123456789`;
       await serverDB.insert(apiKeys).values({
         enabled: true,
         key: validKey,
@@ -283,6 +315,26 @@ describe('ApiKeyModel', () => {
       expect(found?.name).toBe('Test Key');
     });
 
+    it('finds a key hashed with the rotation fallback in static and scoped lookups', async () => {
+      const validKey = `${API_KEY_PREFIX}1234567890abcdef`;
+      const fallbackSecret = 'fallback-hash-secret';
+      process.env.KEY_VAULTS_FALLBACK_SECRET = fallbackSecret;
+      await serverDB.insert(apiKeys).values({
+        enabled: true,
+        key: validKey,
+        keyHash: hashApiKeyWithSecret(validKey, fallbackSecret),
+        name: 'Fallback Key',
+        userId,
+      });
+
+      await expect(ApiKeyModel.findByKey(serverDB, validKey)).resolves.toMatchObject({
+        name: 'Fallback Key',
+      });
+      await expect(apiKeyModel.findByKey(validKey)).resolves.toMatchObject({
+        name: 'Fallback Key',
+      });
+    });
+
     it('should return null for invalid key format', async () => {
       const found = await apiKeyModel.findByKey('invalid-key-format');
 
@@ -290,7 +342,7 @@ describe('ApiKeyModel', () => {
     });
 
     it('should return undefined for non-existent key', async () => {
-      const found = await apiKeyModel.findByKey('sk-lh-0123456789abcdef');
+      const found = await apiKeyModel.findByKey(`${API_KEY_PREFIX}0123456789abcdef`);
 
       expect(found).toBeUndefined();
     });
@@ -302,7 +354,7 @@ describe('ApiKeyModel', () => {
       futureDate.setFullYear(futureDate.getFullYear() + 1);
 
       // Use a valid hex format key
-      const validKey = 'sk-lh-0123456789abcdef';
+      const validKey = `${API_KEY_PREFIX}0123456789abcdef`;
       await serverDB.insert(apiKeys).values({
         enabled: true,
         expiresAt: futureDate,
@@ -319,7 +371,7 @@ describe('ApiKeyModel', () => {
 
     it('should validate enabled key without expiration with valid hex format', async () => {
       // Use a valid hex format key
-      const validKey = 'sk-lh-fedcba9876543210';
+      const validKey = `${API_KEY_PREFIX}fedcba9876543210`;
       await serverDB.insert(apiKeys).values({
         enabled: true,
         key: validKey,
@@ -334,13 +386,13 @@ describe('ApiKeyModel', () => {
     });
 
     it('should reject non-existent key', async () => {
-      const isValid = await apiKeyModel.validateKey('sk-lh-0123456789abcdef');
+      const isValid = await apiKeyModel.validateKey(`${API_KEY_PREFIX}0123456789abcdef`);
 
       expect(isValid).toBe(false);
     });
 
     it('should reject disabled key', async () => {
-      const validKey = 'sk-lh-1111111111111111';
+      const validKey = `${API_KEY_PREFIX}1111111111111111`;
       await serverDB.insert(apiKeys).values({
         enabled: false,
         key: validKey,
@@ -358,7 +410,7 @@ describe('ApiKeyModel', () => {
       const pastDate = new Date();
       pastDate.setFullYear(pastDate.getFullYear() - 1);
 
-      const validKey = 'sk-lh-2222222222222222';
+      const validKey = `${API_KEY_PREFIX}2222222222222222`;
       await serverDB.insert(apiKeys).values({
         enabled: true,
         expiresAt: pastDate,

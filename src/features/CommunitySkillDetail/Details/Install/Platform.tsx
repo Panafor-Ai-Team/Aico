@@ -1,23 +1,45 @@
 'use client';
 
 import { BRANDING_NAME } from '@lobechat/business-const';
-import { AGENT_CHAT_URL, DEFAULT_INBOX_AVATAR, OFFICIAL_SITE } from '@lobechat/const';
+import { AGENT_CHAT_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import { Claude, Cline, Cursor, OpenAI } from '@lobehub/icons';
-import { Avatar, Block, Flexbox, Highlighter, Icon, Markdown, Text } from '@lobehub/ui';
-import { Button, Select, Tabs } from '@lobehub/ui/base-ui';
-import { Divider } from 'antd';
-import { createStaticStyles, cx } from 'antd-style';
+import {
+  Avatar,
+  Block,
+  Button,
+  // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Highlighter renders its pre without a slot
+  createStaticStyles,
+  Divider,
+  Flexbox,
+  Highlighter,
+  Icon,
+  Select,
+  Tabs,
+  Text,
+} from '@lobehub/ui';
 import { BotIcon, UserRoundIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
 import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
+import { densityVars } from '@/styles/densityVars';
 
 import { useDetailActionContext } from '../../DetailProvider';
+import { getSkillInstallPrompt, getSkillInstructionsUrl } from './getSkillInstructionsUrl';
 import VsCodeIcon from './VsCodeIcon';
+
+const fallback = createStaticStyles(({ css }) => ({
+  lite: css`
+    pre {
+      padding: ${densityVars.contentGap} !important;
+    }
+  `,
+}));
 
 const Title = ({ children }: { children?: React.ReactNode }) => (
   <Text as={'h3'} fontSize={16} style={{ margin: 0, paddingInline: 8 }} weight={600}>
@@ -35,14 +57,6 @@ enum PlatformType {
   LobeHub = 'lobehub',
   VsCode = 'vscode',
 }
-
-export const styles = createStaticStyles(({ css }) => ({
-  lite: css`
-    pre {
-      padding: 12px !important;
-    }
-  `,
-}));
 
 interface PlatformProps {
   downloadUrl?: string;
@@ -75,9 +89,9 @@ const genInstallCommand = (identifier?: string, platform?: PlatformType) => {
       return `npx -y @lobehub/market-cli skills install ${id} --agent ${agentMap[platform]}`;
     }
     default: {
-      return `# Recommended for LobeHub users:
+      return `# Recommended for ${BRANDING_NAME} users:
 # Open the marketplace page and install with one click:
-# https://lobechat.com/community/skills/${id}`;
+# ${getSkillInstructionsUrl(id)}`;
     }
   }
 };
@@ -191,7 +205,7 @@ const Platform = memo<PlatformProps>(
 
     const command = genInstallCommand(identifier, active);
 
-    const agentPrompt = `Curl ${OFFICIAL_SITE}/skills/${identifier}/skill.md, then follow the instructions to set up ${BRANDING_NAME} Skills Marketplace and install the skill. Once installed, read the SKILL.md file in the installed directory and follow its instructions to complete the task.`;
+    const agentPrompt = getSkillInstallPrompt(identifier || '<skill-identifier>');
 
     const handleUseOnLobeAI = useCallback(() => {
       if (!inboxAgentId) return;
@@ -244,7 +258,7 @@ const Platform = memo<PlatformProps>(
             <Highlighter
               fullFeatured
               wrap
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={expandCodeByDefault ?? false}
               fileName={'Agent prompt'}
               language={'bash'}
@@ -258,7 +272,7 @@ const Platform = memo<PlatformProps>(
                 block
                 icon={<Avatar avatar={DEFAULT_INBOX_AVATAR} size={18} />}
                 size={'large'}
-                type={'primary'}
+                variant={'primary'}
                 onClick={handleUseOnLobeAI}
               >
                 {t('skills.details.sidebar.agent.useOnLobeAI')}
@@ -300,10 +314,10 @@ const Platform = memo<PlatformProps>(
               {!lite && <Title>{t('skills.details.sidebar.platform.title', { platform })}</Title>}
               <Markdown variant={'chat'}>{steps}</Markdown>
             </Flexbox>
-            {lite && <Divider dashed style={{ margin: 0 }} />}
+            {lite && <Divider dashed />}
             <Highlighter
               fullFeatured
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={expandCodeByDefault ?? false}
               fileName={t('skills.details.sidebar.installCommand')}
               language={'bash'}
@@ -312,10 +326,10 @@ const Platform = memo<PlatformProps>(
             >
               {command}
             </Highlighter>
-            {lite && <Divider dashed style={{ margin: 0 }} />}
+            {lite && <Divider dashed />}
             <Highlighter
               fullFeatured
-              className={cx(lite && styles.lite)}
+              className={lite ? fallback.lite : undefined}
               defaultExpand={false}
               fileName={t('skills.details.sidebar.directoryLayout')}
               language={'text'}
@@ -327,16 +341,16 @@ const Platform = memo<PlatformProps>(
                 resourcesHint: t('skills.details.sidebar.platform.layout.resourcesHint'),
               })}
             </Highlighter>
-            {downloadUrl && (
+            {productLink(downloadUrl) && (
               <>
-                <Divider dashed style={{ margin: 0 }} />
+                <Divider dashed />
                 <Flexbox padding={8}>
                   <Button
                     block
                     href={downloadUrl}
                     size={'large'}
                     target={'_blank'}
-                    type={'primary'}
+                    variant={'primary'}
                   >
                     {t('skills.details.sidebar.downloadSkill')}
                   </Button>

@@ -13,7 +13,7 @@ describe('getCanonicalUrl', () => {
   beforeEach(() => {
     // 在每个测试前重置 process.env
     vi.resetModules();
-    process.env = { ...originalEnv };
+    process.env = { ...originalEnv, APP_URL: 'https://chat.example.org' };
   });
 
   afterEach(() => {
@@ -27,8 +27,8 @@ describe('getCanonicalUrl', () => {
 
     const { getCanonicalUrl } = await import('./url'); // 动态导入以获取最新的环境变量状态
     const result = getCanonicalUrl('path', 'to', 'page');
-    expect(result).toBe('https://lobechat.com/path/to/page');
-    expect(urlJoin).toHaveBeenCalledWith('https://lobechat.com', 'path', 'to', 'page');
+    expect(result).toBe('https://chat.example.org/path/to/page');
+    expect(urlJoin).toHaveBeenCalledWith('https://chat.example.org', 'path', 'to', 'page');
   });
 
   it('should return correct URL for Vercel preview environment', async () => {
@@ -48,14 +48,14 @@ describe('getCanonicalUrl', () => {
 
     const { getCanonicalUrl } = await import('./url'); // 动态导入
     const result = getCanonicalUrl('path', 'to', 'page');
-    expect(result).toBe('https://lobechat.com/path/to/page');
-    expect(urlJoin).toHaveBeenCalledWith('https://lobechat.com', 'path', 'to', 'page');
+    expect(result).toBe('https://chat.example.org/path/to/page');
+    expect(urlJoin).toHaveBeenCalledWith('https://chat.example.org', 'path', 'to', 'page');
   });
 
   it('should work correctly without additional path arguments', async () => {
     const { getCanonicalUrl } = await import('./url'); // 动态导入
     const result = getCanonicalUrl();
-    expect(result).toBe('https://lobechat.com');
-    expect(urlJoin).toHaveBeenCalledWith('https://lobechat.com');
+    expect(result).toBe('https://chat.example.org');
+    expect(urlJoin).toHaveBeenCalledWith('https://chat.example.org');
   });
 });

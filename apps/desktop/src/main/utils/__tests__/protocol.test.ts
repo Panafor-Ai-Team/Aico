@@ -1,36 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { McpSchema } from '../../types/protocol';
 import { generateRFCProtocolUrl, getProtocolScheme, parseProtocolUrl } from '../protocol';
 
-const env = vi.hoisted(() => ({ channel: undefined as string | undefined, dev: false }));
-vi.mock('@/env', () => ({ getDesktopEnv: () => ({ UPDATE_CHANNEL: env.channel }) }));
-vi.mock('@/utils/platform', () => ({ dev: () => env.dev }));
+const desktopEnv = vi.hoisted(() => ({
+  DESKTOP_PROTOCOL_SCHEME: undefined as string | undefined,
+}));
+
+vi.mock('@/env', () => ({ getDesktopEnv: () => desktopEnv }));
+
+afterEach(() => {
+  desktopEnv.DESKTOP_PROTOCOL_SCHEME = undefined;
+});
 
 describe('Protocol', () => {
-  it.each([
-    ['stable', 'panachat'],
-    ['beta', 'panachat-beta'],
-    ['canary', 'panachat-canary'],
-    ['nightly', 'panachat-nightly'],
-  ])('registers and parses the %s release scheme', (channel, scheme) => {
-    env.channel = channel;
-    expect(getProtocolScheme()).toBe(scheme);
-    expect(parseProtocolUrl(`${scheme}://plugin/install`)).toMatchObject({
-      action: 'install',
-      urlType: 'plugin',
-    });
-  });
-
-  it('keeps development deep links separate from installed app links', () => {
-    env.dev = true;
-    try {
-      expect(getProtocolScheme()).toBe('panachat-dev');
-    } finally {
-      env.dev = false;
-    }
-  });
-
   describe('generateRFCProtocolUrl', () => {
     it('should generate valid RFC protocol URL for stdio type', () => {
       const schema: McpSchema = {
@@ -54,7 +37,7 @@ describe('Protocol', () => {
         marketId: 'higress',
       });
 
-      expect(url).toMatch(/^panachat:\/\/plugin\/install\?/);
+      expect(url).toMatch(/^lobehub:\/\/plugin\/install\?/);
       expect(url).toContain('id=edgeone-mcp');
       expect(url).toContain('marketId=higress');
 
@@ -89,7 +72,7 @@ describe('Protocol', () => {
         marketId: 'smithery',
       });
 
-      expect(url).toMatch(/^panachat:\/\/plugin\/install\?/);
+      expect(url).toMatch(/^lobehub:\/\/plugin\/install\?/);
       expect(url).toContain('id=awesome-api');
       expect(url).toContain('marketId=smithery');
     });
@@ -128,7 +111,7 @@ describe('Protocol', () => {
       const url = generateRFCProtocolUrl({
         id: 'test-mcp',
         schema,
-        marketId: 'panachat',
+        marketId: 'lobehub',
       });
 
       const parsed = parseProtocolUrl(url);
@@ -138,7 +121,7 @@ describe('Protocol', () => {
       expect(parsed?.action).toBe('install');
       expect(parsed?.params.type).toBe('mcp');
       expect(parsed?.params.id).toBe('test-mcp');
-      expect(parsed?.params.marketId).toBe('panachat');
+      expect(parsed?.params.marketId).toBe('lobehub');
       expect(parsed?.originalUrl).toBe(url);
 
       // Verify that the schema can be parsed
@@ -152,7 +135,7 @@ describe('Protocol', () => {
     });
 
     it('should parse URLs with any action', () => {
-      const result = parseProtocolUrl('panachat://plugin/configure?id=test');
+      const result = parseProtocolUrl('lobehub://plugin/configure?id=test');
       expect(result).toBeTruthy();
       expect(result?.urlType).toBe('plugin');
       expect(result?.action).toBe('configure');
@@ -160,7 +143,7 @@ describe('Protocol', () => {
     });
 
     it('should parse URLs with any query parameters', () => {
-      const result = parseProtocolUrl('panachat://plugin/install?custom=value&another=param');
+      const result = parseProtocolUrl('lobehub://plugin/install?custom=value&another=param');
       expect(result).toBeTruthy();
       expect(result?.urlType).toBe('plugin');
       expect(result?.action).toBe('install');
@@ -169,7 +152,7 @@ describe('Protocol', () => {
     });
 
     it('should handle URLs without query parameters', () => {
-      const result = parseProtocolUrl('panachat://plugin/install');
+      const result = parseProtocolUrl('lobehub://plugin/install');
       expect(result).toBeTruthy();
       expect(result?.urlType).toBe('plugin');
       expect(result?.action).toBe('install');
@@ -177,7 +160,7 @@ describe('Protocol', () => {
     });
 
     it('should return null for URLs without action', () => {
-      const result = parseProtocolUrl('panachat://plugin/');
+      const result = parseProtocolUrl('lobehub://plugin/');
       expect(result).toBeNull();
     });
   });
@@ -211,10 +194,10 @@ describe('Protocol', () => {
 
     it('should handle different protocol schemes', () => {
       const testCases = [
-        'panachat://plugin/install?test=value',
-        'panachat-dev://plugin/install?test=value',
-        'panachat-beta://plugin/install?test=value',
-        'panachat-nightly://plugin/install?test=value',
+        'lobehub://plugin/install?test=value',
+        'lobehub-dev://plugin/install?test=value',
+        'lobehub-beta://plugin/install?test=value',
+        'lobehub-nightly://plugin/install?test=value',
       ];
 
       testCases.forEach((url) => {
@@ -226,11 +209,36 @@ describe('Protocol', () => {
         expect(parsed?.originalUrl).toBe(url);
       });
     });
+  });
 
-    it('should ignore links for the upstream LobeHub app scheme', () => {
-      // Panachat must not handle lobehub:// links: an installed LobeHub app owns that scheme.
-      expect(parseProtocolUrl('lobehub://plugin/install?test=value')).toBeNull();
-      expect(parseProtocolUrl('lobehub-nightly://plugin/install?test=value')).toBeNull();
+  describe('distribution scheme override', () => {
+    it('uses the configured scheme instead of the channel heuristics', () => {
+      desktopEnv.DESKTOP_PROTOCOL_SCHEME = 'acme';
+
+      expect(getProtocolScheme()).toBe('acme');
+    });
+
+    it('accepts deep links on the configured scheme', () => {
+      desktopEnv.DESKTOP_PROTOCOL_SCHEME = 'acme';
+
+      expect(parseProtocolUrl('acme://plugin/install?id=figma')).toMatchObject({
+        action: 'install',
+        urlType: 'plugin',
+      });
+    });
+
+    it('matches a mixed-case override against the lowercased scheme URL parsing yields', () => {
+      desktopEnv.DESKTOP_PROTOCOL_SCHEME = 'Acme';
+
+      expect(getProtocolScheme()).toBe('acme');
+      expect(parseProtocolUrl('Acme://plugin/install?id=figma')).toMatchObject({
+        action: 'install',
+        urlType: 'plugin',
+      });
+    });
+
+    it('still rejects schemes that are neither upstream nor configured', () => {
+      expect(parseProtocolUrl('acme://plugin/install?id=figma')).toBeNull();
     });
   });
 });

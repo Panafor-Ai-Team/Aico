@@ -1,14 +1,14 @@
 'use client';
 
-import { Block, Flexbox, Text } from '@lobehub/ui';
-import { Button, toast } from '@lobehub/ui/base-ui';
-import { Form, Input } from 'antd';
+import { Block, Button, Flexbox, Input, InputPassword, Text, toast } from '@lobehub/ui';
+import { Form, useForm } from '@lobehub/ui/form';
 import { ShieldIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { resolveAicoErrorMessage } from '@/business/client/resolveAicoErrorMessage';
 import { aicoPanelStyles } from '@/features/AicoPanels';
+import { EMAIL_REGEX } from '@/features/Auth/SignIn/SignInEmailStep';
 import AuthLangButton from '@/features/AuthShell/AuthLangButton';
 
 interface LoginFormValues {
@@ -18,7 +18,6 @@ interface LoginFormValues {
 
 const ControlPlaneLogin = () => {
   const { t } = useTranslation('aico');
-  const [form] = Form.useForm<LoginFormValues>();
   const [loading, setLoading] = useState(false);
 
   const onFinish = async (values: LoginFormValues) => {
@@ -53,6 +52,13 @@ const ControlPlaneLogin = () => {
     }
   };
 
+  const form = useForm<LoginFormValues>({
+    initialValues: { email: '', password: '' },
+    onSubmit: (values) => {
+      void onFinish(values);
+    },
+  });
+
   return (
     <Flexbox
       className={aicoPanelStyles.page}
@@ -73,21 +79,20 @@ const ControlPlaneLogin = () => {
       </Flexbox>
 
       <Block className={aicoPanelStyles.section} variant="outlined">
-        <Form form={form} layout="vertical" requiredMark={false} onFinish={onFinish}>
-          <Form.Item
+        <Form form={form} layout="vertical" variant="plain">
+          <Form.Field
+            required
             label={t('platform.loginEmail')}
             name="email"
-            rules={[{ required: true, type: 'email' }]}
+            validate={(value: string) => {
+              if (!value || !EMAIL_REGEX.test(value.trim())) return t('platform.loginEmail');
+            }}
           >
             <Input autoFocus autoComplete="username" size="large" type="email" />
-          </Form.Item>
-          <Form.Item
-            label={t('platform.loginPassword')}
-            name="password"
-            rules={[{ required: true }]}
-          >
-            <Input.Password autoComplete="current-password" size="large" />
-          </Form.Item>
+          </Form.Field>
+          <Form.Field required label={t('platform.loginPassword')} name="password">
+            <InputPassword autoComplete="current-password" size="large" />
+          </Form.Field>
           <Button block htmlType="submit" loading={loading} type="primary">
             {t('platform.loginSubmit')}
           </Button>

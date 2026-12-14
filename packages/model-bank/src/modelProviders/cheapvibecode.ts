@@ -7,6 +7,7 @@ const CheapVibeCode: ModelProviderCard = {
   checkModel: 'gpt-5.6-luna',
   description:
     'An OpenAI-compatible gateway offering frontier models from OpenAI, Anthropic, Google, xAI and others, priced as a coefficient on a shared token unit rather than per-model USD rates.',
+  enabled: true,
   id: 'cheapvibecode',
   modelList: { showModelFetcher: true },
   modelsUrl: 'https://cheapvibecode.ru',

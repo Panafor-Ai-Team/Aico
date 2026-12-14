@@ -5,11 +5,16 @@ import { businessFileTransferStorageCheck } from '@/business/server/lambda-route
 import { withScopedPermission } from '@/business/server/trpc-middlewares/rbacPermission';
 import { wsCompatProcedure } from '@/business/server/trpc-middlewares/workspaceAuth';
 import { serverDBEnv } from '@/config/db';
+import { DocumentModel } from '@/database/models/document';
+import { FileModel } from '@/database/models/file';
 import { KnowledgeBaseModel } from '@/database/models/knowledgeBase';
 import { ResourcePermissionModel } from '@/database/models/resourcePermission';
-import { DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
+import { AgentSpaceRepository } from '@/database/repositories/agentSpace';
+import { KnowledgeRepo } from '@/database/repositories/knowledge';
+import { DEDICATED_KNOWLEDGE_BASE_TYPES, DEFAULT_RESOURCE_ACCESS_LEVELS } from '@/database/schemas';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { getServerFeatureFlagsStateFromRuntimeConfig } from '@/server/featureFlags';
 import { FileService } from '@/server/services/file';
 import {
   getWorkspaceScopedPermissionMatches,
@@ -23,10 +28,69 @@ import {
   isWorkspaceNonOwner,
 } from './_helpers/assertWorkspaceRowManageable';
 import {
+  assertContentsNotInRestrictedKnowledgeBase,
   assertKnowledgeBaseBrowsable,
   filterRestrictedKnowledgeBases,
   getUseLevelKnowledgeBaseIds,
 } from './_helpers/knowledgeBaseAccess';
+
+/**
+ * Presentation metadata only. Deliberately NOT `insertKnowledgeBasesSchema.partial()`:
+ * that carries `id`, `userId`, `workspaceId` and `visibility`, and a shared
+ * knowledge base is now editable by any member holding `edit` access rather than
+ * only by its creator. Without this narrowing such a member could reassign the
+ * row, move it to another workspace, or take it private — bypassing the
+ * creator-only transfer and publish/make-private procedures and putting the
+ * library out of its own creator's reach. Mirrors the OpenAPI
+ * `UpdateKnowledgeBaseSchema` surface.
+ */
+const updatableKnowledgeBaseFields = z.object({
+  avatar: z.string().nullish(),
+  /** Cover image (preset key or uploaded URL); `null` restores the generated default. */
+  cover: z.string().nullish(),
+  description: z.string().nullish(),
+  name: z.string().optional(),
+});
+
+/**
+ * The cover lives in the `settings` jsonb next to other library settings, so an
+ * edit merges into the stored object instead of replacing it.
+ */
+export const mergeKnowledgeBaseCover = (
+  settings: unknown,
+  cover: string | null | undefined,
+): Record<string, unknown> => {
+  const { cover: _previous, ...rest } = (settings as Record<string, unknown> | null) ?? {};
+  return cover ? { ...rest, cover } : rest;
+};
+
+const assertKnowledgeItemsAccessible = async (
+  ctx: {
+    documentModel: DocumentModel;
+    fileModel: FileModel;
+    serverDB: ConstructorParameters<typeof DocumentModel>[0];
+    userId: string;
+    workspaceId?: string | null;
+  },
+  ids: string[],
+): Promise<void> => {
+  const uniqueIds = [...new Set(ids)];
+  const documentIds = uniqueIds.filter((id) => id.startsWith('docs_'));
+  const fileIds = uniqueIds.filter((id) => !id.startsWith('docs_'));
+  const [documents, files] = await Promise.all([
+    ctx.documentModel.findByIds(documentIds),
+    ctx.fileModel.findByIds(fileIds),
+  ]);
+
+  if (documents.length + files.length !== uniqueIds.length) {
+    throw new TRPCError({
+      code: 'NOT_FOUND',
+      message: 'One or more resources were not found or are not accessible',
+    });
+  }
+
+  await assertContentsNotInRestrictedKnowledgeBase(ctx, uniqueIds);
+};
 
 const knowledgeBaseProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -34,20 +98,44 @@ const knowledgeBaseProcedure = wsCompatProcedure.use(serverDatabase).use(async (
 
   return opts.next({
     ctx: {
+      documentModel: new DocumentModel(ctx.serverDB, ctx.userId, wsId),
+      fileModel: new FileModel(ctx.serverDB, ctx.userId, wsId),
       knowledgeBaseModel: new KnowledgeBaseModel(ctx.serverDB, ctx.userId, wsId),
+      knowledgeRepo: new KnowledgeRepo(ctx.serverDB, ctx.userId, wsId),
     },
   });
 });
+
+/** A dedicated space follows its agent or project; it is never removed or moved on its own. */
+const assertNotDedicatedKnowledgeBase = (knowledgeBase: { type: string | null }) => {
+  if ((DEDICATED_KNOWLEDGE_BASE_TYPES as readonly (string | null)[]).includes(knowledgeBase.type)) {
+    throw new TRPCError({
+      code: 'FORBIDDEN',
+      message: 'This knowledge base belongs to an agent or project',
+    });
+  }
+};
 
 export const knowledgeBaseRouter = router({
   addFilesToKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:update'))
     .input(z.object({ ids: z.array(z.string()), knowledgeBaseId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      // KB file membership is not in the co-edit list — creator/owner only.
       const kb = await ctx.knowledgeBaseModel.findById(input.knowledgeBaseId);
       if (!kb) throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
-      assertWorkspaceRowManageable(ctx, kb.userId, 'knowledge base');
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+        userId: kb.userId,
+        visibility: kb.visibility ?? null,
+        workspaceId: kb.workspaceId ?? null,
+      });
+      // A library is a directory of references, not a container that makes its
+      // contents uniform: who can see a row is decided by the row's own
+      // `visibility`, which is what every listing already filters on. This
+      // entry used to additionally demand `item.visibility === kb.visibility`,
+      // which blocked the ordinary "file the draft now, share it when it's
+      // ready" move while doing nothing to stop the same state being reached by
+      // adding first and flipping visibility afterwards.
+      await assertKnowledgeItemsAccessible(ctx, input.ids);
 
       try {
         return await ctx.knowledgeBaseModel.addFilesToKnowledgeBase(
@@ -67,11 +155,37 @@ export const knowledgeBaseRouter = router({
       }
     }),
 
+  reorderKnowledgeItems: knowledgeBaseProcedure
+    .use(withScopedPermission('knowledge_base:update'))
+    .input(
+      z.object({
+        knowledgeBaseId: z.string(),
+        dragIds: z.array(z.string()).min(1).max(10_000),
+        targetId: z.string(),
+        position: z.enum(['before', 'after']),
+        parentId: z.string().nullable(),
+        sorter: z.enum(['custom', 'name', 'createdAt', 'size', 'updatedAt']).optional(),
+        sortType: z.enum(['desc', 'asc']).optional(),
+      }),
+    )
+    .mutation(async ({ input, ctx }) => {
+      const kb = await ctx.knowledgeBaseModel.findById(input.knowledgeBaseId);
+      if (!kb) throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+        userId: kb.userId,
+        visibility: kb.visibility ?? null,
+        workspaceId: kb.workspaceId ?? null,
+      });
+      await assertKnowledgeItemsAccessible(ctx, [...input.dragIds, input.targetId]);
+      return ctx.knowledgeRepo.reorderItems(input);
+    }),
+
   createKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:create'))
     .input(
       z.object({
         avatar: z.string().optional(),
+        cover: z.string().optional(),
         description: z.string().optional(),
         name: z.string(),
         visibility: z.enum(['private', 'public']).optional(),
@@ -82,6 +196,7 @@ export const knowledgeBaseRouter = router({
         avatar: input.avatar,
         description: input.description,
         name: input.name,
+        settings: input.cover ? { cover: input.cover } : undefined,
         visibility: input.visibility,
       });
 
@@ -106,6 +221,7 @@ export const knowledgeBaseRouter = router({
           message: 'Knowledge base not found',
         });
       }
+      assertWorkspaceRowManageable(ctx, knowledgeBase.userId, 'knowledge base');
 
       if (input.targetWorkspaceId) {
         const canWriteTarget = await hasWorkspaceScopedPermission({
@@ -260,19 +376,27 @@ export const knowledgeBaseRouter = router({
   removeAllKnowledgeBases: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:delete'))
     .mutation(async ({ ctx }) => {
-      // Workspace clear-all is caller-scoped for every role — owners included
-      // (per docs/usage/workspace-permissions: bulk actions only affect
-      // caller-created content).
-      const restrictToCreator = !!ctx.workspaceId;
-
-      const result = await ctx.knowledgeBaseModel.deleteAllWithFiles(
-        serverDBEnv.REMOVE_GLOBAL_FILE,
-        { restrictToCreator },
+      const knowledgeBases = await filterRestrictedKnowledgeBases(
+        ctx,
+        await ctx.knowledgeBaseModel.query(),
       );
-
-      if (result.deletedFiles.length > 0) {
+      // Delete sequentially so a file shared by multiple target libraries is
+      // re-evaluated after each membership disappears. Parallel preflights can
+      // classify it as shared in every call and leave it orphaned.
+      const results = [];
+      for (const knowledgeBase of knowledgeBases) {
+        results.push(
+          await ctx.knowledgeBaseModel.deleteWithFiles(
+            knowledgeBase.id,
+            serverDBEnv.REMOVE_GLOBAL_FILE,
+          ),
+        );
+      }
+      const deletedFiles = results.flatMap((result) => result.deletedFiles);
+      const urls = deletedFiles.map((file) => file.url).filter(Boolean) as string[];
+      if (urls.length > 0) {
         const fileService = new FileService(ctx.serverDB, ctx.userId, ctx.workspaceId ?? undefined);
-        await fileService.deleteStorageForRemovedFiles(result.deletedFiles);
+        await fileService.deleteStorageForRemovedFiles(deletedFiles);
       }
     }),
 
@@ -280,27 +404,52 @@ export const knowledgeBaseRouter = router({
     .use(withScopedPermission('knowledge_base:update'))
     .input(z.object({ ids: z.array(z.string()), knowledgeBaseId: z.string() }))
     .mutation(async ({ input, ctx }) => {
-      // KB file membership is not in the co-edit list — creator/owner only.
       const kb = await ctx.knowledgeBaseModel.findById(input.knowledgeBaseId);
       if (!kb) throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
-      assertWorkspaceRowManageable(ctx, kb.userId, 'knowledge base');
+      await assertKnowledgeBaseBrowsable(ctx, input.knowledgeBaseId, {
+        userId: kb.userId,
+        visibility: kb.visibility ?? null,
+        workspaceId: kb.workspaceId ?? null,
+      });
+      await assertKnowledgeItemsAccessible(ctx, input.ids);
 
       return ctx.knowledgeBaseModel.removeFilesFromKnowledgeBase(input.knowledgeBaseId, input.ids);
     }),
+
+  getAgentSpaces: knowledgeBaseProcedure.query(async ({ ctx }) => {
+    const { enableAgentKnowledgeSpace } = await getServerFeatureFlagsStateFromRuntimeConfig(
+      ctx.userId,
+    );
+    if (!enableAgentKnowledgeSpace) return [];
+
+    const spaces = await new AgentSpaceRepository(
+      ctx.serverDB,
+      ctx.userId,
+      ctx.workspaceId ?? undefined,
+    ).list();
+
+    // Same rule as the library list: a card must open for whoever can see it.
+    return filterRestrictedKnowledgeBases(ctx, spaces);
+  }),
 
   removeKnowledgeBase: knowledgeBaseProcedure
     .use(withScopedPermission('knowledge_base:delete'))
     .input(z.object({ id: z.string() }))
     .mutation(async ({ input, ctx }) => {
       const existing = await ctx.knowledgeBaseModel.findById(input.id);
-      if (!existing) return;
-      assertWorkspaceRowManageable(ctx, existing.userId, 'knowledge base');
+      if (!existing)
+        throw new TRPCError({ code: 'NOT_FOUND', message: 'Knowledge base not found' });
+      assertNotDedicatedKnowledgeBase(existing);
+      await assertKnowledgeBaseBrowsable(ctx, input.id, {
+        userId: existing.userId,
+        visibility: existing.visibility ?? null,
+        workspaceId: existing.workspaceId ?? null,
+      });
 
       // Deleting a library removes only the library, as its confirm dialog
       // promises ("files will not be deleted but moved to All Files"): the
       // library links cascade, pages/folders lose their knowledgeBaseId (FK
       // `set null`) and land at the root, and files stay with their owners.
-      // It used to delete every file only this library held.
       await ctx.knowledgeBaseModel.delete(input.id);
     }),
 
@@ -330,6 +479,7 @@ export const knowledgeBaseRouter = router({
           message: 'Knowledge base not found',
         });
       }
+      assertNotDedicatedKnowledgeBase(knowledgeBase);
       assertWorkspaceRowManageable(ctx, knowledgeBase.userId, 'knowledge base');
       // The transfer rehomes every linked file/document — a non-owner member
       // must not move teammates' rows along with their own KB.
@@ -399,21 +549,25 @@ export const knowledgeBaseRouter = router({
       z.object({
         id: z.string(),
         // Only the fields the library editor changes. Unknown keys (userId,
-        // workspaceId, id, visibility, ...) are stripped: ownership moves go
-        // through transfer/copy and visibility through setKnowledgeBaseVisibility,
-        // which carry their own checks.
-        value: z.object({
-          avatar: z.string().nullish(),
-          description: z.string().nullish(),
-          name: z.string().trim().min(1).optional(),
-        }),
+        // workspaceId, id, visibility, ...) are stripped.
+        value: updatableKnowledgeBaseFields,
       }),
     )
     .mutation(async ({ input, ctx }) => {
       const existing = await ctx.knowledgeBaseModel.findById(input.id);
       if (!existing) return;
-      assertWorkspaceRowManageable(ctx, existing.userId, 'knowledge base');
+      await assertKnowledgeBaseBrowsable(ctx, input.id, {
+        userId: existing.userId,
+        visibility: existing.visibility ?? null,
+        workspaceId: existing.workspaceId ?? null,
+      });
 
-      return ctx.knowledgeBaseModel.update(input.id, input.value);
+      const { cover, ...value } = input.value;
+      return ctx.knowledgeBaseModel.update(
+        input.id,
+        cover === undefined
+          ? value
+          : { ...value, settings: mergeKnowledgeBaseCover(existing.settings, cover) },
+      );
     }),
 });

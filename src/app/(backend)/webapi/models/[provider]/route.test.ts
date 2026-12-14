@@ -7,11 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '@/auth';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
-import { GET } from './route';
+import { maxDuration as pullMaxDuration, POST } from './pull/route';
+import { GET, maxDuration } from './route';
 
 vi.mock('@/app/(backend)/middleware/auth/utils', () => ({
   checkAuthMethod: vi.fn(),
 }));
+
+const listManagedModels = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/aico/managedCatalog', () => ({ listManagedModels }));
 
 vi.mock('@/auth', () => ({
   auth: {
@@ -23,6 +27,18 @@ vi.mock('@/auth', () => ({
 
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
+}));
+
+const resolveProviderRelay = vi.hoisted(() => vi.fn());
+vi.mock('@/server/modules/AgentRuntime/llmRelay/resolveLlmExecutionSite', () => ({
+  resolveProviderRelay,
+}));
+// A deployment that can relay (Agent Gateway + Redis); one that cannot keeps
+// calling the provider from the server.
+vi.mock('@/server/modules/AgentRuntime/redis', () => ({ getAgentRuntimeRedisClient: () => ({}) }));
+vi.mock('@/server/modules/AgentRuntime/factory', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  createStreamEventManager: () => ({ openLlmRelayChannel: vi.fn(), sendLlmExecute: vi.fn() }),
 }));
 
 let request: Request;
@@ -47,6 +63,37 @@ afterEach(() => {
 });
 
 describe('GET handler', () => {
+  it('reads the wallet catalog without starting a billable model call', async () => {
+    listManagedModels.mockResolvedValueOnce([{ id: 'model' }]);
+    const response = await GET(request, { params: Promise.resolve({ provider: 'cheapvibecode' }) });
+    expect(await response.json()).toEqual([{ id: 'model' }]);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+  });
+
+  it('refuses to pull a managed model without consuming a trial request', async () => {
+    const response = await POST(request, {
+      params: Promise.resolve({ provider: 'cheapvibecode' }),
+    });
+    expect(response.status).toBe(400);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+  });
+
+  describe('one-shot relay', () => {
+    // The server cannot reach a device-only provider (Ollama on the user's
+    // machine): without a tab standing by to list its models, it says so.
+    it('answers ClientLlmExecutorUnavailable for a device-only provider with no tab attached', async () => {
+      resolveProviderRelay.mockResolvedValueOnce({ runtimeProvider: 'ollama' });
+
+      const response = await GET(request, { params: Promise.resolve({ provider: 'ollama' }) });
+
+      expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+      expect(await response.json()).toMatchObject({
+        body: { error: { reason: 'no_executor' }, provider: 'ollama' },
+        errorType: 'ClientLlmExecutorUnavailable',
+      });
+    });
+  });
+
   describe('error handling', () => {
     it('should return the thrown error message without exposing stack trace', async () => {
       const mockParams = Promise.resolve({ provider: 'google' });
@@ -152,12 +199,7 @@ describe('GET handler', () => {
       const cause = new Error('OpenRouter models API request failed with status 401');
       const wrappedError = new Error('Failed to fetch OpenRouter models', { cause });
 
-      const mockRuntime: LobeRuntimeAI = {
-        baseURL: 'abc',
-        chat: vi.fn(),
-        models: vi.fn().mockRejectedValue(wrappedError),
-      };
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue(new ModelRuntime(mockRuntime));
+      listManagedModels.mockRejectedValueOnce(wrappedError);
 
       const response = await GET(request, { params: mockParams });
       const responseBody = await response.json();
@@ -256,5 +298,14 @@ describe('GET handler', () => {
       expect(response.status).toBe(200);
       expect(responseBody).toEqual(mockModelList);
     });
+  });
+});
+
+// Relayed through the requesting tab, these requests stay open for the whole
+// one-shot relay window (240 s): the platform default would cut them short.
+describe('route duration', () => {
+  it('covers the one-shot relay window for the model list and the download', () => {
+    expect(maxDuration).toBeGreaterThanOrEqual(240);
+    expect(pullMaxDuration).toBeGreaterThanOrEqual(240);
   });
 });

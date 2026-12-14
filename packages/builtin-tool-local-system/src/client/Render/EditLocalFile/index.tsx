@@ -1,12 +1,13 @@
 import type { EditLocalFileState } from '@lobechat/builtin-tool-local-system';
 import type { BuiltinRenderProps } from '@lobechat/types';
-import { Flexbox, PatchDiff, Skeleton } from '@lobehub/ui';
-import { Alert } from '@lobehub/ui/base-ui';
+import { Alert, Flexbox, PatchDiff, Skeleton } from '@lobehub/ui';
 import React, { memo } from 'react';
+import { useTranslation } from 'react-i18next';
 
 const EditLocalFile = memo<BuiltinRenderProps<any, EditLocalFileState>>(
   ({ args, pluginState, pluginError }) => {
-    if (!args) return <Skeleton active />;
+    const { t } = useTranslation('chat');
+    if (!args) return <Skeleton.Text rows={4} />;
 
     // Support both IPC format (file_path) and ComputerRuntime format (path)
     const filePath = args.file_path || args.path || '';
@@ -16,8 +17,8 @@ const EditLocalFile = memo<BuiltinRenderProps<any, EditLocalFileState>>(
         {pluginError ? (
           <Alert
             showIcon
-            description={pluginError.message || 'Unknown error occurred'}
-            title="Edit Failed"
+            description={pluginError.message || t('localSystem.unknownError')}
+            title={t('localSystem.editFailed')}
             type="error"
           />
         ) : pluginState?.diffText ? (

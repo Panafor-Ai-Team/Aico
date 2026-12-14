@@ -1,3 +1,5 @@
+import { DEFAULT_PROVIDER } from '@lobechat/business-const';
+
 import SurfaceSkeleton from '@/components/Skeleton/Surface';
 import dynamic from '@/libs/next/dynamic';
 
@@ -21,11 +23,19 @@ const Ollama = dynamic(() => import('./ollama'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
+const Unsloth = dynamic(() => import('./unsloth'), {
+  loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
+  ssr: false,
+});
 const ComfyUI = dynamic(() => import('./comfyui'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
 const Cloudflare = dynamic(() => import('./cloudflare'), {
+  loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
+  ssr: false,
+});
+const DoubaoSpeech = dynamic(() => import('./doubaospeech'), {
   loading: () => <SurfaceSkeleton header={false} variant={'form'} />,
   ssr: false,
 });
@@ -70,9 +80,10 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
       content = <ProviderGrid onProviderSelect={onProviderSelect} />;
       break;
     }
+    case DEFAULT_PROVIDER:
     case 'aico':
     case 'openrouter': {
-      content = <DefaultPage id="openrouter" />;
+      content = <DefaultPage id={DEFAULT_PROVIDER} />;
       break;
     }
     case 'azure': {
@@ -95,6 +106,9 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
       content = <ComfyUI />;
       break;
     }
+    case 'doubaospeech': {
+      return <DoubaoSpeech />;
+    }
     case 'github': {
       content = <GitHub />;
       break;
@@ -114,6 +128,9 @@ const ProviderDetailPage = (props: ProviderDetailPageProps) => {
     case 'vertexai': {
       content = <VertexAI />;
       break;
+    }
+    case 'unsloth': {
+      return <Unsloth />;
     }
     default: {
       content = <DefaultPage id={id} />;

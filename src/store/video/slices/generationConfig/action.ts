@@ -1,27 +1,39 @@
+import { type AIVideoModelCard } from 'model-bank/aiModel';
 import {
-  type AIVideoModelCard,
   extractVideoDefaultValues,
   type RuntimeVideoGenParams,
   type RuntimeVideoGenParamsKeys,
   type RuntimeVideoGenParamsValue,
   type VideoModelParamsSchema,
-} from 'model-bank';
-import { limitVideoParamsToSingleImage } from 'model-bank/videoParameters';
+} from 'model-bank/standardParameters';
 
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { type StoreSetter } from '@/store/types';
 import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
+import { type MediaProviders, reusableMediaModel } from '@/store/utils/reusableMediaModel';
 
 import {
   normalizeImageInputOnSchemaSwitch,
   preserveSupportedParams,
 } from '../../../utils/preserveSupportedParams';
 import type { VideoStore } from '../../store';
+import {
+  applyImageInputs,
+  normalizeImageInputMode,
+  pickImageInputs,
+  type VideoImageInputMode,
+  type VideoImageInputs,
+} from './imageInputMode';
 
-export function getVideoModelAndDefaults(model: string, provider: string) {
-  const enabledVideoModelList = aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState());
+export function getVideoModelAndDefaults(
+  model: string,
+  provider: string,
+  providers?: MediaProviders,
+) {
+  const enabledVideoModelList =
+    providers ?? aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState());
 
   const providerItem = enabledVideoModelList.find((providerItem) => providerItem.id === provider);
   if (!providerItem) {
@@ -39,10 +51,7 @@ export function getVideoModelAndDefaults(model: string, provider: string) {
     );
   }
 
-  const modelSchema = activeModel.parameters as VideoModelParamsSchema | undefined;
-  const parametersSchema = (
-    modelSchema ? limitVideoParamsToSingleImage(modelSchema) : modelSchema
-  ) as VideoModelParamsSchema;
+  const parametersSchema = activeModel.parameters as VideoModelParamsSchema;
   const defaultValues = extractVideoDefaultValues(parametersSchema);
 
   return { activeModel, defaultValues, parametersSchema };
@@ -60,10 +69,7 @@ function preserveVideoInputParams(
     'endImageUrl',
   ]);
 
-  const normalized = normalizeImageInputOnSchemaSwitch(previousParameters, nextSchema, result);
-  return Array.isArray(normalized.imageUrls) && normalized.imageUrls.length > 1
-    ? { ...normalized, imageUrls: normalized.imageUrls.slice(0, 1) }
-    : normalized;
+  return normalizeImageInputOnSchemaSwitch(previousParameters, nextSchema, result);
 }
 
 type Setter = StoreSetter<VideoStore>;
@@ -85,12 +91,14 @@ export class GenerationConfigActionImpl {
     isLogin?: boolean,
     lastSelectedVideoModel?: string,
     lastSelectedVideoProvider?: string,
+    providers?: MediaProviders,
   ): void => {
     if (isLogin && lastSelectedVideoModel && lastSelectedVideoProvider) {
       try {
         const { defaultValues, parametersSchema } = getVideoModelAndDefaults(
           lastSelectedVideoModel,
           lastSelectedVideoProvider,
+          providers,
         );
 
         this.#set(
@@ -112,21 +120,34 @@ export class GenerationConfigActionImpl {
     }
   };
 
-  setModelAndProviderOnSelect = (model: string, provider: string): void => {
-    const previousParameters = this.#get().parameters;
-    const { defaultValues, parametersSchema } = getVideoModelAndDefaults(model, provider);
-    const parameters = preserveVideoInputParams(
-      previousParameters,
-      defaultValues,
+  setModelAndProviderOnSelect = (
+    model: string,
+    provider: string,
+    providers?: MediaProviders,
+  ): void => {
+    const { imageInputMode: previousMode, parameters: previousParameters } = this.#get();
+    const { defaultValues, parametersSchema } = getVideoModelAndDefaults(
+      model,
+      provider,
+      providers,
+    );
+    const { imageInputMode, parameters } = normalizeImageInputMode(
+      preserveVideoInputParams(previousParameters, defaultValues, parametersSchema),
       parametersSchema,
+      previousMode,
     );
 
     this.#set(
       {
+        editingDraftSnapshot: undefined,
+        editingGenerationId: undefined,
+        imageInputMode,
         model,
         parameters,
         parametersSchema,
         provider,
+        // Stashed images were sized for the previous model's slots
+        stashedImageInputs: {},
       },
       false,
       `setModelAndProviderOnSelect/${model}/${provider}`,
@@ -139,6 +160,91 @@ export class GenerationConfigActionImpl {
         lastSelectedVideoProvider: provider,
       });
     }
+  };
+
+  /**
+   * Load a previous generation's model and settings, including its images. The image input mode
+   * follows the images, so reference-mode settings reopen in reference mode.
+   */
+  reuseVideoSettings = (
+    savedModel: string,
+    savedProvider: string,
+    config?: RuntimeVideoGenParams,
+    providers: MediaProviders = aiProviderSelectors.enabledVideoModelList(getAiInfraStoreState()),
+  ): boolean => {
+    const selection = reusableMediaModel(savedModel, savedProvider, providers);
+    if (!selection) return false;
+    const { model, provider } = selection;
+    this.setModelAndProviderOnSelect(model, provider, providers);
+    if (!config) return true;
+
+    const { imageInputMode, parameters, parametersSchema } = this.#get();
+    // The reused images replace the draft's instead of mixing with them
+    const merged: Record<string, unknown> = { ...parameters };
+    for (const key of ['imageUrl', 'imageUrls', 'endImageUrl']) {
+      if (key in merged) merged[key] = key === 'imageUrls' ? [] : null;
+    }
+    for (const [key, value] of Object.entries(config)) {
+      if (value !== undefined) merged[key] = value;
+    }
+
+    this.#set(
+      normalizeImageInputMode(merged as RuntimeVideoGenParams, parametersSchema, imageInputMode),
+      false,
+      `reuseVideoSettings/${model}/${provider}`,
+    );
+    return true;
+  };
+
+  /**
+   * Switch between start/end frames and references. The outgoing mode's images are stashed and
+   * the incoming mode's stash restored, so only the active mode's images are submitted.
+   */
+  setImageInputMode = (mode: VideoImageInputMode): void => {
+    const { imageInputMode, parameters, stashedImageInputs } = this.#get();
+    if (mode === imageInputMode) return;
+
+    this.#set(
+      {
+        imageInputMode: mode,
+        parameters: applyImageInputs(parameters, mode, stashedImageInputs[mode]),
+        stashedImageInputs: {
+          ...stashedImageInputs,
+          [imageInputMode]: pickImageInputs(parameters, imageInputMode),
+          [mode]: undefined,
+        },
+      },
+      false,
+      `setImageInputMode/${mode}`,
+    );
+  };
+
+  /**
+   * Set one image input of `mode`. Uploads land here with the mode they started in: when the user
+   * switched modes while they were in flight, the images join that mode's stash instead of the
+   * submitted parameters, which would otherwise mix both modes and change the provider endpoint.
+   */
+  setImageInputForMode = <K extends keyof VideoImageInputs>(
+    mode: VideoImageInputMode,
+    key: K,
+    value: VideoImageInputs[K],
+  ): void => {
+    const { imageInputMode, stashedImageInputs } = this.#get();
+    if (mode === imageInputMode) {
+      this.setParamOnInput(key, value as RuntimeVideoGenParamsValue);
+      return;
+    }
+
+    this.#set(
+      {
+        stashedImageInputs: {
+          ...stashedImageInputs,
+          [mode]: { ...stashedImageInputs[mode], [key]: value },
+        },
+      },
+      false,
+      `setImageInputForMode/${mode}/${key}`,
+    );
   };
 
   setParamOnInput = <K extends RuntimeVideoGenParamsKeys>(
