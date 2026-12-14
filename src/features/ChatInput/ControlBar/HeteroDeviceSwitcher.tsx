@@ -414,7 +414,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // conversation continues in a temporary sandbox. Only read while the menu
   // could act on it.
   const { selection: sandboxSelection, toTemporary } = useSandboxOptions(agentId, {
-    enabled: supportsSandbox && (open || executionTarget === 'sandbox'),
+    enabled: !isDesktop && supportsSandbox && (open || executionTarget === 'sandbox'),
     topicId,
   });
   const handleSelectSandbox = async () => {
@@ -484,15 +484,17 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // On desktop this machine's own rows leave those lists for the "This
   // computer" entry at the top: picking it should feel like running here, not
   // choosing one remote among many.
-  const { otherDevices, thisComputerDevices } = splitThisComputerDevices(
-    devicePoolForAgent(devices, isWorkspaceAgent),
-    {
-      activeDeviceId: executionTarget === 'device' ? boundDeviceId : undefined,
-      localMachineIds: isDesktop ? localMachineDeviceIds : [],
-      ownWorkspaceDeviceId: ownWorkspaceDevice?.deviceId,
-    },
+  const deviceRows = devicePoolForAgent(devices, isWorkspaceAgent);
+  const { otherDevices, thisComputerDevices } = splitThisComputerDevices(deviceRows, {
+    activeDeviceId: executionTarget === 'device' ? boundDeviceId : undefined,
+    localMachineIds: isDesktop ? localMachineDeviceIds : [],
+    ownWorkspaceDeviceId: ownWorkspaceDevice?.deviceId,
+  });
+  // Desktop offers this computer, no device and auto. Keep the full pool for
+  // Auto and existing topic bindings, but don't offer individual remote picks.
+  const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(
+    isDesktop ? undefined : otherDevices,
   );
-  const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(otherDevices);
   const privateDevices = isWorkspaceAgent
     ? privateWorkspace.filter((d) => !isManagedCloudDevice(d))
     : [];
@@ -528,31 +530,25 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // personal devices would otherwise render neither devices nor an empty state.
   // The pool rule itself lives in `devicePoolForAgent`, shared with every other
   // surface that lists devices for an agent (e.g. the Task run-location chip).
-  const deviceRows = devicePoolForAgent(devices, isWorkspaceAgent);
   // Only a server-confirmed list can say the pool is empty: a stored copy may
   // lack this pool's rows (stale, or past the persisted-row cap).
-  const poolStatus = getDevicePoolStatus({
-    error: deviceListError,
-    isConfirmed: isDeviceListConfirmed,
-    isValidating: isDeviceListValidating,
-    rowCount: deviceRows.length,
-  });
+  const poolStatus = isDesktop
+    ? undefined
+    : getDevicePoolStatus({
+        error: deviceListError,
+        isConfirmed: isDeviceListConfirmed,
+        isValidating: isDeviceListValidating,
+        rowCount: deviceRows.length,
+      });
   const isPoolEmpty = poolStatus === 'empty';
-  const hasCloudMachine = deviceRows.some(isManagedCloudDevice);
   const showCloudMachineCard =
-    !hasCloudMachine && poolStatus !== 'loading' && poolStatus !== 'error';
+    (poolStatus === 'empty' || poolStatus === 'devices') && !deviceRows.some(isManagedCloudDevice);
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
   // enroll hint instead: downloading the desktop app wouldn't help until the
   // machine is enrolled into the workspace pool.
-  const showWebDownloadCard = !isDesktop && !isWorkspaceAgent && isPoolEmpty;
+  const showWebDownloadCard = !isWorkspaceAgent && isPoolEmpty;
   const showWorkspaceEnrollHint = isWorkspaceAgent && isPoolEmpty;
-  // This machine is never "another device", so a pool holding only its own rows
-  // still gets the hint to connect a second machine.
-  const showNoOtherDevicesHint =
-    isDesktop &&
-    !isWorkspaceAgent &&
-    (isPoolEmpty || (poolStatus === 'devices' && otherDevices.length === 0));
   const isThisComputerBound =
     isDesktop && !!boundDevice && isThisComputerDevice(boundDevice, localMachineDeviceIds);
 
@@ -621,6 +617,15 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       chipLabel = t('heteroAgent.executionTarget.local');
     }
   }
+  // Never silently move a saved cloud run to this computer or show a check
+  // against a different target. Only an explicit choice changes the binding.
+  if (
+    isDesktop &&
+    (chipExecutionTarget === 'sandbox' || (boundDevice && isManagedCloudDevice(boundDevice)))
+  ) {
+    chipIcon = <ExecutionTargetIcon target={'device'} />;
+    chipLabel = t('heteroAgent.executionTarget.savedEnvironment');
+  }
   // A cwd with no recorded machine: naming the agent default here would pair
   // it with a path that may live on another computer.
   const isMachineChip = chipExecutionTarget === 'local' || chipExecutionTarget === 'device';
@@ -660,7 +665,12 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
 
   const isLocalSandboxActive = executionTarget === 'local' && localSandboxEnabled;
 
-  const showLocalRow = isDesktop && (!ownWorkspaceDevice || isActive('local'));
+  // The enrolled device can represent the same computer as the local row.
+  // Keep the gateway route when present, without listing this computer twice.
+  const computerDevice = isActive('local')
+    ? undefined
+    : (thisComputerDevices.find((d) => d.deviceId === boundDeviceId) ?? ownWorkspaceDevice);
+  const showLocalRow = isDesktop && !computerDevice;
   const activeDeviceId = executionTarget === 'device' ? boundDeviceId : undefined;
   const renderDeviceRow = (
     d: DeviceListItem,
@@ -690,7 +700,13 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           <span {...stylex.props(styles.headerTitle)}>
             {t('heteroAgent.executionTarget.title')}
           </span>
-          <Tooltip title={t('heteroAgent.executionTarget.infoTooltip')}>
+          <Tooltip
+            title={t(
+              isDesktop
+                ? 'heteroAgent.executionTarget.desktopInfoTooltip'
+                : 'heteroAgent.executionTarget.infoTooltip',
+            )}
+          >
             <span {...stylex.props(styles.headerInfo)}>
               <Icon icon={InfoIcon} size={12} />
             </span>
@@ -738,10 +754,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           onClick={() => void handleSelect('local', undefined, false)}
         />
       ) : null}
-      {/* Next to the plain row (a bound personal row, or a workspace row while
-          `local` is still the pick) it keeps its machine name, so two rows
-          never both read "This computer". */}
-      {thisComputerDevices.map((d) => renderDeviceRow(d, { thisComputer: !showLocalRow }))}
+      {computerDevice ? renderDeviceRow(computerDevice, { thisComputer: true }) : null}
       {/* The first level is one plain list with no section labels: the choices
           that run nowhere in particular (no device, auto), the sandboxes, then
           a row per device group whose choices open beside it. A
@@ -768,7 +781,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           sandbox now that the drive is gone, and the pick drops any drive
           placement the conversation still carries. A runtime that cannot use
           it gets a disabled row saying why. */}
-      {supportsSandbox ? (
+      {isDesktop ? null : supportsSandbox ? (
         <OptionRow
           compact
           active={isActive('sandbox')}
@@ -989,9 +1002,6 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
             size={13}
           />
         </a>
-      ) : null}
-      {showNoOtherDevicesHint ? (
-        <div {...stylex.props(styles.empty)}>{t('heteroAgent.executionTarget.noDevices')}</div>
       ) : null}
     </Flexbox>
   );

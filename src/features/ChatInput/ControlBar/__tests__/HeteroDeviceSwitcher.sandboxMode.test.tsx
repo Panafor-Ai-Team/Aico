@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,11 +11,13 @@ const state = vi.hoisted(() => ({
   devices: [] as object[],
   isDesktop: false,
   localSandboxEntryEnabled: false,
+  machineIds: [] as string[],
   revalidateCapability: vi.fn(),
   sandboxSelection: {} as Record<string, unknown>,
   selectTarget: vi.fn(),
   toTemporary: vi.fn(),
   useLocalSandboxCapability: vi.fn(),
+  useSandboxOptions: vi.fn(),
 }));
 
 vi.mock('react-i18next', () => ({
@@ -29,7 +31,7 @@ vi.mock('@lobehub/ui', async (importOriginal) => ({
   Popover: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
     <div>
       <div data-testid="chip">{children}</div>
-      {content}
+      <div data-testid="menu">{content}</div>
     </div>
   ),
 }));
@@ -76,7 +78,9 @@ vi.mock('@/hooks/useEffectiveAgencyConfig', () => ({
     workspaceScoped: false,
   }),
 }));
-vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({ useLocalMachineDeviceIds: () => [] }));
+vi.mock('@/hooks/useLocalMachineDeviceIds', () => ({
+  useLocalMachineDeviceIds: () => state.machineIds,
+}));
 vi.mock('@/services/device', () => ({ deviceService: {} }));
 vi.mock('@/services/electron/localFileService', () => ({ localFileService: {} }));
 vi.mock('@/store/agent', () => ({
@@ -98,13 +102,20 @@ vi.mock('@/store/electron', () => ({
     selector({ gatewayDeviceInfo: undefined, useFetchGatewayDeviceInfo: () => () => undefined }),
 }));
 vi.mock('../../hooks/useTopicId', () => ({ useTopicId: () => 'topic-1' }));
+// Hover details fetch their own metrics, outside the environment menu.
+vi.mock('../DeviceDetailPopover', () => ({
+  default: ({ children }: { children: ReactNode }) => children,
+}));
 // A device group is one row here; its submenu has tests of its own.
 vi.mock('../DeviceGroupSubmenu', () => ({
   default: ({ label }: { label: string }) => <div>{label}</div>,
 }));
 vi.mock('../useSandboxNetworkToggle', () => ({ useSandboxNetworkToggle: () => vi.fn() }));
 vi.mock('../useSandboxOptions', () => ({
-  useSandboxOptions: () => ({ selection: state.sandboxSelection, toTemporary: state.toTemporary }),
+  useSandboxOptions: (_: string, { enabled }: { enabled: boolean }) => {
+    state.useSandboxOptions(enabled);
+    return { selection: state.sandboxSelection, toTemporary: state.toTemporary };
+  },
 }));
 vi.mock('../useTopicAwareTargetSelect', () => ({
   useTopicAwareTargetSelect: () => ({ selectTarget: state.selectTarget, topicDeviceId: undefined }),
@@ -119,11 +130,13 @@ beforeEach(() => {
   state.devices = [];
   state.isDesktop = false;
   state.localSandboxEntryEnabled = false;
+  state.machineIds = [];
   state.revalidateCapability.mockReset();
   state.sandboxSelection = {};
   state.selectTarget.mockReset().mockResolvedValue(undefined);
   state.toTemporary.mockReset().mockResolvedValue(undefined);
   state.useLocalSandboxCapability.mockReset();
+  state.useSandboxOptions.mockReset();
 });
 
 // T-14791: one cloud sandbox, picked directly. The drive is gone, so the row
@@ -313,6 +326,94 @@ describe('HeteroDeviceSwitcher — auto chip', () => {
   });
 });
 
+describe('HeteroDeviceSwitcher — desktop execution environment', () => {
+  const prefix = 'heteroAgent.executionTarget.';
+  const cloud = {
+    deviceId: 'cloud',
+    hostname: 'hosted',
+    identitySource: 'managed-cloud-device',
+    online: true,
+    scope: 'personal',
+  };
+  const computer = {
+    channels: [],
+    deviceId: 'here',
+    hostname: 'laptop',
+    online: true,
+    platform: 'linux',
+    scope: 'personal',
+  };
+  const expectDesktopChoices = () => {
+    const menu = within(screen.getByTestId('menu'));
+    const labels = menu
+      .getAllByText(/^heteroAgent\.executionTarget\./)
+      .map((row) => row.textContent);
+    expect(labels.filter((key) => key !== prefix + 'onlineConnections')).toEqual(
+      ['title', 'manage', 'local', 'none', 'auto'].map((key) => prefix + key),
+    );
+    expect(menu.queryByTestId('cloud-sandbox-row')).toBeNull();
+  };
+
+  beforeEach(() => {
+    state.isDesktop = true;
+    state.agencyConfig = { executionTarget: 'local' };
+  });
+
+  it('keeps only the three desktop choices as devices load, including managed machines', () => {
+    const { rerender } = render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectDesktopChoices();
+    state.devices = [cloud, computer];
+    rerender(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectDesktopChoices();
+  });
+
+  it('shows this computer once when the active device is this desktop', () => {
+    state.machineIds = ['here'];
+    state.devices = [computer];
+    state.agencyConfig = { boundDeviceId: 'here', executionTarget: 'device' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectDesktopChoices();
+  });
+
+  it('hides managed and other remote devices in the workspace pool too', () => {
+    state.agentWorkspaceId = 'workspace';
+    state.devices = [
+      { ...cloud, scope: 'workspace', visibility: 'public' },
+      { ...computer, scope: 'workspace', visibility: 'private' },
+    ];
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectDesktopChoices();
+  });
+
+  it.each(['sandbox', 'device'])(
+    'preserves an existing %s binding without offering it',
+    (target) => {
+      state.agencyConfig = { boundDeviceId: 'cloud', executionTarget: target };
+      state.devices = [cloud];
+      state.sandboxSelection = { workingDirectory: 'projects/demo' };
+      render(<HeteroDeviceSwitcher agentId="agent-1" />);
+      expectDesktopChoices();
+      expect(screen.getByTestId('chip').textContent).toBe(prefix + 'savedEnvironment');
+      expect(state.useSandboxOptions).not.toHaveBeenCalledWith(true);
+      expect(state.toTemporary).not.toHaveBeenCalled();
+      expect(state.selectTarget).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['local', 'none', 'auto'])('lets the user choose %s explicitly', (target) => {
+    state.agencyConfig = { executionTarget: 'sandbox' };
+    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    fireEvent.click(within(screen.getByTestId('menu')).getByText(prefix + target));
+    expect(state.selectTarget).toHaveBeenCalledWith(
+      target,
+      undefined,
+      target === 'local' ? false : undefined,
+      undefined,
+    );
+    expect(state.toTemporary).not.toHaveBeenCalled();
+  });
+});
+
 // T-14823: the desktop does not offer Local Sandbox for now. The entry is off
 // by a switch, so the row comes back unchanged when it is turned on.
 describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
@@ -335,14 +436,6 @@ describe('HeteroDeviceSwitcher — local sandbox entry on desktop', () => {
     expect(state.useLocalSandboxCapability).toHaveBeenCalled();
     for (const [enabled] of state.useLocalSandboxCapability.mock.calls) expect(enabled).toBe(false);
     expect(state.revalidateCapability).not.toHaveBeenCalled();
-  });
-
-  it('keeps the cloud sandbox and this computer on offer', () => {
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    expect(screen.getByTestId('cloud-sandbox-row')).toBeInTheDocument();
-    expect(screen.getByText('heteroAgent.executionTarget.local')).toBeInTheDocument();
-    expect(screen.getByText('heteroAgent.executionTarget.auto')).toBeInTheDocument();
   });
 
   // An agent already set to the fenced local run keeps running fenced, so the
