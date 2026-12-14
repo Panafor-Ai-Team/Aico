@@ -1,10 +1,15 @@
 import { renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { useDesktopModeMenuItem } from '@/features/Electron/navigation/DesktopModeEntry';
+
 import { type ActionDropdownMenuItems } from '../components/ActionDropdown';
 import { useLauncherPlusMenuItems, useMainPlusMenuItems } from './index';
 
 vi.mock('@/utils/client/switchLang', () => ({ switchLang: vi.fn() }));
+vi.mock('@/features/Electron/navigation/DesktopModeEntry', () => ({
+  useDesktopModeMenuItem: vi.fn(() => null),
+}));
 
 vi.mock('react-i18next', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -25,6 +30,7 @@ vi.mock('@/store/agent', () => ({
 }));
 vi.mock('@/store/agent/selectors', () => ({ agentSelectors: { isAgentModeEnabled: () => true } }));
 vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { goals: () => true },
   featureFlagsSelectors: () => ({ enableKnowledgeBase: true }),
   useServerConfigStore: (selector: (state: object) => unknown) => selector({}),
 }));
@@ -53,6 +59,17 @@ const rowKeys = (items: ActionDropdownMenuItems) =>
   items.flatMap((item) => (item && 'key' in item && item.type !== 'divider' ? [item.key] : []));
 
 describe('Plus menu items', () => {
+  it('offers the desktop shortcut only in the conversation menu', () => {
+    const item = { key: 'panabot', label: 'PanaBot' };
+    vi.mocked(useDesktopModeMenuItem).mockReturnValueOnce(item);
+    const close = vi.fn();
+    const launcher = renderHook(() => useLauncherPlusMenuItems({ close }));
+    const conversation = renderHook(() => useMainPlusMenuItems({ close }));
+
+    expect(rowKeys(launcher.result.current)).not.toContain('panabot');
+    expect(rowKeys(conversation.result.current)).toContain('panabot');
+  });
+
   // ROOT CAUSE: Home mounted the conversation's `+`. Its Tools, Skills and
   // Advanced params rows only open the working sidebar, which Home does not
   // mount, so clicking them did nothing; its knowledge rows toggled the store's
