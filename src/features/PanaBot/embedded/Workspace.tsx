@@ -191,7 +191,7 @@ export default function Workspace({
   workspace,
 }: Props) {
   const { t, i18n } = useTranslation('panabot');
-  const { backToPanaChat } = use(PanabotNavigationContext);
+  const { active, backToPanaChat } = use(PanabotNavigationContext);
   const workspaces = useWorkspaces();
   const { isDarkMode } = useThemeMode();
   const [panel, setPanel] = useState<WorkspacePanel | null>(null);
@@ -212,7 +212,7 @@ export default function Workspace({
   const autoExtract = useUserStore(
     (state) => settingsSelectors.currentMemorySettings(state).autoExtract !== false,
   );
-  const accountMemoryEnabled = userMemoryAllowed && memoryEnabled;
+  const accountMemoryEnabled = active && userMemoryAllowed && memoryEnabled;
   const latestMemorySave = snapshot?.runs.find(({ memorySaved }) => memorySaved)?.id;
   const refreshAccountMemory = useCallback(() => {
     void mutate((key) => Array.isArray(key) && accountMemoryKeys.includes(key[0])).catch(() => {});
@@ -221,7 +221,7 @@ export default function Workspace({
     if (latestMemorySave) refreshAccountMemory();
   }, [latestMemorySave, refreshAccountMemory]);
   const workspaceReady = !!snapshot;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!workspaceReady || !accountMemoryEnabled) return;
     const bridge = getPanabotBridge();
     const configure = (enabled: boolean) => {
@@ -363,15 +363,17 @@ export default function Workspace({
 
   const perform = async (action: WorkspaceAction) => {
     const bridge = getPanabotBridge();
-    const configureMemory = () =>
+    const configureMemory = (enabled = accountMemoryEnabled) =>
       bridge.configureAccountMemory({
-        autoExtract,
-        enabled: accountMemoryEnabled,
+        autoExtract: enabled && autoExtract,
+        enabled,
         ownerKey: scope.ownerKey,
       });
     switch (action.type) {
       case 'backToPanaChat': {
         await bridge.stopComputer({ scope, sessionOnly: true });
+        // Finish disabling account memory before the next tab can start a run.
+        if (accountMemoryEnabled) await configureMemory(false);
         backToPanaChat();
         return null;
       }

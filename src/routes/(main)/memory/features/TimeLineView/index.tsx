@@ -94,7 +94,7 @@ function TimelineViewInner<
   const scrollParent = useScrollParent();
   const footer = resolveLoadMoreFooter({ isLoading, loadMoreError });
 
-  const { groupCounts, sortedPeriods, groupedItems } = useMemo(() => {
+  const { groupCounts, sortedPeriods, groupedItems, virtualRows } = useMemo(() => {
     const format = groupBy === 'month' ? 'YYYY-MM' : 'YYYY-MM-DD';
 
     // Group by period
@@ -119,6 +119,9 @@ function TimelineViewInner<
     // Create group counts and sorted items
     const counts: number[] = [];
     const items: T[] = [];
+    // GroupedVirtuoso counts each period header as a row in data, but
+    // itemContent receives a header-free item index. Keep both in sync.
+    const rows: (T | string)[] = [];
 
     for (const periodKey of periods) {
       const periodData = groupedByPeriod[periodKey];
@@ -132,12 +135,14 @@ function TimelineViewInner<
 
       counts.push(sortedItems.length);
       items.push(...sortedItems);
+      rows.push(periodKey, ...sortedItems);
     }
 
     return {
       groupCounts: counts,
       groupedItems: items,
       sortedPeriods: periods,
+      virtualRows: rows,
     };
   }, [data, groupBy, getDateForGrouping]);
 
@@ -150,7 +155,7 @@ function TimelineViewInner<
       <div className={cx(styles.timelineLine, isDarkMode && styles.timelineLine_dark)} />
       <GroupedVirtuoso
         customScrollParent={scrollParent}
-        {...autoLoadMoreProps({ hasMore, items: groupedItems, loadMoreError, onLoadMore })}
+        {...autoLoadMoreProps({ hasMore, items: virtualRows, loadMoreError, onLoadMore })}
         groupCounts={groupCounts}
         increaseViewportBy={typeof window !== 'undefined' ? window.innerHeight : 0}
         overscan={24}
