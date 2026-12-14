@@ -10,6 +10,7 @@ import {
   GITHUB_ISSUES,
   isOfficialCloudServer,
   isUpstreamLink,
+  mailTo,
   OFFICIAL_CLOUD_URL,
   RELEASES_URL,
   WORKSPACE_OFFICIAL_URL,
@@ -32,6 +33,13 @@ describe('isOfficialCloudServer', () => {
 });
 
 describe('product destinations', () => {
+  it('offers contact links only for configured product mailboxes', () => {
+    expect(mailTo('')).toBe('');
+    expect(mailTo('  ')).toBe('');
+    expect(mailTo('support@lobehub.com')).toBe('');
+    expect(mailTo(' help@example.org ')).toBe('mailto:help@example.org');
+  });
+
   it('keeps marketplace shares in this web deployment', () => {
     expect(AGENTS_OFFICIAL_URL).toBe(`${window.location.origin}/marketplace/agent`);
     expect(WORKSPACE_OFFICIAL_URL).toBe(`${window.location.origin}/marketplace/workspace`);

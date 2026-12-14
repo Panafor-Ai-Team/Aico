@@ -201,7 +201,10 @@ export const LOBE_URL_IMPORT_NAME = 'settings';
 
 export const RELEASES_URL = urlJoin(GITHUB, 'releases');
 
-export const mailTo = (email: string) => `mailto:${email}`;
+export const mailTo = (email: string) => {
+  const address = email.trim();
+  return address ? (productLink(`mailto:${address}`) ?? '') : '';
+};
 
 export const AES_GCM_URL = 'https://datatracker.ietf.org/doc/html/draft-ietf-avt-srtp-aes-gcm-01';
 export const BASE_PROVIDER_DOC_URL = urlJoin(GITHUB, 'blob/canary/docs/usage/providers');
