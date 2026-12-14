@@ -134,8 +134,11 @@ const startFakeCvc = () =>
     });
     server.listen(0, '127.0.0.1', () => {
       fake.baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-      process.env.CHEAPVIBECODE_BASE_URL = fake.baseUrl;
-      process.env.AICO_CONTROL_PLANE_URL = fake.baseUrl;
+      // Managed requests ignore a user's provider URL. Route both deployment
+      // endpoints to the local fixture before importing the model runtime.
+      vi.stubEnv('CHEAPVIBECODE_BASE_URL', fake.baseUrl);
+      vi.stubEnv('CHEAPVIBECODE_CHAT_BASE_URL', `${fake.baseUrl}/v1`);
+      vi.stubEnv('AICO_CONTROL_PLANE_URL', fake.baseUrl);
       resolve();
     });
   });
@@ -245,6 +248,7 @@ describe.skipIf(!isServerDb())('usage ledger end to end', { timeout: 60_000 }, (
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
     await new Promise((resolve) => server?.close(resolve));
   });
 
