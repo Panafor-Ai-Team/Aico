@@ -29,14 +29,26 @@ const styles = stylex.create({
   },
 });
 
-export default function DesktopModeEntry({ onSelect, placement = 'menu' }: DesktopModeEntryProps) {
+export function useDesktopModeMenuItem(onSelect?: () => void) {
   const { t, ready } = useTranslation('panabot');
-  const active = useElectronStore((s) => isPanabotUrl(selectActiveTabUrl(s)));
-  const open = () => {
-    onSelect?.();
-    useElectronStore.getState().addTab(PANABOT_PATH, { title: t('title') });
-  };
   if (!ready) return null;
+  const title = t('title');
+  return {
+    description: t('entry.description'),
+    icon: BotIcon,
+    key: 'panabot',
+    label: title,
+    onClick: () => {
+      onSelect?.();
+      useElectronStore.getState().addTab(PANABOT_PATH, { title });
+    },
+  };
+}
+
+export default function DesktopModeEntry({ onSelect, placement = 'menu' }: DesktopModeEntryProps) {
+  const active = useElectronStore((s) => isPanabotUrl(selectActiveTabUrl(s)));
+  const item = useDesktopModeMenuItem(onSelect);
+  if (!item) return null;
 
   if (placement === 'sidebar')
     return (
@@ -45,24 +57,30 @@ export default function DesktopModeEntry({ onSelect, placement = 'menu' }: Deskt
         aria-current={active ? 'page' : undefined}
         href={PANABOT_PATH}
         icon={BotIcon}
-        title={t('title')}
+        title={item.label}
         onClick={(event) => {
           event.preventDefault();
-          open();
+          item.onClick();
         }}
       />
     );
 
   return (
-    <Button {...stylex.props(styles.option)} role="menuitem" type="text" onClick={open}>
+    <Button {...stylex.props(styles.option)} role="menuitem" type="text" onClick={item.onClick}>
       <Flexbox horizontal align="center" gap={12}>
-        <Flexbox align="center" height={32} justify="center" width={32} {...stylex.props(styles.icon)}>
+        <Flexbox
+          align="center"
+          height={32}
+          justify="center"
+          width={32}
+          {...stylex.props(styles.icon)}
+        >
           <Icon icon={BotIcon} size={16} />
         </Flexbox>
         <Flexbox>
-          <Text>{t('title')}</Text>
+          <Text>{item.label}</Text>
           <Text fontSize={12} type="secondary">
-            {t('entry.description')}
+            {item.description}
           </Text>
         </Flexbox>
       </Flexbox>

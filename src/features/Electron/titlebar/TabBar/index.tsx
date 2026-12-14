@@ -3,7 +3,7 @@
 import { useWatchBroadcast } from '@lobechat/electron-client-ipc';
 import { ActionIcon, cx, type DropdownItem, DropdownMenu, Flexbox } from '@lobehub/ui';
 import { ChevronDown, Plus } from 'lucide-react';
-import { useMotionValue, useSpring } from 'motion/react';
+import { useMotionValue, useSpring, useTransform } from 'motion/react';
 import * as m from 'motion/react-m';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -102,6 +102,7 @@ const TabBar = () => {
   const springTotal = useSpring(targetTotal, TAB_SPRING);
   const targetDividerX = useMotionValue(dividerX);
   const springDividerX = useSpring(targetDividerX, TAB_SPRING);
+  const dividerStart = useTransform(springDividerX, (offset) => `${offset}px`);
 
   // Read during render, so it still holds the width the strip had on the previous commit
   // — which is exactly where a tab appended this commit should enter from.
@@ -309,7 +310,7 @@ const TabBar = () => {
             })}
             <m.span
               className={styles.pinnedDivider}
-              style={{ opacity: stripPinnedCount > 0 ? 1 : 0, x: springDividerX }}
+              style={{ insetInlineStart: dividerStart, opacity: stripPinnedCount > 0 ? 1 : 0 }}
             />
           </m.div>
           <ActionIcon

@@ -84,7 +84,7 @@ const Layout: FC = () => {
         <LinkHoverStatus />
 
         <Suspense fallback={null}>
-          <TitleBar sidebarHidden={panabot.active} />
+          <TitleBar />
         </Suspense>
         <DndContextWrapper>
           <Flexbox

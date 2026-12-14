@@ -9,7 +9,7 @@ import {
   useState,
 } from 'react';
 
-import { resolveDropTarget } from '../tabDrag';
+import { inlineOffset, resolveDropTarget } from '../tabDrag';
 import { type StripTab } from '../tabLayout';
 
 // Same as the dnd-kit PointerSensor it replaces: a plain click must not start a drag.
@@ -51,9 +51,10 @@ export const useTabDrag = (options: UseTabDragOptions): TabDrag => {
       if (!strip || teardown.current) return;
 
       const { pointerId, clientX: startX } = event;
-      const originX = strip.getBoundingClientRect().left;
+      const rtl = strip.matches(':dir(rtl)');
+      const bounds = strip.getBoundingClientRect();
       const rect = event.currentTarget.getBoundingClientRect();
-      const grabFraction = rect.width > 0 ? (startX - rect.left) / rect.width : 0.5;
+      const grabFraction = rect.width > 0 ? inlineOffset(rect, startX, rtl) / rect.width : 0.5;
       let current: TabDragSession | null = null;
 
       const finish = (commit: boolean) => {
@@ -68,7 +69,7 @@ export const useTabDrag = (options: UseTabDragOptions): TabDrag => {
         if (!own) return finish(false);
 
         const pinned = current ? current.pinned : own.pinned;
-        const x = clientX - originX;
+        const x = inlineOffset(bounds, clientX, rtl);
         pointerX.set(x);
 
         const target = resolveDropTarget({

@@ -1,5 +1,5 @@
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
-import { createStaticStyles, cx,Divider, Flexbox } from '@lobehub/ui';
+import { createStaticStyles, cx, Divider, Flexbox } from '@lobehub/ui';
 import { memo } from 'react';
 
 import { useActiveLocation } from '@/hooks/useActiveLocation';
@@ -28,7 +28,7 @@ const styles = createStaticStyles(({ css }) => ({
   `,
 }));
 
-const TitleBar = memo(({ sidebarHidden = false }: { sidebarHidden?: boolean }) => {
+const TitleBar = memo(() => {
   useWatchThemeUpdate();
   const tabBarMounted = useDeferredMount();
   const statusHidden = isStatusHidden(useActiveLocation().pathname);
@@ -48,19 +48,11 @@ const TitleBar = memo(({ sidebarHidden = false }: { sidebarHidden?: boolean }) =
       <NavigationBar />
       {tabBarMounted && <TabBar />}
 
-      <Flexbox horizontal align={'center'} gap={4}>
-        <Flexbox horizontal className={electronStylish.nodrag} gap={8}>
-          <UpdateNotification />
-          <DeviceGateway hidden={statusHidden} />
-          <AutoEnrollWorkspaceDevice />
-          <Connection statusHidden={statusHidden} />
-        </Flexbox>
-        {showCustomWinControl && (
-          <>
-            <Divider orientation={'vertical'} style={{ marginInline: 8 }} />
-            <WinControl />
-          </>
-        )}
+      <Flexbox horizontal align={'center'} className={electronStylish.nodrag} gap={8}>
+        <UpdateNotification />
+        <DeviceGateway hidden={statusHidden} />
+        <AutoEnrollWorkspaceDevice />
+        <Connection statusHidden={statusHidden} />
       </Flexbox>
       {showCustomWinControl && (
         <Flexbox horizontal align="center" data-window-controls="" dir="ltr" gap={4}>

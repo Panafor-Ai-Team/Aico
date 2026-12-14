@@ -1,5 +1,11 @@
 import { layoutStrip, type StripTab } from './tabLayout';
 
+export const inlineOffset = (
+  bounds: Pick<DOMRect, 'left' | 'right'>,
+  clientX: number,
+  rtl: boolean,
+) => (rtl ? bounds.right - clientX : clientX - bounds.left);
+
 // Switching between the pinned and flowing runs reflows the whole strip (the divider
 // appears or moves, the tab morphs between pill and full width), so a pointer resting on
 // the divider must not flip the tab back and forth on every move.

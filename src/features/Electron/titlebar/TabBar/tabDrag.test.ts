@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveDropTarget, rubberBand } from './tabDrag';
+import { inlineOffset, resolveDropTarget, rubberBand } from './tabDrag';
 import { layoutStrip, type StripTab } from './tabLayout';
 
 const flow = (...ids: string[]): StripTab[] => ids.map((id) => ({ id, pinned: false }));
@@ -9,6 +9,15 @@ const ids = (tabs: StripTab[]) => tabs.map((tab) => tab.id);
 const pinnedIds = (tabs: StripTab[]) => tabs.filter((tab) => tab.pinned).map((tab) => tab.id);
 
 const WIDE_STRIP = 1200;
+
+describe('inlineOffset', () => {
+  it('measures the same grab position from the leading edge in both directions', () => {
+    const rect = { left: 180, right: 300 };
+    expect(inlineOffset(rect, 200, false)).toBe(20);
+    expect(inlineOffset(rect, 280, true)).toBe(20);
+    expect(inlineOffset(rect, 312, true)).toBe(-12);
+  });
+});
 
 describe('resolveDropTarget', () => {
   it('moves a tab to the slot nearest its centre within the flowing run', () => {

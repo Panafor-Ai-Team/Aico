@@ -123,6 +123,8 @@ const TabItem = memo<TabItemProps>(
     const springWidth = useSpring(targetWidth, TAB_SPRING);
     const targetX = useMotionValue(enterX);
     const springX = useSpring(targetX, TAB_SPRING);
+    // Strip offsets start at the reading edge, including during a locale change.
+    const inlineStart = useTransform(springX, (offset) => `${offset}px`);
     // The avatar's inset is sprung here rather than switched in the stylesheet. `tier` is
     // resolved from the target width, so a rule keyed on it lands a whole spring before the
     // box reaches the width that rule suits: centring from CSS threw the avatar into the
@@ -214,7 +216,8 @@ const TabItem = memo<TabItemProps>(
         if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
 
         e.preventDefault();
-        onMoveBy(id, e.key === 'ArrowLeft' ? -1 : 1);
+        const nextKey = e.currentTarget.matches(':dir(rtl)') ? 'ArrowLeft' : 'ArrowRight';
+        onMoveBy(id, e.key === nextKey ? 1 : -1);
       },
       [onMoveBy, id],
     );
@@ -293,6 +296,7 @@ const TabItem = memo<TabItemProps>(
       <m.div
         data-active={isActive ? 'true' : undefined}
         data-closable={closable ? 'true' : undefined}
+        data-tab-id={id}
         data-tier={tier}
         role="button"
         tabIndex={0}
@@ -305,9 +309,9 @@ const TabItem = memo<TabItemProps>(
           isDragging && styles.tabDragging,
         )}
         style={{
+          insetInlineStart: inlineStart,
           paddingInlineStart: inset,
           width: springWidth,
-          x: springX,
           zIndex,
         }}
         onAuxClick={handleAuxClick}

@@ -556,6 +556,7 @@ const gateway = createServer(async (req, res) => {
       'topic.queryTopics': [knownTopic],
       'topic.getTopics': { items: [knownTopic], total: 1 },
       'message.getMessages': [knownMessage],
+      'message.getMessagesByCursor': { hasMore: false, messages: [knownMessage], nextCursor: null },
       'userMemories.toolSearchMemory': {
         activities: [],
         contexts: accountNotes.map(({ withContext }) => withContext),
@@ -1563,7 +1564,7 @@ async function verifyUsageWithBillingRecord(page, guest, run) {
       costMicroUsd: '8',
       createdAt: new Date(run.updatedAt).toISOString(),
       id: 'measured-usage-702',
-      modelId: 'mimo-v2.6-pro',
+      modelId: defaultModel,
       promptTokens: 560,
       settlementStatus: 'shadow',
       totalTokens: 702,
@@ -1597,7 +1598,9 @@ async function verifyConnectorNavigation(page, guest, fromSettings) {
   const source = fromSettings ? guest.getByRole('dialog') : rail;
   await source.getByRole('button', { name: 'Connections', exact: true }).click();
   await page.waitForURL('app://renderer/settings/connector');
-  await expect(page.getByTitle('Add Custom Connector', { exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Connectors', exact: true })).toBeVisible();
+  const add = page.getByRole('button', { name: 'Add custom connector', exact: true });
+  await expect(add).toBeVisible();
   await expect(page.locator(frameSelector)).toBeHidden();
   await page
     .locator('[data-tab-title]:visible')
@@ -2290,18 +2293,12 @@ async function verifyWindowControls(page, locale, direction) {
     .poll(
       () =>
         page.evaluate(() => {
-          const minimize = [...document.querySelectorAll('svg.lucide-minus')]
-            .map((icon) => icon.closest('[role="button"]'))
-            .find((button) => {
-              if (!button) return false;
-              const { top, bottom, width } = button.getBoundingClientRect();
-              return top >= 0 && bottom <= 40 && width > 0;
-            });
-          const cluster = minimize?.parentElement;
-          const maximize = cluster
-            ?.querySelector('svg.lucide-maximize-2, svg.lucide-minimize-2')
-            ?.closest('[role="button"]');
-          const close = cluster?.querySelector('svg.lucide-x')?.closest('[role="button"]');
+          const cluster = document.querySelector('[data-window-controls]');
+          if (!cluster || document.querySelectorAll('[data-window-control]').length !== 3)
+            return null;
+          const minimize = cluster.querySelector('[data-window-control="minimize"]');
+          const maximize = cluster.querySelector('[data-window-control="maximize"]');
+          const close = cluster.querySelector('[data-window-control="close"]');
           if (!minimize || !maximize || !close) return null;
           const [min, max, exit] = [minimize, maximize, close].map((control) =>
             control.getBoundingClientRect(),
@@ -2310,8 +2307,14 @@ async function verifyWindowControls(page, locale, direction) {
             rightEdge: innerWidth - exit.right <= 24 && exit.right <= innerWidth,
             ordered: min.right <= max.left && max.right <= exit.left,
             reachable: [minimize, maximize, close].every((button) => {
-              const { x, y, width, height } = button.getBoundingClientRect();
-              return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+              const { x, y, width, height, bottom } = button.getBoundingClientRect();
+              return (
+                y >= 0 &&
+                bottom <= 40 &&
+                width > 0 &&
+                height > 0 &&
+                button.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+              );
             }),
           };
         }),
@@ -3208,20 +3211,19 @@ async function runChecks() {
   await expect(homeEditor).toHaveText('Preserved local draft');
   await page.locator('a[href="/me/panabot"]:visible').click();
   const botTabTitles = page.locator('[data-tab-title]:visible').filter({ hasText: /^PanaBot$/ });
-  const originalBotTab = await botTabTitles.elementHandle();
-  assert(originalBotTab);
+  // Compact layouts can unmount a hidden tab. Its session ID must survive.
+  const botTab = botTabTitles.locator('..');
+  const originalBotTabId = await botTab.getAttribute('data-tab-id');
+  assert(originalBotTabId);
   const reopenFromMenu = async (trigger) => {
     await trigger.click();
     await page.getByRole('menuitem', { name: /PanaBot/ }).click();
     await page.waitForURL('app://renderer/me/panabot');
     await workspace(page);
     await checkWorkspaceChrome(page);
-    assert.equal(await botTabTitles.count(), 1);
-    assert(
-      await originalBotTab.evaluate(
-        (title) => title.isConnected && title.parentElement.dataset.active === 'true',
-      ),
-    );
+    await expect(botTabTitles).toHaveCount(1);
+    await expect(botTab).toHaveAttribute('data-tab-id', originalBotTabId);
+    await expect(botTab).toHaveAttribute('data-active', 'true');
   };
   await expect(page.locator(frameSelector)).toHaveCount(0);
   await page.getByRole('button', { name: 'Enable on this computer' }).click();
@@ -3533,17 +3535,14 @@ async function runChecks() {
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible({ timeout: 12_000 });
   const topicEditor = page.locator('[contenteditable="true"]:visible').first();
   await topicEditor.fill('Unsent conversation draft');
-  const originalTopicTab = await page
-    .locator('[data-active="true"] > [data-tab-title]:visible')
-    .elementHandle();
-  assert(originalTopicTab);
-  await reopenFromMenu(page.getByText('Agent', { exact: true }).filter({ visible: true }));
+  const activeTab = page.locator('[data-active="true"][data-tab-id]:visible');
+  const originalTopicTabId = await activeTab.getAttribute('data-tab-id');
+  assert(originalTopicTabId);
+  await reopenFromMenu(page.getByLabel('Add files, tools, and more context…', { exact: true }));
   await expect(composer(guest)).toHaveText(mainDraft);
   await backToPanaChat.focus();
   await backToPanaChat.press('Enter');
-  await expect
-    .poll(() => originalTopicTab.evaluate((node) => node.parentElement.dataset.active))
-    .toBe('true');
+  await expect(activeTab).toHaveAttribute('data-tab-id', originalTopicTabId);
   await page.waitForURL('app://renderer' + chatPath);
   await checkShellNavigation(page, true, chatPath);
   await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();

@@ -93,6 +93,7 @@ const WinControl = memo(() => {
         <ActionIcon
           aria-label={control.label}
           className={control.key === 'close' ? styles.closeButton : styles.controlButton}
+          data-window-control={control.key}
           icon={control.icon}
           key={control.key}
           size={{ blockSize: 28, size: 14 }}

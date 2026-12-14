@@ -17,6 +17,7 @@ import { memo, Suspense, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useInRouterContext, useLocation } from 'react-router';
 
+import { useDesktopModeMenuItem } from '@/features/Electron/navigation/DesktopModeEntry';
 import { openAttachKnowledgeModal } from '@/features/LibraryModal';
 import { useMediaUploadAbility } from '@/hooks/useMediaUploadAbility';
 import { useModelSupportToolUse } from '@/hooks/useModelSupportToolUse';
@@ -383,8 +384,10 @@ export const useLauncherPlusMenuItems = ({
 export const useMainPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {
   const closeDropdown = useCallback(() => close(), [close]);
   const toolsMenuItem = useToolsMenuItem(closeDropdown);
+  const items = useConversationPlusMenuItems({ close, toolsMenuItem });
+  const desktopItem = useDesktopModeMenuItem(closeDropdown);
 
-  return useConversationPlusMenuItems({ close, toolsMenuItem });
+  return desktopItem ? joinMenuGroups([items, [desktopItem]]) : items;
 };
 
 const usePopupPlusMenuItems = ({ close }: { close: () => void }): ActionDropdownMenuItems => {

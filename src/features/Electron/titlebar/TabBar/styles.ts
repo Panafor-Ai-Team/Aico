@@ -272,20 +272,12 @@ export const useStyles = createStaticStyles(({ css, cssVar }) => ({
 
     font-size: 12px;
     color: ${cssVar.colorText};
+    text-overflow: ellipsis;
     white-space: nowrap;
 
     transition:
       margin-inline-end 0.15s ${cssVar.motionEaseInOut},
       opacity 0.12s ${cssVar.motionEaseInOut};
-
-    /* mask-image has no logical direction, so flip explicitly in RTL. max(60%, …) caps the
-       ramp at 40% of the box so narrow tabs trail off instead of swallowing the word. */
-    mask-image: linear-gradient(to right, #000 max(60%, calc(100% - 20px)), transparent);
-
-    &:dir(rtl),
-    html[dir='rtl'] & {
-      mask-image: linear-gradient(to left, #000 max(60%, calc(100% - 20px)), transparent);
-    }
   `,
   newTabButton: css`
     display: inline-flex;
