@@ -39,6 +39,8 @@ const routerMocks = vi.hoisted(() => {
   };
 });
 
+const validPath = 'files/482910/1b4e28ba-2fa1-4d3b-a3f5-ef19b5a7633b.bin';
+
 const createUpload = (overrides: Record<string, unknown> = {}) => ({
   completedAt: null,
   createdAt: new Date(),
@@ -47,7 +49,7 @@ const createUpload = (overrides: Record<string, unknown> = {}) => ({
   id: '00000000-0000-0000-0000-000000000001',
   multipartPartSize: null,
   multipartUploadId: null,
-  pathname: 'files/test.bin',
+  pathname: validPath,
   size: 100,
   status: 'active',
   updatedAt: new Date(),
@@ -114,8 +116,8 @@ describe('uploadRouter', () => {
     routerMocks.getFileMetadata.mockResolvedValue({ contentLength: 100 });
 
     await expect(
-      caller.createS3PreSignedUrl({ pathname: 'files/someone-elses.bin', size: 100 }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
+      caller.createS3PreSignedUrl({ pathname: validPath, size: 100 }),
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'Upload path is already in use' });
     expect(routerMocks.businessFileUploadCheck).not.toHaveBeenCalled();
     expect(routerMocks.model.create).not.toHaveBeenCalled();
   });
@@ -123,7 +125,7 @@ describe('uploadRouter', () => {
   it('rejects oversized requests before reserving or creating storage state', async () => {
     await expect(
       caller.createS3PreSignedUrl({
-        pathname: 'files/huge.bin',
+        pathname: validPath,
         size: MAX_UPLOAD_FILE_SIZE + 1,
       }),
     ).rejects.toThrow(UPLOAD_FILE_SIZE_LIMIT_ERROR_MESSAGE);
@@ -133,9 +135,9 @@ describe('uploadRouter', () => {
   });
 
   it('reserves quota in the transaction before signing the exact PUT length', async () => {
-    await expect(
-      caller.createS3PreSignedUrl({ pathname: 'files/test.bin', size: 100 }),
-    ).resolves.toBe('https://example.com/upload');
+    await expect(caller.createS3PreSignedUrl({ pathname: validPath, size: 100 })).resolves.toBe(
+      'https://example.com/upload',
+    );
 
     expect(routerMocks.businessFileUploadCheck).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -145,29 +147,29 @@ describe('uploadRouter', () => {
       }),
     );
     expect(routerMocks.model.create).toHaveBeenCalledWith(
-      expect.objectContaining({ pathname: 'files/test.bin', size: 100 }),
+      expect.objectContaining({ pathname: validPath, size: 100 }),
       routerMocks.transactionClient,
     );
-    expect(routerMocks.createPreSignedUrl).toHaveBeenCalledWith('files/test.bin', 100);
+    expect(routerMocks.createPreSignedUrl).toHaveBeenCalledWith(validPath, 100);
   });
 
   it('does not issue upload credentials when reservation is rejected', async () => {
     routerMocks.businessFileUploadCheck.mockRejectedValue(new Error('quota exceeded'));
 
-    await expect(
-      caller.createS3PreSignedUrl({ pathname: 'files/test.bin', size: 100 }),
-    ).rejects.toThrow('quota exceeded');
+    await expect(caller.createS3PreSignedUrl({ pathname: validPath, size: 100 })).rejects.toThrow(
+      'quota exceeded',
+    );
 
     expect(routerMocks.model.create).not.toHaveBeenCalled();
     expect(routerMocks.createPreSignedUrl).not.toHaveBeenCalled();
   });
 
   it('rejects missing-size requests before issuing upload credentials', async () => {
+    await expect(caller.createS3PreSignedUrl({ pathname: validPath } as any)).rejects.toMatchObject(
+      { code: 'BAD_REQUEST' },
+    );
     await expect(
-      caller.createS3PreSignedUrl({ pathname: 'files/legacy.bin' } as any),
-    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
-    await expect(
-      caller.createS3MultipartUpload({ pathname: 'files/legacy.bin' } as any),
+      caller.createS3MultipartUpload({ pathname: validPath } as any),
     ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 
     expect(routerMocks.businessFileUploadCheck).not.toHaveBeenCalled();
@@ -180,9 +182,10 @@ describe('uploadRouter', () => {
     const partSize = 32 * 1024 * 1024;
     const size = partSize + 5;
 
-    await expect(
-      caller.createS3MultipartUpload({ pathname: 'files/test.bin', size }),
-    ).resolves.toEqual({ partSize, uploadId: 'multipart-1' });
+    await expect(caller.createS3MultipartUpload({ pathname: validPath, size })).resolves.toEqual({
+      partSize,
+      uploadId: 'multipart-1',
+    });
 
     const upload = createUpload({
       multipartPartSize: partSize,
@@ -194,12 +197,12 @@ describe('uploadRouter', () => {
 
     await caller.createS3MultipartUploadPartUrl({
       partNumber: 2,
-      pathname: 'files/test.bin',
+      pathname: validPath,
       uploadId: 'multipart-1',
     });
 
     expect(routerMocks.createPreSignedUploadPartUrl).toHaveBeenCalledWith(
-      'files/test.bin',
+      validPath,
       'multipart-1',
       2,
       5,
@@ -217,12 +220,12 @@ describe('uploadRouter', () => {
 
     await caller.completeS3MultipartUpload({
       partCount: 2,
-      pathname: 'files/test.bin',
+      pathname: validPath,
       uploadId: 'multipart-1',
     });
 
     expect(routerMocks.completeMultipartUpload).toHaveBeenCalledWith(
-      'files/test.bin',
+      validPath,
       'multipart-1',
       2,
       undefined,
@@ -246,7 +249,7 @@ describe('uploadRouter', () => {
     await expect(
       caller.completeS3MultipartUpload({
         partCount: 2,
-        pathname: 'files/test.bin',
+        pathname: validPath,
         uploadId: 'multipart-1',
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -261,7 +264,7 @@ describe('uploadRouter', () => {
     await expect(
       caller.createS3MultipartUploadPartUrl({
         partNumber: 1,
-        pathname: 'files/test.bin',
+        pathname: validPath,
         uploadId: 'multipart-other',
       }),
     ).rejects.toMatchObject({ code: 'CONFLICT' });
@@ -387,7 +390,7 @@ describe("uploadRouter with a run's operation token", () => {
 
     await expect(
       caller.createS3PreSignedUrl({ pathname: evidencePath, size: 100 }),
-    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'Upload path is already in use' });
     expect(routerMocks.createPreSignedUrl).not.toHaveBeenCalled();
   });
 });

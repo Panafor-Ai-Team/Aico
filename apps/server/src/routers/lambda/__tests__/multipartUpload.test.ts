@@ -19,11 +19,13 @@ describe('multipartUploadRouter', () => {
       abortMultipartUpload: vi.fn().mockResolvedValue(undefined),
       completeMultipartUpload: vi.fn().mockResolvedValue(undefined),
       createMultipartUpload: vi.fn().mockResolvedValue('test-upload-id'),
-      createPartUploadUrl: vi.fn().mockResolvedValue('https://example.com/part-1'),
+      createPreSignedUploadPartUrl: vi.fn().mockResolvedValue('https://example.com/part-1'),
       // HEAD on a fresh key fails: no object there yet.
       getFileMetadata: vi.fn().mockRejectedValue(new Error('NotFound')),
     };
-    vi.mocked(FileS3).mockImplementation(() => s3Mock);
+    vi.mocked(FileS3).mockImplementation(function () {
+      return s3Mock;
+    });
   });
 
   it('initiateMultipartUpload creates an S3 session and returns uploadId + key', async () => {
@@ -59,7 +61,11 @@ describe('multipartUploadRouter', () => {
       uploadId: 'test-upload-id',
     });
 
-    expect(s3Mock.createPartUploadUrl).toHaveBeenCalledWith(VALID_KEY, 'test-upload-id', 3);
+    expect(s3Mock.createPreSignedUploadPartUrl).toHaveBeenCalledWith(
+      VALID_KEY,
+      'test-upload-id',
+      3,
+    );
     expect(result).toEqual({ url: 'https://example.com/part-1' });
   });
 
@@ -84,7 +90,12 @@ describe('multipartUploadRouter', () => {
       uploadId: 'test-upload-id',
     });
 
-    expect(s3Mock.completeMultipartUpload).toHaveBeenCalledWith(VALID_KEY, 'test-upload-id', parts);
+    expect(s3Mock.completeMultipartUpload).toHaveBeenCalledWith(
+      VALID_KEY,
+      'test-upload-id',
+      parts.length,
+      parts,
+    );
     expect(result).toEqual({ success: true });
   });
 
