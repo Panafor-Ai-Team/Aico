@@ -7,14 +7,12 @@ const {
   mockGetSkillCategories,
   mockGetSkillComments,
   mockGetSkillDetail,
-  mockGetSkillDownloadUrl,
   mockGetSkillRatingDistribution,
   mockSearchSkill,
 } = vi.hoisted(() => ({
   mockGetSkillCategories: vi.fn(),
   mockGetSkillComments: vi.fn(),
   mockGetSkillDetail: vi.fn(),
-  mockGetSkillDownloadUrl: vi.fn(),
   mockGetSkillRatingDistribution: vi.fn(),
   mockSearchSkill: vi.fn(),
 }));
@@ -39,7 +37,6 @@ vi.mock('@/server/services/market', () => ({
       getSkillCategories: mockGetSkillCategories,
       getSkillComments: mockGetSkillComments,
       getSkillDetail: mockGetSkillDetail,
-      getSkillDownloadUrl: mockGetSkillDownloadUrl,
       getSkillRatingDistribution: mockGetSkillRatingDistribution,
       searchSkill: mockSearchSkill,
     };
@@ -54,6 +51,7 @@ const createCaller = async () => {
 const rawDetail = {
   category: 'productivity-tasks',
   content: '# SKILL.md',
+  downloadUrl: 'https://market.example/skills/skill-a/download',
   identifier: 'github.acme.skill-a',
   name: 'Skill A',
 };
@@ -63,10 +61,9 @@ describe('skillRouter.getSkillDetail', () => {
     vi.clearAllMocks();
 
     mockGetSkillDetail.mockResolvedValue(rawDetail);
-    mockGetSkillDownloadUrl.mockReturnValue('https://market.example/skills/skill-a/download');
   });
 
-  it('enriches the raw detail with downloadUrl', async () => {
+  it('returns the download URL selected by the detail source', async () => {
     const caller = await createCaller();
 
     const result = await caller.getSkillDetail({
@@ -94,7 +91,7 @@ describe('skillRouter.getSkillDetail', () => {
     expect(mockSearchSkill).not.toHaveBeenCalled();
   });
 
-  it('passes the requested version through to detail and download URL', async () => {
+  it('passes the requested version to the detail lookup', async () => {
     const caller = await createCaller();
 
     await caller.getSkillDetail({ identifier: 'github.acme.skill-a', version: '1.2.0' });
@@ -103,7 +100,6 @@ describe('skillRouter.getSkillDetail', () => {
       locale: undefined,
       version: '1.2.0',
     });
-    expect(mockGetSkillDownloadUrl).toHaveBeenCalledWith('github.acme.skill-a', '1.2.0');
   });
 
   it('wraps detail failures into an internal server error', async () => {

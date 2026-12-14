@@ -15,7 +15,6 @@ vi.mock('@lobechat/builtin-tools/identifiers', () => ({
 const deps = {
   marketService: {
     getSkillDetail: vi.fn(),
-    getSkillDownloadUrl: vi.fn((id: string) => `https://market.example/skills/${id}/download`),
   },
   skillImporter: { importFromUrl: vi.fn() },
   skillModel: { findByIdentifier: vi.fn() },
@@ -23,7 +22,10 @@ const deps = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  deps.marketService.getSkillDetail.mockResolvedValue({ name: 'Market Skill' });
+  deps.marketService.getSkillDetail.mockImplementation(async (id: string) => ({
+    downloadUrl: `https://market.example/skills/${id}/download`,
+    name: 'Market Skill',
+  }));
   deps.skillModel.findByIdentifier.mockResolvedValue(undefined);
   deps.skillImporter.importFromUrl.mockResolvedValue({ status: 'created' });
 });
@@ -165,12 +167,12 @@ describe('ensureMarketSkills', () => {
     let active = 0;
     let peak = 0;
     const release: Array<() => void> = [];
-    deps.marketService.getSkillDetail.mockImplementation(async () => {
+    deps.marketService.getSkillDetail.mockImplementation(async (id: string) => {
       active++;
       peak = Math.max(peak, active);
       await new Promise<void>((resolve) => release.push(resolve));
       active--;
-      return {};
+      return { downloadUrl: `https://market.example/skills/${id}/download` };
     });
     const pending = ensureMarketSkills(identifiers, deps);
     while (deps.marketService.getSkillDetail.mock.calls.length < 4)

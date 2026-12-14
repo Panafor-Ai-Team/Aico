@@ -155,7 +155,7 @@ describe('skillStoreRuntime', () => {
   it('imports a market skill under its market identifier', async () => {
     const downloadUrl =
       'https://market.lobehub.com/api/v1/skills/openclaw-skills-memory-setup/download';
-    mocks.getSkillDownloadUrl.mockReturnValue(downloadUrl);
+    mocks.getSkillDownloadUrl.mockResolvedValue(downloadUrl);
     mocks.importFromUrl.mockResolvedValue({
       skill: { description: 'Configure memory storage', id: 'skl_memory', name: 'memory-setup' },
       status: 'unchanged',
@@ -183,7 +183,7 @@ describe('skillStoreRuntime', () => {
   // would otherwise be off for the very agent that installed it.
   describe('turning an imported skill on for the run agent', () => {
     const importAs = async (agentId?: string) => {
-      mocks.getSkillDownloadUrl.mockReturnValue('https://market.example/download');
+      mocks.getSkillDownloadUrl.mockResolvedValue('https://market.example/download');
       mocks.importFromUrl.mockResolvedValue({
         skill: { id: 'skl_1', identifier: 'excalidraw', name: 'excalidraw' },
         status: 'created',

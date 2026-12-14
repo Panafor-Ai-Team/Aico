@@ -160,17 +160,15 @@ export const pluginAgentsResource = defineReplica<PluginAgentsParams, AssistantL
 // ============================== Skill package files ==============================
 
 /**
- * The text files of a Market skill package (`skillPackageFilesMap[identifier]`),
- * so an uninstalled skill's file tree paints without downloading the zip
- * again. Packages can be large, so fewer entries persist than for the other
- * reads.
+ * Cache the package by its resolved URL. A local snapshot and a remote
+ * version of the same identifier can contain different files.
  */
 export const skillPackageFilesResource = defineReplica<
-  MarketIdentifierParams,
+  { downloadUrl: string },
   MarketSkillPackageFile[]
 >({
-  fetcher: ({ identifier }) => marketApiService.getSkillPackageFiles(identifier),
-  key: marketIdentifierKey,
+  fetcher: ({ downloadUrl }) => marketApiService.getSkillPackageFiles(downloadUrl),
+  key: ({ downloadUrl }) => downloadUrl,
   name: 'discoverSkillPackageFiles',
   persist: { maxEntries: 20 },
   storage: 'indexedDB',

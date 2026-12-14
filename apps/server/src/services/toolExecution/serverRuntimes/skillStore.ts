@@ -254,7 +254,7 @@ class SkillStoreServerRuntimeService implements SkillStoreRuntimeService {
     log('Importing skill from market: %s', identifier);
 
     try {
-      const downloadUrl = this.marketService.getSkillDownloadUrl(identifier);
+      const downloadUrl = await this.marketService.getSkillDownloadUrl(identifier);
       log('Download URL: %s', downloadUrl);
 
       // Same identifier as the Skill Store UI / `lh skill install` path, so a

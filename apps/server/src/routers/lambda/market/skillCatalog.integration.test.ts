@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vites
 
 import { createPGlite } from '@/database/core/pgliteSnapshot';
 import type { LobeChatDatabase } from '@/database/type';
+import { MarketService } from '@/server/services/market';
 import { searchSkills } from '@/server/services/market/skillCatalog';
 import { SkillSorts } from '@/types/discover';
 
@@ -99,6 +100,10 @@ describe('self-hosted skill marketplace', () => {
 
   it('keeps details, downloads and review panels local, including a missing skill', async () => {
     const input = { identifier: 'git' };
+    const market = new MarketService({ db });
+    await expect(market.getSkillDownloadUrl(input.identifier)).resolves.toMatch(
+      /\/market\/skills\/git\/download$/,
+    );
     expect(await caller.getSkillDetail(input)).toMatchObject({
       content: '# Git',
       downloadUrl: expect.stringMatching(/\/market\/skills\/git\/download$/),
@@ -109,6 +114,54 @@ describe('self-hosted skill marketplace', () => {
     expect(await caller.getSkillComments(input)).toMatchObject({ items: [], totalCount: 0 });
     expect(await caller.getSkillRatingDistribution(input)).toMatchObject({ totalCount: 0 });
     for (const method of Object.values(upstream)) expect(method).not.toHaveBeenCalled();
+  });
+
+  it.each(['missing', 'empty'])(
+    'uses the remote archive for details and direct installs with a %s catalog',
+    async (state) => {
+      const identifier = 'pdf-summarizer';
+      const version = '1.2.0';
+      const archive = 'https://market.example/skills/pdf-summarizer/download';
+      const market = new MarketService({ db });
+      upstream.getSkillList.mockResolvedValue({ items: [{ identifier }], totalCount: 1 });
+      upstream.getSkillDetail.mockResolvedValue({ identifier, name: 'PDF Summarizer' });
+      upstream.getDownloadUrl.mockImplementation((_id, pin) =>
+        pin ? `${archive}?version=${pin}` : archive,
+      );
+      await client.exec('ALTER TABLE skill_catalog RENAME TO saved_catalog');
+      try {
+        if (state === 'empty') await client.exec('CREATE TABLE skill_catalog (LIKE saved_catalog)');
+
+        const list = await caller.getSkillList({ q: 'PDF' });
+        const item = list.items[0];
+        expect(item.identifier).toBe(identifier);
+        await expect(caller.getSkillDetail({ identifier, version })).resolves.toMatchObject({
+          downloadUrl: `${archive}?version=${version}`,
+          identifier,
+        });
+        // Installation is a separate request and can start directly from a list row.
+        expect(await market.getSkillDownloadUrl(item.identifier)).toBe(archive);
+        expect(upstream.getSkillDetail).toHaveBeenCalledTimes(1);
+      } finally {
+        await client.exec(
+          'DROP TABLE IF EXISTS skill_catalog; ALTER TABLE saved_catalog RENAME TO skill_catalog',
+        );
+      }
+
+      // A later import should see the newly seeded catalog immediately.
+      expect(await market.getSkillDownloadUrl('git')).toMatch(/\/market\/skills\/git\/download$/);
+    },
+  );
+
+  it('does not switch an install to Market on a transient database failure', async () => {
+    const market = new MarketService({ db });
+    const execute = vi.spyOn(db, 'execute').mockRejectedValueOnce(new Error('Database busy'));
+    try {
+      await expect(market.getSkillDownloadUrl('git')).rejects.toThrow('Database busy');
+      expect(upstream.getDownloadUrl).not.toHaveBeenCalled();
+    } finally {
+      execute.mockRestore();
+    }
   });
 
   it('falls back with a timeout only for a missing or empty catalog', async () => {

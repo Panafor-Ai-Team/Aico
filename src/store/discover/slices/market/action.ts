@@ -251,19 +251,16 @@ export class MarketActionImpl {
    * whose files come from the local copy. Read them with
    * `marketSelectors.skillPackageFiles(queryKey)`.
    */
-  useSkillPackageFiles = (identifier: string | undefined, enabled = true): MarketSyncResult => {
-    const active = enabled && !!identifier;
-    const params = { identifier: identifier ?? '' };
-    const queryKey = marketIdentifierKey(params);
-    const sync = this.#skillPackageFiles.useSync(active ? params : null, {
+  useSkillPackageFiles = (downloadUrl?: string): MarketSyncResult => {
+    const sync = this.#skillPackageFiles.useSync(downloadUrl ? { downloadUrl } : null, {
       revalidateOnFocus: false,
       revalidateOnReconnect: false,
     });
     return toSyncResult(
       sync,
-      queryKey,
-      active && this.#get().skillPackageFilesMap[queryKey] !== undefined,
-      active,
+      downloadUrl ?? '',
+      !!downloadUrl && this.#get().skillPackageFilesMap[downloadUrl] !== undefined,
+      !!downloadUrl,
     );
   };
 

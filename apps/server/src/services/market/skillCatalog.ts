@@ -118,7 +118,7 @@ export const toDetail = (row: CatalogRow): MarketSkillDetail => ({
 const catalogHasRows = async (db: LobeChatDatabase) =>
   (await db.execute(sql`SELECT 1 FROM skill_catalog LIMIT 1`)).rows.length > 0;
 
-const requireSeededCatalog = async (db: LobeChatDatabase) => {
+export const requireSeededCatalog = async (db: LobeChatDatabase) => {
   if (!(await catalogHasRows(db))) throw new CatalogUnavailableError('table is empty');
 };
 

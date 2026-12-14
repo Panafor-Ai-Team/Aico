@@ -118,7 +118,9 @@ const MarketSkillDetail = memo<MarketSkillDetailProps>(({ identifier }) => {
   // detail paints its file tree without downloading the zip again. A failed
   // download falls back to the metadata-only view.
   const useSkillPackageFiles = useDiscoverStore((s) => s.useSkillPackageFiles);
-  const { queryKey: packageFilesKey } = useSkillPackageFiles(identifier, !installedSkill);
+  const { queryKey: packageFilesKey } = useSkillPackageFiles(
+    installedSkill ? undefined : data?.downloadUrl,
+  );
   const packageFiles = useDiscoverStore(marketSelectors.skillPackageFiles(packageFilesKey));
   const { zipContentMap, zipTree } = useMemo(() => {
     const contentMap: Record<string, string> = {};

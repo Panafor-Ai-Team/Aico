@@ -94,12 +94,11 @@ vi.mock('@/server/services/skill/parser', () => ({
   }),
 }));
 
-const mockMarketServiceInstance = {
-  getSkillDownloadUrl: vi.fn(),
-};
-vi.mock('@/server/services/market', () => ({
-  MarketService: vi.fn().mockImplementation(function () {
-    return mockMarketServiceInstance;
+const { getDownloadUrl } = vi.hoisted(() => ({ getDownloadUrl: vi.fn() }));
+vi.mock('@lobehub/market-sdk', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  MarketSDK: vi.fn(function () {
+    return { marketSkills: { getDownloadUrl } };
   }),
 }));
 
@@ -1063,11 +1062,11 @@ description: A skill from URL
   describe('importFromMarket', () => {
     beforeEach(() => {
       mockSsrfSafeFetch.mockReset();
-      mockMarketServiceInstance.getSkillDownloadUrl.mockReset();
+      getDownloadUrl.mockReset();
     });
 
-    it('should keep the market identifier stable when re-importing from market', async () => {
-      mockMarketServiceInstance.getSkillDownloadUrl
+    it('installs from the remote archive without a seeded catalog and keeps the identifier on re-import', async () => {
+      getDownloadUrl
         .mockReturnValueOnce('https://market.lobehub.com/api/v1/skills/github.owner.repo/download')
         .mockReturnValueOnce(
           'https://market.lobehub.com/api/v1/skills/github.owner.repo/download?version=1.0.0',
@@ -1100,6 +1099,10 @@ description: A skill from URL
       const caller = agentSkillsRouter.createCaller(createTestContext(userId));
 
       const first = await caller.importFromMarket({ identifier: 'github.owner.repo' });
+      expect(mockSsrfSafeFetch).toHaveBeenCalledWith(
+        'https://market.lobehub.com/api/v1/skills/github.owner.repo/download',
+        expect.anything(),
+      );
       expect(first!.status).toBe('created');
       expect(first!.skill.identifier).toBe('github.owner.repo');
 

@@ -12,6 +12,7 @@ import { resolveMarketUserContext, serverDatabase } from '@/libs/trpc/lambda/mid
 import { FileService } from '@/server/services/file';
 import { MarketService } from '@/server/services/market';
 import { incrementSkillInstall } from '@/server/services/market/skillCatalog';
+import { getCatalogDownloadUrl } from '@/server/services/market/skillZip';
 import {
   ensureMarketSkills,
   ensureMarketSkillsInputSchema,
@@ -327,17 +328,16 @@ export const agentSkillsRouter = router({
     .input(z.object({ identifier: z.string() }))
     .mutation(async ({ ctx, input }) => {
       try {
-        // Local catalog route, not market.lobehub.com
-        const downloadUrl = ctx.marketService.getSkillDownloadUrl(input.identifier);
-        // Import using the download URL
+        const downloadUrl = await ctx.marketService.getSkillDownloadUrl(input.identifier);
         const result = await ctx.skillImporter.importFromUrl(
           { url: downloadUrl },
           { identifier: input.identifier, source: 'market' },
         );
-        // Count installs ourselves; upstream never learns about them.
-        await incrementSkillInstall(ctx.serverDB, input.identifier).catch((error) => {
-          console.warn('importFromMarket: failed to bump install count', error);
-        });
+        if (downloadUrl === getCatalogDownloadUrl(input.identifier)) {
+          await incrementSkillInstall(ctx.serverDB, input.identifier).catch((error) => {
+            console.warn('importFromMarket: failed to bump install count', error);
+          });
+        }
         return result;
       } catch (error) {
         handleSkillImportError(error);

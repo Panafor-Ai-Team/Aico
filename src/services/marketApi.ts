@@ -204,20 +204,12 @@ export class MarketApiService {
   }
 
   /**
-   * Get skill download URL from our own catalog (see
-   * `src/app/(backend)/market/skills/[identifier]/download/route.ts`).
-   */
-  getSkillDownloadUrl(identifier: string): string {
-    return `/market/skills/${encodeURIComponent(identifier)}/download`;
-  }
-
-  /**
    * Download a skill package and return its text files, without the top-level
    * directory prefix, `SKILL.md` (the detail endpoint serves it) and macOS
    * metadata entries.
    */
-  async getSkillPackageFiles(identifier: string): Promise<MarketSkillPackageFile[]> {
-    const res = await fetch(this.getSkillDownloadUrl(encodeURIComponent(identifier)));
+  async getSkillPackageFiles(downloadUrl: string): Promise<MarketSkillPackageFile[]> {
+    const res = await fetch(downloadUrl);
     if (!res.ok) throw new Error(`Skill package download failed: ${res.status}`);
     const buf = await res.arrayBuffer();
     const { unzip } = await import('fflate');

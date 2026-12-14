@@ -48,7 +48,7 @@ const builtinIdentifiers = new Set([
 ]);
 
 interface EnsureMarketSkillsDependencies {
-  marketService: Pick<MarketService, 'getSkillDetail' | 'getSkillDownloadUrl'>;
+  marketService: Pick<MarketService, 'getSkillDetail'>;
   skillImporter: Pick<SkillImporter, 'importFromUrl'>;
   skillModel: Pick<AgentSkillModel, 'findByIdentifier'>;
 }
@@ -90,8 +90,10 @@ export const ensureMarketSkills = async (
 
       // Only a typed 404 from the detail endpoint proves this is not a skill.
       // Download 404s after a successful detail request remain install failures.
+      let downloadUrl: string;
       try {
-        await marketService.getSkillDetail(identifier);
+        const detail = await marketService.getSkillDetail(identifier);
+        downloadUrl = detail.downloadUrl;
       } catch (error) {
         logEnsureFailure(identifier, 'detail', error);
         return error instanceof MarketAPIError && error.status === 404
@@ -101,7 +103,7 @@ export const ensureMarketSkills = async (
 
       try {
         await skillImporter.importFromUrl(
-          { url: marketService.getSkillDownloadUrl(identifier) },
+          { url: downloadUrl },
           { identifier, overwrite: false, source: 'market' },
         );
         return { identifier, status: 'installed' };

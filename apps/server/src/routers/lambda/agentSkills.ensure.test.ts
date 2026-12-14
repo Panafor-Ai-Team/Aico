@@ -54,7 +54,6 @@ vi.mock('@/server/services/file', () => ({ FileService: class {} }));
 vi.mock('@/server/services/market', () => ({
   MarketService: class {
     getSkillDetail = mocks.detail;
-    getSkillDownloadUrl = (id: string) => `https://market.example/${id}/download`;
   },
 }));
 vi.mock('@/server/services/skill', async () => ({
@@ -82,7 +81,9 @@ const caller = (workspaceRole = 'member') =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.detail.mockResolvedValue({});
+  mocks.detail.mockImplementation(async (id) => ({
+    downloadUrl: `https://market.example/${id}/download`,
+  }));
   mocks.findByIdentifier.mockResolvedValue(undefined);
   mocks.importFromUrl.mockResolvedValue({ status: 'created' });
 });
@@ -126,7 +127,7 @@ describe('agentSkills.ensureFromMarket', () => {
     mocks.detail.mockImplementation(async (id) => {
       if (id === 'missing') throw new MarketAPIError(404, 'Not Found');
       if (id === 'forbidden') throw new MarketAPIError(403, 'Forbidden');
-      return {};
+      return { downloadUrl: `https://market.example/${id}/download` };
     });
     mocks.importFromUrl.mockImplementation(async (_input, options) => {
       if (options.identifier === 'download-404')

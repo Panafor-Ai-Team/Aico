@@ -30,6 +30,7 @@ import {
   getSkillCategoriesFromCatalog,
   getSkillFromCatalog,
   isCatalogUnavailable,
+  requireSeededCatalog,
   searchSkills,
 } from './skillCatalog';
 import { getCatalogDownloadUrl } from './skillZip';
@@ -661,13 +662,17 @@ export class MarketService {
   }
 
   async getSkillDetail(identifier: string, options?: { locale?: string; version?: string }) {
+    // Resolve the URL on the same branch as the detail, without another catalog query.
     return this.readSkillCatalog(
       async (db) => {
         const detail = await getSkillFromCatalog(db, identifier);
         if (!detail) throw new MarketAPIError(404, 'Skill not found');
-        return detail;
+        return { ...detail, downloadUrl: getCatalogDownloadUrl(identifier) };
       },
-      (signal) => this.market.marketSkills.getSkillDetail(identifier, options, { signal }),
+      async (signal) => ({
+        ...(await this.market.marketSkills.getSkillDetail(identifier, options, { signal })),
+        downloadUrl: this.market.marketSkills.getDownloadUrl(identifier, options?.version),
+      }),
     );
   }
 
@@ -709,13 +714,15 @@ export class MarketService {
     return this.market.marketSkills.getRatingDistribution(identifier);
   }
 
-  /**
-   * Get skill download URL from market
-   */
-  getSkillDownloadUrl(identifier: string, version?: string): string {
-    if (this.db) return getCatalogDownloadUrl(identifier);
-
-    return this.market.marketSkills.getDownloadUrl(identifier, version);
+  /** Direct installs have no detail lookup. Check the catalog without fetching the entire skill. */
+  async getSkillDownloadUrl(identifier: string, version?: string): Promise<string> {
+    return this.readSkillCatalog(
+      async (db) => {
+        await requireSeededCatalog(db);
+        return getCatalogDownloadUrl(identifier);
+      },
+      async () => this.market.marketSkills.getDownloadUrl(identifier, version),
+    );
   }
 
   /**
