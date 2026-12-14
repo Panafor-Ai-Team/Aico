@@ -28,9 +28,12 @@ const createStore = (messages: QueuedMessage[]) => {
       state.queue = state.queue.slice(taken.length);
       return taken;
     }),
+    get queuedMessages() {
+      return { key: state.queue };
+    },
     operations: {},
     operationsByContext: {},
-    sendMessage: vi.fn().mockResolvedValue(undefined),
+    sendMessage: vi.fn().mockImplementation(async ({ onMessagePersisted }) => onMessagePersisted()),
   } as unknown as ChatStore;
   return { get: () => store, state, store };
 };
@@ -96,16 +99,12 @@ describe('scheduleQueuedFollowUp', () => {
 describe('findOrphanedQueueKey', () => {
   it('ignores a steer that may already be with the agent', () => {
     const { get } = createStore([queued('q1', 'maybe', { localSteer: 'unknown' } as any)]);
-    (get() as any).queuedMessages = {
-      key: [queued('q1', 'maybe', { localSteer: 'unknown' } as any)],
-    };
 
     expect(findOrphanedQueueKey(get, ['key'], false)).toBeUndefined();
   });
 
   it('still finds a queue a send must take along', () => {
-    const { get } = createStore([]);
-    (get() as any).queuedMessages = { key: [queued('q1', 'waiting')] };
+    const { get } = createStore([queued('q1', 'waiting')]);
 
     expect(findOrphanedQueueKey(get, ['key'], false)).toBe('key');
   });

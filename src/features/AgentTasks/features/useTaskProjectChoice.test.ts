@@ -24,6 +24,11 @@ vi.mock('@/store/project', () => ({
     }),
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { projects: () => true },
+  useServerConfigStore: () => true,
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: unknown) => unknown) => selector({}),
 }));

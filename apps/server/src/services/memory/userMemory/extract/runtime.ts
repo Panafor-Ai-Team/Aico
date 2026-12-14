@@ -402,11 +402,11 @@ export async function getRuntime(
   keyVaults?: ProviderKeyVaultMap,
   workspaceId?: string,
 ): Promise<RuntimeBundle> {
-  // TODO: implement a better cache eviction strategy
-  // TODO: make cache size configurable
-  if (ctx.runtimeCache.keys.length > 200) {
-    ctx.runtimeCache.clear();
-  }
+  // Managed runtimes capture a wallet and authorization for one operation.
+  const { embedding, gatekeeper, layerExtractor } = memoryServiceConfig.agents;
+  const cacheable = ![embedding, gatekeeper, layerExtractor].some((agent) =>
+    isManagedMemoryProvider(agent.provider),
+  );
 
   const cacheKey = [
     userId,
@@ -415,7 +415,7 @@ export async function getRuntime(
     memoryServiceConfig.agents.gatekeeper.provider,
     memoryServiceConfig.agents.layerExtractor.provider,
   ].join(':');
-  const cached = ctx.runtimeCache.get(cacheKey);
+  const cached = cacheable && ctx.runtimeCache.get(cacheKey);
   if (cached) return cached;
 
   const embeddingOptions: RuntimeResolveOptions = {
@@ -526,7 +526,10 @@ export async function getRuntime(
     ),
   };
 
-  ctx.runtimeCache.set(cacheKey, runtimes);
+  if (cacheable) {
+    if (ctx.runtimeCache.size >= 200) ctx.runtimeCache.clear();
+    ctx.runtimeCache.set(cacheKey, runtimes);
+  }
 
   return runtimes;
 }

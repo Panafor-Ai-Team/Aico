@@ -42,6 +42,7 @@ const normalizeActivityMemoryCandidate = (item: unknown) => {
 
   return {
     ...item,
+    details: 'details' in item ? (item.details ?? '') : '',
     withActivity: {
       ...withActivity,
       associatedLocations: normalizeActivityAssociationList(withActivity.associatedLocations),
@@ -172,6 +173,31 @@ export async function persistActivityMemories(
   return { errors, ids: insertedIds } satisfies PersistLayerResult;
 }
 
+// Record individual failures without dropping the IDs of successful siblings.
+// Never include raw user memory content in a persistence error.
+async function persistItems<T>(
+  items: readonly T[],
+  layer: LayersEnum,
+  job: MemoryExtractionJob,
+  errors: MemoryExtractionTaskErrorItem[],
+  save: (item: T) => Promise<void>,
+) {
+  for (const [index, item] of items.entries()) {
+    try {
+      await save(item);
+    } catch (error) {
+      errors.push(
+        makeTaskErrorItem('persist', error, {
+          layer: LAYER_LABEL_MAP[layer],
+          memoryIndex: index,
+          sourceId: job.sourceId,
+          sourceType: job.source,
+        }),
+      );
+    }
+  }
+}
+
 export async function persistContextMemories(
   ctx: MemoryExtractionExecutorContext,
   job: MemoryExtractionJob,
@@ -182,10 +208,11 @@ export async function persistContextMemories(
   tokenLimit: number | undefined,
   db: Awaited<ReturnType<typeof getServerDB>>,
 ) {
+  const errors: MemoryExtractionTaskErrorItem[] = [];
   const insertedIds: string[] = [];
   const userMemoryModel = new UserMemoryModel(db, job.userId);
 
-  for (const item of result?.memories ?? []) {
+  await persistItems(result?.memories ?? [], LayersEnum.Context, job, errors, async (item) => {
     const [summaryVector, detailsVector, descriptionVector] = await ctx.generateEmbeddings(
       runtime,
       model,
@@ -231,9 +258,9 @@ export async function persistContextMemories(
     });
 
     insertedIds.push(memory.id);
-  }
+  });
 
-  return { errors: [], ids: insertedIds } satisfies PersistLayerResult;
+  return { errors, ids: insertedIds } satisfies PersistLayerResult;
 }
 
 export async function persistExperienceMemories(
@@ -246,10 +273,11 @@ export async function persistExperienceMemories(
   tokenLimit: number | undefined,
   db: Awaited<ReturnType<typeof getServerDB>>,
 ) {
+  const errors: MemoryExtractionTaskErrorItem[] = [];
   const insertedIds: string[] = [];
   const userMemoryModel = new UserMemoryModel(db, job.userId);
 
-  for (const item of result?.memories ?? []) {
+  await persistItems(result?.memories ?? [], LayersEnum.Experience, job, errors, async (item) => {
     const [summaryVector, detailsVector, situationVector, actionVector, keyLearningVector] =
       await ctx.generateEmbeddings(
         runtime,
@@ -292,16 +320,16 @@ export async function persistExperienceMemories(
       },
       memoryCategory: item.memoryCategory ?? null,
       memoryLayer: LayersEnum.Experience,
-      memoryType: (item.memoryType as TypesEnum) ?? TypesEnum.Activity,
+      memoryType: (item.memoryType as TypesEnum) ?? TypesEnum.Other,
       summary: item.summary ?? '',
       summaryEmbedding: summaryVector ?? undefined,
       title: item.title ?? '',
     });
 
     insertedIds.push(memory.id);
-  }
+  });
 
-  return { errors: [], ids: insertedIds } satisfies PersistLayerResult;
+  return { errors, ids: insertedIds } satisfies PersistLayerResult;
 }
 
 export async function persistPreferenceMemories(
@@ -314,10 +342,11 @@ export async function persistPreferenceMemories(
   tokenLimit: number | undefined,
   db: Awaited<ReturnType<typeof getServerDB>>,
 ) {
+  const errors: MemoryExtractionTaskErrorItem[] = [];
   const insertedIds: string[] = [];
   const userMemoryModel = new UserMemoryModel(db, job.userId);
 
-  for (const item of result?.memories ?? []) {
+  await persistItems(result?.memories ?? [], LayersEnum.Preference, job, errors, async (item) => {
     const [summaryVector, detailsVector, directiveVector] = await ctx.generateEmbeddings(
       runtime,
       model,
@@ -358,9 +387,9 @@ export async function persistPreferenceMemories(
     });
 
     insertedIds.push(memory.id);
-  }
+  });
 
-  return { errors: [], ids: insertedIds } satisfies PersistLayerResult;
+  return { errors, ids: insertedIds } satisfies PersistLayerResult;
 }
 
 export async function persistIdentityMemories(
@@ -373,6 +402,7 @@ export async function persistIdentityMemories(
   tokenLimit: number | undefined,
   db: Awaited<ReturnType<typeof getServerDB>>,
 ) {
+  const errors: MemoryExtractionTaskErrorItem[] = [];
   const insertedIds: string[] = [];
   const userMemoryModel = new UserMemoryModel(db, job.userId);
 
@@ -380,7 +410,8 @@ export async function persistIdentityMemories(
   const updateActions = result?.update ?? [];
   const removeActions = result?.remove ?? [];
 
-  for (const action of addActions) {
+  await persistItems(addActions, LayersEnum.Identity, job, errors, async (action) => {
+    if (!action.withIdentity) throw new Error('Identity details are missing');
     const [summaryVector, detailsVector, descriptionVector] = await ctx.generateEmbeddings(
       runtime,
       model,
@@ -421,57 +452,76 @@ export async function persistIdentityMemories(
     });
 
     insertedIds.push(res.userMemoryId);
-  }
+  });
 
-  for (const action of updateActions) {
+  await persistItems(updateActions, LayersEnum.Identity, job, errors, async (action) => {
     const { set } = action;
 
-    const [summaryVector, detailsVector, descriptionVector] = set.withIdentity?.description
-      ? await ctx.generateEmbeddings(
-          runtime,
-          model,
-          [set.summary, set.details, set.withIdentity.description],
-          job.userId,
-          tokenLimit,
-        )
-      : [];
+    const [summaryVector, detailsVector, descriptionVector] = await ctx.generateEmbeddings(
+      runtime,
+      model,
+      [set.summary, set.details, set.withIdentity?.description],
+      job.userId,
+      tokenLimit,
+    );
 
-    await userMemoryModel.updateIdentityEntry({
+    const updated = await userMemoryModel.updateIdentityEntry({
+      preserveOmittedFields: true,
       base: {
         capturedAt: job.sourceUpdatedAt,
         details: set.details,
-        detailsVector1024: detailsVector ?? undefined,
+        detailsVector1024: set.details === undefined ? undefined : (detailsVector ?? null),
         memoryCategory: set.memoryCategory,
         memoryType: set.memoryType,
         summary: set.summary,
-        summaryVector1024: summaryVector ?? undefined,
+        summaryVector1024: set.summary === undefined ? undefined : (summaryVector ?? null),
         tags: set.tags,
         title: set.title,
       },
-      identity: {
-        capturedAt: job.sourceUpdatedAt,
-        description: set.withIdentity?.description,
-        descriptionVector: descriptionVector ?? undefined,
-        metadata: set.withIdentity.extractedLabels
-          ? ctx.buildBaseMetadata(
-              job,
-              messageIds,
-              LayersEnum.Identity,
-              set.withIdentity.extractedLabels,
-            )
-          : undefined,
-        relationship: set.withIdentity.relationship ?? undefined,
-        role: set.withIdentity.role ?? undefined,
-        type: set.withIdentity.type ?? undefined,
-      },
+      identity: set.withIdentity
+        ? {
+            capturedAt: job.sourceUpdatedAt,
+            description: set.withIdentity?.description,
+            descriptionVector:
+              set.withIdentity.description === undefined ? undefined : (descriptionVector ?? null),
+            metadata: set.withIdentity.extractedLabels
+              ? ctx.buildBaseMetadata(
+                  job,
+                  messageIds,
+                  LayersEnum.Identity,
+                  set.withIdentity.extractedLabels,
+                )
+              : undefined,
+            relationship: set.withIdentity.relationship ?? undefined,
+            role: set.withIdentity.role ?? undefined,
+            type: set.withIdentity.type ?? undefined,
+          }
+        : undefined,
       identityId: action.id,
       mergeStrategy: action.mergeStrategy as MergeStrategyEnum,
     });
+    if (!updated) throw new Error('Identity could not be updated');
+  });
+
+  // A removal may depend on a replacement. Preserve existing data when a write failed.
+  if (errors.length === 0) {
+    for (const [index, action] of removeActions.entries()) {
+      try {
+        if (!(await userMemoryModel.removeIdentityEntry(action.id)))
+          throw new Error('Identity could not be removed');
+      } catch (error) {
+        errors.push(
+          makeTaskErrorItem('persist', error, {
+            layer: LAYER_LABEL_MAP[LayersEnum.Identity],
+            memoryIndex: index,
+            sourceId: job.sourceId,
+            sourceType: job.source,
+          }),
+        );
+        break;
+      }
+    }
   }
 
-  for (const action of removeActions) {
-    await userMemoryModel.removeIdentityEntry(action.id);
-  }
-
-  return { errors: [], ids: insertedIds } satisfies PersistLayerResult;
+  return { errors, ids: insertedIds } satisfies PersistLayerResult;
 }

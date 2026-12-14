@@ -12,14 +12,17 @@ import { FileModel } from '@/database/models/file';
 import { MessageModel } from '@/database/models/message';
 import { router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
-import { getServerDefaultFilesConfig } from '@/server/globalConfig';
 import { initEmbeddingRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { ChunkService } from '@/server/services/chunk';
 import { DocumentService } from '@/server/services/document';
 import { KnowledgeBaseSearchService } from '@/server/services/knowledgeBase';
 import { resolveFileEmbeddingModel } from '@/server/services/knowledgeBase/fileEmbeddingModel';
 
-import { assertFileNotInRestrictedKnowledgeBase } from './_helpers/knowledgeBaseAccess';
+import {
+  assertFileNotInRestrictedKnowledgeBase,
+  assertKnowledgeBaseBrowsable,
+  getRestrictedKnowledgeBaseIds,
+} from './_helpers/knowledgeBaseAccess';
 
 const chunkProcedure = wsCompatProcedure.use(serverDatabase).use(async (opts) => {
   const { ctx } = opts;
@@ -134,6 +137,7 @@ export const chunkRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const workspaceId = ctx.workspaceId ?? undefined;
+      const excludedKnowledgeBaseIds = await getRestrictedKnowledgeBaseIds(ctx);
       const { model, provider } = await resolveFileEmbeddingModel(
         ctx.serverDB,
         ctx.userId,
@@ -157,6 +161,7 @@ export const chunkRouter = router({
       );
 
       return ctx.chunkModel.semanticSearch({
+        excludedKnowledgeBaseIds,
         embedding: embeddings![0],
         model,
         fileIds: input.fileIds,
@@ -167,7 +172,14 @@ export const chunkRouter = router({
   semanticSearchForChat: chunkProcedure
     .input(SemanticSearchSchema)
     .mutation(async ({ ctx, input }) => {
-      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(input);
+      // Direct browsing must respect KB restrictions. Agent-mounted searches
+      // use their own server-side grant and never accept this filter as input.
+      for (const id of new Set(input.knowledgeIds)) await assertKnowledgeBaseBrowsable(ctx, id);
+      const excludedKnowledgeBaseIds = await getRestrictedKnowledgeBaseIds(ctx);
+      const result = await ctx.knowledgeBaseSearchService.semanticSearchForChat(
+        input,
+        excludedKnowledgeBaseIds,
+      );
 
       // Backward compatibility: if BM25 was not attempted (no KB scope) AND
       // vector failed, surface the original TRPCError so existing chat flows

@@ -131,6 +131,13 @@ export const validateResumePayload = (
  * follow-up (`agentSteerQueue.append`) can carry the fresh-send subset of it.
  */
 export const ExecAgentFieldsSchema = z.object({
+  // A comparison value only. The server resolves the authoritative payer.
+  expectedPayer: z
+    .discriminatedUnion('source', [
+      z.object({ source: z.literal('personal') }),
+      z.object({ source: z.literal('organization'), organizationId: z.string().trim().min(1) }),
+    ])
+    .optional(),
   includeFinalState: z.boolean().optional(),
   /**
    * Gateway stream features the calling client handles. `member_runtime_end`:

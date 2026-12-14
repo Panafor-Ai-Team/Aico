@@ -138,6 +138,7 @@ export class KnowledgeBaseSearchService {
 
   async semanticSearchForChat(
     input: SemanticSearchSchemaType,
+    excludedKnowledgeBaseIds?: string[],
   ): Promise<SemanticSearchForChatResult> {
     const topK = input.topK ?? 20;
     const knowledgeIds = input.knowledgeIds ?? [];
@@ -188,6 +189,8 @@ export class KnowledgeBaseSearchService {
       }
 
       return this.chunkModel.semanticSearchForChat({
+        callerAgentVisibility: this.callerAgentVisibility,
+        excludedKnowledgeBaseIds,
         embedding: embeddings![0],
         fileIds: finalFileIds,
         model,

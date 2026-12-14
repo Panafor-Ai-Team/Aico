@@ -52,8 +52,8 @@ export const skillRouter = router({
       z.object({
         identifier: z.string(),
         order: z.enum(['asc', 'desc']).optional(),
-        page: z.number().optional(),
-        pageSize: z.number().optional(),
+        page: z.number().int().positive().optional(),
+        pageSize: z.number().int().positive().optional(),
         sort: z.enum(['createdAt', 'upvotes']).optional(),
       }),
     )
@@ -102,8 +102,8 @@ export const skillRouter = router({
           category: z.string().optional(),
           locale: z.string().optional(),
           order: z.enum(['asc', 'desc']).optional(),
-          page: z.number().optional(),
-          pageSize: z.number().optional(),
+          page: z.number().int().positive().optional(),
+          pageSize: z.number().int().positive().optional(),
           q: z.string().optional(),
           sort: z.nativeEnum(SkillSorts).optional(),
         })

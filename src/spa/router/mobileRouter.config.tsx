@@ -379,11 +379,13 @@ export const mobileRoutes: RouteObject[] = [
       {
         element: dynamicElement(() => import('@/routes/(main)/wallet'), 'Mobile > Wallet'),
         errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.wallet' }) },
         path: 'wallet',
       },
       {
         element: dynamicElement(() => import('@/routes/(main)/org'), 'Mobile > Org'),
         errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizations' }) },
         path: 'org',
       },
       {
@@ -392,6 +394,7 @@ export const mobileRoutes: RouteObject[] = [
           'Mobile > Org > Members',
         ),
         errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizationMembers' }) },
         path: 'org/:orgId/members',
       },
       {
@@ -400,6 +403,7 @@ export const mobileRoutes: RouteObject[] = [
           'Mobile > Invite Accept',
         ),
         errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizationInvite' }) },
         path: 'invite/:token',
       },
 

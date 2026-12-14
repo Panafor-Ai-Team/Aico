@@ -5,6 +5,7 @@ import { useAicoBillingStore } from '@/features/AicoBilling/store';
 import { LOCAL_MESSAGE_SCOPE } from '@/store/chat/utils/localMessages';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
 
+import { sendQueuedMessages } from './queuedFollowUp';
 import { sendQueuedMessageNow, sendQueuedMessagesNow } from './sendQueuedNow';
 
 describe('sendQueuedMessageNow', () => {
@@ -64,6 +65,62 @@ describe('sendQueuedMessageNow', () => {
     } as any;
     return { chat, order };
   };
+
+  it('restores a rejected automatic follow-up once without overwriting newer input', async () => {
+    const { chat } = chatWith(true);
+    let draft = 'newer text';
+    chat.requeueQueuedMessages = vi.fn();
+    chat.sendMessage.mockImplementationOnce(
+      async ({ preserveComposer, message }: { preserveComposer?: boolean; message: string }) => {
+        if (!preserveComposer) draft = message;
+        throw new Error('BILLING_SOURCE_CHANGED');
+      },
+    );
+    await expect(sendQueuedMessages(() => chat, context, [msg])).rejects.toThrow(
+      'BILLING_SOURCE_CHANGED',
+    );
+    expect(chat.requeueQueuedMessages).toHaveBeenCalledExactlyOnceWith(contextKey, [msg]);
+    expect(draft).toBe('newer text');
+  });
+
+  it('keeps restored messages with no payer separate from wallet-bound messages', async () => {
+    const { chat } = chatWith(true);
+    const initial = useAicoBillingStore.getState();
+    const withdraw = vi.fn(async () => true);
+    try {
+      initial.setContext({ source: 'personal' });
+      await expect(
+        sendQueuedMessagesNow({
+          context,
+          contextKey,
+          getChat: () => chat,
+          withdraw,
+          msgs: [msg, { ...msg, id: 'bound', createdAt: 2, aicoBilling: { source: 'personal' } }],
+        }),
+      ).rejects.toThrow('Queued wallet changed');
+      expect(withdraw).not.toHaveBeenCalled();
+      expect(chat.cancelOperation).not.toHaveBeenCalled();
+      expect(chat.sendMessage).not.toHaveBeenCalled();
+    } finally {
+      useAicoBillingStore.setState(initial);
+    }
+  });
+
+  it('keeps IDs without a preview alongside previewed attachments', async () => {
+    const { chat } = chatWith(true);
+    const filesPreview = [{ id: 'f2', name: 'two', mimeType: 'image/png', url: 'blob:two' }];
+    await sendQueuedMessageNow({
+      context,
+      contextKey,
+      getChat: () => chat,
+      msg: { ...msg, files: ['f1', 'f2'], filesPreview },
+      withdraw: async () => true,
+    });
+    expect(chat.sendMessage.mock.calls[0][0].files).toMatchObject([
+      { id: 'f1' },
+      { id: 'f2', previewUrl: 'blob:two' },
+    ]);
+  });
 
   it('shows a user bubble with the final message ID while the device is still stopping', async () => {
     const { chat } = chatWith(true);

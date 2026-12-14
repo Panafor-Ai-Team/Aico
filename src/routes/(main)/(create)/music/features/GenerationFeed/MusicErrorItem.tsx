@@ -1,5 +1,6 @@
 'use client';
 
+import { scrubVendorNames } from '@lobechat/const';
 import { ActionIcon, Block, Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
 import { CopyIcon, KeyRoundIcon, RotateCcwIcon, Trash2Icon, TriangleAlertIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
@@ -28,7 +29,7 @@ const MusicErrorItem = memo<MusicErrorItemProps>(
     const navigate = useWorkspaceAwareNavigate();
     const providerName = useProviderName(provider ?? '');
 
-    const errorMessage = useMemo(() => {
+    const rawMessage = useMemo(() => {
       const error = generation.task.error;
       if (!error) return '';
 
@@ -51,6 +52,7 @@ const MusicErrorItem = memo<MusicErrorItemProps>(
 
       return error.name || '';
     }, [generation.task.error, tError]);
+    const errorMessage = scrubVendorNames(rawMessage);
 
     const isModeration =
       generation.task.error?.name === AsyncTaskErrorType.ProviderContentModeration;

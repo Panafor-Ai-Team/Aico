@@ -227,6 +227,9 @@ vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
     return {
       checkHash: mockFileModelCheckHash,
+      getStorageKeyClaim: vi.fn().mockResolvedValue('unreferenced'),
+      hasOwnFileWithHash: vi.fn().mockResolvedValue(false),
+      hasAnyFileWithHash: vi.fn().mockResolvedValue(false),
       create: mockFileModelCreate,
       delete: mockFileModelDelete,
       deleteUnreferenced: mockFileModelDeleteUnreferenced,
@@ -259,6 +262,7 @@ const mockFileServiceGetFileContent = vi.fn();
 const mockFileServiceGetFileAccessUrl = vi.fn();
 const mockFileServiceGetFileMetadata = vi.fn();
 const mockFileServiceDeleteFile = vi.fn();
+const mockDeleteStorageForRemovedFiles = vi.fn();
 const mockUploadFromBuffer = vi.fn();
 
 vi.mock('@/server/services/file/downloadRemoteImage', () => ({ downloadRemoteImage: vi.fn() }));
@@ -267,6 +271,7 @@ vi.mock('@/server/services/file', () => ({
   FileService: vi.fn(function () {
     return {
       deleteFile: mockFileServiceDeleteFile,
+      deleteStorageForRemovedFiles: mockDeleteStorageForRemovedFiles,
       uploadFromBuffer: mockUploadFromBuffer,
       deleteFiles: vi.fn(),
       getFileAccessUrl: mockFileServiceGetFileAccessUrl,
@@ -1337,7 +1342,7 @@ describe('fileRouter', () => {
 
       await caller.removeUnreferencedFile({ id: 'voice-file' });
 
-      expect(mockFileServiceDeleteFile).toHaveBeenCalledWith('voice/file.webm');
+      expect(mockDeleteStorageForRemovedFiles).toHaveBeenCalledWith([{ url: 'voice/file.webm' }]);
     });
   });
 
@@ -1616,6 +1621,26 @@ describe('fileRouter', () => {
   });
 
   describe('copyEntityToWorkspace', () => {
+    it('checks restricted knowledge bases before copying a file', async () => {
+      const access = await import('../_helpers/knowledgeBaseAccess');
+      const guard = vi
+        .spyOn(access, 'assertFileNotInRestrictedKnowledgeBase')
+        .mockRejectedValueOnce(new TRPCError({ code: 'FORBIDDEN' }));
+      try {
+        mockFileModelFindById.mockResolvedValue({ id: 'file-1', size: 2048 });
+        await expect(
+          caller.copyEntityToWorkspace({
+            entityType: 'file',
+            id: 'file-1',
+            targetWorkspaceId: null,
+          }),
+        ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+        expect(mockFileModelCopyToWorkspace).not.toHaveBeenCalled();
+      } finally {
+        guard.mockRestore();
+      }
+    });
+
     it('should check target storage before copying a file resource', async () => {
       mockFileModelFindById.mockResolvedValue({ id: 'file-1', size: 2048 });
       mockFileModelCopyToWorkspace.mockResolvedValue({ fileId: 'file-new' });

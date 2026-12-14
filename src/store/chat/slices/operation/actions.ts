@@ -612,7 +612,9 @@ export class OperationActionsImpl {
   };
 
   cancelOperations = (filter: OperationFilter, reason: string = 'Batch cancelled'): string[] => {
-    const operations = Object.values(this.#get().operations);
+    const operations = filter.context
+      ? operationSelectors.getOperationsByContext(filter.context)(this.#get())
+      : Object.values(this.#get().operations);
     const matchedIds: string[] = [];
 
     operations.forEach((op) => {
@@ -972,8 +974,12 @@ export class OperationActionsImpl {
 
     // A steer that may already be with the agent is never sent on its own.
     const sendable = queue.filter(isSendableQueuedMessage);
-    const messages = options?.limit ? sendable.slice(0, options.limit) : sendable;
-    if (messages.some((item) => !matchesQueuedPayer(item.aicoBilling))) return [];
+    const candidates = options?.limit ? sendable.slice(0, options.limit) : sendable;
+    const boundary = candidates.findIndex(
+      (item) =>
+        !matchesQueuedPayer(item.aicoBilling) || !!item.aicoBilling !== !!candidates[0].aicoBilling,
+    );
+    const messages = boundary < 0 ? candidates : candidates.slice(0, boundary);
     if (messages.length === 0) return [];
 
     this.#set(

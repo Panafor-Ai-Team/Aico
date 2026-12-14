@@ -5,7 +5,6 @@ import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
-import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import AsyncError from '@/components/AsyncError';
 import { CatalogRowsSkeleton } from '@/components/Skeleton/MarketplaceCatalog';
@@ -59,9 +58,10 @@ export default function AppCatalog() {
   const navigate = useCatalogDetailNavigate();
   const summaryOf = useAppSummary();
   const { apps, lobehubEnabled, loading, refreshing, error, retry } = useMarketplaceApps();
-  const workspace = useActiveWorkspaceId();
   const useFetchConnectors = useToolStore((s) => s.useFetchConnectors);
-  const connectorsSync = useFetchConnectors(!!workspace);
+  // Official MCPs also live in the personal scope. SWR keys include the active scope.
+  const connectorsSync = useFetchConnectors(true);
+  const waitingForConnections = connected && connectorsSync.isLoading;
   const rows = apps
     .filter((app) => !connected || hasAppConnection(app))
     .filter((app) => !category || app.category === category)
@@ -164,7 +164,7 @@ export default function AppCatalog() {
           )
         }
       />
-      {workspace && connectorsSync.error && (
+      {connectorsSync.error && (
         <AsyncError
           error={connectorsSync.error}
           variant={'block'}
@@ -174,8 +174,8 @@ export default function AppCatalog() {
       {Boolean(error) && <AsyncError error={error} variant={'block'} onRetry={retry} />}
       <AsyncBoundary
         data={loading ? undefined : rows.length || undefined}
-        isEmpty={!error && rows.length === 0}
-        isLoading={loading || (connected && refreshing)}
+        isEmpty={!error && !connectorsSync.error && !waitingForConnections && rows.length === 0}
+        isLoading={loading || waitingForConnections || (connected && refreshing)}
         loading={<CatalogRowsSkeleton />}
         empty={
           <Text align={'center'} type={'secondary'}>

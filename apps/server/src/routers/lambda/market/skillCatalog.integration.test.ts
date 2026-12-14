@@ -61,6 +61,17 @@ describe('self-hosted skill marketplace', () => {
       { category: 'productivity-tasks', count: 1 },
     ]);
     const params = { category: 'devops-cloud', pageSize: 1, sort: SkillSorts.InstallCount };
+    expect(await caller.getSkillList({ ...params, page: 3 })).toMatchObject({
+      items: [],
+      totalCount: 2,
+      totalPages: 2,
+    });
+    await expect(caller.getSkillList({ ...params, page: 1.5 })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
+    await expect(caller.getSkillList({ ...params, pageSize: 1.5 })).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+    });
     expect(await caller.getSkillList(params)).toMatchObject({
       items: [{ identifier: 'deploy' }],
       totalCount: 2,

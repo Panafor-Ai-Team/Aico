@@ -7,12 +7,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { auth } from '@/auth';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 
-import { maxDuration as pullMaxDuration } from './pull/route';
+import { maxDuration as pullMaxDuration, POST } from './pull/route';
 import { GET, maxDuration } from './route';
 
 vi.mock('@/app/(backend)/middleware/auth/utils', () => ({
   checkAuthMethod: vi.fn(),
 }));
+
+const listManagedModels = vi.hoisted(() => vi.fn());
+vi.mock('@/server/services/aico/managedCatalog', () => ({ listManagedModels }));
 
 vi.mock('@/auth', () => ({
   auth: {
@@ -60,6 +63,21 @@ afterEach(() => {
 });
 
 describe('GET handler', () => {
+  it('reads the wallet catalog without starting a billable model call', async () => {
+    listManagedModels.mockResolvedValueOnce([{ id: 'model' }]);
+    const response = await GET(request, { params: Promise.resolve({ provider: 'cheapvibecode' }) });
+    expect(await response.json()).toEqual([{ id: 'model' }]);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+  });
+
+  it('refuses to pull a managed model without consuming a trial request', async () => {
+    const response = await POST(request, {
+      params: Promise.resolve({ provider: 'cheapvibecode' }),
+    });
+    expect(response.status).toBe(400);
+    expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+  });
+
   describe('one-shot relay', () => {
     // The server cannot reach a device-only provider (Ollama on the user's
     // machine): without a tab standing by to list its models, it says so.
@@ -181,12 +199,7 @@ describe('GET handler', () => {
       const cause = new Error('OpenRouter models API request failed with status 401');
       const wrappedError = new Error('Failed to fetch OpenRouter models', { cause });
 
-      const mockRuntime: LobeRuntimeAI = {
-        baseURL: 'abc',
-        chat: vi.fn(),
-        models: vi.fn().mockRejectedValue(wrappedError),
-      };
-      vi.mocked(initModelRuntimeFromDB).mockResolvedValue(new ModelRuntime(mockRuntime));
+      listManagedModels.mockRejectedValueOnce(wrappedError);
 
       const response = await GET(request, { params: mockParams });
       const responseBody = await response.json();

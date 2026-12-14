@@ -211,6 +211,7 @@ const useMessageMenuItems = (close: () => void) => {
     canUploadVideo,
     close,
     editor,
+    goalsEnabled,
     routeLargeFilesToLocalPaths,
     setShowTypoBar,
     showTypoBar,
@@ -239,7 +240,6 @@ const useConversationPlusMenuItems = ({
   const { goalItems, typoItem, uploadItems } = useMessageMenuItems(close);
 
   const { enableKnowledgeBase } = useServerConfigStore(featureFlagsSelectors);
-  const goalsEnabled = useServerConfigStore(capabilitySelectors.goals);
 
   const { model, provider } = useEffectiveModel(agentId);
   const isAgentModeEnabled = useAgentStore(agentSelectors.isAgentModeEnabled);

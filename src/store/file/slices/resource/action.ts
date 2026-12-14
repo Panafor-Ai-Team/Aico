@@ -754,8 +754,14 @@ export class ResourceActionImpl {
     const { resourceMap } = this.#get();
     const existing = resourceMap.get(id);
 
+    const scope = resourceListResource.scope.get();
     if (!existing) {
-      console.warn(`Resource ${id} not found for update`);
+      // Search results can live outside the currently mounted folder.
+      const result = await resourceService.updateResource(id, updates);
+      if (scope === resourceListResource.scope.get() && result) {
+        this.#ensureListView();
+        this.#resourceList.updateEntity<ResourceItem>(id, () => stripOptimistic(result));
+      }
       return;
     }
 
@@ -792,18 +798,17 @@ export class ResourceActionImpl {
     // under another sort, view mode or filter, which a later (or offline) visit
     // would paint with the old name: apply the confirmed row to every loaded
     // and persisted variant.
+    if (scope !== resourceListResource.scope.get()) return;
     const confirmed = stripOptimistic(result);
     this.#resourceList.updateEntity<ResourceItem>(id, () => confirmed);
   };
 
   moveResource = async (id: string, parentId: string | null): Promise<void> => {
     const { queryParams, resourceMap } = this.#get();
-    const existing = resourceMap.get(id);
-
-    if (!existing) {
-      console.warn(`Resource ${id} not found for move`);
-      return;
-    }
+    const scope = resourceListResource.scope.get();
+    const existing = resourceMap.get(id) ?? (await resourceService.getResource(id));
+    if (!existing || scope !== resourceListResource.scope.get())
+      throw new Error('Resource unavailable');
 
     // List rows may omit `parentId`; only a known parent can prove a no-op move.
     if (existing.parentId !== undefined && (existing.parentId ?? null) === parentId) return;
@@ -819,6 +824,7 @@ export class ResourceActionImpl {
       parentId,
     );
 
+    if (scope !== resourceListResource.scope.get()) throw new Error('Resource unavailable');
     const movedOptimistic: ResourceItem = {
       ...existing,
       _optimistic: {

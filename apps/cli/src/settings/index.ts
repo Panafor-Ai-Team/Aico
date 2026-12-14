@@ -46,9 +46,9 @@ export function normalizeUrl(url: string | undefined): string | undefined {
   return url ? url.replace(/\/$/, '') : undefined;
 }
 
-export function resolveServerUrl(): string {
+export function resolveServerUrl(settings = loadSettings()): string {
   const envServerUrl = normalizeUrl(process.env.LOBEHUB_SERVER);
-  const settingsServerUrl = normalizeUrl(loadSettings()?.serverUrl);
+  const settingsServerUrl = normalizeUrl(settings?.serverUrl);
 
   return envServerUrl || settingsServerUrl || OFFICIAL_SERVER_URL;
 }
@@ -57,7 +57,7 @@ export function resolveAgentGatewayUrl(): string | undefined {
   const envUrl = normalizeUrl(process.env.AGENT_GATEWAY_URL);
   const settingsUrl = normalizeUrl(loadSettings()?.agentGatewayUrl);
 
-  return envUrl || settingsUrl || OFFICIAL_AGENT_GATEWAY_URL;
+  return envUrl || (settingsUrl === OFFICIAL_AGENT_GATEWAY_URL ? undefined : settingsUrl);
 }
 
 function normalizeDeviceGatewayUrls(value: unknown): Record<string, string> | undefined {

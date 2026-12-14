@@ -134,6 +134,18 @@ describe('MCPService stdio authorization', () => {
     expect(MCPClient).not.toHaveBeenCalled();
   });
 
+  it('isolates stdio sessions by ordered arguments and reuses an exact match', async () => {
+    environment.isDesktop = true;
+    const service = new MCPService();
+    for (const args of [
+      ['a', 'b'],
+      ['b', 'a'],
+      ['a', 'b'],
+    ])
+      await service.listRawTools({ ...stdioParams, args });
+    expect(MCPClient.prototype.initialize).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps stdio available on Desktop', async () => {
     environment.isDesktop = true;
 

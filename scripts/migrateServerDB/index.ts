@@ -2,6 +2,7 @@ import path from 'node:path';
 
 import * as dotenv from 'dotenv';
 import dotenvExpand from 'dotenv-expand';
+
 import { isOptionalPgSearchMigration, isPgSearchUnavailableError } from './bm25Compatibility';
 import {
   AICO_EQUIVALENCES,
@@ -11,7 +12,8 @@ import {
   runDualJournal,
 } from './dualJournal/runner';
 // @ts-ignore tsrs handle esm import cjs and compatibility issues
-import { DB_FAIL_INIT_HINT, DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
+import { DUPLICATE_EMAIL_HINT, PGVECTOR_HINT } from './errorHint';
+import { assertPgSearchReady, PgSearchNotReadyError } from './pgSearchGuard';
 import { runWithLockRetry } from './retry';
 
 // Load environment variables in priority order:
@@ -25,7 +27,7 @@ dotenvExpand.expand(dotenv.config({ override: true, path: `.env.${env}` })); // 
 dotenvExpand.expand(dotenv.config({ override: true, path: `.env.${env}.local` })); // Load .env.[env].local and override
 
 /** Directory holding both journals: `migrations/` (upstream-shaped) and `migrations-aico/`. */
-const migrationsRoot = join(__dirname, '../../packages/database');
+const migrationsRoot = path.join(__dirname, '../../packages/database');
 
 /**
  * Both journals through the dual-journal runner (docs/aico/MIGRATION_LEDGER_SPIKE.md), with
@@ -73,6 +75,7 @@ const runDualJournalMigrations = async () => {
         `⚠️ Skipped ${report.skipped.length} ParadeDB BM25 migration(s). Full-text BM25 search will be unavailable until pg_search is supported.`,
       );
     }
+    await assertPgSearchReady((sql: string) => connection.query(sql));
   } finally {
     connection.release();
     await pool.end();

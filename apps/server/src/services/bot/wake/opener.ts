@@ -17,7 +17,10 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
+import {
+  initServerModelRuntime,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 
 const log = debug('lobe-server:bot:reply-opener');
 
@@ -126,7 +129,7 @@ export const createReplyOpener = ({
     const result = await runtime.generateObject(
       {
         messages: messages as GenerateObjectPayload['messages'],
-        model,
+        model: toServerCallModelId(provider, model),
         schema: BOT_REPLY_OPENER_JSON_SCHEMA,
       },
       {

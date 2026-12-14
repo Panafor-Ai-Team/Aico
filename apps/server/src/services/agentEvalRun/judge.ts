@@ -1,3 +1,4 @@
+import { isManagedProviderId } from '@lobechat/business-const';
 import type { MatchContext } from '@lobechat/eval-rubric';
 import type {
   EvalBenchmarkRubric,
@@ -10,6 +11,10 @@ import type {
 
 import { UserModel } from '@/database/models/user';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
+import {
+  resolveServerBillingContext,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 
 import { resolveSystemAgentModelConfig } from '../systemAgent/modelConfig';
 import type { EvalRunDeps } from './types';
@@ -235,23 +240,33 @@ export const createJudgeMatchContext = (
   evidence?: string,
 ): MatchContext & { judgeRequests: Array<{ model: string; provider: string }> } => {
   const runtimes = new Map<string, ReturnType<typeof initModelRuntimeForRequest>>();
+  let payer: ReturnType<typeof resolveServerBillingContext> | undefined;
   const judgeRequests: Array<{ model: string; provider: string }> = [];
 
   return {
     generateObject: async (payload) => {
-      const model = judge.override ? judge.model : payload.model || judge.model;
+      const selectedModel = judge.override ? judge.model : payload.model || judge.model;
       const provider = judge.override ? judge.provider : payload.provider || judge.provider;
+      const model = toServerCallModelId(provider, selectedModel);
+      const managed = isManagedProviderId(provider);
       if (
         !judgeRequests.some((request) => request.model === model && request.provider === provider)
       ) {
         judgeRequests.push({ model, provider });
       }
-      let runtime = runtimes.get(provider);
+      // Authorization is per managed invocation (including trial quotas).
+      // Pin one payer for the batch. Only device/BYOK runtimes are reusable.
+      const runtimeKey = JSON.stringify([provider, model]);
+      let runtime = runtimes.get(runtimeKey);
       if (!runtime) {
         runtime = initModelRuntimeForRequest(deps.db, deps.userId, provider, {
+          ...(managed && {
+            billingContext: await (payer ??= resolveServerBillingContext(deps.db, deps.userId)),
+            modelId: model,
+          }),
           workspaceId: deps.workspaceId,
         });
-        runtimes.set(provider, runtime);
+        if (!managed) runtimes.set(runtimeKey, runtime);
       }
       return ((await runtime) as any).generateObject(
         {

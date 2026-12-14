@@ -252,6 +252,40 @@ describe('ChunkModel', () => {
   });
 
   describe('semanticSearch', () => {
+    it('checks the parent file visibility for both kinds of workspace search', async () => {
+      const viewer = new ChunkModel(serverDB, 'another-member', workspaceId);
+      await serverDB
+        .insert(files)
+        .values({ ...sharedFileList[0], id: 'private', visibility: 'private', workspaceId });
+      const [chunk] = await serverDB
+        .insert(chunks)
+        .values({ text: 'private', userId, workspaceId })
+        .returning();
+      await serverDB
+        .insert(fileChunks)
+        .values({ chunkId: chunk.id, fileId: 'private', userId, workspaceId });
+      await serverDB.insert(embeddings).values({
+        chunkId: chunk.id,
+        embeddings: designThinkingQuery,
+        model: 'test-model',
+        userId,
+      });
+      const query = {
+        embedding: designThinkingQuery,
+        fileIds: ['private'],
+        model: 'test-model',
+        query: 'q',
+      };
+      expect(await viewer.semanticSearch(query)).toEqual([]);
+      expect(await viewer.semanticSearch({ ...query, fileIds: undefined })).toEqual([]);
+      expect(await viewer.semanticSearchForChat(query)).toEqual([]);
+      expect(
+        await new ChunkModel(serverDB, userId, workspaceId).semanticSearch(query),
+      ).toHaveLength(1);
+      await serverDB.update(files).set({ visibility: 'public' }).where(eq(files.id, 'private'));
+      expect(await viewer.semanticSearchForChat(query)).toHaveLength(1);
+    });
+
     it('should perform semantic search and return results', async () => {
       const fileId = '1';
       const [chunk1, chunk2] = await serverDB
@@ -498,7 +532,7 @@ describe('ChunkModel', () => {
   describe('countByFileId', () => {
     it('should count chunks by file id', async () => {
       const fileId = '1';
-      const [chunk1, chunk2, chunk3] = await serverDB
+      const [chunk1, chunk2] = await serverDB
         .insert(chunks)
         .values([
           { text: 'Chunk 1', userId, index: 0 },

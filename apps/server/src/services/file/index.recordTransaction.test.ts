@@ -7,6 +7,8 @@ const mocks = vi.hoisted(() => ({
   checkHash: vi.fn(),
   create: vi.fn(),
   deleteFile: vi.fn(),
+  deleteRecord: vi.fn(),
+  findById: vi.fn(),
   getFileMetadata: vi.fn(),
   state: { inTransaction: false },
   transaction: { name: 'record-tx' },
@@ -20,6 +22,8 @@ vi.mock('@/database/models/file', () => ({
   FileModel: vi.fn(function () {
     return {
       checkHash: mocks.checkHash,
+      delete: mocks.deleteRecord,
+      findById: mocks.findById,
       create: mocks.create,
       updateGlobalFile: mocks.updateGlobalFile,
     };
@@ -73,6 +77,17 @@ describe('FileService record transaction', () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['NoSuchKey', 'BAD_REQUEST', 'File not found'],
+    ['Timeout', 'INTERNAL_SERVER_ERROR', 'File storage unavailable'],
+  ])('keeps records on a %s read failure', async (Code, code, message) => {
+    mocks.findById.mockResolvedValue(upload);
+    vi.spyOn(service, 'getFileByteArray').mockRejectedValue({ Code });
+    await expect(service.downloadFileToLocal('file-id')).rejects.toMatchObject({ code, message });
+    expect(mocks.deleteRecord).not.toHaveBeenCalled();
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
   });
 
   const write = (entry: string, beforeRecord?: (trx: Transaction) => Promise<void>) =>

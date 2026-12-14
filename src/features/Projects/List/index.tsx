@@ -46,6 +46,7 @@ import { openCreateProjectFromGithubModal } from '@/features/Projects/CreateFrom
 import { openCreateProjectModal } from '@/features/Projects/CreateProjectModal';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
 import { useCanManageProject } from '@/features/Projects/useCanManageProject';
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import TopicCreatorAvatar from '@/features/TopicCreatorAvatar';
 import UserAvatar from '@/features/User/UserAvatar';
 import WideScreenContainer from '@/features/WideScreenContainer';
@@ -55,8 +56,6 @@ import type { ProjectListSortBy, ProjectListViewMode } from '@/store/global/init
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useLoadedProjectList, useProjectOverviewsLoaded, useProjectStore } from '@/store/project';
 import type { ProjectListItem } from '@/store/project/store';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import { projectFavoriteTarget } from '../projectFavorite';
 import { resolveProjectListState } from '../projectListState';
@@ -268,7 +267,7 @@ ProjectRow.displayName = 'ProjectRow';
 const ProjectListPage = memo(() => {
   const { t } = useTranslation('project');
   const [keyword, setKeyword] = useState('');
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
+  const enabled = useProjectsEnabled();
   const projects = useLoadedProjectList();
   const { error, isHydrated, isValidating, revalidate } = useProjectStore(
     (s) => s.useFetchProjectList,

@@ -965,6 +965,14 @@ export const platformAdminRouter = router({
           banned: true,
         })
         .where(eq(users.id, input.userId));
+      await recordAicoSecurityEvent(ctx.serverDB, {
+        action: 'platform.user.ban_set',
+        actorAdminId: ctx.adminId,
+        ipAddress: ctx.clientIp,
+        targetId: input.userId,
+        targetType: 'user',
+        userAgent: ctx.userAgent,
+      });
 
       await ctx.serverDB.delete(session).where(eq(session.userId, input.userId));
       await revokeOIDCArtifactsByUserId(ctx.serverDB, input.userId);
@@ -1001,6 +1009,14 @@ export const platformAdminRouter = router({
           banned: false,
         })
         .where(eq(users.id, input.userId));
+      await recordAicoSecurityEvent(ctx.serverDB, {
+        action: 'platform.user.ban_cleared',
+        actorAdminId: ctx.adminId,
+        ipAddress: ctx.clientIp,
+        targetId: input.userId,
+        targetType: 'user',
+        userAgent: ctx.userAgent,
+      });
 
       // FIN-015: flipping `isActive` alone left the balance parked in
       // `frozenMicroUsd` with no way back, so a "reactivated" user had no

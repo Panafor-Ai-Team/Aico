@@ -767,13 +767,24 @@ describe('restoreServerQueuedMessages', () => {
       { id: 'f1', mimeType: 'image/png', name: 'a.png', url: 'https://x/a.png' },
     ];
     vi.spyOn(aiAgentService, 'listQueuedFollowUps')
-      .mockResolvedValueOnce([pending('q1', { fileIds: ['f1'], filesPreview })])
+      .mockResolvedValueOnce([
+        pending('q1', {
+          aicoBilling: { source: 'organization', organizationId: 'org-1' },
+          fileIds: ['f1'],
+          filesPreview,
+        }),
+      ])
       .mockResolvedValue([]);
 
     // Nothing runs: e.g. its next turn failed to start and it went back to wait.
     await restoreServerQueuedMessages(get, context);
 
-    expect(queue()[0]).toMatchObject({ files: ['f1'], filesPreview, serverDelivery: 'server' });
+    expect(queue()[0]).toMatchObject({
+      aicoBilling: { source: 'organization', organizationId: 'org-1' },
+      files: ['f1'],
+      filesPreview,
+      serverDelivery: 'server',
+    });
   });
 
   it('retries reading the queue when the conversation opens during an outage', async () => {

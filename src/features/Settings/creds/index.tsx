@@ -5,6 +5,7 @@ import { Flexbox, Tooltip } from '@lobehub/ui';
 import { useState } from 'react';
 
 import { usePermission } from '@/hooks/usePermission';
+import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 
 import SettingsPageActions from '../features/SettingsPageActions';
 import CreateCredButton from './features/CreateCredButton';
@@ -17,11 +18,12 @@ interface PageProps {
 }
 
 const Page = ({ mobile }: PageProps) => {
+  const { isAuthenticated } = useMarketAuth();
   const { allowed: canManageCredentials, reason } = usePermission('manage_provider_key');
   const [refreshKey, setRefreshKey] = useState(0);
 
   const handleCreate = (type: CredType) => {
-    if (!canManageCredentials) return;
+    if (!isAuthenticated || !canManageCredentials) return;
     createCreateCredModal({
       credsApi: personalCredsApi,
       onSuccess: () => setRefreshKey((k) => k + 1),
@@ -33,7 +35,7 @@ const Page = ({ mobile }: PageProps) => {
     <Tooltip title={reason}>
       <span>
         <CreateCredButton
-          disabled={!canManageCredentials}
+          disabled={!isAuthenticated || !canManageCredentials}
           size={mobile ? 'large' : undefined}
           onCreate={handleCreate}
         />

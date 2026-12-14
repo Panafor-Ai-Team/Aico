@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER, DEFAULT_SUB_AGENT_MODEL } from '@lobechat/business-const';
 import { evaluate } from '@lobechat/eval-rubric';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -78,7 +79,7 @@ describe('eval judge', () => {
         benchmarkMetadata,
         evalConfigs: [{ model: 'deepseek-v4.1-flash', provider: 'openrouter' }],
       }),
-    ).resolves.toEqual({ model: 'deepseek-v4.1-flash', provider: 'openrouter' });
+    ).resolves.toEqual({ model: DEFAULT_SUB_AGENT_MODEL, provider: DEFAULT_PROVIDER });
 
     // A malformed `judge` is ignored rather than breaking grading.
     await expect(
@@ -96,9 +97,30 @@ describe('eval judge', () => {
     expect(judge.provider).toBeTruthy();
   });
 
+  it('authorizes each managed judge call with the resolved model and payer, even for a repeated rubric', async () => {
+    const context = createJudgeMatchContext(createEvalRunDeps(serverDB, userId), {
+      model: 'glm-5.3-flash',
+      provider: 'cheapvibecode',
+    });
+    generateObject.mockResolvedValue({ reason: 'ok', score: 1 });
+    for (const model of ['glm-5.3-flash', 'other-model', 'other-model'])
+      await context.generateObject!({ messages: [], model, schema: {} });
+    expect(initModelRuntimeForRequest).toHaveBeenCalledTimes(3);
+    for (const [index, modelId] of ['glm-5.3-flash', 'other-model', 'other-model'].entries()) {
+      expect(initModelRuntimeForRequest).toHaveBeenNthCalledWith(
+        index + 1,
+        serverDB,
+        userId,
+        'cheapvibecode',
+        expect.objectContaining({ billingContext: { source: 'personal' }, modelId }),
+      );
+      expect(generateObject.mock.calls[index][0].model).toBe(modelId);
+    }
+  });
+
   it('starts the judge runtime on the first LLM rubric and passes the judge model', async () => {
     const deps = createEvalRunDeps(serverDB, userId);
-    const context = createJudgeMatchContext(deps, { model: 'judge-model', provider: 'openrouter' });
+    const context = createJudgeMatchContext(deps, { model: 'judge-model', provider: 'openai' });
     generateObject.mockResolvedValue({ reason: 'ok', score: 1 });
 
     expect(initModelRuntimeForRequest).not.toHaveBeenCalled();
@@ -109,7 +131,7 @@ describe('eval judge', () => {
     expect(initModelRuntimeForRequest).toHaveBeenCalledWith(
       serverDB,
       userId,
-      'openrouter',
+      'openai',
       expect.anything(),
     );
     expect(generateObject).toHaveBeenCalledWith(

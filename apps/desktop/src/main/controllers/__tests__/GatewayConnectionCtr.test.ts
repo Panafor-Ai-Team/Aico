@@ -454,7 +454,7 @@ describe('GatewayConnectionCtr', () => {
       expect(options.deviceId).toBe('stored-device-id');
       expect(options.gatewayUrl).toBe(SERVER_GATEWAY_URL);
       expect(options.logger).toBeDefined();
-      expect(options.userAgent).toBe('LobeHub Desktop/1.2.3');
+      expect(options.userAgent).toBe('Panachat Desktop/1.2.3');
     });
 
     it('uses the address the server advertises over the official gateway older installs saved', async () => {
@@ -724,7 +724,7 @@ describe('GatewayConnectionCtr', () => {
       ['official cloud', 'https://lobehub.com'],
       ['a self-hosted server', SERVER_URL],
     ])(
-      'uses the official gateway for %s when it answers without an address',
+      'stays disconnected for %s when it answers without an address',
       async (_label, serverUrl) => {
         useStore({ gatewayUrl: OFFICIAL_GATEWAY_URL });
         vi.mocked(mockRemoteServerConfigCtr.getRemoteServerUrl).mockResolvedValue(serverUrl);
@@ -732,10 +732,10 @@ describe('GatewayConnectionCtr', () => {
 
         await startCtr();
 
-        expect(MockGatewayClient.lastOptions.gatewayUrl).toBe(OFFICIAL_GATEWAY_URL);
-        expect((await ctr.getGatewayEndpoint()).endpoint).toEqual({
-          source: 'official',
-          url: OFFICIAL_GATEWAY_URL,
+        expect(MockGatewayClient.instances).toHaveLength(0);
+        expect(lastBroadcast()).toMatchObject({
+          error: { code: 'config_unavailable' },
+          status: 'disconnected',
         });
       },
     );
@@ -794,7 +794,7 @@ describe('GatewayConnectionCtr', () => {
 
     it.each([
       ['an advertised', { deviceGatewayUrl: SERVER_GATEWAY_URL }, SERVER_GATEWAY_URL],
-      ['the default', {}, OFFICIAL_GATEWAY_URL],
+      ['an absent', {}, undefined],
     ])(
       'never writes %s address into the saved setting',
       async (_label, serverConfig, expectedUrl) => {
@@ -802,7 +802,8 @@ describe('GatewayConnectionCtr', () => {
 
         await startCtr();
 
-        expect(MockGatewayClient.lastOptions.gatewayUrl).toBe(expectedUrl);
+        if (expectedUrl) expect(MockGatewayClient.lastOptions.gatewayUrl).toBe(expectedUrl);
+        else expect(MockGatewayClient.instances).toHaveLength(0);
         expect(mockStoreSet.mock.calls.map(([key]) => key)).not.toContain('gatewayUrl');
         expect(store).not.toHaveProperty('gatewayUrl');
       },

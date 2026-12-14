@@ -65,13 +65,25 @@ describe('sweepFileUploads', () => {
 });
 
 describe('FileUploadService', () => {
+  it('rejects unreserved paths and never removes the stored file', async () => {
+    const service = new FileUploadService({} as any, 'user-1');
+    vi.spyOn(service.model, 'touchActive').mockResolvedValue(undefined);
+    vi.spyOn(service.model, 'findLatestByPathname').mockResolvedValue(undefined);
+    vi.spyOn(FileUploadModel, 'hasLivePathname').mockResolvedValue(false);
+    const release = vi.spyOn(service, 'release');
+    await expect(service.requireActive('files/unreserved')).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    });
+    expect(release).not.toHaveBeenCalled();
+  });
+
   it("does not treat another owner's reserved pathname as a legacy upload", async () => {
     const service = new FileUploadService({} as any, 'user-1');
     vi.spyOn(service.model, 'touchActive').mockResolvedValue(undefined);
     vi.spyOn(service.model, 'findLatestByPathname').mockResolvedValue(undefined);
     vi.spyOn(FileUploadModel, 'hasLivePathname').mockResolvedValue(true);
 
-    await expect(service.assertActiveOrLegacy('files/owned-by-user-2')).rejects.toMatchObject({
+    await expect(service.requireActive('files/owned-by-user-2')).rejects.toMatchObject({
       code: 'CONFLICT',
     });
   });

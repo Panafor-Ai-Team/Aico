@@ -346,6 +346,19 @@ export const reconstructUploadFilesFromQueue = (files: QueuedFile[]): UploadFile
     status: 'success',
   }));
 
+/** Some restored attachments have an ID but no local thumbnail. */
+export const queuedUploadFiles = ({
+  files,
+  filesPreview,
+}: Pick<QueuedMessage, 'files' | 'filesPreview'>): UploadFileItem[] | undefined => {
+  const previews = new Map(
+    reconstructUploadFilesFromQueue(filesPreview ?? []).map((file) => [file.id, file]),
+  );
+  const ids = new Set([...(files ?? []), ...previews.keys()]);
+  if (!ids.size) return;
+  return Array.from(ids, (id) => previews.get(id) ?? ({ id } as UploadFileItem));
+};
+
 /**
  * Queued message waiting to be injected into agent runtime
  */
@@ -429,6 +442,7 @@ export const isServerDeliveringQueuedMessage = (message: QueuedMessage): boolean
  * Merged message ready for injection
  */
 export interface MergedQueuedMessage {
+  aicoBilling?: AicoBillingContext;
   content: string;
   /** Lexical editor JSON state for rich text rendering */
   editorData?: Record<string, any>;
@@ -555,6 +569,7 @@ export const mergeQueuedMessages = (messages: QueuedMessage[]): MergedQueuedMess
   const forceRuntime = sorted.find((m) => m.forceRuntime)?.forceRuntime;
 
   return {
+    ...(sorted[0]?.aicoBilling && { aicoBilling: sorted[0].aicoBilling }),
     content: sorted.map((m) => m.content).join('\n\n'),
     editorData: mergeQueuedEditorData(sorted),
     files: sorted.flatMap((m) => m.files ?? []),
@@ -569,6 +584,8 @@ export const mergeQueuedMessages = (messages: QueuedMessage[]): MergedQueuedMess
  */
 export interface OperationFilter {
   agentId?: string;
+  /** Match the exact conversation shown by the input's loading selector. */
+  context?: ConversationContext;
   groupId?: string | null;
   isNew?: boolean;
   messageId?: string;

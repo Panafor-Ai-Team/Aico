@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
+import { Button, Center, createStaticStyles, cx, Flexbox, Text } from '@lobehub/ui';
 import { CheckIcon, ChevronDownIcon, WalletIcon } from 'lucide-react';
 import { memo, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -82,7 +82,7 @@ const BillingSourceSwitcher = memo(() => {
   const { t } = useTranslation('aico');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
-  const { activeSource, canSwitch, data, isLoading, isSelected, selectSource } =
+  const { activeSource, canSwitch, data, isLoading, isSelected, loadFailed, mutate, selectSource } =
     useAicoBillingSources();
 
   const menuItems = useMemo(() => {
@@ -145,6 +145,19 @@ const BillingSourceSwitcher = memo(() => {
       </span>
     );
   }
+  if (loadFailed)
+    return (
+      <Button
+        size="small"
+        title={t('billing.loadFailed')}
+        onClick={() => {
+          void mutate().catch((err) => toastAicoError(err, t, 'billing.loadFailed'));
+        }}
+      >
+        {t('billing.retry')}
+      </Button>
+    );
+
   if (!activeSource) return null;
 
   const label = sourceLabel(activeSource, t);

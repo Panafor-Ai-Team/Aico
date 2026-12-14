@@ -20,7 +20,10 @@ import debug from 'debug';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { initServerModelRuntime } from '@/server/services/aico/serverModelRuntime';
+import {
+  initServerModelRuntime,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 import { describeLine } from '@/server/services/conversationWake/conversation';
 import type {
   WakeClassification,
@@ -165,7 +168,7 @@ export const createWakeClassify = ({
     const { questions, state } = chainBotWakeDecision(input);
 
     const response = await runtime.decide(
-      { model, questions, state },
+      { model: toServerCallModelId(provider, model), questions, state },
       {
         metadata: { trigger: RequestTrigger.Bot },
         signal: abortSignal,
@@ -205,7 +208,7 @@ export const createWakeClassify = ({
     const result = await runtime.generateObject(
       {
         messages: chain.messages as GenerateObjectPayload['messages'],
-        model,
+        model: toServerCallModelId(provider, model),
         schema: BOT_WAKE_CLASSIFIER_JSON_SCHEMA,
       },
       {

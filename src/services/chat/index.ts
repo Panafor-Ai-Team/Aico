@@ -484,7 +484,7 @@ class ChatService {
     // server can pick the personal vs org key (credits are never pooled).
     const { assertAicoBillingAllowsChat, refreshAicoBillingBalance } =
       await import('@/features/AicoBilling');
-    const aicoBilling = await assertAicoBillingAllowsChat(provider);
+    const aicoBilling = await assertAicoBillingAllowsChat(provider, options?.expectedPayer);
     const requestBody = aicoBilling ? { ...payload, aicoBilling } : payload;
 
     const onFinish: FetchSSEOptions['onFinish'] | undefined = aicoBilling

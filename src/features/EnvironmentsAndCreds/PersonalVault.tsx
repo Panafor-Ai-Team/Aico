@@ -34,7 +34,7 @@ const PersonalVault = memo<PersonalVaultProps>(({ headerLeading }) => {
   const { data } = personalCredsApi.query.list.useQuery(undefined, { enabled: isAuthenticated });
 
   const handleCreate = (type: CredType) => {
-    if (!canManageCredentials) return;
+    if (!isAuthenticated || !canManageCredentials) return;
     createCreateCredModal({
       credsApi: personalCredsApi,
       onSuccess: () => setRefreshKey((k) => k + 1),
@@ -48,7 +48,10 @@ const PersonalVault = memo<PersonalVaultProps>(({ headerLeading }) => {
         {headerLeading}
         <Tooltip title={reason}>
           <span>
-            <CreateCredButton disabled={!canManageCredentials} onCreate={handleCreate} />
+            <CreateCredButton
+              disabled={!isAuthenticated || !canManageCredentials}
+              onCreate={handleCreate}
+            />
           </span>
         </Tooltip>
       </Flexbox>

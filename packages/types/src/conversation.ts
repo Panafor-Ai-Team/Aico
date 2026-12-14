@@ -158,6 +158,8 @@ export interface ConversationContext {
    * list, and travels to the server as `ExecAgentAppContext.editingGroupId`.
    */
   editingGroupId?: string;
+  /** Transient guard for a queued turn, never authority to charge a wallet. */
+  expectedPayer?: { source: 'personal' } | { source: 'organization'; organizationId: string };
   /**
    * Group ID for group conversations
    * Used when scope is 'group' or 'group_agent'

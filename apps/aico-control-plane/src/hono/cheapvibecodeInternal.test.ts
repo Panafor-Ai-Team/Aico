@@ -92,7 +92,7 @@ describe('/internal/cheapvibecode', () => {
     });
 
     const [url, init] = fetchMock.mock.calls[0];
-    expect(url).toBe('https://cheapvibecode.ru/v1/keys');
+    expect(url).toBe('https://ru.cheapvibecode.ru/v1/keys');
     expect(init.headers.Authorization).toBe(`Bearer ${PRIMARY_KEY}`);
     // The odd token count survives the hop: a re-derivation from USD would floor it.
     expect(JSON.parse(init.body).token_limit).toBe(20_000_001);
@@ -160,7 +160,7 @@ describe('/internal/cheapvibecode', () => {
 
     const res = await call('/v1/balance');
 
-    expect(fetchMock.mock.calls[0][0]).toBe('https://cheapvibecode.ru/v1/balance');
+    expect(fetchMock.mock.calls[0][0]).toBe('https://ru.cheapvibecode.ru/v1/balance');
     expect(await res.json()).toEqual({ balanceUsd: 272_202_472 / 25_000_000 });
   });
 

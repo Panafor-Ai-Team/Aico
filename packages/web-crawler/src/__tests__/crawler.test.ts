@@ -1,3 +1,4 @@
+import { SSRFBlockedError } from '@lobechat/ssrf-safe-fetch';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { Crawler } from '../crawler';
@@ -246,9 +247,33 @@ describe('Crawler', () => {
     expect(crawlImpls.naive).not.toHaveBeenCalled();
   });
 
-  it('should skip results with content length <= 100', async () => {
+  it('returns a short JSON response without paying for another provider', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockResolvedValueOnce({
+      content: '{"ok":true}',
+      contentType: 'json',
+      url: 'https://example.com',
+      length: 11,
+    });
+    expect(
+      (await crawler.crawl({ url: 'https://example.com', impls: ['naive', 'jina'] })).data.content,
+    ).toBe('{"ok":true}');
+    expect(crawlImpls.jina).not.toHaveBeenCalled();
+  });
+
+  it('stops on a wrapped network policy refusal before the next provider', async () => {
+    const { crawlImpls } = await import('../crawImpl');
+    vi.mocked(crawlImpls.naive).mockRejectedValueOnce(
+      new TypeError('fetch failed', { cause: new SSRFBlockedError('blocked') }),
+    );
+    const result = await crawler.crawl({ url: 'https://example.com', impls: ['naive', 'jina'] });
+    expect(result.data).toMatchObject({ retryable: false, errorType: 'SSRFBlockedError' });
+    expect(crawlImpls.jina).not.toHaveBeenCalled();
+  });
+
+  it('should skip results with whitespace only', async () => {
     const mockResult = {
-      content: 'short content', // Content length <= 100
+      content: '   ',
       contentType: 'text' as const,
       url: 'https://example.com',
     };

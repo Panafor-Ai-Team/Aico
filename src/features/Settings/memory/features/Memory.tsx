@@ -26,7 +26,11 @@ const MemorySetting = memo(() => {
   const memoryEnabled = useUserStore(settingsSelectors.memoryEnabled);
   const [setSettings, isUserStateInit] = useUserStore((s) => [s.setSettings, s.isUserStateInit]);
   const { status: saveStatus, lastSavedAt, save, retry } = useSaveState();
-  const memoryValues: UserMemorySettings = { ...memory, enabled: memoryEnabled };
+  const memoryValues: UserMemorySettings = {
+    ...memory,
+    autoExtract: memory.autoExtract !== false,
+    enabled: memoryEnabled,
+  };
   const form = useForm({
     initialValues: memoryValues,
     values: memoryValues,
@@ -57,6 +61,14 @@ const MemorySetting = memo(() => {
         layout: 'horizontal',
         minWidth: undefined,
         name: 'enabled',
+      },
+      {
+        children: <Switch disabled={!canManageMemory} />,
+        desc: t('memory.autoExtract.desc'),
+        label: t('memory.autoExtract.title'),
+        layout: 'horizontal',
+        minWidth: undefined,
+        name: 'autoExtract',
       },
       {
         children: (

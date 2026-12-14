@@ -311,6 +311,7 @@ export class ClientLLMTransport implements LLMTransport {
         },
         {
           ...modelParameters.options,
+          expectedPayer: operation.context.expectedPayer,
           metadata: this.context.metadata,
           operationId: this.context.operationId,
           onErrorHandle: (error) => {
@@ -415,6 +416,7 @@ export class ClientLLMTransport implements LLMTransport {
     let streamError: unknown;
 
     await chatService.getChatCompletion(payload as any, {
+      expectedPayer: this.context.get().operations[this.context.operationId]?.context.expectedPayer,
       // Context-compression summaries bill under the run that triggered them.
       operationId: this.context.operationId,
       onErrorHandle: (error) => {

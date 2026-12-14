@@ -40,3 +40,22 @@ describe('migration entry point image layout', () => {
     },
   );
 });
+
+it('includes every required module in the default-deny prebuilt context', () => {
+  const rules = read('Dockerfile.prebuilt.dockerignore').split('\n');
+  for (const mod of localRequires) {
+    expect(rules).toContain('!scripts/migrateServerDB/' + (mod.includes('.') ? mod : mod + '.js'));
+  }
+});
+
+it.each(['docker.cjs', 'index.ts'])(
+  '%s enforces search readiness before releasing the migration connection',
+  (file) => {
+    const source = read('scripts/migrateServerDB/' + file);
+    expect(source).toMatch(/PgSearchNotReadyError.*pgSearchGuard/);
+    expect(source).toMatch(
+      /await runDualJournal\([\s\S]*await assertPgSearchReady\([\s\S]*connection\.release/,
+    );
+    if (file === 'index.ts') expect(source).toContain('path.join(__dirname');
+  },
+);

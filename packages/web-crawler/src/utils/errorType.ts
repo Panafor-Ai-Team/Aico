@@ -1,3 +1,5 @@
+import { findSSRFBlockedError } from '@lobechat/ssrf-safe-fetch';
+
 /**
  * The target server authoritatively confirmed the page does not exist (HTTP 404/410).
  * This is a final answer, not a transient failure — retrying it (or asking another
@@ -87,6 +89,7 @@ const RETRYABLE_HTTP_STATUS = new Set([408, 429]);
  * - network / timeout / 5xx / 429 / 408 / empty body: transient → retry is fine
  */
 export const isRetryableCrawlError = (error: unknown): boolean => {
+  if (findSSRFBlockedError(error)) return false;
   if (
     error instanceof PageNotFoundError ||
     error instanceof InvalidUrlError ||
@@ -123,6 +126,8 @@ export const isFetchNetworkError = (error: unknown): boolean =>
  * ```
  */
 export const toFetchError = (error: unknown): Error => {
+  const refusal = findSSRFBlockedError(error);
+  if (refusal) return refusal;
   if (isFetchNetworkError(error)) {
     return new NetworkConnectionError();
   }

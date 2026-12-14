@@ -10,11 +10,10 @@ import NavItem from '@/features/NavPanel/components/NavItem';
 import SkeletonList from '@/features/NavPanel/components/SkeletonList';
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
 import { resolveProjectListState } from '@/features/Projects/projectListState';
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import { usePermission } from '@/hooks/usePermission';
 import { type ProjectListItem, useCurrentProjectList, useProjectStore } from '@/store/project';
 import { useTaskStore } from '@/store/task';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import { filterProjectsByName } from './projectSelectorModel';
 
@@ -77,7 +76,7 @@ interface ProjectSelectorProps {
 const ProjectSelector = memo<ProjectSelectorProps>(
   ({ children, disabledReason, fullWidth, onChange, subtaskCount = 0, taskIdentifier, value }) => {
     const { t } = useTranslation('chat');
-    const enabled = useUserStore(labPreferSelectors.enableProjects);
+    const enabled = useProjectsEnabled();
     const { allowed: canEdit, reason } = usePermission('create_content');
     const updateTask = useTaskStore((s) => s.updateTask);
     const moveTaskTreeToProject = useTaskStore((s) => s.moveTaskTreeToProject);

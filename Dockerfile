@@ -111,6 +111,12 @@ RUN set -e && \
 
 COPY . .
 
+# Next can bundle auth into the server. Check the actual install before
+# bundling as well as any standalone copies found by docker-smoke.
+RUN node -e "const actual = require('./node_modules/better-auth/package.json').version; \
+    const pinned = require('./package.json').dependencies['better-auth']; \
+    if (actual !== pinned || !require('semver').satisfies(actual, '>=1.7.16')) throw new Error('Check the better-auth install and pin')"
+
 # Prebuild: env checks (checkDeprecatedAuth, checkRequiredEnvVars, printEnvInfo) then remove desktop-only code
 RUN pnpm exec tsx scripts/dockerPrebuild.mts
 RUN rm -rf src/app/desktop "src/app/(backend)/trpc/desktop"
@@ -162,6 +168,7 @@ RUN set -eux; \
 ## independent of the ones before it), ownership set via --chown instead of
 ## `chown -R`, which would duplicate the whole tree into another layer.
 FROM busybox:latest
+LABEL io.panafor.permission-schema="member"
 
 COPY --link --from=base /distroless/ /
 

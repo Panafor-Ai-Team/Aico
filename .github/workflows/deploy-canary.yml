@@ -245,7 +245,7 @@ jobs:
       group: deploy-canary-ssh
       cancel-in-progress: false
     needs: [quality-gate, aico-tests, build, build-control-plane]
-    if: ${{ always() && needs.quality-gate.result == 'success' && needs.aico-tests.result == 'success' && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.skip_deploy != true) }}
+    if: ${{ always() && needs.quality-gate.result == 'success' && needs.aico-tests.result == 'success' && needs.build.result == 'success' && needs.build-control-plane.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.skip_deploy != true) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout

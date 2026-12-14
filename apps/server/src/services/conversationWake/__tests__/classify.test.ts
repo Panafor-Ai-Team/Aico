@@ -8,6 +8,8 @@ const mockDecide = vi.hoisted(() => vi.fn());
 const mockInit = vi.hoisted(() => vi.fn());
 vi.mock('@/server/services/aico/serverModelRuntime', () => ({
   initServerModelRuntime: mockInit,
+  toServerCallModelId: (provider: string, model: string) =>
+    provider === 'cheapvibecode' ? 'live-test-model' : model,
 }));
 
 const signal = { message: 'is the deploy done?', platformThreadId: 'discord:g:c', timestamp: 1 };
@@ -40,6 +42,7 @@ describe('createWakeClassify', () => {
     });
     expect(TRACING_SCENARIOS.BotWakeClassifier).toBe('bot_wake_classifier');
     const [payload, options] = mockGenerateObject.mock.calls[0];
+    expect(payload.model).toBe('live-test-model');
     expect(options.tracing).toMatchObject({
       agentId: 'agt',
       promptVersion: 'v5',

@@ -139,6 +139,11 @@ vi.mock('@/store/project', () => ({
   useProjectStore: (selector: (s: unknown) => unknown) => selector({ projects: mocks.projects }),
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { projects: () => true },
+  useServerConfigStore: () => true,
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: unknown) => unknown) => selector({}),
 }));

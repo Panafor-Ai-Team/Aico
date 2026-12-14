@@ -1,6 +1,11 @@
+import { isManagedProviderId } from '@lobechat/business-const';
 import { getOptedInPluginIds } from '@lobechat/types';
 
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
+import {
+  resolveServerBillingContext,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 
 import { resolveEvalJudge } from './judge';
 import type { EvalRunDeps } from './types';
@@ -82,7 +87,12 @@ async function draftRulesWithJudge(
   benchmarkMetadata?: Record<string, unknown> | null,
 ): Promise<string[]> {
   const judge = await resolveEvalJudge(deps, { benchmarkMetadata });
+  const model = toServerCallModelId(judge.provider, judge.model);
   const runtime = await initModelRuntimeForRequest(deps.db, deps.userId, judge.provider, {
+    ...(isManagedProviderId(judge.provider) && {
+      billingContext: await resolveServerBillingContext(deps.db, deps.userId),
+      modelId: model,
+    }),
     workspaceId: deps.workspaceId,
   });
   const sections = [
@@ -105,7 +115,7 @@ async function draftRulesWithJudge(
         { content: DRAFT_SYSTEM_ROLE, role: 'system' },
         { content: sections.join('\n\n'), role: 'user' },
       ],
-      model: judge.model,
+      model,
       schema: { name: 'case_rules', schema: RULES_SCHEMA },
     },
     { metadata: { trigger: 'eval-judge' } },

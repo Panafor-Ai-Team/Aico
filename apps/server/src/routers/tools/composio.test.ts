@@ -106,11 +106,18 @@ beforeEach(() => {
   mocks.processToolCallResult.mockResolvedValue({ content: 'ok', success: true });
 });
 
+it('requires an authenticated session before reading the connector action catalog', async () => {
+  const anonymous = composioToolsRouter.createCaller({} as any);
+  await expect(anonymous.getActions({ appSlug: 'gmail' })).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+  });
+});
+
 describe('composioToolsRouter.executeAction', () => {
   // Regression: `{ successful: false, error }` was passed on as a plain success
   // with only `data`, so the model never saw why the tool failed.
   it('passes a failed Composio call on as an error result with its message', async () => {
-    mocks.connectorQueryByIdentifiers.mockResolvedValue([
+    mocks.connectorResolveByIdentifiers.mockResolvedValue([
       { id: 'conn-gmail', metadata: { composio: { connectedAccountId: 'ca-connector' } } },
     ]);
     mocks.toolsExecute.mockResolvedValue({ data: {}, error: 'Not Found', successful: false });

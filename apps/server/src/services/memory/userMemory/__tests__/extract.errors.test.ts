@@ -8,6 +8,7 @@ import {
   classifyExtractionError,
   describeError,
   MemoryExtractionAggregateError,
+  serializeError,
 } from '../extract/errors';
 import { splitExtractorContextBudget } from '../extract/extractTopic';
 import { normalizeLayerError } from '../extract/persistExtraction';
@@ -32,6 +33,15 @@ describe('describeError', () => {
     expect(describeError({ status: 503 })).toBe('{"status":503}');
   });
 
+  it('terminates a circular error cause and preserves the outer message', () => {
+    const err = new Error('wrapped');
+    err.cause = err;
+    expect(serializeError(err)).toMatchObject({
+      message: 'wrapped',
+      cause: { message: 'Circular error cause' },
+    });
+  });
+
   it('clips long messages', () => {
     expect(describeError('x'.repeat(600))).toHaveLength(501);
   });
@@ -49,7 +59,8 @@ describe('extraction errors no longer lose their cause', () => {
   it('task errors describe a non-Error instead of a generic failure', () => {
     const task = buildAsyncTaskErrorFrom(runtimeError) as { body: { detail: string } };
 
-    expect(task.body.detail).toBe('google QuotaLimitReached: You exceeded your current quota');
+    expect(task.body.detail).toBe('The memory analysis provider reported insufficient quota.');
+    expect(task.body.detail).not.toContain('google');
   });
 });
 

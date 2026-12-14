@@ -1,4 +1,4 @@
-import type { ConversationContext, UploadFileItem } from '@lobechat/types';
+import type { ConversationContext } from '@lobechat/types';
 import { generateEntityId } from '@lobechat/utils';
 
 import { matchesQueuedPayer } from '@/features/AicoBilling/store';
@@ -13,7 +13,7 @@ import {
   isServerDeliveringQueuedMessage,
   mergeQueuedMessages,
   type QueuedMessage,
-  reconstructUploadFilesFromQueue,
+  queuedUploadFiles,
   SEND_NOW_CANCEL_REASON,
 } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
@@ -42,13 +42,6 @@ export interface SendQueuedMessagesNowParams {
 /** A queued message still waiting to be sent: not on its way into a run. */
 export const isWaitingQueuedMessage = (msg: QueuedMessage): boolean =>
   isSendableQueuedMessage(msg) && !isServerDeliveringQueuedMessage(msg) && !msg.localSteer;
-
-const toUploadFiles = (msg: Pick<QueuedMessage, 'files' | 'filesPreview'>) =>
-  msg.filesPreview?.length
-    ? reconstructUploadFilesFromQueue(msg.filesPreview)
-    : msg.files?.length
-      ? (msg.files.map((id) => ({ id })) as UploadFileItem[])
-      : undefined;
 
 /** One message carrying what was taken; a single one is sent as it is. */
 const combine = (taken: QueuedMessage[]): Omit<QueuedMessage, 'createdAt' | 'interruptMode'> => {
@@ -95,6 +88,15 @@ export const sendQueuedMessagesNow = async ({
 
   /** @returns the ones the run took but has not written yet (still in the tray) */
   const takeBack = async (list: QueuedMessage[]) => {
+    // Old persisted drafts can be unbound. Never merge one with a bound
+    // message, even if it arrives during cancellation.
+    if (
+      list.some(
+        (item) =>
+          !!item.aicoBilling !== !!msgs[0]?.aicoBilling || !matchesQueuedPayer(item.aicoBilling),
+      )
+    )
+      throw new Error('Queued wallet changed');
     const held: QueuedMessage[] = [];
     for (const msg of list) {
       if (!matchesQueuedPayer(msg.aicoBilling)) throw new Error('Queued wallet changed');
@@ -139,7 +141,7 @@ export const sendQueuedMessagesNow = async ({
         role: 'user',
         threadId: context.threadId,
         topicId: context.topicId,
-        ...getOptimisticMessageMedia(toUploadFiles(message)),
+        ...getOptimisticMessageMedia(queuedUploadFiles(message)),
       },
       messageContext,
     );
@@ -174,9 +176,9 @@ export const sendQueuedMessagesNow = async ({
     taken.sort((a, b) => a.createdAt - b.createdAt);
     const message = combine(taken);
     await chat.sendMessage({
-      context,
+      context: { ...context, expectedPayer: message.aicoBilling },
       editorData: message.editorData,
-      files: toUploadFiles(message),
+      files: queuedUploadFiles(message),
       ...(message.forceRuntime ? { forceRuntime: message.forceRuntime } : {}),
       message: message.content,
       metadata: { ...message.metadata, steer: true },

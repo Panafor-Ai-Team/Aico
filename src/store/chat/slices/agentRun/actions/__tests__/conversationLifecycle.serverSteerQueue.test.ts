@@ -284,7 +284,9 @@ describe('sendMessage while the topic names a hetero run this tab no longer foll
         queued: false,
         reason,
       } as any);
-      const sendQueued = vi.fn().mockResolvedValue(undefined);
+      const sendQueued = vi
+        .fn()
+        .mockImplementation(async ({ onMessagePersisted }) => onMessagePersisted());
       const { result } = renderHook(() => useChatStore());
       const original = result.current.sendMessage;
 

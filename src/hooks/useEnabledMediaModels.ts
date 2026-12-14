@@ -10,7 +10,7 @@ import {
   filterAicoManagedProviders,
   isAicoManagedRuntimeProvider,
 } from '@/features/AicoBilling/isManagedRuntimeProvider';
-import { useAicoBillingStore } from '@/features/AicoBilling/store';
+import { useAicoBillingSources } from '@/features/AicoBilling/useAicoBillingSources';
 import { isAicoManagedProviderMode } from '@/features/Conversation/Error/isAicoManagedProviderMode';
 import { filterOrgScopedImageModels } from '@/hooks/orgScopedImageModels';
 import { ORG_MODEL_ACCESS_REFRESH_INTERVAL } from '@/hooks/useEnabledChatModels';
@@ -53,13 +53,15 @@ export const useEnabledMediaModels = (
     isEqual,
   );
   const signedIn = useUserStore(authSelectors.isLogin);
-  const billingContext = useAicoBillingStore((s) => s.context);
+  const { activeContext: billingContext, loadFailed } = useAicoBillingSources(signedIn);
   const { data: managedStatus, isLoading } = useClientDataSWR('aico-provider-status', () =>
     lambdaClient.aicoBilling.getManagedProviderStatus.query(),
   );
 
   const waitingForPayer = Boolean(
-    signedIn && !billingContext && isAicoManagedProviderMode(managedStatus?.managed),
+    signedIn &&
+    (loadFailed || !billingContext) &&
+    isAicoManagedProviderMode(managedStatus?.managed),
   );
   const orgId =
     billingContext?.source === 'organization' ? billingContext.organizationId : undefined;
@@ -124,7 +126,7 @@ export const useEnabledMediaModels = (
 
   return {
     /** True while any dependency of the picker list is still hydrating. */
-    isLoading: waitingForPayer || isManagedStatusLoading || isOrgScopeLoading,
+    isLoading: !loadFailed && (waitingForPayer || isManagedStatusLoading || isOrgScopeLoading),
     isManagedStatusLoading,
     list,
   };

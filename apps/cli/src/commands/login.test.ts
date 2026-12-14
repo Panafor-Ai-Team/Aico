@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getUserIdFromApiKey } from '../auth/apiKey';
 import { saveCredentials } from '../auth/credentials';
+import { OFFICIAL_SERVER_URL } from '../constants/urls';
 import type * as Settings from '../settings';
 import { loadSettings, saveSettings } from '../settings';
 import { log } from '../utils/logger';
@@ -34,6 +35,7 @@ vi.mock('node:child_process', () => ({
 
 describe('login command', () => {
   let exitSpy: ReturnType<typeof vi.spyOn>;
+  const originalServer = process.env.LOBEHUB_SERVER;
   const originalApiKey = process.env.LOBEHUB_CLI_API_KEY;
   const originalPath = process.env.PATH;
   const originalPathext = process.env.PATHEXT;
@@ -51,6 +53,7 @@ describe('login command', () => {
     vi.stubGlobal('fetch', vi.fn());
     exitSpy = vi.spyOn(process, 'exit').mockImplementation((() => {}) as any);
     vi.mocked(loadSettings).mockReturnValue(null);
+    delete process.env.LOBEHUB_SERVER;
     delete process.env.LOBEHUB_CLI_API_KEY;
   });
 
@@ -58,6 +61,7 @@ describe('login command', () => {
     vi.useRealTimers();
     exitSpy.mockRestore();
     vi.unstubAllGlobals();
+    restoreEnv('LOBEHUB_SERVER', originalServer);
     restoreEnv('LOBEHUB_CLI_API_KEY', originalApiKey);
     restoreEnv('PATH', originalPath);
     restoreEnv('PATHEXT', originalPathext);
@@ -83,8 +87,8 @@ describe('login command', () => {
         expires_in: 600,
         interval: 1,
         user_code: 'USER-CODE',
-        verification_uri: 'https://app.lobehub.com/verify',
-        verification_uri_complete: 'https://app.lobehub.com/verify?code=USER-CODE',
+        verification_uri: `${OFFICIAL_SERVER_URL}/verify`,
+        verification_uri_complete: `${OFFICIAL_SERVER_URL}/verify?code=USER-CODE`,
         ...overrides,
       }),
       ok: true,
@@ -135,6 +139,27 @@ describe('login command', () => {
     if (parseError) throw parseError;
   }
 
+  it.each([
+    [undefined, [], 'https://saved.example.com'],
+    ['https://env.example.com/', [], 'https://env.example.com'],
+    [
+      'https://env.example.com',
+      ['--server', 'https://explicit.example.com'],
+      'https://explicit.example.com',
+    ],
+  ] as const)(
+    'resolves the explicit, environment and saved server for %s',
+    async (env, args, expected) => {
+      if (env) process.env.LOBEHUB_SERVER = env;
+      process.env.LOBEHUB_CLI_API_KEY = 'test';
+      vi.mocked(loadSettings).mockReturnValue({ serverUrl: 'https://saved.example.com/' });
+      vi.mocked(getUserIdFromApiKey).mockResolvedValue('user-123');
+      await runLogin(createProgram(), [...args]);
+      expect(getUserIdFromApiKey).toHaveBeenCalledWith('test', expected);
+      expect(saveSettings).toHaveBeenCalledWith({ serverUrl: expected });
+    },
+  );
+
   it('should complete login flow successfully', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce(deviceAuthResponse())
@@ -150,7 +175,7 @@ describe('login command', () => {
         refreshToken: 'refresh-tok',
       }),
     );
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: OFFICIAL_SERVER_URL });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -161,9 +186,9 @@ describe('login command', () => {
     const program = createProgram();
     await runLogin(program);
 
-    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', 'https://app.lobehub.com');
+    expect(getUserIdFromApiKey).toHaveBeenCalledWith('sk-lh-env-test', OFFICIAL_SERVER_URL);
     expect(saveCredentials).not.toHaveBeenCalled();
-    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: 'https://app.lobehub.com' });
+    expect(saveSettings).toHaveBeenCalledWith({ serverUrl: OFFICIAL_SERVER_URL });
     expect(log.info).toHaveBeenCalledWith(expect.stringContaining('Login successful'));
   });
 
@@ -226,7 +251,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: OFFICIAL_SERVER_URL,
     });
   });
 
@@ -244,7 +269,7 @@ describe('login command', () => {
 
     expect(saveSettings).toHaveBeenCalledWith({
       gatewayUrl: 'https://gateway.example.com',
-      serverUrl: 'https://app.lobehub.com',
+      serverUrl: OFFICIAL_SERVER_URL,
     });
   });
 
@@ -277,7 +302,7 @@ describe('login command', () => {
     await runLoginAndAdvanceTimers(program, ['--server', 'https://new.example.com/']);
 
     expect(saveSettings).toHaveBeenCalledWith({
-      deviceGatewayUrls: { 'https://app.lobehub.com': 'http://localhost:8788' },
+      deviceGatewayUrls: { [OFFICIAL_SERVER_URL]: 'http://localhost:8788' },
       serverUrl: 'https://new.example.com',
     });
   });
@@ -418,7 +443,7 @@ describe('login command', () => {
 
       expect(fetch).toHaveBeenCalledTimes(1);
       const [url, init] = vi.mocked(fetch).mock.calls[0]!;
-      expect(url).toBe('https://app.lobehub.com/oidc/token');
+      expect(url).toBe(`${OFFICIAL_SERVER_URL}/oidc/token`);
       const body = new URLSearchParams(String((init as RequestInit).body));
       expect(body.get('device_code')).toBe('pair-code-123');
       expect(body.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:device_code');

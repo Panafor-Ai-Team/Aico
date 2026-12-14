@@ -144,8 +144,10 @@ export async function searchSkills(
   db: LobeChatDatabase,
   params: SkillCatalogQuery = {},
 ): Promise<MarketSkillListResponse> {
-  const page = Math.max(params.page ?? 1, 1);
-  const pageSize = Math.min(Math.max(params.pageSize ?? 20, 1), 100);
+  const page = Number.isSafeInteger(params.page) && params.page! > 0 ? params.page! : 1;
+  const pageSize = Number.isSafeInteger(params.pageSize)
+    ? Math.min(Math.max(params.pageSize!, 1), 100)
+    : 20;
   // The agent tool can call this directly, outside the router's enum validation.
   const fallback =
     params.sort && Object.hasOwn(ORDER_COLUMNS, params.sort)
@@ -153,7 +155,7 @@ export async function searchSkills(
       : ORDER_COLUMNS.installCount;
   const dir = params.order === 'asc' || params.order === 'desc' ? params.order : fallback.dir;
 
-  const { rows } = await withSkillSearch(params.q, (search, ranked) => {
+  const { rows, totalCount } = await withSkillSearch(params.q, async (search, ranked) => {
     const order =
       ranked && (!params.sort || params.sort === 'relevance')
         ? sql`paradedb.score(identifier) DESC`
@@ -165,17 +167,21 @@ export async function searchSkills(
 
     // Keep the count separate from the ordered page so the installs index
     // can stop at LIMIT without buffering every row's JSON in a window.
-    return db.execute<CatalogRow>(sql`
+    const { rows } = await db.execute<CatalogRow>(sql`
       SELECT ${sql.raw(LIST_COLUMNS)}, (SELECT count(*) FROM skill_catalog WHERE ${filter}) AS total
       FROM skill_catalog
       WHERE ${filter}
       ORDER BY ${order}, identifier ASC
       LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
     `);
+    if (rows.length || page === 1) return { rows, totalCount: Number(rows[0]?.total ?? 0) };
+    const counts = await db.execute<{ total: string }>(
+      sql`SELECT count(*) AS total FROM skill_catalog WHERE ${filter}`,
+    );
+    return { rows, totalCount: Number(counts.rows[0]?.total ?? 0) };
   });
 
   const items = rows.map(toListItem);
-  const totalCount = Number(rows[0]?.total ?? 0);
 
   // A migrated-but-empty table (fresh deployment) must not render an empty
   // market: treat it as "not seeded" so the caller falls back upstream.

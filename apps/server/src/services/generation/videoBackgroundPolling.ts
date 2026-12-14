@@ -1,9 +1,6 @@
 import { ASYNC_TASK_TIMEOUT } from '@lobechat/business-config/server';
-import {
-  buildMappedBusinessModelFields,
-  resolveBusinessModelMapping,
-} from '@lobechat/business-model-runtime';
-import type { VideoGenerationUsage } from '@lobechat/model-runtime';
+import { buildMappedBusinessModelFields } from '@lobechat/business-model-runtime';
+import type { ModelRuntime, VideoGenerationUsage } from '@lobechat/model-runtime';
 import { RequestTrigger, type SpendOrigin, type VideoGenerationRoute } from '@lobechat/types';
 import debug from 'debug';
 import type { RuntimeVideoGenParams } from 'model-bank';
@@ -15,9 +12,6 @@ import { notifyVideoCompleted } from '@/business/server/video-generation/notifyV
 import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { GenerationModel } from '@/database/models/generation';
 import type { LobeChatDatabase } from '@/database/type';
-import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
-import type { AicoBillingContext } from '@/server/services/aico/billingContext';
-import { toManagedGenerationModelId } from '@/server/services/aico/generationBilling';
 import { GenerationService } from '@/server/services/generation';
 import { VideoGenerationService } from '@/server/services/generation/video';
 import { buildVideoGenerationFilePayload } from '@/server/services/generation/videoFile';
@@ -39,7 +33,6 @@ export const isTerminalVideoPollError = (error: unknown): boolean => {
 };
 
 interface BackgroundPollingParams {
-  aicoBilling?: AicoBillingContext;
   asyncTaskCreatedAt: Date;
   asyncTaskId: string;
   generationBatchId: string;
@@ -47,9 +40,12 @@ interface BackgroundPollingParams {
   generationTopicId: string;
   inferenceId: string;
   model: string;
+  /** In-process only. Poll the submitted job with the runtime that accepted it. */
+  pollStatus: ModelRuntime['handlePollVideoStatus'];
   prechargeResult?: any;
   previousGenerationId?: string;
   provider: string;
+  resolvedModelId: string;
   route?: VideoGenerationRoute;
   /** Keeps the completion charge attributed like the webhook path, which reads it from the task row. */
   spendOrigin?: SpendOrigin;
@@ -62,7 +58,8 @@ export async function processBackgroundVideoPolling(
   params: BackgroundPollingParams,
 ): Promise<void> {
   const {
-    aicoBilling,
+    pollStatus,
+    resolvedModelId,
     asyncTaskCreatedAt,
     asyncTaskId,
     generationBatchId,
@@ -93,14 +90,9 @@ export async function processBackgroundVideoPolling(
     const videoService = new VideoGenerationService(db, userId, workspaceId);
     const generationModel = new GenerationModel(db, userId, workspaceId);
 
-    const modelRuntime = await initModelRuntimeFromDB(db, userId, provider, workspaceId, {
-      billingContext: aicoBilling,
-      modelId: toManagedGenerationModelId(model),
-    });
-    // `route` was pinned for the mapped model id at creation, so poll with that id too;
-    // the user-facing alias may resolve to a router list that no longer holds the route.
-    const { resolvedModelId: pollModelId } = await resolveBusinessModelMapping(provider, model);
-    const pollResult = await pollUntilCompletion(modelRuntime, inferenceId, pollModelId, route);
+    // Reauthorizing or resolving an alias again could lose a paid job when
+    // the available balance or the catalog changes during generation.
+    const pollResult = await pollUntilCompletion(pollStatus, inferenceId, resolvedModelId, route);
 
     if (!pollResult) {
       throw new Error('Polling completed but no video URL returned');
@@ -174,7 +166,6 @@ export async function processBackgroundVideoPolling(
     }
 
     try {
-      const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
       await chargeAfterGenerate({
         computePriceParams: {
           duration: (batch?.config as RuntimeVideoGenParams | undefined)?.duration,
@@ -250,7 +241,6 @@ export async function processBackgroundVideoPolling(
     });
 
     try {
-      const { resolvedModelId } = await resolveBusinessModelMapping(provider, model);
       await chargeAfterGenerate({
         isError: true,
         metadata: {
@@ -277,7 +267,7 @@ export async function processBackgroundVideoPolling(
 }
 
 async function pollUntilCompletion(
-  modelRuntime: any,
+  pollStatus: BackgroundPollingParams['pollStatus'],
   inferenceId: string,
   model: string,
   route?: VideoGenerationRoute,
@@ -295,7 +285,8 @@ async function pollUntilCompletion(
     try {
       log('Polling attempt %d/%d for task: %s', attempt + 1, maxRetries, inferenceId);
 
-      const result = await modelRuntime.handlePollVideoStatus(inferenceId, model, route);
+      const result = await pollStatus(inferenceId, model, route);
+      if (!result) throw new Error('Video status unavailable');
 
       if (result.status === 'success') {
         log('Video generation succeeded for task: %s', inferenceId);

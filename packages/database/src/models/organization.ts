@@ -1467,29 +1467,8 @@ export class OrganizationModel {
 
     const apply = () =>
       this.db.transaction(async (tx) => {
-        const org = await tx.query.organizations.findFirst({
-          where: eq(organizations.id, params.orgId),
-        });
-        if (!org) throw new Error('ORG_NOT_FOUND');
-        if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
-
-        const member = await tx.query.organizationMembers.findFirst({
-          where: and(
-            eq(organizationMembers.id, params.orgMemberId),
-            eq(organizationMembers.orgId, params.orgId),
-          ),
-        });
-        if (!member) throw new Error('MEMBER_NOT_FOUND');
-        // N8: a member who has left (or is being removed) is never renewed, swept or
-        // able to chat. Funding them debits the org for money nobody can spend.
-        if (member.status === 'left' || member.status === 'revocation_pending') {
-          throw new Error('MEMBER_NOT_ACTIVE');
-        }
-
-        const window = computePeriodWindow(params.period);
-        const openrouterLimitReset = periodToOpenRouterLimitReset(params.period);
-        // Row lock: the usage ledger places holds on this row, so the consumed
-        // figure below must not move while the cap is being recomputed.
+        // Usage settlement also locks the budget before the organization. Read
+        // eligibility after any wait and keep it stable through the wallet write.
         const [existing] = await tx
           .select()
           .from(memberBudgets)
@@ -1501,6 +1480,33 @@ export class OrganizationModel {
           )
           .for('update')
           .limit(1);
+        const [org] = await tx
+          .select({ status: organizations.status })
+          .from(organizations)
+          .where(eq(organizations.id, params.orgId))
+          .for('update')
+          .limit(1);
+        if (!org) throw new Error('ORG_NOT_FOUND');
+        if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
+
+        const [member] = await tx
+          .select({ status: organizationMembers.status, userId: organizationMembers.userId })
+          .from(organizationMembers)
+          .where(
+            and(
+              eq(organizationMembers.id, params.orgMemberId),
+              eq(organizationMembers.orgId, params.orgId),
+            ),
+          )
+          .for('update')
+          .limit(1);
+        if (!member) throw new Error('MEMBER_NOT_FOUND');
+        if (member.status === 'left' || member.status === 'revocation_pending') {
+          throw new Error('MEMBER_NOT_ACTIVE');
+        }
+
+        const window = computePeriodWindow(params.period);
+        const openrouterLimitReset = periodToOpenRouterLimitReset(params.period);
 
         let budget: MemberBudgetItem;
         /** Net wallet debit (>0) or credit via negative tracked separately for ledger. */

@@ -17,7 +17,7 @@ import {
   preferenceToBillingContext,
 } from './types';
 
-export const useAicoBillingSources = () => {
+export const useAicoBillingSources = (enabled = true) => {
   const context = useAicoBillingStore((s) => s.context);
   const setContext = useAicoBillingStore((s) => s.setContext);
 
@@ -25,13 +25,13 @@ export const useAicoBillingSources = () => {
   // each load kicks a slow gateway-backed live refresh. Source switches
   // still refresh on demand via mutate() below.
   const { data, error, isLoading, mutate } = useClientDataSWR<AicoBillingSourcesResponse>(
-    AICO_BILLING_SOURCES_SWR_KEY,
+    enabled ? AICO_BILLING_SOURCES_SWR_KEY : null,
     loadBillingSources,
     { dedupingInterval: 30_000 },
   );
 
   useEffect(() => {
-    if (!data) return;
+    if (!data?.sources.length) return;
     // Wallet / SWR live reads warm the chat allow-gate so the next send skips RPC.
     seedBillingSourcesAllowGateCache(data);
     const preferred = preferenceToBillingContext(data);
@@ -71,6 +71,7 @@ export const useAicoBillingSources = () => {
     data,
     error,
     isLoading,
+    loadFailed: !isLoading && (data ? data.sources.length === 0 : Boolean(error)),
     isSelected: (candidate: AicoBillingContext) =>
       context ? isSameBillingContext(context, candidate) : false,
     mutate,

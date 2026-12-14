@@ -1,5 +1,5 @@
 import { createStaticStyles, Flexbox } from '@lobehub/ui';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUploadFiles } from '@/components/DragUploadZone';
@@ -12,6 +12,7 @@ import { systemStatusSelectors } from '@/store/global/selectors';
 import { useDensity } from '@/styles/density';
 
 import { HOME_NEW_MODELS_BANNER_ID, NewModelShortcuts } from '../NewModelShortcuts';
+import type { HomeMode } from '../types';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import { EditorSlot } from './EditorSlot';
 import { stripMarkdownLinks } from './hintFormat';
@@ -40,7 +41,8 @@ interface InputAreaProps {
 const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: InputAreaProps) => {
   const { t } = useTranslation('home');
   const { density } = useDensity();
-  const { agentId, contextSelectionKey, loading, send } = useSend();
+  const [mode, setMode] = useState<HomeMode>('chat');
+  const { agentId, contextSelectionKey, loading, send } = useSend(mode);
   // Mount the config sync so `internal_refreshAgentConfig`'s revalidation has
   // a listener after toggleFile / toggleKnowledgeBase — otherwise the Library
   // submenu doesn't reflect server-side toggles. Pass `agentId` explicitly so
@@ -87,8 +89,10 @@ const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: In
         initialValue={inputValue}
         isAgentConfigLoading={isAgentConfigLoading}
         loading={loading}
+        mode={mode}
         placeholder={placeholder}
         send={send}
+        onModeChange={setMode}
         onValueChange={onInputValueChange}
       />
     </div>

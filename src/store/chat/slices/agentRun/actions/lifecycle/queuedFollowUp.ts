@@ -1,12 +1,13 @@
-import type { ConversationContext, UploadFileItem } from '@lobechat/types';
+import type { ConversationContext } from '@lobechat/types';
 
+import { matchesQueuedPayer } from '@/features/AicoBilling/store';
 import { removeQueuedMessageIds } from '@/store/chat/slices/operation/queueStorage';
 import { operationSelectors } from '@/store/chat/slices/operation/selectors';
 import {
   isSendableQueuedMessage,
   mergeQueuedMessages,
   type QueuedMessage,
-  reconstructUploadFilesFromQueue,
+  queuedUploadFiles,
 } from '@/store/chat/slices/operation/types';
 import type { ChatStore } from '@/store/chat/store';
 import { messageMapKey } from '@/store/chat/utils/messageMapKey';
@@ -37,7 +38,7 @@ export const findOrphanedQueueKey = (
 export interface QueuedTurn {
   contextKey: string;
   messages: QueuedMessage[];
-  /** Taken from the head of a queue sent one message per turn; the rest waits behind it. */
+  /** The rest of the queue must wait behind this turn. */
   queueHead?: boolean;
 }
 
@@ -47,8 +48,13 @@ export interface QueuedTurn {
  * merged into one message.
  */
 export const drainQueuedTurn = (get: () => ChatStore, contextKey: string): QueuedTurn => {
-  if (getFollowUpMode() !== 'queue')
-    return { contextKey, messages: get().drainQueuedMessages(contextKey, { keepPersisted: true }) };
+  if (getFollowUpMode() !== 'queue') {
+    const messages = get().drainQueuedMessages(contextKey, { keepPersisted: true });
+    // A payer boundary can leave a tail even in Steer mode. The drained prefix
+    // must start its own turn, or sendMessage queues a second copy behind it.
+    const queueHead = Boolean(get().queuedMessages[contextKey]?.length);
+    return { contextKey, messages, ...(queueHead && { queueHead: true }) };
+  }
 
   return {
     contextKey,
@@ -62,34 +68,48 @@ export const drainQueuedTurn = (get: () => ChatStore, contextKey: string): Queue
  * behind already ended, so this is a fresh turn — not a steer of it — and the
  * user message stays unmarked.
  */
-export const sendQueuedMessages = (
+export const sendQueuedMessages = async (
   get: () => ChatStore,
   context: ConversationContext,
   messages: QueuedMessage[],
   options?: { contextKey?: string; queueHead?: boolean },
 ): Promise<unknown> => {
-  const merged = mergeQueuedMessages(messages);
-  const mergedFiles =
-    merged.filesPreview.length > 0
-      ? reconstructUploadFilesFromQueue(merged.filesPreview)
-      : merged.files.length > 0
-        ? (merged.files.map((id) => ({ id })) as UploadFileItem[])
-        : undefined;
-
-  return get().sendMessage({
-    context,
-    editorData: merged.editorData,
-    files: mergedFiles,
-    ...(merged.forceRuntime ? { forceRuntime: merged.forceRuntime } : {}),
-    message: merged.content,
-    metadata: merged.metadata,
-    onMessagePersisted: () =>
-      removeQueuedMessageIds(
-        options?.contextKey ?? messageMapKey(context),
-        messages.map((m) => m.id),
-      ),
-    ...(options?.queueHead && { queueHead: true }),
-  });
+  if (!messages.length) return;
+  const contextKey = options?.contextKey ?? messageMapKey(context);
+  let accepted = false;
+  try {
+    if (
+      messages.some(
+        (item) =>
+          !matchesQueuedPayer(item.aicoBilling) || !!item.aicoBilling !== !!messages[0].aicoBilling,
+      )
+    )
+      throw new Error('BILLING_SOURCE_CHANGED');
+    const merged = mergeQueuedMessages(messages);
+    return await get().sendMessage({
+      context: { ...context, expectedPayer: merged.aicoBilling },
+      editorData: merged.editorData,
+      files: queuedUploadFiles(merged),
+      ...(merged.forceRuntime ? { forceRuntime: merged.forceRuntime } : {}),
+      message: merged.content,
+      metadata: merged.metadata,
+      // Only the tray owns these drafts. A rejected turn must leave the active input intact.
+      preserveComposer: true,
+      onMessageAccepted: () => {
+        accepted = true;
+      },
+      onMessagePersisted: () => {
+        accepted = true;
+        removeQueuedMessageIds(
+          contextKey,
+          messages.map((m) => m.id),
+        );
+      },
+      ...(options?.queueHead && { queueHead: true }),
+    });
+  } finally {
+    if (!accepted) get().requeueQueuedMessages(contextKey, messages);
+  }
 };
 
 /** Send a {@link QueuedTurn}. */

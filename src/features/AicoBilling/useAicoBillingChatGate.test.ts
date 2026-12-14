@@ -38,7 +38,9 @@ describe('useAicoBillingChatGate', () => {
   });
 
   it('is blocked but not loading once the load failed', () => {
+    const mutate = vi.fn().mockResolvedValue(undefined);
     useAicoBillingSources.mockReturnValue({
+      mutate,
       activeSource: undefined,
       data: undefined,
       error: new Error('boom'),
@@ -48,6 +50,9 @@ describe('useAicoBillingChatGate', () => {
     const { result } = renderHook(() => useAicoBillingChatGate());
     expect(result.current.blocked).toBe(true);
     expect(result.current.loading).toBe(false);
+    expect(result.current.loadFailed).toBe(true);
+    result.current.retry?.();
+    expect(mutate).toHaveBeenCalledTimes(1);
   });
 
   it('fail-closed when active source is not resolved yet', () => {

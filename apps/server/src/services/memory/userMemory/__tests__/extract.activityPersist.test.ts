@@ -6,6 +6,9 @@ import { MemorySourceType } from '@/types/userMemory';
 
 const mocks = vi.hoisted(() => ({
   createActivityMemory: vi.fn(),
+  removeIdentityEntry: vi.fn(),
+  updateIdentityEntry: vi.fn(),
+  createExperienceMemory: vi.fn(),
 }));
 
 vi.mock('@/database/server', () => ({
@@ -20,6 +23,9 @@ vi.mock('@/database/models/userMemory', async (importOriginal) => {
     static parseAssociatedSubjects = actual.UserMemoryModel.parseAssociatedSubjects;
     static parseDateFromString = actual.UserMemoryModel.parseDateFromString;
     createActivityMemory = mocks.createActivityMemory;
+    removeIdentityEntry = mocks.removeIdentityEntry;
+    updateIdentityEntry = mocks.updateIdentityEntry;
+    createExperienceMemory = mocks.createExperienceMemory;
   }
   return { ...actual, UserMemoryModel: MockUserMemoryModel };
 });
@@ -117,4 +123,59 @@ describe('MemoryExtractionExecutor.persistActivityMemories', () => {
     expect(result.errors).toHaveLength(1);
     expect(mocks.createActivityMemory).not.toHaveBeenCalled();
   });
+});
+
+it('retains the successful experience ID and reports a failed sibling separately', async () => {
+  const executor = createExecutor();
+  vi.spyOn(executor as any, 'generateEmbeddings').mockResolvedValue([]);
+  mocks.createExperienceMemory
+    .mockRejectedValueOnce(new Error('write failed'))
+    .mockResolvedValueOnce({ memory: { id: 'ok' } });
+  const result = await executor.persistExperienceMemories(
+    job,
+    [],
+    { memories: [{ summary: 'a' }, { summary: 'b', withExperience: { type: 'lesson' } }] } as any,
+    {} as any,
+    'embed-1',
+    undefined,
+    {} as any,
+  );
+  expect(result.ids).toEqual(['ok']);
+  expect(result.errors).toHaveLength(1);
+  expect(mocks.createExperienceMemory).toHaveBeenLastCalledWith(
+    expect.objectContaining({ experience: expect.objectContaining({ type: 'lesson' }) }),
+  );
+});
+
+it('does not remove existing identities after a missing update or clear fields on a partial update', async () => {
+  const executor = createExecutor();
+  vi.spyOn(executor as any, 'generateEmbeddings')
+    .mockResolvedValueOnce([])
+    .mockResolvedValueOnce([[0.5], null, null]);
+  mocks.updateIdentityEntry.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  const result = await executor.persistIdentityMemories(
+    job,
+    [],
+    {
+      update: [
+        { id: 'missing', set: { withIdentity: { description: 'replacement' } } },
+        { id: 'keep', set: { summary: 'new summary' }, mergeStrategy: 'replace' },
+      ],
+      remove: [{ id: 'old' }],
+    } as any,
+    {} as any,
+    'embed-1',
+    undefined,
+    {} as any,
+  );
+  expect(result.errors).toHaveLength(1);
+  expect(mocks.updateIdentityEntry).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      identityId: 'keep',
+      base: expect.objectContaining({ summaryVector1024: [0.5], detailsVector1024: undefined }),
+      identity: undefined,
+      preserveOmittedFields: true,
+    }),
+  );
+  expect(mocks.removeIdentityEntry).not.toHaveBeenCalled();
 });

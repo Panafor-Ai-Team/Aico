@@ -302,7 +302,6 @@ export class UserMemoryQueryModel {
         AnyColumn
       >
     >;
-    userIdColumn: AnyColumn;
   }) {
     return aggregateTypedLayerValues(this.context, params);
   }

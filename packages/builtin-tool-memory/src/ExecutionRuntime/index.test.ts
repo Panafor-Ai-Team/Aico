@@ -52,6 +52,45 @@ describe('MemoryExecutionRuntime', () => {
     expect(addPreferenceMemory).toHaveBeenCalledWith(expect.objectContaining({ sourceIds: [] }));
   });
 
+  it('normalizes optional preference details and partial contexts without inventing evidence', async () => {
+    const addPreferenceMemory = vi.fn().mockResolvedValue({ success: true });
+    const runtime = new MemoryExecutionRuntime({ service: createService({ addPreferenceMemory }) });
+    const result = await runtime.addPreferenceMemory({
+      details: null,
+      memoryCategory: 'communication',
+      memoryType: 'preference',
+      summary: 'Short answers',
+      tags: [],
+      withPreference: {
+        appContext: { surface: 'chat' },
+        originContext: { actor: 'User' },
+        conclusionDirectives: 'Be brief',
+        extractedLabels: [],
+        extractedScopes: [],
+        scorePriority: 0.7,
+        suggestions: [],
+        type: 'communication',
+      },
+    } as never);
+    expect(result.success).toBe(true);
+    expect(addPreferenceMemory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        details: '',
+        title: 'Short answers',
+        withPreference: expect.objectContaining({
+          appContext: { surface: 'chat', app: null, feature: null, route: null },
+          originContext: {
+            actor: 'User',
+            applicableWhen: null,
+            notApplicableWhen: null,
+            scenario: null,
+            trigger: null,
+          },
+        }),
+      }),
+    );
+  });
+
   it('rejects invalid preference array fields before calling the service', async () => {
     const addPreferenceMemory = vi.fn();
     const runtime = new MemoryExecutionRuntime({

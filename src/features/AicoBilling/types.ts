@@ -159,3 +159,6 @@ export const formatRemainingUsd = (remainingUsd: string | undefined): string => 
   if (!Number.isFinite(n)) return '$0.00';
   return `$${n.toFixed(2)}`;
 };
+
+export const shouldOfferTrialVerification = (verified: boolean, trialAvailable?: boolean) =>
+  !verified && trialAvailable === true;

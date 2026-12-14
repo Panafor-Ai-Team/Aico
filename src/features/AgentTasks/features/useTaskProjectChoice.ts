@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import { useLoadedProjectList, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 /**
  * The project a task composer will file its task under.
@@ -12,7 +11,7 @@ import { labPreferSelectors } from '@/store/user/selectors';
  * subtask takes its parent's project on the server).
  */
 export const useTaskProjectChoice = (defaultProjectId?: string, active = true) => {
-  const enabled = useUserStore(labPreferSelectors.enableProjects) && active;
+  const enabled = useProjectsEnabled() && active;
   const { error, isValidating } = useProjectStore((s) => s.useFetchProjectList)(enabled);
   const projects = useLoadedProjectList();
   const [projectChoice, setProjectChoice] = useState<string | null>(defaultProjectId ?? null);

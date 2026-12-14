@@ -186,15 +186,19 @@ const Footer = memo(() => {
         : []),
     ];
     const communityGroup: FooterMenuItems = [
-      {
-        icon: <Icon icon={DiscordIcon} />,
-        key: 'discord',
-        label: (
-          <a href={SOCIAL_URL.discord} rel="noopener noreferrer" target="_blank">
-            {t('userPanel.discord')}
-          </a>
-        ),
-      },
+      ...(SOCIAL_URL.discord
+        ? [
+            {
+              icon: <Icon icon={DiscordIcon} />,
+              key: 'discord',
+              label: (
+                <a href={SOCIAL_URL.discord} rel="noopener noreferrer" target="_blank">
+                  {t('userPanel.discord')}
+                </a>
+              ),
+            },
+          ]
+        : []),
       ...(footer.layout === 'compact' && !footer.hideGitHub
         ? [
             {

@@ -134,6 +134,14 @@ load_infra_defaults() {
   fi
   # Compose resolves bind mounts against its immutable release directory.
   # Skill ZIPs are installed by the operator under the stable host config root.
+  # Let Compose parse the app file (including quotes and interpolation). Never
+  # source arbitrary app settings or print its expanded environment.
+  if [[ -z "${PANACHAT_SKILL_ZIP_DIR:-}" && -f "$APP_ENV_FILE" ]] &&
+    grep -Eq '^[[:space:]]*(export[[:space:]]+)?PANACHAT_SKILL_ZIP_DIR[[:space:]]*=' "$APP_ENV_FILE"; then
+    PANACHAT_SKILL_ZIP_DIR="$(compose config --environment | sed -n 's/^PANACHAT_SKILL_ZIP_DIR=//p')" || return 1
+    [[ -n "$PANACHAT_SKILL_ZIP_DIR" ]] || { err "Configured archive directory is empty"; return 1; }
+    export PANACHAT_SKILL_ZIP_DIR
+  fi
   case "${PANACHAT_SKILL_ZIP_DIR:-./skill-zips}" in
     /*) ;;
     *) export PANACHAT_SKILL_ZIP_DIR="$HOST_DEPLOY_DIR/${PANACHAT_SKILL_ZIP_DIR:-skill-zips}" ;;
@@ -141,6 +149,23 @@ load_infra_defaults() {
   PORT_BLUE="${PANACHAT_PORT_BLUE:-$PORT_BLUE}"
   PORT_GREEN="${PANACHAT_PORT_GREEN:-$PORT_GREEN}"
   CONTROL_PLANE_PORT="${PANACHAT_CONTROL_PLANE_PORT:-$CONTROL_PLANE_PORT}"
+}
+
+# Do not let Docker silently create an empty directory for a missing archive.
+verify_skill_archive_dir() {
+  [[ "$PANACHAT_SKILL_ZIP_DIR" != "$HOST_DEPLOY_DIR/skill-zips" ]] || return 0
+  local sample
+  sample="$(find -H "$PANACHAT_SKILL_ZIP_DIR" -maxdepth 1 -type f -name '*.zip' -size +0c -print -quit)" || return 1
+  [[ -n "$sample" && -r "$sample" ]] || { err "Configured skill archives unavailable"; return 1; }
+  if [[ -n "${1:-}" ]]; then
+    docker exec "$1" node -e '
+      const fs = require("node:fs");
+      const path = "/app/skill-zips/" + process.argv[1];
+      const header = Buffer.alloc(4);
+      const file = fs.openSync(path, "r");
+      if (fs.readSync(file, header) !== 4 || header.readUInt32LE() !== 0x04034b50) process.exit(1);
+    ' -- "${sample##*/}" || { err "New slot cannot read the configured archive"; return 1; }
+  fi
 }
 
 load_state() {
@@ -736,6 +761,7 @@ cmd_bootstrap() {
   fi
   require_env_files
   load_infra_defaults
+  verify_skill_archive_dir
   ensure_state_dir
   record_deploy_inputs blue
   set_image_env "$image"
@@ -745,12 +771,29 @@ cmd_bootstrap() {
   set_network_alias "$(slot_service blue)"
   wait_healthy blue
   verify_slot_spa "$PORT_BLUE"
+  verify_skill_archive_dir "$(slot_service blue)"
   flip_nginx blue
   write_state blue "$(image_sha_tag "$image")" "" ""
   record_traffic_change
   save_db_fingerprint
   deploy_control_plane
   log "Bootstrap complete — active slot=blue stack=$PANACHAT_STACK"
+}
+
+# 0147 replaces the workspace-wide unique index with partial indexes.
+# Both slots use one database, including while a failed rollout is unwinding.
+# The bridge understands both shapes and is the oldest safe rollback target.
+check_permission_transition() {
+  local active incoming label='{{index .Config.Labels "io.panafor.permission-schema"}}'
+  active="$(docker inspect -f "$label" "$1")" || return 1
+  incoming="$(docker image inspect -f "$label" "$2")" || return 1
+  [[ "$active" != '<no value>' ]] || active=''
+  [[ "$incoming" != '<no value>' ]] || incoming=''
+  case "${active:-legacy}:${incoming:-legacy}" in
+    legacy:legacy|legacy:bridge|bridge:bridge|bridge:member|member:bridge|member:member) return 0 ;;
+    *) err "Incompatible permission schema transition ($active to $incoming). Deploy the 0147 bridge release first."
+       return 1 ;;
+  esac
 }
 
 cmd_deploy() {
@@ -778,12 +821,18 @@ cmd_deploy() {
   log "Active=$active → deploying $image onto $inactive (stack=$PANACHAT_STACK)"
 
   assert_db_fingerprint_matches
+  verify_skill_archive_dir
+  if [[ "$PANACHAT_ENV" == canary && "${PANACHAT_SKIP_BACKUP:-0}" == 1 ]]; then
+    err "A pre-deploy backup is required on canary"
+    exit 1
+  fi
   run_backup
 
   # Both images first: a registry failure must abort before the infra .env or
   # any slot changes, so chat and the control plane stay on one release.
   pull_with_retry "$image"
   pull_control_plane_image
+  check_permission_transition "$active_svc" "$image" || exit 1
 
   export PANACHAT_IMAGE="$image"
   sync_app_url_to_slot "$inactive"
@@ -803,8 +852,8 @@ cmd_deploy() {
   ledger_preview="$(docker logs "$inactive_svc" 2>&1 | grep -F '[Database] dual-journal' | tail -n 1 || true)"
   log "Migration ledger: ${ledger_preview:-no dual-journal line in $inactive_svc logs}"
 
-  if ! verify_slot_spa "$(slot_port "$inactive")"; then
-    err "SPA verify failed — leaving traffic on $active; stopping $inactive_svc"
+  if ! verify_slot_spa "$(slot_port "$inactive")" || ! verify_skill_archive_dir "$inactive_svc"; then
+    err "Slot verification failed — leaving traffic on $active; stopping $inactive_svc"
     compose_with_profile "$inactive_profile" stop "$inactive_compose" || true
     exit 1
   fi

@@ -9,9 +9,14 @@ import { saveCredentials } from '../auth/credentials';
 import { parseJwtSub } from '../auth/resolveToken';
 import { readCliApiKeyEnv } from '../constants/auth';
 import { CLI_PRODUCT_NAME } from '../constants/identity';
-import { OFFICIAL_SERVER_URL } from '../constants/urls';
 import { registerDevice, resolveDeviceIdentity } from '../device/register';
-import { loadSettings, normalizeUrl, saveSettings, settingsForLogin } from '../settings';
+import {
+  loadSettings,
+  normalizeUrl,
+  resolveServerUrl,
+  saveSettings,
+  settingsForLogin,
+} from '../settings';
 import { log } from '../utils/logger';
 
 const CLIENT_ID = 'lobehub-cli';
@@ -22,7 +27,7 @@ const SCOPES = 'openid profile email offline_access';
 
 interface LoginOptions {
   pair?: string;
-  server: string;
+  server?: string;
 }
 
 interface DeviceAuthResponse {
@@ -63,13 +68,14 @@ export function registerLoginCommand(program: Command) {
     .description(
       `Log in to ${CLI_PRODUCT_NAME} via browser (Device Code Flow) or configure API key server`,
     )
-    .option('--server <url>', `${CLI_PRODUCT_NAME} server URL`, OFFICIAL_SERVER_URL)
+    .option('--server <url>', `${CLI_PRODUCT_NAME} server URL`)
     .option(
       '--pair <code>',
       `Log in without a browser using a one-time pairing code generated in ${CLI_PRODUCT_NAME}`,
     )
     .action(async (options: LoginOptions) => {
-      const serverUrl = normalizeUrl(options.server) || OFFICIAL_SERVER_URL;
+      const existing = loadSettings();
+      const serverUrl = normalizeUrl(options.server) || resolveServerUrl(existing);
 
       log.info('Starting login...');
 
@@ -79,7 +85,7 @@ export function registerLoginCommand(program: Command) {
           await getUserIdFromApiKey(apiKey, serverUrl);
 
           // Device gateway addresses stay bound to the server they were saved for.
-          saveSettings(settingsForLogin(loadSettings(), serverUrl));
+          saveSettings(settingsForLogin(existing, serverUrl));
           log.info('Login successful! Credentials saved.');
           return;
         } catch (error) {
@@ -224,7 +230,7 @@ export function registerLoginCommand(program: Command) {
             });
 
             // Device gateway addresses stay bound to the server they were saved for.
-            saveSettings(settingsForLogin(loadSettings(), serverUrl));
+            saveSettings(settingsForLogin(existing, serverUrl));
 
             // Register this device in the server registry right after auth, so
             // the device row exists without waiting for a later `lh connect`

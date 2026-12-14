@@ -18,6 +18,7 @@ import ProviderSettingsSkeleton, {
   ProviderDetailSkeleton,
 } from '@/components/Skeleton/Settings/Provider';
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
+import { ChangelogPostMeta } from '@/features/Changelog/routeMeta';
 import { VAULT_TAB_SEARCH } from '@/features/EnvironmentsAndCreds/const';
 import { pageRouteMeta } from '@/features/Pages/routeMeta';
 import ResourceCategorySkeleton from '@/features/ResourceHome/Skeleton';
@@ -276,8 +277,6 @@ export const sharedMainAreaChildren: RouteObject[] = [
     path: 'image',
   },
 
-  ...BusinessDesktopRoutesWithMainLayout,
-
   // Eval routes
   evalRoute,
 
@@ -348,6 +347,7 @@ export const sharedMainAreaChildren: RouteObject[] = [
         ),
         handle: {
           meta: routeMeta({
+            DynamicMeta: ChangelogPostMeta,
             icon: FileClockIcon,
             Skeleton: createSurfaceSkeleton('list'),
             titleKey: 'navigation.changelog',
@@ -363,6 +363,7 @@ export const sharedMainAreaChildren: RouteObject[] = [
 
 const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): RouteObject[] => [
   ...sharedMainAreaChildren,
+  ...BusinessDesktopRoutesWithMainLayout,
 
   // Downloads page temporarily redirected (Aico hides this surface for now)
   {
@@ -430,7 +431,10 @@ const createMainAreaChildrenDefinition = (options: MainAreaRouteOptions = {}): R
               () => import('@/routes/(main)/settings'),
               'Desktop > Settings > Memory',
             ),
-            handle: { meta: settingsRouteMeta, settingsTab: SettingsTabs.Memory },
+            handle: {
+              meta: createSettingsRouteMeta({ tab: SettingsTabs.Memory }),
+              settingsTab: SettingsTabs.Memory,
+            },
             index: true,
           },
           // The memory pages draw their own header, so they skip the settings frame.

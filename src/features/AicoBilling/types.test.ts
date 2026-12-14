@@ -9,7 +9,15 @@ import {
   getBillingChatBlockReason,
   isSameBillingContext,
   preferenceToBillingContext,
+  shouldOfferTrialVerification,
 } from './types';
+
+it('offers verification only for an available trial and an unverified phone', () => {
+  expect(shouldOfferTrialVerification(false, undefined)).toBe(false);
+  expect(shouldOfferTrialVerification(false, false)).toBe(false);
+  expect(shouldOfferTrialVerification(true, true)).toBe(false);
+  expect(shouldOfferTrialVerification(false, true)).toBe(true);
+});
 
 const sources: AicoBillingSource[] = [
   {

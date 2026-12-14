@@ -7,6 +7,7 @@ import { createTaskRunHooks } from '@/server/services/task/runHooks';
 import { type TopicRunReopenOutcome, TopicRunService } from '@/server/services/task/topicRun';
 
 import type { AiAgentService } from './index';
+import { checkedPayerSnapshot } from './payer';
 import type { InternalExecAgentParams } from './types';
 
 /**
@@ -55,6 +56,7 @@ export type ComposerRunRequest = Pick<
   | 'userInterventionConfig'
   | 'userMessage'
 > & {
+  expectedPayer?: InternalExecAgentParams['aicoBilling'];
   clientOperations?: NonNullable<InternalExecAgentParams['clientRunSnapshot']>['operations'];
 };
 
@@ -87,6 +89,9 @@ export interface ComposerRunContext {
  */
 export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerRunRequest) => {
   const { appContext, parentMessageId } = input;
+  const aicoBilling = input.expectedPayer
+    ? await checkedPayerSnapshot(ctx.db, ctx.userId, input.expectedPayer)
+    : input.aicoBilling;
 
   // A message typed into a Task's own conversation continues that Task's
   // run — and the composer dispatches it, not `runTask`. Everything the Task
@@ -131,7 +136,7 @@ export const startComposerRun = async (ctx: ComposerRunContext, input: ComposerR
   let reopenOutcome: TopicRunReopenOutcome | undefined;
 
   const result = await ctx.aiAgentService.execAgent({
-    aicoBilling: input.aicoBilling,
+    aicoBilling,
     acceptsArtboardWorks: input.acceptsArtboardWorks,
     additionalContexts: input.additionalContexts,
     acceptsFileWorks: input.acceptsFileWorks,

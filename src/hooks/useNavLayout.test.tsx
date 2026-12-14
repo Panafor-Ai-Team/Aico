@@ -8,6 +8,8 @@ interface GlobalStateMock {
 const mocks = vi.hoisted(() => ({
   activeWorkspaceSlug: null as string | null,
   enableDashboard: false,
+  projects: false,
+  labEnabled: false,
   showMarket: true,
 }));
 
@@ -24,16 +26,19 @@ vi.mock('@/store/global', () => ({
 
 const ENABLE_DASHBOARD = 'enableDashboard';
 vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { projects: 'projects' },
   featureFlagsSelectors: 'featureFlags',
   serverConfigSelectors: { enableDashboard: ENABLE_DASHBOARD },
   useServerConfigStore: (selector: unknown) =>
-    selector === ENABLE_DASHBOARD
-      ? mocks.enableDashboard
-      : { hideGitHub: false, showMarket: mocks.showMarket },
+    selector === 'projects'
+      ? mocks.projects
+      : selector === ENABLE_DASHBOARD
+        ? mocks.enableDashboard
+        : { hideGitHub: false, showMarket: mocks.showMarket },
 }));
 
 vi.mock('@/store/user', () => ({
-  useUserStore: () => false,
+  useUserStore: () => mocks.labEnabled,
 }));
 
 vi.mock('@/store/user/selectors', () => ({
@@ -49,6 +54,19 @@ describe('useNavLayout', () => {
     mocks.activeWorkspaceSlug = null;
     mocks.showMarket = true;
     mocks.enableDashboard = false;
+    mocks.projects = false;
+    mocks.labEnabled = false;
+  });
+
+  it('hides Projects when only the Labs preference is enabled', async () => {
+    mocks.labEnabled = true;
+    const { useNavLayout } = await import('./useNavLayout');
+    const { result, rerender } = renderHook(() => useNavLayout());
+    const project = () => result.current.topNavItems.find((item) => item.key === 'project');
+    expect(project()?.hidden).toBe(true);
+    mocks.projects = true;
+    rerender();
+    expect(project()?.hidden).toBe(false);
   });
 
   const dashboardItem = async () => {

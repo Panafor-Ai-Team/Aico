@@ -978,6 +978,7 @@ export class GatewayActionImpl {
             userInterventionConfig,
           })
         : aiAgentService.execAgentTask({
+            expectedPayer: executionContext.expectedPayer,
             agentId: executionContext.agentId,
             // Fresh sends only — resume flows never pass this, and the server drops
             // it defensively on resume-like params anyway.

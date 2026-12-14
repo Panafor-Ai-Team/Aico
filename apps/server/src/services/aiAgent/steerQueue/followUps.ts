@@ -15,7 +15,7 @@ import {
   SteerQueueWriteUnknownError,
 } from '@/server/services/redis/steerQueue';
 
-import { snapshotPayer } from '../payer';
+import { checkedPayerSnapshot } from '../payer';
 import type { QueuedFollowUp, QueuedFollowUpRequest } from './index';
 import { findOwnLiveRuns, isRunAlive } from './liveRuns';
 
@@ -106,13 +106,19 @@ export const queueFollowUp = async (
     throw new TRPCError({ cause: error, code: 'TOO_MANY_REQUESTS', message: error.message });
   }
 
+  // Persist only the verified snapshot. A later preference change must not
+  // redirect this already-accepted follow-up or invalidate its original payer.
+  const { expectedPayer, ...queuedRequest } = request;
   const entry: QueuedFollowUp = {
     agentSender,
     audit: params.audit,
     composer: params.composer,
     createdAt: Date.now(),
     id: params.id ?? randomUUID(),
-    request: { ...request, aicoBilling: await snapshotPayer(ctx.db, ctx.userId) },
+    request: {
+      ...queuedRequest,
+      aicoBilling: await checkedPayerSnapshot(ctx.db, ctx.userId, expectedPayer),
+    },
     userId: ctx.userId,
   };
 
@@ -158,6 +164,7 @@ export const queueFollowUp = async (
 };
 
 export interface ListedFollowUp {
+  aicoBilling?: QueuedFollowUpRequest['aicoBilling'];
   createdAt: number;
   delivering: boolean;
   editorData?: Record<string, unknown>;
@@ -199,6 +206,7 @@ export const listFollowUps = async (scope: SteerQueueScope): Promise<ListedFollo
   ]
     .sort((a, b) => a.entry.createdAt - b.entry.createdAt)
     .map(({ entry, delivering: isDelivering }) => ({
+      aicoBilling: entry.request.aicoBilling,
       createdAt: entry.createdAt,
       delivering: isDelivering,
       editorData: entry.composer?.editorData,

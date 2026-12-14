@@ -98,7 +98,7 @@ export class CreateImageActionImpl {
         provider,
         model,
         imageNum,
-        params: normalizeImageGenerationParams(parameters, model),
+        params: normalizeImageGenerationParams(params, model),
       });
 
       // 6. Only refresh generation batches if it's not a new topic

@@ -148,7 +148,9 @@ const appendWithRetry = async (
           filesPreview: message.filesPreview as Record<string, any>[] | undefined,
         },
         id,
-        request,
+        request: message?.aicoBilling
+          ? { ...request, expectedPayer: message.aicoBilling }
+          : request,
       });
     } catch (error) {
       lastError = error;
@@ -505,6 +507,7 @@ export const restoreServerQueuedMessages = async (
   for (const entry of pending) {
     if (known.has(entry.id)) continue;
     get().enqueueMessage(contextKey, {
+      ...(entry.aicoBilling && { aicoBilling: entry.aicoBilling }),
       content: entry.prompt,
       createdAt: entry.createdAt,
       // The composer state it was sent from, so a local resend keeps its

@@ -111,6 +111,8 @@ describe('videoBackgroundPolling', () => {
     generationTopicId: 'topic-789',
     inferenceId: 'inference-abc',
     model: 'test-model',
+    pollStatus: mockModelRuntime.handlePollVideoStatus,
+    resolvedModelId: 'test-model',
     prechargeResult: { credits: 10 },
     previousGenerationId: 'gen-source',
     provider: 'test-provider',
@@ -230,10 +232,6 @@ describe('videoBackgroundPolling', () => {
     });
 
     it('bills output tokens from the downloaded video when the provider reports no usage', async () => {
-      // Resolved once to poll and once to charge
-      vi.mocked(resolveBusinessModelMapping)
-        .mockResolvedValueOnce({ resolvedModelId: 'bytedance/seedance-2.5' } as any)
-        .mockResolvedValueOnce({ resolvedModelId: 'bytedance/seedance-2.5' } as any);
       mockModelRuntime.handlePollVideoStatus.mockResolvedValue(createSuccessfulPollResult());
       mockVideoService.processVideoForGeneration.mockResolvedValue({
         coverKey: 'cover-key',
@@ -248,7 +246,11 @@ describe('videoBackgroundPolling', () => {
         width: 710,
       });
 
-      await processBackgroundVideoPolling(mockDb, mockParams);
+      await processBackgroundVideoPolling(mockDb, {
+        ...mockParams,
+        resolvedModelId: 'bytedance/seedance-2.5',
+      });
+      expect(resolveBusinessModelMapping).not.toHaveBeenCalled();
 
       // fal billed 39.815K tokens for this image-to-video output
       const tokens = 39_815;
@@ -262,12 +264,16 @@ describe('videoBackgroundPolling', () => {
 
     it('should poll the pinned route with the mapped model id instead of the alias', async () => {
       vi.mocked(resolveBusinessModelMapping).mockResolvedValueOnce({
-        resolvedModelId: 'mapped-model',
+        resolvedModelId: 'changed-after-submission',
       } as any);
       mockModelRuntime.handlePollVideoStatus.mockResolvedValue(createFailedPollResult());
       const route = { apiType: 'google', channelId: 'channel-1', routerId: 'router-1' };
 
-      await processBackgroundVideoPolling(mockDb, { ...mockParams, route });
+      await processBackgroundVideoPolling(mockDb, {
+        ...mockParams,
+        resolvedModelId: 'mapped-model',
+        route,
+      });
 
       expect(mockModelRuntime.handlePollVideoStatus).toHaveBeenCalledWith(
         'inference-abc',
@@ -377,15 +383,32 @@ describe('videoBackgroundPolling', () => {
       expect(errorCall.error?.name).toBe('ServerError');
     });
 
-    it('should handle model runtime initialization error', async () => {
+    it('uses the submitted job even if a second authorization would fail', async () => {
       vi.mocked(initModelRuntimeFromDB).mockRejectedValue(new Error('Runtime init failed'));
+      mockModelRuntime.handlePollVideoStatus.mockResolvedValue(createSuccessfulPollResult());
+      mockVideoService.processVideoForGeneration.mockResolvedValue({
+        coverKey: 'cover',
+        duration: 1,
+        fileHash: 'hash',
+        fileSize: 20,
+        height: 16,
+        mimeType: 'video/mp4',
+        thumbnailKey: 'thumb',
+        videoKey: 'video',
+        width: 16,
+      });
 
       await processBackgroundVideoPolling(mockDb, mockParams);
 
-      expect(mockAsyncTaskModel.update).toHaveBeenCalledWith('task-123', {
-        error: expect.any(AsyncTaskError),
-        status: AsyncTaskStatus.Error,
-      });
+      expect(initModelRuntimeFromDB).not.toHaveBeenCalled();
+      expect(mockAsyncTaskModel.update).toHaveBeenCalledWith(
+        'task-123',
+        expect.objectContaining({ status: AsyncTaskStatus.Success }),
+      );
+      expect(chargeAfterGenerate).toHaveBeenCalledTimes(1);
+      expect(chargeAfterGenerate).not.toHaveBeenCalledWith(
+        expect.objectContaining({ isError: true }),
+      );
     });
 
     it('should handle video processing error', async () => {

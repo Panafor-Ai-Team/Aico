@@ -87,7 +87,7 @@ export const fetchCheapVibeCodeModels = async ({
   // plain object. `apiKey` is `string | null` on the SDK client.
   client: { apiKey?: string | null; baseURL?: string | null };
 }): Promise<ChatModelCard[]> => {
-  const baseURL = (client.baseURL || 'https://cheapvibecode.ru/v1').replace(/\/$/, '');
+  const baseURL = (client.baseURL || 'https://ru.cheapvibecode.ru/v1').replace(/\/$/, '');
   const response = await fetch(`${baseURL}/models`, {
     headers: {
       ...(client.apiKey ? { Authorization: `Bearer ${client.apiKey}` } : {}),

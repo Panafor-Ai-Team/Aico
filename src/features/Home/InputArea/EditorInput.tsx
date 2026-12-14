@@ -15,6 +15,7 @@ import {
   type SendButtonHandler,
 } from '@/features/ChatInput';
 import ActionBar from '@/features/ChatInput/ActionBar';
+import Upload from '@/features/ChatInput/ActionBar/Upload';
 import DeviceSwitcher from '@/features/ChatInput/ControlBar/DeviceSwitcher';
 import { resolveControlBarView } from '@/features/ChatInput/ControlBar/resolveControlBarView';
 import { useChatInputResourceAccess } from '@/features/ChatInput/hooks/useChatInputResourceAccess';
@@ -24,8 +25,10 @@ import { agentByIdSelectors } from '@/store/agent/selectors';
 import { useChatStore } from '@/store/chat';
 import { useDensity } from '@/styles/density';
 
+import type { HomeMode } from '../types';
 import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
+import ModeSelect from './ModeSelect';
 
 // Home starts a new conversation, so its `+` carries only the rows that act on
 // the message itself (see `LauncherPlus`).
@@ -76,6 +79,8 @@ export interface HomeEditorInputProps {
   initialValue: string;
   isAgentConfigLoading: boolean;
   loading: boolean;
+  mode?: HomeMode;
+  onModeChange?: (mode: HomeMode) => void;
   onValueChange: (value: string) => void;
   placeholder?: ReactNode;
   send: SendButtonHandler;
@@ -88,6 +93,8 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     initialValue,
     isAgentConfigLoading,
     loading,
+    mode = 'chat',
+    onModeChange,
     onValueChange,
     placeholder,
     send,
@@ -161,9 +168,12 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
             showControlBar={false}
             leftContent={
               <Flexbox horizontal align={'center'} gap={4}>
-                <DeviceSelect agentId={agentId} />
+                {onModeChange && <ModeSelect value={mode} onChange={onModeChange} />}
+                {mode === 'chat' && agentId && <DeviceSelect agentId={agentId} />}
                 {isAgentConfigLoading ? (
                   <ActionIcon disabled icon={PlusIcon} size={'small'} />
+                ) : mode === 'task' ? (
+                  <Upload includeKnowledge={false} />
                 ) : (
                   <ActionBar disableCollapse dropdownPlacement="bottomLeft" />
                 )}

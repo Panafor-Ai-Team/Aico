@@ -52,6 +52,7 @@ const Action = memo<ActionProps>(
     const tooltipTitle = canUseChatInputAction ? title : reason;
     const iconNode = (
       <ActionIcon
+        aria-label={typeof title === 'string' && title ? title : undefined}
         disabled={blocked}
         icon={icon}
         loading={loading}

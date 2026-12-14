@@ -50,7 +50,7 @@ const CopilotToolbar = memo<CopilotToolbarProps>(({ onCollapse, onTopicChange, t
       showTogglePanelButton={false}
       left={
         <Text
-          style={{ fontSize: 13, fontWeight: 500, marginLeft: 8 }}
+          style={{ fontSize: 13, fontWeight: 500, marginInlineStart: 8 }}
           type={'secondary'}
           ellipsis={{
             tooltipWhenOverflow: true,

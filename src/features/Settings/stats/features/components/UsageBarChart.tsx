@@ -2,7 +2,9 @@ import { type BarChartProps } from '@lobehub/charts';
 import { BarChart, ChartTooltipFrame, ChartTooltipRow } from '@lobehub/charts';
 import { Divider, Flexbox, Text } from '@lobehub/ui';
 
-import { formatNumber, formatTokenNumber } from '@/utils/format';
+import { formatTokenNumber } from '@/utils/format';
+
+import { formatSpend } from '../usage/UsageCards/computeSpend';
 
 interface UsageBarChartProps extends BarChartProps {
   showType: 'spend' | 'token';
@@ -11,7 +13,7 @@ interface UsageBarChartProps extends BarChartProps {
 export const UsageBarChart = ({ showType, ...props }: UsageBarChartProps) => (
   <BarChart
     {...props}
-    valueFormatter={(num) => (showType === 'spend' ? formatNumber(num, 2) : formatTokenNumber(num))}
+    valueFormatter={(num) => (showType === 'spend' ? formatSpend(num) : formatTokenNumber(num))}
     customTooltip={({ active, payload, label }) => {
       if (active && payload) {
         const sum = payload.reduce(
@@ -26,7 +28,7 @@ export const UsageBarChart = ({ showType, ...props }: UsageBarChartProps) => (
               </Text>
               {sum !== 0 && (
                 <span style={{ fontWeight: 'bold' }}>
-                  {showType === 'spend' ? formatNumber(sum, 2) : formatTokenNumber(sum)}
+                  {showType === 'spend' ? formatSpend(sum) : formatTokenNumber(sum)}
                 </span>
               )}
             </Flexbox>
@@ -45,9 +47,7 @@ export const UsageBarChart = ({ showType, ...props }: UsageBarChartProps) => (
                         color={color}
                         key={`id-${idx}`}
                         name={name}
-                        value={
-                          showType === 'spend' ? formatNumber(value, 2) : formatTokenNumber(value)
-                        }
+                        value={showType === 'spend' ? formatSpend(value) : formatTokenNumber(value)}
                       />
                     ) : null,
                   )}

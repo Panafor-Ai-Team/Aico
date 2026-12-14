@@ -2,7 +2,6 @@ import { OFFICIAL_CLOUD_URL } from '@lobechat/const';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createPublicLambdaClient } from '../api/client';
-import { OFFICIAL_GATEWAY_URL } from '../constants/urls';
 import { loadDeviceGatewayUrl, saveDeviceGatewayUrl } from '../settings';
 import {
   describeDeviceGatewayFailure,
@@ -203,12 +202,12 @@ describe('resolveCliDeviceGateway', () => {
     });
   });
 
-  it('keeps the official gateway as the default for official cloud only', async () => {
+  it('requires a configured gateway on every server', async () => {
     getGlobalConfig.mockResolvedValue({ serverConfig: {} });
 
     await expect(resolveCliDeviceGateway({ serverUrl: OFFICIAL_CLOUD_URL })).resolves.toEqual({
-      endpoint: { source: 'official', url: OFFICIAL_GATEWAY_URL },
-      ok: true,
+      ok: false,
+      reason: 'not_configured',
     });
     await expect(
       resolveCliDeviceGateway({ serverUrl: 'https://self.example.com' }),

@@ -777,6 +777,39 @@ describe('RecentModel', () => {
         expect(result.map((r) => r.userId)).toEqual([userId, otherUserId]);
       });
 
+      it('respects task privacy and only includes public tasks in the team feed', async () => {
+        await serverDB.insert(tasks).values([
+          {
+            ...baseTaskFields,
+            createdByUserId: userId,
+            id: 'task-mine',
+            identifier: 'T-1',
+            visibility: 'private',
+            workspaceId,
+          },
+          {
+            ...baseTaskFields,
+            createdByUserId: otherUserId,
+            id: 'task-other',
+            identifier: 'T-2',
+            visibility: 'private',
+            workspaceId,
+          },
+          {
+            ...baseTaskFields,
+            createdByUserId: otherUserId,
+            id: 'task-shared',
+            identifier: 'T-3',
+            visibility: 'public',
+            workspaceId,
+          },
+        ]);
+        const feed = (sharedOnly = false) =>
+          workspaceModel.queryRecent(10, ['task'], false, false, sharedOnly);
+        expect((await feed()).map((row) => row.id).sort()).toEqual(['task-mine', 'task-shared']);
+        expect((await feed(true)).map((row) => row.id)).toEqual(['task-shared']);
+      });
+
       it('narrows to the viewer own topics when mineOnly is set', async () => {
         const result = await workspaceModel.queryRecent(10, ['topic'], false, true);
 

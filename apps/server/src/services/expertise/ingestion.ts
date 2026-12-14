@@ -38,6 +38,7 @@ import { notTrashed } from '@/database/utils/softDelete';
 import { buildWorkspaceWhere } from '@/database/utils/workspace';
 import type { CompletionCallbackParams } from '@/server/services/agentSignal/policies/completionPolicy';
 import type { ClaimNightlyReviewTopics } from '@/server/services/agentSignal/services/selfIteration/review/topicQuota';
+import { isCapabilityEnabled } from '@/server/services/aico/capabilityGate';
 import { AiGenerationService } from '@/server/services/aiGeneration';
 import { FileService } from '@/server/services/file';
 import { resolveModelReadableFrameUrl } from '@/server/services/verify/modelFrames';
@@ -433,6 +434,7 @@ export class ExpertiseIngestionService {
 
   /** Local-runtime fallback for the durable workflow used in queue deployments. */
   ingestHistory = async (agentId: string) => {
+    if (!(await isCapabilityEnabled(this.userId, 'expertise'))) return { ingested: 0, scanned: 0 };
     let ingested = 0;
     let scanned = 0;
     let cursor: { lastActivityAt: Date; topicId: string } | undefined;
@@ -453,6 +455,10 @@ export class ExpertiseIngestionService {
   };
 
   ingestCompletion = async (input: ExpertiseCompletionInput) => {
+    // Aico capability gate: every expertise LLM call funnels through here.
+    if (!(await isCapabilityEnabled(this.userId, 'expertise'))) {
+      return { ingested: 0, reason: 'capability-disabled' } as const;
+    }
     const expertiseModel = new ExpertiseModel(this.db, this.userId, this.workspaceId);
     const bound = await expertiseModel.listDomainsForAgent(input.agentId);
     if (bound.length === 0) return { ingested: 0, reason: 'no-domains' } as const;
@@ -550,6 +556,9 @@ export class ExpertiseIngestionService {
    * flow ends at a clipboard copy, so no server-side event marks "I finished reviewing".
    */
   ingestAcceptanceRound = async (input: { acceptanceId: string; verifyRunId: string }) => {
+    if (!(await isCapabilityEnabled(this.userId, 'expertise'))) {
+      return { ingested: 0, reason: 'capability-disabled' } as const;
+    }
     const [acceptance] = await this.db
       .select({
         id: acceptances.id,

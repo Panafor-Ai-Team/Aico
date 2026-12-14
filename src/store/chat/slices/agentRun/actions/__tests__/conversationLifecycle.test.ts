@@ -3491,6 +3491,12 @@ describe('ConversationLifecycle actions', () => {
         });
 
         const sendMessageSpy = vi.spyOn(result.current, 'sendMessage');
+        const saved = vi.spyOn(aiChatService, 'sendMessageInServer').mockResolvedValue({
+          messages: [],
+          topics: [],
+          assistantMessageId: TEST_IDS.ASSISTANT_MESSAGE_ID,
+          userMessageId: TEST_IDS.USER_MESSAGE_ID,
+        } as any);
 
         await act(async () => {
           await result.current.sendMessage({ context, message: 'new B' });
@@ -3500,6 +3506,7 @@ describe('ConversationLifecycle actions', () => {
         expect(sendMessageSpy).toHaveBeenLastCalledWith(
           expect.objectContaining({ message: expect.stringMatching(/queued A[\s\S]*new B/) }),
         );
+        expect(saved).toHaveBeenCalledTimes(1);
         expect(useChatStore.getState().queuedMessages[contextKey]).toEqual([]);
         vi.useRealTimers();
       });

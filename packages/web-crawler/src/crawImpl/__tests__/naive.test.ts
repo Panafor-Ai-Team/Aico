@@ -19,7 +19,8 @@ vi.mock('../../utils/withTimeout', () => ({
   withTimeout: vi.fn(),
 }));
 
-vi.mock('@lobechat/ssrf-safe-fetch', () => ({
+vi.mock('@lobechat/ssrf-safe-fetch', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   ssrfSafeFetch: vi.fn(),
 }));
 
@@ -190,7 +191,7 @@ describe('naive crawler', () => {
     });
   });
 
-  it('should return undefined for short content', async () => {
+  it('should preserve short content', async () => {
     const mockResponse = {
       status: 200,
       ok: true,
@@ -210,7 +211,18 @@ describe('naive crawler', () => {
 
     const result = await naive('https://example.com', { filterOptions: {} });
 
-    expect(result).toBeUndefined();
+    expect(result?.content).toBe('Short');
+  });
+
+  it.each(['text/plain', 'text/markdown'])('preserves %s without parsing markup', async (type) => {
+    const { withTimeout } = await import('../../utils/withTimeout');
+    const { htmlToMarkdown } = await import('../../utils/htmlToMarkdown');
+    vi.mocked(withTimeout).mockResolvedValue(
+      new Response('x < y & z', { headers: { 'Content-Type': type + '; charset=utf-8' } }),
+    );
+    const result = await naive('https://example.com', { filterOptions: {} });
+    expect(result?.content).toBe('x < y & z');
+    expect(htmlToMarkdown).not.toHaveBeenCalled();
   });
 
   it.each([

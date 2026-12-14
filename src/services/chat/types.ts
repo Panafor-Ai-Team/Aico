@@ -1,5 +1,6 @@
 import type { FetchSSEOptions } from '@lobechat/fetch-sse';
 import type {
+  ConversationContext,
   RequestTrigger,
   RuntimeInitialContext,
   RuntimeStepContext,
@@ -12,6 +13,7 @@ interface ChatRequestMetadata extends Record<string, unknown> {
 
 export interface FetchOptions extends FetchSSEOptions {
   agentId?: string;
+  expectedPayer?: ConversationContext['expectedPayer'];
   historySummary?: string;
   /** Initial context for page editor (captured at operation start) */
   initialContext?: RuntimeInitialContext;

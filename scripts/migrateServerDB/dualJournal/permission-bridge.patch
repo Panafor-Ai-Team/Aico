@@ -1,0 +1,131 @@
+--- a/Dockerfile
++++ b/Dockerfile
+@@ -154,4 +154,5 @@
+ ## `chown -R`, which would duplicate the whole tree into another layer.
+ FROM busybox:latest
++LABEL io.panafor.permission-schema="bridge"
+
+ COPY --link --from=base /distroless/ /
+--- a/Dockerfile.prebuilt
++++ b/Dockerfile.prebuilt
+@@ -5,4 +5,5 @@
+
+ FROM node:24-slim
++LABEL io.panafor.permission-schema="bridge"
+
+ WORKDIR /app
+--- a/scripts/migrateServerDB/docker.cjs
++++ b/scripts/migrateServerDB/docker.cjs
+@@ -39,4 +39,6 @@
+     });
+     console.log(`[Database] dual-journal runner: ${formatReport(report)}`);
++    // 0147 will add the FK and the partial indexes. Keep the old index until then.
++    await connection.query('ALTER TABLE resource_permissions ADD COLUMN IF NOT EXISTS user_id text');
+     if (report.unknownRows.length > 0) {
+       console.warn(
+--- a/packages/database/src/models/resourcePermission.ts
++++ b/packages/database/src/models/resourcePermission.ts
+@@ -1,3 +1,3 @@
+-import { and, eq } from 'drizzle-orm';
++import { and, eq, sql } from 'drizzle-orm';
+
+ import type { PermissionResourceType, ResourceAccessLevel } from '../schemas';
+@@ -23,4 +23,5 @@
+       eq(resourcePermissions.resourceType, resourceType),
+       eq(resourcePermissions.resourceId, resourceId),
++      sql`"user_id" IS NULL`,
+     );
+
+@@ -68,4 +69,5 @@
+       .onConflictDoUpdate({
+         set: { accessLevel, createdBy, updatedAt: new Date() },
++        targetWhere: sql`"user_id" IS NULL`,
+         target: [
+           resourcePermissions.workspaceId,
+--- a/apps/server/src/services/knowledgeBaseAccess/index.ts
++++ b/apps/server/src/services/knowledgeBaseAccess/index.ts
+@@ -1,4 +1,4 @@
+ import { TRPCError } from '@trpc/server';
+-import { and, eq, inArray, ne, or } from 'drizzle-orm';
++import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
+
+ import {
+@@ -66,4 +66,5 @@
+         eq(resourcePermissions.resourceType, 'knowledgeBase'),
+         eq(resourcePermissions.accessLevel, 'use'),
++        sql`resource_permissions.user_id IS NULL`,
+         // A permission row staged on a still-private KB is inert until the KB
+         // is published — private KBs are creator-only regardless of the row.
+@@ -98,4 +99,5 @@
+         eq(resourcePermissions.resourceType, 'knowledgeBase'),
+         eq(resourcePermissions.accessLevel, 'use'),
++        sql`resource_permissions.user_id IS NULL`,
+         // A `use` row staged while the KB is still private must not leak into
+         // member-facing filters: the private KB is already creator-only, and
+--- a/packages/database/src/models/workspaceMember.ts
++++ b/packages/database/src/models/workspaceMember.ts
+@@ -1,4 +1,4 @@
+ import { INVITATION_EXPIRY_DAYS } from '@lobechat/const';
+-import { and, eq, isNotNull, isNull, or } from 'drizzle-orm';
++import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
+ import { nanoid } from 'nanoid/non-secure';
+
+@@ -77,14 +77,19 @@
+       .returning({ deviceId: devices.deviceId });
+
+-    await this.db
+-      .update(workspaceMembers)
+-      .set({ deletedAt: new Date() })
+-      .where(
+-        and(
+-          eq(workspaceMembers.workspaceId, workspaceId),
+-          eq(workspaceMembers.userId, userId),
+-          isNull(workspaceMembers.deletedAt),
+-        ),
+-      );
++    await this.db.transaction(async (tx) => {
++      await tx
++        .update(workspaceMembers)
++        .set({ deletedAt: new Date() })
++        .where(
++          and(
++            eq(workspaceMembers.workspaceId, workspaceId),
++            eq(workspaceMembers.userId, userId),
++            isNull(workspaceMembers.deletedAt),
++          ),
++        );
++      await tx.execute(sql`
++        DELETE FROM resource_permissions WHERE workspace_id = ${workspaceId} AND user_id = ${userId}
++      `);
++    });
+
+     // Surfaced so callers can best-effort unenroll any still-connected gateway
+--- a/scripts/panachat-deploy-remote.sh
++++ b/scripts/panachat-deploy-remote.sh
+@@ -754,4 +754,20 @@
+ }
+
++# 0147 replaces the workspace-wide unique index with partial indexes.
++# Both slots use one database, including while a failed rollout is unwinding.
++# The bridge understands both shapes and is the oldest safe rollback target.
++check_permission_transition() {
++  local active incoming label='{{index .Config.Labels "io.panafor.permission-schema"}}'
++  active="$(docker inspect -f "$label" "$1")" || return 1
++  incoming="$(docker image inspect -f "$label" "$2")" || return 1
++  [[ "$active" != '<no value>' ]] || active=''
++  [[ "$incoming" != '<no value>' ]] || incoming=''
++  case "${active:-legacy}:${incoming:-legacy}" in
++    legacy:legacy|legacy:bridge|bridge:bridge|bridge:member|member:bridge|member:member) return 0 ;;
++    *) err "Incompatible permission schema transition ($active to $incoming). Deploy the 0147 bridge release first."
++       return 1 ;;
++  esac
++}
++
+ cmd_deploy() {
+   local image="${1:-}"
+@@ -785,4 +801,5 @@
+   pull_with_retry "$image"
+   pull_control_plane_image
++  check_permission_transition "$active_svc" "$image" || exit 1
+
+   export PANACHAT_IMAGE="$image"

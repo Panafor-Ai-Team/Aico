@@ -35,6 +35,7 @@ import { useTranslation } from 'react-i18next';
 import { loadTrashPurgeNotice } from '@/business/client/loadTrashPurgeNotice';
 import Avatar from '@/components/Avatar';
 import LiteTable, { type LiteTableColumn } from '@/components/LiteTable';
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
@@ -43,7 +44,7 @@ import { useLoadedProjectList, useProjectStore } from '@/store/project';
 import { trashSelectors, useTrashStore } from '@/store/trash';
 import { TrashEmptyScopeChangedError } from '@/store/trash/action';
 import { useUserStore } from '@/store/user';
-import { labPreferSelectors, userProfileSelectors } from '@/store/user/selectors';
+import { userProfileSelectors } from '@/store/user/selectors';
 import { useInterfaceDensity } from '@/styles/density';
 import { densityTokens } from '@/styles/density.stylex';
 
@@ -174,7 +175,7 @@ const TrashList = ({ isWorkspace = false }: TrashListProps) => {
 
   // Projects are a Labs feature: without it the bin is not filtered by project.
   const scope = useCacheScope();
-  const projectsEnabled = useUserStore(labPreferSelectors.enableProjects);
+  const projectsEnabled = useProjectsEnabled();
   const selectedProjectId = useTrashStore(trashSelectors.activeProjectId(scope));
   const projectId: TrashProjectFilter = projectsEnabled ? selectedProjectId : undefined;
   const visibility = useTrashStore(trashSelectors.activeVisibility(isWorkspace));

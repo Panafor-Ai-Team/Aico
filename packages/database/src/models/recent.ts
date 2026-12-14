@@ -14,7 +14,6 @@ import {
 } from '../schemas';
 import type { LobeChatDatabase } from '../type';
 import { notShareVisitorTopic } from '../utils/shareVisitor';
-import { notTrashed } from '../utils/softDelete';
 import { CHANNEL_TOPIC_TRIGGER } from '../utils/topicVisibility';
 import { buildWorkspaceWhere } from '../utils/workspace';
 
@@ -117,15 +116,14 @@ export class RecentModel {
       : TOPIC_INBOX_STATUSES;
     const requestedTypes = types ? new Set(types) : undefined;
 
-    // `tasks` uses `createdByUserId` instead of `userId`, so apply the
-    // workspace-aware predicate inline.
-    // Hand-built (it bypasses `buildWorkspaceWhere`), so the recycle-bin
-    // filter the other arms get from that funnel is added here explicitly.
     const taskScopeWhere = and(
-      this.workspaceId
-        ? eq(tasks.workspaceId, this.workspaceId)
-        : and(eq(tasks.createdByUserId, this.userId), isNull(tasks.workspaceId)),
-      notTrashed(tasks.isDeleted),
+      buildWorkspaceWhere(scope, {
+        isDeleted: tasks.isDeleted,
+        userId: tasks.createdByUserId,
+        visibility: tasks.visibility,
+        workspaceId: tasks.workspaceId,
+      }),
+      this.workspaceId && sharedOnly ? sharedParentWhere(tasks.visibility) : undefined,
     );
 
     // Workspace rows are shared across members; `mineOnly` narrows a workspace

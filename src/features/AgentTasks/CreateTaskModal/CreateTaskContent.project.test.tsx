@@ -47,6 +47,11 @@ vi.mock('@/store/task', () => ({
 vi.mock('@/store/task/selectors', () => ({
   taskLabelSelectors: { isLabelsInit: () => true, labels: () => [] },
 }));
+vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { projects: () => true },
+  useServerConfigStore: () => true,
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: unknown) => unknown) => selector({}),
 }));

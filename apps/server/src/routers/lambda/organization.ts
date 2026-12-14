@@ -1,6 +1,7 @@
 import { isCvcModelId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
+import { escapeAttribute, escapeText } from 'entities';
 import { z } from 'zod';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
@@ -322,7 +323,7 @@ export const organizationRouter = router({
         if (identifierType === 'email') {
           const emailService = new EmailService();
           await emailService.sendMail({
-            html: `<p>You are invited to join <strong>${org.name}</strong> as <strong>${input.role}</strong>.</p><p><a href="${inviteUrl}">Accept invitation</a></p><p>This link expires in ${INVITE_EXPIRY_DAYS} days.</p>`,
+            html: `<p>You are invited to join <strong>${escapeText(org.name)}</strong> as <strong>${input.role}</strong>.</p><p><a href="${escapeAttribute(inviteUrl)}">Accept invitation</a></p><p>This link expires in ${INVITE_EXPIRY_DAYS} days.</p>`,
             subject: `Invitation to join ${org.name}`,
             text: `You are invited to join ${org.name} as ${input.role}. Open: ${inviteUrl}`,
             to: identifierValue,

@@ -114,10 +114,14 @@ const locks = new Map<string, Promise<unknown>>();
 const runExclusive = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
   const tail = locks.get(key) ?? Promise.resolve();
   const result = tail.then(fn, fn);
-  locks.set(
-    key,
-    result.catch(() => undefined),
+  const next = result.then(
+    () => undefined,
+    () => undefined,
   );
+  locks.set(key, next);
+  void next.then(() => {
+    if (locks.get(key) === next) locks.delete(key);
+  });
   return result;
 };
 
@@ -1096,6 +1100,7 @@ export class AicoOpenRouterKeyService {
             persistLimit: (micro) =>
               this.billingModel.updateUserOpenRouterKey({
                 ciphertext: wallet.openrouterKeyCiphertext as string,
+                expectedKeyId: wallet.openrouterKeyId as string,
                 keyId: wallet.openrouterKeyId as string,
                 managedKeyLimitMicroUsd: micro,
                 userId,
@@ -1222,6 +1227,7 @@ export class AicoOpenRouterKeyService {
           persistLimit: (micro) =>
             this.billingModel.updateUserOpenRouterKey({
               ciphertext: row.openrouterKeyCiphertext as string,
+              expectedKeyId: row.openrouterKeyId as string,
               keyId: row.openrouterKeyId as string,
               managedKeyLimitMicroUsd: micro,
               userId,

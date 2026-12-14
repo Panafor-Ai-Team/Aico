@@ -8,9 +8,8 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import ProjectDisabled from '@/features/Projects/ProjectDisabled';
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import { useCurrentProjectDetail, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 import ProjectComposer, { type ProjectComposerRequest } from './ProjectComposer';
 
@@ -52,7 +51,7 @@ const styles = createStaticStyles(({ css }) => ({
 const ProjectWorkspace = memo(() => {
   const { t } = useTranslation('project');
   const { projectId } = useParams<{ projectId: string }>();
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
+  const enabled = useProjectsEnabled();
   const detail = useCurrentProjectDetail(projectId);
   const { error, revalidate } = useProjectStore((s) => s.useFetchProjectDetail)(projectId);
   const [composerRequest, setComposerRequest] = useState<ProjectComposerRequest>();

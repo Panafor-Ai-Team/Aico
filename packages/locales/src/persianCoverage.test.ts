@@ -69,7 +69,10 @@ describe('Persian interface translations', () => {
 
   it('covers desktop shell locales in Persian and French', () => {
     const desktopLocalesDir = path.resolve(__dirname, '../../../apps/desktop/resources/locales');
-    const desktopDefaultDir = path.resolve(__dirname, '../../../apps/desktop/src/main/locales/default');
+    const desktopDefaultDir = path.resolve(
+      __dirname,
+      '../../../apps/desktop/src/main/locales/default',
+    );
     for (const file of ['common', 'dialog', 'menu']) {
       const tsSource = readFileSync(path.join(desktopDefaultDir, `${file}.ts`), 'utf8');
       const englishKeys = [...tsSource.matchAll(/['"]([a-zA-Z0-9_.-]+)['"]\s*:/g)].map((m) => m[1]);
@@ -142,5 +145,32 @@ describe('Persian interface translations', () => {
         .map(([key]) => `${namespace}.${key}`);
     });
     expect(strayLeaks).toEqual([]);
+  });
+
+  it('never renders stale or undeclared interpolation placeholders in French locales', () => {
+    const extractVars = (value: string) =>
+      [...new Set(value.match(/{{[^{}]+}}/g) ?? [])].filter(
+        (key) => key !== '{{appName}}' && key !== '{{brandName}}' && key !== '{{cloudName}}',
+      );
+
+    const stale = Object.entries(resources).flatMap(([namespace, entries]) => {
+      const frPath = path.resolve(__dirname, '../../../locales/fr-FR', namespace + '.json');
+      let fr: Record<string, string>;
+      try {
+        fr = JSON.parse(readFileSync(frPath, 'utf8'));
+      } catch {
+        return [];
+      }
+      return Object.entries(fr)
+        .filter(([key, value]) => {
+          const enValue = (entries as Record<string, unknown>)[key];
+          if (typeof value !== 'string' || typeof enValue !== 'string') return false;
+          const allowed = new Set(extractVars(enValue));
+          return extractVars(value).some((v) => !allowed.has(v));
+        })
+        .map(([key]) => `${namespace}.${key}`);
+    });
+
+    expect(stale).toEqual([]);
   });
 });

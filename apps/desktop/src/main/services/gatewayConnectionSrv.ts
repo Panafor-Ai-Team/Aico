@@ -13,7 +13,7 @@ import type {
   ToolCallRequestMessage,
 } from '@lobechat/device-gateway-client';
 import {
-  type DeviceGatewayResolutionWithDefault,
+  type DeviceGatewayResolution,
   deviceGatewayServerKey,
   resolveDeviceGatewayEndpoint,
 } from '@lobechat/device-gateway-client/endpoint';
@@ -68,9 +68,10 @@ const CANCELLED: GatewayConnectResult = {
 };
 
 const describeResolutionFailure = (
-  resolution: Extract<DeviceGatewayResolutionWithDefault, { ok: false }>,
+  resolution: Extract<DeviceGatewayResolution, { ok: false }>,
 ): GatewayConnectionError => {
   switch (resolution.reason) {
+    case 'not_configured':
     case 'discovery_failed': {
       return { code: 'config_unavailable', detail: resolution.detail };
     }
@@ -487,7 +488,7 @@ export default class GatewayConnectionService extends GatewayWorkspaceConnection
     }
 
     const userId = this.extractUserIdFromToken(token);
-    const endpoint: DeviceGatewayResolutionWithDefault =
+    const endpoint: DeviceGatewayResolution =
       reuse && reuse.serverKey === serverKey && reuse.userId === userId
         ? { endpoint: reuse.endpoint, ok: true }
         : await this.resolveEndpoint(serverUrl);
@@ -1085,25 +1086,14 @@ export default class GatewayConnectionService extends GatewayWorkspaceConnection
 
   // ─── Gateway Address ───
 
-  /**
-   * Resolve the gateway for `serverUrl`, first match wins:
-   *   1. `DEVICE_GATEWAY_URL` (dev: a local `wrangler dev` gateway), whatever
-   *      its value
-   *   2. the address saved in settings (`gatewayUrl`), unless it is the official
-   *      gateway itself
-   *   3. the address this server advertises
-   *   4. the official gateway, when the server answered without one
-   * The server is asked only for 3–4. A failed discovery is reported, never
-   * replaced by the default: that would send this server's token elsewhere.
-   */
-  private async resolveEndpoint(serverUrl: string): Promise<DeviceGatewayResolutionWithDefault> {
+  /** Explicit override, saved address, or discovery by this server. No cross-server fallback. */
+  private async resolveEndpoint(serverUrl: string): Promise<DeviceGatewayResolution> {
     const controller = new AbortController();
     this.discoveryAbort = controller;
     try {
       return await resolveDeviceGatewayEndpoint({
         discover: () => discoverDeviceGateway(serverUrl, controller.signal),
         manualUrl: this.getSavedGatewayUrl(),
-        officialGatewayUrl: OFFICIAL_DEVICE_GATEWAY_URL,
         override: getDesktopEnv().DEVICE_GATEWAY_URL,
       });
     } finally {
@@ -1114,13 +1104,12 @@ export default class GatewayConnectionService extends GatewayWorkspaceConnection
   /**
    * The address saved in settings, or `undefined` when none is. Older installs
    * persisted the official gateway as a default, so that exact value reads as
-   * unset without rewriting the stored value: the server's own
-   * address, then the official gateway, apply.
+   * unset without rewriting the stored value: discovery remains authoritative.
    */
   private getSavedGatewayUrl(): string | undefined {
     const saved = this.app.storeManager.get('gatewayUrl');
     if (typeof saved !== 'string' || saved.trim() === '') return undefined;
-    return saved === OFFICIAL_DEVICE_GATEWAY_URL ? undefined : saved;
+    return saved.trim().replace(/\/+$/, '') === OFFICIAL_DEVICE_GATEWAY_URL ? undefined : saved;
   }
 
   /** The current server, the address saved in settings, and what the live connection uses. */

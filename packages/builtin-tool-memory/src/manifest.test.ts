@@ -5,6 +5,12 @@ import { systemPrompt } from './systemRole';
 import { MemoryApiName } from './types';
 
 describe('MemoryManifest', () => {
+  it('allows an unknown identity role without asking the model to guess', () => {
+    const add = MemoryManifest.api.find((api) => api.name === MemoryApiName.addIdentityMemory);
+    expect(add?.parameters).toMatchObject({
+      properties: { withIdentity: { properties: { role: { type: ['string', 'null'] } } } },
+    });
+  });
   /**
    * @example
    * Experience memory is retired: the model must not be able to write one, and the
@@ -68,6 +74,10 @@ describe('MemoryManifest', () => {
     const search = MemoryManifest.api.find((api) => api.name === MemoryApiName.searchUserMemory);
 
     expect(search?.maxCallsPerOperation).toBe(20);
+    expect(
+      MemoryManifest.api.find((api) => api.name === MemoryApiName.queryTaxonomyOptions)
+        ?.maxCallsPerOperation,
+    ).toBe(20);
     expect(systemPrompt).toContain('Stop searching once two or three focused searches');
   });
 });

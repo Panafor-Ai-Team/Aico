@@ -1,3 +1,4 @@
+import { isManagedProviderId } from '@lobechat/business-const';
 import { type ChatCompletionErrorPayload, type PullModelParams } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 
@@ -17,6 +18,10 @@ export const POST = checkAuth(async (req, { params, userId, serverDB }) => {
 
   try {
     const workspaceId = await resolveValidWorkspaceIdFromRequest({ req, serverDB, userId });
+
+    // Pull is a local-runtime operation. Managed models are installed centrally.
+    if (isManagedProviderId(provider))
+      return Response.json({ error: 'MODEL_PULL_UNSUPPORTED' }, { status: 400 });
 
     // A provider only the user's device reaches (Ollama) downloads through the
     // requesting tab (one-shot relay); the channel stays open while progress streams.

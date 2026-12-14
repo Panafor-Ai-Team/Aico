@@ -1,6 +1,6 @@
 // @vitest-environment node
 import type * as BusinessConst from '@lobechat/business-const';
-import { OFFICIAL_PROVIDER_DISABLE_ERROR } from '@lobechat/business-const';
+import { BRANDING_NAME, OFFICIAL_PROVIDER_DISABLE_ERROR } from '@lobechat/business-const';
 import { RequestTrigger } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -26,6 +26,14 @@ vi.mock('@/database/repositories/aiInfra');
 vi.mock('@/database/models/aiModel');
 vi.mock('@/database/models/aiProvider');
 vi.mock('@/database/models/user');
+vi.mock('@/database/models/aicoBilling', () => ({
+  AicoBillingModel: class {
+    getUserWallet = async () => ({
+      preferredBillingSource: 'organization',
+      preferredOrganizationId: 'org',
+    });
+  },
+}));
 vi.mock('@/server/modules/ModelRuntime', () => ({
   initModelRuntimeFromDB: vi.fn(),
 }));
@@ -99,6 +107,23 @@ describe('aiProviderRouter', () => {
   });
 
   describe('checkProviderConnectivity', () => {
+    it('uses one explicitly authorized model and the saved payer for the managed connectivity call', async () => {
+      vi.mocked(AiInfraRepos).prototype.getAiProviderDetail = vi
+        .fn()
+        .mockResolvedValue({ checkModel: 'glm-5.3-flash' });
+      const chat = vi.fn().mockResolvedValue(new Response('{}'));
+      vi.mocked(initModelRuntimeFromDB).mockResolvedValue({ chat } as any);
+      const caller = aiProviderRouter.createCaller(createMockContext());
+      await expect(
+        caller.checkProviderConnectivity({ id: 'cheapvibecode' }),
+      ).resolves.toMatchObject({ ok: true });
+      expect(initModelRuntimeFromDB.mock.calls[0][4]).toMatchObject({
+        modelId: 'glm-5.3-flash',
+        billingContext: { source: 'organization', organizationId: 'org' },
+      });
+      expect(chat.mock.calls[0][0].model).toBe('glm-5.3-flash');
+    });
+
     it('should pass api trigger metadata to the runtime connectivity check', async () => {
       const mockChat = vi.fn().mockResolvedValue(new Response('{}'));
       const mockGetDetail = vi
@@ -157,8 +182,7 @@ describe('aiProviderRouter', () => {
 
       // The type alone does not tell a CLI user what to do; the reason does.
       expect(result).toEqual({
-        error:
-          "ClientLlmExecutorUnavailable: ollama runs on the user's device, and no open LobeHub tab is attached to this request to run it.",
+        error: `ClientLlmExecutorUnavailable: ollama runs on the user's device, and no open ${BRANDING_NAME} tab is attached to this request to run it.`,
         model: 'qwen3:1.7b',
         ok: false,
       });

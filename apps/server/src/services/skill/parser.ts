@@ -41,6 +41,31 @@ const MAX_ZIP_FILE_COUNT = 50_000;
 const MAX_ZIP_FILE_SIZE = 64 * 1024 * 1024;
 const MAX_ZIP_TOTAL_SIZE = 128 * 1024 * 1024;
 
+/** One accounting scope per archive. The library can reject corrupt entries before this filter. */
+export const createSkillZipFilter = () => {
+  let fileCount = 0;
+  let totalSize = 0;
+  return (entry: { name: string; originalSize: number; size: number; compression: number }) => {
+    if (entry.compression === 0 && entry.size !== entry.originalSize)
+      throw new SkillParseError('Invalid stored entry size');
+    if (++fileCount > MAX_ZIP_FILE_COUNT) {
+      throw new SkillParseError(`Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`);
+    }
+    if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
+      throw new SkillParseError(
+        `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
+      );
+    }
+    totalSize += entry.originalSize;
+    if (totalSize > MAX_ZIP_TOTAL_SIZE) {
+      throw new SkillParseError(
+        `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
+      );
+    }
+    return true;
+  };
+};
+
 export interface ParseZipOptions extends ParseSkillMdOptions {
   /**
    * Base path within the ZIP to look for SKILL.md
@@ -305,36 +330,15 @@ export class SkillParser {
    */
   private unzipBuffer(buffer: Buffer): Promise<Record<string, Uint8Array>> {
     return new Promise((resolve, reject) => {
-      let fileCount = 0;
-      let totalSize = 0;
-      fflateUnzip(
-        new Uint8Array(buffer),
-        {
-          filter(entry) {
-            if (++fileCount > MAX_ZIP_FILE_COUNT) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_FILE_COUNT} file-count limit`,
-              );
-            }
-            if (entry.originalSize > MAX_ZIP_FILE_SIZE) {
-              throw new SkillParseError(
-                `Skill package file "${entry.name}" exceeds the ${MAX_ZIP_FILE_SIZE} byte single-file limit`,
-              );
-            }
-            totalSize += entry.originalSize;
-            if (totalSize > MAX_ZIP_TOTAL_SIZE) {
-              throw new SkillParseError(
-                `Skill package exceeds the ${MAX_ZIP_TOTAL_SIZE} byte total extracted size limit`,
-              );
-            }
-            return true;
-          },
-        },
-        (error, unzipped) => {
-          if (error) reject(new SkillParseError('Failed to unzip buffer', error));
-          else resolve(unzipped);
-        },
-      );
+      fflateUnzip(new Uint8Array(buffer), { filter: createSkillZipFilter() }, (error, unzipped) => {
+        if (error)
+          reject(
+            error instanceof SkillParseError
+              ? error
+              : new SkillParseError('Failed to unzip buffer', error),
+          );
+        else resolve(unzipped);
+      });
     });
   }
 

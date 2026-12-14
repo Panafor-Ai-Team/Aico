@@ -1,5 +1,6 @@
 'use client';
 
+import { scrubVendorNames } from '@lobechat/const';
 import { toast } from '@lobehub/ui';
 import { memo, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -59,7 +60,7 @@ const SongItem = memo<SongItemProps>(({ batch, generation, index, topicId }) => 
     const message =
       typeof error.body === 'string' ? error.body : error.body?.detail || error.name || '';
     try {
-      await navigator.clipboard.writeText(message);
+      await navigator.clipboard.writeText(scrubVendorNames(message));
       toast.success(t('generation.actions.errorCopied'));
     } catch {
       toast.error(t('generation.actions.errorCopyFailed'));

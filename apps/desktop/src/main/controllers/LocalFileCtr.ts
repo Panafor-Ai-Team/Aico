@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { constants, createReadStream } from 'node:fs';
-import { access, readFile, realpath, stat } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { lstat, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 import type {
@@ -140,14 +140,10 @@ const TEXT_PREVIEW_MIME_TYPES = new Set([
   'text/x-markdown',
 ]);
 
-const normalizeAbsolutePath = (inputPath: string): string =>
-  path.normalize(path.isAbsolute(inputPath) ? inputPath : `/${inputPath}`);
-
-const resolvePathWithScope = (inputPath: string, scope: string): string =>
-  path.isAbsolute(inputPath) ? inputPath : path.join(scope, inputPath);
-
-const isWithinSafePathPrefixes = (targetPath: string, prefixes: readonly string[]): boolean =>
-  prefixes.some((prefix) => targetPath === prefix || targetPath.startsWith(`${prefix}${path.sep}`));
+const withinRoot = (target: string, root: string) => {
+  const relative = path.relative(root, target);
+  return !path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`);
+};
 
 /** Bytes sampled to decide whether a file is text before counting its lines. */
 const LOCAL_FILE_SNIFF_BYTES = 8 * 1024;
@@ -160,9 +156,16 @@ const resolveNearestExistingRealPath = async (targetPath: string): Promise<strin
 
   while (true) {
     try {
-      await access(currentPath, constants.F_OK);
-      return normalizeAbsolutePath(await realpath(currentPath));
-    } catch {
+      await lstat(currentPath);
+      // A present entry whose real path cannot be resolved (including a
+      // dangling link) must not inherit its parent's approval.
+      return await realpath(currentPath).catch(() => undefined);
+    } catch (error) {
+      if (
+        (error as NodeJS.ErrnoException).code !== 'ENOENT' ||
+        currentPath.split(path.sep).includes('..')
+      )
+        return;
       const parentPath = path.dirname(currentPath);
       if (parentPath === currentPath) return undefined;
       currentPath = parentPath;
@@ -252,43 +255,30 @@ const serializePreviewFile = ({
   return { contentType: normalizedContentType, type: 'binary' };
 };
 
-const resolveSafePathRealPrefixes = async (): Promise<string[]> => {
-  const prefixes = new Set<string>(SAFE_PATH_PREFIXES);
-
-  for (const safePrefix of SAFE_PATH_PREFIXES) {
-    try {
-      prefixes.add(normalizeAbsolutePath(await realpath(safePrefix)));
-    } catch {
-      // Keep the lexical prefix if the platform does not expose this directory.
-    }
-  }
-
-  return [...prefixes];
-};
-
 const areAllPathsSafeOnDisk = async (
   paths: string[],
-  resolveAgainstScope: string,
+  scope: string,
+  workingDirectory?: string,
 ): Promise<boolean> => {
-  if (paths.length === 0) return false;
-
-  const safeRealPrefixes = await resolveSafePathRealPrefixes();
-
-  for (const currentPath of paths) {
-    const normalizedPath = normalizeAbsolutePath(
-      resolvePathWithScope(currentPath, resolveAgainstScope),
-    );
-
-    if (!isWithinSafePathPrefixes(normalizedPath, SAFE_PATH_PREFIXES)) {
-      return false;
-    }
-
-    const realPath = await resolveNearestExistingRealPath(normalizedPath);
-    if (!realPath || !isWithinSafePathPrefixes(realPath, safeRealPrefixes)) {
-      return false;
-    }
+  if (
+    !paths.length ||
+    !path.isAbsolute(scope) ||
+    (workingDirectory && !path.isAbsolute(workingDirectory))
+  )
+    return false;
+  const roots = workingDirectory ? [workingDirectory] : SAFE_PATH_PREFIXES;
+  for (const candidate of paths) {
+    if (!candidate) return false;
+    // Retain parent segments for the filesystem. Normalizing before resolving
+    // a symlink can change which directory the path refers to.
+    const target = path.isAbsolute(candidate) ? candidate : `${scope}${path.sep}${candidate}`;
+    const root = roots.find((prefix) => withinRoot(target, prefix));
+    if (!root) return false;
+    const actualRoot = await realpath(root).catch(() => undefined);
+    if (!actualRoot) return false;
+    const resolved = await resolveNearestExistingRealPath(target);
+    if (!resolved || !withinRoot(resolved, actualRoot)) return false;
   }
-
   return true;
 };
 
@@ -596,11 +586,12 @@ export default class LocalFileCtr extends ControllerModule {
   async auditSafePaths({
     paths,
     resolveAgainstScope,
+    workingDirectory,
   }: AuditSafePathsParams): Promise<AuditSafePathsResult> {
     logger.debug('Auditing safe paths', { count: paths.length, resolveAgainstScope });
 
     return {
-      allSafe: await areAllPathsSafeOnDisk(paths, resolveAgainstScope),
+      allSafe: await areAllPathsSafeOnDisk(paths, resolveAgainstScope, workingDirectory),
     };
   }
 

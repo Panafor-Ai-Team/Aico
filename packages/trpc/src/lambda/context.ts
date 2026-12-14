@@ -3,6 +3,7 @@ import { type Context as OtContext } from '@lobechat/observability-otel/api';
 import { type ClientSecretPayload, type SpendOrigin } from '@lobechat/types';
 import type { ClientMetadata } from '@lobechat/utils/server';
 import { parseClientMetadata } from '@lobechat/utils/server';
+import { TRPCError } from '@trpc/server';
 import { parse } from 'cookie';
 import debug from 'debug';
 import { type NextRequest } from 'next/server';
@@ -85,13 +86,13 @@ export interface OIDCAuth {
 }
 
 export interface AuthContext {
-  adminId?: string | null;
   // Add OIDC authentication information
   /**
    * The agent on whose behalf this call runs, used for attribution in durable
    * records (e.g. who reassigned a task).
    */
   actingAgentId?: string | null;
+  adminId?: string | null;
   /**
    * Set only when the request authenticated via an API key: the key's
    * capability scopes (`null` = full-access key). `undefined` means the
@@ -389,6 +390,22 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     });
   }
 
+  // Keep workspace validation outside the authentication fallback handlers.
+  // Returning this promise (without awaiting it there) propagates access and DB
+  // errors instead of trying another identity.
+  const scopedContext = async (params: NonNullable<Parameters<typeof createContextInner>[0]>) => {
+    if (params.workspaceId && params.userId) {
+      const member = await hasActiveWorkspaceMembership(await getServerDB(), {
+        userId: params.userId,
+        workspaceId: params.workspaceId,
+      });
+      if (!member) throw new TRPCError({ code: 'FORBIDDEN', message: 'Workspace access denied' });
+    }
+    return createContextInner({
+      ...params,
+      workspaceId: params.userId ? params.workspaceId : undefined,
+    });
+  };
   let userId;
   let oidcAuth;
   let authFailure: string | undefined;
@@ -423,9 +440,9 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
           ...operationClaims,
           sub: tokenInfo.userId, // Use tokenData as payload
         };
-        userId = tokenInfo.userId;
         const db = await getServerDB();
-        await assertOIDCUserActive(db, userId);
+        await assertOIDCUserActive(db, tokenInfo.userId);
+        userId = tokenInfo.userId;
         log('OIDC authentication successful, userId: %s', userId);
 
         const oidcClientId =
@@ -433,7 +450,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
 
         // If OIDC authentication is successful, return context immediately
         log('OIDC authentication successful, creating context and returning');
-        return createContextInner({
+        return scopedContext({
           oidcAuth,
           oidcClientId,
           ...commonContext,
@@ -445,7 +462,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       if (isOIDCUserInactiveError(error)) {
         log('OIDC user is inactive, rejecting request without fallback auth');
         console.error('OIDC authentication failed for inactive user:', error);
-        return createContextInner({
+        return scopedContext({
           ...commonContext,
           authFailure: 'user_inactive',
           traceContext,
@@ -478,7 +495,7 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
       log('Better Auth authentication failed, no valid session');
     }
 
-    return createContextInner({
+    return scopedContext({
       ...commonContext,
       authFailure,
       traceContext,
@@ -494,5 +511,5 @@ export const createLambdaContext = async (request: NextRequest): Promise<LambdaC
     'All authentication methods attempted, returning final context, userId: %s',
     userId || 'not authenticated',
   );
-  return createContextInner({ ...commonContext, authFailure, traceContext, userId });
+  return scopedContext({ ...commonContext, authFailure, traceContext, userId });
 };

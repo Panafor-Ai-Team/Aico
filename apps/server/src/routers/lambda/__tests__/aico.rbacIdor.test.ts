@@ -607,6 +607,18 @@ describe('Aico RBAC / IDOR matrix (Phase 2)', () => {
     ensureUserKeyMock.mockClear();
     await platformCaller.reactivateUser({ userId: strangerId });
     expect(ensureUserKeyMock).toHaveBeenCalledWith(strangerId);
+    const { aicoSecurityAuditLogs } = await import('@/database/schemas/aicoOrganization');
+    const events = await testDB.select().from(aicoSecurityAuditLogs);
+    for (const action of ['platform.user.ban_set', 'platform.user.ban_cleared']) {
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          action,
+          actorAdminId: operatorId,
+          targetId: strangerId,
+          targetType: 'user',
+        }),
+      );
+    }
   });
 
   it("deactivateUser freezes the user's org keys and reactivateUser restores them", async () => {

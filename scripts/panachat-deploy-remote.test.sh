@@ -46,6 +46,10 @@ case "$1" in
     ((n > ${FAKE_PULL_FAILS:-0})) || { echo "Error response from daemon: net/http: TLS handshake timeout" >&2; exit 1; }
     echo "Status: Downloaded newer image for $2"
     ;;
+  exec) exit "${ARCHIVE_STATUS:-0}" ;;
+  inspect)
+    if [[ "$*" == *'io.panafor.permission-schema'* ]]; then echo "${ACTIVE_SCHEMA:-legacy}"; fi
+    ;;
   cp)
     # `docker cp <svc>:/app/public/<dir>/assets/. <dest>/` — log the source and
     # drop one chunk into <dest>, or fail with FAKE_CP_FAIL=1.
@@ -64,6 +68,7 @@ case "$1" in
   image)
     shift
     # `image inspect <ref>` succeeds for the refs listed in $tmp/present.
+    if [[ "$*" == *'io.panafor.permission-schema'* ]]; then echo "${NEXT_SCHEMA:-legacy}"; exit; fi
     if [[ "$1" == inspect ]]; then
       grep -qxF "$2" "$FAKE_DIR/present" 2>/dev/null
       exit
@@ -81,7 +86,7 @@ export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp"
 "$DEPLOY" help | grep -q 'Panachat blue-green remote deploy' || fail "executing the script must run main"
 
 CP=ghcr.io/panafor-ai-team/panachat-control-plane
-export PANACHAT_INFRA_ENV_FILE="$tmp/infra.env" PANACHAT_STATE_DIR="$tmp/state"
+export PANACHAT_APP_ENV_FILE="$tmp/app.env" PANACHAT_INFRA_ENV_FILE="$tmp/infra.env" PANACHAT_STATE_DIR="$tmp/state"
 export PANACHAT_PULL_BACKOFF_SEC=0 PANACHAT_PULL_TIMEOUT_SEC=2
 # shellcheck source-path=SCRIPTDIR source=panachat-deploy-remote.sh
 source "$DEPLOY"
@@ -204,7 +209,7 @@ wait_control_plane() { [[ "${FAKE_CP_UNHEALTHY:-0}" != 1 ]]; }
 
 reset_deploy() {
   reset_fake
-  unset FAKE_PULL_FAIL_REF FAKE_CP_UNHEALTHY
+  unset FAKE_PULL_FAIL_REF FAKE_CP_UNHEALTHY PANACHAT_SKILL_ZIP_DIR
   rm -rf "$tmp/compose" "$tmp/state"
   printf 'PANACHAT_IMAGE=%s:old\nPANACHAT_CONTROL_PLANE_IMAGE=%s:old\n' "$APP" "$CP" >"$tmp/infra.env"
   cp "$tmp/infra.env" "$tmp/infra.env.before"
@@ -220,6 +225,55 @@ run_deploy() {
   ) >"$tmp/out.log" 2>&1
   rc=$?
 }
+
+# Respect Compose precedence without evaluating app settings as shell code.
+APP_ENV_FILE="$tmp/app.env"
+compose() {
+  [[ "$*" == "config --environment" ]] || fail "unexpected compose invocation"
+  cat "$APP_ENV_FILE"
+}
+(
+  set -e
+  unset PANACHAT_SKILL_ZIP_DIR
+  mkdir -p "$tmp/archive path"
+  printf 'fixture' > "$tmp/archive path/sample.zip"
+  printf 'PANACHAT_SKILL_ZIP_DIR=%s\n' "$tmp/archive path" > "$APP_ENV_FILE"
+  load_infra_defaults
+  [[ "$PANACHAT_SKILL_ZIP_DIR" == "$tmp/archive path" ]] || fail "app archive path lost"
+  verify_skill_archive_dir || fail "configured archives unavailable"
+  PANACHAT_SKILL_ZIP_DIR="$tmp"
+  if verify_skill_archive_dir; then fail "empty mount accepted"; fi
+  PANACHAT_SKILL_ZIP_DIR=custom
+  load_infra_defaults
+  [[ "$PANACHAT_SKILL_ZIP_DIR" == "$HOST_DEPLOY_DIR/custom" ]] || fail "relative archive override lost"
+) || fail "skill directory resolution"
+reset_deploy
+export ARCHIVE_STATUS=1
+run_deploy
+unset ARCHIVE_STATUS
+((rc != 0)) && ! grep -q "^flip " "$tmp/compose" || fail "unreadable ZIP on new slot allowed"
+: > "$APP_ENV_FILE"
+
+reset_deploy
+export PANACHAT_SKIP_BACKUP=1
+run_deploy
+unset PANACHAT_SKIP_BACKUP
+((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "backup bypassed on canary"
+
+# Mixed schema deployments must stop before compose starts the migration.
+for pair in 'legacy member' 'member legacy' 'bridge legacy' 'member bridge' 'bridge member' 'legacy bridge'; do
+  reset_deploy
+  read -r ACTIVE_SCHEMA NEXT_SCHEMA <<<"$pair"
+  export ACTIVE_SCHEMA NEXT_SCHEMA
+  run_deploy
+  case "$pair" in
+    'legacy member'|'member legacy'|'bridge legacy')
+      ((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "unsafe schema transition $pair"
+      ;;
+    *) ((rc == 0)) || fail "compatible schema transition $pair: $(cat "$tmp/out.log")" ;;
+  esac
+done
+unset ACTIVE_SCHEMA NEXT_SCHEMA
 
 # 9. A control-plane pull that fails aborts before any slot, nginx or .env change.
 reset_deploy

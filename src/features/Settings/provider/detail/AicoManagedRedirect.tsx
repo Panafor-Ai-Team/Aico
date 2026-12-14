@@ -21,7 +21,7 @@ type Props = {
   id?: string | null;
 };
 
-const ALLOWED = new Set([DEFAULT_PROVIDER, 'openrouter', 'aico']);
+const ALLOWED = new Set([DEFAULT_PROVIDER, 'openrouter', 'aico', 'cheapvibecode']);
 
 /** The branded slot, under any of its URL spellings. */
 const isBrandedSlot = (id: string) => ALLOWED.has(id) || isBrandedProviderRouteSegment(id);

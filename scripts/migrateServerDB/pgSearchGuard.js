@@ -30,8 +30,6 @@ const PG_SEARCH_BM25_INDEX_NAMES = [
   'user_memory_persona_documents_bm25_idx',
 ];
 
-const DOCS_URL = 'https://lobehub.com/docs/self-hosting/advanced/full-text-search';
-
 class PgSearchNotReadyError extends Error {
   constructor(message) {
     super(message);
@@ -74,7 +72,7 @@ const formatPgSearchNotReadyMessage = ({ extensionInstalled, missingIndexes }, e
 
   return `------------------------------------------------------------------------------------------
 ❌ Full-text search is set to \`pg_search\`${env.FTS_SEARCH_PROVIDER ? '' : ' (the default)'}, but ${problem}.
-LobeHub will not start, because every search would fail.
+PanaChat needs working search before it can start.
 
 Choose one and restart:
 
@@ -85,12 +83,10 @@ Choose one and restart:
 2) Use Elasticsearch: set FTS_SEARCH_PROVIDER=elasticsearch and its ES_* variables.
 
 3) Keep pg_search: install the extension on this database, then create the BM25 indexes from a
-   LobeHub source checkout:
+   PanaChat source checkout:
 
    psql "$DATABASE_URL" -c 'CREATE EXTENSION IF NOT EXISTS pg_search'
    psql "$DATABASE_URL" -f packages/database/migrations/0093_add_bm25_indexes_with_icu.sql
-
-Details: ${DOCS_URL}
 `;
 };
 

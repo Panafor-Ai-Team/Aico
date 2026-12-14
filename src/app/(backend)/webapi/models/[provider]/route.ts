@@ -1,3 +1,4 @@
+import { isManagedProviderId } from '@lobechat/business-const';
 import type { ChatCompletionErrorPayload } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
 import { NextResponse } from 'next/server';
@@ -5,6 +6,7 @@ import { NextResponse } from 'next/server';
 import { checkAuth } from '@/app/(backend)/middleware/auth';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
 import { runRouteWithLlmRelayRequest } from '@/server/modules/AgentRuntime/llmRelay/requestScope';
+import { listManagedModels } from '@/server/services/aico/managedCatalog';
 import { createErrorResponse } from '@/utils/errorResponse';
 
 import { resolveValidWorkspaceIdFromRequest } from '../../_utils/workspace';
@@ -60,6 +62,11 @@ export const GET = checkAuth(async (req, { params, userId, serverDB }) => {
 
   try {
     const workspaceId = await resolveValidWorkspaceIdFromRequest({ req, serverDB, userId });
+
+    if (isManagedProviderId(provider)) {
+      const models = await listManagedModels(serverDB, userId, provider, workspaceId);
+      return NextResponse.json(models);
+    }
 
     // A provider only the user's device reaches lists its models through the
     // requesting tab (one-shot relay).

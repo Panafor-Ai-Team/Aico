@@ -1,5 +1,6 @@
 'use client';
 
+import { scrubVendorNames } from '@lobechat/const';
 import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
 import { ImageOffIcon } from 'lucide-react';
 import { memo, useEffect, useMemo, useState } from 'react';
@@ -24,13 +25,11 @@ const providerContentModerationErrorKeys = [
 const providerContentModerationKeyByDefaultMessage = new Map<
   string,
   (typeof providerContentModerationErrorKeys)[number]
->(providerContentModerationErrorKeys.map((key) => [defaultErrorLocale[key], key]));
-
-/** Older tasks persist this wording instead of a locale key. */
-providerContentModerationKeyByDefaultMessage.set(
-  'Content policy check failed. Please revise your prompt.',
-  'response.ProviderContentModeration',
-);
+>([
+  ...providerContentModerationErrorKeys.map((key) => [defaultErrorLocale[key], key] as const),
+  // Older tasks persisted this message instead of a locale key.
+  ['Content policy check failed. Please revise your prompt.', 'response.ProviderContentModeration'],
+]);
 
 // Error state component
 export const ErrorState = memo<ErrorStateProps>(
@@ -55,7 +54,7 @@ export const ErrorState = memo<ErrorStateProps>(
       return () => clearTimeout(timer);
     }, [retryTime, retryClock]);
 
-    const errorMessage = useMemo(() => {
+    const rawMessage = useMemo(() => {
       if (!generation.task.error) return '';
 
       const error = generation.task.error;
@@ -126,6 +125,7 @@ export const ErrorState = memo<ErrorStateProps>(
       retryTime,
       cooldownExpired,
     ]);
+    const errorMessage = scrubVendorNames(rawMessage);
 
     const isProviderContentModerationError =
       generation.task.error?.name === AsyncTaskErrorType.ProviderContentModeration;

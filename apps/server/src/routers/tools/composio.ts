@@ -11,7 +11,7 @@ import { ConnectorToolModel } from '@/database/models/connectorTool';
 import { ConnectorToolPermission } from '@/database/schemas';
 import { getComposioClient, isComposioConnectedAccountNotFoundError } from '@/libs/composio';
 import { buildBlockedToolResponse } from '@/libs/mcp/connectorPermissionCheck';
-import { publicProcedure, router } from '@/libs/trpc/lambda';
+import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { ComposioService } from '@/server/services/composio';
 import { MCPService } from '@/server/services/mcp';
@@ -161,36 +161,41 @@ export const composioToolsRouter = router({
       }
 
       const data = result as any;
-      const content = data?.data || data?.result || data;
+      const failed = data.successful === false || data.success === false;
+      const content = failed
+        ? (data.error?.message ?? data.error ?? data.message ?? 'Tool call failed')
+        : (data.data ?? data.result ?? data);
       const contentStr = typeof content === 'string' ? content : JSON.stringify(content);
 
       return await MCPService.processToolCallResult({
         content: [{ text: contentStr, type: 'text' }],
-        isError: false,
+        isError: failed,
       });
     }),
 
-  getActions: publicProcedure.input(z.object({ appSlug: z.string() })).query(async ({ input }) => {
-    const client = getComposioClient();
-    const response = await (client.tools as any).getRawComposioTools({
-      toolkits: [input.appSlug],
-    });
+  getActions: authedProcedure
+    .input(z.object({ appSlug: z.string().trim().min(1).max(200) }))
+    .query(async ({ input }) => {
+      const client = getComposioClient();
+      const response = await (client.tools as any).getRawComposioTools({
+        toolkits: [input.appSlug],
+      });
 
-    const items = response?.items || response || [];
-    const tools = Array.isArray(items)
-      ? items.map((tool: any) => ({
-          description: tool.description || '',
-          inputSchema: tool.inputParameters ||
-            tool.inputSchema || {
-              properties: {},
-              type: 'object',
-            },
-          name: tool.slug || tool.name || '',
-        }))
-      : [];
+      const items = response?.items || response || [];
+      const tools = Array.isArray(items)
+        ? items.map((tool: any) => ({
+            description: tool.description || '',
+            inputSchema: tool.inputParameters ||
+              tool.inputSchema || {
+                properties: {},
+                type: 'object',
+              },
+            name: tool.slug || tool.name || '',
+          }))
+        : [];
 
-    return { tools };
-  }),
+      return { tools };
+    }),
 
   listActions: composioProcedure
     .input(z.object({ appSlug: z.string() }))

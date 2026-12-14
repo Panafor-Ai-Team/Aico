@@ -5,6 +5,7 @@ import type {
   CodexCollaborationMode,
   ComposerUserMessage,
   ContextSelection,
+  ConversationContext,
   ExecAgentAppContext,
   ExecAgentClientIds,
   ExecAgentLlmExecutor,
@@ -157,6 +158,7 @@ export interface ExecAgentTaskParams {
   contextSelections?: ContextSelection[];
   deviceId?: string;
   existingMessageIds?: string[];
+  expectedPayer?: ConversationContext['expectedPayer'];
   /** File IDs of already-uploaded attachments to attach to the new user message */
   fileIds?: string[];
   localDeviceId?: string;

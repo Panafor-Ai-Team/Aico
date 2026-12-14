@@ -3,8 +3,29 @@
 import { type RouteObject } from 'react-router';
 
 import { createSurfaceSkeleton } from '@/components/Skeleton/Surface';
-import { routeMeta } from '@/spa/router/routeMeta';
+import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
+import { type DynamicRouteMetaProps, routeMeta } from '@/spa/router/routeMeta';
 import { dynamicElement, ErrorBoundary } from '@/utils/router';
+
+const MembersMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
+  const { data } = useClientDataSWR('aico-org-mine', () =>
+    lambdaClient.organization.getMine.query(),
+  );
+  const org = data?.find((item) => item.id === params.orgId);
+  usePublishDynamicRouteMeta({ title: org?.name }, onResolve);
+  return null;
+};
+
+const InvitationMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
+  const token = params.token;
+  const { data } = useClientDataSWR(token ? ['aico-invite-preview', token] : null, () =>
+    lambdaClient.organization.getInvitePreview.query({ token: token! }),
+  );
+  usePublishDynamicRouteMeta({ title: data?.orgName }, onResolve);
+  return null;
+};
 
 const BusinessSurfaceSkeleton = createSurfaceSkeleton('list');
 
@@ -17,13 +38,17 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
   {
     element: dynamicElement(() => import('@/routes/(main)/wallet'), 'Desktop > Wallet'),
     errorElement: <ErrorBoundary />,
-    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
+    handle: {
+      meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton, titleKey: 'navigation.wallet' }),
+    },
     path: 'wallet',
   },
   {
     element: dynamicElement(() => import('@/routes/(main)/org'), 'Desktop > Org'),
     errorElement: <ErrorBoundary />,
-    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
+    handle: {
+      meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton, titleKey: 'navigation.organizations' }),
+    },
     path: 'org',
   },
   {
@@ -32,7 +57,13 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
       'Desktop > Org > Members',
     ),
     errorElement: <ErrorBoundary />,
-    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
+    handle: {
+      meta: routeMeta({
+        Skeleton: BusinessSurfaceSkeleton,
+        titleKey: 'navigation.organizationMembers',
+        DynamicMeta: MembersMeta,
+      }),
+    },
     path: 'org/:orgId/members',
   },
   {
@@ -41,7 +72,13 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
       'Desktop > Invite Accept',
     ),
     errorElement: <ErrorBoundary />,
-    handle: { meta: routeMeta({ Skeleton: BusinessSurfaceSkeleton }) },
+    handle: {
+      meta: routeMeta({
+        Skeleton: BusinessSurfaceSkeleton,
+        titleKey: 'navigation.organizationInvite',
+        DynamicMeta: InvitationMeta,
+      }),
+    },
     path: 'invite/:token',
   },
 ];

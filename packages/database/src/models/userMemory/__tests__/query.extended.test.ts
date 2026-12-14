@@ -325,6 +325,17 @@ describe('queryTaxonomyOptions (extended)', () => {
     expect(result.hasMore.categories).toBe(true);
   });
 
+  it('excludes deleted memories from layer tags and types', async () => {
+    await createActivityPair({ tags: ['discarded'], type: 'discarded' });
+    await serverDB.update(userMemories).set({ isDeleted: true });
+    const result = await memoryModel.queryTaxonomyOptions({
+      include: ['types', 'tags'],
+      limit: 10,
+    });
+    expect(result.types).toEqual([]);
+    expect(result.tags).toEqual([]);
+  });
+
   it('aggregates layer types merged across layers', async () => {
     await createActivityPair({ type: 'task' });
     await createContextPair({ type: 'project' });

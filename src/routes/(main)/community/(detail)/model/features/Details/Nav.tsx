@@ -71,14 +71,16 @@ const Nav = memo<NavProps>(({ mobile, setActiveTab, activeTab = ModelNavKey.Over
         gap={12}
         style={{ marginInlineStart: 12, whiteSpace: 'nowrap' }}
       >
-        <a
-          {...stylex.props(styles.link)}
-          href={SOCIAL_URL.discord}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {t('mcp.details.nav.needHelp')}
-        </a>
+        {SOCIAL_URL.discord && (
+          <a
+            {...stylex.props(styles.link)}
+            href={SOCIAL_URL.discord}
+            rel="noreferrer"
+            target="_blank"
+          >
+            {t('mcp.details.nav.needHelp')}
+          </a>
+        )}
         <a
           {...stylex.props(styles.link)}
           href={urlJoin(GITHUB, 'tree/canary/packages/model-bank/src/aiModels')}

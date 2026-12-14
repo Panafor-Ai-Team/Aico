@@ -13,6 +13,10 @@ import {
   assertWorkspaceRowManageable,
   isWorkspaceNonOwner,
 } from '../_helpers/assertWorkspaceRowManageable';
+import {
+  assertContentsNotInRestrictedKnowledgeBase,
+  assertFileNotInRestrictedKnowledgeBase,
+} from '../_helpers/knowledgeBaseAccess';
 import { fileProcedure } from './procedures';
 
 const fileTransferEntityTypeSchema = z.enum(['document', 'file', 'folder']);
@@ -54,6 +58,7 @@ export const transferRouter = router({
       }
 
       if (input.entityType === 'folder' || input.entityType === 'document') {
+        await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
         const document = await ctx.documentModel.findById(input.id);
         if (!document) {
           throw new TRPCError({
@@ -104,6 +109,7 @@ export const transferRouter = router({
         }
       }
 
+      await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
       const file = await ctx.fileModel.findById(input.id);
       if (!file)
         throw new TRPCError({
@@ -152,6 +158,7 @@ export const transferRouter = router({
       }
 
       if (input.entityType === 'folder' || input.entityType === 'document') {
+        await assertContentsNotInRestrictedKnowledgeBase(ctx, [input.id]);
         const document = await ctx.documentModel.findById(input.id);
         if (!document) {
           throw new TRPCError({
@@ -174,6 +181,7 @@ export const transferRouter = router({
         );
       }
 
+      await assertFileNotInRestrictedKnowledgeBase(ctx, input.id);
       const file = await ctx.fileModel.findById(input.id);
       if (!file)
         throw new TRPCError({

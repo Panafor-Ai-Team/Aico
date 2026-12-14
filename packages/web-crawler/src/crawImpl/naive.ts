@@ -110,14 +110,22 @@ export const naive: CrawlImpl = async (url, { filterOptions }) => {
     // never contain NUL characters, so treat such a body like the PDF case above.
     if (html.startsWith('%PDF-') || html.includes('\u0000')) return;
 
+    if (['text/plain', 'text/markdown'].includes(type?.split(';')[0].trim().toLowerCase() ?? '')) {
+      if (!html.trim()) return;
+      const text = {
+        content: html,
+        contentType: 'text',
+        length: html.length,
+        url,
+      } satisfies CrawlSuccessResult;
+      assertNotChallengePage(text);
+      return text;
+    }
     const result = htmlToMarkdown(html, { filterOptions, url });
 
     assertNotChallengePage(result);
 
-    // if the content is empty or too short, just return
-    if (!result.content || result.content.length < 100) {
-      return;
-    }
+    if (!result.content?.trim()) return;
 
     // just return
     return {

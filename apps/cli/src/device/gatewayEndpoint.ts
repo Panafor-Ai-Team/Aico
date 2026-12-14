@@ -1,4 +1,3 @@
-import { isOfficialCloudServer } from '@lobechat/const';
 import {
   type DeviceGatewayDiscovery,
   type DeviceGatewayEndpoint,
@@ -10,7 +9,6 @@ import {
 
 import { createPublicLambdaClient } from '../api/client';
 import { CLI_PRIMARY_BIN } from '../constants/identity';
-import { OFFICIAL_GATEWAY_URL } from '../constants/urls';
 import { redactUrlCredentials, scrubText } from '../doctor/redact';
 import { loadDeviceGatewayUrl, saveDeviceGatewayUrl } from '../settings';
 import { formatError, isTransientNetworkError } from '../utils/error';
@@ -75,10 +73,7 @@ export async function discoverDeviceGateway(serverUrl: string): Promise<DeviceGa
  * one login. `connect`, `status` and `doctor` all resolve through here.
  *
  * Order: `--gateway`, then the address saved for this server (both without
- * asking it), then what the server advertises, then — when it advertises
- * nothing — the official gateway for official cloud. A self-hosted server
- * keeps needing an address, as before discovery existed. A failed lookup is an
- * error, never a reason to try another deployment's gateway.
+ * asking it), then what the server advertises. No address means no connection.
  */
 export async function resolveCliDeviceGateway({
   override,
@@ -90,7 +85,6 @@ export async function resolveCliDeviceGateway({
   return resolveDeviceGatewayEndpoint({
     discover: () => discoverDeviceGateway(serverUrl),
     manualUrl: loadDeviceGatewayUrl(serverUrl),
-    officialGatewayUrl: isOfficialCloudServer(serverUrl) ? OFFICIAL_GATEWAY_URL : undefined,
     override,
   });
 }

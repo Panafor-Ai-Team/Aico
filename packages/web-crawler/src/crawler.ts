@@ -1,3 +1,5 @@
+import { findSSRFBlockedError, SSRFBlockedError } from '@lobechat/ssrf-safe-fetch';
+
 import type { CrawlImplType } from './crawImpl';
 import { crawlImpls } from './crawImpl';
 import type { CrawlErrorResult, CrawlUniformResult, CrawlUrlRule } from './type';
@@ -156,7 +158,7 @@ export class Crawler {
       try {
         const res = await crawlImpls[impl](transformedUrl, { filterOptions: mergedFilterOptions });
 
-        if (res && res.content && res.content.length > 100) {
+        if (res?.content?.trim()) {
           // Providers answer an anti-bot wall with a normal success response. Reject
           // it here, for every impl, so the next one gets a turn and the wall is never
           // handed to the model or saved as the page's content.
@@ -177,6 +179,14 @@ export class Crawler {
         finalError.name = 'EmptyCrawlResultError';
         finalCrawler = impl;
       } catch (error) {
+        if (findSSRFBlockedError(error)) {
+          // A network-policy refusal is final. Do not forward the URL to another service.
+          return {
+            crawler: impl,
+            data: buildErrorData(new SSRFBlockedError('URL blocked by network policy')),
+            originalUrl: url,
+          };
+        }
         console.error(`[${impl}]`, error);
         finalError = error as Error;
         finalCrawler = impl;

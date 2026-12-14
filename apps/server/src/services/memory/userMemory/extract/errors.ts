@@ -21,12 +21,16 @@ const getErrorCause = (error: unknown) => {
 
 export const serializeError = (
   error: unknown,
+  causes = new Set<Error>(),
 ): AsyncTaskStructuredErrorItem & MemoryExtractionTraceError => {
   if (error instanceof Error) {
+    if (causes.has(error)) return { message: 'Circular error cause' };
+    if (causes.size >= 16) return { message: 'Error cause depth exceeded' };
+    causes.add(error);
     const cause = getErrorCause(error);
 
     return {
-      cause: cause ? serializeError(cause) : undefined,
+      cause: cause ? serializeError(cause, causes) : undefined,
       code: getStringErrorProperty(error, 'code'),
       message: error.message,
       name: error.name,
@@ -181,5 +185,8 @@ export const buildAsyncTaskErrorFrom = (
     };
   }
 
-  return new AsyncTaskError(AsyncTaskErrorType.ServerError, getMemoryExtractionErrorMessage(error));
+  return new AsyncTaskError(
+    classifyExtractionError(describeError(error)) ?? AsyncTaskErrorType.ServerError,
+    getMemoryExtractionErrorMessage(error),
+  );
 };

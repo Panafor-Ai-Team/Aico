@@ -1,3 +1,4 @@
+import { DEFAULT_PROVIDER, isManagedProviderId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import debug from 'debug';
 import pMap from 'p-map';
@@ -17,6 +18,8 @@ import {
   RUN_EMPTY_SELECTION,
 } from '@/server/services/agentEvalRun/createRun';
 import { EvalResumeConflictError } from '@/server/services/agentEvalRun/resumeTarget';
+import { assertManagedTrafficAllowed } from '@/server/services/aico/ledger/gate';
+import { listManagedModels } from '@/server/services/aico/managedCatalog';
 import { AgentEvalRunWorkflow } from '@/server/workflows/agentEvalRun';
 
 import { evalRunInputConfigSchema } from '../evalRunConfig.schema';
@@ -44,6 +47,20 @@ export const runRouter = router({
         providers,
         async (provider) => {
           try {
+            if (isManagedProviderId(provider)) {
+              // This provider-only query never consumes a trial unit. The
+              // actual judged model still has to pass authorize on each call.
+              await assertManagedTrafficAllowed(ctx.serverDB);
+              const catalog = await listManagedModels(
+                ctx.serverDB,
+                ctx.userId,
+                DEFAULT_PROVIDER,
+                ctx.workspaceId ?? undefined,
+              );
+              if (!catalog.some((model) => model.type === 'chat'))
+                throw new Error('No managed chat models available');
+              return { ok: true as const, provider };
+            }
             await initModelRuntimeFromDB(
               ctx.serverDB,
               ctx.userId,

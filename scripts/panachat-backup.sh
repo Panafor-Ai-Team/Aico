@@ -77,7 +77,7 @@ Usage: panachat-backup.sh [options]
 
 Options:
   --reason <daily|pre-deploy|manual>   Tag for this run (default: manual)
-  --restore <file.sql.gz>              Restore a SQL dump into running Postgres
+  --restore <file.sql.gz>              Restore into a separate, empty database created from template0
   --install-cron                       Install daily 03:00 user crontab entry
   --list                               List backup files
   --prune-only                         Only apply retention (no new dump)
@@ -298,7 +298,7 @@ EOF
 
 restore_sql_dump() {
   local file="$1"
-  local live_users fstype
+  local live_users fstype check_empty
 
   if [[ -z "$file" ]]; then
     echo "Error: --restore requires a .sql.gz path" >&2
@@ -326,21 +326,39 @@ EOF
     exit 1
   fi
 
-  live_users="$(postgres_user_count)"
-  echo "==> Restoring into $POSTGRES_CONTAINER / db=$LOBE_DB_NAME"
-  echo "    File:   $file"
-  echo "    Volume: $POSTGRES_VOLUME_NAME (fs=$fstype)"
-  echo "    Live users before restore: $live_users"
-  echo "    Note: dump is applied on top of the current DB (not a full wipe)."
-  echo "    For a clean slate: moz -k && docker volume rm $POSTGRES_VOLUME_NAME && MOZ_ALLOW_EMPTY_DB=1 moz -d"
-  echo "                       then re-run this restore."
+  if [[ ! -s "$file" ]] || { [[ "$file" == *.sql.gz ]] && ! gzip -t -- "$file"; }; then
+    echo "Error: missing data or invalid compressed SQL archive" >&2
+    exit 1
+  fi
 
+  # The default ParadeDB template can already contain schemas in the dump.
+  # Check inside the restore transaction. Never apply a partial dump to a
+  # populated target or suggest deleting the current database to make it fit.
+  check_empty="$(cat <<'SQL'
+DO $guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_namespace
+    WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+  ) OR EXISTS (
+    SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
+  ) OR EXISTS (
+    SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
+  ) THEN
+    RAISE EXCEPTION 'Restore needs a separate empty database created from template0. Keep the existing database intact.';
+  END IF;
+END
+$guard$;
+SQL
+)"
+  echo "==> Restoring into $POSTGRES_CONTAINER / db=$LOBE_DB_NAME"
+  echo "    Volume: $POSTGRES_VOLUME_NAME (fs=$fstype)"
+  local -a restore=(docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d "$LOBE_DB_NAME"
+    -v ON_ERROR_STOP=1 --single-transaction --command="$check_empty" --file=-)
   if [[ "$file" == *.sql.gz ]]; then
-    gunzip -c "$file" | docker exec -i "$POSTGRES_CONTAINER" \
-      psql -U postgres -d "$LOBE_DB_NAME" -v ON_ERROR_STOP=1
+    gzip -dc -- "$file" | "${restore[@]}"
   else
-    docker exec -i "$POSTGRES_CONTAINER" \
-      psql -U postgres -d "$LOBE_DB_NAME" -v ON_ERROR_STOP=1 <"$file"
+    "${restore[@]}" <"$file"
   fi
 
   live_users="$(postgres_user_count)"

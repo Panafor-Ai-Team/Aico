@@ -505,15 +505,24 @@ export class FileManageActionImpl {
     const uploadResults = await pMap(
       uploadFiles,
       async (uploadFileItem) => {
-        const result = await this.#get().uploadWithProgress({
-          abortController: uploadFileItem.abortController,
-          file: uploadFileItem.file,
-          knowledgeBaseId,
-          onStatusUpdate: dispatchDockFileList,
-          parentId,
-          uploadId: uploadFileItem.id,
-          visibility,
-        });
+        const result = await this.#get()
+          .uploadWithProgress({
+            abortController: uploadFileItem.abortController,
+            file: uploadFileItem.file,
+            knowledgeBaseId,
+            onStatusUpdate: dispatchDockFileList,
+            parentId,
+            uploadId: uploadFileItem.id,
+            visibility,
+          })
+          .catch(() => {
+            dispatchDockFileList({
+              id: uploadFileItem.id,
+              type: 'updateFile',
+              value: { error: t('upload.uploadFailed', { ns: 'error' }), status: 'error' },
+            });
+            return undefined;
+          });
 
         if (!result) {
           this.#get().removeLocalResource(uploadFileItem.id);
@@ -537,13 +546,7 @@ export class FileManageActionImpl {
         };
       },
       { concurrency: MAX_UPLOAD_FILE_COUNT },
-    ).catch((error) => {
-      for (const uploadFile of uploadFiles) {
-        this.#get().removeLocalResource(uploadFile.id);
-      }
-
-      throw error;
-    });
+    );
 
     // 5. auto-embed files that support chunking
     const fileIdsToEmbed = uploadResults
@@ -825,14 +828,23 @@ export class FileManageActionImpl {
       const uploadResults = await pMap(
         uploadItems,
         async ({ abortController, file, id, parentId, shouldShowInCurrentList }) => {
-          const result = await this.#get().uploadWithProgress({
-            abortController,
-            file,
-            knowledgeBaseId,
-            onStatusUpdate: dispatchDockFileList,
-            parentId,
-            uploadId: id,
-          });
+          const result = await this.#get()
+            .uploadWithProgress({
+              abortController,
+              file,
+              knowledgeBaseId,
+              onStatusUpdate: dispatchDockFileList,
+              parentId,
+              uploadId: id,
+            })
+            .catch(() => {
+              dispatchDockFileList({
+                id,
+                type: 'updateFile',
+                value: { error: t('upload.uploadFailed', { ns: 'error' }), status: 'error' },
+              });
+              return undefined;
+            });
 
           if (shouldShowInCurrentList) {
             if (!result) {
@@ -848,14 +860,7 @@ export class FileManageActionImpl {
           return { file, fileId: result?.id, fileType: file.type };
         },
         { concurrency: MAX_UPLOAD_FILE_COUNT },
-      ).catch((error) => {
-        for (const uploadItem of uploadItems) {
-          if (!uploadItem.shouldShowInCurrentList) continue;
-          this.#get().removeLocalResource(uploadItem.id);
-        }
-
-        throw error;
-      });
+      );
 
       // 9. Auto-embed files that support chunking
       const fileIdsToEmbed = uploadResults

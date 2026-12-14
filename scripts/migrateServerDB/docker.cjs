@@ -44,6 +44,7 @@ const runMigrations = async () => {
         report.unknownRows.map((row) => row.createdAt).join(', '),
       );
     }
+    await assertPgSearchReady((sql) => connection.query(sql));
   } finally {
     connection.release();
     await client.end();

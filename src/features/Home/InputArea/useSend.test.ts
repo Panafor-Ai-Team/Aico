@@ -36,7 +36,8 @@ const homeEditor = chatState.mainInputEditor;
 
 const fileState = vi.hoisted(() => ({
   chatContextSelectionsByContext: {} as Record<string, any[]>,
-  chatUploadFileList: [],
+  chatUploadFileList: [] as { id: string; status: string; fileUrl?: string; file?: File }[],
+  restoreChatUploadFileList: vi.fn(),
   clearChatContextSelections: clearChatContextSelectionsMock,
   clearChatUploadFileList: clearChatUploadFileListMock,
   restoreChatContextSelections: restoreChatContextSelectionsMock,
@@ -69,6 +70,7 @@ const agentState = vi.hoisted(() => ({
 const CACHE_SCOPE = vi.hoisted(() => 'user-1:personal');
 
 const globalState = vi.hoisted(() => ({
+  toggleTaskAgentPanel: vi.fn(),
   systemStatus: {
     homeSelectedAgentIdByScope: {} as Record<string, string>,
   },
@@ -121,6 +123,9 @@ vi.mock('@/store/agent/selectors', () => ({
     inboxAgentId: (state: typeof agentState) => state.inboxAgentId,
   },
 }));
+
+const taskActions = vi.hoisted(() => ({ createTask: vi.fn(), runTask: vi.fn() }));
+vi.mock('@/store/task', () => ({ useTaskStore: { getState: () => taskActions } }));
 
 vi.mock('@/store/global', () => ({
   useGlobalStore: (selector: (state: typeof globalState) => unknown) => selector(globalState),
@@ -202,6 +207,89 @@ describe('Home InputArea useSend', () => {
     activeWorkspaceSlugMock.value = null;
   });
 
+  it('recovers sent uploads in the new composer when preflight refuses a send', async () => {
+    const files = [{ id: 'original', status: 'success', fileUrl: '/file' }];
+    fileState.chatUploadFileList = files;
+    const { result } = renderHook(() => useSend());
+    await act(async () => {
+      await result.current.send({} as Parameters<SendButtonHandler>[0]);
+    });
+    expect(fileState.chatUploadFileList).toEqual([]);
+    sendMessageMock.mock.calls[0][0].onPreflightFailure();
+    expect(fileState.restoreChatUploadFileList).toHaveBeenCalledWith(
+      messageMapKey({ agentId: 'agt_inbox', topicId: null }),
+      files,
+    );
+  });
+
+  it('keeps an unfinished attachment without starting a task', async () => {
+    fileState.chatUploadFileList = [{ id: 'upload', status: 'uploading' }];
+    const { result } = renderHook(() => useSend('task'));
+    await act(async () => {
+      await result.current.send({} as Parameters<SendButtonHandler>[0]);
+    });
+    expect(clearContentMock).not.toHaveBeenCalled();
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(taskActions.createTask).not.toHaveBeenCalled();
+  });
+
+  it.each(['edit', 'context', 'upload', 'mode'])(
+    'keeps a newer draft while the task starts (%s)',
+    async (change) => {
+      const { result, rerender } = renderHook(
+        ({ mode }: { mode: 'task' | 'chat' }) => useSend(mode),
+        { initialProps: { mode: 'task' } as { mode: 'task' | 'chat' } },
+      );
+      let finish!: () => void;
+      const waitForRun = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      taskActions.createTask.mockResolvedValue({ identifier: 'pending' });
+      taskActions.runTask.mockImplementationOnce(async () => {
+        if (change === 'edit') chatState.inputMessage = 'new unsent text';
+        if (change === 'context')
+          fileState.chatContextSelectionsByContext['home:chat:agt_inbox'] = [{ id: 'new' }];
+        if (change === 'upload')
+          fileState.chatUploadFileList = [{ id: 'next', status: 'uploading' }];
+        await waitForRun;
+        return { topicId: 'started' };
+      });
+      let sending: ReturnType<SendButtonHandler>;
+      await act(async () => {
+        sending = result.current.send({} as Parameters<SendButtonHandler>[0]);
+      });
+      if (change === 'mode') rerender({ mode: 'chat' });
+      await act(async () => {
+        finish();
+        await sending;
+      });
+      expect(taskActions.runTask).toHaveBeenCalled();
+      expect(routerMock.push).not.toHaveBeenCalled();
+      expect(clearContentMock).not.toHaveBeenCalled();
+      expect(clearChatContextSelectionsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reuses the created task after a refused start and keeps the instruction and uploads', async () => {
+    taskActions.createTask.mockResolvedValue({ identifier: 't1' });
+    taskActions.runTask.mockResolvedValueOnce(null).mockResolvedValueOnce({ topicId: 'topic' });
+    fileState.chatUploadFileList = [
+      { id: 'f1', status: 'success', fileUrl: '/file', file: new File(['a'], 'a.txt') },
+    ];
+    const { result } = renderHook(() => useSend('task'));
+    const send = async () => {
+      await result.current.send({} as Parameters<SendButtonHandler>[0]);
+    };
+    await act(send);
+    expect(fileState.chatUploadFileList).toHaveLength(1);
+    await act(send);
+    expect(taskActions.createTask).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(taskActions.createTask.mock.calls[0][0].editorData)).toContain('/file');
+    expect(taskActions.runTask).toHaveBeenCalledTimes(2);
+    expect(routerMock.push).toHaveBeenCalledWith('/tasks?agentId=agt_inbox&topicId=topic');
+    expect(fileState.chatUploadFileList).toHaveLength(0);
+  });
+
   it('routes cold homepage sends to the created topic instead of relying on ChatHydration timing', async () => {
     const { result } = renderHook(() => useSend());
     const params: Parameters<SendButtonHandler>[0] = {
@@ -227,7 +315,10 @@ describe('Home InputArea useSend', () => {
     const sentPayload = sendMessageMock.mock.calls[0][0];
 
     sentPayload.onPreflightFailure();
-    expect(restoreChatContextSelectionsMock).toHaveBeenCalledWith('home:chat:agt_inbox', []);
+    expect(restoreChatContextSelectionsMock).toHaveBeenCalledWith(
+      messageMapKey({ agentId: 'agt_inbox', topicId: null }),
+      [],
+    );
 
     await act(async () => {
       await sentPayload.onTopicCreated('tpc_created');

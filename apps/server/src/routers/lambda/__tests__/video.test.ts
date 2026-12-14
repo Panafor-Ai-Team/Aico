@@ -590,6 +590,10 @@ describe('videoRouter', () => {
       // Polling: should trigger background polling after the response.
       expect(mockAfter).toHaveBeenCalled();
       expect(mockProcessBackgroundVideoPolling).toHaveBeenCalled();
+      expect(mockProcessBackgroundVideoPolling.mock.calls[0][1]).toMatchObject({
+        pollStatus: expect.any(Function),
+        resolvedModelId: expect.any(String),
+      });
     });
 
     it('should use polling path when response contains videoUrl (no special handling)', async () => {

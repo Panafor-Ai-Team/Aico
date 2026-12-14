@@ -42,6 +42,12 @@ case "$1" in
       find-error) exec sh -c "$5" sh "$PANACHAT_DATA_DIR/unreadable-volume" ;;
       zero-output) exit 0 ;;
     esac
+    if [[ "$*" == *'psql'* && "$*" == *'--file=-'* ]]; then
+      [[ "$*" == *'--single-transaction'* && "$*" == *'ON_ERROR_STOP=1'* && "$*" == *'pg_namespace'* && "$*" == *'pg_class'* ]] || exit 1
+      if [[ "$FAKE_DOCKER_MODE" == pg-fail ]]; then exit 1; fi
+      cat > "$PANACHAT_DATA_DIR/restored.sql"
+      exit
+    fi
     if [[ "$*" == *'count(*)'* ]]; then echo 7; exit; fi
     if [[ "$*" == *'df -T'* ]]; then echo ext4; exit; fi
     if [[ "$*" == *'pg_dump'* && "$FAKE_DOCKER_MODE" == pg-fail ]]; then echo partial; exit 1; fi
@@ -142,6 +148,23 @@ run_backup pg-good || fail "SQL backup failed"
 grep -Fxq 'users=10' "$tmp/pg-good/data/.moz-db-fingerprint" || fail "backup replaced the deployment fingerprint"
 if run_backup pg-fail; then fail "partial dump reported success"; fi
 if compgen -G "$tmp/pg-fail/backups/*.sql.gz" >/dev/null; then fail "partial SQL published"; fi
+
+# Restore only into an empty target. Corrupt archives never reach the SQL client.
+run_restore() {
+  FAKE_DOCKER_MODE="$1" PATH="$tmp/bin:$PATH" PANACHAT_INFRA_ENV_FILE="$tmp/none.env" \
+    PANACHAT_DATA_DIR="$tmp" PANACHAT_BACKUP_DIR="$tmp/backups" \
+    "$BACKUP" --restore "$2" >"$tmp/restore.log" 2>&1
+}
+echo 'SELECT 1;' > "$tmp/safe.sql"
+gzip -c "$tmp/safe.sql" > "$tmp/safe.sql.gz"
+head -c -5 "$tmp/safe.sql.gz" > "$tmp/corrupt.sql.gz"
+if run_restore pg-fail "$tmp/safe.sql.gz"; then fail "ignored nonempty target error"; fi
+if run_restore pg-good "$tmp/corrupt.sql.gz"; then fail "corrupt gzip accepted"; fi
+[[ ! -e "$tmp/restored.sql" ]] || fail "unsafe restore reached SQL"
+for suffix in sql sql.gz; do
+  run_restore pg-good "$tmp/safe.$suffix" || fail "safe restore failed"
+  cmp "$tmp/safe.sql" "$tmp/restored.sql" || fail "incorrect SQL input"
+done
 
 # Pull retention keeps old monthly backups locally while pruning other 90-day files.
 offsite="$tmp/offsite"

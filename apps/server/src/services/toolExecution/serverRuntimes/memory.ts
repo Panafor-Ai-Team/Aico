@@ -3,7 +3,6 @@ import {
   MemoryExecutionRuntime,
   type MemoryRuntimeService,
 } from '@lobechat/builtin-tool-memory/executionRuntime';
-import { BRANDING_PROVIDER, ENABLE_BUSINESS_FEATURES } from '@lobechat/business-const';
 import { DEFAULT_USER_MEMORY_EMBEDDING_MODEL_ITEM } from '@lobechat/const';
 import type { LobeChatDatabase } from '@lobechat/database';
 import type {
@@ -455,7 +454,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
           situation: input.withExperience.situation ?? null,
           situationVector: situationVector ?? null,
           tags: input.tags ?? [],
-          type: input.memoryType,
+          type: input.withExperience.type,
         },
         memoryCategory: input.memoryCategory,
         memoryLayer: LayersEnum.Experience,
@@ -620,7 +619,7 @@ export class MemoryServerRuntimeService implements MemoryRuntimeService {
           scorePriority: input.withPreference.scorePriority ?? null,
           suggestions: suggestionsText,
           tags: input.tags,
-          type: input.memoryType,
+          type: input.withPreference.type,
         },
         summary: input.summary,
         summaryEmbedding,

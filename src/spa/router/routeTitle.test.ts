@@ -75,6 +75,14 @@ describe('route document titles', () => {
 
   // Each of these shows one entity, so a static label ("Pages", "Discover",
   // "Settings") would name every tab the same.
+  it('resolves a dedicated settings title for the explicit Memory route', () => {
+    const memory = matchRouteMeta(mainAreaMetaRoutes, '/settings/memory').meta?.DynamicMeta;
+    expect(memory).toBeDefined();
+    expect(memory).not.toBe(
+      matchRouteMeta(mainAreaMetaRoutes, '/settings/profile').meta?.DynamicMeta,
+    );
+  });
+
   const entityUrls = [
     '/resource/page/abc',
     '/resource/file/file_1',

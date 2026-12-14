@@ -186,6 +186,7 @@ export const MemoryManifest: BuiltinToolManifest = {
     {
       description:
         'List existing taxonomy options such as categories, tags, labels, statuses, roles, and relationships so memory retrieval and extraction can use the current vocabulary.',
+      maxCallsPerOperation: 20,
       name: MemoryApiName.queryTaxonomyOptions,
       parameters: {
         additionalProperties: false,
@@ -229,7 +230,7 @@ export const MemoryManifest: BuiltinToolManifest = {
         additionalProperties: false,
         properties: {
           details: {
-            description: 'Optional detailed information',
+            description: 'Detailed information. Use an empty string when none is needed.',
             type: 'string',
           },
           memoryCategory: {
@@ -591,8 +592,8 @@ export const MemoryManifest: BuiltinToolManifest = {
               },
               role: {
                 description:
-                  'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists',
-                type: 'string',
+                  'Role explicitly mentioned for this identity entry (e.g., "platform engineer", "caregiver"); keep neutral and only use when evidence exists, otherwise null',
+                type: ['string', 'null'],
               },
               scoreConfidence: { type: 'number' },
               sourceIds: {
@@ -640,7 +641,7 @@ export const MemoryManifest: BuiltinToolManifest = {
         additionalProperties: false,
         properties: {
           details: {
-            description: 'Optional detailed information',
+            description: 'Detailed information. Use an empty string when none is needed.',
             type: 'string',
           },
           memoryCategory: {

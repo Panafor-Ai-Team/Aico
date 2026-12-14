@@ -95,7 +95,6 @@ export class FileService {
     return this.impl.deleteFiles(keys);
   }
 
-
   /**
    * Delete the storage objects behind deleted file rows, skipping any key that
    * another file row or global file row (of any user) still points at.
@@ -564,15 +563,15 @@ export class FileService {
     try {
       content = await this.getFileByteArray(file.url);
     } catch (e) {
-      console.error(e);
-      // if file not found, delete it from db
-      if ((e as any).Code === 'NoSuchKey') {
-        await this.fileModel.delete(fileId, {
-          accessScope,
-          removeGlobalFile: serverDBEnv.REMOVE_GLOBAL_FILE,
-        });
+      // Storage reads cannot establish that a database record is obsolete.
+      if (e && typeof e === 'object' && 'Code' in e && e.Code === 'NoSuchKey') {
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'File not found' });
       }
+      throw new TRPCError({
+        cause: e,
+        code: 'INTERNAL_SERVER_ERROR',
+        message: 'File storage unavailable',
+      });
     }
 
     if (!content) throw new TRPCError({ code: 'BAD_REQUEST', message: 'File content is empty' });

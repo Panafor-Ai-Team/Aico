@@ -579,20 +579,8 @@ export class MCPService {
 
   // Custom serialization function to ensure consistent keys
   private serializeParams(params: MCPClientParams): string {
-    const sortedKeys = Object.keys(params).sort();
-    const sortedParams: Record<string, any> = {};
-
-    for (const key of sortedKeys) {
-      const value = (params as any)[key];
-      // Sort the 'args' array if it exists
-      if (key === 'args' && Array.isArray(value)) {
-        sortedParams[key] = JSON.stringify(key);
-      } else {
-        sortedParams[key] = value;
-      }
-    }
-
-    return JSON.stringify(sortedParams);
+    // Sort object keys only. Argument values and their order identify a stdio server.
+    return JSON.stringify(Object.entries(params).sort(([a], [b]) => a.localeCompare(b)));
   }
 
   async getStreamableMcpServerManifest(

@@ -474,7 +474,7 @@ export const videoRouter = router({
         );
         callbackUrl.searchParams.set('model', resolvedModelId);
         callbackUrl.searchParams.set('token', webhookToken);
-        log('Using callback URL: %s', callbackUrl);
+        log('Using callback origin: %s', callbackUrl.origin);
 
         const requestMetadata: Record<string, unknown> = { trigger: RequestTrigger.Video };
         const response = await modelRuntime.createVideo(
@@ -518,7 +518,8 @@ export const videoRouter = router({
               const db = await getServerDB();
 
               await processBackgroundVideoPolling(db, {
-                aicoBilling: billingContext,
+                pollStatus: (...args) => modelRuntime.handlePollVideoStatus(...args),
+                resolvedModelId,
                 asyncTaskCreatedAt,
                 asyncTaskId,
                 generationBatchId: createdBatch.id,

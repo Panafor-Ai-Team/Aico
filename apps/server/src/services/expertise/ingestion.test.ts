@@ -190,6 +190,9 @@ describe('ExpertiseIngestionService historical ingestion', () => {
       await expect(
         service.ingestCompletion({ agentId: 'agent_1', topicId: 'topic_1' } as never),
       ).resolves.toEqual({ ingested: 0, reason: 'capability-disabled' });
+      await expect(
+        service.ingestAcceptanceRound({ acceptanceId: 'test', verifyRunId: 'test' }),
+      ).resolves.toEqual({ ingested: 0, reason: 'capability-disabled' });
       expect(list).not.toHaveBeenCalled();
     } finally {
       mockExpertiseCapability.enabled = true;

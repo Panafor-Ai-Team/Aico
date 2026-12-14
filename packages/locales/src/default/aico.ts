@@ -1,4 +1,6 @@
 export default {
+  'billing.loadFailed': 'Couldn’t load your wallet',
+  'billing.retry': 'Retry',
   'nav.org': 'Organization',
   'nav.platform': 'Platform admin',
   'nav.wallet': 'Wallet',

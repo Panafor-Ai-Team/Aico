@@ -21,6 +21,7 @@ import { toast } from '@lobehub/ui';
 import { t } from 'i18next';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
+import { matchesQueuedPayer } from '@/features/AicoBilling/store';
 import { type ChatInputEditor } from '@/features/ChatInput';
 import { saveDraft } from '@/features/ChatInput/draftStorage';
 import {
@@ -611,6 +612,10 @@ export class ConversationLifecycleActionImpl {
       return;
     }
 
+    // A queued send can span several asynchronous preflight steps. Do not
+    // transfer ownership to another queue or persist it after a wallet switch.
+    if (!matchesQueuedPayer(context.expectedPayer)) return void onPreflightFailure?.();
+
     const newTopicTitle = toTitleText(message).slice(0, 80) || t('defaultTitle', { ns: 'topic' });
 
     // ━━━ Message Queue: enqueue if this context is already busy ━━━
@@ -700,6 +705,7 @@ export class ConversationLifecycleActionImpl {
 
     // Nothing runs: take server-queued follow-ups back; one still being delivered keeps its place.
     await Promise.all(queueCandidateKeys.map((key) => reclaimServerQueuedMessages(this.#get, key)));
+    if (!matchesQueuedPayer(context.expectedPayer)) return void onPreflightFailure?.();
     const heldKey = findServerHeldQueueKey(this.#get, queueCandidateKeys);
     if (heldKey && !onlyAddUserMessage) return void queueThisSend(heldKey);
 
@@ -1261,6 +1267,7 @@ export class ConversationLifecycleActionImpl {
       let heteroData: SendMessageServerResponse | undefined;
       try {
         throwIfSendAborted(signal);
+        if (!matchesQueuedPayer(context.expectedPayer)) throw new Error('BILLING_SOURCE_CHANGED');
         heteroData = await aiChatService.sendMessageInServer(
           {
             agentId: operationContext.agentId,
@@ -1597,6 +1604,7 @@ export class ConversationLifecycleActionImpl {
         // phase-1 init finishes, so the send button doesn't flicker back during the
         // round-trip. Once the request is out the server persists the turn, so a Stop
         // keeps it in the chat instead of handing the text back to the composer.
+        if (!matchesQueuedPayer(context.expectedPayer)) throw new Error('BILLING_SOURCE_CHANGED');
         const result = await this.#get().executeGatewayAgent({
           // Ids and branch tail the optimistic rows render under; the server honours
           // them like sendMessageInServer, so the turn stays on the visible branch.
@@ -1780,6 +1788,7 @@ export class ConversationLifecycleActionImpl {
       const toolContext = formatSelectedToolsContext(dedupedTools);
       const contextSuffix = [skillContext, toolContext].filter(Boolean).join('\n');
       const persistedContent = contextSuffix ? `${message}\n\n${contextSuffix}` : message;
+      if (!matchesQueuedPayer(context.expectedPayer)) throw new Error('BILLING_SOURCE_CHANGED');
       data = await aiChatService.sendMessageInServer(
         {
           conversationMode: getSendConversationMode(

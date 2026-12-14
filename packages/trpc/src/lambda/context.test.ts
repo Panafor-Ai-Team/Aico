@@ -223,6 +223,30 @@ describe('createLambdaContext', () => {
     mockUpdateLastUsed.mockResolvedValue(undefined);
   });
 
+  it.each(['session', 'oidc'])(
+    'requires an active membership for %s workspace requests',
+    async (method) => {
+      const request = new NextRequest('https://example.com/trpc/lambda', {
+        headers: {
+          'X-Workspace-Id': 'ws-1',
+          ...(method === 'oidc' ? { 'Oidc-Auth': 'oidc-token' } : {}),
+        },
+      });
+      mockHasActiveWorkspaceMembership.mockResolvedValueOnce(false);
+      await expect(createLambdaContext(request)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+      expect(mockHasActiveWorkspaceMembership).toHaveBeenCalledWith(expect.anything(), {
+        userId: method + '-user',
+        workspaceId: 'ws-1',
+      });
+      if (method === 'oidc') expect(mockGetSession).not.toHaveBeenCalled();
+      mockHasActiveWorkspaceMembership.mockResolvedValueOnce(true);
+      await expect(createLambdaContext(request)).resolves.toMatchObject({
+        userId: method + '-user',
+        workspaceId: 'ws-1',
+      });
+    },
+  );
+
   it('should expose parsed web client metadata', async () => {
     const request = new NextRequest('https://example.com/trpc/lambda', {
       headers: {

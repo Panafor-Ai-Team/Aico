@@ -28,7 +28,7 @@ const makeCtx = (contentLength: number) => ({
     getFileMetadata: vi.fn().mockResolvedValue({ contentLength }),
   },
   fileUploadService: {
-    assertActiveOrLegacy: vi.fn().mockResolvedValue(undefined),
+    requireActive: vi.fn().mockResolvedValue({ id: 'upload' }),
     releaseBestEffort: vi.fn(),
   },
 });
@@ -65,7 +65,7 @@ describe('dataset parse routes and the parse size cap', () => {
 
   it('releases the claimed upload when parseDatasetFile refuses an oversized file', async () => {
     const ctx = makeCtx(MAX_FILE_PARSE_SIZE + 1);
-    ctx.fileUploadService.assertActiveOrLegacy.mockResolvedValue({ id: 'upload' });
+    ctx.fileUploadService.requireActive.mockResolvedValue({ id: 'upload' });
 
     await expect(
       caller(ctx).parseDatasetFile({ pathname: 'p.csv', format: 'csv' }),

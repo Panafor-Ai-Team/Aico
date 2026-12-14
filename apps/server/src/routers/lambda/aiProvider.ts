@@ -1,4 +1,8 @@
-import { isOfficialProvider, OFFICIAL_PROVIDER_DISABLE_ERROR } from '@lobechat/business-const';
+import {
+  isManagedProviderId,
+  isOfficialProvider,
+  OFFICIAL_PROVIDER_DISABLE_ERROR,
+} from '@lobechat/business-const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import {
   HETEROGENEOUS_PROVIDER_BINDING_AGENT_TYPES,
@@ -25,6 +29,10 @@ import { getServerGlobalConfig } from '@/server/globalConfig';
 import { initModelRuntimeForRequest } from '@/server/modules/AgentRuntime/llmRelay/oneShot';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import {
+  resolveServerBillingContext,
+  toServerCallModelId,
+} from '@/server/services/aico/serverModelRuntime';
 import { getUserScopedAiProviderRuntimeState } from '@/server/services/aiProviderAccess';
 import { type AiProviderDetailItem, type AiProviderRuntimeState } from '@/types/aiProvider';
 import {
@@ -109,7 +117,7 @@ export const aiProviderRouter = router({
       const checkMode =
         detail?.settings?.checkMode ??
         DEFAULT_MODEL_PROVIDER_LIST.find((card) => card.id === input.id)?.settings?.checkMode;
-      if (checkMode === 'credentials' && !input.model) {
+      if (checkMode === 'credentials' && !input.model && !isManagedProviderId(input.id)) {
         try {
           // Credential checks call the provider from the server; they are never relayed to a device.
           const modelRuntime = await initModelRuntimeFromDB(
@@ -130,7 +138,8 @@ export const aiProviderRouter = router({
         }
       }
 
-      const model = input.model || detail?.checkModel;
+      const requestedModel = input.model || detail?.checkModel;
+      const model = requestedModel ? toServerCallModelId(input.id, requestedModel) : undefined;
       if (!model) {
         return { error: 'No check model configured. Use --model to specify one.', ok: false };
       }
@@ -139,6 +148,10 @@ export const aiProviderRouter = router({
         // A device-only provider is checked through the requesting tab
         // (one-shot relay); from the CLI it has no tab and reports so.
         const modelRuntime = await initModelRuntimeForRequest(ctx.serverDB, ctx.userId, input.id, {
+          ...(isManagedProviderId(input.id) && {
+            billingContext: await resolveServerBillingContext(ctx.serverDB, ctx.userId),
+            modelId: model,
+          }),
           workspaceId: ctx.workspaceId ?? undefined,
         });
 

@@ -3,9 +3,8 @@ import { cssVar as sxVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 
 import ProjectAvatar from '@/features/Projects/ProjectAvatar';
+import { useProjectsEnabled } from '@/features/Projects/useProjectsEnabled';
 import { projectListItemSelector, useProjectStore } from '@/store/project';
-import { useUserStore } from '@/store/user';
-import { labPreferSelectors } from '@/store/user/selectors';
 
 const styles = stylex.create({
   chip: {
@@ -45,7 +44,7 @@ interface TaskProjectChipProps {
  */
 const TaskProjectChip = ({ projectId }: TaskProjectChipProps) => {
   const project = useProjectStore(projectListItemSelector(projectId));
-  const enabled = useUserStore(labPreferSelectors.enableProjects);
+  const enabled = useProjectsEnabled();
 
   if (!enabled || !project) return null;
 

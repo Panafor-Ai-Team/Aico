@@ -80,22 +80,29 @@ const TraceIdError = memo<TraceIdErrorProps>(
         }
         desc={
           <span>
-            {t(showRetry ? 'unknownError.desc' : 'unknownError.sharedDesc')}{' '}
-            <a
-              href={SOCIAL_URL.discord}
-              rel="noopener noreferrer"
-              target="_blank"
-              style={{
-                alignItems: 'center',
-                color: '#5865F2',
-                display: 'inline-flex',
-                gap: 2,
-                verticalAlign: 'middle',
-              }}
-            >
-              <Icon icon={DiscordIcon} size={14} />
-              Discord
-            </a>
+            {SOCIAL_URL.discord ? (
+              <>
+                {' '}
+                {t(showRetry ? 'unknownError.desc' : 'unknownError.sharedDesc')}{' '}
+                <a
+                  href={SOCIAL_URL.discord}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                  style={{
+                    alignItems: 'center',
+                    color: '#5865F2',
+                    display: 'inline-flex',
+                    gap: 2,
+                    verticalAlign: 'middle',
+                  }}
+                >
+                  <Icon icon={DiscordIcon} size={14} />
+                  Discord
+                </a>
+              </>
+            ) : (
+              t('asyncState.desc')
+            )}
             {traceId && (
               <>
                 {' · '}
@@ -112,7 +119,11 @@ const TraceIdError = memo<TraceIdErrorProps>(
                   onClick={handleCopyTraceId}
                 >
                   {traceId}
-                  <Icon icon={Copy} size={11} style={{ marginLeft: 3, verticalAlign: 'middle' }} />
+                  <Icon
+                    icon={Copy}
+                    size={11}
+                    style={{ marginInlineStart: 3, verticalAlign: 'middle' }}
+                  />
                 </code>
               </>
             )}

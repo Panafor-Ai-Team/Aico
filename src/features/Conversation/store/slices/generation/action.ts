@@ -1074,13 +1074,8 @@ export const generationSlice: StateCreator<
     // looking at — the button would render and cancel nothing.
     chatStore.cancelOperations(
       {
-        agentId: context.agentId,
-        groupId: context.groupId,
-        isNew: context.isNew,
-        scope: context.scope,
+        context,
         status: 'running',
-        threadId: context.threadId,
-        topicId: context.topicId,
         type: INPUT_LOADING_OPERATION_TYPES,
       },
       MESSAGE_CANCEL_FLAT,

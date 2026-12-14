@@ -5,7 +5,7 @@ import type {
 } from '@lobechat/types';
 import { LayersEnum } from '@lobechat/types';
 import type { AnyColumn, SQL } from 'drizzle-orm';
-import { and, asc, desc, eq, inArray, isNotNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, inArray, isNotNull, ne, sql } from 'drizzle-orm';
 
 import {
   userMemories,
@@ -40,7 +40,6 @@ interface LayerArrayAggregationConfig {
       AnyColumn
     >
   >;
-  userIdColumn: AnyColumn;
 }
 
 export interface LayerScalarAggregationConfig {
@@ -58,7 +57,6 @@ export interface LayerScalarAggregationConfig {
       AnyColumn
     >
   >;
-  userIdColumn: AnyColumn;
 }
 
 const createEmptyTaxonomyResult = (): QueryTaxonomyOptionsResult => ({
@@ -118,7 +116,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       startsAt: userMemoriesActivities.startsAt,
       updatedAt: userMemoriesActivities.updatedAt,
     },
-    userIdColumn: userMemoriesActivities.userId,
   },
   {
     column: userMemoriesContexts.tags,
@@ -130,7 +127,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       createdAt: userMemoriesContexts.createdAt,
       updatedAt: userMemoriesContexts.updatedAt,
     },
-    userIdColumn: userMemoriesContexts.userId,
   },
   {
     column: userMemoriesExperiences.tags,
@@ -142,7 +138,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       createdAt: userMemoriesExperiences.createdAt,
       updatedAt: userMemoriesExperiences.updatedAt,
     },
-    userIdColumn: userMemoriesExperiences.userId,
   },
   {
     column: userMemoriesIdentities.tags,
@@ -155,7 +150,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       episodicDate: userMemoriesIdentities.episodicDate,
       updatedAt: userMemoriesIdentities.updatedAt,
     },
-    userIdColumn: userMemoriesIdentities.userId,
   },
   {
     column: userMemoriesPreferences.tags,
@@ -167,7 +161,6 @@ const buildLayerArrayAggregationConfigs = (): LayerArrayAggregationConfig[] => [
       createdAt: userMemoriesPreferences.createdAt,
       updatedAt: userMemoriesPreferences.updatedAt,
     },
-    userIdColumn: userMemoriesPreferences.userId,
   },
 ];
 
@@ -382,7 +375,7 @@ export async function aggregateLayerArrayValues(
           .from(config.table)
           .where(
             and(
-              eq(config.userIdColumn, ctx.userId),
+              ctx.memoryWhere(config.table),
               ctx.buildTimeRangeCondition(config.timeRangeColumns, params.timeRange),
             ),
           ),
@@ -448,10 +441,9 @@ export async function aggregateTypedLayerValues(
         AnyColumn
       >
     >;
-    userIdColumn: AnyColumn;
   },
 ) {
-  const { column, layer, limit, q, table, timeRange, timeRangeColumns, userIdColumn } = params;
+  const { column, layer, limit, q, table, timeRange, timeRangeColumns } = params;
 
   const rowsQuery = ctx.db
     .select({
@@ -462,7 +454,7 @@ export async function aggregateTypedLayerValues(
     .from(table)
     .where(
       and(
-        eq(userIdColumn, ctx.userId),
+        ctx.memoryWhere(table),
         ctx.buildTimeRangeCondition(timeRangeColumns, timeRange),
         buildContainsCondition(column, q),
       ),
@@ -496,7 +488,6 @@ export async function aggregateScalarLayerValues(
           table: config.table,
           timeRange: params.timeRange,
           timeRangeColumns: config.timeRangeColumns,
-          userIdColumn: config.userIdColumn,
         }),
       ),
   );
@@ -526,7 +517,6 @@ export async function aggregateLayerTypes(
           startsAt: userMemoriesActivities.startsAt,
           updatedAt: userMemoriesActivities.updatedAt,
         },
-        userIdColumn: userMemoriesActivities.userId,
       },
       {
         column: userMemoriesContexts.type,
@@ -537,7 +527,6 @@ export async function aggregateLayerTypes(
           createdAt: userMemoriesContexts.createdAt,
           updatedAt: userMemoriesContexts.updatedAt,
         },
-        userIdColumn: userMemoriesContexts.userId,
       },
       {
         column: userMemoriesExperiences.type,
@@ -548,7 +537,6 @@ export async function aggregateLayerTypes(
           createdAt: userMemoriesExperiences.createdAt,
           updatedAt: userMemoriesExperiences.updatedAt,
         },
-        userIdColumn: userMemoriesExperiences.userId,
       },
       {
         column: userMemoriesIdentities.type,
@@ -560,7 +548,6 @@ export async function aggregateLayerTypes(
           episodicDate: userMemoriesIdentities.episodicDate,
           updatedAt: userMemoriesIdentities.updatedAt,
         },
-        userIdColumn: userMemoriesIdentities.userId,
       },
       {
         column: userMemoriesPreferences.type,
@@ -571,7 +558,6 @@ export async function aggregateLayerTypes(
           createdAt: userMemoriesPreferences.createdAt,
           updatedAt: userMemoriesPreferences.updatedAt,
         },
-        userIdColumn: userMemoriesPreferences.userId,
       },
     ],
     layers: params.layers,
@@ -603,7 +589,6 @@ export async function aggregateStatuses(
           startsAt: userMemoriesActivities.startsAt,
           updatedAt: userMemoriesActivities.updatedAt,
         },
-        userIdColumn: userMemoriesActivities.userId,
       },
       {
         column: userMemoriesContexts.currentStatus,
@@ -614,7 +599,6 @@ export async function aggregateStatuses(
           createdAt: userMemoriesContexts.createdAt,
           updatedAt: userMemoriesContexts.updatedAt,
         },
-        userIdColumn: userMemoriesContexts.userId,
       },
     ],
     layers: params.layers,

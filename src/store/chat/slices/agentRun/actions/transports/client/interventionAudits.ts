@@ -34,5 +34,13 @@ export const clientInterventionAudits = {
       const result = await localFileService.auditSafePaths({ paths, resolveAgainstScope });
       return result.allSafe;
     },
+    areWorkspacePathsSafe: async (params) => {
+      if (!isDesktop) return true;
+      try {
+        return (await localFileService.auditSafePaths(params)).allSafe;
+      } catch {
+        return false;
+      }
+    },
   }),
 };

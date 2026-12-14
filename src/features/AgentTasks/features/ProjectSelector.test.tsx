@@ -104,6 +104,11 @@ vi.mock('@/store/task', () => ({
     selector({ moveTaskTreeToProject: state.moveTaskTreeToProject, updateTask: state.updateTask }),
 }));
 
+vi.mock('@/store/serverConfig', () => ({
+  capabilitySelectors: { projects: () => true },
+  useServerConfigStore: () => true,
+}));
+
 vi.mock('@/store/user', () => ({
   useUserStore: (selector: (s: unknown) => unknown) => selector({}),
 }));

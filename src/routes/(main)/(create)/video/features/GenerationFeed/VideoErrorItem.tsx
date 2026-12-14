@@ -1,5 +1,6 @@
 'use client';
 
+import { scrubVendorNames } from '@lobechat/const';
 import { Block, Center, cssVar, Icon, Text } from '@lobehub/ui';
 import { VideoOffIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
@@ -23,7 +24,7 @@ const VideoErrorItem = memo<VideoErrorItemProps>(
     const { t } = useTranslation('video');
     const { t: tError } = useTranslation(['error', 'modelRuntime']);
 
-    const errorMessage = useMemo(() => {
+    const rawMessage = useMemo(() => {
       if (!generation.task.error) return '';
 
       const error = generation.task.error;
@@ -43,6 +44,7 @@ const VideoErrorItem = memo<VideoErrorItemProps>(
 
       return error.name || 'Unknown error';
     }, [generation.task.error, tError]);
+    const errorMessage = scrubVendorNames(rawMessage);
 
     const isProviderContentModerationError =
       generation.task.error?.name === AsyncTaskErrorType.ProviderContentModeration;

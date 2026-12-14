@@ -1572,6 +1572,38 @@ describe('admin key operations — personal wallet', () => {
       resizeFlag.AICO_CVC_RESIZE_IN_PLACE = false;
     });
 
+    it.each(['raise', 'shrink'])(
+      'preserves a replacement personal key during a late %s',
+      async (operation) => {
+        resizeFlag.AICO_CVC_RESIZE_IN_PLACE = true;
+        const provider = new ResizableProvider();
+        const keys = new AicoOpenRouterKeyService(db, provider);
+        await creditUser(12);
+        await keys.ensureUserKey(userId);
+        if (operation === 'shrink') await debit(6);
+        else await creditUser(12);
+        const resize = provider.resizeKey;
+        provider.resizeKey = async (params) => {
+          const reply = await resize(params);
+          await new AicoBillingModel(db).updateUserOpenRouterKey({
+            ciphertext: 'replacement',
+            keyId: 'new-key',
+            managedKeyLimitMicroUsd: usd(8),
+            userId,
+          });
+          return reply;
+        };
+        if (operation === 'shrink')
+          expect((await keys.shrinkUserKey(userId)).status).toBe('ambiguous');
+        else expect((await keys.ensureUserKey(userId)).unverified).toBe(true);
+        expect(await readWallet()).toMatchObject({
+          managedKeyLimitMicroUsd: usd(8),
+          openrouterKeyCiphertext: 'replacement',
+          openrouterKeyId: 'new-key',
+        });
+      },
+    );
+
     it('reduces the same key in place', async () => {
       resizeFlag.AICO_CVC_RESIZE_IN_PLACE = true;
       const provider = new ResizableProvider();

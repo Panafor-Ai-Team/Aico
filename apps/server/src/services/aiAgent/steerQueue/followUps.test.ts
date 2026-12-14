@@ -2,12 +2,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   append: vi.fn(),
+  snapshot: vi.fn(),
   findOwnLiveRuns: vi.fn(),
   isRunAlive: vi.fn(),
 }));
 
 vi.mock('@/server/services/redis', () => ({
-  redisService: { steerQueue: { append: mocks.append, entryState: vi.fn(), remove: vi.fn() } },
+  redisService: {
+    steerQueue: {
+      append: mocks.append,
+      snapshot: mocks.snapshot,
+      entryState: vi.fn(),
+      remove: vi.fn(),
+    },
+  },
 }));
 vi.mock('./liveRuns', () => ({
   findOwnLiveRuns: mocks.findOwnLiveRuns,
@@ -15,7 +23,7 @@ vi.mock('./liveRuns', () => ({
 }));
 vi.mock('@/server/services/aiAgent/agentSenderResolver', () => ({ resolveAgentSender: vi.fn() }));
 
-const { queueFollowUp } = await import('./followUps');
+const { listFollowUps, queueFollowUp } = await import('./followUps');
 
 const ctx = {
   db: {
@@ -41,11 +49,26 @@ beforeEach(() => {
 });
 
 describe('queueFollowUp behindOperationId', () => {
+  it('refuses an append if another tab changed the payer before handoff', async () => {
+    await expect(
+      queueFollowUp(ctx, { request: { ...request, expectedPayer: { source: 'personal' } }, scope }),
+    ).rejects.toThrow('BILLING_SOURCE_CHANGED');
+    expect(mocks.append).not.toHaveBeenCalled();
+  });
+
   it('queues behind the newest live run when no run is named', async () => {
     const result = await queueFollowUp(ctx, { request, scope });
     expect(mocks.append.mock.calls[0][1].request.aicoBilling).toEqual({
       source: 'organization',
       organizationId: 'org-1',
+    });
+    mocks.snapshot.mockResolvedValueOnce({
+      delivering: [],
+      waiting: [mocks.append.mock.calls[0][1]],
+    });
+    expect((await listFollowUps(scope))[0].aicoBilling).toEqual({
+      organizationId: 'org-1',
+      source: 'organization',
     });
     expect(result).toMatchObject({ length: 1, queued: true, state: 'queued' });
     expect(mocks.append).toHaveBeenCalledWith(scope, expect.anything(), 'op-newer');

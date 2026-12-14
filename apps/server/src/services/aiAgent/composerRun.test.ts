@@ -37,6 +37,29 @@ const run = (supersedeLiveRun?: boolean, replacesOperationId?: string) => {
 };
 
 describe('startComposerRun', () => {
+  it('checks a queued payer against the server wallet before starting and pins its snapshot', async () => {
+    const execAgent = vi.fn().mockResolvedValue({ operationId: 'op' });
+    const db = {
+      query: {
+        userWallets: {
+          findFirst: async () => ({
+            preferredBillingSource: 'organization',
+            preferredOrganizationId: 'org',
+          }),
+        },
+      },
+    };
+    const ctx = { aiAgentService: { execAgent } as any, db: db as any, userId: 'user-1' };
+    const input = { agentId: 'a', prompt: 'hello' };
+    await expect(
+      startComposerRun(ctx, { ...input, expectedPayer: { source: 'personal' } }),
+    ).rejects.toThrow('BILLING_SOURCE_CHANGED');
+    expect(execAgent).not.toHaveBeenCalled();
+    const expectedPayer = { source: 'organization' as const, organizationId: 'org' };
+    await startComposerRun(ctx, { ...input, expectedPayer });
+    expect(execAgent).toHaveBeenCalledWith(expect.objectContaining({ aicoBilling: expectedPayer }));
+  });
+
   const runWithModel = async (topicExists: boolean) => {
     findTopicById.mockResolvedValue(topicExists ? { id: 'tpc-new' } : undefined);
     const execAgent = vi.fn().mockResolvedValue({ operationId: 'op-2' });

@@ -93,7 +93,7 @@ const MessengerBanner = memo(() => {
               <div
                 className={styles.avatar}
                 key={key}
-                style={{ marginLeft: index === 0 ? 0 : -6, zIndex: index }}
+                style={{ marginInlineStart: index === 0 ? 0 : -6, zIndex: index }}
               >
                 <PlatformIcon size={ICON_SIZE} />
               </div>

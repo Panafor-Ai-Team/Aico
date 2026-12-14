@@ -1,7 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TimeoutError } from '../errorType';
-import { DEFAULT_TIMEOUT, withTimeout } from '../withTimeout';
+import { DEFAULT_TIMEOUT, parseCrawlerTimeout, withTimeout } from '../withTimeout';
+
+it.each(['abc', '', '0', '-1', 'Infinity', '3.5', '2147483648'])(
+  'uses a valid timeout when the setting is %s',
+  (value) => {
+    expect(parseCrawlerTimeout(value)).toBe(10_000);
+    expect(parseCrawlerTimeout('1234')).toBe(1234);
+  },
+);
 
 describe('withTimeout', () => {
   beforeEach(() => {
