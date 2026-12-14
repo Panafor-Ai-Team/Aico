@@ -44,6 +44,24 @@ function shippedStep(source, name) {
   return lines.join('\n').trimEnd();
 }
 
+test('PanaChat stable release targets the exact build and stays a draft by default', () => {
+  const upload = workflow.split('- name: Upload to Release')[1]?.split('files:')[0];
+  assert.match(upload, /target_commitish: \$\{\{ github\.sha \}\}/);
+  assert.match(upload, /draft: .* !inputs\.publish_release/);
+  assert.match(workflow, /publish_release:\n(?: +.*\n)*? +default: false/);
+});
+
+test('PanaChat stable release supplies a compatible Python before Intel native rebuilds', () => {
+  const setup = workflow.indexOf('- name: Set up Python for Intel Mac native modules');
+  const verify = workflow.indexOf('- name: Verify the Intel Mac node-gyp interpreter');
+  const build = workflow.indexOf('- name: Setup build environment');
+  assert.ok(setup >= 0 && setup < verify && verify < build);
+  assert.match(workflow.slice(setup, verify), /python-version: '3\.11'/);
+  const preflight = shippedStep(workflow, 'Verify the Intel Mac node-gyp interpreter');
+  assert.match(preflight, /from distutils.version import StrictVersion/);
+  assert.match(preflight, /NODE_GYP_FORCE_PYTHON=.*GITHUB_ENV/);
+});
+
 test('PR validation loads trusted workflow tooling even when the product base predates it', async (t) => {
   const github = await startGithubFixture();
   t.after(github.close);
