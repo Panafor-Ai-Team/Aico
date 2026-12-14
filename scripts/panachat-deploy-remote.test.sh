@@ -260,6 +260,41 @@ run_deploy
 unset PANACHAT_SKIP_BACKUP
 ((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "backup bypassed on canary"
 
+# First install must never bypass the migration bridge or the backup check.
+# Record the first side effect, then stop before writing any deployment files.
+for existing in state blue green postgres volume failed-ps failed-volume fresh; do
+  reset_deploy
+  (
+    set -e
+    export PANACHAT_STACK=isolated PANACHAT_VOLUME_PREFIX=isolated_db
+    if [[ "$existing" == state ]]; then mkdir -p "$STATE_DIR"; touch "$STATE_FILE"; fi
+    docker() {
+      case "$1" in
+        ps)
+          [[ "$existing" != failed-ps ]] || return 1
+          echo isolated-extra-blue
+          case "$existing" in blue|green|postgres) echo "isolated-$existing" ;; esac
+          ;;
+        volume)
+          [[ "$existing" != failed-volume ]] || return 1
+          echo isolated_db_old_postgres_data
+          if [[ "$existing" == volume ]]; then echo isolated_db_postgres_data; fi
+          ;;
+        *) return 2 ;;
+      esac
+    }
+    ensure_state_dir() { touch "$tmp/compose"; exit 0; }
+    cmd_bootstrap "$APP:new"
+  ) >"$tmp/out.log" 2>&1
+  rc=$?
+  if [[ "$existing" == fresh ]]; then
+    ((rc == 0)) && [[ -f "$tmp/compose" ]] || fail "fresh bootstrap blocked"
+  else
+    ((rc != 0)) && [[ ! -e "$tmp/compose" ]] || fail "bootstrap accepted $existing"
+    cmp -s "$tmp/infra.env" "$tmp/infra.env.before" || fail "bootstrap rewrote infra before preflight"
+  fi
+done
+
 # Mixed schema deployments must stop before compose starts the migration.
 for pair in 'legacy member' 'member legacy' 'bridge legacy' 'member bridge' 'bridge member' 'legacy bridge'; do
   reset_deploy

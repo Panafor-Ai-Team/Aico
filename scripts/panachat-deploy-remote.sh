@@ -9,7 +9,8 @@
 #   ./scripts/panachat-deploy-remote.sh status     # moz -i equivalent (containers, users, health)
 #
 # Safety:
-#   - Always runs panachat-backup.sh before deploy (unless PANACHAT_SKIP_BACKUP=1)
+#   - First install only on a fresh stack. Use deploy for existing slots.
+#   - Canary requires a backup before deploy. Preview may skip it.
 #   - Never runs `docker compose down -v` or removes named volumes
 #   - Only starts/stops app slots; data plane stays up
 #   - On failure, traffic stays on the current slot
@@ -750,6 +751,34 @@ cmd_status() {
   docker ps --filter "name=${PANACHAT_STACK}-" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}' || true
 }
 
+# Bootstrap starts migrations without an active image for the compatibility
+# check. A missing state file alone cannot prove that this is a new stack.
+require_fresh_stack() {
+  local containers volumes name
+  if [[ -e "$STATE_FILE" ]]; then
+    err "Deployment state already exists. Use deploy for an existing stack."
+    return 1
+  fi
+  containers="$(docker ps -a --format '{{.Names}}')" || {
+    err "Cannot verify existing containers. Bootstrap stopped."
+    return 1
+  }
+  for name in "$PANACHAT_STACK-blue" "$PANACHAT_STACK-green" "$PANACHAT_STACK-postgres"; do
+    if grep -Fxq -- "$name" <<<"$containers"; then
+      err "Existing stack container $name. Check the active release and use deploy."
+      return 1
+    fi
+  done
+  volumes="$(docker volume ls --format '{{.Name}}')" || {
+    err "Cannot verify existing volumes. Bootstrap stopped."
+    return 1
+  }
+  if grep -Fxq -- "${PANACHAT_VOLUME_PREFIX}_postgres_data" <<<"$volumes"; then
+    err "Existing database volume. Preserve it and verify the release and backup before recovery."
+    return 1
+  fi
+}
+
 cmd_bootstrap() {
   local image="${1:-}"
   if [[ -z "$image" ]]; then
@@ -761,6 +790,7 @@ cmd_bootstrap() {
   fi
   require_env_files
   load_infra_defaults
+  require_fresh_stack || exit 1
   verify_skill_archive_dir
   ensure_state_dir
   record_deploy_inputs blue
