@@ -1,3 +1,4 @@
+import { TRPCClientError } from '@trpc/client';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { lambdaClient } from '@/libs/trpc/client';
@@ -30,6 +31,55 @@ const listPage = (id: string) => Promise.resolve({ messages: [{ id }], olderCurs
 let seq = 0;
 // The primed map is module state: give every test its own conversation.
 const nextContext = () => ({ agentId: 'agent-1', topicId: 'topic-1', topicShareId: `s${++seq}` });
+
+describe('opening saved conversations during a server upgrade', () => {
+  const service = new MessageService();
+  const legacy = vi.mocked(lambdaClient.message.getMessages.query);
+  const context = { agentId: 'agent-1', groupId: 'group-1', topicId: 'saved' };
+  const missing = 'No procedure found on path "message.getMessagesByCursor"';
+  const failure = (message: string, code = 'NOT_FOUND') =>
+    TRPCClientError.from({
+      error: { code: -32004, data: { code, path: 'message.getMessagesByCursor' }, message },
+    });
+
+  beforeEach(() => {
+    query.mockReset();
+    legacy.mockReset();
+  });
+
+  it('uses the scoped legacy list only for a missing procedure and retries cursors on the next read', async () => {
+    query.mockRejectedValueOnce(failure(missing)).mockResolvedValueOnce(page('new'));
+    const saved = [{ id: 'saved-message' }] as Awaited<ReturnType<typeof legacy>>;
+    legacy.mockResolvedValueOnce(saved);
+
+    await expect(service.getMessageListPage(context)).resolves.toEqual(saved);
+    expect(legacy).toHaveBeenCalledWith(expect.objectContaining(context));
+    await expect(service.getMessageListPage(context)).resolves.toEqual({
+      messages: [{ id: 'new' }],
+      olderCursor: null,
+    });
+    expect(legacy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([failure('Topic not found'), failure(missing, 'FORBIDDEN'), new Error('Network error')])(
+    'propagates other errors without reading a different endpoint',
+    async (error) => {
+      query.mockRejectedValueOnce(error);
+      await expect(service.getMessageListPage(context)).rejects.toBe(error);
+      expect(legacy).not.toHaveBeenCalled();
+    },
+  );
+
+  it('never replaces shared or older pages with the newest private messages', async () => {
+    const error = failure(missing);
+    query.mockRejectedValue(error);
+    await expect(service.getMessageListPage(nextContext())).rejects.toBe(error);
+    await expect(
+      service.getEarlierMessages(context, { createdAt: '2026-01-01T00:00:00Z', id: 'm' }),
+    ).rejects.toBe(error);
+    expect(legacy).not.toHaveBeenCalled();
+  });
+});
 
 describe('toRoundCursorQueryInput', () => {
   it('requests 500-row gateway pages for the initial window and older history', async () => {

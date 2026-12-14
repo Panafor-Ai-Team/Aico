@@ -18,6 +18,7 @@ import {
   type UpdateMessageResult,
 } from '@lobechat/types';
 import { type HeatmapsProps } from '@lobehub/charts';
+import { isTRPCClientError } from '@trpc/client';
 import pMap from 'p-map';
 
 import { lambdaClient } from '@/libs/trpc/client';
@@ -277,9 +278,24 @@ export class MessageService {
     // A page primed for this conversation (see `primeMessageListPage`) answers
     // its first read; if that request failed, read again rather than fail.
     const primed = takePrimedMessageListPage(params);
-    if (primed) return primed.catch(() => readMessagesByRoundCursor(params, null));
-
-    return readMessagesByRoundCursor(params, null);
+    const readHead = () => readMessagesByRoundCursor(params, null);
+    try {
+      return await (primed ? primed.catch(readHead) : readHead());
+    } catch (error) {
+      // Desktop clients can update before the server. Only retry an absent
+      // procedure on a private head read. A missing topic must still fail.
+      if (
+        !params.topicShareId &&
+        isTRPCClientError(error) &&
+        error.data?.code === 'NOT_FOUND' &&
+        error.data.path === 'message.getMessagesByCursor' &&
+        error.message === 'No procedure found on path "message.getMessagesByCursor"'
+      ) {
+        // The old list has no cursor. Don't claim the topic start was reached.
+        return this.getMessages(params);
+      }
+      throw error;
+    }
   };
 
   /**
