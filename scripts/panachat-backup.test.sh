@@ -58,10 +58,20 @@ case "$1" in
     if [[ "$*" == *'count(*)'* ]]; then echo "${FAKE_USER_COUNT:-7}"; exit; fi
     if [[ "$*" == *'df -T'* ]]; then echo ext4; exit; fi
     if [[ "$*" == *'pg_dump'* && "$FAKE_DOCKER_MODE" == pg-fail ]]; then echo partial; exit 1; fi
+    if [[ "$*" == *'pg_dump'* && "$FAKE_DOCKER_MODE" == pg-good ]]; then
+      echo '-- PostgreSQL database dump'
+      if [[ "${FAKE_SHORT_SQL:-0}" == 0 ]]; then echo '-- PostgreSQL database dump complete'; fi
+      exit 0
+    fi
     archive
     ;;
   run)
     if [[ "${FAKE_ARCHIVE_RC:-0}" != 0 ]]; then exit "$FAKE_ARCHIVE_RC"; fi
+    if [[ "$FAKE_DOCKER_MODE" == pg-good && "${FAKE_CORRUPT_TAR:-0}" == 0 ]]; then
+      mkdir -p "$PANACHAT_DATA_DIR/rustfs"
+      tar -C "$PANACHAT_DATA_DIR" -czf - rustfs
+      exit
+    fi
     case "$FAKE_DOCKER_MODE" in
       broken) echo "docker: Error response from daemon: boom" >&2; exit 125 ;;
       hang) sleep 30; exit 0 ;;
@@ -176,6 +186,8 @@ mkdir -p "$(dirname "$prior")"
 touch "$prior"
 if FAKE_ARCHIVE_RC=2 production_backup no-files; then fail "missing production archive accepted"; fi
 [[ -f "$prior" ]] || fail "failed backup pruned a previous recovery copy"
+if FAKE_SHORT_SQL=1 production_backup truncated; then fail "unfinished database dump accepted"; fi
+if FAKE_CORRUPT_TAR=1 production_backup corrupt; then fail "invalid uploads archive accepted"; fi
 production_backup matching || fail "matching production storage rejected"
 compgen -G "$tmp/strict-matching/backups/*.sql.gz" >/dev/null || fail "missing production SQL"
 compgen -G "$tmp/strict-matching/backups/*.rustfs.tar.gz" >/dev/null || fail "missing production uploads"

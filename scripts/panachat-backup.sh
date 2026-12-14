@@ -566,6 +566,14 @@ EOF
       echo "Error: database dump failed" >&2
       return 1
     fi
+    # Read to EOF to verify gzip's checksum as well as pg_dump's end marker.
+    # PostgreSQL can append a short \unrestrict command after the marker.
+    if (( REQUIRE_DEPLOY_BACKUP )) && ! gzip -dc -- "$sql_tmp" | tail -c 4096 |
+      LC_ALL=C grep -aFx -- '-- PostgreSQL database dump complete' >/dev/null; then
+      rm -f "$sql_tmp"
+      echo "Error: incomplete or unreadable pre-deploy database dump" >&2
+      return 1
+    fi
     mv "$sql_tmp" "$sql_path"
     echo "    SQL: $(basename "$sql_path") ($(du -h "$sql_path" | awk '{print $1}'))"
   fi
@@ -573,6 +581,10 @@ EOF
   archive_rustfs_volume "$rustfs_path" || rustfs_rc=$?
   if (( REQUIRE_DEPLOY_BACKUP && rustfs_rc == 2 )); then rustfs_rc=1; fi
   if [[ $rustfs_rc -eq 0 && ! -s "$rustfs_path" ]]; then rustfs_rc=1; fi
+  if (( REQUIRE_DEPLOY_BACKUP && rustfs_rc == 0 )) && ! tar -tzf "$rustfs_path" rustfs/ >/dev/null; then
+    echo "Error: unreadable pre-deploy RustFS archive or missing rustfs directory" >&2
+    rustfs_rc=1
+  fi
   if [[ $rustfs_rc -eq 0 ]]; then
     rustfs_archived=1
   else
