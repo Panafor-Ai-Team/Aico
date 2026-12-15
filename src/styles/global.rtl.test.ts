@@ -37,6 +37,33 @@ describe('global RTL control fixes', () => {
     expect(overrides.get('.lobe-switch:dir(ltr):--switch-dir')).toBe('1');
   });
 
+  it('keeps Base UI slider controls LTR so dragging right moves the thumb right under RTL', () => {
+    // Regression: @lobehub/ui Slider uses @base-ui/react Slider without a DirectionProvider,
+    // so pointer math and thumb translate always run in LTR while inset-inline-start mirrors
+    // the thumb under dir=rtl — making right-drags move the thumb left.
+    const root = parse(source);
+    let sliderDirection: string | undefined;
+    root.walkRules((rule) => {
+      if (rule.parent !== root || rule.selector !== '.lobe-slider__control') return;
+      rule.walkDecls('direction', (decl) => {
+        sliderDirection = decl.value;
+      });
+    });
+
+    expect(sliderDirection).toBe('ltr');
+
+    // Companion discrete/level label grids must also stay LTR so option[0]..option[n-1]
+    // line up directly under the LTR slider track ends.
+    const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+    for (const relPath of [
+      'src/components/DiscreteSlider/index.tsx',
+      'src/features/ModelSwitchPanel/components/ControlsForm/LevelSlider.tsx',
+    ]) {
+      const file = readFileSync(path.join(repoRoot, relPath), 'utf8');
+      expect(file).toMatch(/dir=\{['"]ltr['"]\}/);
+    }
+  });
+
   it('leaves the v6 tabs and segmented indicators to their native direction-aware offsets', () => {
     expect(source).not.toContain('--active-tab-left');
     expect(source).not.toContain('--active-item-left');

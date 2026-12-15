@@ -329,6 +329,14 @@ html.desktop[data-window-fullscreen] body {
   background-color: var(--lobe-color-text-secondary);
 }
 
+/* Base UI Slider pointer drag, thumb centering translate, and keyboard arrows always run in LTR
+   because @lobehub/ui does not mount @base-ui/react's DirectionProvider. Keep every slider
+   control LTR under RTL documents so dragging right moves the thumb right (increasing value)
+   instead of mirroring via inset-inline-start. */
+.lobe-slider__control {
+  direction: ltr;
+}
+
 /* Override @lobehub/ui/theme.css font stacks so Vazirmatn stays active on both :root and nested
    [data-theme] scopes (e.g. ThemeScope / PrintTranscript), and Persian text inside non-fa locales
    or code blocks falls back to script-scoped 'Vazirmatn Persian'. */
