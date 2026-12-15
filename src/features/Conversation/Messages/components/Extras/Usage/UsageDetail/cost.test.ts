@@ -5,12 +5,18 @@ import { canShowUsageCost } from './cost';
 // The official provider only exists in the business build, where `lobehub` is official.
 vi.mock('@lobechat/business-const', () => ({
   BRANDING_PROVIDER: 'lobehub',
+  isManagedProviderId: (id: string) => id === 'cheapvibecode' || id === 'openrouter',
   isOfficialProvider: (id: string) => id === 'lobehub',
 }));
 
 describe('canShowUsageCost', () => {
   it('hides cost for the official provider', () => {
     expect(canShowUsageCost({ provider: 'lobehub' })).toBe(false);
+  });
+
+  it('hides USD cost for managed providers', () => {
+    expect(canShowUsageCost({ provider: 'cheapvibecode' })).toBe(false);
+    expect(canShowUsageCost({ provider: 'openrouter' })).toBe(false);
   });
 
   it('keeps cost for other providers', () => {

@@ -32,7 +32,7 @@ const SessionSearchBar = memo<{ mobile?: boolean }>(({ mobile }) => {
   return (
     <SearchBar
       allowClear
-      enableShortKey={!mobile}
+      enableShortKey={!mobile && !!hotkey}
       loading={!isLoaded || isValidating}
       placeholder={t('searchAgentPlaceholder')}
       shortKey={hotkey}

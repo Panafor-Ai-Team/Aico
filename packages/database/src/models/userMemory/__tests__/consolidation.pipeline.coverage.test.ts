@@ -10,6 +10,7 @@ import {
   userMemoriesDossiers,
   userMemoriesOperations,
   users,
+  userSettings,
 } from '../../../schemas';
 import type { LobeChatDatabase } from '../../../type';
 import { listConsolidatedUserIds, UserMemoryConsolidationModel } from '../consolidation';
@@ -104,6 +105,25 @@ describe('pipeline reads', () => {
     const ids = await listConsolidatedUserIds(serverDB);
     expect(ids).toEqual(expect.arrayContaining([userId, otherUserId]));
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('skips users who disabled memory or automatic extraction', async () => {
+    const mine = await createLegacy('scheduler backend', '2026-05-01');
+    const theirs = await createLegacy('scheduler panel', '2026-05-02', { owner: otherUserId });
+    await new UserMemoryConsolidationModel(serverDB, otherUserId).applyContextPlan(
+      'run_theirs',
+      planFor([theirs.context.id]),
+    );
+    await model.applyContextPlan('run_mine', planFor([mine.context.id]));
+
+    await serverDB.insert(userSettings).values([
+      { id: userId, memory: { autoExtract: false, enabled: true } },
+      { id: otherUserId, memory: { enabled: false } },
+    ]);
+
+    const ids = await listConsolidatedUserIds(serverDB);
+    expect(ids).not.toContain(userId);
+    expect(ids).not.toContain(otherUserId);
   });
 
   it('reads legacy rows by id, reporting a missing source id as null', async () => {

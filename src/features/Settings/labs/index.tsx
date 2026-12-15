@@ -1,7 +1,7 @@
 'use client';
 
 import { isDesktop } from '@lobechat/const';
-import { Alert, Flexbox, Switch, Tag, Tooltip } from '@lobehub/ui';
+import { Alert, Flexbox, Switch, Tag, toast, Tooltip } from '@lobehub/ui';
 import { Form, type FormFieldProps, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { FlaskConicalIcon } from 'lucide-react';
 import { memo } from 'react';
@@ -92,7 +92,11 @@ const LabsForm = memo(() => {
       <Switch
         checked={checkedByFlag[flag]}
         loading={!isPreferenceInit}
-        onChange={(next: boolean) => updateLab({ [flag]: next })}
+        onChange={(next: boolean) => {
+          void updateLab({ [flag]: next }).catch((error) => {
+            toast.error(error instanceof Error ? error.message : String(error));
+          });
+        }}
       />
     ),
     desc: noteI18nKey ? (

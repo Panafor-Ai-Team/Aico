@@ -15,12 +15,14 @@ import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
 import { completionSoundService } from '@/services/electron/completionSound';
 import { desktopNotificationService } from '@/services/electron/desktopNotification';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { isMacOS } from '@/utils/platform';
 
 const IMPORTED = 'imported';
 const IMPORT = 'import';
 
 export const DesktopNotificationSettings = () => {
   const { t } = useTranslation('setting');
+  const isMac = isMacOS();
   const soundToggleId = useId();
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
   const [settings, setSettings] = useState<CompletionSoundSettings>();
@@ -86,7 +88,7 @@ export const DesktopNotificationSettings = () => {
           <SettingsSectionSkeleton
             groups={[
               { rows: 3, titleWidth: 136 },
-              { rows: 1, titleWidth: 112 },
+              ...(isMac ? [{ rows: 1, titleWidth: 112 }] : []),
             ]}
           />
         )
@@ -172,41 +174,45 @@ export const DesktopNotificationSettings = () => {
               ],
               title: t('completionSound.title'),
             },
-            {
-              children: [
-                {
-                  children: (
-                    <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
-                      <Button
-                        icon={Play}
-                        title={t('completionSound.preview')}
-                        onClick={previewBanner}
-                      />
-                      <Segmented<CompletionSoundSettings['notificationSound']>
-                        disabled={busy}
-                        value={settings.notificationSound}
-                        options={[
-                          { label: t('completionSound.banner.system'), value: 'system' },
-                          { label: t('completionSound.banner.lobehub'), value: 'lobehub' },
-                        ]}
-                        onChange={(notificationSound) =>
-                          run(() => completionSoundService.setSettings({ notificationSound }))
-                        }
-                      />
-                    </Flexbox>
-                  ),
-                  desc: settings.systemSoundDisabled
-                    ? t('completionSound.banner.systemMuted')
-                    : t('completionSound.banner.desc'),
-                  label: (
-                    <SettingsSearchAnchor id={'notification-banner-sound'}>
-                      {t('completionSound.banner.label')}
-                    </SettingsSearchAnchor>
-                  ),
-                },
-              ],
-              title: t('completionSound.banner.title'),
-            },
+            ...(isMac
+              ? [
+                  {
+                    children: [
+                      {
+                        children: (
+                          <Flexbox horizontal align={'center'} gap={8} justify={'flex-end'}>
+                            <Button
+                              icon={Play}
+                              title={t('completionSound.preview')}
+                              onClick={previewBanner}
+                            />
+                            <Segmented<CompletionSoundSettings['notificationSound']>
+                              disabled={busy}
+                              value={settings.notificationSound}
+                              options={[
+                                { label: t('completionSound.banner.system'), value: 'system' },
+                                { label: t('completionSound.banner.lobehub'), value: 'lobehub' },
+                              ]}
+                              onChange={(notificationSound) =>
+                                run(() => completionSoundService.setSettings({ notificationSound }))
+                              }
+                            />
+                          </Flexbox>
+                        ),
+                        desc: settings.systemSoundDisabled
+                          ? t('completionSound.banner.systemMuted')
+                          : t('completionSound.banner.desc'),
+                        label: (
+                          <SettingsSearchAnchor id={'notification-banner-sound'}>
+                            {t('completionSound.banner.label')}
+                          </SettingsSearchAnchor>
+                        ),
+                      },
+                    ],
+                    title: t('completionSound.banner.title'),
+                  },
+                ]
+              : []),
           ]}
         />
       )}

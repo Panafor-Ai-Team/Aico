@@ -1,5 +1,6 @@
 'use client';
 
+import { getLocalizedBrandingName } from '@lobechat/business-const';
 import { Button, confirmModal, Icon, Switch, toast } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { HardDriveDownload } from 'lucide-react';
@@ -17,7 +18,7 @@ import { useUserStore } from '@/store/user';
 import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 const AdvancedActions = () => {
-  const { t } = useTranslation(['setting', 'common']);
+  const { i18n, t } = useTranslation(['setting', 'common']);
 
   const { hideDocs } = useServerConfigStore(featureFlagsSelectors);
   const enableBusinessFeatures = useServerConfigStore(serverConfigSelectors.enableBusinessFeatures);
@@ -34,9 +35,13 @@ const AdvancedActions = () => {
       content: t('danger.reset.confirm'),
       okButtonProps: { danger: true },
       okText: t('danger.reset.action'),
-      onOk: () => {
-        resetSettings();
-        toast.success(t('danger.reset.success'));
+      onOk: async () => {
+        try {
+          await resetSettings();
+          toast.success(t('danger.reset.success'));
+        } catch {
+          toast.error(t('danger.reset.action'));
+        }
       },
       title: t('danger.reset.title'),
     });
@@ -105,7 +110,9 @@ const AdvancedActions = () => {
             }}
           />
         ),
-        desc: t('analytics.telemetry.desc'),
+        desc: t('analytics.telemetry.desc', {
+          appName: getLocalizedBrandingName(i18n.language),
+        }),
         label: (
           <SettingsSearchAnchor id={'storage-telemetry'}>
             {t('analytics.telemetry.title')}

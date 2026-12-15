@@ -34,17 +34,19 @@ export class ProxyConfigValidator {
     }
 
     // Validate proxy server
-    if (!config.proxyServer?.trim()) {
+    const proxyServer = config.proxyServer?.trim();
+    if (!proxyServer) {
       errors.push('Proxy server is required when proxy is enabled');
-    } else if (!this.isValidHost(config.proxyServer)) {
+    } else if (!this.isValidHost(proxyServer)) {
       errors.push('Invalid proxy server format');
     }
 
     // Validate proxy port
-    if (!config.proxyPort?.trim()) {
+    const proxyPort = config.proxyPort?.trim();
+    if (!proxyPort) {
       errors.push('Proxy port is required when proxy is enabled');
     } else {
-      const port = parseInt(config.proxyPort, 10);
+      const port = parseInt(proxyPort, 10);
       if (isNaN(port) || port < 1 || port > 65_535) {
         errors.push('Proxy port must be a valid number between 1 and 65535');
       }

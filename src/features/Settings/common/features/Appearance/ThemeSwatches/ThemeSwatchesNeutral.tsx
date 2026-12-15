@@ -8,6 +8,8 @@ interface IProps {
   value?: NeutralColors;
 }
 
+const DEFAULT_SWATCH_COLOR = 'rgba(0, 0, 0, 0)';
+
 const ThemeSwatchesNeutral = memo<IProps>(({ value, onChange }) => {
   const { t } = useTranslation('color');
 
@@ -18,7 +20,7 @@ const ThemeSwatchesNeutral = memo<IProps>(({ value, onChange }) => {
 
   return (
     <ColorSwatches
-      value={value ? neutralColors[value] : undefined}
+      value={value ? neutralColors[value] : DEFAULT_SWATCH_COLOR}
       colors={[
         {
           color: 'rgba(0, 0, 0, 0)',

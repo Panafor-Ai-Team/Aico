@@ -459,6 +459,40 @@ describe('createCommonSlice', () => {
         expect(useUserStore.getState().preference).toEqual(DEFAULT_PREFERENCE);
       });
     });
+
+    it('reconciles drifted optimistic settings and preference on refreshUserState', async () => {
+      const confirmed: UserInitializationState = {
+        email: 'test@example.com',
+        isOnboard: true,
+        preference: { useCmdEnterToSend: false } as any,
+        settings: { general: { fontSize: 14 } },
+        userId: 'user-id',
+      };
+      vi.spyOn(userService, 'getUserState').mockResolvedValue(confirmed);
+
+      renderHook(() => useUserStore().useInitUserState(true, mockServerConfig), {
+        wrapper: withSWR,
+      });
+
+      await waitFor(() => {
+        expect(useUserStore.getState().isUserStateInit).toBeTruthy();
+      });
+
+      // Simulate an unpersisted optimistic write that drifted from confirmed server state
+      act(() => {
+        useUserStore.setState({
+          preference: { ...useUserStore.getState().preference, useCmdEnterToSend: true },
+          settings: { general: { fontSize: 20 } },
+        });
+      });
+
+      await act(async () => {
+        await useUserStore.getState().refreshUserState();
+      });
+
+      expect(useUserStore.getState().settings.general?.fontSize).toBe(14);
+      expect(useUserStore.getState().preference.useCmdEnterToSend).toBe(false);
+    });
   });
 
   describe('useCheckTrace', () => {

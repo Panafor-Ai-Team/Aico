@@ -118,6 +118,19 @@ describe('ProxyConfigValidator', () => {
         const result = ProxyConfigValidator.validate(config);
 
         expect(result.isValid).toBe(true);
+      });
+
+      it('should accept valid server and port with surrounding whitespace', () => {
+        const config: NetworkProxySettings = {
+          ...validConfig,
+          proxyPort: ' 8080 ',
+          proxyServer: '  proxy.example.com  ',
+        };
+
+        const result = ProxyConfigValidator.validate(config);
+
+        expect(result.isValid).toBe(true);
+        expect(result.errors).toHaveLength(0);
         expect(result.errors).toHaveLength(0);
       });
 

@@ -8,6 +8,7 @@ import {
   userMemoriesDossiers,
   userMemoriesOperations,
   users,
+  userSettings,
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { notTrashed } from '../../utils/softDelete';
@@ -114,7 +115,14 @@ export const listConsolidatedUserIds = async (db: LobeChatDatabase): Promise<str
     .selectDistinct({ userId: userMemoriesDossiers.userId })
     .from(userMemoriesDossiers)
     .innerJoin(users, eq(users.id, userMemoriesDossiers.userId))
-    .where(sql`COALESCE(${users.banned}, false) = false`);
+    .leftJoin(userSettings, eq(users.id, userSettings.id))
+    .where(
+      and(
+        sql`COALESCE(${users.banned}, false) = false`,
+        sql`COALESCE((${userSettings.memory} ->> 'enabled')::boolean, true) = true`,
+        sql`COALESCE((${userSettings.memory} ->> 'autoExtract')::boolean, true) = true`,
+      ),
+    );
   return rows.map((r) => r.userId).filter((id): id is string => !!id);
 };
 

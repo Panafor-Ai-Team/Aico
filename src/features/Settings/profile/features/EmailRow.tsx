@@ -14,6 +14,7 @@ import { electronSystemService } from '@/services/electron/system';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
+import { isProfileChangeEmailEnabled } from './isProfileChangeEmailEnabled';
 import ProfileRow from './ProfileRow';
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
@@ -82,6 +83,14 @@ const EmailRow = () => {
       setSaving(false);
     }
   }, [editValue, email, t]);
+
+  if (!isProfileChangeEmailEnabled()) {
+    return (
+      <ProfileRow anchor={'profile-email'} label={t('profile.email')}>
+        <Text>{email || '--'}</Text>
+      </ProfileRow>
+    );
+  }
 
   // Desktop OIDC and Better Auth sessions are not bridged, so change-email can only
   // be completed on the web app.

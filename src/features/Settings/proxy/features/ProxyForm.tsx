@@ -25,6 +25,14 @@ const isSupportedProxyType = (value?: string): value is (typeof PROXY_TYPES)[num
 
 const isValidProxyHost = (host: string) => IP_HOST_REGEX.test(host) || DOMAIN_HOST_REGEX.test(host);
 
+const normalizeProxyValues = (values: NetworkProxySettings): NetworkProxySettings => ({
+  ...values,
+  proxyPassword: values.proxyPassword?.trim() ?? values.proxyPassword,
+  proxyPort: values.proxyPort?.trim() ?? values.proxyPort,
+  proxyServer: values.proxyServer?.trim() ?? values.proxyServer,
+  proxyUsername: values.proxyUsername?.trim() ?? values.proxyUsername,
+});
+
 const isCompleteProxyConfig = (config: Partial<NetworkProxySettings>) => {
   if (!config.enableProxy) return true;
   if (!isSupportedProxyType(config.proxyType)) return false;
@@ -143,7 +151,7 @@ const ProxyForm = () => {
 
         if (next && !isCompleteProxyConfig(allValues)) return;
 
-        const valuesToSave = next ? allValues : { enableProxy: false };
+        const valuesToSave = next ? normalizeProxyValues(allValues) : { enableProxy: false };
         setProxySettings(valuesToSave).catch((error) => {
           form.setValue('enableProxy', !next);
           console.error('[ProxyForm] Failed to auto-save proxy switch:', error);
@@ -158,7 +166,7 @@ const ProxyForm = () => {
     const { valid } = await form.validate();
     // Validation error — fields surface their own inline messages.
     if (!valid) return;
-    const values = form.getValues();
+    const values = normalizeProxyValues(form.getValues());
 
     try {
       setIsSaving(true);
@@ -185,7 +193,7 @@ const ProxyForm = () => {
 
       const { valid } = await form.validate();
       if (!valid) return;
-      const values = form.getValues();
+      const values = normalizeProxyValues(form.getValues());
       const config: NetworkProxySettings = {
         ...proxySettings,
         ...values,

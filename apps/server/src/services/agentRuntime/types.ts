@@ -666,6 +666,8 @@ export interface OperationCreationParams {
    */
   llmExecutor?: AgentRunLlmExecutor;
   maxSteps?: number;
+  /** Effective memory effort level (`low` | `medium` | `high`) */
+  memoryEffort?: string;
   modelRuntimeConfig?: any;
   /** Marks the source claim non-rollbackable once deterministic runtime state is durable. */
   onInterventionPrepared?: () => void;

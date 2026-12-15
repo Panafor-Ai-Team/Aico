@@ -11,6 +11,8 @@ import { mentionPlainClassName } from '@/features/ChatInput/InputEditor/mentionS
 import { ReferArtboardNode } from '@/features/ChatInput/InputEditor/ReferArtboard/ReferArtboardNode';
 import { ReferDocumentNode } from '@/features/ChatInput/InputEditor/ReferDocument/ReferDocumentNode';
 import { ReferTopicNode } from '@/features/ChatInput/InputEditor/ReferTopic/ReferTopicNode';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 
 import { downloadPreviewImage } from '../../components/downloadPreviewImage';
 import { richTextImageRenderers } from './richTextImageRenderers';
@@ -35,6 +37,17 @@ const PREVIEW_OPTIONS = { onDownload: downloadPreviewImage };
 const RENDERERS = { ...richTextImageRenderers, ...richTextMentionRenderers };
 
 const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'chat' }) => {
+  const fontSize = useUserStore(userGeneralSettingsSelectors.fontSize);
+
+  const rendererStyle = useMemo(
+    () =>
+      ({
+        ...style,
+        ...(variant === 'chat' && fontSize ? { '--common-font-size': `${fontSize}px` } : undefined),
+      }) as CSSProperties,
+    [fontSize, variant],
+  );
+
   const value = useMemo(() => {
     if (!editorState || typeof editorState !== 'object') return null;
     if (Object.keys(editorState as Record<string, unknown>).length === 0) return null;
@@ -49,7 +62,7 @@ const RichTextMessage = memo<RichTextMessageProps>(({ editorState, variant = 'ch
         className={mentionPlainClassName}
         extraNodes={EXTRA_NODES}
         overrides={RENDERERS}
-        style={style}
+        style={rendererStyle}
         value={value}
         variant={variant}
       />

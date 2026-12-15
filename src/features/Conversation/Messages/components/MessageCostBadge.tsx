@@ -1,5 +1,5 @@
 import { type ModelPerformance, type ModelUsage } from '@lobechat/types';
-import { Center, createStaticStyles,Flexbox, Icon, Popover } from '@lobehub/ui';
+import { Center, createStaticStyles, Flexbox, Icon, Popover } from '@lobehub/ui';
 import { CoinsIcon } from 'lucide-react';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,6 +8,8 @@ import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
+import { useUserStore } from '@/store/user';
+import { userGeneralSettingsSelectors } from '@/store/user/selectors';
 import { type LooseTFunction } from '@/types/looseTranslation';
 import { formatNumber } from '@/utils/format';
 
@@ -152,6 +154,7 @@ interface MessageCostBadgeProps {
 const MessageCostBadge = memo<MessageCostBadgeProps>(
   ({ usage, metadata, performance, model, provider }) => {
     const { t } = useTranslation('chat');
+    const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
     const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit);
     const costModel = resolveCostModelId(model, metadata);
     const viaAuto = isRoutedModel(model, metadata);
@@ -165,7 +168,7 @@ const MessageCostBadge = memo<MessageCostBadgeProps>(
       [usage, performance, t],
     );
 
-    if (isShowCredit) return null;
+    if (!showMessageUsage || isShowCredit) return null;
     if (cost === undefined || cost <= 0) return null;
 
     const amount = formatMessageCostUsd(cost);

@@ -94,7 +94,7 @@ export class CommonActionImpl {
 
     // merge preference
     const isEmpty = Object.keys(data.preference || {}).length === 0;
-    const preference = isEmpty ? DEFAULT_PREFERENCE : data.preference;
+    const preference = isEmpty ? DEFAULT_PREFERENCE : merge(DEFAULT_PREFERENCE, data.preference);
 
     // if there is avatar or userId (from client DB), update it into user
     const user =
@@ -164,6 +164,26 @@ export class CommonActionImpl {
    */
   refreshUserState = async (): Promise<void> => {
     await this.#ensureUserState().revalidate();
+
+    // If a failed optimistic write mutated `settings` or `preference` locally while
+    // the server snapshot stayed identical (`merge` returned `undefined`), re-project
+    // from the confirmed `userState` so unsaved optimistic values are rolled back.
+    const state = this.#get();
+    const confirmed = state.userState;
+    if (!confirmed) return;
+
+    const confirmedSettings = confirmed.settings || {};
+    const confirmedPreference =
+      Object.keys(confirmed.preference || {}).length === 0
+        ? DEFAULT_PREFERENCE
+        : merge(DEFAULT_PREFERENCE, confirmed.preference);
+
+    if (
+      !isEqual(state.settings, confirmedSettings) ||
+      !isEqual(state.preference, confirmedPreference)
+    ) {
+      this.#set(this.#project(state, confirmed), false, n('userState/reconcile'));
+    }
   };
 
   updateAvatar = async (avatar: string): Promise<void> => {
@@ -273,7 +293,10 @@ export class CommonActionImpl {
               fullName: data.fullName,
               interests: data.interests,
               lastName: data.lastName,
-              preference: this.#get().preference,
+              preference:
+                Object.keys(data.preference || {}).length === 0
+                  ? DEFAULT_PREFERENCE
+                  : data.preference,
               settings: data.settings,
               username: data.username,
             },

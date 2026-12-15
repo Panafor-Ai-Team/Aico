@@ -9,6 +9,7 @@ import EmailRow from './EmailRow';
 
 const mocks = vi.hoisted(() => ({
   changeEmail: vi.fn(),
+  isProfileChangeEmailEnabled: vi.fn(() => true),
   toastError: vi.fn(),
   toastSuccess: vi.fn(),
 }));
@@ -47,6 +48,10 @@ vi.mock('@/store/user/selectors', () => ({
   },
 }));
 
+vi.mock('./isProfileChangeEmailEnabled', () => ({
+  isProfileChangeEmailEnabled: () => mocks.isProfileChangeEmailEnabled(),
+}));
+
 vi.mock('./ProfileRow', () => ({
   default: ({ action, children }: { action?: ReactNode; children?: ReactNode }) => (
     <div>
@@ -68,6 +73,7 @@ const submitEmail = async (value: string) => {
 describe('EmailRow', () => {
   beforeEach(() => {
     mocks.changeEmail.mockReset();
+    mocks.isProfileChangeEmailEnabled.mockReturnValue(true);
     mocks.toastError.mockReset();
     mocks.toastSuccess.mockReset();
   });
@@ -140,5 +146,14 @@ describe('EmailRow', () => {
     await waitFor(() => expect(screen.getByText('profile.emailInvalid')).toBeInTheDocument());
     expect(mocks.changeEmail).not.toHaveBeenCalled();
     expect(mocks.toastError).not.toHaveBeenCalled();
+  });
+
+  it('hides the update-email action when change-email is disabled for custom branding', () => {
+    mocks.isProfileChangeEmailEnabled.mockReturnValue(false);
+
+    render(<EmailRow />);
+
+    expect(screen.getByText('old@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('profile.updateEmail')).not.toBeInTheDocument();
   });
 });

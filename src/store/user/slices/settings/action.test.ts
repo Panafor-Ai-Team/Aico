@@ -194,6 +194,57 @@ describe('SettingsAction', () => {
       expect(userService.updateUserSettings).not.toHaveBeenCalled();
     });
 
+    it('should roll back and clear pending keys on a non-abort failure so later writes are not poisoned', async () => {
+      const { result } = renderHook(() => useUserStore());
+
+      vi.mocked(userService.updateUserSettings).mockRejectedValueOnce(new Error('403 forbidden'));
+
+      await act(async () => {
+        await expect(
+          result.current.setSettings({ systemAgent: { enableAutoReply: true } as any }),
+        ).rejects.toThrow('403 forbidden');
+      });
+
+      expect(result.current.settings.systemAgent).toBeUndefined();
+
+      vi.mocked(userService.updateUserSettings).mockClear();
+      await act(async () => {
+        await result.current.setSettings({ general: { fontSize: 18 } });
+      });
+
+      const payload = vi.mocked(userService.updateUserSettings).mock.lastCall?.[0];
+      expect(payload).toEqual({ general: { fontSize: 18 } });
+      expect(payload).not.toHaveProperty('systemAgent');
+    });
+
+    it('should resend an aborted reset-to-default on the next write', async () => {
+      const { result } = renderHook(() => useUserStore());
+
+      await act(async () => {
+        await result.current.setSettings({ memory: { enabled: false } });
+      });
+
+      vi.mocked(userService.updateUserSettings).mockImplementationOnce(
+        (_value, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(new Error('aborted')));
+          }),
+      );
+
+      const abortedReset = result.current
+        .setSettings({ memory: { enabled: true } })
+        .catch(() => {});
+
+      await act(async () => {
+        await result.current.setSettings({ general: { fontSize: 15 } });
+        await abortedReset;
+      });
+
+      const payload = vi.mocked(userService.updateUserSettings).mock.lastCall?.[0] as any;
+      expect(payload.general).toEqual(expect.objectContaining({ fontSize: 15 }));
+      expect(payload.memory).toEqual(expect.objectContaining({ enabled: true }));
+    });
+
     it('should keep legacy scalar system agent fields unchanged', async () => {
       const { result } = renderHook(() => useUserStore());
       const settingsWithLegacySystemAgent = {

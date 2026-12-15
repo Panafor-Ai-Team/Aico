@@ -221,7 +221,7 @@ const ApiKeyDetail: FC<ApiKeyDetailProps> = ({
                   disabled={!canEdit}
                   placeholder={t('apikey.display.neverExpires')}
                   type="date"
-                  value={apiKey.expiresAt?.toLocaleString() || t('apikey.display.neverExpires')}
+                  value={apiKey.expiresAt ? apiKey.expiresAt.toISOString() : null}
                   onSubmit={(expiresAt) => {
                     if (!canEdit || expiresAt === apiKey.expiresAt) return;
                     void onUpdate(apiKey.id, {

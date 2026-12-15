@@ -16,6 +16,8 @@ export const createPreferenceSlice = (set: Setter, get: () => UserStore, _api?: 
 export class PreferenceActionImpl {
   readonly #get: () => UserStore;
   readonly #set: Setter;
+  /** Tail of in-flight preference writes so rapid toggles land in call order. */
+  #preferenceWrite: Promise<unknown> | null = null;
 
   constructor(set: Setter, get: () => UserStore, _api?: unknown) {
     void _api;
@@ -36,12 +38,32 @@ export class PreferenceActionImpl {
   };
 
   updatePreference = async (preference: Partial<UserPreference>, action?: any): Promise<void> => {
-    const nextPreference = merge(this.#get().preference, preference);
+    const prevPreference = this.#get().preference;
+    const nextPreference = merge(prevPreference, preference);
     const userId = this.#get().user?.id;
 
     this.#set({ preference: nextPreference }, false, action || n('updatePreference'));
 
-    await userService.updatePreference(nextPreference);
+    // Send only the changed preference keys (server deep-merges against DB), and
+    // serialize concurrent writes so rapid toggles cannot commit out of order.
+    const previousWrite = this.#preferenceWrite;
+    const write = previousWrite
+      ? previousWrite.catch(() => {}).then(() => userService.updatePreference(preference))
+      : userService.updatePreference(preference);
+    this.#preferenceWrite = write;
+
+    try {
+      await write;
+    } catch (error) {
+      if (this.#preferenceWrite === write && this.#get().user?.id === userId) {
+        this.#set({ preference: prevPreference }, false, n('updatePreference/rollback'));
+      }
+      throw error;
+    } finally {
+      if (this.#preferenceWrite === write) {
+        this.#preferenceWrite = null;
+      }
+    }
 
     writeUserDisplaySnapshot(userId, {
       preference: nextPreference,

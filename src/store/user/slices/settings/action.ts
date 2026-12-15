@@ -34,11 +34,12 @@ export class UserSettingsActionImpl {
 
   /**
    * Top-level settings columns touched by a `setSettings` call whose server
-   * write has not succeeded yet. A later call aborts the in-flight one via
-   * `internal_createSignal`, so these columns must ride along on the next
-   * payload or the aborted change would silently never persist.
+   * write has not succeeded yet, mapped to their latest diff payload. A later
+   * call aborts the in-flight one via `internal_createSignal`, so these columns
+   * must ride along on the next payload (even if reset back to default) or the
+   * aborted change would silently never persist.
    */
-  readonly #pendingSettingKeys = new Set<string>();
+  readonly #pendingSettingPayloads = new Map<string, unknown>();
   /**
    * Tail of the in-flight `updateToolChannels` writes. Each write waits for the
    * previous one so rapid toggles/reorders land in call order — parallel
@@ -140,13 +141,18 @@ export class UserSettingsActionImpl {
         .catch(() => {});
       throw error;
     }
-    for (const key of Object.keys(columns)) this.#pendingSettingKeys.delete(key);
+    for (const key of Object.keys(columns)) this.#pendingSettingPayloads.delete(key);
     // Only the latest write refreshes: an intermediate refresh would pull a
     // value that a queued write is about to replace.
     if (this.#serviceModelWrite === write) await this.#get().refreshUserState();
   };
 
   resetSettings = async (): Promise<void> => {
+    const abortController = this.#get().updateSettingsSignal;
+    if (abortController && !abortController.signal.aborted) {
+      abortController.abort(MESSAGE_CANCEL_FLAT);
+    }
+    this.#pendingSettingPayloads.clear();
     await userService.resetUserSettings();
     await this.#get().refreshUserState();
   };
@@ -160,7 +166,7 @@ export class UserSettingsActionImpl {
     // in `#pendingSettingKeys`. Retrying the same change then diffs as "no
     // change", so only skip when nothing is still waiting to be persisted —
     // otherwise a retry would resolve without a request and look saved.
-    if (isEqual(prevSetting, nextSettings) && this.#pendingSettingKeys.size === 0) return;
+    if (isEqual(prevSetting, nextSettings) && this.#pendingSettingPayloads.size === 0) return;
 
     const diffs = difference(nextSettings, defaultSettings);
     const isEmptyObjectDiff = (value: unknown): boolean =>
@@ -269,15 +275,49 @@ export class UserSettingsActionImpl {
     // it. `#pendingSettingKeys` keeps every touched-but-not-yet-persisted
     // column in the payload until a write for it succeeds; the optimistic
     // local state already carries the aborted call's values.
-    for (const key of Object.keys(changedFields)) this.#pendingSettingKeys.add(key);
-    const payloadKeys = new Set(this.#pendingSettingKeys);
-    const payload = Object.fromEntries(
-      Object.entries(diffs).filter(([key]) => payloadKeys.has(key)),
-    ) as PartialDeep<UserSettings>;
+    for (const key of Object.keys(changedFields)) {
+      const value = (diffs as Record<string, unknown>)[key];
+      if (key in diffs && !isEmptyObjectDiff(value)) {
+        this.#pendingSettingPayloads.set(key, value);
+      }
+    }
+
+    const sentEntries = [...this.#pendingSettingPayloads.entries()];
+    const payload = Object.fromEntries(sentEntries);
+
+    if (sentEntries.length === 0) {
+      return;
+    }
 
     const abortController = this.#get().internal_createSignal();
-    await userService.updateUserSettings(payload, abortController.signal);
-    for (const key of payloadKeys) this.#pendingSettingKeys.delete(key);
+    try {
+      await userService.updateUserSettings(
+        payload as PartialDeep<UserSettings>,
+        abortController.signal,
+      );
+    } catch (error) {
+      if (!abortController.signal.aborted) {
+        // Non-abort failure (e.g. 403/500): clear pending entries so one rejected column
+        // does not poison future writes, and roll back optimistic state immediately.
+        for (const [key, value] of sentEntries) {
+          if (this.#pendingSettingPayloads.get(key) === value) {
+            this.#pendingSettingPayloads.delete(key);
+          }
+        }
+        if (this.#get().updateSettingsSignal === abortController) {
+          this.#set({ settings: prevSetting }, false, 'rollback_updateSettings');
+        }
+        await this.#get()
+          .refreshUserState()
+          .catch(() => {});
+      }
+      throw error;
+    }
+    for (const [key, value] of sentEntries) {
+      if (this.#pendingSettingPayloads.get(key) === value) {
+        this.#pendingSettingPayloads.delete(key);
+      }
+    }
     await this.#get().refreshUserState();
   };
 

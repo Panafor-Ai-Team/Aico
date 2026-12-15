@@ -1,4 +1,8 @@
-import { BRANDING_PROVIDER, isOfficialProvider } from '@lobechat/business-const';
+import {
+  BRANDING_PROVIDER,
+  isManagedProviderId,
+  isOfficialProvider,
+} from '@lobechat/business-const';
 
 interface UsageCostSource {
   /** Provider shown for the message, resolved from its model card. */
@@ -13,7 +17,10 @@ interface UsageCostSource {
 
 /**
  * Whether a message's usage may be shown as money (the cost view, per-token pricing, the `$`
- * footer). Usage served by the official provider is shown in tokens only.
+ * footer). Usage served by the official or managed provider is shown in tokens only here
+ * (managed π cost is shown by `MessageCostBadge`).
  */
-export const canShowUsageCost = ({ provider, serverDefault }: UsageCostSource) =>
-  !isOfficialProvider(serverDefault ? BRANDING_PROVIDER : provider);
+export const canShowUsageCost = ({ provider, serverDefault }: UsageCostSource) => {
+  const effectiveProvider = serverDefault ? BRANDING_PROVIDER : provider;
+  return !isOfficialProvider(effectiveProvider) && !isManagedProviderId(effectiveProvider);
+};

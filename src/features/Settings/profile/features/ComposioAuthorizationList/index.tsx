@@ -1,5 +1,6 @@
 import { COMPOSIO_APP_TYPES } from '@lobechat/const';
-import { Avatar, confirmModal, Flexbox, Tag } from '@lobehub/ui';
+import { ActionIcon, Avatar, confirmModal, Flexbox, Tag } from '@lobehub/ui';
+import { X } from 'lucide-react';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -51,10 +52,19 @@ const ComposioAuthItem = memo<ComposioAuthItemProps>(({ server }) => {
   };
 
   return (
-    <Tag closable onClose={handleRevoke}>
+    <Tag>
       <Flexbox horizontal align="center" gap={4} style={{ opacity: isRevoking ? 0.5 : 1 }}>
         {renderIcon()}
         {serverType?.label || server.label}
+        <ActionIcon
+          disabled={isRevoking}
+          icon={X}
+          size={12}
+          title={t('profile.authorizations.revoke.title', {
+            name: serverType?.label || server.label,
+          })}
+          onClick={handleRevoke}
+        />
       </Flexbox>
     </Tag>
   );

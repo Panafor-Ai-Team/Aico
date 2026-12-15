@@ -1,11 +1,14 @@
 import { type WorkflowContext } from '@upstash/workflow';
+import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
   type ConsolidationRoute,
   UserMemoryConsolidationModel,
 } from '@/database/models/userMemory/consolidation';
+import { userSettings } from '@/database/schemas';
 import { getServerDB } from '@/database/server';
+import { isUserMemoryEnabled } from '@/server/services/aico/userMemoryGate';
 import {
   applyDomainRound,
   CLASSIFY_BATCH,
@@ -67,6 +70,19 @@ export const consolidationHandler = async (context: WorkflowContext) => {
     );
     return { ...empty, mode: 'revert' as const, reverted, revertRunId };
   }
+
+  if (!isUserMemoryEnabled()) return empty;
+
+  const isEligible = await runStep(context, `${STEP}:check-user-settings`, async () => {
+    const [row] = await db
+      .select({ memory: userSettings.memory })
+      .from(userSettings)
+      .where(eq(userSettings.id, payload.userId))
+      .limit(1);
+    const memory = row?.memory as { autoExtract?: boolean; enabled?: boolean } | undefined;
+    return memory?.enabled !== false && memory?.autoExtract !== false;
+  });
+  if (!isEligible) return empty;
 
   const service = () =>
     new MemoryConsolidationService(db, payload.userId, runId, {

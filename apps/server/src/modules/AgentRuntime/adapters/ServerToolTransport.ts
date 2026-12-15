@@ -367,7 +367,9 @@ export class ServerToolTransport implements ToolTransport {
                 context.state.world?.agent?.agencyConfig?.localSandboxNetwork === true,
               evalMemory: context.state.plan?.eval?.memory,
               isEval: context.state.origin?.trigger === RequestTrigger.Eval,
-              memoryEffort: context.state.world?.agent?.chatConfig?.memory?.effort,
+              memoryEffort:
+                context.state.world?.agent?.chatConfig?.memory?.effort ??
+                context.state.world?.memoryEffort,
               memoryToolPermission: context.state.world?.agent?.chatConfig?.memory?.toolPermission,
               messageId: context.state.origin?.sourceMessageId,
               operationId,

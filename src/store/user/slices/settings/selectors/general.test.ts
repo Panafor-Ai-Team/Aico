@@ -45,16 +45,16 @@ describe('settingsSelectors', () => {
   });
 
   describe('showMessageUsage', () => {
-    it('is off when nothing was chosen', () => {
-      expect(userGeneralSettingsSelectors.showMessageUsage(initialState as UserStore)).toBe(false);
+    it('is on by default when nothing was chosen', () => {
+      expect(userGeneralSettingsSelectors.showMessageUsage(initialState as UserStore)).toBe(true);
     });
 
-    it('keeps it on for people who had the retired Advanced Tools switch on', () => {
+    it('returns false when explicitly turned off', () => {
       const s = merge(initialState, {
-        settings: { general: { isDevMode: true } },
+        settings: { general: { showMessageUsage: false } },
       }) as unknown as UserStore;
 
-      expect(userGeneralSettingsSelectors.showMessageUsage(s)).toBe(true);
+      expect(userGeneralSettingsSelectors.showMessageUsage(s)).toBe(false);
     });
 
     it('lets the explicit choice win over the retired switch', () => {

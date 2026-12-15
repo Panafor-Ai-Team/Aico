@@ -356,6 +356,8 @@ export interface AgentWorldSnapshot {
   expertise?: ExpertiseContextSnapshot;
   /** Multi-agent group roster (or bot-conversation fallback). */
   group?: AgentGroupConfig;
+  /** Effective memory effort level (`low` | `medium` | `high`) resolved from agent or user settings. */
+  memoryEffort?: string;
   /** Root instruction files of the bound project. */
   projectInstructions?: ProjectInstructionFile[];
   /** `none`: the context engine adds none of its own runtime prompt to this run. */
