@@ -3,6 +3,7 @@ const {
   AICO_EQUIVALENCES,
   createPgExecutor,
   formatReport,
+  PERMISSION_BRIDGE_SQL,
   readTracks,
   runDualJournal,
 } = require('./dualJournalRunner.cjs');
@@ -38,6 +39,7 @@ const runMigrations = async () => {
       tracks: readTracks(__dirname),
     });
     console.log(`[Database] dual-journal runner: ${formatReport(report)}`);
+    await connection.query(PERMISSION_BRIDGE_SQL);
     if (report.unknownRows.length > 0) {
       console.warn(
         '[Database] ledger rows matching no journal entry (created_at):',

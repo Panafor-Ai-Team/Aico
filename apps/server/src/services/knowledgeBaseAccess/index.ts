@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { and, eq, inArray, ne, or } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
 
 import {
   documents,
@@ -65,6 +65,7 @@ export const getUseLevelKnowledgeBaseIds = async (
         eq(resourcePermissions.workspaceId, workspaceId),
         eq(resourcePermissions.resourceType, 'knowledgeBase'),
         eq(resourcePermissions.accessLevel, 'use'),
+        sql`resource_permissions.user_id IS NULL`,
         // A permission row staged on a still-private KB is inert until the KB
         // is published — private KBs are creator-only regardless of the row.
         eq(knowledgeBases.visibility, 'public'),
@@ -97,6 +98,7 @@ export const getRestrictedKnowledgeBaseIds = async (
         eq(resourcePermissions.workspaceId, ctx.workspaceId),
         eq(resourcePermissions.resourceType, 'knowledgeBase'),
         eq(resourcePermissions.accessLevel, 'use'),
+        sql`resource_permissions.user_id IS NULL`,
         // A `use` row staged while the KB is still private must not leak into
         // member-facing filters: the private KB is already creator-only, and
         // filtering here would also hide its files from open KBs they share.

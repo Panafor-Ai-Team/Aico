@@ -68,6 +68,8 @@ export const readTracks: (rootDir: string) => MigrationTrack[] = impl.readTracks
 /** Folder names of the two journals, in the order they apply. */
 export const TRACK_FOLDERS: ReadonlyArray<{ folder: string; name: string }> = impl.TRACK_FOLDERS;
 
+export const PERMISSION_BRIDGE_SQL: string = impl.PERMISSION_BRIDGE_SQL;
+
 /** Upstream tags already satisfied by an Aico ledger row (tag → that row's `when`). */
 export const AICO_EQUIVALENCES: Readonly<Record<string, number>> = impl.AICO_EQUIVALENCES;
 

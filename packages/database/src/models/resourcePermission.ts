@@ -1,4 +1,4 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 
 import type { PermissionResourceType, ResourceAccessLevel } from '../schemas';
 import { getDefaultResourceAccessLevel, resourcePermissions } from '../schemas';
@@ -22,6 +22,7 @@ export class ResourcePermissionModel {
       eq(resourcePermissions.workspaceId, this.workspaceId),
       eq(resourcePermissions.resourceType, resourceType),
       eq(resourcePermissions.resourceId, resourceId),
+      sql`"user_id" IS NULL`,
     );
 
   /** The explicitly stored Workspace access level, if one exists. */
@@ -67,6 +68,7 @@ export class ResourcePermissionModel {
       })
       .onConflictDoUpdate({
         set: { accessLevel, createdBy, updatedAt: new Date() },
+        targetWhere: sql`"user_id" IS NULL`,
         target: [
           resourcePermissions.workspaceId,
           resourcePermissions.resourceType,

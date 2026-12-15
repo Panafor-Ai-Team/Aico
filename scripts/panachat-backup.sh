@@ -77,11 +77,11 @@ Usage: panachat-backup.sh [options]
 
 Options:
   --reason <daily|pre-deploy|manual>   Tag for this run (default: manual)
-  --restore <file.sql.gz>              Restore a SQL dump into running Postgres
+  --restore <file.sql.gz>              Restore into a separate, empty database created from template0
   --install-cron                       Install daily 03:00 user crontab entry
   --list                               List backup files
   --prune-only                         Only apply retention (no new dump)
-  --strict                             Fail if Postgres is not running
+  --strict                             Require Postgres and verify both named volumes before deploy
   -h, --help                           Show help
 
 Postgres / Redis / RustFS storage (moz local):
@@ -152,7 +152,17 @@ case "$REASON" in
     ;;
 esac
 
-if [[ "${MOZ_SKIP_BACKUP:-}" == "1" && -z "$RESTORE_FILE" ]]; then
+REQUIRE_DEPLOY_BACKUP=0
+if [[ "$REASON" == pre-deploy && "$STRICT" == 1 && -z "$RESTORE_FILE" ]]; then
+  REQUIRE_DEPLOY_BACKUP=1
+  # Local recovery overrides must never turn a production backup into a no-op.
+  if [[ "${MOZ_SKIP_BACKUP:-}" == 1 ]]; then
+    echo "Error: cannot skip a required pre-deploy backup" >&2
+    exit 1
+  fi
+  MOZ_ALLOW_EMPTY_BACKUP=0
+  MOZ_ALLOW_TMPFS_PGDATA=0
+elif [[ "${MOZ_SKIP_BACKUP:-}" == "1" && -z "$RESTORE_FILE" ]]; then
   echo "==> Backup skipped (MOZ_SKIP_BACKUP=1)"
   exit 0
 fi
@@ -205,6 +215,16 @@ postgres_running() {
   container_running "$POSTGRES_CONTAINER"
 }
 
+# Check the configured named volume at the actual Docker mount point.
+require_backup_volume() {
+  local container="$1" destination="$2" expected="$3" actual
+  actual="$(docker inspect --format "{{range .Mounts}}{{if eq .Destination \"$destination\"}}{{.Name}}{{end}}{{end}}" "$container")" || return 1
+  if [[ -z "$actual" || "$actual" != "$expected" ]]; then
+    echo "Error: unexpected storage at $container:$destination. Check the mounted volume before deploying." >&2
+    return 1
+  fi
+}
+
 # Archive the RustFS volume as rustfs/… into $1. Exit 2 = volume has no files.
 # Prefer exec into the running RustFS container: no new container, no network.
 # A wedged dockerd can drop docker0 and lose exit events of new containers, so
@@ -213,17 +233,18 @@ archive_rustfs_volume() {
   local out="$1"
   # shellcheck disable=SC2016
   local pack='first="$(find "$1" -type f ! -path "*/.*" -print -quit)" || exit 1
-    [ -n "$first" ] || exit 2
+    [ -n "$first" ] || [ "${2:-0}" = 1 ] || exit 2
     d="$(mktemp -d)" && ln -s "$1" "$d/rustfs" && tar -C "$d" -chzf - rustfs; rc=$?; rm -rf "$d"; [ "$rc" = 0 ]'
   if container_running "$RUSTFS_CONTAINER"; then
     echo "    via: docker exec $RUSTFS_CONTAINER"
-    timeout "$DOCKER_TIMEOUT" docker exec "$RUSTFS_CONTAINER" sh -c "$pack" sh /data >"$out"
+    timeout "$DOCKER_TIMEOUT" docker exec "$RUSTFS_CONTAINER" sh -c "$pack" sh /data "$REQUIRE_DEPLOY_BACKUP" >"$out"
     return
   fi
   # Only fall back to the legacy bind when Docker confirms the named volume is absent.
   local volumes
   volumes="$(docker volume ls --format '{{.Name}}')" || return 1
   if ! grep -Fxq "$RUSTFS_VOLUME_NAME" <<<"$volumes"; then
+    if (( REQUIRE_DEPLOY_BACKUP )); then return 1; fi
     local legacy="$PANACHAT_DATA_DIR/rustfs" first_file
     [[ -d "$legacy" ]] || return 2
     first_file="$(find "$legacy" -type f ! -path '*/.*' -print -quit)" || return 1
@@ -233,7 +254,7 @@ archive_rustfs_volume() {
   fi
   echo "    via: docker run alpine (--network none)"
   timeout "$DOCKER_TIMEOUT" docker run --rm --network none -v "$RUSTFS_VOLUME_NAME:/rustfs:ro" \
-    alpine sh -c "$pack" sh /rustfs >"$out"
+    alpine sh -c "$pack" sh /rustfs "$REQUIRE_DEPLOY_BACKUP" >"$out"
 }
 
 fingerprint_file() {
@@ -259,9 +280,12 @@ postgres_user_count() {
 
 # Refuse dumps that would archive a known-bad empty/tmpfs DB as if it were healthy.
 assert_postgres_safe_to_dump() {
-  local fstype live_users fp_users
+  local fstype="$1" live_users="$2" fp_users
 
-  fstype="$(postgres_pgdata_fstype)"
+  if (( REQUIRE_DEPLOY_BACKUP )) && [[ ! "$live_users" =~ ^[0-9]+$ || -z "$fstype" || "$fstype" == unknown ]]; then
+    echo "Error: could not verify the database user count or storage before deployment" >&2
+    return 1
+  fi
   if moz_should_refuse_tmpfs_dump "$fstype" "${MOZ_ALLOW_TMPFS_PGDATA:-0}"; then
     cat >&2 <<EOF
 Error: refusing backup — Postgres PGDATA is on $fstype (empty RAM disk).
@@ -276,7 +300,6 @@ EOF
     echo "==> Warning: PGDATA is $fstype — dumping anyway (MOZ_ALLOW_TMPFS_PGDATA=1)"
   fi
 
-  live_users="$(postgres_user_count)"
   fp_users="$(load_fingerprint_users || true)"
   if moz_should_refuse_empty_backup "$live_users" "$fp_users" "${MOZ_ALLOW_EMPTY_BACKUP:-0}"; then
     cat >&2 <<EOF
@@ -298,7 +321,7 @@ EOF
 
 restore_sql_dump() {
   local file="$1"
-  local live_users fstype
+  local live_users fstype check_empty
 
   if [[ -z "$file" ]]; then
     echo "Error: --restore requires a .sql.gz path" >&2
@@ -326,21 +349,39 @@ EOF
     exit 1
   fi
 
-  live_users="$(postgres_user_count)"
-  echo "==> Restoring into $POSTGRES_CONTAINER / db=$LOBE_DB_NAME"
-  echo "    File:   $file"
-  echo "    Volume: $POSTGRES_VOLUME_NAME (fs=$fstype)"
-  echo "    Live users before restore: $live_users"
-  echo "    Note: dump is applied on top of the current DB (not a full wipe)."
-  echo "    For a clean slate: moz -k && docker volume rm $POSTGRES_VOLUME_NAME && MOZ_ALLOW_EMPTY_DB=1 moz -d"
-  echo "                       then re-run this restore."
+  if [[ ! -s "$file" ]] || { [[ "$file" == *.sql.gz ]] && ! gzip -t -- "$file"; }; then
+    echo "Error: missing data or invalid compressed SQL archive" >&2
+    exit 1
+  fi
 
+  # The default ParadeDB template can already contain schemas in the dump.
+  # Check inside the restore transaction. Never apply a partial dump to a
+  # populated target or suggest deleting the current database to make it fit.
+  check_empty="$(cat <<'SQL'
+DO $guard$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_namespace
+    WHERE nspname NOT IN ('public', 'information_schema') AND nspname !~ '^pg_'
+  ) OR EXISTS (
+    SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace
+  ) OR EXISTS (
+    SELECT 1 FROM pg_extension WHERE extname <> 'plpgsql'
+  ) THEN
+    RAISE EXCEPTION 'Restore needs a separate empty database created from template0. Keep the existing database intact.';
+  END IF;
+END
+$guard$;
+SQL
+)"
+  echo "==> Restoring into $POSTGRES_CONTAINER / db=$LOBE_DB_NAME"
+  echo "    Volume: $POSTGRES_VOLUME_NAME (fs=$fstype)"
+  local -a restore=(docker exec -i "$POSTGRES_CONTAINER" psql -X -U postgres -d "$LOBE_DB_NAME"
+    -v ON_ERROR_STOP=1 --single-transaction --command="$check_empty" --file=-)
   if [[ "$file" == *.sql.gz ]]; then
-    gunzip -c "$file" | docker exec -i "$POSTGRES_CONTAINER" \
-      psql -U postgres -d "$LOBE_DB_NAME" -v ON_ERROR_STOP=1
+    gzip -dc -- "$file" | "${restore[@]}"
   else
-    docker exec -i "$POSTGRES_CONTAINER" \
-      psql -U postgres -d "$LOBE_DB_NAME" -v ON_ERROR_STOP=1 <"$file"
+    "${restore[@]}" <"$file"
   fi
 
   live_users="$(postgres_user_count)"
@@ -486,6 +527,11 @@ create_backup() {
     exit 1
   fi
 
+  if (( REQUIRE_DEPLOY_BACKUP )); then
+    require_backup_volume "$POSTGRES_CONTAINER" /var/lib/postgresql/data "$POSTGRES_VOLUME_NAME"
+    require_backup_volume "$RUSTFS_CONTAINER" /data "$RUSTFS_VOLUME_NAME"
+  fi
+
   if ! postgres_running; then
     if (( STRICT == 1 )); then
       echo "Error: Postgres container '$POSTGRES_CONTAINER' is not running" >&2
@@ -509,9 +555,9 @@ EOF
       echo "⚠️  Postgres not running — skipped SQL dump (start stack with: moz)"
     fi
   else
-    assert_postgres_safe_to_dump
     live_users="$(postgres_user_count)"
     fstype="$(postgres_pgdata_fstype)"
+    assert_postgres_safe_to_dump "$fstype" "$live_users"
     echo "==> Dumping database '$LOBE_DB_NAME' from $POSTGRES_CONTAINER"
     local sql_tmp
     sql_tmp="$(mktemp "${sql_path}.partial.XXXXXX")"
@@ -520,12 +566,25 @@ EOF
       echo "Error: database dump failed" >&2
       return 1
     fi
+    # Read to EOF to verify gzip's checksum as well as pg_dump's end marker.
+    # PostgreSQL can append a short \unrestrict command after the marker.
+    if (( REQUIRE_DEPLOY_BACKUP )) && ! gzip -dc -- "$sql_tmp" | tail -c 4096 |
+      LC_ALL=C grep -aFx -- '-- PostgreSQL database dump complete' >/dev/null; then
+      rm -f "$sql_tmp"
+      echo "Error: incomplete or unreadable pre-deploy database dump" >&2
+      return 1
+    fi
     mv "$sql_tmp" "$sql_path"
     echo "    SQL: $(basename "$sql_path") ($(du -h "$sql_path" | awk '{print $1}'))"
   fi
 
   archive_rustfs_volume "$rustfs_path" || rustfs_rc=$?
+  if (( REQUIRE_DEPLOY_BACKUP && rustfs_rc == 2 )); then rustfs_rc=1; fi
   if [[ $rustfs_rc -eq 0 && ! -s "$rustfs_path" ]]; then rustfs_rc=1; fi
+  if (( REQUIRE_DEPLOY_BACKUP && rustfs_rc == 0 )) && ! tar -tzf "$rustfs_path" rustfs/ >/dev/null; then
+    echo "Error: unreadable pre-deploy RustFS archive or missing rustfs directory" >&2
+    rustfs_rc=1
+  fi
   if [[ $rustfs_rc -eq 0 ]]; then
     rustfs_archived=1
   else
@@ -580,9 +639,9 @@ fi
 
 RUSTFS_FAILED=0
 create_backup
-prune_backups
-list_backups
 if [[ $RUSTFS_FAILED -eq 1 ]]; then
   echo "Error: backup incomplete — RustFS uploads were not archived (see above)" >&2
   exit 1
 fi
+prune_backups
+list_backups

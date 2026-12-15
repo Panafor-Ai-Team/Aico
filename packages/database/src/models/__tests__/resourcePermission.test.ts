@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { sql, TransactionRollbackError } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
@@ -10,6 +11,7 @@ import {
 } from '../../schemas';
 import type { LobeChatDatabase } from '../../type';
 import { ResourcePermissionModel } from '../resourcePermission';
+import { WorkspaceMemberModel } from '../workspaceMember';
 
 const serverDB: LobeChatDatabase = await getTestDB();
 
@@ -100,6 +102,51 @@ describe('ResourcePermissionModel', () => {
     const otherWs = new ResourcePermissionModel(serverDB, wsId2);
     expect(await otherWs.getAccessLevel('agent', agentId)).toBeNull();
     expect(await model.getAccessLevel('agentGroup', agentId)).toBeNull();
+  });
+
+  it('keeps workspace writes and individual grants separate across the 0147 index change', async () => {
+    // Roll back the index change too, so the other tests still use the legacy schema.
+    try {
+      await serverDB.transaction(async (tx) => {
+        const db = tx as LobeChatDatabase;
+        const permissions = new ResourcePermissionModel(db, wsId);
+        const members = new WorkspaceMemberModel(db, ownerId);
+        const memberId = 'rp-bridge-member';
+        await tx.insert(users).values({ id: memberId });
+        await members.addMember({ userId: memberId, workspaceId: wsId });
+        await permissions.setAccessLevel('agent', agentId, 'edit', ownerId);
+        await tx.execute(
+          sql`ALTER TABLE resource_permissions ADD COLUMN IF NOT EXISTS user_id text`,
+        );
+        await tx.execute(sql`DROP INDEX resource_permissions_workspace_resource_unique`);
+        await tx.execute(sql`
+          CREATE UNIQUE INDEX resource_permissions_workspace_resource_unique
+            ON resource_permissions (workspace_id, resource_type, resource_id) WHERE user_id IS NULL
+        `);
+        await permissions.setAccessLevel('agent', agentId, 'view', ownerId);
+        await tx.execute(sql`
+          INSERT INTO resource_permissions (workspace_id, resource_type, resource_id, user_id, access_level)
+          VALUES (${wsId}, 'agent', ${agentId}, ${memberId}, 'edit'),
+                 (${wsId}, 'agent', 'only-member', ${memberId}, 'edit'),
+                 (${wsId2}, 'agent', ${agentId}, ${memberId}, 'edit')
+        `);
+        expect(await permissions.getAccessLevel('agent', 'only-member')).toBeNull();
+        await permissions.setAccessLevel('agent', agentId, 'use', ownerId);
+        expect(await permissions.getAccessLevel('agent', agentId)).toBe('use');
+        expect(await tx.select().from(resourcePermissions)).toHaveLength(4);
+        await members.removeMember(wsId, memberId);
+        expect(await tx.select().from(resourcePermissions)).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ accessLevel: 'use', workspaceId: wsId }),
+            expect.objectContaining({ accessLevel: 'edit', workspaceId: wsId2 }),
+          ]),
+        );
+        expect(await tx.select().from(resourcePermissions)).toHaveLength(2);
+        tx.rollback();
+      });
+    } catch (error) {
+      if (!(error instanceof TransactionRollbackError)) throw error;
+    }
   });
 
   it('removeAll clears every row of a resource', async () => {

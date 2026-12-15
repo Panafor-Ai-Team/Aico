@@ -11,6 +11,7 @@ import { Pool as NodePool } from 'pg';
 import { serverDBEnv } from '@/config/db';
 
 import { isOptionalPgSearchMigration } from '../../../../scripts/migrateServerDB/bm25Compatibility';
+import { PERMISSION_BRIDGE_SQL } from '../../../../scripts/migrateServerDB/dualJournal/runner';
 import * as schema from '../schemas';
 import type { LobeChatDatabase } from '../type';
 
@@ -52,6 +53,7 @@ export const getTestDB = async (): Promise<LobeChatDatabase> => {
         executor: runner.createPgExecutor(connection),
         tracks: runner.readTracks(migrationsRoot),
       });
+      await connection.query(PERMISSION_BRIDGE_SQL);
     } finally {
       connection.release();
     }
@@ -91,5 +93,6 @@ export const getTestDB = async (): Promise<LobeChatDatabase> => {
     );
   }
 
+  await testClientDB.execute(sql.raw(PERMISSION_BRIDGE_SQL));
   return testClientDB as unknown as LobeChatDatabase;
 };

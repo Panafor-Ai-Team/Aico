@@ -299,7 +299,12 @@ const formatPlan = (plan) => {
   ].join(' ');
 };
 
+// Expand only. Migration 0147 adds the FK and splits the index after old writers drain.
+const PERMISSION_BRIDGE_SQL =
+  'ALTER TABLE resource_permissions ADD COLUMN IF NOT EXISTS user_id text';
+
 module.exports = {
+  PERMISSION_BRIDGE_SQL,
   AICO_EQUIVALENCES,
   createPgExecutor,
   DualJournalMigrationError,

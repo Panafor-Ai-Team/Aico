@@ -218,9 +218,11 @@ describe('control-plane CI/CD wiring', () => {
     const script = read('scripts/panachat-deploy-remote.sh');
     const backup = read('scripts/panachat-backup.sh');
 
-    // Deploy script pins the backup to this stack's infra env…
+    // Strict deployments pass the validated settings without reparsing the host file.
+    expect(script).toContain('export PANACHAT_INFRA_ENV_FILE="$INFRA_ENV_FILE"');
+    expect(script).toContain('local backup_env="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"');
     expect(script).toContain(
-      'export PANACHAT_INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"',
+      'PANACHAT_INFRA_ENV_FILE="$backup_env" "$ROOT/scripts/panachat-backup.sh"',
     );
     // …and the backup script must not hardcode the prod $DEPLOY_DIR/.env.
     expect(backup).toContain('local envf="${PANACHAT_INFRA_ENV_FILE:-$DEPLOY_DIR/.env}"');

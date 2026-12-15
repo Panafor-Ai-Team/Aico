@@ -8,6 +8,7 @@ import {
   AICO_EQUIVALENCES,
   createPgExecutor,
   formatReport,
+  PERMISSION_BRIDGE_SQL,
   readTracks,
   runDualJournal,
 } from './dualJournal/runner';
@@ -67,6 +68,7 @@ const runDualJournalMigrations = async () => {
         tracks,
       });
     });
+    await connection.query(PERMISSION_BRIDGE_SQL);
     console.log('[Database] dual-journal runner: %s', formatReport(report));
     if (report.skipped.length > 0) {
       console.warn(

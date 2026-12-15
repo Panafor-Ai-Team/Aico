@@ -153,6 +153,7 @@ RUN set -eux; \
 ## independent of the ones before it), ownership set via --chown instead of
 ## `chown -R`, which would duplicate the whole tree into another layer.
 FROM busybox:latest
+LABEL io.panafor.permission-schema="bridge"
 
 COPY --link --from=base /distroless/ /
 

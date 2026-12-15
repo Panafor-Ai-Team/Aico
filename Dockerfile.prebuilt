@@ -4,6 +4,7 @@
 #   docker build -f Dockerfile.prebuilt -t aico/lobehub:local .
 
 FROM node:24-slim
+LABEL io.panafor.permission-schema="bridge"
 
 WORKDIR /app
 

@@ -1,5 +1,5 @@
 import { INVITATION_EXPIRY_DAYS } from '@lobechat/const';
-import { and, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { nanoid } from 'nanoid/non-secure';
 
 import { devices } from '../schemas/device';
@@ -76,16 +76,21 @@ export class WorkspaceMemberModel {
       )
       .returning({ deviceId: devices.deviceId });
 
-    await this.db
-      .update(workspaceMembers)
-      .set({ deletedAt: new Date() })
-      .where(
-        and(
-          eq(workspaceMembers.workspaceId, workspaceId),
-          eq(workspaceMembers.userId, userId),
-          isNull(workspaceMembers.deletedAt),
-        ),
-      );
+    await this.db.transaction(async (tx) => {
+      await tx
+        .update(workspaceMembers)
+        .set({ deletedAt: new Date() })
+        .where(
+          and(
+            eq(workspaceMembers.workspaceId, workspaceId),
+            eq(workspaceMembers.userId, userId),
+            isNull(workspaceMembers.deletedAt),
+          ),
+        );
+      await tx.execute(sql`
+        DELETE FROM resource_permissions WHERE workspace_id = ${workspaceId} AND user_id = ${userId}
+      `);
+    });
 
     // Surfaced so callers can best-effort unenroll any still-connected gateway
     // socket for these devices: deleting the row alone also removes it from the
