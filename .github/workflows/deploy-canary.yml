@@ -1,7 +1,7 @@
 name: Deploy Panachat Canary
 
-# Build ghcr.io/<owner>/panachat and panachat-control-plane on every push
-# to canary, then SSH-deploy chat (blue-green) + restart the admin panel.
+# Dispatch only. Tag the bridge by commit so it cannot replace the canary tags.
+# Deployment is a separate, explicit step after rehearsal.
 #
 # Required secrets:
 #   DEPLOY_HOST, DEPLOY_USER, DEPLOY_SSH_KEY
@@ -16,14 +16,12 @@ name: Deploy Panachat Canary
 # Package visibility: workflow attempts to set the GHCR package to private
 # after push (public GitHub repo does not mean a public image).
 on:
-  push:
-    branches: [canary]
   workflow_dispatch:
     inputs:
       skip_deploy:
         description: 'Build/push only (skip SSH deploy)'
         type: boolean
-        default: false
+        default: true
       image_transfer:
         description: 'How images reach the host: auto = over SSH only when the host cannot reach ghcr.io'
         type: choice
@@ -76,7 +74,7 @@ jobs:
   build:
     name: Build and push Panachat image
     concurrency:
-      group: deploy-canary-chat-image
+      group: build-permission-bridge-chat
       cancel-in-progress: true
     runs-on: ubuntu-latest
     outputs:
@@ -124,7 +122,6 @@ jobs:
           tags: |
             type=raw,value=${{ steps.vars.outputs.sha_short }}
             type=raw,value=${{ steps.vars.outputs.sha }}
-            type=raw,value=canary
           labels: |
             org.opencontainers.image.title=panachat
             org.opencontainers.image.source=${{ github.repositoryUrl }}
@@ -171,7 +168,7 @@ jobs:
   build-control-plane:
     name: Build and push control-plane image
     concurrency:
-      group: deploy-canary-control-plane-image
+      group: build-permission-bridge-control-plane
       cancel-in-progress: true
     runs-on: ubuntu-latest
     outputs:
@@ -207,7 +204,6 @@ jobs:
           images: ${{ steps.vars.outputs.image }}
           tags: |
             type=raw,value=${{ steps.vars.outputs.sha_short }}
-            type=raw,value=canary
           labels: |
             org.opencontainers.image.title=panachat-control-plane
             org.opencontainers.image.source=${{ github.repositoryUrl }}
