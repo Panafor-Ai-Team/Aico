@@ -4,16 +4,19 @@ import {
   MANAGED_EMBEDDING_MODEL,
 } from '@lobechat/business-const';
 
-import type { EnabledProviderWithModels } from '@/types/aiProvider';
+type ProviderWithModelsLike = {
+  children: { id: string }[];
+  id: string;
+};
 
 /**
  * Drop the models `isHidden` leaves out, and any provider left without a model.
  * Returns the list unchanged (same reference) when nothing is hidden.
  */
-export const filterHiddenModels = (
-  enabledList: EnabledProviderWithModels[],
+export const filterHiddenModels = <T extends ProviderWithModelsLike>(
+  enabledList: T[],
   isHidden?: (modelId: string, providerId: string) => boolean,
-): EnabledProviderWithModels[] => {
+): T[] => {
   if (!isHidden) return enabledList;
 
   let changed = false;
@@ -29,7 +32,7 @@ export const filterHiddenModels = (
 };
 
 /** Cached and host-supplied lists can still contain retired generation models. */
-export const filterRetiredManagedModels = (list: EnabledProviderWithModels[]) =>
+export const filterRetiredManagedModels = <T extends ProviderWithModelsLike>(list: T[]): T[] =>
   filterHiddenModels(list, (model, provider) =>
     provider === DEFAULT_EMBEDDING_PROVIDER
       ? model !== MANAGED_EMBEDDING_MODEL

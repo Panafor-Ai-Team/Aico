@@ -257,13 +257,51 @@ describe('useEnabledChatModels', () => {
       expect(ORG_MODEL_ACCESS_REFRESH_INTERVAL).toBeGreaterThan(0);
     });
 
-    it('does not poll org access in personal mode (catalog fetch is one-shot)', async () => {
+    it('drops removed or platform-disabled models in personal mode once the live catalog loads', async () => {
+      useAiInfraStore.mockImplementation((selector: any) =>
+        selector({
+          enabledChatModelList: [
+            {
+              children: [
+                { id: 'glm-5.3-flash' },
+                { id: 'removed-model' },
+                { id: 'disabled-by-admin' },
+              ],
+              id: 'cheapvibecode',
+              name: 'CVC',
+              source: 'builtin',
+            },
+          ],
+        }),
+      );
+      useClientDataSWR.mockImplementation((key: unknown) => {
+        if (key === 'aico-provider-status') return { data: { managed: true } };
+        if (Array.isArray(key) && key[0] === 'aico-managed-model-catalog') {
+          return {
+            data: [
+              { enabled: true, id: 'glm-5.3-flash', type: 'chat' },
+              { enabled: false, id: 'disabled-by-admin', type: 'chat' },
+            ],
+          };
+        }
+        return { data: undefined };
+      });
+
+      const { useEnabledChatModels } = await import('./useEnabledChatModels');
+      const { result } = renderHook(() => useEnabledChatModels());
+
+      expect(result.current).toHaveLength(1);
+      expect(result.current[0].children.map((m) => m.id)).toEqual(['glm-5.3-flash']);
+    });
+
+    it('does not poll org access in personal mode, but polls the managed catalog for removals', async () => {
       useClientDataSWR.mockImplementation((key: unknown) => {
         if (key === 'aico-provider-status') return { data: { managed: true } };
         return { data: undefined };
       });
 
-      const { useEnabledChatModels } = await import('./useEnabledChatModels');
+      const { ORG_MODEL_ACCESS_REFRESH_INTERVAL, useEnabledChatModels } =
+        await import('./useEnabledChatModels');
       renderHook(() => useEnabledChatModels());
 
       const allowedKeys = useClientDataSWR.mock.calls.filter(
@@ -273,7 +311,7 @@ describe('useEnabledChatModels', () => {
       const catalogConfig = useClientDataSWR.mock.calls.find(
         (args) => Array.isArray(args[0]) && args[0][0] === 'aico-managed-model-catalog',
       )?.[2];
-      expect(catalogConfig?.refreshInterval).toBeUndefined();
+      expect(catalogConfig?.refreshInterval).toBe(ORG_MODEL_ACCESS_REFRESH_INTERVAL);
     });
   });
 

@@ -3,6 +3,11 @@ import type { ScreenCaptureAgentOption } from '@lobechat/electron-client-ipc';
 import { agentDisplayName } from '@lobechat/types';
 
 import { isGeneratedAgentAvatar } from '@/components/AgentAvatar/resolve';
+import {
+  isModelInList,
+  pickUnavailableModelFallback,
+} from '@/features/ChatInput/ChatInputNotice/useAutoSwitchUnavailableModel';
+import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 const LOBE_AI_TITLE = DEFAULT_INBOX_TITLE;
 const UNTITLED_AGENT_TITLE = 'Untitled Agent';
@@ -90,4 +95,29 @@ export const resolveOverlayDefaultAgentId = ({
   }
 
   return agentOptions[0]?.id;
+};
+
+export const resolveOverlayDefaultModel = ({
+  defaultModel,
+  defaultProvider,
+  enabledChatModels,
+}: {
+  defaultModel?: string;
+  defaultProvider?: string;
+  enabledChatModels: EnabledProviderWithModels[];
+}): { model?: string; provider?: string } => {
+  if (defaultModel && isModelInList(enabledChatModels, defaultModel, defaultProvider ?? '')) {
+    const matchedProvider =
+      enabledChatModels.find(
+        (item) =>
+          item.id === defaultProvider && item.children.some((child) => child.id === defaultModel),
+      )?.id ??
+      enabledChatModels.find((item) => item.children.some((child) => child.id === defaultModel))
+        ?.id ??
+      defaultProvider;
+    return { model: defaultModel, provider: matchedProvider };
+  }
+
+  const fallback = pickUnavailableModelFallback(enabledChatModels);
+  return fallback ?? { model: undefined, provider: undefined };
 };

@@ -11,6 +11,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 
 import ChatInputNotice from '@/features/ChatInput/ChatInputNotice';
+import { useAutoSwitchUnavailableModel } from '@/features/ChatInput/ChatInputNotice/useAutoSwitchUnavailableModel';
 import ComposerExpandButton from '@/features/ChatInput/components/ComposerExpandButton';
 import { useChatInputStore } from '@/features/ChatInput/store';
 import { LayoutContainerContext } from '@/features/DesktopLayoutContainer/LayoutContainerContext';
@@ -64,6 +65,13 @@ const fallback = createStaticStyles(({ css }) => ({
     }
   `,
 }));
+
+const CompactAutoSwitchGuard = memo(() => {
+  useAutoSwitchUnavailableModel();
+  return null;
+});
+
+CompactAutoSwitchGuard.displayName = 'CompactAutoSwitchGuard';
 
 interface DesktopChatInputProps extends ActionToolbarProps {
   actionBarStyle?: React.CSSProperties;
@@ -252,6 +260,7 @@ const DesktopChatInput = memo<DesktopChatInputProps>(
           }
           header={
             <Flexbox gap={0}>
+              {compact && !isConfigLoading && <CompactAutoSwitchGuard />}
               {extentHeaderContent}
               {showTypoBar && <TypoBar />}
               {contextContainerNode}

@@ -17,7 +17,11 @@ import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/slices/agentList/selectors';
 import { ensureElectronIpc } from '@/utils/electron/ipc';
 
-import { resolveOverlayAgentOptions, resolveOverlayDefaultAgentId } from './overlaySnapshot';
+import {
+  resolveOverlayAgentOptions,
+  resolveOverlayDefaultAgentId,
+  resolveOverlayDefaultModel,
+} from './overlaySnapshot';
 
 const PANEL_SHADOW_DARK = '0 4px 4px color-mix(in srgb, #000 40%, transparent)';
 const PANEL_SHADOW_LIGHT = '0 4px 4px color-mix(in srgb, #000 4%, transparent)';
@@ -72,11 +76,20 @@ const OverlaySnapshotPublisher = memo(() => {
     [enabledChatModels],
   );
 
-  const defaultModel = useAgentStore((s) =>
+  const rawDefaultModel = useAgentStore((s) =>
     defaultAgentId ? agentByIdSelectors.getAgentModelById(defaultAgentId)(s) : undefined,
   );
-  const defaultProvider = useAgentStore((s) =>
+  const rawDefaultProvider = useAgentStore((s) =>
     defaultAgentId ? agentByIdSelectors.getAgentModelProviderById(defaultAgentId)(s) : undefined,
+  );
+  const { model: defaultModel, provider: defaultProvider } = useMemo(
+    () =>
+      resolveOverlayDefaultModel({
+        defaultModel: rawDefaultModel,
+        defaultProvider: rawDefaultProvider,
+        enabledChatModels,
+      }),
+    [enabledChatModels, rawDefaultModel, rawDefaultProvider],
   );
 
   const overlayTheme = useMemo<ScreenCaptureOverlayTheme>(

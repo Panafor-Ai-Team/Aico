@@ -80,6 +80,7 @@ import type { ApproveConnector, ConnectorApproval } from './panaChatTools';
 import { executePanaChatTool, isPanaChatTool, panaChatTools } from './panaChatTools';
 import { DEFAULT_FALLBACK_MODEL_ID, PanabotRepository } from './repository';
 import { scopeDirectory } from './repositoryDatabase';
+import { resolveAvailablePanabotModel } from './resolveAvailableModel';
 import {
   executeMemoryOrHistoryTool,
   isMemoryOrHistoryTool,
@@ -705,6 +706,14 @@ export class PanabotRuntime {
           }
           worker.repo.clearRunCheckpoint(run.id);
         }
+        activeModelId = await resolveAvailablePanabotModel({
+          bot: runBot,
+          listModels: (s, sig) => this.model.models(s, sig),
+          repo: worker.repo,
+          requestedModelId: activeModelId,
+          scope: payer,
+          signal,
+        });
         const persistCheckpoint = (nextTurn: number) => {
           const safeMessages = messages.map(({ desktopImage: _d, mediaParts: _m, ...msg }) => ({
             ...msg,
@@ -1839,11 +1848,20 @@ export class PanabotRuntime {
           );
         }
         sideMessages.push({ content: sanitize(question.trim().slice(0, 4000)), role: 'user' });
+        const sideSignal = AbortSignal.any([sideAbort.signal, AbortSignal.timeout(90_000)]);
+        const resolvedSideModel = await resolveAvailablePanabotModel({
+          bot,
+          listModels: (s, sig) => this.model.models(s, sig),
+          repo,
+          requestedModelId: bot.model,
+          scope,
+          signal: sideSignal,
+        });
         const response = await this.model.complete(
           scope,
-          bot.model,
+          resolvedSideModel,
           sideMessages,
-          AbortSignal.any([sideAbort.signal, AbortSignal.timeout(90_000)]),
+          sideSignal,
           { beforeSend: check, maxOutputTokens: 2048, reasoningEffort: 'low' },
         );
         check();

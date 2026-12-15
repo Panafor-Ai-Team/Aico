@@ -1,15 +1,21 @@
 import { ActionIcon, Center, createStaticStyles, Flexbox } from '@lobehub/ui';
 import { ChevronDownIcon, Settings2Icon } from 'lucide-react';
-import { memo, useCallback, useState } from 'react';
+import { memo, useCallback, useEffect, useState } from 'react';
 
+import { getBrandedModelLabel } from '@/components/Branding/brandedModelId';
 import ActionPopover from '@/features/ChatInput/ActionBar/components/ActionPopover';
+import {
+  isModelInList,
+  pickUnavailableModelFallback,
+} from '@/features/ChatInput/ChatInputNotice/useAutoSwitchUnavailableModel';
 import { conversationSelectors, useConversationStore } from '@/features/Conversation';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
 import ControlsForm from '@/features/ModelSwitchPanel/components/ControlsForm';
+import { findChatModelInList, useEnabledChatModelsState } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
-import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors, aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   chevron: css`
@@ -41,12 +47,20 @@ const CopilotModelSelect = memo(() => {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const agentId = useConversationStore(conversationSelectors.agentId);
 
-  const [model, provider, updateAgentConfigById] = useAgentStore((s) => [
+  const [model, provider, isAgentConfigLoading, updateAgentConfigById] = useAgentStore((s) => [
     agentByIdSelectors.getAgentModelById(agentId)(s),
     agentByIdSelectors.getAgentModelProviderById(agentId)(s),
+    agentByIdSelectors.isAgentConfigLoadingById(agentId)(s),
     s.updateAgentConfigById,
   ]);
+  const {
+    isDataConfirmed,
+    isPending: isModelListPending,
+    list: enabledChatModelList,
+  } = useEnabledChatModelsState();
+  const isModelConfigReady = useAiInfraStore(aiProviderSelectors.isInitAiProviderRuntimeState);
 
+  const listedModel = findChatModelInList(enabledChatModelList, model, provider);
   const enabledModel = useAiInfraStore(aiModelSelectors.getEnabledModelById(model, provider));
   // Reasoning-family params are hidden below (hideReasoningParams), so gate on
   // the non-reasoning subset to avoid an empty popover for reasoning-only models
@@ -54,7 +68,20 @@ const CopilotModelSelect = memo(() => {
     aiModelSelectors.isModelHasNonReasoningExtendParams(model, provider),
   );
 
-  const displayName = enabledModel?.displayName || model;
+  const isSettled =
+    isModelConfigReady && !isAgentConfigLoading && !isModelListPending && isDataConfirmed;
+  const isMissing = isSettled && !!model && !isModelInList(enabledChatModelList, model, provider);
+  const fallback = isMissing ? pickUnavailableModelFallback(enabledChatModelList) : undefined;
+
+  useEffect(() => {
+    if (!canEdit || !isMissing || !fallback) return;
+    void updateAgentConfigById(agentId, fallback);
+  }, [agentId, canEdit, fallback, isMissing, model, provider, updateAgentConfigById]);
+
+  const displayName = getBrandedModelLabel(
+    model,
+    listedModel?.displayName ?? enabledModel?.displayName,
+  );
 
   const handleModelChange = useCallback(
     async (params: { model: string; provider: string }) => {

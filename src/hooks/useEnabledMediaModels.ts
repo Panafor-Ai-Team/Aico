@@ -75,11 +75,11 @@ export const useEnabledMediaModels = (
   // The catalog is org-independent (it enumerates everything the gateway can
   // offer), so fetch it on mount instead of serializing it behind the billing
   // round-trip that produces orgId. Shared key mirrors the chat model list, so
-  // both surfaces reuse one request.
+  // both surfaces reuse one request and poll for removals/disables.
   const { data: catalog, error: catalogError } = useClientDataSWR(
     ['aico-managed-model-catalog'],
     () => aiModelService.getAiProviderModelList(DEFAULT_PROVIDER),
-    { refreshInterval: orgId ? ORG_MODEL_ACCESS_REFRESH_INTERVAL : undefined },
+    { refreshInterval: ORG_MODEL_ACCESS_REFRESH_INTERVAL },
   );
 
   const list = useMemo(() => {
@@ -93,7 +93,26 @@ export const useEnabledMediaModels = (
       isAicoManagedProviderMode(managedStatus?.managed) ? filterAicoManagedProviders(raw) : raw
     ).map(withBrandedProviderName);
 
-    if (!orgId) return scoped;
+    if (!orgId) {
+      if (!Array.isArray(catalog)) return scoped;
+
+      const liveMediaIds = new Set(
+        catalog
+          .filter((model) => model.type === type && model.enabled !== false)
+          .map((model) => model.id),
+      );
+
+      return scoped
+        .map((provider) =>
+          isAicoManagedRuntimeProvider(provider.id)
+            ? {
+                ...provider,
+                children: provider.children.filter((child) => liveMediaIds.has(child.id)),
+              }
+            : provider,
+        )
+        .filter((provider) => provider.children.length > 0);
+    }
 
     // Fail closed while allow-list or catalog loads: hide managed models until known.
     if (!allowed || !catalog) {

@@ -41,6 +41,12 @@ export const __resetUsageMultiplierCache = () => undefined;
 const isManagedCatalogSlot = (providerId: string) =>
   providerId === BRANDING_PROVIDER || isManagedProviderId(providerId);
 
+// Platform-disabled catalog rows (`openrouter_model_catalog.enabled = false`)
+// are blocked site-wide by `AicoManagedPolicy`, so they must never surface in
+// end-user lists or be resurrected by stale per-user `ai_models` rows.
+const isAvailableManagedCatalogModel = (model: AiProviderModelListItem) =>
+  !(model.source === AiModelSourceEnum.Remote && model.enabled === false);
+
 type DecryptUserKeyVaults = (encryptKeyVaultsStr: string | null) => Promise<any>;
 
 const normalizeProvider = (provider: string) => provider.toLowerCase();
@@ -533,7 +539,10 @@ export class AiInfraRepos {
       const catalog = new OpenRouterModelCatalogModel(this.db);
       if (providerId === DEFAULT_EMBEDDING_PROVIDER) {
         return (await catalog.listAsProviderModels()).filter(
-          (model) => model.type === 'embedding' && model.id === MANAGED_EMBEDDING_MODEL,
+          (model) =>
+            isAvailableManagedCatalogModel(model) &&
+            model.type === 'embedding' &&
+            model.id === MANAGED_EMBEDDING_MODEL,
         );
       }
 
@@ -541,7 +550,9 @@ export class AiInfraRepos {
         this.staticModelList(MANAGED_PROVIDER_ID),
       );
       return this.withUsageMultiplier(
-        models.filter((model) => model.type !== 'embedding'),
+        models.filter(
+          (model) => isAvailableManagedCatalogModel(model) && model.type !== 'embedding',
+        ),
         MANAGED_PROVIDER_ID,
       );
     } catch (error) {
