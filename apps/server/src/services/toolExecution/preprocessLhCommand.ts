@@ -9,7 +9,7 @@ const log = debug('lobe-server:lh-command');
 
 /** Error surfaced when an Agent Share visitor's sandbox command tries to invoke the `lh` CLI. */
 export const SHARE_VISITOR_LH_BLOCKED_MESSAGE =
-  'The LobeHub CLI is unavailable in shared conversations.';
+  'The PanaChat CLI is unavailable in shared conversations.';
 
 export interface PreprocessResult {
   command: string;
@@ -272,7 +272,7 @@ export const preprocessLhCommand = async (
       ].join(' && ') +
         // Without the wrapper an `lh` would silently run unauthenticated, so
         // stop before any of the command runs.
-        ` || { echo 'lh: could not set up LobeHub CLI credentials' >&2; exit 1; }`,
+        ` || { echo 'lh: could not set up PanaChat CLI credentials' >&2; exit 1; }`,
       '#!/bin/sh',
       `${envAssignments} exec npx -y @lobehub/cli "$@"`,
       LH_SHIM_EOF,

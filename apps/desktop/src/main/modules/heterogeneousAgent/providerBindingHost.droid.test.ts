@@ -53,7 +53,7 @@ describe('Droid server-default binding lifecycle', () => {
       resumeSessionId: 'native-session',
     };
     expect(resolveHostedBindingSession({ ...resume, binding: resumed })).toEqual({
-      model: 'custom:LobeHub-Server-Default-0',
+      model: 'custom:PanaChat-Server-Default-0',
       resumeSessionId: 'native-session',
     });
 

@@ -15,6 +15,7 @@ const { defaults, locales } = vi.hoisted(() => ({
     chat: { welcome: 'Welcome to the chat' },
     // Flat keys: `nested.key` is one key, not a nested path.
     common: {
+      'brands': '{{shortName}} Theme in {{appName}} by {{author}}',
       'key1': 'Value 1',
       'key2': 'Value 2 with {{param}}',
       'multiParam': 'Hello {{name}}, you have {{count}} messages',
@@ -107,6 +108,11 @@ describe('translation', () => {
 
     expect(t('key1')).toBe('Valeur 1');
     expect(t('key2', { param: 'fallback' })).toBe('Value 2 with fallback');
+  });
+
+  it('resolves both brand names without renaming the author', async () => {
+    const { t } = await translation('common', 'en-US');
+    expect(t('brands', { author: 'Lobe' })).toBe('Pana Theme in PanaChat by Lobe');
   });
 
   it('should handle multiple parameters in translation string', async () => {

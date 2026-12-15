@@ -1,20 +1,24 @@
 import type * as Const from '@lobechat/const';
+import { createInstance } from 'i18next';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 interface Branding {
   BRANDING_NAME: string;
+  BRANDING_SHORT_NAME: string;
   DEFAULT_INBOX_TITLE: string;
   LOBE_CHAT_CLOUD: string;
 }
 
 const UPSTREAM: Branding = {
   BRANDING_NAME: 'LobeHub',
+  BRANDING_SHORT_NAME: 'Lobe',
   DEFAULT_INBOX_TITLE: 'Lobe AI',
   LOBE_CHAT_CLOUD: 'LobeHub Cloud',
 };
 
 const ACME: Branding = {
   BRANDING_NAME: 'Acme',
+  BRANDING_SHORT_NAME: 'Acme',
   DEFAULT_INBOX_TITLE: 'Acme AI',
   LOBE_CHAT_CLOUD: 'Acme Cloud',
 };
@@ -39,6 +43,60 @@ afterEach(() => {
 });
 
 describe('brandPostProcessor', () => {
+  it('distinguishes the short name from the full product and protects unrelated words', async () => {
+    const { applyBrandStrings } = await loadWith({
+      BRANDING_NAME: 'PanaChat',
+      BRANDING_SHORT_NAME: 'Pana',
+      DEFAULT_INBOX_TITLE: 'Pana AI',
+      LOBE_CHAT_CLOUD: 'PanaChat Cloud',
+    });
+    expect(applyBrandStrings('Lobe Theme in LobeHub · LobeChat · Lobe AI · Lobe')).toBe(
+      'Pana Theme in PanaChat · PanaChat · Pana AI · Pana',
+    );
+    expect(applyBrandStrings('Lobelia · @Lobe · MyLobe · lobe-theme')).toBe(
+      'Lobelia · @Lobe · MyLobe · lobe-theme',
+    );
+  });
+
+  it('keeps names supplied by users intact when translating a label', async () => {
+    const { brandPostProcessOptions, withBrandPostProcessor } =
+      await import('./brandPostProcessor');
+    const instance = withBrandPostProcessor(createInstance());
+    await instance.init({
+      ...brandPostProcessOptions,
+      lng: 'en-US',
+      resources: {
+        'en-US': {
+          translation: {
+            author: '{{user.name}}',
+            label: '{{appName}} / {{name}}',
+            theme: 'Lobe Theme',
+          },
+        },
+      },
+    });
+    expect(instance.t('theme')).toBe('Pana Theme');
+    expect(instance.t('label', { name: 'Lobe' })).toBe('PanaChat / Lobe');
+    expect(instance.t('label', { name: 'LobeHub' })).toBe('PanaChat / LobeHub');
+    expect(instance.t('author', { user: { name: 'Lobe' } })).toBe('Lobe');
+    expect(instance.t('unknown', { defaultValue: 'Frontal Lobe Project' })).toBe(
+      'Frontal Lobe Project',
+    );
+  });
+
+  it('keeps the product and short name distinct after a language switch', async () => {
+    const { withBrandPostProcessor } = await import('./brandPostProcessor');
+    const instance = withBrandPostProcessor(createInstance());
+    const translation = { label: '{{shortName}} / {{appName}}' };
+    await instance.init({
+      lng: 'en-US',
+      resources: { 'en-US': { translation }, 'fa-IR': { translation } },
+    });
+    expect(instance.t('label')).toBe('Pana / PanaChat');
+    await instance.changeLanguage('fa-IR');
+    expect(instance.t('label')).toBe('پانا / پاناچت');
+  });
+
   describe('under default branding', () => {
     it('is not enabled, so i18next never registers it', async () => {
       const { brandPostProcessOptions, isBrandPostProcessorEnabled } = await loadWith(UPSTREAM);
@@ -61,7 +119,10 @@ describe('brandPostProcessor', () => {
         await loadWith(ACME);
 
       expect(isBrandPostProcessorEnabled).toBe(true);
-      expect(brandPostProcessOptions).toEqual({ postProcess: [BRAND_POST_PROCESSOR] });
+      expect(brandPostProcessOptions).toEqual({
+        postProcess: [BRAND_POST_PROCESSOR],
+        postProcessPassResolved: true,
+      });
     });
 
     it('rewrites the assistant name', async () => {

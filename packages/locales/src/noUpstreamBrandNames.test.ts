@@ -8,7 +8,7 @@ import defaultResources from './default';
 /**
  * D-018: users must never see the upstream project (LobeHub / LobeChat / Lobe)
  * or the inference gateways (CheapVibeCode / CVC, OpenRouter) in UI copy.
- * Brand copy goes through `{{appName}}` / `{{cloudName}}` / `{{supportEmail}}`.
+ * Brand copy goes through `{{shortName}}` / `{{appName}}` / `{{cloudName}}` / `{{supportEmail}}`.
  *
  * Lobe forms are matched case-sensitively so ordinary words survive (German
  * "lobe" = "praise"); keys are not checked because they are code identifiers.
@@ -42,6 +42,18 @@ describe('locale copy has no upstream or gateway names', () => {
   const localeDirs = readdirSync(LOCALES_DIR, { withFileTypes: true })
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name);
+
+  it.each([
+    ['en-US', '{{shortName}} Theme'],
+    ['fa-IR', 'تم {{shortName}}'],
+    ['fr-FR', 'Thème {{shortName}}'],
+    ['zh-CN', '{{shortName}} 主题'],
+  ])('uses the localized short name for the shared theme preset in %s', (locale, label) => {
+    const settings = JSON.parse(
+      readFileSync(path.join(LOCALES_DIR, locale, 'setting.json'), 'utf8'),
+    );
+    expect(settings['settingChatAppearance.brandTheme']).toBe(label);
+  });
 
   it('covers every shipped locale', () => {
     expect(localeDirs).toEqual(expect.arrayContaining(['en-US', 'fa-IR', 'fr-FR', 'zh-CN']));

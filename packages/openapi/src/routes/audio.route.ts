@@ -65,7 +65,7 @@ app.post(
     description:
       'OpenAI-compatible text-to-speech. Point an OpenAI SDK at `/api/v1` and call `audio.speech.create`. ' +
       '`model` takes `provider/model` (for example `lobehub/speech-2.8-hd`) or a bare model id; ' +
-      'the optional `provider` and `params` (emotion, pitch, volume, sampleRate) are LobeHub extensions. ' +
+      'the optional `provider` and `params` (emotion, pitch, volume, sampleRate) are PanaChat extensions. ' +
       'Returns the audio bytes; usage is reported in `X-LobeHub-*` headers. ' +
       'API keys need the `generation:write` scope (keys issued with `model:invoke` are also accepted). ' +
       "Synthesis errors use OpenAI's `{ error: { message, type, code, param } }` body; " +
@@ -109,7 +109,7 @@ app.post(
     description:
       'OpenAI-compatible speech-to-text: upload the audio as multipart/form-data and get `{ text }` back, so an OpenAI SDK pointed at `/api/v1` can call `audio.transcriptions.create`. ' +
       `Send the clip as \`file\` (up to ${MAX_TRANSCRIPTION_UPLOAD_BYTES / 1024 / 1024} MB), or the id of an uploaded file as \`fileId\` (the key then also needs \`file:read\`). ` +
-      '`provider` (default `openai`) is a LobeHub extension. Billing follows the provider configuration, like the in-app voice input. ' +
+      '`provider` (default `openai`) is a PanaChat extension. Billing follows the provider configuration, like the in-app voice input. ' +
       'The transcript is always returned as JSON `{ text }`, whatever `response_format` asks of the provider.',
     envelope: false,
     errors: [400, 404, 413, 502],

@@ -20,7 +20,7 @@ export const GITHUB_INSTALL_PATH = '/api/webhooks/github/install';
  */
 export const githubInstall = async (c: Context): Promise<Response> => {
   if (!scmEnv.ENABLED_GITHUB_APP) {
-    return new Response('GitHub App is not configured on this LobeHub deployment.', {
+    return new Response('GitHub App is not configured on this PanaChat deployment.', {
       status: 503,
     });
   }
@@ -55,7 +55,7 @@ export const githubInstall = async (c: Context): Promise<Response> => {
     state = await issueScmInstallState({ lobeUserId: userId, returnTo, workspaceId });
   } catch (error) {
     log('cannot issue install state: %O', error);
-    return new Response('Connecting GitHub needs Redis (REDIS_URL) on this LobeHub deployment.', {
+    return new Response('Connecting GitHub needs Redis (REDIS_URL) on this PanaChat deployment.', {
       status: 503,
     });
   }

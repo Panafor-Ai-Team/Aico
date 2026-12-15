@@ -35,10 +35,10 @@ export const AcceptanceEvidenceManifest: BuiltinToolManifest = {
                 },
                 documentId: {
                   description:
-                    'An existing LobeHub document id from documents.id. Do not use an agent_documents.id binding id.',
+                    'An existing PanaChat document id from documents.id. Do not use an agent_documents.id binding id.',
                   type: 'string',
                 },
-                fileId: { description: 'An existing LobeHub artifact file id.', type: 'string' },
+                fileId: { description: 'An existing PanaChat artifact file id.', type: 'string' },
                 type: {
                   description:
                     'Use the type the criterion requires (listCriteria shows it). gif, screenshot and video must cite a fileId.',

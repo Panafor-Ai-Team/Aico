@@ -102,7 +102,7 @@ function createNativeMcpProducerServer(
       config.getAccessToken(),
     ]);
     if (!serverUrl || !token)
-      throw new Error('MCP elicitation requires an authenticated LobeHub server');
+      throw new Error('MCP elicitation requires an authenticated PanaChat server');
     if (
       owner &&
       (serverUrl !== owner.serverUrl ||

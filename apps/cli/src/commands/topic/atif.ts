@@ -59,7 +59,7 @@ export function toAtif(transcript: TopicTranscript) {
   const { items, topic } = transcript;
   if (items.length === 0) throw new Error('Cannot export an empty topic as ATIF.');
   if (items.some((message) => !('usage' in message) || !('toolCallId' in message))) {
-    throw new Error('The server lacks topic export fields. Update the LobeHub server first.');
+    throw new Error('The server lacks topic export fields. Update the PanaChat server first.');
   }
   const agentIds = new Set(
     items

@@ -23,12 +23,15 @@ const manifest = async (): Promise<MetadataRoute.Manifest> => {
     };
   }
 
-  const [{ BRANDING_LOGO_URL, BRANDING_NAME }, { kebabCase }, { manifestModule }] =
-    await Promise.all([
-      import('@lobechat/business-const'),
-      import('es-toolkit/compat'),
-      import('@/libs/metadata/manifest'),
-    ]);
+  const [
+    { BRANDING_INSTALL_NAME, BRANDING_LOGO_URL, BRANDING_NAME },
+    { kebabCase },
+    { manifestModule },
+  ] = await Promise.all([
+    import('@lobechat/business-const'),
+    import('es-toolkit/compat'),
+    import('@/libs/metadata/manifest'),
+  ]);
 
   // Next's MetadataRoute.Manifest omits several values the web-app-manifest spec
   // allows (notably display_override: 'tabbed' and cache_busting_mode), so the
@@ -57,7 +60,7 @@ const manifest = async (): Promise<MetadataRoute.Manifest> => {
         url: '/app-icons/icon-512x512.maskable.png',
       },
     ],
-    id: kebabCase(BRANDING_NAME),
+    id: kebabCase(BRANDING_INSTALL_NAME),
     name: BRANDING_NAME,
     screenshots: BRANDING_LOGO_URL
       ? []

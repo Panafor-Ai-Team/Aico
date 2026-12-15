@@ -12,7 +12,7 @@ import { withWorkspaceHeader } from './workspace';
 const resolveBearerToken = async (): Promise<string> => {
   if (isOperationToken(process.env.LOBEHUB_JWT)) {
     log.error(
-      "This command is not available inside an agent run: its LobeHub API does not accept the run's sign-in. Ask the user to run it in a terminal.",
+      "This command is not available inside an agent run: its PanaChat API does not accept the run's sign-in. Ask the user to run it in a terminal.",
     );
     process.exit(1);
   }

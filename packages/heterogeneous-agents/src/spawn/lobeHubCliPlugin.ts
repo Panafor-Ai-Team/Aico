@@ -65,7 +65,7 @@ const carriesLobeHubCliGuide = (prompt: AgentPromptInput) =>
 export const buildLobeHubCliPluginFiles = (): Record<string, string> => ({
   '.claude-plugin/plugin.json': `${JSON.stringify(
     {
-      description: 'The LobeHub CLI (`lh`) for agents running inside a LobeHub conversation.',
+      description: 'The PanaChat CLI (`lh`) for agents running inside a PanaChat conversation.',
       name: LOBEHUB_CLI_PLUGIN_NAME,
       version: '1.0.0',
     },

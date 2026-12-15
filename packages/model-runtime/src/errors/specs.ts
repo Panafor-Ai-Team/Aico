@@ -171,7 +171,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 403,
     retryable: false,
     countAsFailure: false,
-    description: 'A workspace admin restricted the requested LobeHub Cloud model for this member.',
+    description: 'A workspace admin restricted the requested PanaChat Cloud model for this member.',
   },
 
   // ─── 2xxx Quota / Billing ─────────────────────────────────────────────
@@ -196,7 +196,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 402,
     retryable: false,
     countAsFailure: false,
-    description: 'LobeHub Cloud free-plan usage limit reached.',
+    description: 'PanaChat Cloud free-plan usage limit reached.',
   },
   [ChatErrorType.InsufficientBudgetForModel]: {
     code: ChatErrorType.InsufficientBudgetForModel,
@@ -207,7 +207,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 402,
     retryable: false,
     countAsFailure: false,
-    description: 'LobeHub Cloud balance is positive but below the model’s estimated cost.',
+    description: 'PanaChat Cloud balance is positive but below the model’s estimated cost.',
   },
   [ChatErrorType.SubscriptionPlanLimit]: {
     code: ChatErrorType.SubscriptionPlanLimit,
@@ -219,7 +219,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description:
-      'LobeHub Cloud paid-plan allowance reached, or the plan tier does not cover the requested model.',
+      'PanaChat Cloud paid-plan allowance reached, or the plan tier does not cover the requested model.',
   },
 
   // ─── 3xxx Capacity ────────────────────────────────────────────────────
@@ -383,7 +383,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     httpStatus: 404,
     retryable: false,
     countAsFailure: false,
-    description: 'Requested LobeHub Cloud model has been deprecated / removed.',
+    description: 'Requested PanaChat Cloud model has been deprecated / removed.',
   },
 
   // ─── 5xxx Safety ──────────────────────────────────────────────────────
@@ -840,7 +840,7 @@ export const ERROR_CODE_SPECS: SpecMap = {
     retryable: false,
     countAsFailure: false,
     description:
-      'The model is only reachable from the user device and no open LobeHub client picked up the request.',
+      'The model is only reachable from the user device and no open PanaChat client picked up the request.',
   },
 };
 

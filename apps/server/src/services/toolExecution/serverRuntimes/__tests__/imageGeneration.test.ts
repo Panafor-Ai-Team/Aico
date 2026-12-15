@@ -333,9 +333,9 @@ describe('imageGenerationRuntime', () => {
     expect(result).toMatchObject({
       state: {
         providers: [
-          { id: 'cheapvibecode', models: [{ id: 'cheapvibecode-image' }], name: 'Panachat' },
-          { id: 'openrouter', models: [{ id: 'openrouter-image' }], name: 'Panachat' },
-          { id: 'aico', models: [{ id: 'aico-image' }], name: 'Panachat' },
+          { id: 'cheapvibecode', models: [{ id: 'cheapvibecode-image' }], name: 'PanaChat' },
+          { id: 'openrouter', models: [{ id: 'openrouter-image' }], name: 'PanaChat' },
+          { id: 'aico', models: [{ id: 'aico-image' }], name: 'PanaChat' },
         ],
         totalModels: 3,
       },

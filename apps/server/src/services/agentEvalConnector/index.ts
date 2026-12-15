@@ -110,7 +110,7 @@ export const getLobeBenchForwardingEndpoint = (serverUrl: string): string => {
   const route = url.pathname.match(/^(.*)\/mcp\/([^/]+)\/([^/]+)\/?$/);
   if (!route || url.username || url.password || url.search || url.hash) {
     throw new EvalConnectorBindingError(
-      'A LobeBench connection must use its /mcp/<dataset>/<service> discovery URL without credentials or query parameters.',
+      'A Pana Bench connection must use its /mcp/<dataset>/<service> discovery URL without credentials or query parameters.',
     );
   }
   if (!['http:', 'https:'].includes(url.protocol)) {
@@ -209,7 +209,7 @@ export class AgentEvalConnectorService {
       if (!isEligible(connector)) throw unavailable();
       if (parseEnvironmentConnectionId(binding.connectorId) && binding.transport !== 'lobe-bench') {
         throw new EvalConnectorBindingError(
-          'A connection stored in an Environment must use the LobeBench transport.',
+          'A connection stored in an Environment must use the Pana Bench transport.',
         );
       }
       if (binding.transport === 'lobe-bench') {
@@ -548,7 +548,7 @@ export class AgentEvalConnectorService {
   ) {
     if (!params.caseId || !params.attemptId) {
       throw new EvalConnectorBindingError(
-        'The LobeBench mock requires a case and attempt identity.',
+        'The Pana Bench mock requires a case and attempt identity.',
       );
     }
     const endpoint = getLobeBenchForwardingEndpoint(serverUrl);

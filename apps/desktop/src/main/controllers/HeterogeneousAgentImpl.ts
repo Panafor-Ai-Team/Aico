@@ -790,7 +790,7 @@ export default class HeterogeneousAgentCtr {
           agentType: session.agentType,
           code: 'cli_version_unsupported',
           command,
-          message: `Kimi Code 0.6.0 or newer is required to use a LobeHub provider. Installed version: ${status.version}.`,
+          message: `Kimi Code 0.6.0 or newer is required to use a PanaChat provider. Installed version: ${status.version}.`,
           workingDirectory,
         };
       }
@@ -804,7 +804,7 @@ export default class HeterogeneousAgentCtr {
           agentType: session.agentType,
           code: 'cli_version_unsupported',
           command,
-          message: `TRAE CLI 0.201.2 or newer is required to use a LobeHub provider. Installed version: ${status.version}.`,
+          message: `TRAE CLI 0.201.2 or newer is required to use a PanaChat provider. Installed version: ${status.version}.`,
           workingDirectory,
         };
       }

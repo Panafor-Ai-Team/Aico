@@ -252,7 +252,7 @@ describe('ErrorState', () => {
       />,
     );
 
-    expect(screen.getByText('Panachat API 503: Service Unavailable')).toBeTruthy();
+    expect(screen.getByText('PanaChat API 503: Service Unavailable')).toBeTruthy();
     expect(screen.queryByText(/CheapVibeCode/)).toBeNull();
   });
 });

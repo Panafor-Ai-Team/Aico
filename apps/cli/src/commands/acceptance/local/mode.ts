@@ -17,4 +17,4 @@ export const isSignedOut = (): boolean => {
 };
 
 export const LOCAL_MODE_INSTRUCTION =
-  'Not signed in to LobeHub, so acceptance runs locally: write each round as usual and render it with `lh acceptance run render <roundDir>`; nothing is uploaded. No account language is set — write every human-readable acceptance field in the language the user converses in, and pass it to any subagent you delegate to. To share the acceptance for team review later, the user signs in and runs `lh acceptance publish <acceptanceDir>`.';
+  'Not signed in to PanaChat, so acceptance runs locally: write each round as usual and render it with `lh acceptance run render <roundDir>`; nothing is uploaded. No account language is set — write every human-readable acceptance field in the language the user converses in, and pass it to any subagent you delegate to. To share the acceptance for team review later, the user signs in and runs `lh acceptance publish <acceptanceDir>`.';

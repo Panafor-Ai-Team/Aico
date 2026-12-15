@@ -41,7 +41,7 @@ vi.mock('@/server/services/toolExecution/preprocessLhCommand', () => ({
   isDirectLhInvocation: (command: string) => command.startsWith('lh'),
   isLhCommand: (command: string) => /\blh\b/.test(command),
   preprocessLhCommand: mocks.preprocessLhCommand,
-  SHARE_VISITOR_LH_BLOCKED_MESSAGE: 'The LobeHub CLI is unavailable in shared conversations.',
+  SHARE_VISITOR_LH_BLOCKED_MESSAGE: 'The PanaChat CLI is unavailable in shared conversations.',
 }));
 
 const buildContext = (overrides: Record<string, unknown> = {}) =>

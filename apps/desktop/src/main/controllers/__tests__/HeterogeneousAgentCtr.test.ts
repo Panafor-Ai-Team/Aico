@@ -1421,7 +1421,7 @@ describe('HeterogeneousAgentCtr', () => {
       mockGetAllWindows.mockReturnValue([]);
       dshDetectMock.mockResolvedValueOnce({
         available: false,
-        error: 'DeepSeek Harness CLI 0.0.1 is too old; LobeHub needs 0.2.0 or newer.',
+        error: 'DeepSeek Harness CLI 0.0.1 is too old; PanaChat needs 0.2.0 or newer.',
         path: '/Users/me/.local/bin/dsh',
         version: '0.0.1',
       });
@@ -1434,7 +1434,7 @@ describe('HeterogeneousAgentCtr', () => {
 
       await expect(
         ctr.sendPrompt({ operationId: 'op-dsh', prompt: 'hello', sessionId }),
-      ).rejects.toThrow('DeepSeek Harness CLI 0.0.1 is too old; LobeHub needs 0.2.0 or newer.');
+      ).rejects.toThrow('DeepSeek Harness CLI 0.0.1 is too old; PanaChat needs 0.2.0 or newer.');
       expect(dshSpawnMock).not.toHaveBeenCalled();
     });
 
@@ -2548,7 +2548,7 @@ describe('HeterogeneousAgentCtr', () => {
           sessionId: providerSession.sessionId,
         }),
       ).rejects.toThrow(
-        'Kimi Code 0.6.0 or newer is required to use a LobeHub provider. Installed version: 0.5.0.',
+        'Kimi Code 0.6.0 or newer is required to use a PanaChat provider. Installed version: 0.5.0.',
       );
       expect(spawnCalls).toHaveLength(0);
 
@@ -4110,7 +4110,7 @@ describe('HeterogeneousAgentCtr', () => {
         '-c',
         'model_provider="lobehub"',
         '-c',
-        'model_providers.lobehub.name="LobeHub Provider"',
+        'model_providers.lobehub.name="PanaChat Provider"',
         '-c',
         'model_providers.lobehub.base_url="https://api.openai.com/v1"',
         '-c',
@@ -4174,7 +4174,7 @@ describe('HeterogeneousAgentCtr', () => {
         '-c',
         'model_provider="lobehub"',
         '-c',
-        'model_providers.lobehub.name="LobeHub Provider"',
+        'model_providers.lobehub.name="PanaChat Provider"',
         '-c',
         'model_providers.lobehub.base_url="https://app.example.com/api/v1/openai/v1"',
         '-c',
@@ -4224,7 +4224,7 @@ describe('HeterogeneousAgentCtr', () => {
           sessionId: providerSession.sessionId,
         }),
       ).rejects.toThrow(
-        'TRAE CLI 0.201.2 or newer is required to use a LobeHub provider. Installed version: 0.201.1.',
+        'TRAE CLI 0.201.2 or newer is required to use a PanaChat provider. Installed version: 0.201.1.',
       );
       expect(traeAcpSessionConstructMock).not.toHaveBeenCalled();
 

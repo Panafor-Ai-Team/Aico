@@ -21,11 +21,15 @@
  */
 const brandingValue = (value: string | undefined, fallback: string) => value?.trim() || fallback;
 
-/** Default product name shown across the UI, metadata, and API client headers. */
-export const BRANDING_NAME = brandingValue(
+/** Keep installed app identifiers and existing desktop workspace paths stable. */
+export const BRANDING_INSTALL_NAME = brandingValue(
   process.env.BRANDING_NAME ?? process.env.NEXT_PUBLIC_BRANDING_NAME,
   'Panachat',
 );
+
+/** Normalize the previous default spelling without overriding custom deployments. */
+export const BRANDING_NAME =
+  BRANDING_INSTALL_NAME === 'Panachat' ? 'PanaChat' : BRANDING_INSTALL_NAME;
 
 /**
  * Persian display name for fa-* locales (UI copy, logos, i18n `{{appName}}`).
@@ -36,11 +40,15 @@ export const BRANDING_NAME_FA = brandingValue(
   'پاناچت',
 );
 
+/** Short name for named features and the assistant. Other installations keep their chosen brand. */
+export const BRANDING_SHORT_NAME = BRANDING_NAME === 'PanaChat' ? 'Pana' : BRANDING_NAME;
+export const BRANDING_SHORT_NAME_FA = BRANDING_NAME_FA === 'پاناچت' ? 'پانا' : BRANDING_NAME_FA;
+
 /**
  * Display name of the built-in default assistant (the inbox agent).
  * Drives `DEFAULT_INBOX_TITLE` and the i18n brand post-processor.
  */
-export const BRANDING_INBOX_TITLE = `${BRANDING_NAME} AI`;
+export const BRANDING_INBOX_TITLE = `${BRANDING_SHORT_NAME} AI`;
 
 /** Brand mark / emoji used in auth emails and similar surfaces. */
 export const BRANDING_EMOJI = brandingValue(
@@ -167,11 +175,13 @@ export const isPersianBrandingLocale = (locale?: string | null) =>
 export const getLocalizedBrandingName = (locale?: string | null) =>
   isPersianBrandingLocale(locale) ? BRANDING_NAME_FA : BRANDING_NAME;
 
-/** Default inbox assistant title, e.g. "Panachat AI". */
-export const BRANDING_INBOX_NAME = `${BRANDING_NAME} AI`;
+export const getLocalizedBrandingShortName = (locale?: string | null) =>
+  isPersianBrandingLocale(locale) ? BRANDING_SHORT_NAME_FA : BRANDING_SHORT_NAME;
+
+export const BRANDING_INBOX_NAME = BRANDING_INBOX_TITLE;
 
 /** Persian inbox assistant title for fa-* locales. */
-export const BRANDING_INBOX_NAME_FA = `دستیار هوشمند ${BRANDING_NAME_FA}`;
+export const BRANDING_INBOX_NAME_FA = `دستیار هوشمند ${BRANDING_SHORT_NAME_FA}`;
 
 /** Inbox assistant display name for the given locale. */
 export const getLocalizedBrandingInboxName = (locale?: string | null) =>

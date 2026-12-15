@@ -1,6 +1,16 @@
 // Imported via @lobechat/const (already a dependency) rather than
 // @lobechat/business-const, which this package does not depend on.
-import { BRANDING_NAME, DEFAULT_INBOX_TITLE, LOBE_CHAT_CLOUD } from '@lobechat/const';
+import {
+  BRANDING_EMAIL,
+  BRANDING_NAME,
+  BRANDING_SHORT_NAME,
+  DEFAULT_INBOX_TITLE,
+  getLocalizedBrandingCloudName,
+  getLocalizedBrandingName,
+  getLocalizedBrandingShortName,
+  getLocalizedOrgName,
+  LOBE_CHAT_CLOUD,
+} from '@lobechat/const';
 import type { i18n as I18n, InitOptions, PostProcessorModule } from 'i18next';
 
 /**
@@ -34,6 +44,9 @@ const BRAND_LITERALS: [from: string, to: string, upstream: string][] = [
   ['LobeHub', BRANDING_NAME, 'LobeHub'],
   ['LobeChat', BRANDING_NAME, 'LobeHub'],
   ['Lobe AI', DEFAULT_INBOX_TITLE, 'Lobe AI'],
+  ['LobeAI', DEFAULT_INBOX_TITLE, 'Lobe AI'],
+  ['LobeBench', `${BRANDING_SHORT_NAME} Bench`, 'Lobe Bench'],
+  ['Lobe', BRANDING_SHORT_NAME, 'Lobe'],
 ];
 
 /** Only the literals this deployment actually renamed. */
@@ -64,7 +77,7 @@ const COMMON_PREFIX = 'Lobe';
  * the honest failure mode; making it configurable is a separate upstream change.
  */
 const pattern = replacements.length
-  ? new RegExp(`(?<!@)(${replacements.map(([from]) => from).join('|')})`, 'g')
+  ? new RegExp(`(?<![@\\w])(${replacements.map(([from]) => from).join('|')})(?![a-zA-Z0-9_])`, 'g')
   : undefined;
 
 export const isBrandPostProcessorEnabled = replacements.length > 0;
@@ -87,18 +100,41 @@ export const applyBrandStrings = (value: string): string => {
  */
 export const brandPostProcessor: PostProcessorModule = {
   name: BRAND_POST_PROCESSOR,
-  process: (value) => (typeof value === 'string' ? applyBrandStrings(value) : value),
+  process: (value, _key, options) => {
+    if (typeof value !== 'string' || !value.includes(COMMON_PREFIX)) return value;
+
+    // Only rewrite a literal from the translation catalog. Interpolated text,
+    // missing keys and defaultValue can contain arbitrary user or provider data.
+    const resolved = options.i18nResolved as { res?: unknown } | undefined;
+    if (resolved && resolved.res !== value) return value;
+
+    return applyBrandStrings(value);
+  },
   type: 'postProcessor',
 };
 
 /** Init options that turn the processor on; empty under default branding. */
-export const brandPostProcessOptions: Pick<InitOptions, 'postProcess'> = isBrandPostProcessorEnabled
-  ? { postProcess: [BRAND_POST_PROCESSOR] }
-  : {};
+export const brandPostProcessOptions: Pick<InitOptions, 'postProcess' | 'postProcessPassResolved'> =
+  isBrandPostProcessorEnabled
+    ? { postProcess: [BRAND_POST_PROCESSOR], postProcessPassResolved: true }
+    : {};
 
-/**
- * Register the processor on an i18next instance (no-op under default branding).
- * Pair with `brandPostProcessOptions` in `init()`, otherwise i18next never runs it.
- */
-export const withBrandPostProcessor = <T extends I18n>(instance: T): T =>
-  isBrandPostProcessorEnabled ? (instance.use(brandPostProcessor) as T) : instance;
+export const brandingVariables = (lng?: string) => ({
+  appName: getLocalizedBrandingName(lng),
+  cloudName: getLocalizedBrandingCloudName(lng),
+  orgName: getLocalizedOrgName(lng),
+  shortName: getLocalizedBrandingShortName(lng),
+  supportEmail: BRANDING_EMAIL.support || 'support@example.com',
+});
+
+/** Keep the main app and the standalone auth, share and workbench shells in sync. */
+export const withBrandPostProcessor = <T extends I18n>(instance: T): T => {
+  instance.on('languageChanged', (lng) => {
+    const interpolation = instance.options.interpolation;
+    instance.options.interpolation = {
+      ...interpolation,
+      defaultVariables: { ...interpolation?.defaultVariables, ...brandingVariables(lng) },
+    };
+  });
+  return isBrandPostProcessorEnabled ? (instance.use(brandPostProcessor) as T) : instance;
+};

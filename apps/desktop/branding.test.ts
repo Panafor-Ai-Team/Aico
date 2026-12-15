@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +10,21 @@ import packageJson from './package.json';
 import { buildShellStrings } from './scripts/buildShellStrings.mjs';
 
 describe('desktop branding', () => {
+  it('keeps upstream names out of every packaged desktop translation', async () => {
+    const root = new URL('./resources/locales/', import.meta.url);
+    for (const locale of await readdir(root, { withFileTypes: true })) {
+      if (!locale.isDirectory()) continue;
+      const dir = new URL(`${locale.name}/`, root);
+      for (const file of await readdir(dir)) {
+        if (!file.endsWith('.json')) continue;
+        const strings = JSON.parse(await readFile(new URL(file, dir), 'utf8'));
+        expect(Object.values(strings).join(' '), `${locale.name}/${file}`).not.toMatch(
+          /\bLobe(?:Chat|Hub|AI)?\b/,
+        );
+      }
+    }
+  });
+
   it('ships up-to-date, localized startup copy without unresolved product names', async () => {
     const packaged = JSON.parse(
       await readFile(new URL('./shell/update/strings.json', import.meta.url), 'utf8'),
@@ -27,7 +42,7 @@ describe('desktop branding', () => {
     expect(page).toContain('brand-icon.png');
     expect(config.files).toContain('resources/brand-icon.png');
     for (const file of ['main.js', 'rescue/index.js', 'update/index.js', 'update/index.html']) {
-      expect(await load(file)).not.toMatch(/['">`]LobeHub/);
+      expect(await load(file)).not.toMatch(/\bLobe(?:Chat|Hub|AI)?\b/);
     }
   });
 

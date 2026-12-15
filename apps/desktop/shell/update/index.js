@@ -144,7 +144,7 @@ async function runUpdateWindow({ check, reason, updateChannel, validateInstaller
     installing = false;
     busy = false;
     if (reason === 'first-launch' && !net.isOnline()) {
-      console.warn('[shell:update] Network lost, opening LobeHub', error);
+      console.warn('[shell:update] Network lost, opening PanaChat', error);
       finish();
       return;
     }

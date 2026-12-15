@@ -1,7 +1,6 @@
 import { BRANDING_PROVIDER, getLocalizedBrandingName } from '@lobechat/business-const';
 import { type ChatModelCard } from '@lobechat/types';
 import { type IconAvatarProps } from '@lobehub/icons';
-import { LobeHub } from '@lobehub/icons';
 import { type FlexboxProps } from '@lobehub/ui';
 import { Avatar, Flexbox, Icon, Tag, Text, Tooltip, useResponsive } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
@@ -389,10 +388,10 @@ export const ProviderItemRender = memo<ProviderItemRenderProps>(
             style={isMono ? { filter: 'grayscale(1)' } : {}}
             title={name}
           />
-        ) : managed || (isCustomBranding && provider === BRANDING_PROVIDER) ? (
+        ) : managed ||
+          (isCustomBranding && provider === BRANDING_PROVIDER) ||
+          provider === 'lobehub' ? (
           <ProductLogo size={size} type={isMono ? 'mono' : 'flat'} />
-        ) : provider === 'lobehub' ? (
-          <LobeHub.Morden size={size} />
         ) : (
           <ProviderIcon provider={provider} size={size} type={type} />
         )}

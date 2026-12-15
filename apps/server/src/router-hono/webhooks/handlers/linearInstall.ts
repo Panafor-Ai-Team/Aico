@@ -18,7 +18,7 @@ const log = debug('lobe-server:linear:install');
  */
 export const linearInstall = async (c: Context): Promise<Response> => {
   if (!linearEnv.ENABLED_LINEAR) {
-    return new Response('Linear is not configured on this LobeHub deployment.', { status: 503 });
+    return new Response('Linear is not configured on this PanaChat deployment.', { status: 503 });
   }
 
   const req = c.req.raw;
@@ -51,7 +51,7 @@ export const linearInstall = async (c: Context): Promise<Response> => {
       return null;
     });
   if (!state) {
-    return new Response('Connecting Linear needs Redis (REDIS_URL) on this LobeHub deployment.', {
+    return new Response('Connecting Linear needs Redis (REDIS_URL) on this PanaChat deployment.', {
       status: 503,
     });
   }

@@ -99,7 +99,7 @@ const resolveTargetDevice = async (
     fail(
       workspaceId
         ? `This machine is not connected to workspace ${workspaceId}.`
-        : 'This machine is not connected to LobeHub.',
+        : 'This machine is not connected to PanaChat.',
       `${connectHint(workspaceId)}\nOr bind another device with --device <deviceId> (see lh device list).`,
     );
   }

@@ -33,7 +33,7 @@ const CREDS = "LOBEHUB_JWT='mock-jwt-token' LOBEHUB_SERVER='https://app.lobehub.
  */
 const wrap = (command: string, extraEnv = '') =>
   [
-    `__lobehub_lh_bin=$(mktemp -d) && trap '[ -s "$__lobehub_lh_bin"/.jobs ] || rm -rf "$__lobehub_lh_bin"' EXIT && trap 'exit 129' HUP && trap 'exit 130' INT && trap 'exit 143' TERM && cat > "$__lobehub_lh_bin"/lh <<'__LOBEHUB_LH_SHIM__' && chmod 700 "$__lobehub_lh_bin"/lh && export PATH="$__lobehub_lh_bin":"$PATH" || { echo 'lh: could not set up LobeHub CLI credentials' >&2; exit 1; }`,
+    `__lobehub_lh_bin=$(mktemp -d) && trap '[ -s "$__lobehub_lh_bin"/.jobs ] || rm -rf "$__lobehub_lh_bin"' EXIT && trap 'exit 129' HUP && trap 'exit 130' INT && trap 'exit 143' TERM && cat > "$__lobehub_lh_bin"/lh <<'__LOBEHUB_LH_SHIM__' && chmod 700 "$__lobehub_lh_bin"/lh && export PATH="$__lobehub_lh_bin":"$PATH" || { echo 'lh: could not set up PanaChat CLI credentials' >&2; exit 1; }`,
     '#!/bin/sh',
     `${CREDS}${extraEnv} exec npx -y @lobehub/cli "$@"`,
     '__LOBEHUB_LH_SHIM__',
@@ -150,7 +150,7 @@ describe('preprocessLhCommand', () => {
     const result = await preprocessLhCommand('lh topic list', 'user-1', undefined, true);
 
     expect(result.isLhCommand).toBe(true);
-    expect(result.error).toBe('The LobeHub CLI is unavailable in shared conversations.');
+    expect(result.error).toBe('The PanaChat CLI is unavailable in shared conversations.');
     expect(result.command).toBe('lh topic list');
     expect(mockSignUserJWT).not.toHaveBeenCalled();
   });
@@ -330,7 +330,7 @@ describe('preprocessLhCommand in a real shell', () => {
     }
 
     expect(error).toMatchObject({ status: 1 });
-    expect(error!.stderr).toContain('could not set up LobeHub CLI credentials');
+    expect(error!.stderr).toContain('could not set up PanaChat CLI credentials');
     expect(error!.stdout).not.toContain('ran');
   });
 

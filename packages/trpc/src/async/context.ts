@@ -45,7 +45,7 @@ export const createAsyncRouteContext = async (request: NextRequest): Promise<Asy
 
   if (!lobeChatAuthorization) {
     log('No LobeChat authorization header found');
-    throw new Error('No LobeChat authorization header found');
+    throw new Error('No PanaChat authorization header found');
   }
 
   try {

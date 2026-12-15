@@ -12,7 +12,7 @@ import { isGoalPrompt } from './goalPrompt';
  * `goal:manage` capability a device or gateway run needs for that is granted
  * only to runs the user sent (or any `/goal` run), which covers this one.
  */
-export const conversationGoalPrompt = `The user sent this request with LobeHub's /goal command (the prefix was removed before it reached you; it is not your own /goal command). They are asking you to turn the request into a long-running LobeHub Goal that you supervise from this conversation, not to do the work yourself in this run.
+export const conversationGoalPrompt = `The user sent this request with PanaChat's /goal command (the prefix was removed before it reached you; it is not your own /goal command). They are asking you to turn the request into a long-running PanaChat Goal that you supervise from this conversation, not to do the work yourself in this run.
 
 1. Draft the goal from the user's request, in the user's language: a short title, the requirement, and one concrete, checkable acceptance criterion per explicit requirement. Do not add requirements the user did not ask for.
 2. Create it bound to this conversation, with its tasks (the LOBEHUB_* environment already identifies you and this conversation). Write the tasks to a JSON file — bounded, independent tasks, each [{"title":"specific task","description":"self-contained contract: inputs, output and acceptance"}] — then:

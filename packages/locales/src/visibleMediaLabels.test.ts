@@ -6,6 +6,7 @@ import fa from '../../../locales/fa-IR/chat.json';
 import faModels from '../../../locales/fa-IR/models.json';
 import fr from '../../../locales/fr-FR/chat.json';
 import frModels from '../../../locales/fr-FR/models.json';
+import { brandingVariables } from './brandPostProcessor';
 
 describe('visible migration labels', () => {
   it('renders the French actions and schedule without fallback or interpolation markers', async () => {
@@ -14,6 +15,7 @@ describe('visible migration labels', () => {
       lng: 'fr-FR',
       fallbackLng: 'fa-IR',
       keySeparator: false,
+      interpolation: { defaultVariables: brandingVariables('fr-FR') },
       resources: { 'fr-FR': { translation: fr }, 'fa-IR': { translation: fa } },
     });
     expect(instance.t('shareModal.options.skillMessages')).toBe('Messages des outils');
@@ -22,7 +24,7 @@ describe('visible migration labels', () => {
       'Aucun environnement d’exécution sélectionné',
     );
     expect(instance.t('createModal.skillSuggestion.actions.tryInLobeAI')).toBe(
-      'Utiliser dans Panachat AI',
+      'Utiliser dans Pana AI',
     );
     expect(instance.t('taskSchedule.summary.hourly')).toBe('Chaque heure');
     expect(instance.t('taskSchedule.summary.everyNHours', { count: 3 })).toBe(

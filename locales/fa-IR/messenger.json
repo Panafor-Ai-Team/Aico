@@ -205,7 +205,7 @@
   "verify.confirm.cta": "تأیید لینک",
   "verify.confirm.defaultAgent": "ایجنت پیش‌فرض",
   "verify.confirm.defaultAgentHint": "پیام‌های شما ابتدا به اینجا ارسال می‌شوند. هر زمان می‌توانید از طریق /agents در ربات یا از تنظیمات → پیام‌رسان تغییر دهید.",
-  "verify.confirm.defaultAgentMarketplaceHint": "به‌صورت پیش‌فرض، این اتصال به دستیار هوشمند پاناچت متصل می‌شود. می‌توانید از بخش «بازار ← برنامه‌ها» آن را به دستیار دیگری متصل کنید.",
+  "verify.confirm.defaultAgentMarketplaceHint": "به‌صورت پیش‌فرض، این اتصال به دستیار هوشمند {{shortName}} متصل می‌شود. می‌توانید از بخش «بازار ← برنامه‌ها» آن را به دستیار دیگری متصل کنید.",
   "verify.confirm.defaultAgentPlaceholder": "یک ایجنت انتخاب کنید",
   "verify.confirm.fields.lobeHubAccount": "حساب پاناچت",
   "verify.confirm.fields.platformAccount": "حساب {{platform}}",

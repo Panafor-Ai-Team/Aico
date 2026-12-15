@@ -55,7 +55,7 @@ export function registerAgentRunCommand(agent: Command) {
     )
     .option(
       '--no-headless',
-      "Disable headless mode: tool calls that need approval park the run for a human (default: headless — tools auto-run, matching the CLI's non-interactive nature). The CLI does not wait for that approval; it returns with exit code 2 and the run continues once it is answered in LobeHub",
+      "Disable headless mode: tool calls that need approval park the run for a human (default: headless — tools auto-run, matching the CLI's non-interactive nature). The CLI does not wait for that approval; it returns with exit code 2 and the run continues once it is answered in PanaChat",
     )
     .option(
       '--tool <id>',

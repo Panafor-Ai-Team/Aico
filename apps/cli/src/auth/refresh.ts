@@ -128,8 +128,8 @@ export { isInsideAgentRun } from '../constants/identity';
  */
 export const agentRunNoSignInReport = (): TokenLookupReport => ({
   detail:
-    "This command runs inside a LobeHub agent run, but the run passed no LobeHub sign-in to the CLI. Inside an agent run the CLI uses only the run's own sign-in, never this machine's login or API key.",
-  fix: `Tell the user that LobeHub (Desktop, or '${CLI_PRIMARY_BIN} connect' on this machine) needs updating so its runs carry their sign-in. Do not run '${CLI_PRIMARY_BIN} login', set an API key, or clear the run's environment to get around this.`,
+    "This command runs inside a PanaChat agent run, but the run passed no PanaChat sign-in to the CLI. Inside an agent run the CLI uses only the run's own sign-in, never this machine's login or API key.",
+  fix: `Tell the user that PanaChat (Desktop, or '${CLI_PRIMARY_BIN} connect' on this machine) needs updating so its runs carry their sign-in. Do not run '${CLI_PRIMARY_BIN} login', set an API key, or clear the run's environment to get around this.`,
 });
 
 /**

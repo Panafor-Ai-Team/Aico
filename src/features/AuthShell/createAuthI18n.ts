@@ -9,11 +9,7 @@ import faError from '@/../locales/fa-IR/error.json';
 import faMarketAuth from '@/../locales/fa-IR/marketAuth.json';
 import faOauth from '@/../locales/fa-IR/oauth.json';
 import { DEFAULT_LANG } from '@/const/locale';
-import {
-  BRAND_POST_PROCESSOR,
-  brandPostProcessor,
-  isBrandPostProcessorEnabled,
-} from '@/locales/brandPostProcessor';
+import { brandPostProcessOptions, withBrandPostProcessor } from '@/locales/brandPostProcessor';
 import defaultAuth from '@/locales/default/auth';
 import defaultAuthError from '@/locales/default/authError';
 import defaultCommon from '@/locales/default/common';
@@ -145,10 +141,9 @@ export const loadAuthNamespace = async (
 };
 
 export const createAuthI18n = (lang?: string) => {
-  let instance = i18next.createInstance();
-  if (isBrandPostProcessorEnabled) instance = instance.use(brandPostProcessor);
-
-  instance = instance.use(initReactI18next).use(resourcesToBackend(loadAuthNamespace));
+  const instance = withBrandPostProcessor(i18next.createInstance())
+    .use(initReactI18next)
+    .use(resourcesToBackend(loadAuthNamespace));
 
   const initialLang = normalizeLocale(lang);
 
@@ -178,7 +173,7 @@ export const createAuthI18n = (lang?: string) => {
         // remounts forever with a blank #root.
         partialBundledLanguages: true,
         // Rewrite brand strings baked into the locale copy (white-label only).
-        ...(isBrandPostProcessorEnabled ? { postProcess: [BRAND_POST_PROCESSOR] } : {}),
+        ...brandPostProcessOptions,
         react: {
           bindI18nStore: 'added',
           useSuspense: false,

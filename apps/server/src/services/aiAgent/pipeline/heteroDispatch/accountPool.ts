@@ -121,7 +121,7 @@ export const describePoolScheduleFailure = (failure: PoolScheduleFailure): strin
       return 'No device signed in to an account with quota left in the pool is online.';
     }
     case 'outdated': {
-      return 'The devices signed in to the pool accounts run a LobeHub CLI or desktop app too old to route Codex accounts. Update it on those devices.';
+      return 'The devices signed in to the pool accounts run a PanaChat CLI or desktop app too old to route Codex accounts. Update it on those devices.';
     }
     case 'exhausted': {
       return failure.resetsAt

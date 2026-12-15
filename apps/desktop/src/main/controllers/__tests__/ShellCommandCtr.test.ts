@@ -1,9 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import type * as fsPromises from 'node:fs/promises';
-import { homedir, tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
 import { delimiter, dirname, join, relative } from 'node:path';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
 import { resetShellDetectionCache } from '@lobechat/local-file-shell/shell';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -616,31 +623,37 @@ describe('ShellCommandCtr (thin wrapper)', () => {
     });
 
     describe('default workspace', () => {
+      let home: string;
+
+      beforeEach(() => {
+        home = realpathSync(mkdtempSync(join(tmpdir(), 'agent-workspace-')));
+        const spy = vi.spyOn(os, 'homedir').mockReturnValue(home);
+        return () => {
+          spy.mockRestore();
+          rmSync(home, { force: true, recursive: true });
+        };
+      });
+
       it('creates a per-agent directory and returns its real path', async () => {
         const result = await ctr.ensureSandboxWorkspace({ agentId: 'agt_abc123' });
 
         expect(result.path).toBeDefined();
-        expect(result.path).toContain(BRANDING_NAME);
-        expect(result.path).toContain('agt_abc123');
+        expect(result.path).toBe(join(home, 'Panachat', 'sandbox', 'agt_abc123'));
         // The policy layer resolves fence roots with realpath and rejects a
         // path that does not exist, so the directory must be real by now.
         expect(existsSync(result.path!)).toBe(true);
-
-        rmSync(result.path!, { force: true, recursive: true });
       });
 
       it('never lets an agent id escape the workspace root', async () => {
         // The id becomes a path segment and is opaque to this process, so a
         // traversal attempt must land inside the sandbox root like any other
         // name — this directory is about to become a writable fence root.
-        const root = join(homedir(), BRANDING_NAME, 'sandbox');
+        const root = join(home, 'Panachat', 'sandbox');
         const result = await ctr.ensureSandboxWorkspace({ agentId: '../../Windows/System32' });
 
         expect(result.path).toBeDefined();
         expect(result.path!.startsWith(root)).toBe(true);
         expect(relative(root, result.path!)).not.toContain('..');
-
-        rmSync(result.path!, { force: true, recursive: true });
       });
     });
 

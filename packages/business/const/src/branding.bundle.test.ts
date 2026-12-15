@@ -72,7 +72,7 @@ describe('branding constants survive SPA bundling', () => {
   it('falls back cleanly when no override is defined', async () => {
     const bundled = await evaluateBundle(await bundleWithSpaDefines(BRANDING_ENTRY, {}));
 
-    expect(bundled.BRANDING_NAME).toBe('Panachat');
+    expect(bundled.BRANDING_NAME).toBe('PanaChat');
   });
 
   it('applies NEXT_PUBLIC_APP_URL so OFFICIAL_URL is not pinned to localhost', async () => {

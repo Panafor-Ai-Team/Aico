@@ -94,7 +94,7 @@ describe('Pi dispatched prompt delivery', () => {
         expect(createHandle).toHaveBeenCalledOnce();
         const launch = createHandle.mock.calls[0][0];
         expect(launch.args).toEqual(['--skill', expect.any(String)]);
-        expect(await readFile(launch.args[1], 'utf8')).toContain('# LobeHub CLI (`lh`)');
+        expect(await readFile(launch.args[1], 'utf8')).toContain('# PanaChat CLI (`lh`)');
         expect(launch.prompt).toEqual({ text: 'Selected source text\n\nRead the local file' });
         expect(launch.resumeSessionId).toBe(resumed ? 'pi-native-session' : undefined);
       } finally {

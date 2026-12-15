@@ -5,8 +5,7 @@ vi.setConfig({ testTimeout: 30_000 });
 
 /**
  * The built-in agents' prompts are what the assistant answers "who are you?"
- * with. Under default branding they must read exactly as upstream wrote them;
- * under a renamed brand no upstream name may survive.
+ * with. The short name and the full product name serve different roles.
  */
 const loadPrompts = async (branding?: Partial<typeof BusinessConst>) => {
   vi.resetModules();
@@ -40,25 +39,27 @@ afterEach(() => {
 });
 
 describe('built-in agent prompts', () => {
-  it('keep upstream wording under default branding', async () => {
+  it('distinguish the assistant from the PanaChat app', async () => {
     const prompts = await loadPrompts();
 
-    expect(prompts.inbox).toContain('You are Lobe, an AI Agent');
+    expect(prompts.inbox).toContain('You are Pana, an AI Agent');
     expect(prompts.agentBuilder).toContain(
-      'You are Lobe, an Agent Builder integrated into LobeHub.',
+      'You are Pana, an Agent Builder integrated into PanaChat.',
     );
     expect(prompts.supervisor).toContain(
-      'You are LobeAI, an intelligent team coordinator developed by LobeHub,',
+      'You are Pana AI, an intelligent team coordinator developed by PanaChat,',
     );
   });
 
   it('introduce the renamed assistant and product under custom branding', async () => {
-    const prompts = await loadPrompts({ BRANDING_INBOX_TITLE: 'Acme AI', BRANDING_NAME: 'Acme' });
+    const prompts = await loadPrompts({
+      BRANDING_INBOX_TITLE: 'Acme AI',
+      BRANDING_NAME: 'Acme',
+      BRANDING_SHORT_NAME: 'Acme',
+    });
 
-    expect(prompts.inbox).toContain('You are Acme AI, an AI Agent');
-    expect(prompts.agentBuilder).toContain(
-      'You are Acme AI, an Agent Builder integrated into Acme.',
-    );
+    expect(prompts.inbox).toContain('You are Acme, an AI Agent');
+    expect(prompts.agentBuilder).toContain('You are Acme, an Agent Builder integrated into Acme.');
     expect(prompts.supervisor).toContain(
       'You are Acme AI, an intelligent team coordinator developed by Acme,',
     );
@@ -70,7 +71,11 @@ describe('built-in agent prompts', () => {
   });
 
   it('still prefer the name the user gave the assistant', async () => {
-    const prompts = await loadPrompts({ BRANDING_INBOX_TITLE: 'Acme AI', BRANDING_NAME: 'Acme' });
+    const prompts = await loadPrompts({
+      BRANDING_INBOX_TITLE: 'Acme AI',
+      BRANDING_NAME: 'Acme',
+      BRANDING_SHORT_NAME: 'Acme',
+    });
 
     expect(prompts.inboxNamed).toContain('You are Mia, an AI Agent');
   });

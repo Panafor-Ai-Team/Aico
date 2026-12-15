@@ -50,7 +50,7 @@ describe('classifyGoalFailure', () => {
       'device',
     ],
     [
-      "The device this agent runs on is offline, so the run couldn't start. Check that the LobeHub desktop app (or the `lh` CLI) is running and connected, then try again.",
+      "The device this agent runs on is offline, so the run couldn't start. Check that the PanaChat desktop app (or the `lh` CLI) is running and connected, then try again.",
       'device',
     ],
     ['GATEWAY_NOT_CONFIGURED', 'gateway'],

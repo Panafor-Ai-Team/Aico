@@ -69,7 +69,7 @@ export class OpenCodeRuntime implements HarnessRuntime {
       small_model: selectedModel,
       provider: {
         [PROVIDER]: {
-          name: 'LobeHub Server Default',
+          name: 'PanaChat Server Default',
           npm: '@ai-sdk/openai',
           options: {
             apiKey: `{env:${TOKEN_ENV}}`,

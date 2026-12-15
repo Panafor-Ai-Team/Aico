@@ -57,7 +57,7 @@ export const buildAntigravityAcpLaunch = (extraArgs: string[] = []): Antigravity
     const arg = extraArgs[index];
     const [flag, inlineValue] = arg.split(/=(.*)/s, 2);
     if (MANAGED_FLAGS.has(flag)) {
-      throw new Error(`LobeHub manages Antigravity's prompt, session and settings flags: ${flag}`);
+      throw new Error(`PanaChat manages Antigravity's prompt, session and settings flags: ${flag}`);
     }
 
     const key = SESSION_CONFIG_FLAGS[flag as keyof typeof SESSION_CONFIG_FLAGS];

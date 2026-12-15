@@ -4,6 +4,8 @@ import { BadgeCheck, CircleUser, Package } from 'lucide-react';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { formatSkillAuthor } from '@/components/Branding/formatSkillAuthor';
+
 import MCPTag from './MCPTag';
 
 interface PluginTagProps {
@@ -19,7 +21,7 @@ const PluginTag = memo<PluginTagProps>(
     const { t } = useTranslation('plugin');
     const isCustom = type === 'customPlugin';
     const isOfficial = author === 'LobeHub' || author === BRANDING_NAME;
-    const displayAuthor = author === 'LobeHub' ? BRANDING_NAME : author;
+    const displayAuthor = formatSkillAuthor(author);
 
     const customTag = (
       <Tag color={'warning'} icon={showIcon && <Icon icon={Package} />} size={'small'}>

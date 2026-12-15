@@ -110,19 +110,19 @@ const ERROR_TEXT: Record<InboundWebhookError, string> = {
   access_revoked:
     'Access was revoked; the subscription ended. Delete it and ask the agent to resubscribe.',
   auth: "The connector's authorization has expired. Reconnect the connector.",
-  challenge_failed: "The connector could not verify LobeHub's callback address.",
+  challenge_failed: "The connector could not verify PanaChat's callback address.",
   channel_unavailable:
     'Run results could not be posted to the Channel: the agent or the creator left it, the agent is muted, or the Channel was archived or deleted.',
-  connection_refused: 'The connector could not connect to LobeHub to deliver events.',
+  connection_refused: 'The connector could not connect to PanaChat to deliver events.',
   delivery_suspended:
     'The connector had paused delivery after repeated failures and was asked to resume. This clears when the next event arrives.',
   event_unavailable: 'The connector no longer offers this event, so the subscription ended.',
-  http_4xx: "LobeHub rejected the connector's deliveries.",
-  http_5xx: "LobeHub failed while receiving the connector's deliveries.",
+  http_4xx: "PanaChat rejected the connector's deliveries.",
+  http_5xx: "PanaChat failed while receiving the connector's deliveries.",
   insufficient_budget: 'Not enough credits to run the agent. Later calls run once you top up.',
   server_unreachable: "Could not reach the connector's server.",
-  timeout: 'The connector timed out delivering events to LobeHub.',
-  tls_error: 'The connector could not open a secure connection to LobeHub.',
+  timeout: 'The connector timed out delivering events to PanaChat.',
+  tls_error: 'The connector could not open a secure connection to PanaChat.',
   unknown: 'An error was reported without details.',
   wake_cap: 'Calls arrived too often, so some runs in the last 10 minutes were skipped.',
 };

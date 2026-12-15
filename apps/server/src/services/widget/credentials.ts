@@ -97,10 +97,10 @@ const describeMissing = (m: MissingWidgetEnv) => {
       return `${m.name} (connector "${m.connector}" is connected but holds no secret a script can read; reconnect it with a token or API key)`;
     }
     case 'inject_host_not_allowed': {
-      return `${m.name} (connector "${m.connector}" is a LobeHub Market connector: its token is sent as the ${m.header} header to ${m.hosts?.join(', ')}; add ${m.hosts && m.hosts.length > 1 ? 'these hosts' : 'that host'} to manifest.network.allow)`;
+      return `${m.name} (connector "${m.connector}" is a PanaChat Market connector: its token is sent as the ${m.header} header to ${m.hosts?.join(', ')}; add ${m.hosts && m.hosts.length > 1 ? 'these hosts' : 'that host'} to manifest.network.allow)`;
     }
     case 'no_inject_target': {
-      return `${m.name} (connector "${m.connector}" is a LobeHub Market connector with no default API host; set manifest.env[].inject.host to the API host the script calls)`;
+      return `${m.name} (connector "${m.connector}" is a PanaChat Market connector with no default API host; set manifest.env[].inject.host to the API host the script calls)`;
     }
     case 'ambiguous_field': {
       return `${m.name} (connector "${m.connector}" holds several headers; set "field" to one of: ${m.fields?.join(', ')})`;

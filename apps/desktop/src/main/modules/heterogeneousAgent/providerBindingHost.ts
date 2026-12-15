@@ -116,7 +116,7 @@ export const prepareHostedProviderBinding = async (params: {
   sessionId: string;
 }): Promise<HostedProviderBinding> => {
   if (!params.runtime.prepareProviderBinding) {
-    throw new Error(`${params.agentType} does not implement LobeHub Provider binding.`);
+    throw new Error(`${params.agentType} does not implement PanaChat Provider binding.`);
   }
 
   // Pi, Grok, and TRAE persist a custom model definition in the reusable profile.

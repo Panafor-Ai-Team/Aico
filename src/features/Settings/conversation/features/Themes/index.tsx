@@ -17,6 +17,7 @@ import { type UserGeneralConfig } from '@/types/user/settings';
 import ChatTransitionPreview from './ChatTransitionPreview';
 import HighlighterPreview from './HighlighterPreview';
 import MermaidPreview from './MermaidPreview';
+import { getThemeOptions } from './themeOptions';
 
 type ThemeKey = keyof Pick<
   UserGeneralConfig,
@@ -32,6 +33,8 @@ const Themes = memo(() => {
   const [savingKey, setSavingKey] = useState<ThemeKey>();
 
   if (!isUserStateInit) return <ThemesSectionSkeleton />;
+
+  const brandTheme = t('settingChatAppearance.brandTheme');
 
   const handleChange = <K extends ThemeKey>(key: K, value: UserGeneralConfig[K]) => {
     setSavingKey(key);
@@ -90,11 +93,8 @@ const Themes = memo(() => {
           <Flexbox horizontal align={'center'} gap={8}>
             {renderSaveHint('highlighterTheme')}
             <Select
+              options={getThemeOptions(highlighterThemes, brandTheme)}
               value={general.highlighterTheme}
-              options={highlighterThemes.map((item) => ({
-                label: item.displayName,
-                value: item.id,
-              }))}
               style={{
                 width: 240,
               }}
@@ -117,11 +117,8 @@ const Themes = memo(() => {
           <Flexbox horizontal align={'center'} gap={8}>
             {renderSaveHint('mermaidTheme')}
             <Select
+              options={getThemeOptions(mermaidThemes, brandTheme)}
               value={general.mermaidTheme}
-              options={mermaidThemes.map((item) => ({
-                label: item.displayName,
-                value: item.id,
-              }))}
               style={{
                 width: 240,
               }}

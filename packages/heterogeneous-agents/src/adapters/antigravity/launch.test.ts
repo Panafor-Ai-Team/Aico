@@ -43,8 +43,8 @@ describe('buildAntigravityAcpLaunch', () => {
     '--continue',
     '--conversation=other',
     '--',
-  ])('rejects %s, which LobeHub owns over ACP', (flag) => {
-    expect(() => buildAntigravityAcpLaunch([flag])).toThrow('LobeHub manages');
+  ])('rejects %s, which PanaChat owns over ACP', (flag) => {
+    expect(() => buildAntigravityAcpLaunch([flag])).toThrow('PanaChat manages');
   });
 
   it('rejects a selector flag without a value', () => {
