@@ -15,6 +15,8 @@ import { memo } from 'react';
 import { getDeviceIcon } from '@/features/DeviceManager/getDeviceIcon';
 import { densityVars } from '@/styles/densityVars';
 
+import { isAvailableExecutionDevice } from './availability';
+
 const styles = createStaticStyles(({ css }) => ({
   dotOffline: css`
     flex: none;
@@ -203,6 +205,11 @@ export const groupExecutionTargetDevices = (devices: DeviceListItem[] | undefine
     (device) => device.scope === 'workspace' && device.visibility !== 'private',
   ),
 });
+
+// Visibility is a picker policy. Auto and stored device bindings still use the
+// complete pool so a hidden machine never looks like an offline computer.
+export const groupSelectableExecutionDevices = (devices: DeviceListItem[] | undefined) =>
+  groupExecutionTargetDevices(devices?.filter(isAvailableExecutionDevice));
 
 /**
  * The devices an agent's runs can actually reach.

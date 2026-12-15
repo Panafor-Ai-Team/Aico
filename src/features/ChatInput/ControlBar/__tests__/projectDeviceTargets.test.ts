@@ -40,6 +40,16 @@ describe('listProjectDeviceTargets', () => {
     ]);
   });
 
+  it('omits managed machines even for projects with a previously saved folder', () => {
+    const targets = listProjectDeviceTargets(
+      [directory('dir-a', 'dev-a'), directory('managed', 'cloud')],
+      [...devices, { ...device('cloud', 'Cloud'), identitySource: 'managed-cloud-device' }],
+      'managed',
+    );
+    expect(targets.map((target) => target.directory.id)).toEqual(['dir-a']);
+    expect(targets[0].active).toBe(false);
+  });
+
   it('drops directories that cannot host a run', () => {
     const targets = listProjectDeviceTargets(
       [

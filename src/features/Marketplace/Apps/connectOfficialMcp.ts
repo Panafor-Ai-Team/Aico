@@ -36,6 +36,7 @@ export const connectOfficialMcp = async (
         await fetchConnectors();
         return connectorSelectors.connectorById(id)(get())?.status === 'connected';
       },
+      retainOnFailure: true,
       startConnectorOAuth,
       waitForConnectorOAuth,
     });

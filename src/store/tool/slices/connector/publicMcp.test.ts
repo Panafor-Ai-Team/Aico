@@ -21,6 +21,19 @@ describe('a public MCP installed from Apps', () => {
 
   it('reuses the existing shared vendor connector', () =>
     expect(find({})).toMatchObject(connected));
+  it('reuses a vendor-authorized Apps connector at the identical address', () => {
+    const server = getOfficialMcpServerById('affinity')!;
+    const authorized = { ...connected, identifier: server.identifier, mcpServerUrl: server.url };
+    expect(
+      connectorSelectors.connectedPublicMcp(
+        server.identifier,
+        server.url,
+      )({
+        connectors: [authorized],
+      } as unknown as ToolStoreState),
+    ).toBe(authorized);
+  });
+
   it('does not hide an independent catalog entry with a colliding id', () => {
     expect(find({}, 'https://configured.example.com/context7')).toBeUndefined();
   });

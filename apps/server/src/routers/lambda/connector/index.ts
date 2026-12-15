@@ -1,5 +1,9 @@
 import { builtinTools } from '@lobechat/builtin-tools';
-import { getComposioAppByIdentifier, hasCallableMcpEndpoint } from '@lobechat/const';
+import {
+  getComposioAppByIdentifier,
+  getOfficialMcpServerById,
+  hasCallableMcpEndpoint,
+} from '@lobechat/const';
 import { isFullAccessApiKey } from '@lobechat/const/apiKeyScope';
 import type { ConnectorVisibility } from '@lobechat/types';
 import { CONNECTOR_VISIBILITIES, upsertPluginMode } from '@lobechat/types';
@@ -472,11 +476,40 @@ const connectorCoreRouter = router({
     const reAdd = async (existing: {
       agentId: string | null;
       id: string;
+      mcpConnectionType?: string | null;
+      mcpServerUrl?: string | null;
       metadata?: Record<string, unknown> | null;
+      oidcConfig?: unknown;
+      sourceType: string;
       userId: string;
       visibility: ConnectorVisibility;
     }) => {
       await assertWritable(existing);
+      // A vendor sign-in may be dismissed after discovery. Never clear an
+      // existing row's accounts, OAuth registration or tools to start it.
+      // This covers both the initial lookup and the locked identifier claim.
+      const official = getOfficialMcpServerById(input.identifier);
+      if (
+        !agentId &&
+        official?.auth === 'oauth' &&
+        input.oidcConfig &&
+        input.mcpConnectionType === 'http' &&
+        input.mcpServerUrl === official.url
+      ) {
+        if (
+          existing.sourceType !== input.sourceType ||
+          existing.mcpConnectionType !== 'http' ||
+          existing.mcpServerUrl !== official.url ||
+          !existing.oidcConfig ||
+          existing.metadata?.composio
+        ) {
+          throw new TRPCError({
+            code: 'CONFLICT',
+            message: 'A different connector already uses this identifier',
+          });
+        }
+        return { id: existing.id, isNew: false };
+      }
       // The row keeps its server-owned metadata (its Composio account, its
       // mount): the client never authors it, and dropping the account here
       // would leave its legacy plugin projection as the only holder, which

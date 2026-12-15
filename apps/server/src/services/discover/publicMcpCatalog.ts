@@ -1,21 +1,34 @@
-import { type ConnectorCategory, OFFICIAL_MCP_SERVERS } from '@lobechat/const';
+import {
+  type ConnectorCategory,
+  getOfficialMcpServerById,
+  OFFICIAL_MCP_SERVERS,
+} from '@lobechat/const';
 import {
   type DiscoverMcpDetail,
   type DiscoverMcpItem,
   McpCategory,
+  type McpConnection,
   McpConnectionType,
   type McpListResponse,
   type McpQueryParams,
 } from '@lobechat/types';
 import type { CategoryItem } from '@lobehub/market-sdk';
 
-// The Apps and MCP tabs must resolve a public server to the same vendor endpoint.
-// Never promote an OAuth connector or a package requiring a cloud runtime to public HTTP.
-const servers = OFFICIAL_MCP_SERVERS.filter((server) => server.auth === 'none');
-const categories: Partial<Record<ConnectorCategory, McpCategory>> = {
+// Keep public endpoints first. Vendor-authorized servers use the same HTTP
+// transport but must finish the connector OAuth flow before listing tools.
+const servers = [...OFFICIAL_MCP_SERVERS].sort(
+  (a, b) => Number(a.auth === 'oauth') - Number(b.auth === 'oauth'),
+);
+const categories: Record<ConnectorCategory, McpCategory> = {
+  automation: McpCategory.Tools,
   coding: McpCategory.Developer,
+  communication: McpCategory.Social,
+  data: McpCategory.Developer,
   design: McpCategory.Tools,
+  documents: McpCategory.Productivity,
   finance: McpCategory.StocksFinance,
+  other: McpCategory.Tools,
+  productivity: McpCategory.Productivity,
   research: McpCategory.WebSearch,
   sales: McpCategory.Business,
 };
@@ -26,7 +39,7 @@ const entries = servers.map(
   ({ author, category, description, icon, identifier, label, url }) =>
     ({
       author,
-      category: categories[category] ?? McpCategory.Tools,
+      category: categories[category],
       connectionType: 'remote' as const,
       createdAt: catalogDate,
       description,
@@ -79,14 +92,21 @@ export const publicMcpList = (params: McpQueryParams = {}): McpListResponse => {
 
 export const publicMcpDetail = (identifier: string): DiscoverMcpDetail | undefined => {
   const entry = entries.find((item) => item.identifier === identifier);
-  if (!entry) return;
+  const server = getOfficialMcpServerById(identifier);
+  if (!entry || !server) return;
   const { author, manifestUrl, ...item } = entry;
+  // The registry's transport type omits the auth metadata our installer reads.
+  const connection = {
+    auth: { type: server.auth === 'oauth' ? 'oauth2' : 'none' },
+    type: 'http',
+    url: manifestUrl,
+  } satisfies McpConnection;
   return {
     ...item,
     author: { name: author },
     deploymentOptions: [
       {
-        connection: { type: 'http', url: manifestUrl },
+        connection,
         installationMethod: 'none',
         isRecommended: true,
       },

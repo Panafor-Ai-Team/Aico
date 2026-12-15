@@ -4,6 +4,7 @@ import type * as ReplicaModule from '@/libs/replica';
 import { discoverService } from '@/services/discover';
 import { mcpService } from '@/services/mcp';
 import type { ToolStore } from '@/store/tool/store';
+import { MCPInstallStep } from '@/types/plugins';
 
 import { createMCPPluginStoreSlice } from './action';
 import { installMarketplaceConnector } from './installMarketplaceConnector';
@@ -115,24 +116,54 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe('hosted MCP plugins that need user config', () => {
-  it('uses a public HTTP manifest without a local process or hosted runtime', async () => {
-    environment.isDesktop = false;
-    vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue({
-      ...manifestData([]),
-      deploymentOptions: [{ connection: { type: 'http', url: 'https://server.example.org/mcp' } }],
-    } as never);
-    vi.mocked(mcpService.getStreamableMcpServerManifest).mockResolvedValue({
-      api: [],
-      identifier: 'hosted-mcp',
-      meta: { title: 'Public server' },
-    } as never);
-    await actions.installMCPPlugin('hosted-mcp');
-    expect(mcpService.getStreamableMcpServerManifest).toHaveBeenCalledWith(
-      expect.objectContaining({ url: 'https://server.example.org/mcp' }),
-      expect.any(AbortSignal),
-    );
-    expect(installMarketplaceConnector).toHaveBeenCalledOnce();
-  });
+  it.each([true, false])(
+    'uses a public HTTP manifest without a local process or hosted runtime (desktop=%s)',
+    async (desktop) => {
+      environment.isDesktop = desktop;
+      vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue({
+        ...manifestData([]),
+        deploymentOptions: [
+          { connection: { type: 'http', url: 'https://server.example.org/mcp' } },
+        ],
+      } as never);
+      vi.mocked(mcpService.getStreamableMcpServerManifest).mockResolvedValue({
+        api: [],
+        identifier: 'hosted-mcp',
+        meta: { title: 'Public server' },
+      } as never);
+      await actions.installMCPPlugin('hosted-mcp');
+      expect(mcpService.getStreamableMcpServerManifest).toHaveBeenCalledWith(
+        expect.objectContaining({ url: 'https://server.example.org/mcp' }),
+        expect.any(AbortSignal),
+      );
+      expect(installMarketplaceConnector).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each([true, false])(
+    'waits for vendor consent before trying to read OAuth tools (desktop=%s)',
+    async (desktop) => {
+      environment.isDesktop = desktop;
+      const connection = {
+        auth: { type: 'oauth2' },
+        type: 'http',
+        url: 'https://server.example.org/mcp',
+      };
+      vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue({
+        ...manifestData([]),
+        deploymentOptions: [{ connection, installationMethod: 'none' }],
+      } as never);
+
+      expect(await actions.installMCPPlugin('hosted-mcp')).toBe(false);
+      expect(state.mcpInstallProgress['hosted-mcp']).toMatchObject({
+        connection,
+        step: MCPInstallStep.AUTHORIZATION_REQUIRED,
+      });
+      expect(mcpService.getStreamableMcpServerManifest).not.toHaveBeenCalled();
+      expect(mcpService.checkInstallation).not.toHaveBeenCalled();
+      expect(installMarketplaceConnector).not.toHaveBeenCalled();
+    },
+  );
 
   it('should run the package locally on desktop so the config reaches the server', async () => {
     await actions.installMCPPlugin('hosted-mcp', { config: { API_KEY: 'user-key' } });

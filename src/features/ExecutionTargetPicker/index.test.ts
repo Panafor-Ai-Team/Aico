@@ -7,6 +7,7 @@ import {
   executionTargetValue,
   findOwnWorkspaceDevice,
   groupExecutionTargetDevices,
+  groupSelectableExecutionDevices,
   isSharedExecutionTarget,
   parseExecutionTargetValue,
   resolveExecutionTargetSelection,
@@ -61,6 +62,17 @@ describe('ExecutionTargetPicker helpers', () => {
       publicWorkspace: [publicWorkspace],
       workspace: [publicWorkspace],
     });
+  });
+
+  it('excludes managed machines from personal and workspace choices', () => {
+    const managed = device({ identitySource: 'managed-cloud-device' });
+    expect(
+      groupSelectableExecutionDevices([
+        managed,
+        { ...managed, scope: 'workspace', visibility: 'private' },
+        { ...managed, scope: 'workspace', visibility: 'public' },
+      ]),
+    ).toEqual({ personal: [], privateWorkspace: [], publicWorkspace: [], workspace: [] });
   });
 
   describe('resolveExecutionTargetSelection', () => {

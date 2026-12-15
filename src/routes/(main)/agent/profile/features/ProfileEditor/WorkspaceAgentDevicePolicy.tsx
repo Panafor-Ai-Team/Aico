@@ -13,10 +13,11 @@ import {
   ExecutionTargetLabel,
   executionTargetSelectClassNames,
   executionTargetValue,
-  groupExecutionTargetDevices,
+  groupSelectableExecutionDevices,
   parseExecutionTargetValue,
   resolveExecutionTargetSelection,
 } from '@/features/ExecutionTargetPicker';
+import { CLOUD_EXECUTION_ENABLED } from '@/features/ExecutionTargetPicker/availability';
 import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTarget';
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
@@ -36,7 +37,7 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
 
     const { data: devices, error, isConfirmed, isLoading, mutate } = useDeviceList();
     const { privateWorkspace: privateWorkspaceDevices, publicWorkspace: publicWorkspaceDevices } =
-      useMemo(() => groupExecutionTargetDevices(devices), [devices]);
+      useMemo(() => groupSelectableExecutionDevices(devices), [devices]);
     const selectableDevices = useMemo(
       () => [...privateWorkspaceDevices, ...publicWorkspaceDevices],
       [privateWorkspaceDevices, publicWorkspaceDevices],
@@ -127,12 +128,16 @@ const WorkspaceAgentDevicePolicy = memo<WorkspaceAgentDevicePolicyProps>(
               },
             ]
           : []),
-        {
-          disabled: !supportsSandbox,
-          label: renderTargetLabel('sandbox'),
-          title: targetLabels.sandbox.label,
-          value: executionTargetValue('sandbox'),
-        },
+        ...(CLOUD_EXECUTION_ENABLED
+          ? [
+              {
+                disabled: !supportsSandbox,
+                label: renderTargetLabel('sandbox'),
+                title: targetLabels.sandbox.label,
+                value: executionTargetValue('sandbox'),
+              },
+            ]
+          : []),
       ];
 
       // Until the server confirms the list, the stored copy may hold devices that

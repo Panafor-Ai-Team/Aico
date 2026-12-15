@@ -1,4 +1,4 @@
-import { MARKETPLACE_INSTALL_COMPLETED_KEY } from '@lobechat/const';
+import { isOfficialOAuthMcp, MARKETPLACE_INSTALL_COMPLETED_KEY } from '@lobechat/const';
 import type { ToolManifest } from '@lobechat/types';
 import debug from 'debug';
 
@@ -27,9 +27,10 @@ interface InstallMarketplaceConnectorParams {
   /** The manifest read during install; a `cloud` connector takes its tools from it. */
   manifest: ToolManifest;
   name: string;
+  oauthConnector?: { id: string; isNew: boolean };
   /**
    * OAuth only: the marketplace row the authorization overwrote, read before it
-   * (`snapshotReplacedConnector`). None means the authorization created the row.
+   * (`snapshotReplacedConnector`). Official endpoints reuse their row without overwriting it.
    */
   oauthReplaced?: ConnectorSnapshot;
   signal: AbortSignal;
@@ -125,12 +126,13 @@ export const installMarketplaceConnector = async (
 
   if (isOAuth) {
     const connector = connectorSelectors.sharedConnectorByIdentifier(identifier)(get());
-    if (!connector) throw new Error('The MCP connector did not finish authorization');
+    if (!connector || (params.oauthConnector && params.oauthConnector.id !== connector.id))
+      throw new Error('The MCP connector did not finish authorization');
     connectorId = connector.id;
     // Authorization already wrote the row: a cancel while finishing removes the
     // row it created, or restores the one it authorized over
     snapshot = params.oauthReplaced;
-    isNew = !params.oauthReplaced;
+    isNew = params.oauthConnector?.isNew ?? !params.oauthReplaced;
   } else {
     snapshot = await snapshotReplacedConnector(identifier, 'marketplace', get);
     ({ id: connectorId, isNew } = await get().createConnector(buildCreatePayload(params)));
@@ -160,6 +162,9 @@ export const installMarketplaceConnector = async (
     signal.throwIfAborted();
   } catch (error) {
     // A failed rollback is only logged: an unmarked row stays uncallable.
+    // A failed official attempt cannot delete a connector another tab just
+    // authorized. Its unfinished row remains retryable by the same vendor.
+    if (isOAuth && isOfficialOAuthMcp(identifier, params.connection.url)) throw error;
     if (isNew) {
       await get()
         .deleteConnector(connectorId)

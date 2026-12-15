@@ -1,3 +1,4 @@
+import { getOfficialMcpServerById } from '@lobechat/const';
 import type { ToolManifest } from '@lobechat/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -12,6 +13,13 @@ import { ConnectorOAuthError, waitForConnectorOAuth } from '@/utils/connectorOAu
 import { createMCPPluginStoreSlice } from './action';
 import { mcpStoreSelectors } from './selectors';
 
+const flow = vi.hoisted(() => ({ start: vi.fn(), result: vi.fn() }));
+vi.mock('@/libs/trpc/client', () => ({
+  lambdaClient: {
+    connector: { startOAuth: { mutate: flow.start }, oauthResult: { query: flow.result } },
+  },
+}));
+
 vi.mock('@/libs/replica', async (original) => ({
   ...(await original<typeof ReplicaModule>()),
   createReplicaSlice: () => ({}),
@@ -19,7 +27,7 @@ vi.mock('@/libs/replica', async (original) => ({
 vi.mock('./projection', () => ({ MCP_PLUGIN_LIST_KEY: 'all', mcpPluginListResource: {} }));
 vi.mock('@/store/tool/selectors', () => ({
   mcpStoreSelectors: {
-    getPluginById: () => () => ({ identifier: 'market-mcp', manifestUrl: 'manifest' }),
+    getPluginById: (identifier: string) => () => ({ identifier, manifestUrl: 'manifest' }),
   },
 }));
 vi.mock('@/services/discover', () => ({
@@ -84,6 +92,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, 'error').mockImplementation(() => {});
   stored = false;
+  flow.start.mockResolvedValue({
+    authorizationUrl: 'https://oauth.example/authorize',
+    flowId: 'test-flow',
+  });
   state = {
     mcpInstallProgress: {},
     mcpInstallAbortControllers: {},
@@ -101,7 +113,6 @@ beforeEach(() => {
     }),
     // An OAuth row's edit read: its client config, never its tokens
     getConnectorForEdit: vi.fn(async () => ({ ...connected(), oidcConfig: { scheme: 'dcr' } })),
-    startConnectorOAuth: vi.fn().mockResolvedValue('https://oauth.example/authorize'),
     fetchConnectors: vi.fn(async () => {
       state.connectors = stored ? [connected() as never] : [];
     }),
@@ -173,7 +184,16 @@ describe('marketplace OAuth MCP installation', () => {
   it('marks the authorized connector installed only after successful OAuth', async () => {
     await prepare();
     expect(await actions.authorizeMCPPlugin('market-mcp')).toBe(true);
-    expect(state.startConnectorOAuth).toHaveBeenCalled();
+    expect(flow.start).toHaveBeenCalledWith(
+      { id: 'connector-1' },
+      { signal: expect.any(AbortSignal) },
+    );
+    const read = vi.mocked(waitForConnectorOAuth).mock.calls[0][5];
+    await read?.();
+    expect(flow.result).toHaveBeenCalledWith(
+      { flowId: 'test-flow' },
+      { signal: expect.any(AbortSignal) },
+    );
     expect(waitForConnectorOAuth).toHaveBeenCalled();
     expect(state.updateConnector).toHaveBeenCalledWith('connector-1', {
       metadata: { marketplaceInstalled: true },
@@ -185,9 +205,33 @@ describe('marketplace OAuth MCP installation', () => {
     expect(popup.close).toHaveBeenCalled();
   });
 
+  it('does not delete a vendor row another tab authorized while this registration failed', async () => {
+    const vendor = getOfficialMcpServerById('affinity')!;
+    const data = structuredClone(manifestData);
+    data.deploymentOptions[0].connection.url = vendor.url;
+    vi.mocked(discoverService.getMCPPluginManifest).mockResolvedValue(data as never);
+    flow.start.mockImplementationOnce(async () => {
+      state.connectors = [
+        {
+          ...connected(),
+          identifier: vendor.identifier,
+          mcpServerUrl: vendor.url,
+          metadata: { marketplaceInstalled: true },
+        } as never,
+      ];
+      throw new Error('Second registration rejected');
+    });
+    await actions.installMCPPlugin(vendor.identifier);
+    await actions.authorizeMCPPlugin(vendor.identifier);
+    expect(flow.start).toHaveBeenCalled();
+    expect(state.deleteConnector).not.toHaveBeenCalled();
+    expect(state.updateConnector).not.toHaveBeenCalled();
+    expect(state.connectors[0].status).toBe('connected');
+  });
+
   it('allows retry after a rejected registration and deletes only the newly created connector', async () => {
     await prepare();
-    vi.mocked(state.startConnectorOAuth).mockRejectedValueOnce(new Error('Registration rejected'));
+    flow.start.mockRejectedValueOnce(new Error('Registration rejected'));
     await actions.authorizeMCPPlugin('market-mcp');
     expect(state.deleteConnector).toHaveBeenCalledWith('connector-1');
     expect(state.updateConnector).not.toHaveBeenCalled();
@@ -201,7 +245,7 @@ describe('marketplace OAuth MCP installation', () => {
   it('keeps an existing connector if authorization cannot start', async () => {
     stored = true;
     await prepare();
-    vi.mocked(state.startConnectorOAuth).mockRejectedValueOnce(new Error('Registration rejected'));
+    flow.start.mockRejectedValueOnce(new Error('Registration rejected'));
     await actions.authorizeMCPPlugin('market-mcp');
     expect(state.deleteConnector).not.toHaveBeenCalled();
   });
@@ -311,7 +355,7 @@ describe('marketplace OAuth MCP installation', () => {
     } as unknown as ToolManifest);
     expect(await actions.installMCPPlugin('market-mcp')).toBe(true);
     expect(mcpService.getStreamableMcpServerManifest).toHaveBeenCalled();
-    expect(state.startConnectorOAuth).not.toHaveBeenCalled();
+    expect(flow.start).not.toHaveBeenCalled();
     expect(state.createConnector).toHaveBeenCalledWith(
       expect.objectContaining({
         identifier: 'market-mcp',

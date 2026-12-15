@@ -58,6 +58,45 @@ describe('connector OAuth popup', () => {
     expect(popup.close).toHaveBeenCalledOnce();
   });
 
+  it('recovers the matching completion when a provider isolates its popup before sign-in finishes', async () => {
+    const outcome = { linkId: 'link-a', outcome: 'created' };
+    const read = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValue(outcome);
+    const result = waitForConnectorOAuth(
+      popup,
+      'connector-1',
+      authorizationUrl,
+      undefined,
+      false,
+      read,
+    );
+    const expectation = expect(result).resolves.toEqual(outcome);
+    Object.assign(popup, { closed: true });
+    await vi.advanceTimersByTimeAsync(5000);
+    await expectation;
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('stops waiting for an isolated callback on cancellation', async () => {
+    const controller = new AbortController();
+    const read = vi.fn().mockResolvedValue(undefined);
+    const result = waitForConnectorOAuth(
+      popup,
+      'connector-1',
+      authorizationUrl,
+      controller.signal,
+      false,
+      read,
+    );
+    const expectation = expect(result).rejects.toMatchObject({ reason: 'dismissed' });
+    Object.assign(popup, { closed: true });
+    await vi.advanceTimersByTimeAsync(900);
+    expect(read).toHaveBeenCalledOnce();
+    controller.abort();
+    await expectation;
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it('uses native authorization on desktop without opening a renderer popup', async () => {
     platform.isDesktop = true;
     const open = vi.spyOn(window, 'open');

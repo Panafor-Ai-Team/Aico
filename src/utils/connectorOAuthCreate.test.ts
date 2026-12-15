@@ -87,7 +87,7 @@ describe('executeOAuthCreate', () => {
       deps.createConnector.mockResolvedValue({ id: 'c1', isNew: true });
       deps.isConnectorConnected.mockResolvedValue(true);
 
-      await expect(executeOAuthCreate({}, popup, deps)).resolves.toBeUndefined();
+      await expect(executeOAuthCreate({}, popup, deps)).resolves.toEqual({ id: 'c1', isNew: true });
 
       expect(deps.isConnectorConnected).toHaveBeenCalledWith('c1');
     });

@@ -32,6 +32,10 @@ import {
   findOwnWorkspaceDevice,
   groupExecutionTargetDevices,
 } from '@/features/ExecutionTargetPicker';
+import {
+  CLOUD_EXECUTION_ENABLED,
+  isAvailableExecutionDevice,
+} from '@/features/ExecutionTargetPicker/availability';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -414,7 +418,11 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // conversation continues in a temporary sandbox. Only read while the menu
   // could act on it.
   const { selection: sandboxSelection, toTemporary } = useSandboxOptions(agentId, {
-    enabled: !isDesktop && supportsSandbox && (open || executionTarget === 'sandbox'),
+    enabled:
+      CLOUD_EXECUTION_ENABLED &&
+      !isDesktop &&
+      supportsSandbox &&
+      (open || executionTarget === 'sandbox'),
     topicId,
   });
   const handleSelectSandbox = async () => {
@@ -484,7 +492,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // On desktop this machine's own rows leave those lists for the "This
   // computer" entry at the top: picking it should feel like running here, not
   // choosing one remote among many.
-  const deviceRows = devicePoolForAgent(devices, isWorkspaceAgent);
+  const deviceRows = devicePoolForAgent(devices, isWorkspaceAgent).filter(
+    isAvailableExecutionDevice,
+  );
   const { otherDevices, thisComputerDevices } = splitThisComputerDevices(deviceRows, {
     activeDeviceId: executionTarget === 'device' ? boundDeviceId : undefined,
     localMachineIds: isDesktop ? localMachineDeviceIds : [],
@@ -542,7 +552,9 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
       });
   const isPoolEmpty = poolStatus === 'empty';
   const showCloudMachineCard =
-    (poolStatus === 'empty' || poolStatus === 'devices') && !deviceRows.some(isManagedCloudDevice);
+    CLOUD_EXECUTION_ENABLED &&
+    (poolStatus === 'empty' || poolStatus === 'devices') &&
+    !deviceRows.some(isManagedCloudDevice);
   // On web with no device, the prominent download card below replaces the small
   // header link — avoid showing the same CTA twice. Workspace agents get the
   // enroll hint instead: downloading the desktop app wouldn't help until the
@@ -569,7 +581,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
         isConfirmed: isDeviceListConfirmed,
         pool: autoDispatchPool({ boundDeviceId, devices, isWorkspaceAgent }),
       });
-      if (autoSummary.kind === 'single') {
+      if (autoSummary.kind === 'single' && isAvailableExecutionDevice(autoSummary.device)) {
         const name =
           isDesktop && isThisComputerDevice(autoSummary.device, localMachineDeviceIds)
             ? t('heteroAgent.executionTarget.local')
@@ -620,7 +632,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
   // Never silently move a saved cloud run to this computer or show a check
   // against a different target. Only an explicit choice changes the binding.
   if (
-    isDesktop &&
+    (isDesktop || !CLOUD_EXECUTION_ENABLED) &&
     (chipExecutionTarget === 'sandbox' || (boundDevice && isManagedCloudDevice(boundDevice)))
   ) {
     chipIcon = <ExecutionTargetIcon target={'device'} />;
@@ -702,7 +714,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           </span>
           <Tooltip
             title={t(
-              isDesktop
+              isDesktop || !CLOUD_EXECUTION_ENABLED
                 ? 'heteroAgent.executionTarget.desktopInfoTooltip'
                 : 'heteroAgent.executionTarget.infoTooltip',
             )}
@@ -781,7 +793,7 @@ const HeteroDeviceSwitcher = memo<HeteroDeviceSwitcherProps>(({ agentId, placeme
           sandbox now that the drive is gone, and the pick drops any drive
           placement the conversation still carries. A runtime that cannot use
           it gets a disabled row saying why. */}
-      {isDesktop ? null : supportsSandbox ? (
+      {!CLOUD_EXECUTION_ENABLED || isDesktop ? null : supportsSandbox ? (
         <OptionRow
           compact
           active={isActive('sandbox')}

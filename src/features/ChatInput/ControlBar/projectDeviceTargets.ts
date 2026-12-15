@@ -1,5 +1,6 @@
 import type { DeviceListItem } from '@lobechat/types';
 
+import { isAvailableExecutionDevice } from '@/features/ExecutionTargetPicker/availability';
 import type { ProjectDirectory } from '@/store/projectWorkingDirectory';
 
 export interface ProjectDeviceTarget {
@@ -50,7 +51,8 @@ export const listProjectDeviceTargets = (
         online: !!device?.online,
         onlineUnknown: !!device?.onlineUnknown,
       };
-    });
+    })
+    .filter(({ device }) => !device || isAvailableExecutionDevice(device));
 
 /**
  * Whether the cloud sandbox's row is drawn as unavailable. The row in use is

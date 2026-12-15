@@ -19,6 +19,7 @@ import DeviceLoadMeter, { useDeviceLoad } from '@/features/DeviceManager/DeviceL
 import { isCurrentMachineDevice, useCurrentMachine } from '@/features/DeviceManager/devicePicker';
 import { OfflineDevicesToggle } from '@/features/DeviceManager/OfflineDevicesToggle';
 import { ExecutionTargetDeviceStatus, ExecutionTargetIcon } from '@/features/ExecutionTargetPicker';
+import { CLOUD_EXECUTION_ENABLED } from '@/features/ExecutionTargetPicker/availability';
 import { getProjectSettingsPath } from '@/features/Projects/Layout/navigation';
 import { useCanManageProject } from '@/features/Projects/useCanManageProject';
 import { openAddDirectoryModal } from '@/features/Projects/WorkingDirectories/AddDirectoryModal';
@@ -205,23 +206,28 @@ const ProjectDeviceSwitcher = ({
 
   // A runner like any device: the repositories belong to the project's
   // environment, which every runner prepares, so they no longer name it.
-  const sandboxName = t('heteroAgent.executionTarget.sandbox');
-  const sandboxRow = sandbox ? (
-    <OptionRow
-      active={sandbox.active && !autoActive}
-      desc={t('settings.sandboxRunnerDesc', { ns: 'project' })}
-      disabled={isProjectSandboxRowDisabled(sandbox)}
-      icon={<ExecutionTargetIcon target={'sandbox'} />}
-      key="sandbox"
-      label={sandboxName}
-      tags={sandbox.active && activeTag ? [activeTag] : []}
-      onClick={() => {
-        if (isProjectSandboxRowDisabled(sandbox)) return;
-        setOpen(false);
-        if (!sandbox.active || autoActive) sandbox.onSelect?.();
-      }}
-    />
-  ) : null;
+  const sandboxName = t(
+    CLOUD_EXECUTION_ENABLED
+      ? 'heteroAgent.executionTarget.sandbox'
+      : 'heteroAgent.executionTarget.savedEnvironment',
+  );
+  const sandboxRow =
+    CLOUD_EXECUTION_ENABLED && sandbox ? (
+      <OptionRow
+        active={sandbox.active && !autoActive}
+        desc={t('settings.sandboxRunnerDesc', { ns: 'project' })}
+        disabled={isProjectSandboxRowDisabled(sandbox)}
+        icon={<ExecutionTargetIcon target={'sandbox'} />}
+        key="sandbox"
+        label={sandboxName}
+        tags={sandbox.active && activeTag ? [activeTag] : []}
+        onClick={() => {
+          if (isProjectSandboxRowDisabled(sandbox)) return;
+          setOpen(false);
+          if (!sandbox.active || autoActive) sandbox.onSelect?.();
+        }}
+      />
+    ) : null;
 
   const renderTarget = (target: ProjectDeviceTarget) => {
     const wakeable = isTargetWakeable(target);
@@ -359,7 +365,7 @@ const ProjectDeviceSwitcher = ({
       ) : (
         <ExecutionTargetIcon
           devicePlatform={onSandbox ? undefined : directory?.platform}
-          target={onSandbox ? 'sandbox' : 'device'}
+          target={onSandbox && CLOUD_EXECUTION_ENABLED ? 'sandbox' : 'device'}
         />
       )}
       <span {...stylex.props(workingDirectoryChipStyles.label)}>
