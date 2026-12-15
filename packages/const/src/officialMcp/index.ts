@@ -30,3 +30,9 @@ export const OFFICIAL_MCP_SERVERS: OfficialMcpServerType[] = [
 
 export const getOfficialMcpServerById = (identifier: string) =>
   OFFICIAL_MCP_SERVERS.find((server) => server.identifier === identifier);
+
+/** Only a matching vendor URL shares the official connector's sign-in lifecycle. */
+export const isOfficialOAuthMcp = (identifier: string, url?: string | null): boolean => {
+  const server = getOfficialMcpServerById(identifier);
+  return server?.auth === 'oauth' && server.url === url;
+};

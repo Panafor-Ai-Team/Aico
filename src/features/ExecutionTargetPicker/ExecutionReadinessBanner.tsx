@@ -13,6 +13,7 @@ import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwar
 import { useAgentStore } from '@/store/agent';
 import { useDeviceList } from '@/store/device';
 
+import { CLOUD_EXECUTION_ENABLED } from './availability';
 import { devicePoolForAgent } from './index';
 
 const styles = stylex.create({
@@ -76,7 +77,8 @@ const ExecutionReadinessBanner = ({ agentId }: ExecutionReadinessBannerProps) =>
 
   // Already hosted on an always-wakeable Cloud Machine, or intentionally chat-only:
   // stay quiet instead of adding banner noise.
-  if (isCloud || isNone) return null;
+  if (isCloud || isNone || (!CLOUD_EXECUTION_ENABLED && executionTarget.target === 'sandbox'))
+    return null;
 
   const openEnvironment = () => navigate(buildAgentProfileTabPath(agentId, 'environment'));
 
@@ -126,13 +128,15 @@ const ExecutionReadinessBanner = ({ agentId }: ExecutionReadinessBannerProps) =>
           </Text>
         </Flexbox>
       </Flexbox>
-      <Button
-        icon={<Icon icon={ArrowRightIcon} size={13} />}
-        size={'small'}
-        onClick={openEnvironment}
-      >
-        {t('settingAgent.readiness.switchToCloud')}
-      </Button>
+      {CLOUD_EXECUTION_ENABLED && (
+        <Button
+          icon={<Icon icon={ArrowRightIcon} size={13} />}
+          size={'small'}
+          onClick={openEnvironment}
+        >
+          {t('settingAgent.readiness.switchToCloud')}
+        </Button>
+      )}
     </div>
   );
 };

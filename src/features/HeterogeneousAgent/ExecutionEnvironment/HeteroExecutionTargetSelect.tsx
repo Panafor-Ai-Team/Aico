@@ -24,9 +24,10 @@ import {
   ExecutionTargetLabel,
   executionTargetSelectClassNames,
   executionTargetValue,
-  groupExecutionTargetDevices,
+  groupSelectableExecutionDevices,
   parseExecutionTargetValue,
 } from '@/features/ExecutionTargetPicker';
+import { CLOUD_EXECUTION_ENABLED } from '@/features/ExecutionTargetPicker/availability';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { isHeterogeneousSandboxExecutionAvailable } from '@/helpers/executionTarget';
 import { useAgentStore } from '@/store/agent';
@@ -84,7 +85,7 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
     const builtin = !providerType;
 
     const { data: devices, error, isConfirmed, isLoading, mutate } = useDeviceList();
-    const { personal, privateWorkspace, workspace } = groupExecutionTargetDevices(devices);
+    const { personal, privateWorkspace, workspace } = groupSelectableExecutionDevices(devices);
     const privateDeviceBlock = getPrivateDeviceBlock({
       canManageAgent,
       isWorkspaceAgent,
@@ -239,12 +240,16 @@ export const HeteroExecutionTargetSelect = memo<HeteroExecutionTargetSelectProps
             },
           ]
         : []),
-      {
-        disabled: !supportsSandbox,
-        label: renderFixedTargetLabel('sandbox'),
-        title: fixedTargetLabels.sandbox.label,
-        value: executionTargetValue('sandbox'),
-      },
+      ...(CLOUD_EXECUTION_ENABLED
+        ? [
+            {
+              disabled: !supportsSandbox,
+              label: renderFixedTargetLabel('sandbox'),
+              title: fixedTargetLabels.sandbox.label,
+              value: executionTargetValue('sandbox'),
+            },
+          ]
+        : []),
     ];
 
     // A personal agent lists the account's own devices flat, as the chat

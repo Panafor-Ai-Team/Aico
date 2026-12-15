@@ -41,6 +41,7 @@ export const waitForConnectorOAuth = async (
   authorizationUrl: string,
   signal?: AbortSignal,
   freshSession?: boolean,
+  readCompletion?: () => Promise<ConnectorOAuthOutcome | undefined>,
 ): Promise<ConnectorOAuthOutcome | undefined> => {
   signal?.throwIfAborted();
   if (isDesktop) {
@@ -74,7 +75,13 @@ export const waitForConnectorOAuth = async (
   const callbackOrigin = redirectUri ? new URL(redirectUri).origin : window.location.origin;
 
   return new Promise((resolve, reject) => {
+    let settled = false;
+    let checking = false;
+    let nextCheck = 0;
+    let retryDelay = 1600;
     const finish = (error?: ConnectorOAuthError, outcome?: ConnectorOAuthOutcome) => {
+      if (settled) return;
+      settled = true;
       signal?.removeEventListener('abort', onAbort);
       window.removeEventListener('message', onMessage);
       clearInterval(timer);
@@ -97,8 +104,23 @@ export const waitForConnectorOAuth = async (
     const onAbort = () => finish(new ConnectorOAuthError('dismissed'));
 
     window.addEventListener('message', onMessage);
-    const timer = setInterval(() => {
-      if (popup.closed) finish(new ConnectorOAuthError('dismissed'));
+    // COOP can sever the handle before the vendor finishes signing in.
+    // Only the authenticated completion for this exact flow may recover it.
+    const timer = setInterval(async () => {
+      if (!popup.closed || checking || settled || Date.now() < nextCheck) return;
+      if (!readCompletion) return finish(new ConnectorOAuthError('dismissed'));
+      checking = true;
+      try {
+        const outcome = await readCompletion();
+        if (outcome) finish(undefined, outcome);
+      } catch {
+        // The server reports NOT_FOUND until the callback stores its result.
+        // The overall timeout and explicit cancellation still bound this wait.
+      } finally {
+        nextCheck = Date.now() + retryDelay;
+        retryDelay = Math.min(retryDelay * 2, 8000);
+        checking = false;
+      }
     }, 800);
     const timeout = setTimeout(() => finish(new ConnectorOAuthError('timeout')), 5 * 60_000);
     signal?.addEventListener('abort', onAbort, { once: true });

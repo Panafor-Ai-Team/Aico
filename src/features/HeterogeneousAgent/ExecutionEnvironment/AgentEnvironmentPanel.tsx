@@ -41,6 +41,7 @@ import {
   ExecutionTargetDeviceStatus,
   ExecutionTargetIcon,
 } from '@/features/ExecutionTargetPicker';
+import { CLOUD_EXECUTION_ENABLED } from '@/features/ExecutionTargetPicker/availability';
 import { getPrivateDeviceBlock } from '@/features/HeterogeneousAgent/ExecutionEnvironment/heteroTargetSelection';
 import { useAgentManagementAccess } from '@/features/ResourcePermission/useAgentManagementAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
@@ -165,22 +166,10 @@ const styles = stylex.create({
     cursor: 'not-allowed',
     opacity: 0.55,
   },
-  modeGrid3: {
+  modeGrid: {
     display: 'grid',
     gap: 10,
-    gridTemplateColumns: {
-      '@container (max-width: 520px)': 'minmax(0, 1fr)',
-      'default': 'repeat(3, minmax(0, 1fr))',
-    },
-  },
-  modeGrid4: {
-    display: 'grid',
-    gap: 10,
-    gridTemplateColumns: {
-      '@container (max-width: 420px)': 'minmax(0, 1fr)',
-      '@container (max-width: 680px)': 'repeat(2, minmax(0, 1fr))',
-      'default': 'repeat(4, minmax(0, 1fr))',
-    },
+    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))',
   },
   modeIcon: {
     alignItems: 'center',
@@ -294,7 +283,11 @@ const AgentEnvironmentPanel = ({
   );
   const setPreviewMode = (mode: EnvironmentMode | null) =>
     setPreviewState(mode ? { key: targetKey, mode } : null);
-  const activeMode = previewState?.key === targetKey ? previewState.mode : derivedMode;
+  const selectedMode = previewState?.key === targetKey ? previewState.mode : derivedMode;
+  const activeMode =
+    !CLOUD_EXECUTION_ENABLED && (selectedMode === 'cloud' || selectedMode === 'sandbox')
+      ? undefined
+      : selectedMode;
 
   const privateDeviceBlock = getPrivateDeviceBlock({
     canManageAgent,
@@ -379,7 +372,7 @@ const AgentEnvironmentPanel = ({
     }
   };
 
-  const modes: {
+  const allModes: {
     badge?: ReactNode;
     desc: string;
     disabled?: boolean;
@@ -433,6 +426,9 @@ const AgentEnvironmentPanel = ({
         ]
       : []),
   ];
+  const modes = allModes.filter(
+    ({ key }) => CLOUD_EXECUTION_ENABLED || (key !== 'sandbox' && key !== 'cloud'),
+  );
 
   const renderDeviceRow = (device: DeviceListItem) => {
     const isManaged = isManagedCloudDevice(device);
@@ -510,7 +506,7 @@ const AgentEnvironmentPanel = ({
         <div
           aria-label={t('settingAgent.envPage.modeTitle')}
           role={'radiogroup'}
-          {...stylex.props(modes.length === 4 ? styles.modeGrid4 : styles.modeGrid3)}
+          {...stylex.props(styles.modeGrid)}
         >
           {modes.map((mode) => {
             const active = activeMode === mode.key;

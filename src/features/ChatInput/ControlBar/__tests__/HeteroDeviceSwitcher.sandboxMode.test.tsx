@@ -139,76 +139,61 @@ beforeEach(() => {
   state.useSandboxOptions.mockReset();
 });
 
-// T-14791: one cloud sandbox, picked directly. The drive is gone, so the row
-// opens no second level with a temporary / folder choice any more.
-describe('HeteroDeviceSwitcher — cloud sandbox', () => {
-  it('names only the cloud sandbox on the chip and offers it as one row', () => {
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
+describe('web execution environment', () => {
+  const prefix = 'heteroAgent.executionTarget.';
+  const cloud = {
+    channels: [],
+    deviceId: 'cloud',
+    hostname: 'managed-machine',
+    identitySource: 'managed-cloud-device',
+    online: true,
+    scope: 'personal',
+  };
 
-    expect(screen.getAllByTestId('chip')[0].textContent).toBe(SANDBOX);
-    expect(screen.getByTestId('cloud-sandbox-row')).toBeInTheDocument();
-    expect(screen.queryByText('heteroAgent.executionTarget.persistentSandbox')).toBeNull();
-    expect(screen.queryByText('heteroAgent.executionTarget.temporarySandbox')).toBeNull();
-    expect(screen.queryByTestId('sandbox-group')).toBeNull();
-  });
+  const expectWebChoices = () => {
+    const menu = within(screen.getByTestId('menu'));
+    expect(menu.getByText(prefix + 'none')).toBeInTheDocument();
+    expect(menu.getByText(prefix + 'auto')).toBeInTheDocument();
+    expect(menu.queryByText(prefix + 'local')).toBeNull();
+    expect(menu.queryByTestId('cloud-sandbox-row')).toBeNull();
+    expect(menu.queryByText(SANDBOX)).toBeNull();
+    expect(menu.queryByText(prefix + 'cloudMachineCardTitle')).toBeNull();
+    expect(menu.queryByText(prefix + 'cloudMachinesGroup')).toBeNull();
+  };
 
-  it('marks the cloud sandbox row as free for a limited time', () => {
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    expect(screen.getByTestId('cloud-sandbox-row').textContent).toContain(
-      'heteroAgent.executionTarget.sandboxFreeTag',
-    );
-  });
-
-  it('selects the cloud sandbox on click without a second level', async () => {
+  it('offers neither cloud option with an empty, personal or workspace device list', () => {
     state.agencyConfig = { executionTarget: 'none' };
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    expect(screen.queryByText('sandboxOptions.temporary')).toBeNull();
-    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
-    await Promise.resolve();
-
-    expect(state.selectTarget).toHaveBeenCalledWith('sandbox', undefined, undefined, undefined);
+    const { rerender } = render(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectWebChoices();
+    state.devices = [cloud];
+    rerender(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectWebChoices();
+    state.agentWorkspaceId = 'workspace';
+    state.devices = [{ ...cloud, scope: 'workspace', visibility: 'public' }];
+    rerender(<HeteroDeviceSwitcher agentId="agent-1" />);
+    expectWebChoices();
   });
 
-  // A conversation bound to a folder on a retired drive is refused by the
-  // server until the placement is gone; the pick is the way out, as the old
-  // "Temporary" option was.
-  it('clears a drive placement the conversation still carries once the sandbox is saved', async () => {
-    state.agencyConfig = { executionTarget: 'none' };
-    state.sandboxSelection = { workingDirectory: 'projects/demo' };
+  it('keeps Auto neutral when the only online machine cannot be offered', () => {
+    state.agencyConfig = { executionTarget: 'auto' };
+    state.devices = [cloud];
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
-    await Promise.resolve();
-
-    expect(state.selectTarget).toHaveBeenCalledTimes(1);
-    const afterApply = state.selectTarget.mock.calls[0][3] as () => Promise<void>;
-    expect(state.toTemporary).not.toHaveBeenCalled();
-    await afterApply();
-    expect(state.toTemporary).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('chip').textContent).toBe(prefix + 'auto');
   });
 
-  it('clears the drive placement in place when the conversation already runs in the sandbox', async () => {
-    state.sandboxSelection = { instanceId: 'inst-1' };
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
-    await Promise.resolve();
-
-    expect(state.selectTarget).not.toHaveBeenCalled();
-    expect(state.toTemporary).toHaveBeenCalledTimes(1);
-  });
-
-  it('leaves a temporary conversation alone when it is already in the sandbox', async () => {
-    render(<HeteroDeviceSwitcher agentId="agent-1" />);
-
-    fireEvent.click(screen.getByTestId('cloud-sandbox-row'));
-    await Promise.resolve();
-
-    expect(state.selectTarget).not.toHaveBeenCalled();
-    expect(state.toTemporary).not.toHaveBeenCalled();
-  });
+  it.each(['sandbox', 'device'])(
+    'preserves a saved %s without offering or retargeting it',
+    (target) => {
+      state.agencyConfig = { boundDeviceId: 'cloud', executionTarget: target };
+      state.devices = [cloud];
+      render(<HeteroDeviceSwitcher agentId="agent-1" />);
+      expectWebChoices();
+      expect(screen.getByTestId('chip').textContent).toBe(prefix + 'savedEnvironment');
+      expect(state.useSandboxOptions).not.toHaveBeenCalledWith(true);
+      expect(state.selectTarget).not.toHaveBeenCalled();
+      expect(state.toTemporary).not.toHaveBeenCalled();
+    },
+  );
 });
 
 // T-14345: the first level is a plain list of titles, without section labels
@@ -247,14 +232,12 @@ describe('HeteroDeviceSwitcher — first level', () => {
     expect(screen.queryByText('heteroAgent.executionTarget.sandboxDesc')).toBeNull();
   });
 
-  it('lists the cloud sandbox after auto and before the device groups', () => {
+  it('keeps reachable devices after auto', () => {
     render(<HeteroDeviceSwitcher agentId="agent-1" />);
 
     const auto = screen.getByText('heteroAgent.executionTarget.auto');
-    const sandbox = screen.getAllByText(SANDBOX).at(-1)!;
     const devices = screen.getByText('heteroAgent.executionTarget.myDevicesGroup');
-    expect(follows(auto, sandbox)).toBe(true);
-    expect(follows(sandbox, devices)).toBe(true);
+    expect(follows(auto, devices)).toBe(true);
   });
 });
 

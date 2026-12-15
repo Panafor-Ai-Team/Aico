@@ -5,6 +5,8 @@ export interface OAuthCreateDeps<TPayload> {
   deleteConnector: (id: string) => Promise<void>;
   /** Re-read the connector from the server and report whether it is connected. */
   isConnectorConnected: (id: string) => Promise<boolean>;
+  /** Another tab can authorize the same row before this attempt finishes. */
+  retainOnFailure?: boolean;
   startConnectorOAuth: (id: string) => Promise<string>;
   /** Settles when the callback completes; what it reports is not needed here. */
   waitForConnectorOAuth: (
@@ -32,14 +34,14 @@ export const executeOAuthCreate = async <TPayload>(
   payload: TPayload,
   popup: Window | null | undefined,
   deps: OAuthCreateDeps<TPayload>,
-): Promise<void> => {
+): Promise<{ id: string; isNew: boolean }> => {
   const { id, isNew } = await deps.createConnector(payload);
 
   let authorizationUrl: string;
   try {
     authorizationUrl = await deps.startConnectorOAuth(id);
   } catch (error) {
-    if (isNew) await deps.deleteConnector(id).catch(() => {});
+    if (isNew && !deps.retainOnFailure) await deps.deleteConnector(id).catch(() => {});
     throw error;
   }
 
@@ -50,4 +52,5 @@ export const executeOAuthCreate = async <TPayload>(
     if (!dismissed || !isNew) throw error;
     if (!(await deps.isConnectorConnected(id).catch(() => false))) throw error;
   }
+  return { id, isNew };
 };

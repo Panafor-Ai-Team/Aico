@@ -31,29 +31,41 @@ describe('Public MCP discovery', () => {
     plugins.getPluginDetail.mockRejectedValue(new MarketAPIError(404, 'Not Found'));
     plugins.getPluginManifest.mockRejectedValue(new MarketAPIError(404, 'Not Found'));
     const service = new DiscoverService();
-    const available = OFFICIAL_MCP_SERVERS.filter((entry) => entry.auth === 'none');
-    const page = await service.getMcpList({ pageSize: 100, locale: 'fa-IR' });
-    expect(page.items.map((i) => i.identifier)).toEqual(available.map((i) => i.identifier));
-    for (const { identifier, url } of available) {
+    const available = OFFICIAL_MCP_SERVERS;
+    const page = await service.getMcpList({ pageSize: available.length, locale: 'fa-IR' });
+    expect(page.totalCount).toBe(available.length);
+    expect(new Set(page.items.map((i) => i.identifier))).toEqual(
+      new Set(available.map((i) => i.identifier)),
+    );
+    for (const { auth, identifier, url } of available) {
       const detail = await service.getMcpDetail({ identifier });
       const manifest = await service.getMcpManifest({ identifier });
       expect(await service.getMcpDetail({ identifier, version: 'old' })).toEqual(detail);
       expect(await service.getMcpManifest({ identifier, version: 'old' })).toEqual(manifest);
       expect(detail.haveCloudEndpoint).toBe(false);
       expect(detail.deploymentOptions).toEqual(manifest.deploymentOptions);
-      expect(manifest.deploymentOptions?.[0].connection).toMatchObject({ type: 'http', url });
+      expect(manifest.deploymentOptions?.[0].connection).toMatchObject({
+        auth: { type: auth === 'oauth' ? 'oauth2' : 'none' },
+        type: 'http',
+        url,
+      });
     }
     expect(plugins.getPluginManifest).not.toHaveBeenCalled();
   });
 
-  it('keeps credentials from another tab from changing the public catalog and excludes OAuth-only servers', async () => {
+  it('keeps vendor OAuth separate from marketplace auth even with a cached token', async () => {
     vi.stubEnv('MARKET_BASE_URL', '');
     const service = new DiscoverService({ accessToken: 'test' });
-    const page = await service.getMcpList({ pageSize: 100 });
+    const page = await service.getMcpList({ pageSize: OFFICIAL_MCP_SERVERS.length });
     expect(page.items.some((item) => item.identifier === 'context7')).toBe(true);
     for (const id of ['affinity', 'floot']) {
       expect(OFFICIAL_MCP_SERVERS.find((item) => item.identifier === id)?.auth).toBe('oauth');
-      expect(page.items.some((item) => item.identifier === id)).toBe(false);
+      expect(page.items.some((item) => item.identifier === id)).toBe(true);
+      expect(
+        (await service.getMcpManifest({ identifier: id })).deploymentOptions?.[0].connection,
+      ).toMatchObject({
+        auth: { type: 'oauth2' },
+      });
     }
     expect(plugins.getPluginList).not.toHaveBeenCalled();
   });
@@ -61,10 +73,19 @@ describe('Public MCP discovery', () => {
   it('paginates, searches, and counts the same public servers', async () => {
     vi.stubEnv('MARKET_BASE_URL', '');
     const service = new DiscoverService();
-    const [category] = await service.getMcpCategories({ q: 'CLOUDFLARE' });
+    const [category] = await service.getMcpCategories({ q: 'CLOUDFLARE-DOCS' });
     expect(category).toEqual({ category: 'developer', count: 1 });
-    const match = await service.getMcpList({ q: 'cloudflare', category: category.category });
+    const match = await service.getMcpList({ q: 'cloudflare-docs', category: category.category });
     expect(match.items.map((i) => i.identifier)).toEqual(['cloudflare-docs']);
+    const categories = await service.getMcpCategories();
+    expect(categories.reduce((sum, item) => sum + item.count, 0)).toBe(OFFICIAL_MCP_SERVERS.length);
+    const ids = new Set<string>();
+    for (const { category, count } of categories) {
+      const filtered = await service.getMcpList({ category, pageSize: count });
+      expect(filtered.items).toHaveLength(count);
+      for (const item of filtered.items) ids.add(item.identifier);
+    }
+    expect(ids.size).toBe(OFFICIAL_MCP_SERVERS.length);
     const first = await service.getMcpList({ pageSize: 1 });
     const second = await service.getMcpList({ pageSize: 1, page: 2 });
     expect(second.items).toHaveLength(1);

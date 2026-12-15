@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { getOfficialMcpServerById } from '@lobechat/const';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AgentModel } from '@/database/models/agent';
@@ -106,6 +107,44 @@ describe('connectorRouter visibility', () => {
   };
 
   describe('create', () => {
+    const vendor = {
+      identifier: 'affinity',
+      mcpConnectionType: 'http' as const,
+      mcpServerUrl: getOfficialMcpServerById('affinity')!.url,
+      name: 'Affinity',
+      oidcConfig: { scheme: 'dcr' as const },
+      sourceType: 'marketplace' as const,
+    };
+    const saved = {
+      ...vendor,
+      agentId: null,
+      id: CONNECTOR_ID,
+      userId: 'me',
+      visibility: 'public',
+      credentials: 'already-authorized',
+      status: 'connected',
+    };
+
+    it.each(['marketplace', 'custom'] as const)(
+      'reuses the same %s OAuth row without resetting it before sign-in',
+      async (sourceType) => {
+        connectorModelMock.findScopedByIdentifier.mockResolvedValue({ ...saved, sourceType });
+        await expect(member().create({ ...vendor, sourceType })).resolves.toEqual({
+          id: CONNECTOR_ID,
+          isNew: false,
+        });
+        expect(connectorModelMock.update).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each(['lookup', 'claim'])('refuses to replace another endpoint during %s', async (step) => {
+      const existing = { ...saved, mcpServerUrl: 'https://different.example.com/' };
+      if (step === 'lookup') connectorModelMock.findScopedByIdentifier.mockResolvedValue(existing);
+      else connectorModelMock.createUnlessIdentifierHeld.mockResolvedValue({ holder: existing });
+      await expect(member().create(vendor)).rejects.toMatchObject({ code: 'CONFLICT' });
+      expect(connectorModelMock.update).not.toHaveBeenCalled();
+    });
+
     it('adds a private connector even when admins restricted the shared ones', async () => {
       mocks.getConnectorMemberManage.mockResolvedValue('admins_only');
 

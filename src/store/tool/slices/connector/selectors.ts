@@ -225,14 +225,14 @@ const sharedConnectorByIdentifier =
   (s: ToolStore): ConnectorWithTools | undefined =>
     (s.connectors ?? []).find((c) => c.identifier === identifier && c.visibility !== 'private');
 
-// Apps saves public servers as custom connectors. Keep their ownership and
+// Apps saves official servers as custom connectors. Keep their ownership and
 // credentials intact when the MCP tab displays the very same endpoint.
 const connectedPublicMcp =
   (identifier: string, catalogUrl?: string) =>
   (s: ToolStoreState): ConnectorWithTools | undefined => {
     if (!catalogUrl) return;
     const server = getOfficialMcpServerById(identifier);
-    if (server?.auth !== 'none' || server.url !== catalogUrl) return;
+    if (!server || server.url !== catalogUrl) return;
     return s.connectors?.find(
       (row) =>
         row.identifier === identifier &&

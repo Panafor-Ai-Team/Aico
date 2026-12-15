@@ -1,4 +1,9 @@
-import { CURRENT_VERSION, hasCallableMcpEndpoint, isDesktop } from '@lobechat/const';
+import {
+  CURRENT_VERSION,
+  hasCallableMcpEndpoint,
+  isDesktop,
+  isOfficialOAuthMcp,
+} from '@lobechat/const';
 import { type ToolManifest } from '@lobechat/types';
 import { type PluginItem } from '@lobehub/market-sdk';
 import { type TRPCClientError } from '@trpc/client';
@@ -501,6 +506,7 @@ export class PluginMCPStoreActionImpl {
       // The marketplace row an OAuth install authorizes over, read before the
       // authorization rewrites it, so a cancel while finishing can restore it
       let oauthReplaced: ConnectorSnapshot | undefined;
+      let oauthConnector: { id: string; isNew: boolean } | undefined;
 
       if (connection?.type === 'stdio') {
         manifest = await mcpService.getStdioMcpServerManifest(
@@ -533,9 +539,13 @@ export class PluginMCPStoreActionImpl {
             progress: 70,
             step: MCPInstallStep.AUTHORIZING,
           });
-          const replaced = await snapshotReplacedConnector(identifier, 'marketplace', this.#get);
+          // The server reuses official OAuth rows without changing them. An
+          // edit snapshot omits their secrets and cannot safely restore them.
+          const replaced = isOfficialOAuthMcp(identifier, connection.url)
+            ? undefined
+            : await snapshotReplacedConnector(identifier, 'marketplace', this.#get);
           oauthReplaced = replaced;
-          manifest = await installOAuthPlugin(
+          const authorized = await installOAuthPlugin(
             {
               connection: { ...connection, headers: mergedHttpHeaders },
               description: plugin.description,
@@ -557,6 +567,8 @@ export class PluginMCPStoreActionImpl {
             }
             throw error;
           });
+          manifest = authorized.manifest;
+          oauthConnector = authorized.connector;
         } else {
           manifest = await mcpService.getStreamableMcpServerManifest(
             {
@@ -648,6 +660,7 @@ export class PluginMCPStoreActionImpl {
           icon: plugin.icon,
           identifier: plugin.identifier,
           isOAuth,
+          oauthConnector,
           oauthReplaced,
           manifest,
           name: manifest.meta?.title || data.name || plugin.identifier,

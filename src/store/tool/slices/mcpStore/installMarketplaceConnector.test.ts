@@ -1,3 +1,4 @@
+import { getOfficialMcpServerById } from '@lobechat/const';
 import type { ToolManifest } from '@lobechat/types';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -458,7 +459,10 @@ describe('installMarketplaceConnector', () => {
   });
 
   describe('an OAuth install canceled while the mark is written', () => {
-    const cancelOAuth = (oauthReplaced?: unknown) => {
+    const cancelOAuth = (
+      oauthReplaced?: unknown,
+      oauthConnector?: { id: string; isNew: boolean },
+    ) => {
       const controller = new AbortController();
       state.connectors = [{ id: 'oauth-1', identifier: 'market-mcp', metadata: null }] as never;
       vi.mocked(state.updateConnector).mockImplementation(async () => controller.abort());
@@ -470,12 +474,52 @@ describe('installMarketplaceConnector', () => {
           isOAuth: true,
           manifest,
           name: 'Market MCP',
+          oauthConnector,
           oauthReplaced: oauthReplaced as never,
           signal: controller.signal,
         },
         () => state,
       );
     };
+
+    it('keeps an existing row when authorization reused it without overwriting it', async () => {
+      await expect(cancelOAuth(undefined, { id: 'oauth-1', isNew: false })).rejects.toThrow();
+      expect(state.deleteConnector).not.toHaveBeenCalled();
+    });
+
+    it('never marks or removes another row that took the same identifier', async () => {
+      await expect(cancelOAuth(undefined, { id: 'original', isNew: true })).rejects.toThrow();
+      expect(state.deleteConnector).not.toHaveBeenCalled();
+      expect(state.updateConnector).not.toHaveBeenCalled();
+    });
+
+    it('does not delete a shared vendor row on a late failure in the creating tab', async () => {
+      const vendor = getOfficialMcpServerById('affinity')!;
+      state.connectors = [
+        {
+          id: 'oauth-1',
+          identifier: vendor.identifier,
+          status: 'connected',
+          metadata: { marketplaceInstalled: true },
+        },
+      ] as never;
+      vi.mocked(state.updateConnector).mockRejectedValueOnce(new Error('late failure'));
+      await expect(
+        installMarketplaceConnector(
+          {
+            connection: { auth: { type: 'oauth2' }, type: 'http', url: vendor.url },
+            identifier: vendor.identifier,
+            isOAuth: true,
+            manifest,
+            name: vendor.label,
+            oauthConnector: { id: 'oauth-1', isNew: true },
+            signal: new AbortController().signal,
+          },
+          () => state,
+        ),
+      ).rejects.toThrow('late failure');
+      expect(state.deleteConnector).not.toHaveBeenCalled();
+    });
 
     it('removes the connector its authorization created', async () => {
       await expect(cancelOAuth()).rejects.toThrow();
