@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, expectTypeOf, it } from 'vitest';
 
+import { createPgExecutor as createDockerExecutor } from '../dualJournalRunner.cjs';
 import {
   createPgExecutor,
   DualJournalMigrationError,
@@ -232,6 +233,14 @@ describe('planDualJournal', () => {
 });
 
 describe('createPgExecutor', () => {
+  it('keeps the Docker adapter compatible with typed migration queries', async () => {
+    const executor = createDockerExecutor({ query: async () => ({ rows: [{ id: 1 }] }) });
+    expectTypeOf(executor).toExtend<MigrationExecutor>();
+    const rows = await executor.query<{ id: number }>('SELECT 1 AS id');
+    expectTypeOf(rows).toEqualTypeOf<Array<{ id: number }>>();
+    expect(rows).toEqual([{ id: 1 }]);
+  });
+
   it('sends every statement through the one dedicated client', async () => {
     const calls: Array<[string, unknown[] | undefined]> = [];
     const client = {
