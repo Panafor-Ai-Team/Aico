@@ -13,8 +13,9 @@ import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkd
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useDiscoverStore } from '@/store/discover';
 import { skillSelectors } from '@/store/discover/selectors';
-import type { DiscoverAssistantDetail } from '@/types/discover';
+import type { AssistantMarketSource, DiscoverAssistantDetail } from '@/types/discover';
 
+import { buildCatalogListUrl } from '../Catalog/sections';
 import { catalogStyles } from '../Catalog/styles';
 import { useCatalogDetailNavigate } from '../Catalog/useCatalogDetailNavigate';
 import { MARKETPLACE_SKILL_PATH } from '../paths';
@@ -189,22 +190,29 @@ const Instructions = memo<{ content: string }>(({ content }) => {
 
 Instructions.displayName = 'MarketplaceAgentInstructions';
 
-/**
- * A Marketplace Agent's page: whether I have it, who made it and whether
- * LobeHub reviewed it, the skills it ships with, its instructions and facts.
- * "Add Agent" forks a copy into mine; once added, "Message" opens its chat.
- */
-const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: boolean }>(
-  ({ detail, mobile }) => {
+interface AgentDetailProps {
+  detail: Partial<DiscoverAssistantDetail>;
+  mobile?: boolean;
+  source?: AssistantMarketSource;
+}
+
+const AgentDetail = memo<AgentDetailProps>(
+  // The public index omits the source from its payload. Use the route for both Add and Copy link.
+  ({ detail, mobile, source }) => {
     const { t, i18n } = useTranslation(['discover', 'common']);
     const navigate = useWorkspaceAwareNavigate();
     const identifier = detail.identifier ?? '';
     const title = detail.title || identifier;
-    const { add, added, canCreate, localId, pending } = useMarketAgentInstall(identifier, title);
+    const { add, added, canCreate, localId, pending } = useMarketAgentInstall(
+      identifier,
+      title,
+      source,
+    );
 
-    const verified = !!detail.isValidated;
+    const indexed = source === 'legacy';
+    const verified = !indexed && !!detail.isValidated;
     // `user.*` are the author's private plugins: nothing anyone else can open or install.
-    const plugins = (detail.config?.plugins ?? [])
+    const plugins = (indexed ? [] : (detail.config?.plugins ?? []))
       .map((entry) =>
         typeof entry === 'string' ? entry : (entry as { identifier: string }).identifier,
       )
@@ -252,7 +260,10 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
                 variant={'secondary'}
                 onClick={async () => {
                   await copyToClipboard(
-                    urlJoin(AGENTS_OFFICIAL_URL, encodeURIComponent(identifier)),
+                    buildCatalogListUrl(
+                      urlJoin(AGENTS_OFFICIAL_URL, encodeURIComponent(identifier)),
+                      { source },
+                    ),
                   );
                   toast.success(t('copySuccess', { ns: 'common' }));
                 }}
@@ -279,9 +290,11 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
             <Icon color={cssVar.colorTextTertiary} icon={UsersRound} size={14} />
             <Text fontSize={13} type={'secondary'}>
               {t(
-                verified
-                  ? 'marketplaceAgents.detail.noticeVerified'
-                  : 'marketplaceAgents.detail.noticeCommunity',
+                indexed
+                  ? 'marketplaceAgents.detail.noticeIndex'
+                  : verified
+                    ? 'marketplaceAgents.detail.noticeVerified'
+                    : 'marketplaceAgents.detail.noticeCommunity',
                 { author: detail.author },
               )}
             </Text>
@@ -310,9 +323,11 @@ const AgentDetail = memo<{ detail: Partial<DiscoverAssistantDetail>; mobile?: bo
                 <Text type={'secondary'}>{t('marketplaceAgents.detail.source')}</Text>
                 <Text>
                   {t(
-                    verified
-                      ? 'marketplaceAgents.detail.sourceVerified'
-                      : 'marketplaceAgents.detail.sourceCommunity',
+                    indexed
+                      ? 'marketplaceAgents.detail.sourceIndex'
+                      : verified
+                        ? 'marketplaceAgents.detail.sourceVerified'
+                        : 'marketplaceAgents.detail.sourceCommunity',
                   )}
                 </Text>
                 {detail.category && (

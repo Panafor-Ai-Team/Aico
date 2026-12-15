@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { discoverService } from './discover';
 
 const market = vi.hoisted(() => ({
+  getAssistantList: { query: vi.fn().mockResolvedValue({ items: [] }) },
   getMcpList: { query: vi.fn().mockResolvedValue({ items: [] }) },
   reportMcpEvent: { mutate: vi.fn().mockResolvedValue({}) },
   reportMcpInstallResult: { mutate: vi.fn().mockResolvedValue({}) },
@@ -19,6 +20,13 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it('reads the public assistant index without a community token', async () => {
+  const inject = vi.spyOn(discoverService, 'safeInjectMPToken').mockResolvedValue(undefined);
+  await discoverService.getAssistantList({ source: 'legacy' });
+  expect(market.getAssistantList.query).toHaveBeenCalledOnce();
+  expect(inject).not.toHaveBeenCalled();
 });
 
 describe('MCP on a self-hosted deployment', () => {

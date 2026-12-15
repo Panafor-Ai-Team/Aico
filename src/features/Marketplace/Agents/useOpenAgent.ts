@@ -11,9 +11,11 @@ import { MARKETPLACE_AGENT_PATH, MARKETPLACE_PATH } from '../paths';
 export const useOpenAgent = (source?: AssistantMarketSource) => {
   const navigate = useCatalogDetailNavigate();
   return (identifier: string, isGroup = false) => {
-    discoverService
-      .reportAgentEvent({ event: 'click', identifier, source: location.pathname })
-      .catch(() => {});
+    if (source !== 'legacy') {
+      discoverService
+        .reportAgentEvent({ event: 'click', identifier, source: location.pathname })
+        .catch(() => {});
+    }
     const base = isGroup ? `${MARKETPLACE_PATH}/group_agent` : MARKETPLACE_AGENT_PATH;
     navigate(buildCatalogListUrl(urlJoin(base, identifier), { source }));
   };

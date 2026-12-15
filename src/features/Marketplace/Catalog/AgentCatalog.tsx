@@ -1,6 +1,6 @@
 'use client';
 
-import { Center, Segmented, Text } from '@lobehub/ui';
+import { Button, Center, Segmented, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -10,7 +10,6 @@ import AsyncError from '@/components/AsyncError';
 import { buildAssistantListQuery } from '@/features/CommunityAgentList/assistantListQuery';
 import { CATEGORY_LABEL_KEYS } from '@/features/Onboarding/steps/AgentPickerStep/categoryLabels';
 import { useOnboardingAgentTemplates } from '@/hooks/useOnboardingAgentTemplates';
-import { useQuery } from '@/hooks/useQuery';
 import Pagination from '@/routes/(main)/community/(list)/features/Pagination';
 import { useDiscoverStore } from '@/store/discover';
 import { assistantSelectors } from '@/store/discover/selectors';
@@ -33,6 +32,7 @@ import {
   matchAgent,
   pickFeatured,
 } from '../Agents/marketAgentCatalog';
+import { useAssistantCatalog } from '../Agents/useAssistantCatalog';
 import { MARKETPLACE_AGENT_PATH } from '../paths';
 import { useSeenOnce } from './CatalogSection';
 import DiscoverCatalogHeader from './DiscoverCatalogHeader';
@@ -49,7 +49,7 @@ type AgentsTab = 'all' | 'public' | 'verified';
 
 const TABS: AgentsTab[] = ['all', 'verified', 'public'];
 
-const isAgentsTab = (value: string | null): value is AgentsTab => TABS.includes(value as AgentsTab);
+const isAgentsTab = (value?: string): value is AgentsTab => TABS.includes(value as AgentsTab);
 
 /** The Agents page URL for a tab (omitted for "All"), keeping the search and source. */
 const agentTabUrl = (tab: AgentsTab, query: { q?: string; source?: string }) => {
@@ -121,6 +121,18 @@ const CommunityCategory = memo<{
 
 CommunityCategory.displayName = 'MarketplaceCommunityCategory';
 
+const EmptyAgents = ({ onRetry, searching }: { onRetry: () => void; searching: boolean }) => {
+  const { t } = useTranslation(['discover', 'common']);
+  return (
+    <Center gap={8} paddingBlock={48}>
+      <Text type={'secondary'}>
+        {t(searching ? 'marketplaceAgents.emptySearch' : 'marketplaceAgents.empty')}
+      </Text>
+      {!searching && <Button onClick={onRetry}>{t('retry', { ns: 'common' })}</Button>}
+    </Center>
+  );
+};
+
 /**
  * LobeHub Market's community Agents: the recommended ones, then each category
  * with a preview whose "View all" opens the whole, paged category.
@@ -134,7 +146,10 @@ const CommunityAgents = memo<{ q?: string; source?: AssistantMarketSource }>(({ 
     source,
   });
   const useAssistantCategories = useDiscoverStore((s) => s.useFetchAssistantCategories);
-  const { queryKey } = useAssistantCategories({ q, source }, { enabled: !data?.categoryCounts });
+  const { queryKey } = useAssistantCategories(
+    { q, source },
+    { enabled: !data?.categoryCounts && (source !== 'legacy' || !!data) },
+  );
   const fallbackCounts = useDiscoverStore(assistantSelectors.assistantCategories(queryKey));
   const groups = orderCategoriesByCount(
     COMMUNITY_CATEGORIES.map((key) => ({ key, label: key })),
@@ -151,18 +166,14 @@ const CommunityAgents = memo<{ q?: string; source?: AssistantMarketSource }>(({ 
       </>
     );
   if (agents.length === 0 && groups.length === 0)
-    return (
-      <Center paddingBlock={48}>
-        <Text type={'secondary'}>{t('marketplaceAgents.emptySearch')}</Text>
-      </Center>
-    );
+    return <EmptyAgents searching={!!q} onRetry={() => void mutate()} />;
 
   return (
     <>
       {agents.length > 0 && (!q || groups.length === 0) && (
         <AgentSection
           count={data?.totalCount}
-          title={t(q ? 'catalog.allAgents' : 'catalog.recommended')}
+          title={t(q || source === 'legacy' ? 'catalog.allAgents' : 'catalog.recommended')}
           to={
             (data?.totalCount ?? 0) > CATALOG_SECTION_SIZE
               ? buildCatalogListUrl(MARKETPLACE_AGENT_PATH, {
@@ -288,7 +299,6 @@ AgentGroupPage.displayName = 'MarketplaceAgentGroupPage';
  * `?page=`): the full, paged community list in the Agent rows.
  */
 const CommunityListPage = memo<{ query: AssistantQueryParams }>(({ query }) => {
-  const { t } = useTranslation('discover');
   const useAssistantList = useDiscoverStore((s) => s.useFetchAssistantList);
   const { error, isLoading, mutate, queryKey } = useAssistantList(
     buildAssistantListQuery({
@@ -311,11 +321,7 @@ const CommunityListPage = memo<{ query: AssistantQueryParams }>(({ query }) => {
     return <AsyncError error={error} variant={'inline'} onRetry={() => void mutate()} />;
   if (isLoading && !data) return <AgentGridSkeleton count={8} />;
   if (agents.length === 0)
-    return (
-      <Center paddingBlock={48}>
-        <Text type={'secondary'}>{t('marketplaceAgents.emptySearch')}</Text>
-      </Center>
-    );
+    return <EmptyAgents searching={!!query.q} onRetry={() => void mutate()} />;
 
   return (
     <>
@@ -344,11 +350,10 @@ CommunityListPage.displayName = 'MarketplaceCommunityListPage';
 export const AgentCatalog = () => {
   const { t } = useTranslation('discover');
   const categoryName = useCategoryName();
-  const query = useQuery() as AssistantQueryParams & { group?: string; tab?: string };
+  const { communityAvailable, query } = useAssistantCatalog();
   const [params, setParams] = useSearchParams();
   const q = query.q?.trim() ?? '';
-  const tabParam = params.get('tab');
-  const tab: AgentsTab = isAgentsTab(tabParam) ? tabParam : 'all';
+  const tab: AgentsTab = isAgentsTab(query.tab) ? query.tab : 'all';
   const group = isMarketplaceCategory(query.group) ? query.group : undefined;
   const legacyList = !group && isCatalogListView(query);
 
@@ -373,7 +378,7 @@ export const AgentCatalog = () => {
   const legacyTitle = legacyCategory
     ? t(`category.assistant.${legacyCategory}`)
     : t(
-        query.sort === AssistantSorts.Recommended && !q
+        query.source !== 'legacy' && query.sort === AssistantSorts.Recommended && !q
           ? 'catalog.recommended'
           : 'catalog.allAgents',
       );
@@ -385,7 +390,9 @@ export const AgentCatalog = () => {
       kind={'agent'}
       group={{
         // Community categories and sorts live under "Public".
-        backTo: agentTabUrl('public', { q, source: query.source }),
+        backTo: communityAvailable
+          ? agentTabUrl('public', { q, source: query.source })
+          : agentTabUrl('all', { q }),
         title: legacyTitle,
       }}
     />
@@ -393,15 +400,17 @@ export const AgentCatalog = () => {
     <DiscoverCatalogHeader
       kind={'agent'}
       titleExtra={
-        <Segmented
-          value={tab}
-          variant={'outlined'}
-          options={TABS.map((value) => ({
-            label: t(`marketplaceAgents.tabs.${value}`),
-            value,
-          }))}
-          onChange={(value) => setTab(value as AgentsTab)}
-        />
+        communityAvailable && (
+          <Segmented
+            value={tab}
+            variant={'outlined'}
+            options={TABS.map((value) => ({
+              label: t(`marketplaceAgents.tabs.${value}`),
+              value,
+            }))}
+            onChange={(value) => setTab(value as AgentsTab)}
+          />
+        )
       }
     />
   );

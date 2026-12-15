@@ -1,4 +1,4 @@
-import type { DiscoverAssistantDetail } from '@lobechat/types';
+import type { AssistantMarketSource, DiscoverAssistantDetail } from '@lobechat/types';
 import { customAlphabet } from 'nanoid/non-secure';
 
 import { getActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
@@ -72,6 +72,8 @@ export interface InstallMarketplaceAgentsResult {
 }
 
 export interface InstallMarketplaceAgentsOptions {
+  /** Public index entries are copied privately, without a community fork. */
+  source?: AssistantMarketSource;
   /**
    * Override the visibility used when inserting into a workspace. Defaults to
    * `'public'` (shared with the workspace) — callers can opt into `'private'`
@@ -93,6 +95,8 @@ export const installMarketplaceAgents = async (
   const createAgent = useAgentStore.getState().createAgent;
   const refreshAgentList = useHomeStore.getState().refreshAgentList;
 
+  const source = options?.source ?? 'new';
+  const indexed = source === 'legacy';
   const workspaceId = getActiveWorkspaceId();
   const visibility = workspaceId ? (options?.visibility ?? 'public') : undefined;
 
@@ -108,7 +112,7 @@ export const installMarketplaceAgents = async (
   // soft toast.
   let actAs: number | undefined;
   let createdMarketProfile = false;
-  if (workspaceId) {
+  if (workspaceId && !indexed) {
     const { marketAccountId, created } =
       await lambdaClient.workspace.ensureMarketOrganization.mutate({
         autoProvision: true,
@@ -130,15 +134,12 @@ export const installMarketplaceAgents = async (
 
   // 2. Parallel fetch market detail for pending ids (best-effort per item)
   const detailResults = await Promise.allSettled(
-    pendingSourceIds.map((id) =>
-      discoverService.getAssistantDetail({ identifier: id, source: 'new' }),
-    ),
+    pendingSourceIds.map((id) => discoverService.getAssistantDetail({ identifier: id, source })),
   );
 
   // 3. Build batch fork input only for items with valid detail
   type Prepared = {
     detail: DiscoverAssistantDetail;
-    newIdentifier: string;
     sourceId: string;
   };
   const prepared: Prepared[] = [];
@@ -155,19 +156,18 @@ export const installMarketplaceAgents = async (
     }
     prepared.push({
       detail: detail as Prepared['detail'],
-      newIdentifier: generateMarketIdentifier(),
       sourceId,
     });
   });
 
   // 4. Single batch fork call
   const forkOutcomes =
-    prepared.length === 0
+    indexed || prepared.length === 0
       ? []
       : await marketApiService.forkAgent(
           prepared.map((p) => ({
             actAs,
-            identifier: p.newIdentifier,
+            identifier: generateMarketIdentifier(),
             name: p.detail.title,
             sourceIdentifier: p.sourceId,
             status: 'published',
@@ -175,10 +175,34 @@ export const installMarketplaceAgents = async (
           })),
         );
 
-  // 5. Parallel local createAgent for successful forks
+  // 5. Create private templates directly or use the successful community forks.
   const installResults = await Promise.allSettled(
-    forkOutcomes.map(async (outcome, i) => {
-      const { detail, sourceId } = prepared[i];
+    prepared.map(async ({ detail, sourceId }, i) => {
+      if (indexed) {
+        const systemRole = detail.config.systemRole;
+        if (
+          detail.identifier !== sourceId ||
+          typeof systemRole !== 'string' ||
+          !systemRole.trim()
+        ) {
+          throw new Error('Invalid assistant template');
+        }
+        // Keep PanaChat defaults. An external index cannot choose tools, model or provider.
+        const { agentId } = await createAgent({
+          config: {
+            avatar: detail.avatar,
+            description: detail.description,
+            params: { forkedFromIdentifier: sourceId },
+            systemRole,
+            tags: detail.tags,
+            title: detail.title || sourceId,
+          },
+          visibility: 'private',
+        });
+        return { agentId, sourceId };
+      }
+
+      const outcome = forkOutcomes[i];
       if (!outcome.success) {
         throw new Error(outcome.error.message);
       }
@@ -233,11 +257,13 @@ export const installMarketplaceAgents = async (
     // Once every createAgent has settled, install the Market skills the created
     // agents reference in one pass. Already non-throwing, and the agents exist
     // either way, so nothing here may change the result below.
-    await ensureAgentMarketSkillsAndWarn(
-      prepared
-        .filter((p) => installedBySource.has(p.sourceId))
-        .map((p) => p.detail.config.plugins ?? []),
-    );
+    if (!indexed) {
+      await ensureAgentMarketSkillsAndWarn(
+        prepared
+          .filter((p) => installedBySource.has(p.sourceId))
+          .map((p) => p.detail.config.plugins ?? []),
+      );
+    }
     await refreshAgentList();
   }
 

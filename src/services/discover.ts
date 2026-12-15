@@ -108,7 +108,7 @@ class DiscoverService {
   };
 
   getAssistantList = async (params: AssistantQueryParams = {}): Promise<AssistantListResponse> => {
-    await this.safeInjectMPToken();
+    if (params.source !== 'legacy') await this.safeInjectMPToken();
 
     const locale = globalHelpers.getCurrentLanguage();
     return lambdaClient.market.getAssistantList.query(

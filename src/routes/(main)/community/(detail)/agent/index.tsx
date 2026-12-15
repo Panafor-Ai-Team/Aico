@@ -6,10 +6,9 @@ import { useParams } from 'react-router';
 import AsyncError from '@/components/AsyncError';
 import { RouteLoading } from '@/components/Skeleton/RouteSegment';
 import AgentDetail from '@/features/Marketplace/Agents/AgentDetail';
-import { useQuery } from '@/hooks/useQuery';
+import { useAssistantCatalog } from '@/features/Marketplace/Agents/useAssistantCatalog';
 import { useDiscoverStore } from '@/store/discover';
 import { assistantSelectors } from '@/store/discover/selectors';
-import { type AssistantMarketSource } from '@/types/discover';
 
 import NotFound from '../components/NotFound';
 import StatusPage from './features/StatusPage';
@@ -21,7 +20,8 @@ interface AssistantDetailPageProps {
 const AssistantDetailPage = memo<AssistantDetailPageProps>(({ mobile }) => {
   const params = useParams<{ slug: string }>();
   const identifier = decodeURIComponent(params.slug ?? '');
-  const { version, source } = useQuery() as { source?: AssistantMarketSource; version?: string };
+  const { query } = useAssistantCatalog();
+  const { source, version } = query;
 
   const useAssistantDetail = useDiscoverStore((s) => s.useFetchAssistantDetail);
   const { error, isLoading, mutate, queryKey } = useAssistantDetail({
@@ -41,7 +41,7 @@ const AssistantDetailPage = memo<AssistantDetailPageProps>(({ mobile }) => {
     return <StatusPage status={status} />;
   }
 
-  return <AgentDetail detail={data} mobile={mobile} />;
+  return <AgentDetail detail={data} mobile={mobile} source={source} />;
 });
 
 export const MobileDiscoverAssistantDetailPage = (_props: { mobile?: boolean }) => {
