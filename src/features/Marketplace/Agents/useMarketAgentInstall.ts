@@ -7,16 +7,10 @@ import { useMarketAuth } from '@/layout/AuthProvider/MarketAuth';
 import { installMarketplaceAgents } from '@/services/installMarketplaceAgents';
 import { useHomeStore } from '@/store/home';
 import { homeAgentListSelectors } from '@/store/home/selectors';
+import type { AssistantMarketSource } from '@/types/discover';
 
-/**
- * Whether I already have a copy of a Marketplace Agent, and the action that adds
- * one. Adding forks it the way onboarding does (`installMarketplaceAgents`, which
- * also installs the Market skills it ships with); the copy keeps the source as
- * `forkedFromIdentifier`, which is how "added" is known. In a workspace the copy
- * starts private, as the old Fork & Chat did, so teammates do not see it before
- * it has been vetted.
- */
-export const useMarketAgentInstall = (id: string, name: string) => {
+/** Indexed templates are private copies. Only community forks need a Market login. */
+export const useMarketAgentInstall = (id: string, name: string, source?: AssistantMarketSource) => {
   const { t } = useTranslation('discover');
   const { allowed: canCreate } = usePermission('create_content');
   const { isAuthenticated, signIn } = useMarketAuth();
@@ -30,7 +24,7 @@ export const useMarketAgentInstall = (id: string, name: string) => {
   /** Resolves `true` once I have a copy. */
   const add = useCallback(async () => {
     if (pending || added || !canCreate) return added;
-    if (!isAuthenticated) {
+    if (source !== 'legacy' && !isAuthenticated) {
       try {
         await signIn();
       } catch {
@@ -39,7 +33,7 @@ export const useMarketAgentInstall = (id: string, name: string) => {
     }
     setPending(true);
     try {
-      const result = await installMarketplaceAgents([id], { visibility: 'private' });
+      const result = await installMarketplaceAgents([id], { source, visibility: 'private' });
       if (result.installedAgentIds.length > 0 || result.skippedAgentIds.length > 0) {
         toast.success(t('marketplaceAgents.installed', { name }));
         return true;
@@ -53,7 +47,7 @@ export const useMarketAgentInstall = (id: string, name: string) => {
     } finally {
       setPending(false);
     }
-  }, [added, canCreate, id, isAuthenticated, name, pending, signIn, t]);
+  }, [added, canCreate, id, isAuthenticated, name, pending, signIn, source, t]);
 
   return { add, added, canCreate, localId, pending };
 };

@@ -1,6 +1,7 @@
 import { toast } from '@lobehub/ui';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import * as workspace from '@/business/client/hooks/useActiveWorkspaceId';
 import { agentService } from '@/services/agent';
 import { discoverService } from '@/services/discover';
 import { marketApiService } from '@/services/marketApi';
@@ -28,6 +29,59 @@ describe('installMarketplaceAgents', () => {
       refreshAgentList,
     } as unknown as ReturnType<typeof useHomeStore.getState>);
     vi.spyOn(discoverService, 'reportAgentEvent').mockResolvedValue(undefined);
+  });
+
+  it('copies only the public template into the current workspace, without publishing or installing tools', async () => {
+    vi.spyOn(workspace, 'getActiveWorkspaceId').mockReturnValue('workspace');
+    vi.spyOn(agentService, 'getAgentByForkedFromIdentifier').mockImplementation(async (id) =>
+      id === 'existing' ? 'already-added' : null,
+    );
+    const detail = vi.spyOn(discoverService, 'getAssistantDetail').mockImplementation(
+      async ({ identifier }) =>
+        ({
+          avatar: '🐢',
+          config: {
+            model: 'external-model',
+            params: { temperature: 2 },
+            plugins: ['external-plugin'],
+            provider: 'external-provider',
+            systemRole: identifier === 'blank' ? '   ' : 'Help write stories.',
+          },
+          description: 'Story editor',
+          editorData: { external: true },
+          identifier,
+          tags: ['story'],
+          title: 'Writer',
+        }) as any,
+    );
+    const fork = vi.spyOn(marketApiService, 'forkAgent').mockResolvedValue([]);
+    const ensure = vi.spyOn(agentSkillService, 'ensureFromMarket');
+    createAgent.mockResolvedValue({ agentId: 'local-writer' });
+
+    const result = await installMarketplaceAgents(['existing', 'writer', 'blank'], {
+      source: 'legacy',
+    });
+
+    expect(result.installedAgentIds).toEqual(['local-writer']);
+    expect(result.skippedAgentIds).toEqual(['existing']);
+    expect(detail).toHaveBeenCalledTimes(2);
+    expect(detail).toHaveBeenCalledWith({ identifier: 'writer', source: 'legacy' });
+    expect(createAgent).toHaveBeenCalledOnce();
+    expect(createAgent).toHaveBeenCalledWith({
+      config: {
+        avatar: '🐢',
+        description: 'Story editor',
+        params: { forkedFromIdentifier: 'writer' },
+        systemRole: 'Help write stories.',
+        tags: ['story'],
+        title: 'Writer',
+      },
+      visibility: 'private',
+    });
+    expect(fork).not.toHaveBeenCalled();
+    expect(ensure).not.toHaveBeenCalled();
+    expect(discoverService.reportAgentEvent).not.toHaveBeenCalled();
+    expect(refreshAgentList).toHaveBeenCalledOnce();
   });
 
   it('sends a single batched fork call carrying every selected agent', async () => {

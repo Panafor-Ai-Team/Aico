@@ -2,6 +2,7 @@ import { Flexbox } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { Outlet } from 'react-router';
 
+import { useCommunityAvailable } from '@/features/Marketplace/useCommunityAvailable';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { RouteSkeletonChromeProvider } from '@/spa/router/routeSkeletonChrome';
 
@@ -11,6 +12,8 @@ import Header from './Header';
 import { styles } from './style';
 
 const Layout = () => {
+  const communityAvailable = useCommunityAvailable();
+
   return (
     <>
       <Header />
@@ -35,8 +38,12 @@ const Layout = () => {
               <Outlet />
             </RouteSkeletonChromeProvider>
           </Flexbox>
-          <div {...stylex.props(styles.spacer)} />
-          <Footer />
+          {communityAvailable && (
+            <>
+              <div {...stylex.props(styles.spacer)} />
+              <Footer />
+            </>
+          )}
         </WideScreenContainer>
       </Flexbox>
     </>

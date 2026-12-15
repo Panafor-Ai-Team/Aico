@@ -474,6 +474,45 @@ describe('DiscoverService', () => {
         expect(result.items.map((item) => item.identifier)).toContain('assistant-3');
       });
 
+      it('omits upstream avatar links from the listing and the installable detail', async () => {
+        const entry = {
+          ...mockAssistantList[0],
+          meta: { avatar: 'https://images.lobehub.com/icon.png' },
+        };
+        mockAssistantStore.getAgentIndex.mockResolvedValue([entry]);
+        mockAssistantStore.getAgent.mockResolvedValue(entry);
+        const list = await service.getAssistantList({ source: 'legacy' });
+        const detail = await service.getAssistantDetail({
+          identifier: entry.identifier,
+          source: 'legacy',
+        });
+        expect(list.items[0].avatar).toBeUndefined();
+        expect(detail?.identifier).toBe(entry.identifier);
+        expect(detail?.avatar).toBeUndefined();
+      });
+
+      it('counts matching categories before pagination and treats all as unfiltered', async () => {
+        const result = await service.getAssistantList({
+          category: 'all',
+          includeCategoryCounts: true,
+          pageSize: 1,
+          q: 'creative',
+          source: 'legacy',
+        });
+        expect(result.totalCount).toBe(2);
+        expect(result.items).toHaveLength(1);
+        expect(result.categoryCounts).toEqual([
+          { category: 'productivity', count: 1 },
+          { category: 'creativity', count: 1 },
+        ]);
+      });
+
+      it('accepts literal percent signs in decoded list and category searches', async () => {
+        const params = { q: '100%', source: 'legacy' } as const;
+        await expect(service.getAssistantList(params)).resolves.toMatchObject({ items: [] });
+        await expect(service.getAssistantCategories(params)).resolves.toEqual([]);
+      });
+
       it('should paginate results', async () => {
         const result = await service.getAssistantList({ page: 1, pageSize: 1, source: 'legacy' });
 

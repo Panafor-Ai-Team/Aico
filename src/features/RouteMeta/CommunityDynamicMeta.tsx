@@ -1,3 +1,4 @@
+import { useCommunityAvailable } from '@/features/Marketplace/useCommunityAvailable';
 import { usePublishDynamicRouteMeta } from '@/features/RouteMeta/usePublishDynamicRouteMeta';
 import type { DynamicRouteMetaProps } from '@/spa/router/routeMeta';
 import { useDiscoverStore } from '@/store/discover';
@@ -21,10 +22,11 @@ import type { AssistantMarketSource } from '@/types/discover';
 const decodeSlug = (slug: string | undefined) => decodeURIComponent(slug ?? '');
 
 export const AssistantDynamicMeta = ({ onResolve, params }: DynamicRouteMetaProps) => {
+  const communityAvailable = useCommunityAvailable();
   const useFetchDetail = useDiscoverStore((s) => s.useFetchAssistantDetail);
   const { queryKey } = useFetchDetail({
     identifier: decodeSlug(params.slug),
-    source: params.source as AssistantMarketSource | undefined,
+    source: communityAvailable ? (params.source as AssistantMarketSource | undefined) : 'legacy',
     version: params.version,
   });
   const title = useDiscoverStore((s) => assistantSelectors.assistantDetail(queryKey)(s)?.title);

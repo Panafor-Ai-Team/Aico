@@ -85,7 +85,7 @@ const MarketAgentRow = memo<{ agent: MarketAgentSummary; source?: AssistantMarke
           {agent.isGroup ? (
             <Tag size={'small'}>{t('groupAgents.tag')}</Tag>
           ) : (
-            <MarketAgentAction id={agent.id} title={agent.title} onAdded={open} />
+            <MarketAgentAction id={agent.id} source={source} title={agent.title} onAdded={open} />
           )}
         </span>
       </div>

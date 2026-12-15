@@ -1,4 +1,5 @@
 import { DEFAULT_DISCOVER_ASSISTANT_ITEM } from '@lobechat/const';
+import { productLink } from '@lobechat/const/url';
 import {
   type AssistantListResponse,
   type AssistantMarketSource,
@@ -7,10 +8,10 @@ import {
   type DiscoverAssistantItem,
   type IdentifiersResponse,
 } from '@lobechat/types';
-import { AssistantSorts } from '@lobechat/types';
+import { AssistantCategory, AssistantSorts } from '@lobechat/types';
 import { type CategoryItem, type CategoryListQuery } from '@lobehub/market-sdk';
 import dayjs from 'dayjs';
-import { cloneDeep, countBy, merge } from 'es-toolkit/compat';
+import { countBy, merge } from 'es-toolkit/compat';
 
 import { normalizeLocale } from '@/locales/resources';
 
@@ -30,42 +31,47 @@ export const legacyGetAssistantListRaw = async (
     log('legacyGetAssistantListRaw: no valid list found, returning empty array');
     return [];
   }
-  const result = list.map(({ meta, ...item }) => ({ ...item, ...meta }));
+  const result = list.map(({ meta, ...item }) => {
+    const entry = { ...item, ...meta };
+    return {
+      ...entry,
+      avatar: productLink(entry.avatar),
+      homepage: productLink(entry.homepage) ?? '',
+    };
+  });
   log('legacyGetAssistantListRaw: returning %d items', result.length);
   return result;
 };
+
+// Search params arrive decoded by the router. A literal % is valid search text.
+const searchAssistants = (list: DiscoverAssistantItem[], q?: string) => {
+  const term = q?.trim().toLowerCase();
+  if (!term) return list;
+
+  return list.filter((item) =>
+    [item.author, item.title, item.description, item.tags]
+      .flat()
+      .filter(Boolean)
+      .join(',')
+      .toLowerCase()
+      .includes(term),
+  );
+};
+
+const countCategories = (list: DiscoverAssistantItem[]): CategoryItem[] =>
+  Object.entries(
+    countBy(
+      list.filter((item) => !!item.category),
+      (item) => item.category,
+    ),
+  ).map(([category, count]) => ({ category, count }));
 
 export const legacyGetAssistantCategories = async (
   service: DiscoverService,
   params: CategoryListQuery = {},
 ): Promise<CategoryItem[]> => {
-  log('legacyGetAssistantCategories: params=%O', params);
-  const { q, locale } = params;
-  let list = await legacyGetAssistantListRaw(service, locale);
-  if (q) {
-    const originalCount = list.length;
-    list = list.filter((item) => {
-      return [item.author, item.title, item.description, item?.tags]
-        .flat()
-        .filter(Boolean)
-        .join(',')
-        .toLowerCase()
-        .includes(decodeURIComponent(q).toLowerCase());
-    });
-    log(
-      'legacyGetAssistantCategories: filtered by query "%s", %d -> %d items',
-      q,
-      originalCount,
-      list.length,
-    );
-  }
-  const categoryCounts = countBy(list, (item) => item.category);
-  const result = Object.entries(categoryCounts)
-    .filter(([category]) => Boolean(category))
-    .map(([category, count]) => ({
-      category,
-      count,
-    }));
+  const list = await legacyGetAssistantListRaw(service, params.locale);
+  const result = countCategories(searchAssistants(list, params.q));
   log('legacyGetAssistantCategories: returning %d categories', result.length);
   return result;
 };
@@ -87,7 +93,7 @@ export const legacyGetAssistantDetail = async (
     return;
   }
   const { meta, ...item } = data;
-  const assistant = merge(cloneDeep(DEFAULT_DISCOVER_ASSISTANT_ITEM), { ...item, ...meta });
+  const assistant = merge(structuredClone(DEFAULT_DISCOVER_ASSISTANT_ITEM), { ...item, ...meta });
   const list = await service.getAssistantList({
     category: assistant.category,
     includeAgentGroup: true,
@@ -98,6 +104,8 @@ export const legacyGetAssistantDetail = async (
   });
   const result = {
     ...assistant,
+    avatar: productLink(assistant.avatar),
+    homepage: productLink(assistant.homepage) ?? '',
     related: list.items.filter((item) => item.identifier !== assistant.identifier).slice(0, 6),
   };
   log('legacyGetAssistantDetail: returning assistant with %d related items', result.related.length);
@@ -148,35 +156,10 @@ export const legacyGetAssistantList = async (
     };
   }
 
-  let list = await legacyGetAssistantListRaw(service, locale);
-  const originalCount = list.length;
-
-  if (category) {
+  let list = searchAssistants(await legacyGetAssistantListRaw(service, locale), q);
+  const categoryCounts = params.includeCategoryCounts ? countCategories(list) : undefined;
+  if (category && category !== AssistantCategory.All && category !== AssistantCategory.Discover) {
     list = list.filter((item) => item.category === category);
-    log(
-      'legacyGetAssistantList: filtered by category "%s", %d -> %d items',
-      category,
-      originalCount,
-      list.length,
-    );
-  }
-
-  if (q) {
-    const beforeFilter = list.length;
-    list = list.filter((item) => {
-      return [item.author, item.title, item.description, item?.tags]
-        .flat()
-        .filter(Boolean)
-        .join(',')
-        .toLowerCase()
-        .includes(decodeURIComponent(q).toLowerCase());
-    });
-    log(
-      'legacyGetAssistantList: filtered by query "%s", %d -> %d items',
-      q,
-      beforeFilter,
-      list.length,
-    );
   }
 
   if (sort) {
@@ -203,6 +186,7 @@ export const legacyGetAssistantList = async (
   const start = (currentPage - 1) * currentPageSize;
   const end = currentPage * currentPageSize;
   const result = {
+    ...(categoryCounts && { categoryCounts }),
     currentPage,
     items: list.slice(start, end),
     pageSize: currentPageSize,

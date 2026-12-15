@@ -6,6 +6,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { RowAddAction } from '@/features/Settings/skill/features/RowActions';
+import type { AssistantMarketSource } from '@/types/discover';
 
 import { useMarketAgentInstall } from './useMarketAgentInstall';
 
@@ -21,11 +22,18 @@ const styles = stylex.create({
   },
 });
 
-/** "+" that adds a Marketplace Agent to mine, or "Added" once I have it. */
-const MarketAgentAction = memo<{ id: string; onAdded?: () => void; title: string }>(
-  ({ id, onAdded, title }) => {
+interface MarketAgentActionProps {
+  id: string;
+  onAdded?: () => void;
+  source?: AssistantMarketSource;
+  title: string;
+}
+
+const MarketAgentAction = memo<MarketAgentActionProps>(
+  // Quick Add must use the same source as the detail page.
+  ({ id, onAdded, source, title }) => {
     const { t } = useTranslation('discover');
-    const { add, added, canCreate, pending } = useMarketAgentInstall(id, title);
+    const { add, added, canCreate, pending } = useMarketAgentInstall(id, title, source);
 
     if (added)
       return (
