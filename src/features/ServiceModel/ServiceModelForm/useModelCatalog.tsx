@@ -3,7 +3,13 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelListGuard } from '@/business/client/hooks/useBusinessModelListGuard';
+import { filterAicoManagedProviders } from '@/features/AicoBilling/isManagedRuntimeProvider';
+import { isAicoManagedProviderMode } from '@/features/Conversation/Error/isAicoManagedProviderMode';
+import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { filterRetiredManagedModels } from '@/utils/filterHiddenModels';
 
 import { decisionModelProviders } from '../decisionModelProviders';
 import { type ModelRef } from '../serviceModelState';
@@ -24,12 +30,16 @@ export const useModelOptions = (kind: ModelKind) => {
   const decisionModels = useAiInfraStore((s) => s.enabledAiModels);
   const enabledProviders = useAiInfraStore((s) => s.enabledAiProviders);
   const runtimeConfig = useAiInfraStore((s) => s.aiProviderRuntimeConfig);
-  const providers = useAiInfraStore((s) =>
+  const chatProviders = useEnabledChatModels();
+  const nonChatProviders = useAiInfraStore((s) =>
     kind === 'embedding'
       ? aiProviderSelectors.enabledEmbeddingModelList(s)
       : kind === 'asr'
         ? aiProviderSelectors.enabledAsrModelList(s)
-        : s.enabledChatModelList || [],
+        : [],
+  );
+  const { data: managedStatus } = useClientDataSWR('aico-provider-status', () =>
+    lambdaClient.aicoBilling.getManagedProviderStatus.query(),
   );
 
   // Chat-model kinds leave out what a business policy hides from this user
@@ -37,10 +47,18 @@ export const useModelOptions = (kind: ModelKind) => {
   const { isModelHidden } = useBusinessModelListGuard();
 
   const groups = useMemo<SelectOptions>(() => {
+    const scopeNonChat = <T extends { children: { id: string }[]; id: string }>(list: T[]): T[] =>
+      filterRetiredManagedModels(
+        isAicoManagedProviderMode(managedStatus?.managed) ? filterAicoManagedProviders(list) : list,
+      );
     const candidates =
       kind === 'decision'
-        ? decisionModelProviders(decisionModels ?? [], enabledProviders ?? [], runtimeConfig)
-        : providers;
+        ? scopeNonChat(
+            decisionModelProviders(decisionModels ?? [], enabledProviders ?? [], runtimeConfig),
+          )
+        : kind === 'chat' || kind === 'vision'
+          ? chatProviders
+          : scopeNonChat(nonChatProviders);
     const hideable = kind === 'chat' || kind === 'vision' || kind === 'decision';
     const withModels = candidates
       .map((provider) => ({
@@ -63,7 +81,17 @@ export const useModelOptions = (kind: ModelKind) => {
         value: toOptionValue({ model: model.id, provider: provider.id }),
       })),
     }));
-  }, [decisionModels, enabledProviders, isModelHidden, kind, providers, runtimeConfig, t]);
+  }, [
+    chatProviders,
+    decisionModels,
+    enabledProviders,
+    isModelHidden,
+    kind,
+    managedStatus?.managed,
+    nonChatProviders,
+    runtimeConfig,
+    t,
+  ]);
 
   /** Option value → model ref; the model id may itself contain slashes. */
   const parseValue = useCallback((value: string): ModelRef => {

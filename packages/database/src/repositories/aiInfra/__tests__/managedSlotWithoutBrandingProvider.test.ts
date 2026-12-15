@@ -138,4 +138,34 @@ describe('managed catalogs when BRANDING_PROVIDER is not configured', () => {
     expect(ids.has('claude-fable-5')).toBe(true);
     expect(ids.has('deepseek/deepseek-r1')).toBe(false);
   });
+
+  it('excludes platform-disabled catalog models even when a user row enables them', async () => {
+    const catalog = new OpenRouterModelCatalogModel(db);
+    await catalog.replaceCatalog({
+      models: [
+        { id: 'claude-fable-5', type: 'chat' } as any,
+        { id: 'glm-5.3-flash', type: 'chat' } as any,
+      ],
+      triggeredBy: 'test',
+    });
+    await catalog.setModelsEnabled(['claude-fable-5'], false);
+
+    const repo = await createRepo();
+    const staleUserOverride = {
+      enabled: true,
+      id: 'claude-fable-5',
+      providerId: 'cheapvibecode',
+      type: 'chat',
+    } as any;
+    vi.spyOn(repo.aiModelModel, 'getModelListByProviderId').mockResolvedValue([staleUserOverride]);
+    vi.spyOn(repo.aiModelModel, 'getAllModels').mockResolvedValue([staleUserOverride]);
+
+    const providerModels = await repo.getAiProviderModelList('cheapvibecode');
+    const enabledModels = await repo.getEnabledModels(true);
+
+    expect(providerModels.map((m) => m.id)).toContain('glm-5.3-flash');
+    expect(providerModels.map((m) => m.id)).not.toContain('claude-fable-5');
+    expect(enabledModels.map((m) => m.id)).toContain('glm-5.3-flash');
+    expect(enabledModels.map((m) => m.id)).not.toContain('claude-fable-5');
+  });
 });

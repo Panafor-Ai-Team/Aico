@@ -1,6 +1,8 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type * as EnabledChatModelsModule from '@/hooks/useEnabledChatModels';
+
 import { useChatInputNotice, useChatInputNotices } from './useChatInputNotice';
 
 const { toastError } = vi.hoisted(() => ({ toastError: vi.fn() }));
@@ -113,9 +115,13 @@ vi.mock('@/features/ChatInput/hooks/useChatInputResourceAccess', () => ({
   useChatInputResourceAccess: () => testState.resourceAccess,
 }));
 
-vi.mock('@/hooks/useEnabledChatModels', () => ({
-  useEnabledChatModels: () => testState.aiInfra.enabledChatModelList,
-}));
+vi.mock('@/hooks/useEnabledChatModels', async (importOriginal) => {
+  const actual = await importOriginal<typeof EnabledChatModelsModule>();
+  return {
+    ...actual,
+    useEnabledChatModels: () => testState.aiInfra.enabledChatModelList,
+  };
+});
 
 vi.mock('@/hooks/usePermission', () => ({
   usePermission: () => ({

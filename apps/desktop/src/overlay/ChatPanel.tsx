@@ -205,8 +205,9 @@ const ChatPanel = memo<ChatPanelProps>(
 
     useEffect(() => {
       if (!initialModelId) return;
+      if (models && !models.some((item) => item.id === initialModelId)) return;
       setModelId(initialModelId);
-    }, [initialModelId]);
+    }, [initialModelId, models]);
 
     useEffect(() => {
       if (!agents?.length) return;
@@ -223,7 +224,10 @@ const ChatPanel = memo<ChatPanelProps>(
     }, [agents, agentId, initialAgentId]);
 
     useEffect(() => {
-      if (!models?.length) return;
+      if (!models?.length) {
+        if (modelId !== undefined) setModelId(undefined);
+        return;
+      }
       if (modelId && models.some((item) => item.id === modelId)) return;
 
       const nextModelId =
@@ -605,13 +609,13 @@ const ChatPanel = memo<ChatPanelProps>(
               <button
                 aria-label={OVERLAY_COPY.captureLabel}
                 aria-pressed={capturing}
+                title={OVERLAY_COPY.captureLabel}
+                type="button"
                 className={cn(
                   styles.iconBtn,
                   styles.captureBtn,
                   capturing && styles.captureBtnActive,
                 )}
-                title={OVERLAY_COPY.captureLabel}
-                type="button"
                 onClick={onStartCapture}
               >
                 <CameraIcon size={16} strokeWidth={2} />

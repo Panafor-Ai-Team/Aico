@@ -1,3 +1,4 @@
+import { pickPreferredDefaultOpenRouterModelId } from '@lobechat/business-const';
 import { Button, confirmModal, Flexbox, Input, Select, Text, TextArea } from '@lobehub/ui';
 import {
   ArchiveIcon,
@@ -59,13 +60,24 @@ function BotForm({ bot, busy, defaultModel, existingBots, onClose, scope, send }
   const [instructions, setInstructions] = useState(bot?.instructions ?? '');
   const [model, setModel] = useState(bot?.model ?? defaultModel);
   const [catalog, setCatalog] = useState<{ id: string; label: string }[]>([]);
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
   const [catalogFailed, setCatalogFailed] = useState(false);
   useEffect(() => {
     let live = true;
     void getPanabotBridge()
       .models({ scope })
       .then((models) => {
-        if (live) setCatalog(models);
+        if (!live) return;
+        setCatalog(models);
+        setCatalogLoaded(true);
+        if (models.length > 0) {
+          setModel((current) => {
+            if (models.some((item) => item.id === current)) return current;
+            return (
+              pickPreferredDefaultOpenRouterModelId(models.map((item) => item.id)) ?? models[0]!.id
+            );
+          });
+        }
       })
       .catch(() => {
         if (live) setCatalogFailed(true);
@@ -74,9 +86,11 @@ function BotForm({ bot, busy, defaultModel, existingBots, onClose, scope, send }
       live = false;
     };
   }, [scope]);
+
   const options = catalog.map(({ id, label }) => ({ label, value: id }));
-  if (!options.some((item) => item.value === model))
-    options.unshift({ label: model, value: model });
+  const isModelAvailable = !catalogLoaded || catalog.some((item) => item.id === model);
+  const selectValue =
+    isModelAvailable && options.some((item) => item.value === model) ? model : undefined;
 
   return (
     <form
@@ -120,7 +134,7 @@ function BotForm({ bot, busy, defaultModel, existingBots, onClose, scope, send }
           {t('bot.model')}
           <Select
             options={options}
-            value={model}
+            value={selectValue}
             onChange={(value) => {
               if (typeof value === 'string') setModel(value);
             }}
@@ -132,7 +146,11 @@ function BotForm({ bot, busy, defaultModel, existingBots, onClose, scope, send }
           )}
         </label>
         <div className={styles.row}>
-          <Button disabled={busy || !name.trim() || !model.trim()} htmlType="submit" type="primary">
+          <Button
+            disabled={busy || !name.trim() || !model.trim() || !isModelAvailable}
+            htmlType="submit"
+            type="primary"
+          >
             {t('save')}
           </Button>
           <Button disabled={busy} onClick={() => onClose()}>

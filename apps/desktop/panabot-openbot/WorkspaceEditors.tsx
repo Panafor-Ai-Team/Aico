@@ -6,6 +6,7 @@ import { createSignal, For, type ParentProps, Show } from 'solid-js';
 
 import type { PanabotBot, PanabotModel, PanabotPortrait } from '../src/common/panabot/contracts';
 import { ModelPicker, type ModelSelection } from './ModelPicker';
+import { resolveAvailableModelSelection } from './modelSelection';
 import { PortraitEditor } from './PortraitEditor';
 
 export function WorkspaceDialog(
@@ -56,7 +57,7 @@ function resolveDefaultFallbackModel(models?: readonly PanabotModel[]): string {
       m.id.toLowerCase().endsWith('/' + DEFAULT_FALLBACK_MODEL_ID) ||
       /deepseek[\s-]*v4[\s-]*pro/iu.test(m.label || ''),
   );
-  return match?.id ?? DEFAULT_FALLBACK_MODEL_ID;
+  return match?.id ?? '';
 }
 
 export function Editor(props: {
@@ -82,16 +83,18 @@ export function Editor(props: {
   const profile = props.initialProfile;
   const [portrait, setPortrait] = createSignal<PanabotPortrait | null>(profile?.portrait ?? null);
   const defaultFallbackId = () => resolveDefaultFallbackModel(props.models);
-  const initialFallback = () =>
-    profile && profile.fallbackModel === null
-      ? ''
-      : (profile?.fallbackModel ?? defaultFallbackId());
+  const initialFallback = () => {
+    if (profile && profile.fallbackModel === null) return '';
+    const candidate = profile?.fallbackModel ?? defaultFallbackId();
+    if (!candidate) return '';
+    return props.models?.some((m) => m.id === candidate) ? candidate : defaultFallbackId();
+  };
   const selection = () =>
-    selected() ?? profile ?? props.initialSelection ?? { model: props.models?.[0]?.id ?? '' };
-  const canSave = () =>
-    !props.models ||
-    selection().model === profile?.model ||
-    props.models.some(({ id }) => id === selection().model);
+    resolveAvailableModelSelection(
+      selected() ?? profile ?? props.initialSelection,
+      props.models ?? [],
+    ) ?? { model: props.models?.[0]?.id ?? '' };
+  const canSave = () => !props.models || props.models.some(({ id }) => id === selection().model);
   const close = () => {
     if (!props.busy) props.close();
   };
@@ -177,14 +180,6 @@ export function Editor(props: {
                           ? '— Aucun —'
                           : '— None —'}
                     </option>
-                    <Show when={!models().some((m) => m.id === defaultFallbackId())}>
-                      <option
-                        selected={initialFallback() === defaultFallbackId()}
-                        value={defaultFallbackId()}
-                      >
-                        DeepSeek V4 Pro
-                      </option>
-                    </Show>
                     <For each={models()}>
                       {(m) => (
                         <option selected={m.id === initialFallback()} value={m.id}>

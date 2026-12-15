@@ -120,18 +120,19 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
 
   // The catalog is org-independent (it enumerates everything the gateway can
   // offer), so fetch it on mount instead of serializing it behind the billing
-  // round-trip that produces orgId. Refresh cycles are an org concern only.
+  // round-trip that produces orgId. Poll on both personal and org wallets so
+  // removed or platform-disabled models drop out and auto-switch promptly.
   const { data: catalog, isLoading: isCatalogLoading } = useClientDataSWR(
     ['aico-managed-model-catalog'],
     () => aiModelService.getAiProviderModelList(DEFAULT_PROVIDER),
-    // Same poll: an admin catalog disable must also drop the model promptly.
-    { refreshInterval: orgId ? ORG_MODEL_ACCESS_REFRESH_INTERVAL : undefined },
+    { refreshInterval: ORG_MODEL_ACCESS_REFRESH_INTERVAL },
   );
 
   const isPending =
     !billingContext ||
     !!isManagedStatusLoading ||
-    (!!orgId && (!!isAllowedLoading || !!isCatalogLoading));
+    !!isCatalogLoading ||
+    (!!orgId && !!isAllowedLoading);
 
   /**
    * Whether absence from the list is evidence (not just missing data). The
@@ -150,7 +151,31 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
       .map(withBrandedProviderName)
       .filter((provider) => provider.children.length > 0);
 
-    if (!orgId) return scoped;
+    if (!orgId) {
+      if (!Array.isArray(catalog)) return scoped;
+
+      const liveChatIds = new Set(
+        catalog
+          .filter(
+            (model) =>
+              (model.type || 'chat') === 'chat' &&
+              isCvcModelId(model.id) &&
+              model.enabled !== false,
+          )
+          .map((model) => model.id),
+      );
+
+      return scoped
+        .map((provider) =>
+          isAicoManagedRuntimeProvider(provider.id)
+            ? {
+                ...provider,
+                children: provider.children.filter((child) => liveChatIds.has(child.id)),
+              }
+            : provider,
+        )
+        .filter((provider) => provider.children.length > 0);
+    }
 
     // Fail closed while allow-list or catalog loads: hide managed models until known.
     if (!allowed || !catalog) {

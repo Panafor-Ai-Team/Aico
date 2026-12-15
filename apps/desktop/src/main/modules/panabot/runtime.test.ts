@@ -1449,7 +1449,7 @@ describe('desktop device, account and model boundary', () => {
   });
 
   it.each([true, false])(
-    'never dispatches a legacy Auto bot (old row enabled=%s)',
+    'automatically switches a legacy Auto bot to an available model (old row enabled=%s)',
     async (enabled) => {
       runtime.setConsent(true);
       const s = await scope();
@@ -1460,13 +1460,11 @@ describe('desktop device, account and model boundary', () => {
         'claude-fixture',
       ]);
       await runtime.send(s, { botId: id, commandId: uuid(), prompt: 'Hi', type: 'startRun' });
-      await vi.waitFor(async () =>
-        expect((await snapshot(s)).runs[0]).toMatchObject({
-          reason: 'PANABOT_MODEL_DENIED',
-          status: 'blocked',
-        }),
-      );
-      expect(calls.some((call) => call.method === 'POST')).toBe(false);
+      await vi.waitFor(async () => expect((await snapshot(s)).runs[0].status).toBe('succeeded'));
+      expect(calls.find((call) => call.method === 'POST')).toMatchObject({
+        body: { model: 'claude-fixture' },
+      });
+      expect((await snapshot(s)).bots.find((b) => b.id === id)?.model).toBe('claude-fixture');
     },
   );
 

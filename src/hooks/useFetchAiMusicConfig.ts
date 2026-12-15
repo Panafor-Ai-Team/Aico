@@ -53,7 +53,10 @@ export const useFetchAiMusicConfig = () => {
     lastSelectedMusicProvider: s.status.lastSelectedMusicProvider,
   }));
   const isInitializedMusicConfig = useMusicStore((s) => s.isInit);
+  const currentModel = useMusicStore((s) => s.model);
+  const currentProvider = useMusicStore((s) => s.provider);
   const initializeMusicConfig = useMusicStore((s) => s.initializeMusicConfig);
+  const setModelAndProviderOnSelect = useMusicStore((s) => s.setModelAndProviderOnSelect);
   const enabledMusicModelList = useAiInfraStore(aiProviderSelectors.enabledMusicModelList);
 
   const initParams = useMemo(
@@ -71,4 +74,24 @@ export const useFetchAiMusicConfig = () => {
       initializeMusicConfig(initParams.model, initParams.provider);
     }
   }, [isReadyForInit, isInitializedMusicConfig, initParams, initializeMusicConfig]);
+
+  // Heal a music selection that drops out of the enabled list once ready, matching Image/Video.
+  useEffect(() => {
+    if (!isInitializedMusicConfig || !isReadyForInit) return;
+    if (enabledMusicModelList.length === 0) return;
+    if (isModelEnabled(enabledMusicModelList, currentProvider, currentModel)) return;
+
+    const preferred = resolveInitialMusicModel(enabledMusicModelList);
+    if (!preferred.model || !preferred.provider) return;
+    if (preferred.model === currentModel && preferred.provider === currentProvider) return;
+
+    setModelAndProviderOnSelect(preferred.model, preferred.provider);
+  }, [
+    isInitializedMusicConfig,
+    isReadyForInit,
+    enabledMusicModelList,
+    currentModel,
+    currentProvider,
+    setModelAndProviderOnSelect,
+  ]);
 };

@@ -23,6 +23,10 @@ const { guard, state } = vi.hoisted(() => ({
   },
 }));
 
+vi.mock('@/libs/swr', () => ({
+  useClientDataSWR: (key: unknown) =>
+    key === 'aico-provider-status' ? { data: { managed: false } } : { data: undefined },
+}));
 vi.mock('@/store/aiInfra', () => ({
   aiProviderSelectors: { enabledAsrModelList: () => [], enabledEmbeddingModelList: () => [] },
   useAiInfraStore: (selector: (s: typeof state) => unknown) => selector(state),

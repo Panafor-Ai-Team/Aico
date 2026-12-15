@@ -10,21 +10,26 @@ import { Alert, Button, Flexbox, Text } from '@lobehub/ui';
 import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { ChevronDown } from 'lucide-react';
-import React, { memo } from 'react';
+import React, { memo, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
 import { useAgentShareSupported } from '@/business/client/useAgentShareSupported';
+import { getBrandedModelLabel } from '@/components/Branding/brandedModelId';
 import { ModelIcon } from '@/components/LobeIcons';
 import { FORM_STYLE } from '@/const/layoutTokens';
 import AgentDriverSelect from '@/features/AgentDriver';
+import {
+  isModelInList,
+  pickUnavailableModelFallback,
+} from '@/features/ChatInput/ChatInputNotice/useAutoSwitchUnavailableModel';
 import ReasoningEffortSelect from '@/features/ModelSelect/ReasoningEffortSelect';
 import ModelSwitchPanel from '@/features/ModelSwitchPanel';
-import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { findChatModelInList, useEnabledChatModelsState } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors, agentSelectors } from '@/store/agent/selectors';
-import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
+import { aiModelSelectors, aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 
 import { WorkspaceAgentModelPolicy } from '../ProfileEditor/WorkspaceAgentModelPolicy';
 
@@ -38,17 +43,52 @@ const EngineEditor = memo(() => {
   const shareModelExempt = useAgentStore(
     agentByIdSelectors.isAgentShareModelRestrictionExemptById(agentId),
   );
-  const chatModels = useEnabledChatModels();
+  const {
+    isDataConfirmed,
+    isPending: isModelListPending,
+    list: chatModels,
+  } = useEnabledChatModelsState();
   const enabledList =
     isShared && AGENT_SHARE_ALLOWED_PROVIDERS && !shareModelExempt
       ? chatModels.filter((provider) => AGENT_SHARE_ALLOWED_PROVIDERS?.includes(provider.id))
       : undefined;
+  const effectiveList = enabledList ?? chatModels;
+  const isModelConfigReady = useAiInfraStore(aiProviderSelectors.isInitAiProviderRuntimeState);
+  const isAgentConfigLoading = useAgentStore(agentByIdSelectors.isAgentConfigLoadingById(agentId));
+  const listedModel = findChatModelInList(
+    effectiveList,
+    config?.model ?? '',
+    config?.provider ?? '',
+  );
   const selectedModel = useAiInfraStore(
     aiModelSelectors.getEnabledModelById(config?.model ?? '', config?.provider ?? ''),
   );
   const isWorkspaceAgent = useAgentStore(agentByIdSelectors.isWorkspaceAgentById(agentId));
   const updateAgentConfigById = useAgentStore((s) => s.updateAgentConfigById);
   const isHeterogeneous = useAgentStore(agentSelectors.isCurrentAgentHeterogeneous);
+
+  const isSettled =
+    isModelConfigReady && !isAgentConfigLoading && !isModelListPending && isDataConfirmed;
+  const isModelMissing =
+    isSettled &&
+    !isHeterogeneous &&
+    !isWorkspaceAgent &&
+    !!config?.model &&
+    !isModelInList(effectiveList, config.model, config.provider ?? '');
+  const fallbackModel = isModelMissing ? pickUnavailableModelFallback(effectiveList) : undefined;
+
+  useEffect(() => {
+    if (!canEdit || !isModelMissing || !fallbackModel || !agentId) return;
+    void updateAgentConfigById(agentId, fallbackModel);
+  }, [
+    agentId,
+    canEdit,
+    config?.model,
+    config?.provider,
+    fallbackModel,
+    isModelMissing,
+    updateAgentConfigById,
+  ]);
   const heterogeneousProvider = config?.agencyConfig?.heterogeneousProvider;
   const isRemoteHetero =
     isHeterogeneous &&
@@ -113,12 +153,12 @@ const EngineEditor = memo(() => {
                         enabledList && (
                           <Alert
                             showIcon
-                            title={t('share.settings.modelRestriction.title', {
-                              appName: BRANDING_NAME,
-                              ns: 'agent',
-                            })}
                             type={'info'}
                             description={t('share.settings.modelRestriction.description', {
+                              ns: 'agent',
+                            })}
+                            title={t('share.settings.modelRestriction.title', {
+                              appName: BRANDING_NAME,
                               ns: 'agent',
                             })}
                           />
@@ -130,7 +170,12 @@ const EngineEditor = memo(() => {
                     >
                       <Button disabled={!canEdit}>
                         <ModelIcon model={config?.model} size={20} />
-                        {selectedModel?.displayName || config?.model}
+                        {config?.model
+                          ? getBrandedModelLabel(
+                              config.model,
+                              listedModel?.displayName ?? selectedModel?.displayName,
+                            )
+                          : ''}
                         <ChevronDown size={14} />
                       </Button>
                     </ModelSwitchPanel>

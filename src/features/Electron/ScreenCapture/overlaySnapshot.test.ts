@@ -1,7 +1,11 @@
 import { DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
-import { resolveOverlayAgentOptions, resolveOverlayDefaultAgentId } from './overlaySnapshot';
+import {
+  resolveOverlayAgentOptions,
+  resolveOverlayDefaultAgentId,
+  resolveOverlayDefaultModel,
+} from './overlaySnapshot';
 
 describe('overlaySnapshot', () => {
   it('prepends inbox when the home agent list does not contain it', () => {
@@ -102,5 +106,52 @@ describe('overlaySnapshot', () => {
         title: 'Agent 1',
       },
     ]);
+  });
+
+  it('auto-switches an unavailable overlay default model to an available one', () => {
+    const enabledChatModels = [
+      {
+        children: [
+          { abilities: {}, id: 'claude-sonnet-5' },
+          { abilities: {}, id: 'glm-5.3-flash' },
+        ],
+        id: 'cheapvibecode',
+        name: 'Panachat',
+        source: 'builtin' as const,
+      },
+    ];
+
+    expect(
+      resolveOverlayDefaultModel({
+        defaultModel: 'removed-model',
+        defaultProvider: 'cheapvibecode',
+        enabledChatModels,
+      }),
+    ).toEqual({
+      model: 'glm-5.3-flash',
+      provider: 'cheapvibecode',
+    });
+
+    expect(
+      resolveOverlayDefaultModel({
+        defaultModel: 'claude-sonnet-5',
+        defaultProvider: 'openrouter',
+        enabledChatModels,
+      }),
+    ).toEqual({
+      model: 'claude-sonnet-5',
+      provider: 'cheapvibecode',
+    });
+
+    expect(
+      resolveOverlayDefaultModel({
+        defaultModel: 'removed-model',
+        defaultProvider: 'cheapvibecode',
+        enabledChatModels: [],
+      }),
+    ).toEqual({
+      model: undefined,
+      provider: undefined,
+    });
   });
 });

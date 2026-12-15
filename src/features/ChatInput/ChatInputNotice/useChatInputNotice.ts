@@ -10,14 +10,13 @@ import {
   resolveEnableTargetProviderId,
   resolveStaleModelState,
 } from '@/features/ModelSelect/resolveStaleModelState';
-import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
+import { findChatModelInList, useEnabledChatModels } from '@/hooks/useEnabledChatModels';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
 import { aiProviderSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useChatStore } from '@/store/chat';
 import { topicSelectors } from '@/store/chat/slices/topic/selectors';
-import { type EnabledProviderWithModels } from '@/types/aiProvider';
 
 interface ResolveChatInputNoticeParams {
   currentChatModel?: unknown;
@@ -39,16 +38,6 @@ interface ResolvedChatInputNotice {
     | 'input.viewOnlyGroup';
   type: 'warning';
 }
-
-const findEnabledChatModel = (
-  enabledChatModelList: EnabledProviderWithModels[],
-  model: string,
-  provider: string,
-) => {
-  return enabledChatModelList
-    .find((item) => item.id === provider)
-    ?.children.find((item) => item.id === model);
-};
 
 /**
  * Resolves every persistent notice that applies to the active chat input.
@@ -215,7 +204,7 @@ export const useChatInputNotices = (): ChatInputNotice[] => {
   const isModelConfigReady = useAiInfraStore((s) =>
     aiProviderSelectors.isInitAiProviderRuntimeState(s),
   );
-  const currentChatModel = findEnabledChatModel(enabledChatModelList, model, provider);
+  const currentChatModel = findChatModelInList(enabledChatModelList, model, provider);
   const staleModelState = useMemo(
     () =>
       isModelConfigReady

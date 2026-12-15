@@ -22,6 +22,7 @@ import {
   type ReplicaLens,
   type ReplicaSyncResult,
 } from '@/libs/replica';
+import { mutate } from '@/libs/swr';
 import { aiProviderService } from '@/services/aiProvider';
 import { type AiInfraStore } from '@/store/aiInfra/store';
 import { type StoreSetter } from '@/store/types';
@@ -756,6 +757,7 @@ export class AiProviderActionImpl {
     // Revalidate every entry of the resource in scope: only the entry whose
     // hook is mounted has a live query, and the other is left to its next mount.
     await this.#runtimeState.revalidate();
+    void mutate(['aico-managed-model-catalog']);
   };
 
   /**

@@ -7,6 +7,7 @@ import { useSWRConfig } from 'swr';
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import { useUserMemoryAllowed } from '@/helpers/userMemoryAvailability';
+import { ORG_MODEL_ACCESS_REFRESH_INTERVAL } from '@/hooks/useEnabledChatModels';
 import { userMemoryKeys } from '@/libs/swr/keys';
 import { useElectronStore } from '@/store/electron';
 import { useUserStore } from '@/store/user';
@@ -259,18 +260,26 @@ export default function Workspace({
   );
   useEffect(() => {
     let live = true;
-    void getPanabotBridge()
-      .models({ scope })
-      .then(
-        (items) => {
-          if (live) setCatalog({ items });
-        },
-        () => {
-          if (live) setCatalog({ failed: true, items: emptyModels });
-        },
-      );
+    const loadModels = (isBackground = false) => {
+      void getPanabotBridge()
+        .models({ scope })
+        .then(
+          (items) => {
+            if (live) setCatalog({ items });
+          },
+          () => {
+            if (live && !isBackground) setCatalog({ failed: true, items: emptyModels });
+          },
+        );
+    };
+    loadModels(false);
+    const interval = window.setInterval(() => loadModels(true), ORG_MODEL_ACCESS_REFRESH_INTERVAL);
+    const onFocus = () => loadModels(true);
+    window.addEventListener('focus', onFocus);
     return () => {
       live = false;
+      window.clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
     };
   }, [attempt, scope]);
   const locale = i18n.resolvedLanguage ?? i18n.language;

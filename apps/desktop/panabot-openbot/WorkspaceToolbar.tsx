@@ -1,11 +1,12 @@
 import { ArrowLeft, Button } from '@openbot/ui';
-import { Show } from 'solid-js';
+import { createEffect, Show } from 'solid-js';
 
 import type { PanabotBot } from '../src/common/panabot/contracts';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace } from './contract';
 import { labelsFor } from './labels';
 import { ModelPicker, type ModelSelection } from './ModelPicker';
+import { resolveAvailableModelSelection } from './modelSelection';
 
 export function WorkspaceToolbar(props: {
   agent?: PanabotBot;
@@ -23,7 +24,11 @@ export function WorkspaceToolbar(props: {
 }) {
   const copy = () => labelsFor(props.state.locale);
   const selection = () =>
-    props.agent ?? props.defaultModel ?? { model: props.state.models[0]?.id ?? '' };
+    resolveAvailableModelSelection(props.agent ?? props.defaultModel, props.state.models) ?? {
+      model: props.state.models[0]?.id ?? '',
+    };
+
+  let lastAutoSwitchKey = '';
 
   function changeModel(selection: ModelSelection) {
     const agent = props.agent;
@@ -44,6 +49,33 @@ export function WorkspaceToolbar(props: {
       })
       .catch(props.error);
   }
+
+  // Automatically repair a bot or draft default whose model disappeared from the catalog.
+  createEffect(() => {
+    const models = props.state.models;
+    if (props.state.modelsLoading || models.length === 0 || props.switchingWallet) return;
+
+    const agent = props.agent;
+    if (agent) {
+      if (agent.archived || props.client.commandPending()) return;
+      if (models.some((item) => item.id === agent.model)) return;
+      const next = resolveAvailableModelSelection(agent, models);
+      if (!next?.model || next.model === agent.model) return;
+      const key = `${agent.id}:${agent.revision}:${next.model}`;
+      if (key === lastAutoSwitchKey) return;
+      lastAutoSwitchKey = key;
+      changeModel(next);
+      return;
+    }
+
+    const fallbackDefault = props.defaultModel;
+    if (fallbackDefault && !models.some((item) => item.id === fallbackDefault.model)) {
+      const next = resolveAvailableModelSelection(fallbackDefault, models);
+      if (next?.model && next.model !== fallbackDefault.model) {
+        props.setDefaultModel(next);
+      }
+    }
+  });
 
   return (
     <header class="panabot-workspace-toolbar">
