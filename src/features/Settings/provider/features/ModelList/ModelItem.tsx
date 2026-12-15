@@ -21,6 +21,7 @@ import { ModelIcon } from '@/components/LobeIcons';
 import { ModelInfoTags } from '@/components/ModelSelect';
 import NewModelBadge from '@/components/ModelSelect/NewModelBadge';
 import RoutingBadge from '@/components/ModelSelect/RoutingBadge';
+import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { usePermission } from '@/hooks/usePermission';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
@@ -65,9 +66,12 @@ const ModelItem = memo<ModelItemProps>(
     type,
   }) => {
     const { t } = useTranslation(['modelProvider', 'components', 'models', 'common']);
-    const { modelEditable, showDeployName } = use(ProviderSettingsContext);
+    const { isManagedPricing, modelEditable, showDeployName } = use(ProviderSettingsContext);
     const { allowed: canManageProvider, reason } = usePermission('manage_provider_key');
     const compact = useInterfaceDensity() === 'compact';
+
+    // Subscribe to the server's CVC rate so managed coefficients and π amounts stay current.
+    useCvcTokensPerUsd();
 
     const [activeAiProvider, isModelLoading, toggleModelEnabled, removeAiModel] = useAiInfraStore(
       (s) => [
@@ -82,7 +86,7 @@ const ModelItem = memo<ModelItemProps>(
 
     const content = [
       releasedAt && t('providerModels.item.releasedAt', { releasedAt }),
-      ...formatModelPricingLabels(type, pricing, t),
+      ...formatModelPricingLabels(type, pricing, t, { isManagedPricing }),
     ].filter(Boolean) as string[];
 
     const copyModelId = async () => {

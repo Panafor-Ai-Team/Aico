@@ -56,6 +56,7 @@ const ProviderDetail = memo<ProviderDetailProps>(({ showConfig = true, ...card }
         ))}
       <ModelList
         id={card.id}
+        isManagedPricing={isManagedAico}
         modelEditable={!isManagedAico}
         showAddNewModel={!isManagedAico}
         {...managedSettings}

@@ -1,5 +1,11 @@
 import type { AiModelType, Pricing, PricingUnitName } from 'model-bank';
 
+import {
+  formatPiTokens,
+  formatTokenCoefficient,
+  isolateLtr,
+  rawUsdToPiTokens,
+} from '@/features/AicoBilling/piToken';
 import { formatPriceByCurrency } from '@/utils/format';
 import {
   getAudioInputUnitRate,
@@ -10,6 +16,16 @@ import {
 
 type PricingLabelKey =
   | 'providerModels.item.pricing.audioOutputTokens'
+  | 'providerModels.item.pricing.credits.audioOutputTokens'
+  | 'providerModels.item.pricing.credits.coefficient'
+  | 'providerModels.item.pricing.credits.image'
+  | 'providerModels.item.pricing.credits.inputCharts'
+  | 'providerModels.item.pricing.credits.inputMinutes'
+  | 'providerModels.item.pricing.credits.inputTokens'
+  | 'providerModels.item.pricing.credits.outputTokens'
+  | 'providerModels.item.pricing.credits.second'
+  | 'providerModels.item.pricing.credits.song'
+  | 'providerModels.item.pricing.image'
   | 'providerModels.item.pricing.inputCharts'
   | 'providerModels.item.pricing.inputMinutes'
   | 'providerModels.item.pricing.inputTokens'
@@ -19,11 +35,33 @@ type PricingLabelKey =
 
 type Translate = (key: PricingLabelKey, options: { amount: string }) => string;
 
+export interface FormatModelPricingOptions {
+  /** Managed provider prices render as CVC coefficients (token units) or π (non-token units), never `$`. */
+  isManagedPricing?: boolean;
+}
+
 const findUnit = (pricing: Pricing, name: PricingUnitName) =>
   pricing.units?.find((unit) => unit.name === name);
 
-const formatTTSPricing = (pricing: Pricing, t: Translate): (string | false)[] => {
-  const format = (rate: number) => formatPriceByCurrency(rate, pricing.currency);
+const formatManagedTokenRate = (rate: number) => isolateLtr(formatTokenCoefficient(rate));
+const formatManagedPiRate = (rate: number) => isolateLtr(formatPiTokens(rawUsdToPiTokens(rate)));
+
+const getImageUnitRate = (pricing: Pricing): number | undefined => {
+  if (typeof pricing.approximatePricePerImage === 'number') return pricing.approximatePricePerImage;
+  const imageUnit = findUnit(pricing, 'imageGeneration');
+  if (imageUnit?.strategy === 'fixed' && imageUnit.unit === 'image') return imageUnit.rate;
+  return undefined;
+};
+
+const formatTTSPricing = (
+  pricing: Pricing,
+  t: Translate,
+  isManagedPricing: boolean,
+): (string | false)[] => {
+  const formatToken = (rate: number) =>
+    isManagedPricing ? formatManagedTokenRate(rate) : formatPriceByCurrency(rate, pricing.currency);
+  const formatChars = (rate: number) =>
+    isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
 
   // TTS bills the input text, per million characters (tts-1, MiniMax speech) or per
   // million tokens (gpt-4o-mini-tts, which also bills the generated audio tokens).
@@ -35,12 +73,21 @@ const formatTTSPricing = (pricing: Pricing, t: Translate): (string | false)[] =>
     return [
       t(
         charBased
-          ? 'providerModels.item.pricing.inputCharts'
-          : 'providerModels.item.pricing.inputTokens',
-        { amount: format(textInputRate) },
+          ? isManagedPricing
+            ? 'providerModels.item.pricing.credits.inputCharts'
+            : 'providerModels.item.pricing.inputCharts'
+          : isManagedPricing
+            ? 'providerModels.item.pricing.credits.inputTokens'
+            : 'providerModels.item.pricing.inputTokens',
+        { amount: charBased ? formatChars(textInputRate) : formatToken(textInputRate) },
       ),
       typeof audioOutputRate === 'number' &&
-        t('providerModels.item.pricing.audioOutputTokens', { amount: format(audioOutputRate) }),
+        t(
+          isManagedPricing
+            ? 'providerModels.item.pricing.credits.audioOutputTokens'
+            : 'providerModels.item.pricing.audioOutputTokens',
+          { amount: formatToken(audioOutputRate) },
+        ),
     ];
   }
 
@@ -48,7 +95,12 @@ const formatTTSPricing = (pricing: Pricing, t: Translate): (string | false)[] =>
   const legacyRate = getAudioInputUnitRate(pricing);
   return [
     typeof legacyRate === 'number' &&
-      t('providerModels.item.pricing.inputCharts', { amount: format(legacyRate) }),
+      t(
+        isManagedPricing
+          ? 'providerModels.item.pricing.credits.inputCharts'
+          : 'providerModels.item.pricing.inputCharts',
+        { amount: formatChars(legacyRate) },
+      ),
   ];
 };
 
@@ -59,21 +111,50 @@ export const formatModelPricingLabels = (
   type: AiModelType | undefined,
   pricing: Pricing | undefined,
   t: Translate,
+  options: FormatModelPricingOptions = {},
 ): string[] => {
   if (!pricing) return [];
 
-  const format = (rate: number) => formatPriceByCurrency(rate, pricing.currency);
+  const isManagedPricing = Boolean(options.isManagedPricing);
+  const formatToken = (rate: number) =>
+    isManagedPricing ? formatManagedTokenRate(rate) : formatPriceByCurrency(rate, pricing.currency);
+  const formatUnit = (rate: number) =>
+    isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
   let labels: (string | false)[];
 
   switch (type) {
     case 'chat': {
       const inputRate = getTextInputUnitRate(pricing);
       const outputRate = getTextOutputUnitRate(pricing);
+      if (
+        isManagedPricing &&
+        typeof inputRate === 'number' &&
+        typeof outputRate === 'number' &&
+        inputRate === outputRate
+      ) {
+        labels = [
+          t('providerModels.item.pricing.credits.coefficient', {
+            amount: formatToken(inputRate),
+          }),
+        ];
+        break;
+      }
+
       labels = [
         typeof inputRate === 'number' &&
-          t('providerModels.item.pricing.inputTokens', { amount: format(inputRate) }),
+          t(
+            isManagedPricing
+              ? 'providerModels.item.pricing.credits.inputTokens'
+              : 'providerModels.item.pricing.inputTokens',
+            { amount: formatToken(inputRate) },
+          ),
         typeof outputRate === 'number' &&
-          t('providerModels.item.pricing.outputTokens', { amount: format(outputRate) }),
+          t(
+            isManagedPricing
+              ? 'providerModels.item.pricing.credits.outputTokens'
+              : 'providerModels.item.pricing.outputTokens',
+            { amount: formatToken(outputRate) },
+          ),
       ];
       break;
     }
@@ -83,19 +164,42 @@ export const formatModelPricingLabels = (
       const inputRate = getTextInputUnitRate(pricing);
       labels = [
         typeof inputRate === 'number' &&
-          t('providerModels.item.pricing.inputTokens', { amount: format(inputRate) }),
+          t(
+            isManagedPricing
+              ? 'providerModels.item.pricing.credits.inputTokens'
+              : 'providerModels.item.pricing.inputTokens',
+            { amount: formatToken(inputRate) },
+          ),
+      ];
+      break;
+    }
+    case 'image': {
+      const imageRate = getImageUnitRate(pricing);
+      labels = [
+        typeof imageRate === 'number' &&
+          t(
+            isManagedPricing
+              ? 'providerModels.item.pricing.credits.image'
+              : 'providerModels.item.pricing.image',
+            { amount: formatUnit(imageRate) },
+          ),
       ];
       break;
     }
     case 'tts': {
-      labels = formatTTSPricing(pricing, t);
+      labels = formatTTSPricing(pricing, t, isManagedPricing);
       break;
     }
     case 'asr': {
       const inputRate = getAudioInputUnitRate(pricing);
       labels = [
         typeof inputRate === 'number' &&
-          t('providerModels.item.pricing.inputMinutes', { amount: format(inputRate) }),
+          t(
+            isManagedPricing
+              ? 'providerModels.item.pricing.credits.inputMinutes'
+              : 'providerModels.item.pricing.inputMinutes',
+            { amount: formatUnit(inputRate) },
+          ),
       ];
       break;
     }
@@ -107,9 +211,13 @@ export const formatModelPricingLabels = (
           (songRate.unit === 'song' || songRate.unit === 'second') &&
           t(
             songRate.unit === 'song'
-              ? 'providerModels.item.pricing.song'
-              : 'providerModels.item.pricing.second',
-            { amount: format(songRate.rate) },
+              ? isManagedPricing
+                ? 'providerModels.item.pricing.credits.song'
+                : 'providerModels.item.pricing.song'
+              : isManagedPricing
+                ? 'providerModels.item.pricing.credits.second'
+                : 'providerModels.item.pricing.second',
+            { amount: formatUnit(songRate.rate) },
           ),
       ];
       break;
