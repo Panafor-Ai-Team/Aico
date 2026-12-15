@@ -1,6 +1,7 @@
 import { createContext } from 'react';
 
 export interface ProviderSettingsContextValue {
+  isManagedPricing?: boolean;
   modelEditable?: boolean;
   sdkType?: string;
   showAddNewModel?: boolean;

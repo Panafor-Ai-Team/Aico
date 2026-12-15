@@ -7,6 +7,7 @@ import {
   BoltIcon,
   Grid3x3Icon,
   ImageIcon,
+  type LucideIcon,
   MessageSquareTextIcon,
   MicIcon,
   MusicIcon,
@@ -14,7 +15,6 @@ import {
   VideoIcon,
 } from 'lucide-react';
 import { memo, Suspense, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 
 import AsyncError from '@/components/AsyncError';
 import { useIsMobile } from '@/hooks/useIsMobile';
@@ -28,14 +28,25 @@ import { type ProviderSettingsContextValue } from './ProviderSettingsContext';
 import { ProviderSettingsContext } from './ProviderSettingsContext';
 import SearchResult from './SearchResult';
 import SkeletonList from './SkeletonList';
+import { type ModelListTabKey, useModelListTabs } from './useModelListTabs';
+
+const TAB_ICONS: Record<ModelListTabKey, LucideIcon> = {
+  all: Grid3x3Icon,
+  asr: MicIcon,
+  chat: MessageSquareTextIcon,
+  decision: SplitIcon,
+  embedding: BoltIcon,
+  image: ImageIcon,
+  text2music: MusicIcon,
+  tts: AudioLines,
+  video: VideoIcon,
+};
 
 interface ContentProps {
   id: string;
 }
 
 const Content = memo<ContentProps>(({ id }) => {
-  // preload common namespace to avoid Suspense remount when child components start using it (e.g. infinite scroll loading text)
-  const { t } = useTranslation(['modelProvider', 'common']);
   const [activeTab, setActiveTab] = useState('all');
 
   const [isSearching, isEmpty, useFetchAiProviderModels] = useAiInfraStore((s) => [
@@ -48,99 +59,18 @@ const Content = memo<ContentProps>(({ id }) => {
 
   const { isLoading, error, mutate } = useFetchAiProviderModels(id);
 
-  // Count models by type (for all models, not just enabled)
-  const modelCounts = useMemo(() => {
-    const counts = {
-      all: allModels.length,
-      asr: 0,
-      chat: 0,
-      decision: 0,
-      embedding: 0,
-      image: 0,
-      text2music: 0,
-      tts: 0,
-      video: 0,
-    };
-
-    allModels.forEach((model) => {
-      const type = model.type;
-      if (type && Object.prototype.hasOwnProperty.call(counts, type)) {
-        counts[type as keyof typeof counts]++;
-      }
-    });
-
-    return counts;
-  }, [allModels]);
-
-  // Tab definitions with counts (only show tabs with models > 0, except 'all' tab)
-  const tabs = useMemo(() => {
-    const formatTabLabel = (baseLabel: string, count: number) =>
-      count > 0 ? `${baseLabel} (${count})` : baseLabel;
-
-    const allTabs = [
-      {
-        count: modelCounts.all,
-        icon: <Icon icon={Grid3x3Icon} size={16} />,
-        key: 'all',
-        label: formatTabLabel(t('providerModels.tabs.all'), modelCounts.all),
-      },
-      {
-        count: modelCounts.chat,
-        icon: <Icon icon={MessageSquareTextIcon} size={16} />,
-        key: 'chat',
-        label: formatTabLabel(t('providerModels.tabs.chat'), modelCounts.chat),
-      },
-      {
-        count: modelCounts.image,
-        icon: <Icon icon={ImageIcon} size={16} />,
-        key: 'image',
-        label: formatTabLabel(t('providerModels.tabs.image'), modelCounts.image),
-      },
-      {
-        count: modelCounts.video,
-        icon: <Icon icon={VideoIcon} size={16} />,
-        key: 'video',
-        label: formatTabLabel(t('providerModels.tabs.video'), modelCounts.video),
-      },
-      {
-        count: modelCounts.embedding,
-        icon: <Icon icon={BoltIcon} size={16} />,
-        key: 'embedding',
-        label: formatTabLabel(t('providerModels.tabs.embedding'), modelCounts.embedding),
-      },
-      {
-        count: modelCounts.asr,
-        icon: <Icon icon={MicIcon} size={16} />,
-        key: 'asr',
-        label: formatTabLabel(t('providerModels.tabs.asr'), modelCounts.asr),
-      },
-      {
-        count: modelCounts.tts,
-        icon: <Icon icon={AudioLines} size={16} />,
-        key: 'tts',
-        label: formatTabLabel(t('providerModels.tabs.tts'), modelCounts.tts),
-      },
-      {
-        count: modelCounts.text2music,
-        icon: <Icon icon={MusicIcon} size={16} />,
-        key: 'text2music',
-        label: formatTabLabel(t('providerModels.tabs.text2music'), modelCounts.text2music),
-      },
-      {
-        count: modelCounts.decision,
-        icon: <Icon icon={SplitIcon} size={16} />,
-        key: 'decision',
-        label: formatTabLabel(t('providerModels.tabs.decision'), modelCounts.decision),
-      },
-    ];
-
-    // Only show tabs that have models (count > 0), but always show 'all' tab
-    return allTabs.filter((tab) => tab.key === 'all' || tab.count > 0);
-  }, [modelCounts]);
+  const tabMetas = useModelListTabs(allModels);
+  const tabs = useMemo(
+    () =>
+      tabMetas.map((tab) => ({
+        ...tab,
+        icon: <Icon icon={TAB_ICONS[tab.key]} size={16} />,
+      })),
+    [tabMetas],
+  );
 
   // Ensure active tab is available, fallback to 'all' if current tab is hidden
-  const availableTabKeys = tabs.map((tab) => tab.key);
-  const currentActiveTab = availableTabKeys.includes(activeTab) ? activeTab : 'all';
+  const currentActiveTab = tabs.some((tab) => tab.key === activeTab) ? activeTab : 'all';
 
   if (isLoading && isEmpty) return <SkeletonList />;
 
@@ -174,12 +104,27 @@ interface ModelListProps extends ProviderSettingsContextValue {
 }
 
 const ModelList = memo<ModelListProps>(
-  ({ id, showModelFetcher, sdkType, showAddNewModel, showDeployName, modelEditable = true }) => {
+  ({
+    id,
+    isManagedPricing,
+    showModelFetcher,
+    sdkType,
+    showAddNewModel,
+    showDeployName,
+    modelEditable = true,
+  }) => {
     const mobile = useIsMobile();
 
     return (
       <ProviderSettingsContext
-        value={{ modelEditable, sdkType, showAddNewModel, showDeployName, showModelFetcher }}
+        value={{
+          isManagedPricing,
+          modelEditable,
+          sdkType,
+          showAddNewModel,
+          showDeployName,
+          showModelFetcher,
+        }}
       >
         <Flexbox
           gap={16}

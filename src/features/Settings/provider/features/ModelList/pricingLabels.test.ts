@@ -88,4 +88,89 @@ describe('formatModelPricingLabels', () => {
       expect(labels).toEqual(['second:0.002']);
     });
   });
+
+  describe('managed π / coefficient pricing', () => {
+    it('formats equal-rate managed chat models as a single CVC coefficient without dollars', () => {
+      const labels = formatModelPricingLabels(
+        'chat',
+        {
+          units: [
+            { name: 'textInput', rate: 0.33 * 0.04, strategy: 'fixed', unit: 'millionTokens' },
+            { name: 'textOutput', rate: 0.33 * 0.04, strategy: 'fixed', unit: 'millionTokens' },
+          ],
+        },
+        t,
+        { isManagedPricing: true },
+      );
+
+      expect(labels).toEqual(['credits.coefficient:\u20660.33×\u2069']);
+    });
+
+    it('formats split-rate managed chat models as input/output coefficients', () => {
+      const labels = formatModelPricingLabels(
+        'chat',
+        {
+          units: [
+            { name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' },
+            { name: 'textOutput', rate: 0.16, strategy: 'fixed', unit: 'millionTokens' },
+          ],
+        },
+        t,
+        { isManagedPricing: true },
+      );
+
+      expect(labels).toEqual([
+        'credits.inputTokens:\u20661×\u2069',
+        'credits.outputTokens:\u20664×\u2069',
+      ]);
+    });
+
+    it('formats managed embedding models as an input coefficient', () => {
+      const labels = formatModelPricingLabels(
+        'embedding',
+        {
+          units: [{ name: 'textInput', rate: 0.2, strategy: 'fixed', unit: 'millionTokens' }],
+        },
+        t,
+        { isManagedPricing: true },
+      );
+
+      expect(labels).toEqual(['credits.inputTokens:\u20665×\u2069']);
+    });
+
+    it('formats managed image, asr, and text2music models in π tokens instead of USD', () => {
+      expect(
+        formatModelPricingLabels(
+          'image',
+          {
+            units: [{ name: 'imageGeneration', rate: 0.006, strategy: 'fixed', unit: 'image' }],
+          },
+          t,
+          { isManagedPricing: true },
+        ),
+      ).toEqual(['credits.image:\u2066150 π\u2069']);
+
+      expect(
+        formatModelPricingLabels(
+          'asr',
+          {
+            units: [{ name: 'audioInput', rate: 0.006, strategy: 'fixed', unit: 'minute' }],
+          },
+          t,
+          { isManagedPricing: true },
+        ),
+      ).toEqual(['credits.inputMinutes:\u2066150 π\u2069']);
+
+      expect(
+        formatModelPricingLabels(
+          'text2music',
+          {
+            units: [{ name: 'musicGeneration', rate: 0.03, strategy: 'fixed', unit: 'song' }],
+          },
+          t,
+          { isManagedPricing: true },
+        ),
+      ).toEqual(['credits.song:\u2066750 π\u2069']);
+    });
+  });
 });
