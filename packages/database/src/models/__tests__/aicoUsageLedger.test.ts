@@ -164,6 +164,19 @@ describe('AicoUsageLedgerModel.placeHold', () => {
     });
   });
 
+  it('does not spend a prepaid next cycle when the active cap is zero', async () => {
+    const { subject } = await seedBudget({
+      periodAmountMicroUsd: 0,
+      reservedMicroUsd: 500_000,
+      pendingPeriodAmountMicroUsd: 500_000,
+    });
+    expect(
+      await ledger.placeHold(
+        holdParams({ billingSource: 'organization', holdRawMicroUsd: 1, subject }),
+      ),
+    ).toEqual({ ok: false, refusal: { available: 0, reason: 'funds' } });
+  });
+
   it('gates a budget in billed units, using reserved when there is no period amount', async () => {
     const { budget, subject } = await seedBudget({
       periodAmountMicroUsd: 0,

@@ -32,6 +32,7 @@ FILES = (
     "docker-compose/deploy/.env.example.panachat",
     "docker-compose/deploy/.env.example.preview",
     "docker-compose/deploy/docker-compose.panachat.yml",
+    "docker-compose/deploy/docker-compose.panaken.yml",
     "docker-compose/deploy/searxng-settings.yml",
     "docker-compose/deploy/nginx/panachat-upstream.blue.conf",
     "docker-compose/deploy/nginx/panachat-upstream.green.conf",
@@ -173,6 +174,12 @@ def launch(root, base, channel, entry, operation, transition=None):
     installed = base / "releases" / revision(entry["revision"])
     if (installed / "RELEASE").read_text().strip() != entry["revision"]:
         raise ValueError("installed deployment revision mismatch")
+    # Execute this check in the current manager before delegating to a bundle
+    # that may predate credential isolation. Covers automatic and manual recovery.
+    state = Path(os.environ.get("PANACHAT_STATE_DIR") or "/var/lib/panachat")
+    if (channel == "canary" and (state / "panaken.enabled").is_file()
+            and not (installed / "docker-compose/deploy/docker-compose.panaken.yml").is_file()):
+        raise ValueError("This release cannot serve Panaken credentials")
     env = dict(os.environ)
     env.update(PANACHAT_ROOT=str(installed), PANACHAT_HOST_ROOT=str(root), PANACHAT_ENV=channel)
     env.pop("PANACHAT_TRANSITION_DIR", None)

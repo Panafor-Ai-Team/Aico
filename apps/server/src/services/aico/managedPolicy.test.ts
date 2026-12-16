@@ -6,17 +6,19 @@ import {
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { OrganizationModel } from '@/database/models/organization';
 import { users } from '@/database/schemas';
-import {   memberBudgets,
+import {
+  memberBudgets,
   modelAccessRules,
-openrouterModelCatalog,
+  openrouterModelCatalog,
   organizationMembers,
   organizations,
   organizationTeamMembers,
-  organizationTeams } from '@/database/schemas/aicoOrganization';
+  organizationTeams,
+} from '@/database/schemas/aicoOrganization';
 
 import { parseAicoBillingContext } from './billingContext';
 import { AicoManagedPolicy, AicoManagedPolicyError } from './managedPolicy';
@@ -151,6 +153,22 @@ describe('org wallet: Auto model is not gated by the team allow-list', () => {
       policy.authorize({ billing, modelId: 'some/other-image-model', userId: ownerId }),
     ).rejects.toMatchObject({ code: 'MODEL_NOT_ALLOWED:some/other-image-model' });
   });
+
+  it.each([DEFAULT_AUTO_IMAGE_MODEL_ID, 'kling-video-v3', 'gpt-4o-transcribe'])(
+    'rejects unsupported media before grants or billing on Panaken (%s)',
+    async (modelId) => {
+      vi.stubEnv('AICO_PANAKEN', '1');
+      try {
+        const policy = new AicoManagedPolicy(db, async () => null);
+        const billing = parseAicoBillingContext({ source: 'personal' });
+        await expect(policy.authorize({ billing, modelId, userId: ownerId })).rejects.toMatchObject(
+          { code: `MODEL_DISABLED:${modelId}` },
+        );
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    },
+  );
 
   it('reports a failed renewal as a renewal block, not a disabled budget', async () => {
     const org = await orgModel.createOrganization({ name: 'Renewal Org', ownerUserId: ownerId });

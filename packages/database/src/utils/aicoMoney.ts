@@ -193,6 +193,9 @@ export const tomanString = (toman: bigint | number | string): string => {
 
 /** Member budget fields needed for current-cycle spend math (FIN-001). */
 export type MemberBudgetCycleFields = {
+  heldMicroUsd?: number | null;
+  pendingPeriodAmountMicroUsd?: number | null;
+  renewalAmountMicroUsd?: number | null;
   periodAmountMicroUsd?: number | null;
   reservedMicroUsd?: number | null;
   settledUsageMicroUsd?: number | null;
@@ -206,7 +209,43 @@ export type MemberBudgetCycleFields = {
 export const currentCycleLimitMicroUsd = (budget: MemberBudgetCycleFields): number => {
   const periodAmount = Number(budget.periodAmountMicroUsd ?? 0);
   if (periodAmount > 0) return periodAmount;
-  return Number(budget.reservedMicroUsd ?? 0);
+  // A zero-funded cycle can still have next period's prepayment reserved.
+  return Math.max(
+    0,
+    Number(budget.reservedMicroUsd ?? 0) - Number(budget.pendingPeriodAmountMicroUsd ?? 0),
+  );
+};
+
+export const nextCycleAmount = (budget: MemberBudgetCycleFields): number => {
+  const prepaid = Number(budget.pendingPeriodAmountMicroUsd ?? 0);
+  return prepaid > 0
+    ? prepaid
+    : Number(budget.renewalAmountMicroUsd ?? budget.periodAmountMicroUsd ?? 0);
+};
+
+/** Funds the wallet still needs to contribute at renewal. */
+export const renewalDebit = (budget: MemberBudgetCycleFields): number =>
+  Math.max(
+    0,
+    nextCycleAmount(budget) - Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
+  );
+
+/** A retired key can leave settled spend or pending funds behind. */
+export const hasRetiredCycleFunds = (b: MemberBudgetCycleFields) =>
+  b.renewalAmountMicroUsd != null ||
+  Number(b.pendingPeriodAmountMicroUsd) > 0 ||
+  Number(b.settledUsageMicroUsd) > 0;
+
+/** Never refund money still held by an in-flight call. */
+export const committedCycleFigures = (budget: MemberBudgetCycleFields) => {
+  const cycle = currentCycleLimitMicroUsd(budget);
+  const committed =
+    Math.max(0, Number(budget.settledUsageMicroUsd ?? 0)) +
+    Math.max(0, Number(budget.heldMicroUsd ?? 0));
+  return {
+    remainingMicroUsd: Math.max(0, cycle - committed),
+    usageMicroUsd: Math.min(cycle, committed),
+  };
 };
 
 /** Spendable remaining in the active billing cycle (excludes pending next-period hold). */

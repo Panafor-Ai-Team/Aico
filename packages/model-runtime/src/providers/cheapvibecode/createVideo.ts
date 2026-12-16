@@ -1,3 +1,4 @@
+import { assertManagedIssuer, isPanaken } from '@lobechat/const/panaken';
 import createDebug from 'debug';
 
 import type { CreateVideoOptions } from '../../core/openaiCompatible';
@@ -42,10 +43,11 @@ const taskErrorMessage = (error: CheapVibeCodeVideoTask['error']) => {
   return error.message || 'Video generation failed';
 };
 
-const authHeaders = (apiKey: string) => ({
-  'Authorization': `Bearer ${apiKey}`,
-  'Content-Type': 'application/json',
-});
+const authHeaders = (apiKey: string) => {
+  assertManagedIssuer(apiKey);
+  if (isPanaken()) throw new Error('Video generation unavailable on this gateway');
+  return { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' };
+};
 
 const readFailure = async (response: Response) => {
   const detail = (await response.text()).slice(0, 500);

@@ -1,3 +1,10 @@
+import {
+  assertManagedIssuer,
+  isPanaken,
+  isPanakenKey,
+  PANAKEN_CREDITS_PER_USD,
+  PANAKEN_ORIGIN,
+} from '@lobechat/const/panaken';
 import { mapCheapVibeCodeModelCard } from '@lobechat/model-runtime';
 import type { ChatModelCard } from '@lobechat/types';
 
@@ -101,11 +108,19 @@ const readErrorCode = (body: string): string | null => {
 };
 
 /** CVC prices in its own tokens; the ledger is micro-USD. One rate bridges them. */
-const tokensPerUsd = () => aicoEnv.AICO_CVC_TOKENS_PER_USD;
+// Provider credits and the user-facing π denomination are independent.
+export const tokensPerUsd = () =>
+  isPanaken() ? PANAKEN_CREDITS_PER_USD : aicoEnv.AICO_CVC_TOKENS_PER_USD;
 
 /** Never grant more capacity than was paid for: floor, like `removeMultiplierMicroUsd`. */
 export const usdToCvcTokens = (usd: number): number => {
   if (!Number.isFinite(usd) || usd <= 0) return 0;
+  // Multiplying a decimal USD float directly can lose an entire credit
+  // (35 micro-USD * 20M/USD yields 699.999...). Preserve exact micro amounts.
+  const micro = Math.round(usd * 1_000_000);
+  if (isPanaken() && micro / 1_000_000 === usd) {
+    return micro * (PANAKEN_CREDITS_PER_USD / 1_000_000);
+  }
   return Math.floor(usd * tokensPerUsd());
 };
 
@@ -136,15 +151,31 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Comma-separated per their Primary/Fallback domain guidance, tried in order. */
 const resolveBaseUrls = (): string[] => {
+  if (isPanaken()) return [PANAKEN_ORIGIN];
   const configured = aicoEnv.CHEAPVIBECODE_BASE_URL.split(',')
     .map((url) => url.trim().replace(/\/$/, ''))
     .filter(Boolean);
   return configured.length > 0 ? configured : ['https://ru.cheapvibecode.ru'];
 };
 
-const readBalanceTokens = (json: unknown): number => {
+const readBalanceTokens = (json: unknown, account = false): number => {
   const root = (json ?? {}) as Record<string, unknown>;
   const data = (root.data as Record<string, unknown> | undefined) ?? root;
+  if (isPanaken()) {
+    const meta = data.key as { is_primary?: boolean } | undefined;
+    // Primary balance excludes earmarked keys. A member's available balance can
+    // also be below their actual allowance if the pool is temporarily short.
+    const value = account ? data.wallet_available_credits : data.remaining_credits;
+    if (
+      data.credits_per_usd !== PANAKEN_CREDITS_PER_USD ||
+      meta?.is_primary !== account ||
+      !Number.isSafeInteger(value) ||
+      Number(value) < 0
+    ) {
+      throw new Error('Invalid Panaken balance, issuer role or credit conversion');
+    }
+    return Number(value);
+  }
   // Their responses have used `token_balance`; accept the obvious synonyms rather
   // than reporting a zero balance because a field was renamed.
   const raw = data.token_balance ?? data.balance ?? data.tokens ?? data.tokens_remaining;
@@ -177,7 +208,11 @@ const cvcRequest = async <T>(
   apiKey: string,
   options: { mutation?: boolean; quietStatuses?: number[] } = {},
 ): Promise<T> => {
+  assertManagedIssuer(apiKey);
   const baseUrls = resolveBaseUrls();
+  if (!isPanaken() && baseUrls.some((url) => new URL(url).origin === PANAKEN_ORIGIN)) {
+    throw new Error('Panaken requires explicit managed gateway activation');
+  }
   let lastError: Error | null = null;
 
   for (const baseUrl of baseUrls) {
@@ -193,6 +228,7 @@ const cvcRequest = async <T>(
             'Content-Type': 'application/json',
             ...init.headers,
           },
+          redirect: 'error',
           signal: controller.signal,
         });
       } catch (error) {
@@ -218,15 +254,15 @@ const cvcRequest = async <T>(
         if (!options.quietStatuses?.includes(res.status)) {
           console.warn('[cheapvibecode] API error', {
             baseUrl,
-            bodyPreview: body.slice(0, 200),
             path,
             status: res.status,
           });
         }
         const code = readErrorCode(body);
         if (
-          res.status === 409 &&
-          (code === CVC_KEY_LIMIT_CODE || (!code && body.includes(CVC_KEY_LIMIT_CODE)))
+          (isPanaken() && code === 'key_limit') ||
+          (res.status === 409 &&
+            (code === CVC_KEY_LIMIT_CODE || (!code && body.includes(CVC_KEY_LIMIT_CODE))))
         ) {
           throw new ManagedKeyCapacityError();
         }
@@ -241,7 +277,12 @@ const cvcRequest = async <T>(
       }
 
       if (res.status === 204) return undefined as T;
-      return (await res.json()) as T;
+      try {
+        return (await res.json()) as T;
+      } catch {
+        if (options.mutation) throw new CheapVibeCodeAmbiguousEditError(res.status);
+        throw new Error('Invalid response from managed provider');
+      }
     }
   }
 
@@ -255,13 +296,14 @@ const cvcRequest = async <T>(
  */
 export const fetchKeyBalanceUsd = async (
   apiKey: string,
-  options: { expectUnauthorized?: boolean } = {},
+  options: { account?: boolean; expectUnauthorized?: boolean } = {},
 ): Promise<number> =>
   cvcTokensToUsd(
     readBalanceTokens(
       await cvcRequest<unknown>('/v1/balance', { method: 'GET' }, apiKey, {
-        quietStatuses: options.expectUnauthorized ? [401] : undefined,
+        quietStatuses: options.expectUnauthorized ? [401, 403] : undefined,
       }),
+      options.account,
     ),
   );
 
@@ -312,6 +354,17 @@ export type CheapVibeCodeKeyMeta = {
 export const parseKeyEditMeta = (json: unknown): CheapVibeCodeKeyMeta | null => {
   const meta = (json as { meta?: Record<string, unknown> } | null)?.meta;
   if (!meta || typeof meta !== 'object') return null;
+  if (
+    isPanaken() &&
+    (!Number.isSafeInteger(meta.token_limit) ||
+      Number(meta.token_limit) <= 0 ||
+      !Number.isSafeInteger(meta.tokens_used) ||
+      Number(meta.tokens_used) < 0 ||
+      typeof meta.is_active !== 'boolean' ||
+      meta.is_primary === true)
+  ) {
+    throw new CheapVibeCodeAmbiguousEditError(null);
+  }
   const limit = meta.token_limit == null ? null : Number(meta.token_limit);
   return {
     active: meta.is_active !== false,
@@ -337,6 +390,7 @@ const requireSecret = (credential: { apiKey?: string }, op: string): string => {
   if (!credential.apiKey) {
     throw new Error(`CheapVibeCode ${op} names the key by its secret — apiKey is required`);
   }
+  assertManagedIssuer(credential.apiKey);
   return credential.apiKey;
 };
 
@@ -401,6 +455,14 @@ const keyEditOps = (
       const floor = Math.max(target, live.tokensUsed, 1);
       if (floor < live.tokenLimit) meta = await edit({ key, token_limit: floor });
     }
+    if (
+      isPanaken() &&
+      (!meta ||
+        meta.active !== params.active ||
+        meta.tokenLimit !== Math.max(target, live.tokensUsed, 1))
+    ) {
+      throw new CheapVibeCodeAmbiguousEditError(null);
+    }
     if (!meta) throw new Error('CheapVibeCode key edit returned no meta');
     return keyInfoFromMeta(params.hash, meta);
   }) satisfies NonNullable<ManagedProviderClient['resizeKey']>,
@@ -416,6 +478,7 @@ const parseCreateKeyResponse = (
   // A key with no secret is unusable AND unrevokable — fail before persisting
   // anything that would point at it.
   if (!key) throw new Error('CheapVibeCode createKey response missing key');
+  assertManagedIssuer(key);
 
   const mintedLimit = meta.token_limit == null ? null : Number(meta.token_limit);
   const usedTokens = Number(meta.tokens_used ?? 0);
@@ -492,6 +555,9 @@ export class HttpCheapVibeCodeClient implements ManagedProviderClient {
     name: string;
     tokenLimit: number;
   }): Promise<CreateManagedKeyResult> => {
+    if (!Number.isSafeInteger(params.tokenLimit) || params.tokenLimit <= 0) {
+      throw new Error('A finite positive key limit is required');
+    }
     const json = await cvcRequest<{ key?: string; meta?: Record<string, unknown> }>(
       '/v1/keys',
       {
@@ -503,7 +569,29 @@ export class HttpCheapVibeCodeClient implements ManagedProviderClient {
         method: 'POST',
       },
       this.primaryApiKey,
+      { mutation: true },
     );
+    if (isPanaken()) {
+      if (!json) throw new CheapVibeCodeAmbiguousEditError(null);
+      const { key, meta } = json;
+      const delegated = typeof key === 'string' && isPanakenKey(key) && key !== this.primaryApiKey;
+      if (
+        !delegated ||
+        !meta ||
+        typeof meta.id !== 'string' ||
+        !meta.id.trim() ||
+        meta.is_active !== true ||
+        meta.is_primary !== false ||
+        meta.token_limit !== params.tokenLimit ||
+        meta.tokens_used !== 0
+      ) {
+        // Never hand a malformed or unlimited key to a caller. No automatic remint.
+        if (delegated && meta?.is_primary === false) {
+          await this.editKey({ active: false, key }).catch(() => null);
+        }
+        throw new CheapVibeCodeAmbiguousEditError(null);
+      }
+    }
     return parseCreateKeyResponse(json, params.name);
   };
 
@@ -512,6 +600,7 @@ export class HttpCheapVibeCodeClient implements ManagedProviderClient {
    * freezing or deleting it makes CVC promote another key to primary.
    */
   editKey = async (body: CheapVibeCodeKeyEdit): Promise<CheapVibeCodeKeyMeta | null> => {
+    assertManagedIssuer(body.key);
     if (body.key === this.primaryApiKey) {
       throw new Error('Refusing to edit the CheapVibeCode primary key');
     }
@@ -521,7 +610,17 @@ export class HttpCheapVibeCodeClient implements ManagedProviderClient {
       this.primaryApiKey,
       { mutation: true },
     );
-    return parseKeyEditMeta(json);
+    const meta = parseKeyEditMeta(json);
+    if (
+      isPanaken() &&
+      !('delete' in body) &&
+      (!meta ||
+        ('active' in body && meta.active !== body.active) ||
+        ('token_limit' in body && meta.tokenLimit !== body.token_limit))
+    ) {
+      throw new CheapVibeCodeAmbiguousEditError(null);
+    }
+    return meta;
   };
 
   private readonly ops = keyEditOps(this.editKey);
@@ -538,7 +637,7 @@ export class HttpCheapVibeCodeClient implements ManagedProviderClient {
     fetchCatalog(this.primaryApiKey);
 
   getAccountBalanceUsd: ManagedProviderClient['getAccountBalanceUsd'] = async () =>
-    fetchKeyBalanceUsd(this.primaryApiKey);
+    fetchKeyBalanceUsd(this.primaryApiKey, { account: true });
 }
 
 /**
@@ -565,6 +664,7 @@ export class RemoteCheapVibeCodeClient implements ManagedProviderClient {
   private async request<T>(path: string, init: RequestInit & { method: string }): Promise<T> {
     const res = await fetch(`${this.baseUrl.replace(/\/$/, '')}/internal/cheapvibecode${path}`, {
       ...init,
+      redirect: 'error',
       headers: {
         'Authorization': `Bearer ${this.serviceToken}`,
         'Content-Type': 'application/json',
@@ -576,7 +676,6 @@ export class RemoteCheapVibeCodeClient implements ManagedProviderClient {
       const body = await res.text().catch(() => '');
       // DATA-013: never embed an upstream body in Error.message.
       console.warn('[cheapvibecode] control-plane proxy error', {
-        bodyPreview: body.slice(0, 200),
         path,
         status: res.status,
       });

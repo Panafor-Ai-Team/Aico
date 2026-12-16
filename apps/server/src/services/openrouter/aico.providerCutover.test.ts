@@ -205,6 +205,26 @@ const creditUser = async (amountUsd: number) => {
 };
 
 describe('provider cutover — personal wallet', () => {
+  it('keeps an exhausted wallet empty after key retirement and funds only a later top-up', async () => {
+    await creditUser(10);
+    const paid = Number((await readWallet())?.rawCapacityMicroUsd);
+    await db
+      .update(userWallets)
+      .set({ rawUsageBeforeKeyMicroUsd: paid, settledUsageMicroUsd: usd(10) })
+      .where(eq(userWallets.userId, userId));
+    const service = new AicoOpenRouterKeyService(db, new IncomingProvider());
+    expect(await service.getUserRemaining(userId)).toMatchObject({
+      remainingMicroUsd: 0,
+      usageMicroUsd: usd(10),
+      usageKnown: true,
+    });
+    expect((await service.ensureUserKey(userId)).keyId).toBeNull();
+    await creditUser(1);
+    await service.ensureUserKey(userId);
+    const wallet = await readWallet();
+    expect(wallet?.managedKeyLimitMicroUsd).toBe(Number(wallet?.rawCapacityMicroUsd) - paid);
+  });
+
   it('stamps every mint with the gateway that made it', async () => {
     const outgoing = new OutgoingProvider();
     await creditUser(10);
@@ -316,6 +336,59 @@ describe('provider cutover — member budgets', () => {
     return { member, org, orgModel };
   };
 
+  it('cannot refund historical charges on a cleared member with no successor key', async () => {
+    const { member } = await setupMember();
+    await db
+      .update(memberBudgets)
+      .set({
+        periodAmountMicroUsd: usd(2),
+        reservedMicroUsd: usd(2),
+        renewalAmountMicroUsd: usd(12),
+        settledUsageMicroUsd: usd(2),
+      })
+      .where(eq(memberBudgets.orgMemberId, member.id));
+    const service = new AicoOpenRouterKeyService(db, new IncomingProvider());
+    expect(await service.settleMemberPeriod(member.id)).toMatchObject({
+      remainingMicroUsd: 0,
+      usageMicroUsd: usd(2),
+    });
+    expect((await service.ensureMemberKey(member.id)).keyId).toBeNull();
+  });
+
+  it.each([0, 2])('protects prepaid funds after closing a key at $%d spent', async (spent) => {
+    const { member, org, orgModel } = await setupMember();
+    await db
+      .update(memberBudgets)
+      .set({
+        periodAmountMicroUsd: usd(spent),
+        reservedMicroUsd: usd(spent),
+        renewalAmountMicroUsd: usd(12),
+        settledUsageMicroUsd: usd(spent),
+        billedUsageBeforeBaselineMicroUsd: usd(spent),
+      })
+      .where(eq(memberBudgets.orgMemberId, member.id));
+    await orgModel.allocateMemberCredit({
+      createdByUserId: userId,
+      orgId: org.id,
+      orgMemberId: member.id,
+      period: 'monthly',
+      periodAmountMicroUsd: usd(4),
+    });
+    const service = new AicoOpenRouterKeyService(db, new IncomingProvider());
+    expect((await service.ensureMemberKey(member.id)).keyId).toBeNull();
+    expect(await service.settleMemberPeriod(member.id)).toMatchObject({
+      remainingMicroUsd: 0,
+      usageMicroUsd: usd(spent),
+    });
+    const params = { orgId: org.id, orgMemberId: member.id };
+    expect(await service.peekMemberRemaining(params)).toMatchObject({ remainingMicroUsd: usd(4) });
+    expect(await service.reclaimMemberKey(params)).toMatchObject({
+      expected: { openrouterKeyId: null, pendingPeriodAmountMicroUsd: usd(4) },
+      remainingMicroUsd: usd(4),
+      usageMicroUsd: usd(spent),
+    });
+  });
+
   it('freezes the checkpoint and sizes the replacement to the rest of the cycle', async () => {
     const outgoing = new OutgoingProvider();
     const { member, orgModel } = await setupMember();
@@ -393,6 +466,22 @@ describe('provider cutover — the authorization boundary', () => {
       userId,
     });
   };
+
+  it('reports exhausted personal funds before attempting key repair', async () => {
+    await creditUser(10);
+    await db
+      .update(userWallets)
+      .set({
+        rawUsageBeforeKeyMicroUsd: Number((await readWallet())?.rawCapacityMicroUsd),
+        settledUsageMicroUsd: usd(10),
+      })
+      .where(eq(userWallets.userId, userId));
+    const ensureUserKey = vi.fn();
+    await expect(authorize({ ensureMemberKey: vi.fn(), ensureUserKey })).rejects.toMatchObject({
+      code: 'PERSONAL_FUNDS_UNAVAILABLE',
+    });
+    expect(ensureUserKey).not.toHaveBeenCalled();
+  });
 
   it.each(['openrouter', null])(
     'requires a replacement for a legacy key stamped %s',

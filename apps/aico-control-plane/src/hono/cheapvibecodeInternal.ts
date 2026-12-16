@@ -1,3 +1,4 @@
+import { isPanaken, isPanakenKey } from '@lobechat/const/panaken';
 import { Hono } from 'hono';
 
 // The concrete module, not the barrel: the control plane has no business
@@ -63,7 +64,7 @@ export const createCheapVibeCodeInternalApp = () => {
     // here would floor a second time and would make the minted limit depend on
     // both processes agreeing on `AICO_CVC_TOKENS_PER_USD`.
     const tokenLimit = Number(body.token_limit ?? 0);
-    if (!Number.isFinite(tokenLimit) || tokenLimit <= 0) {
+    if (!Number.isSafeInteger(tokenLimit) || tokenLimit <= 0) {
       return c.json({ error: 'token_limit must be a positive number' }, 400);
     }
 
@@ -75,6 +76,9 @@ export const createCheapVibeCodeInternalApp = () => {
         tokenLimit,
       });
     } catch (error) {
+      if (error instanceof CheapVibeCodeAmbiguousEditError) {
+        return c.json({ error: EDIT_OUTCOME_UNKNOWN }, 502);
+      }
       // Typed so the product server can tell "account full" from a transient fault.
       if (isManagedKeyCapacityError(error)) return c.json({ error: MANAGED_KEY_CAPACITY }, 409);
       throw error;
@@ -105,8 +109,8 @@ export const createCheapVibeCodeInternalApp = () => {
 
     const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null;
     const key = body?.key;
-    if (typeof key !== 'string' || !key.startsWith('sk-')) {
-      return c.json({ error: 'key must be a CheapVibeCode secret' }, 400);
+    if (typeof key !== 'string' || !(isPanaken() ? isPanakenKey(key) : key.startsWith('sk-'))) {
+      return c.json({ error: 'key must belong to the configured gateway' }, 400);
     }
 
     const ops = ['active', 'delete', 'additional_tokens', 'token_limit'].filter(

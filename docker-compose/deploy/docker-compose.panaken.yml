@@ -1,0 +1,33 @@
+# Optional production overlay. Only the control plane can read the systemd
+# credential. Keep both legacy primary keys out of the container configuration.
+x-gateway: &gateway
+  AICO_PANAKEN: '1'
+  AICO_MANAGED_INFERENCE_KEY: per_subject
+  AICO_SHARED_INFERENCE_API_KEY: ''
+  CHEAPVIBECODE_API_KEY: ''
+  CHEAPVIBECODE_MANAGEMENT_API_KEY: ''
+
+services:
+  panachat-blue:
+    environment: *gateway
+  panachat-green:
+    environment: *gateway
+  panachat-control-plane:
+    environment: *gateway
+    # UID of the credential owner on the host, with the image's nodejs group.
+    user: '1000:1001'
+    volumes:
+      - type: bind
+        source: /run/credentials/panachat-panaken.service/management
+        target: /run/secrets/panaken
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        CHEAPVIBECODE_MANAGEMENT_API_KEY="$$(cat /run/secrets/panaken)"
+        test -n "$$CHEAPVIBECODE_MANAGEMENT_API_KEY"
+        export CHEAPVIBECODE_MANAGEMENT_API_KEY
+        exec node dist/standalone.js

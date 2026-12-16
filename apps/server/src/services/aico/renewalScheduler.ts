@@ -35,6 +35,7 @@ import type { LobeChatDatabase } from '@/database/type';
 import {
   type BudgetPeriod,
   confirmedUnusedMicro,
+  nextCycleAmount,
   periodToOpenRouterLimitReset,
 } from '@/database/utils/aicoMoney';
 import { aicoEnv } from '@/envs/aico';
@@ -166,8 +167,6 @@ export const processDueRenewals = async (
   for (const row of rows) {
     const prepaidMicroUsd = Number(row.budget.pendingPeriodAmountMicroUsd ?? 0);
     const nextPeriod = (row.budget.pendingPeriod ?? row.budget.period) as BudgetPeriod;
-    const nextPeriodAmountMicroUsd =
-      prepaidMicroUsd > 0 ? prepaidMicroUsd : Number(row.budget.periodAmountMicroUsd ?? 0);
     const due: DueBudget = {
       budgetId: row.budget.id,
       currentPeriod: row.budget.period as BudgetPeriod,
@@ -175,7 +174,7 @@ export const processDueRenewals = async (
       keyId: row.budget.openrouterKeyId ?? null,
       memberId: row.budget.orgMemberId,
       nextPeriod,
-      nextPeriodAmountMicroUsd,
+      nextPeriodAmountMicroUsd: nextCycleAmount(row.budget),
       nextRenewalAt: row.budget.nextRenewalAt!,
       orgId: row.member.orgId,
       prepaidMicroUsd,
@@ -726,6 +725,7 @@ const renewOrg = async (params: {
               row.renewalStatus === 'renewal_pending' &&
               Number(row.periodAmountMicroUsd ?? 0) === b.currentPeriodAmountMicroUsd &&
               Number(row.pendingPeriodAmountMicroUsd ?? 0) === b.prepaidMicroUsd &&
+              nextCycleAmount(row) === b.nextPeriodAmountMicroUsd &&
               (row.pendingPeriod ?? row.period) === b.nextPeriod
             );
           });
@@ -746,13 +746,10 @@ const renewOrg = async (params: {
         for (const b of budgets) {
           const row = lockedById.get(b.budgetId);
           if (!row || duplicate.has(b.budgetId)) continue;
-          const held = Math.max(0, Math.trunc(Number(row.heldMicroUsd ?? 0)));
-          const settledUsage = Math.max(0, Math.trunc(Number(row.settledUsageMicroUsd ?? 0)));
-          const cycle = Math.max(0, Math.trunc(Number(row.periodAmountMicroUsd ?? 0)));
-          refunds.set(
-            b.memberId,
-            Number(confirmedUnusedMicro(BigInt(cycle), BigInt(settledUsage + held))),
-          );
+          const held = Math.max(0, Number(row.heldMicroUsd ?? 0));
+          const settledUsage = Math.max(0, Number(row.settledUsageMicroUsd ?? 0));
+          const cycle = Math.max(0, Number(row.periodAmountMicroUsd ?? 0));
+          refunds.set(b.memberId, Math.max(0, cycle - settledUsage - held));
           withheldByBudget.set(b.budgetId, Math.min(held, Math.max(0, cycle - settledUsage)));
         }
         refundedMicroUsd = [...refunds.values()].reduce((sum, v) => sum + v, 0);
@@ -843,6 +840,7 @@ const renewOrg = async (params: {
             pendingPeriodAmountMicroUsd: null,
             period: b.nextPeriod,
             periodAmountMicroUsd: b.nextPeriodAmountMicroUsd,
+            renewalAmountMicroUsd: null,
             refundedMicroUsd: sql`${memberBudgets.refundedMicroUsd} + ${refunds.get(b.memberId) ?? 0}`,
             renewalStatus: 'active',
             reservedMicroUsd: b.nextPeriodAmountMicroUsd,

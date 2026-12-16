@@ -263,3 +263,15 @@ describe('pollCheapVibeCodeVideoStatus', () => {
     });
   });
 });
+
+it('never submits a Panaken key to the video host, even after rollback', async () => {
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  try {
+    const apiKey = ['pana', 'a'.repeat(60)].join('-');
+    await expect(pollCheapVibeCodeVideoStatus('job', { apiKey })).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

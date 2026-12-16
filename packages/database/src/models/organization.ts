@@ -31,6 +31,7 @@ import {
   isBudgetPeriod,
   isProductBudgetPeriod,
   periodToOpenRouterLimitReset,
+  renewalDebit,
 } from '../utils/aicoMoney';
 import { randomSlug } from '../utils/idGenerator';
 import {
@@ -1555,6 +1556,7 @@ export class OrganizationModel {
               orgMemberId: params.orgMemberId,
               period: params.period,
               periodAmountMicroUsd: params.periodAmountMicroUsd,
+              renewalAmountMicroUsd: null,
               renewalStatus: 'active',
               reservedMicroUsd: params.periodAmountMicroUsd,
             })
@@ -1595,6 +1597,7 @@ export class OrganizationModel {
               pendingPeriodAmountMicroUsd: null,
               period: params.period,
               periodAmountMicroUsd: params.periodAmountMicroUsd,
+              renewalAmountMicroUsd: null,
               renewalStatus: 'active',
               reservedMicroUsd: params.periodAmountMicroUsd,
               settledUsageMicroUsd: 0,
@@ -1635,6 +1638,7 @@ export class OrganizationModel {
               pendingPeriod: null,
               pendingPeriodAmountMicroUsd: null,
               periodAmountMicroUsd: effectiveCap,
+              renewalAmountMicroUsd: null,
               renewalStatus: 'active',
               // reserved = current cap only once pending is cleared
               reservedMicroUsd: effectiveCap,
@@ -1673,6 +1677,7 @@ export class OrganizationModel {
               pendingPeriodAmountMicroUsd: null,
               period: params.period,
               periodAmountMicroUsd: effectiveCap,
+              renewalAmountMicroUsd: null,
               renewalStatus: 'active',
               reservedMicroUsd: effectiveCap,
             })
@@ -1693,6 +1698,7 @@ export class OrganizationModel {
               isActive: true,
               pendingPeriod: params.period,
               pendingPeriodAmountMicroUsd: params.periodAmountMicroUsd,
+              renewalAmountMicroUsd: null,
               // reserved = current cycle + pending next-period hold (FIN-001: OR uses periodAmount only)
               reservedMicroUsd: currentCap + params.periodAmountMicroUsd,
               renewalStatus: 'active',
@@ -1866,6 +1872,7 @@ export class OrganizationModel {
             pendingPeriodAmountMicroUsd: null,
             // Zeroed so a later re-allocation debits the wallet in full (see above).
             periodAmountMicroUsd: 0,
+            renewalAmountMicroUsd: null,
             renewalStatus: 'settled',
             reservedMicroUsd: 0,
             // A ledger close ends the cycle its open holds belong to: they move
@@ -2219,13 +2226,10 @@ export class OrganizationModel {
           periodAmountMicroUsd,
           publicCode: m.publicCode,
           // Spendable remaining for the active cycle (excludes pending next-period hold).
-          remainingMicroUsd: cycleRemainingMicroUsd({
-            periodAmountMicroUsd,
-            reservedMicroUsd,
-            settledUsageMicroUsd,
-          }),
+          remainingMicroUsd: cycleRemainingMicroUsd(budget ?? {}),
           pendingPeriod: budget?.pendingPeriod ?? null,
           pendingPeriodAmountMicroUsd: Number(budget?.pendingPeriodAmountMicroUsd ?? 0),
+          renewalAmountMicroUsd: budget?.renewalAmountMicroUsd ?? null,
           renewalStatus: budget?.renewalStatus ?? null,
           reservedMicroUsd,
           role: m.role as OrgMemberRole,
@@ -2242,16 +2246,9 @@ export class OrganizationModel {
     const settledUsageMicroUsd = memberStats.reduce((sum, m) => sum + m.settledUsageMicroUsd, 0);
     const balanceMicroUsd = Number(org.walletBalanceMicroUsd);
 
-    // Renewal forecast: wallet still needed at the next renewal boundary.
-    // Prepaid pending already debited the org wallet, so contribute
-    // max(0, nextCap - prepaid) (0 when pending equals next cap).
-    // `total`-period budgets never renew automatically and are excluded.
+    // One-time adjustments and prepaid amounts affect the forecast differently.
     const recurringMembers = memberStats.filter((m) => m.period !== 'total');
-    const grossNextRenewalMicroUsd = recurringMembers.reduce((sum, m) => {
-      const prepaid = Math.max(0, m.pendingPeriodAmountMicroUsd ?? 0);
-      const nextCap = prepaid > 0 ? prepaid : m.periodAmountMicroUsd;
-      return sum + Math.max(0, nextCap - prepaid);
-    }, 0);
+    const grossNextRenewalMicroUsd = recurringMembers.reduce((sum, m) => sum + renewalDebit(m), 0);
     const shortfallMicroUsd = Math.max(0, grossNextRenewalMicroUsd - balanceMicroUsd);
     const nextRenewalAt =
       recurringMembers

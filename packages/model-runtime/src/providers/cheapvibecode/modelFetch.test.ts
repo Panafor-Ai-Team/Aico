@@ -165,3 +165,18 @@ describe('fetchCheapVibeCodeModels', () => {
     expect(fetchMock.mock.calls[0][1].headers.Authorization).toBeUndefined();
   });
 });
+
+it('preserves Panaken context length and uses provider credits independently of π', () => {
+  vi.stubEnv('AICO_PANAKEN', '1');
+  try {
+    const card = mapCheapVibeCodeModelCard({
+      context_length: 1050000,
+      id: 'sample',
+      multiplier: 6,
+    });
+    expect(card.contextWindowTokens).toBe(1050000);
+    expect(card.pricing?.units[0]).toMatchObject({ rate: 0.3 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
