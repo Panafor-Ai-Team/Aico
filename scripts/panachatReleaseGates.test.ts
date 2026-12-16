@@ -38,4 +38,38 @@ describe('release gates', () => {
       expect(deploy.if).toContain(`needs.${job}.result == 'success'`);
     }
   });
+
+  it.each(['deploy-canary', 'deploy-preview', 'docker-smoke', 'preview'])(
+    '%s frees runner disk space before every Docker image build',
+    (name) => {
+      const { jobs } = parse(workflow(name)) as {
+        jobs: Record<string, { steps?: Array<{ name?: string; run?: string; uses?: string }> }>;
+      };
+      const dockerJobs = Object.entries(jobs).filter(([, job]) =>
+        job.steps?.some((step) => step.uses?.startsWith('docker/build-push-action@')),
+      );
+      expect(dockerJobs.length).toBeGreaterThan(0);
+
+      for (const [jobId, job] of dockerJobs) {
+        const steps = job.steps ?? [];
+        const buildIndex = steps.findIndex((step) =>
+          step.uses?.startsWith('docker/build-push-action@'),
+        );
+        const freeDiskIndex = steps.findIndex(
+          (step) =>
+            typeof step.run === 'string' &&
+            step.run.includes('/usr/share/dotnet') &&
+            step.run.includes('/usr/local/lib/android'),
+        );
+        expect(
+          freeDiskIndex,
+          `${name}.yml job "${jobId}" must free disk space`,
+        ).toBeGreaterThanOrEqual(0);
+        expect(
+          freeDiskIndex,
+          `${name}.yml job "${jobId}" must free disk space before building the Docker image`,
+        ).toBeLessThan(buildIndex);
+      }
+    },
+  );
 });
