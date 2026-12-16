@@ -11,16 +11,16 @@ import {
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
-import { memo, useEffect, useState } from 'react';
+import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import MarkdownMessage from '@/features/Conversation/Markdown';
-import { useAutoScroll } from '@/hooks/useAutoScroll';
 import { useDensity } from '@/styles/density';
 import { type ChatCitationItem } from '@/types/index';
 
 import { STEP_TRIGGER_STYLES } from '../stepTriggerStyles';
 import Title from './Title';
+import { useThinkingDisclosure } from './useThinkingDisclosure';
 
 const styles = stylex.create({
   contentScroll: {
@@ -70,18 +70,12 @@ const Thinking = memo<ThinkingProps>((props) => {
     thinkingAnimated,
   } = props;
   const { t } = useTranslation('common');
-  const [showDetail, setShowDetail] = useState(false);
   const { density } = useDensity();
-
-  const { ref, handleScroll } = useAutoScroll<HTMLDivElement>({
-    deps: [content, showDetail],
-    enabled: thinking && showDetail,
-    threshold: 120,
-  });
-
-  useEffect(() => {
-    setShowDetail(!!thinking);
-  }, [thinking]);
+  const { handleScroll, handleValueChange, ref, showDetail } = useThinkingDisclosure(
+    content,
+    thinking,
+    onOpenChange,
+  );
 
   return (
     <Accordion
@@ -131,11 +125,7 @@ const Thinking = memo<ThinkingProps>((props) => {
           title: <Title duration={duration} showDetail={showDetail} thinking={thinking} />,
         },
       ]}
-      onValueChange={(keys) => {
-        const open = keys.length > 0;
-        setShowDetail(open);
-        onOpenChange?.(open);
-      }}
+      onValueChange={handleValueChange}
     />
   );
 });

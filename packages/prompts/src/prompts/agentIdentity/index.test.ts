@@ -24,6 +24,17 @@ describe('agentIdentityPrompt', () => {
     expect(agentIdentityPrompt({})).toBe('');
   });
 
+  it('leaves the reply language to the configured agent role', () => {
+    expect(agentIdentityPrompt({ name: 'باران' })).not.toContain("in the user's language");
+  });
+
+  it.each(['', '   '])('uses the visible title when the saved name is %j', (name) => {
+    const result = agentIdentityPrompt({ name, title: ' باران ' });
+
+    expect(result).not.toContain('<name>');
+    expect(result).toContain('The user knows you as "باران"');
+  });
+
   it('escapes XML-sensitive characters', () => {
     const result = agentIdentityPrompt({ name: 'A <&> B' });
 

@@ -153,6 +153,7 @@ const Reasoning = memo<ReasoningProps>(
         content={thinkingContent}
         duration={duration ?? loadedReasoning?.duration}
         error={hasError}
+        key={entryKey}
         loading={loading}
         thinking={isReasoning}
         thinkingAnimated={transitionMode === 'fadeIn' && isReasoning}
