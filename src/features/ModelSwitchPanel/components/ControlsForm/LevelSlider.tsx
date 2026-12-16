@@ -183,7 +183,7 @@ function LevelSlider<T extends string = string>({
           onChange={handleChange}
         />
       </div>
-      <div className={styles.labels} style={{ gridTemplateColumns }}>
+      <div className={styles.labels} dir={'ltr'} style={{ gridTemplateColumns }}>
         {options.map((option, index) => {
           const selected = index === sliderValue;
           const isFirst = index === 0;

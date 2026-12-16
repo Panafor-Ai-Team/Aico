@@ -109,7 +109,7 @@ const DiscreteSlider = memo<DiscreteSliderProps>(
         ) : (
           slider
         )}
-        <div {...sx(styles.labels, { gridTemplateColumns })}>
+        <div dir={'ltr'} {...sx(styles.labels, { gridTemplateColumns })}>
           {options.map((option, index) => {
             const isFirst = index === 0;
             const isLast = index === options.length - 1;
