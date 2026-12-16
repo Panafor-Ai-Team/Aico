@@ -734,10 +734,15 @@ export const execAgentTurn = async (
   }
 
   // 4. Fetch user settings (memory config + timezone)
-  const { enableExpertise, globalMemoryEnabled, uninstalledBuiltinIds, userTimezone } =
-    await traceSendStage('run_settings', () =>
-      resolveRunSettings({ agentConfig, runFacts, shareGate, workspaceId: deps.workspaceId }),
-    );
+  const {
+    enableExpertise,
+    globalMemoryEnabled,
+    memoryEffort,
+    uninstalledBuiltinIds,
+    userTimezone,
+  } = await traceSendStage('run_settings', () =>
+    resolveRunSettings({ agentConfig, runFacts, shareGate, workspaceId: deps.workspaceId }),
+  );
   if (!shareGate && !exclusivePluginIds) {
     disabledPluginIds.push(
       ...getLegacyDisabledBuiltinSkillIds(uninstalledBuiltinIds, builtinOverrides),
@@ -979,6 +984,7 @@ export const execAgentTurn = async (
         updateAbortedAssistantMessage,
         userAgent,
         userInterventionConfig,
+        memoryEffort,
         userTimezone,
       },
     ),

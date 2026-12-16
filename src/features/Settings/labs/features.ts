@@ -124,12 +124,6 @@ const ALL_LAB_FEATURES: LabFeatureItem[] = [
     stage: 'beta',
   },
   {
-    flag: 'enableArtifactDeployment',
-    i18nKey: 'artifactDeployment',
-    searchKeywords: ['artifact', 'deploy', 'publish'],
-    stage: 'beta',
-  },
-  {
     businessOnly: true,
     flag: 'enablePageCollab',
     i18nKey: 'pageCollab',

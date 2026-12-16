@@ -1,4 +1,6 @@
+import { isDesktop } from '@lobechat/const';
 import { useTranslation } from 'react-i18next';
+import { Navigate, useParams } from 'react-router';
 
 import SettingHeader from '@/features/Settings/features/SettingHeader';
 
@@ -14,4 +16,9 @@ const Page = ({ showSettingHeader = true }: { showSettingHeader?: boolean }) => 
   );
 };
 
-export default Page;
+const WebSettingsRedirect = () => {
+  const { workspaceSlug } = useParams();
+  return <Navigate replace to={workspaceSlug ? `/${workspaceSlug}/settings` : '/settings'} />;
+};
+
+export default isDesktop ? Page : WebSettingsRedirect;

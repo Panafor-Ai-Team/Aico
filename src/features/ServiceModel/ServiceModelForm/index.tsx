@@ -335,7 +335,7 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
   };
 
   /** Row-level controls that only exist for some rows (a custom prompt, a context limit). */
-  const renderExtra = (row: RowKey, state: RowState) => {
+  const renderExtra = (row: RowKey, state: RowState, tierHasCustomModel = false) => {
     if (row === 'topicAutoSummary' && state.kind !== 'off') {
       const value = storedSystemAgent?.topicAutoSummary?.customPrompt;
       return (
@@ -359,7 +359,10 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
     const contextLimit = (
       storedSystemAgent?.[row as UserServiceModelConfigKey] as Partial<SystemAgentItem> | undefined
     )?.contextLimit;
-    if (MEMORY_CONTEXT_LIMIT_SLOTS.has(row) && (state.kind === 'custom' || contextLimit)) {
+    if (
+      MEMORY_CONTEXT_LIMIT_SLOTS.has(row) &&
+      (state.kind === 'custom' || tierHasCustomModel || contextLimit)
+    ) {
       return (
         <Flexbox
           horizontal
@@ -423,7 +426,14 @@ const ServiceModelForm = ({ scope = 'personal' }: ServiceModelFormProps) => {
                 }
               />
             </Form.Field>
-            {rows.length > 1 && renderAdvanced(key, modelKind, rows)}
+            {rows.length > 1
+              ? renderAdvanced(key, modelKind, rows)
+              : rows.length === 1 &&
+                renderExtra(
+                  rows[0],
+                  rowState(rows[0]),
+                  Boolean(getTierItem(storedSystemAgent, key)),
+                )}
           </>
         ),
         collapsible: false,

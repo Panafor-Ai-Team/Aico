@@ -187,12 +187,14 @@ const EditableCell = memo<EditableCellProps>(
     return (
       <div {...stylex.props(styles.container, stylex.defaultMarker())}>
         <div {...stylex.props(styles.content)}>{formatDisplayValue(value)}</div>
-        <ActionIcon
-          className={stylex.props(styles.editButton).className}
-          icon={Edit}
-          size="small"
-          onClick={handleEdit}
-        />
+        {!disabled && (
+          <ActionIcon
+            className={stylex.props(styles.editButton).className}
+            icon={Edit}
+            size="small"
+            onClick={handleEdit}
+          />
+        )}
       </div>
     );
   },

@@ -93,40 +93,33 @@ export const HOTKEYS_REGISTRATION: HotkeyRegistration = [
     keys: combineKeys([KeyEnum.Mod, 'j']),
     scopes: [HotkeyScopeEnum.Global],
   },
-  // Desktop's number shortcuts select titlebar tabs, not agents.
-  ...(!isDesktop
+  // Tab shortcuts only exist in Electron's titlebar TabBar.
+  ...(isDesktop
     ? [
         {
           group: HotkeyGroupEnum.Essential,
-          id: HotkeyEnum.SwitchAgent,
-          keys: combineKeys([KeyEnum.Ctrl, KeyEnum.Number]),
+          id: HotkeyEnum.SwitchTab,
+          // Mod is ⌘ on macOS and Ctrl elsewhere, matching browsers' tab shortcuts.
+          keys: combineKeys([KeyEnum.Mod, KeyEnum.Number]),
+          nonEditable: true,
+          scopes: [HotkeyScopeEnum.Global],
+        },
+        {
+          group: HotkeyGroupEnum.Essential,
+          id: HotkeyEnum.NextTab,
+          keys: combineKeys([KeyEnum.Ctrl, KeyEnum.Tab]),
+          nonEditable: true,
+          scopes: [HotkeyScopeEnum.Global],
+        },
+        {
+          group: HotkeyGroupEnum.Essential,
+          id: HotkeyEnum.PrevTab,
+          keys: combineKeys([KeyEnum.Ctrl, KeyEnum.Shift, KeyEnum.Tab]),
           nonEditable: true,
           scopes: [HotkeyScopeEnum.Global],
         },
       ]
     : []),
-  {
-    group: HotkeyGroupEnum.Essential,
-    id: HotkeyEnum.SwitchTab,
-    // Mod is ⌘ on macOS and Ctrl elsewhere, matching browsers' tab shortcuts.
-    keys: combineKeys([KeyEnum.Mod, KeyEnum.Number]),
-    nonEditable: true,
-    scopes: [HotkeyScopeEnum.Global],
-  },
-  {
-    group: HotkeyGroupEnum.Essential,
-    id: HotkeyEnum.NextTab,
-    keys: combineKeys([KeyEnum.Ctrl, KeyEnum.Tab]),
-    nonEditable: true,
-    scopes: [HotkeyScopeEnum.Global],
-  },
-  {
-    group: HotkeyGroupEnum.Essential,
-    id: HotkeyEnum.PrevTab,
-    keys: combineKeys([KeyEnum.Ctrl, KeyEnum.Shift, KeyEnum.Tab]),
-    nonEditable: true,
-    scopes: [HotkeyScopeEnum.Global],
-  },
   {
     group: HotkeyGroupEnum.Essential,
     id: HotkeyEnum.NavigateToChat,
@@ -180,24 +173,6 @@ export const HOTKEYS_REGISTRATION: HotkeyRegistration = [
     group: HotkeyGroupEnum.Conversation,
     id: HotkeyEnum.OpenChatSettings,
     keys: combineKeys([KeyEnum.Alt, KeyEnum.Comma]),
-    scopes: [HotkeyScopeEnum.Chat],
-  },
-  {
-    group: HotkeyGroupEnum.Conversation,
-    id: HotkeyEnum.RegenerateMessage,
-    keys: combineKeys([KeyEnum.Alt, 'r']),
-    scopes: [HotkeyScopeEnum.Chat],
-  },
-  {
-    group: HotkeyGroupEnum.Conversation,
-    id: HotkeyEnum.DeleteLastMessage,
-    keys: combineKeys([KeyEnum.Alt, 'd']),
-    scopes: [HotkeyScopeEnum.Chat],
-  },
-  {
-    group: HotkeyGroupEnum.Conversation,
-    id: HotkeyEnum.DeleteAndRegenerateMessage,
-    keys: combineKeys([KeyEnum.Alt, KeyEnum.Shift, 'r']),
     scopes: [HotkeyScopeEnum.Chat],
   },
   {

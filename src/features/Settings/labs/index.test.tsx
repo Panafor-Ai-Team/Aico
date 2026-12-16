@@ -156,9 +156,11 @@ describe('Labs settings page', () => {
     const betaTags = screen.getAllByText('stage.beta.label');
     // Every toggle carries exactly one stage tag — counted against the registry
     // rather than a literal, so adding an experiment does not fail this test for
-    // the wrong reason.
+    // the wrong reason. `enableProjects` is hidden when `featureFlags.enableProjects`
+    // is off (the default store in this test).
     expect(alphaTags.length + betaTags.length).toBe(
-      LAB_FEATURES.filter((feature) => !feature.workspaceOnly).length,
+      LAB_FEATURES.filter((feature) => !feature.workspaceOnly && feature.flag !== 'enableProjects')
+        .length,
     );
   });
 

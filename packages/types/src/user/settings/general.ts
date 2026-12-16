@@ -81,10 +81,8 @@ export interface UserGeneralConfig {
    */
   showImageReadPreview?: boolean;
   /**
-   * Whether each answer shows the model that produced it and its token usage.
-   * Unset falls back to the retired `isDevMode` switch, so people who had
-   * Advanced Tools on keep seeing it.
-   * @default false
+   * Whether each answer shows the model that produced it and its token usage/cost.
+   * @default true
    */
   showMessageUsage?: boolean;
   telemetry: boolean;

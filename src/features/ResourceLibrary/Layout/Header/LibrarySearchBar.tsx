@@ -43,7 +43,7 @@ const LibrarySearchBar = memo(() => {
   return (
     <SearchBar
       allowClear
-      enableShortKey
+      enableShortKey={!!hotkey}
       placeholder={t('library.hierarchy.search.placeholder')}
       shortKey={hotkey}
       style={{ flex: 1, minWidth: 0 }}

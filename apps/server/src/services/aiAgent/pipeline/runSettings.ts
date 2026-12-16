@@ -24,6 +24,7 @@ export interface RunSettingsInput {
 export interface RunSettings {
   enableExpertise: boolean;
   globalMemoryEnabled: boolean;
+  memoryEffort?: string;
   uninstalledBuiltinIds: string[];
   userTimezone?: string;
 }
@@ -37,7 +38,9 @@ export const resolveRunSettings = async ({
 }: RunSettingsInput): Promise<RunSettings> => {
   // Agent-level memory config takes priority; fallback to user-level setting
   const agentMemoryEnabled = agentConfig.chatConfig?.memory?.enabled;
+  const agentMemoryEffort = agentConfig.chatConfig?.memory?.effort;
   let globalMemoryEnabled = agentMemoryEnabled ?? false;
+  let memoryEffort: string | undefined = agentMemoryEffort ?? 'medium';
   let enableExpertise = false;
   // A failed settings read cannot confirm any optional builtin is installed.
   let uninstalledBuiltinIds = [...onDemandBuiltinToolIds, ...legacyBuiltinSkillIds];
@@ -48,9 +51,10 @@ export const resolveRunSettings = async ({
       settings?.tool as UninstalledBuiltinToolsScope | undefined,
       workspaceId,
     );
-    const memorySettings = settings?.memory as { enabled?: boolean } | undefined;
+    const memorySettings = settings?.memory as { effort?: string; enabled?: boolean } | undefined;
 
     globalMemoryEnabled = agentMemoryEnabled ?? memorySettings?.enabled !== false;
+    memoryEffort = agentMemoryEffort ?? memorySettings?.effort ?? 'medium';
 
     // Timezone drives the session-date placeholder rendered back to whoever
     // is actually conversing. In a share-visitor run that is the VISITOR,
@@ -87,5 +91,11 @@ export const resolveRunSettings = async ({
     globalMemoryEnabled = false;
   }
 
-  return { enableExpertise, globalMemoryEnabled, uninstalledBuiltinIds, userTimezone };
+  return {
+    enableExpertise,
+    globalMemoryEnabled,
+    memoryEffort: globalMemoryEnabled ? memoryEffort : undefined,
+    uninstalledBuiltinIds,
+    userTimezone,
+  };
 };

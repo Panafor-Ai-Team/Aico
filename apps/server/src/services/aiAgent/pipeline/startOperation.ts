@@ -73,6 +73,7 @@ export interface StartOperationInput {
   /** See InternalExecAgentParams.markTopicRunning. */
   markTopicRunning?: boolean;
   maxSteps?: number;
+  memoryEffort?: string;
   oauthClientId?: string;
   onOperationCreated?: InternalExecAgentParams['onOperationCreated'];
   /**
@@ -158,6 +159,7 @@ export const startOperation = async (
     initialLlmCalls,
     initialStepCount,
     maxSteps,
+    memoryEffort,
     operationId,
     timeLimitMs,
     operationTaskId,
@@ -307,6 +309,7 @@ export const startOperation = async (
         : undefined,
       autoSkillIds,
       disabledPluginIds,
+      memoryEffort,
       userTimezone,
       appContext: {
         // Background self-iteration runs execute under a builtin slug (so they

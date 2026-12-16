@@ -1,3 +1,8 @@
+import {
+  BRANDING_PROVIDER,
+  getLocalizedBrandingName,
+  isManagedProviderId,
+} from '@lobechat/business-const';
 import { Flexbox, Icon, Tabs, Tag, Tooltip } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -34,13 +39,17 @@ interface ModelCardProps extends LobeDefaultAiModelListItem {
 }
 
 const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName, hideCost }) => {
-  const { t } = useTranslation('chat');
+  const { t, i18n } = useTranslation('chat');
 
   const canShowCost = !hideCost && !!pricing;
   const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit) && canShowCost;
   const updateSystemStatus = useGlobalStore((s) => s.updateSystemStatus);
 
   const prices = getPriceLabels(pricing);
+  const providerLabel =
+    isManagedProviderId(provider) || provider === BRANDING_PROVIDER
+      ? getLocalizedBrandingName(i18n.language)
+      : provider;
 
   return (
     <Flexbox gap={8}>
@@ -58,7 +67,7 @@ const ModelCard = memo<ModelCardProps>(({ pricing, id, provider, displayName, hi
             <Flexbox horizontal align={'center'} gap={8} style={{ lineHeight: '12px' }}>
               {displayName || id}
             </Flexbox>
-            <span {...stylex.props(styles.desc)}>{provider}</span>
+            <span {...stylex.props(styles.desc)}>{providerLabel}</span>
           </Flexbox>
         </Flexbox>
         {canShowCost && (

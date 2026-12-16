@@ -1,7 +1,7 @@
 'use client';
 
 import { Flexbox, Icon, ImageSelect, Select, Tabs } from '@lobehub/ui';
-import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import { Form, type FormFieldProps, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import isEqual from 'fast-deep-equal';
 import { Ban, Gauge, Monitor, Moon, Rows3, Rows4, Sun, Waves } from 'lucide-react';
 import { useTheme as useNextThemesTheme } from 'next-themes';
@@ -15,7 +15,7 @@ import { imageUrl } from '@/const/url';
 import { isDesktop } from '@/const/version';
 import { SettingsSearchAnchor } from '@/features/SettingsSearch/anchor';
 import { useSaveState } from '@/hooks/useSaveState';
-import { localeOptions } from '@/locales/resources';
+import { visibleLocaleOptions } from '@/locales/resources';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
@@ -23,6 +23,7 @@ import { settingsSelectors } from '@/store/user/selectors';
 import { type LocaleMode } from '@/types/locale';
 import { type UserGeneralConfig } from '@/types/user/settings';
 import { preloadLang } from '@/utils/client/preloadLang';
+import { isMobileSurface } from '@/utils/mobileSurface';
 
 const Common = memo(() => {
   const { t } = useTranslation('setting');
@@ -91,7 +92,7 @@ const Common = memo(() => {
         children: (
           <Flexbox horizontal justify={'flex-end'}>
             <Select
-              defaultValue={language}
+              value={language}
               optionRender={(option) => (
                 <span
                   style={{
@@ -107,7 +108,7 @@ const Common = memo(() => {
               )}
               options={[
                 { label: t('settingCommon.lang.autoMode'), value: 'auto' },
-                ...localeOptions,
+                ...visibleLocaleOptions,
               ]}
               style={{
                 width: '50%',
@@ -153,33 +154,37 @@ const Common = memo(() => {
         name: 'animationMode',
         valueProp: 'activeKey',
       },
-      {
-        children: (
-          <Tabs
-            items={[
-              {
-                icon: <Icon icon={Rows4} size={16} />,
-                key: 'compact',
-                label: t('settingAppearance.density.compact'),
-              },
-              {
-                icon: <Icon icon={Rows3} size={16} />,
-                key: 'loose',
-                label: t('settingAppearance.density.loose'),
-              },
-            ]}
-          />
-        ),
-        desc: t('settingAppearance.density.desc'),
-        label: (
-          <SettingsSearchAnchor id={'appearance-density'}>
-            {t('settingAppearance.density.title')}
-          </SettingsSearchAnchor>
-        ),
-        minWidth: undefined,
-        name: 'interfaceDensity',
-        valueProp: 'activeKey',
-      },
+      ...(isMobileSurface()
+        ? []
+        : [
+            {
+              children: (
+                <Tabs
+                  items={[
+                    {
+                      icon: <Icon icon={Rows4} size={16} />,
+                      key: 'compact',
+                      label: t('settingAppearance.density.compact'),
+                    },
+                    {
+                      icon: <Icon icon={Rows3} size={16} />,
+                      key: 'loose',
+                      label: t('settingAppearance.density.loose'),
+                    },
+                  ]}
+                />
+              ),
+              desc: t('settingAppearance.density.desc'),
+              label: (
+                <SettingsSearchAnchor id={'appearance-density'}>
+                  {t('settingAppearance.density.title')}
+                </SettingsSearchAnchor>
+              ),
+              minWidth: undefined,
+              name: 'interfaceDensity',
+              valueProp: 'activeKey',
+            } satisfies FormFieldProps<UserGeneralConfig>,
+          ]),
     ],
     extra: <AutoSaveHint lastUpdatedTime={lastSavedAt} saveStatus={saveStatus} onRetry={retry} />,
     title: t('settingCommon.title'),

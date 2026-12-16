@@ -329,6 +329,7 @@ export const buildServerCallLlmContext = async ({
     additionalVariables: {
       ...state.binding?.device?.systemInfo,
       ...facts.variables,
+      ...(state.world?.memoryEffort && { memory_effort: state.world.memoryEffort }),
       // Only override the generator's 'en-US' locale fallback when the user info
       // fetch actually resolved a language — an empty string would render blank.
       ...(facts.variables.language && { locale: facts.variables.language as string }),

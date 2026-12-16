@@ -95,7 +95,7 @@ const ProfileSetting = ({ showSettingHeader = true }: ProfileSettingProps) => {
 
           <InterestsRow />
 
-          {!isDesktop && isLogin && !disableEmailPassword && (
+          {!isDesktop && isLogin && !disableEmailPassword && Boolean(userProfile?.email) && (
             <>
               <Divider style={{ margin: 0 }} />
               <PasswordRow />

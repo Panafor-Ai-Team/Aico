@@ -1,6 +1,6 @@
 import { isDesktop } from '@lobechat/const';
 import { type DropdownItem } from '@lobehub/ui';
-import { ActionIcon, confirmModal, DropdownMenu, Flexbox, Text, Tooltip } from '@lobehub/ui';
+import { ActionIcon, confirmModal, DropdownMenu, Flexbox, Text, toast, Tooltip } from '@lobehub/ui';
 import { ArrowRight, Plus, Unlink } from 'lucide-react';
 import { type CSSProperties } from 'react';
 import { memo, useMemo } from 'react';
@@ -56,7 +56,13 @@ export const SSOProvidersList = memo(() => {
       },
       onOk: async () => {
         const { unlinkAccount } = await import('@/libs/better-auth/auth-client');
-        await unlinkAccount({ accountId });
+        const res = await unlinkAccount({ accountId });
+        if (res?.error) {
+          toast.error(
+            res.error.message || t('profile.sso.unlink.failed', 'Failed to unlink account'),
+          );
+          return;
+        }
         refreshAuthProviders();
       },
       title: <span style={providerNameStyle}>{t('profile.sso.unlink.title', { provider })}</span>,
@@ -69,10 +75,13 @@ export const SSOProvidersList = memo(() => {
     const normalizedProvider = normalizeProviderId(provider);
     const { linkSocial } = await import('@/libs/better-auth/auth-client');
 
-    await linkSocial({
-      callbackURL: '/profile',
+    const res = await linkSocial({
+      callbackURL: '/settings/profile',
       provider: normalizedProvider,
     });
+    if (res?.error) {
+      toast.error(res.error.message || t('profile.sso.link.failed', 'Failed to link account'));
+    }
   };
 
   // Dropdown menu items for linking new providers

@@ -13,8 +13,10 @@ interface IProps {
   value?: LobePrimaryColor;
 }
 
+const DEFAULT_SWATCH_COLOR = 'rgba(0, 0, 0, 0)';
+
 const toSwatchColor = (value?: LobePrimaryColor) => {
-  if (!value) return undefined;
+  if (!value) return DEFAULT_SWATCH_COLOR;
   return isCustomPrimaryColor(value) ? value : primaryColors[value];
 };
 

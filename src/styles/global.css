@@ -70,6 +70,18 @@ html[data-font-antialiasing='off'] * {
   -moz-osx-font-smoothing: auto;
 }
 
+html[data-animation-mode='disabled'] *,
+html[data-animation-mode='disabled'] *::before,
+html[data-animation-mode='disabled'] *::after {
+  scroll-behavior: auto !important;
+
+  transition-delay: 0s !important;
+  transition-duration: 0.01ms !important;
+  animation-duration: 0.01ms !important;
+  animation-delay: 0s !important;
+  animation-iteration-count: 1 !important;
+}
+
 html.desktop[data-theme='dark'] body {
   background-color: color-mix(in srgb, var(--lobe-color-bg-layout) 50%, transparent);
 }

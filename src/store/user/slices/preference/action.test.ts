@@ -109,6 +109,28 @@ describe('createPreferenceSlice', () => {
         useUserStore.getState().updatePreference({ lab: { enableProjects: true } }),
       ).rejects.toThrow('update failed');
       expect(readUserDisplaySnapshot('user-a')).toBeUndefined();
+      expect(useUserStore.getState().preference.lab?.enableProjects).not.toBe(true);
+    });
+
+    it('sends only the changed preference keys to avoid clobbering other tabs', async () => {
+      const updatePreferenceSpy = vi
+        .spyOn(userService, 'updatePreference')
+        .mockResolvedValue(undefined as any);
+
+      act(() => {
+        useUserStore.setState({
+          preference: {
+            ...useUserStore.getState().preference,
+            hideSyncAlert: true,
+          },
+        });
+      });
+
+      await act(async () => {
+        await useUserStore.getState().updatePreference({ useCmdEnterToSend: true });
+      });
+
+      expect(updatePreferenceSpy).toHaveBeenCalledWith({ useCmdEnterToSend: true });
     });
 
     it('persists under the user id captured before an update can switch accounts', async () => {
