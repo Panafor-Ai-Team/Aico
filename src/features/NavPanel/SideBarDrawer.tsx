@@ -8,10 +8,12 @@ import {
   DrawerRoot,
   Flexbox,
   Text,
+  useDirection,
 } from '@lobehub/ui';
 import { XIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { memo, Suspense, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { useHeaderActionSize } from '@/styles/density';
 
@@ -19,6 +21,7 @@ import SkeletonList from './components/SkeletonList';
 import { NAV_PANEL_RIGHT_DRAWER_ID } from './constants';
 import { useNavItemMetrics } from './density';
 import { OverlayContainerContext } from './OverlayContainer';
+import { getSideBarDrawerPlacement } from './sideBarDrawerPlacement';
 import SideBarHeaderLayout from './SideBarHeaderLayout';
 
 const DRAWER_WIDTH = 280;
@@ -37,7 +40,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   panel: css`
     border-inline: 1px solid ${cssVar.colorBorderSecondary};
     background: ${cssVar.colorBgLayout};
-    box-shadow: 4px 0 8px -2px rgb(0 0 0 / 4%);
+    box-shadow: 4px 0 8px -2px color-mix(in srgb, ${cssVar.colorShadow} 4%, transparent);
   `,
   popup: css`
     position: absolute;
@@ -58,6 +61,8 @@ interface SideBarDrawerProps {
 
 const SideBarDrawer = memo<SideBarDrawerProps>(
   ({ subHeader, open, onClose, children, title, action, width = DRAWER_WIDTH }) => {
+    const direction = useDirection();
+    const { t } = useTranslation('common');
     const headerActionSize = useHeaderActionSize(true);
     const { headerLabelFontSize, headerLabelWeight } = useNavItemMetrics();
     const [overlayContainer, setOverlayContainer] = useState<HTMLDivElement | null>(null);
@@ -80,10 +85,10 @@ const SideBarDrawer = memo<SideBarDrawerProps>(
         >
           <DrawerPortal container={portalContainer}>
             <DrawerPopup
+              {...getSideBarDrawerPlacement(direction)}
               flush
               className={styles.popup}
               panelClassName={styles.panel}
-              placement={'left'}
               ref={setOverlayContainer}
               width={width}
             >
@@ -108,6 +113,7 @@ const SideBarDrawer = memo<SideBarDrawerProps>(
                   <>
                     {action}
                     <ActionIcon
+                      aria-label={t('close')}
                       icon={XIcon}
                       size={headerActionSize}
                       style={{ marginInlineEnd: -2 }}
