@@ -18,7 +18,7 @@ const pkg = require('../package.json') as {
   version: string;
 };
 
-export const cliProductName = pkg.productName || 'LobeHub';
+export const cliProductName = pkg.productName || 'PanaChat';
 export const cliProductSite = pkg.productSite;
 export const cliPackageName = pkg.name;
 export const cliVersion = pkg.version;

@@ -73,7 +73,7 @@ describe('useEnabledChatModels', () => {
     const { result } = renderHook(() => useEnabledChatModels());
 
     expect(result.current.map((p) => p.id)).toEqual(['cheapvibecode']);
-    expect(result.current[0]?.name).toBe('Panachat');
+    expect(result.current[0]?.name).toBe('PanaChat');
     expect(result.current[0]?.children.map((m) => m.id)).toEqual(['glm-5.3-flash']);
   });
 

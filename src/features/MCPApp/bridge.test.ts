@@ -72,7 +72,7 @@ describe('connectMcpAppBridge', () => {
         protocolVersion: '2026-01-26',
       },
     });
-    expect(response(1)?.result.hostInfo.name).toBe('LobeHub');
+    expect(response(1)?.result.hostInfo).toMatchObject({ name: 'LobeHub', title: 'PanaChat' });
     expect(response(1)?.result.hostContext.theme).toBe('light');
 
     await fromView({ method: 'ui/notifications/initialized' });

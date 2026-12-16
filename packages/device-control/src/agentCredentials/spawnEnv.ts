@@ -101,7 +101,7 @@ export const resolveAgentCredentialSpawnEnv = async (
   if (credential.status === 'invalid') {
     return {
       kind: 'reject',
-      reason: `The ${label} credential installed on this device is unreadable. Reinstall it from LobeHub, or remove it to use this device's own login.`,
+      reason: `The ${label} credential installed on this device is unreadable. Reinstall it from PanaChat, or remove it to use this device's own login.`,
     };
   }
 
@@ -110,7 +110,7 @@ export const resolveAgentCredentialSpawnEnv = async (
     if (isAgentCredentialExpired(credential.expiresAt, now)) {
       return {
         kind: 'reject',
-        reason: `The Claude Code credential installed on this device expired at ${credential.expiresAt}. Reinstall it from LobeHub, or remove it to use this device's own login.`,
+        reason: `The Claude Code credential installed on this device expired at ${credential.expiresAt}. Reinstall it from PanaChat, or remove it to use this device's own login.`,
       };
     }
     await seedClaudeProfile(credential.claudeConfigDir, seed);
@@ -122,7 +122,7 @@ export const resolveAgentCredentialSpawnEnv = async (
   } catch {
     return {
       kind: 'reject',
-      reason: `Could not prepare the Codex profile for the credential installed on this device. Reinstall it from LobeHub, or remove it to use this device's own login.`,
+      reason: `Could not prepare the Codex profile for the credential installed on this device. Reinstall it from PanaChat, or remove it to use this device's own login.`,
     };
   }
   return {
@@ -240,7 +240,7 @@ export const resolveRunCredentialSpawnEnv = async (
   if (!parsed) {
     return {
       kind: 'reject',
-      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+      reason: 'The Claude Code credential PanaChat sent for this run is malformed.',
     };
   }
 
@@ -248,7 +248,7 @@ export const resolveRunCredentialSpawnEnv = async (
   if (isAgentCredentialExpired(parsed.secret.expiresAt, now)) {
     return {
       kind: 'reject',
-      reason: `The Claude Code credential LobeHub sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the LobeHub team to renew it.`,
+      reason: `The Claude Code credential PanaChat sent for this run expired at ${new Date(parsed.secret.expiresAt).toISOString()}. Contact the PanaChat team to renew it.`,
     };
   }
 

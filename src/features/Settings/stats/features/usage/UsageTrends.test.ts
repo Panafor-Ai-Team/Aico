@@ -16,7 +16,7 @@ describe('categoryLabel', () => {
   });
 
   it('brands a provider id for GroupBy.Provider', () => {
-    expect(categoryLabel('openrouter', GroupBy.Provider)).toBe('Panachat');
+    expect(categoryLabel('openrouter', GroupBy.Provider)).toBe('PanaChat');
   });
 
   it('resolves the display name for GroupBy.User', () => {

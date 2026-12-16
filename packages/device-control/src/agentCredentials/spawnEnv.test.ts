@@ -225,7 +225,7 @@ describe('resolveRunCredentialSpawnEnv (anthropic-relay)', () => {
 
     expect(result).toEqual({
       kind: 'reject',
-      reason: 'The Claude Code credential LobeHub sent for this run is malformed.',
+      reason: 'The Claude Code credential PanaChat sent for this run is malformed.',
     });
   });
 

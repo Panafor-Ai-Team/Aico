@@ -36,7 +36,7 @@ export class PiRpcOperationContext {
   let sequence = 0;
   let active = false;
   pi.registerCommand(command, {
-    description: 'LobeHub internal operation context',
+    description: 'PanaChat internal operation context',
     handler: async (args, ctx) => {
       const input = JSON.parse(args);
       if (!ctx.isIdle() || !Number.isSafeInteger(input.sequence)) throw new Error('Pi is not idle');

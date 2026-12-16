@@ -198,7 +198,7 @@ describe('renderLlmsIndex', () => {
   const text = renderLlmsIndex(spec, ORIGIN);
 
   it('starts with an llms.txt title and summary that point at this deployment', () => {
-    expect(text.startsWith('# LobeHub API\n\n> ')).toBe(true);
+    expect(text.startsWith('# PanaChat API\n\n> ')).toBe(true);
     expect(text).toContain(`${ORIGIN}/api/v1/openapi.json`);
     expect(text).toContain(`${ORIGIN}/api/v1/llms-full.txt`);
   });

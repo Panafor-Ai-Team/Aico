@@ -167,7 +167,7 @@ describe('PiRuntime', () => {
           reasoning: true,
         },
       ],
-      name: 'LobeHub Provider',
+      name: 'PanaChat Provider',
     });
     expect(content).not.toContain('bound-key');
     expect(content).not.toContain('argv-secret');

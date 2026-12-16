@@ -50,6 +50,12 @@ describe('createAuthI18n', () => {
     expect(instance.t('betterAuth.signin.phone.sendCode', { ns: 'auth' })).toBe('ارسال کد');
   });
 
+  it('uses the localized short name in common labels', async () => {
+    const { init, instance } = createAuthI18n('fa-IR');
+    await init({ initAsync: false });
+    expect(instance.t('supportAgent.title', { ns: 'common' })).toBe('پشتیبانی پانا');
+  });
+
   it('boots with Persian when document lang is already fa-IR', async () => {
     const { init, instance } = createAuthI18n('fa-IR');
     await init({ initAsync: false });

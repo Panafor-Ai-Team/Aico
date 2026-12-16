@@ -186,7 +186,7 @@ describe('defineConfig', () => {
       expect.objectContaining({
         origin: ['https://example.com'],
         rpID: 'example.com',
-        rpName: 'Panachat',
+        rpName: 'PanaChat',
       }),
     );
   });

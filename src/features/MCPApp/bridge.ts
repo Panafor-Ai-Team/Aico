@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import { CURRENT_VERSION } from '@lobechat/const';
 import type { McpAppDisplayMode } from '@lobechat/const/mcpApp';
 import type { CallToolResult } from '@modelcontextprotocol/client';
@@ -76,7 +77,8 @@ export interface McpAppBridgeHost {
 export const connectMcpAppBridge = (target: Window, host: McpAppBridgeHost) => {
   const bridge = new AppBridge(
     null,
-    { name: 'LobeHub', version: CURRENT_VERSION },
+    // MCP clients can identify this host by name. Only title is the display label.
+    { name: 'LobeHub', title: BRANDING_NAME, version: CURRENT_VERSION },
     {
       message: { text: {} },
       openLinks: {},

@@ -70,7 +70,7 @@ interface DeviceTransportTarget {
   workspaceId?: string;
 }
 
-const RECONNECT_HINT = `Tell the user to check that the LobeHub desktop app (or the \`lh\` CLI) is running and shows as connected.`;
+const RECONNECT_HINT = `Tell the user to check that the PanaChat desktop app (or the \`lh\` CLI) is running and shows as connected.`;
 
 const describeStatus = (
   status: number,
@@ -134,7 +134,7 @@ const describeStatus = (
 
 const CLIENT_LABEL: Record<string, string> = {
   cli: 'the `lh connect` CLI',
-  desktop: 'the LobeHub desktop app',
+  desktop: 'the PanaChat desktop app',
 };
 
 const describeClients = (kinds: unknown[]) =>

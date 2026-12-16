@@ -61,7 +61,7 @@ export const githubSetup = async (c: Context): Promise<Response> => {
   const setupAction = url.searchParams.get('setup_action');
 
   if (!scmEnv.ENABLED_GITHUB_APP) {
-    return new Response('GitHub App is not configured on this LobeHub deployment.', {
+    return new Response('GitHub App is not configured on this PanaChat deployment.', {
       status: 503,
     });
   }

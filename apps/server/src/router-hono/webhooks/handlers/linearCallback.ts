@@ -40,7 +40,7 @@ export const linearCallback = async (c: Context): Promise<Response> => {
   const providerError = url.searchParams.get('error');
 
   if (!linearEnv.ENABLED_LINEAR) {
-    return new Response('Linear is not configured on this LobeHub deployment.', { status: 503 });
+    return new Response('Linear is not configured on this PanaChat deployment.', { status: 503 });
   }
 
   const statePayload = state ? await redisService.linear.consumeOAuthState(state) : null;

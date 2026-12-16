@@ -330,7 +330,7 @@ export class CodexAppServerClient {
         },
         clientInfo: {
           name: 'lobehub-desktop',
-          title: 'LobeHub Desktop',
+          title: 'PanaChat Desktop',
           version: this.options.clientVersion,
         },
       };

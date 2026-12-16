@@ -330,7 +330,7 @@ describe('resolveWidgetEnv', () => {
     });
   });
 
-  describe('LobeHub Market connectors', () => {
+  describe('PanaChat Market connectors', () => {
     const market = (overrides: Partial<DecryptedConnector> = {}) =>
       connector({ credentials: null, sourceType: 'marketplace', ...overrides });
     const github = [{ connector: 'github', name: 'GITHUB_TOKEN' }];
@@ -378,7 +378,7 @@ describe('resolveWidgetEnv', () => {
 
       expect(error).toBeInstanceOf(MissingWidgetEnvError);
       expect(error.message).toBe(
-        'Missing required environment: GITHUB_TOKEN (connector "github" is a LobeHub Market connector: its token is sent as the Authorization header to api.github.com; add that host to manifest.network.allow)',
+        'Missing required environment: GITHUB_TOKEN (connector "github" is a PanaChat Market connector: its token is sent as the Authorization header to api.github.com; add that host to manifest.network.allow)',
       );
     });
 
@@ -422,7 +422,7 @@ describe('resolveWidgetEnv', () => {
       ).catch((e) => e);
 
       expect(error.message).toBe(
-        'Missing required environment: POSTHOG_TOKEN (connector "posthog" is a LobeHub Market connector with no default API host; set manifest.env[].inject.host to the API host the script calls)',
+        'Missing required environment: POSTHOG_TOKEN (connector "posthog" is a PanaChat Market connector with no default API host; set manifest.env[].inject.host to the API host the script calls)',
       );
     });
 

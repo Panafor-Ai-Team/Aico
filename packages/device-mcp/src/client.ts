@@ -967,7 +967,7 @@ export class MCPClient {
         return {
           content: [
             {
-              text: 'This MCP tool requires user input that LobeHub does not support yet. Use a tool that does not require additional input.',
+              text: 'This MCP tool requires user input that PanaChat does not support yet. Use a tool that does not require additional input.',
               type: 'text',
             },
           ],

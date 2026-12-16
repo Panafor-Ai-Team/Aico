@@ -25,7 +25,9 @@ describe('Persian interface translations', () => {
     // Legacy copy sometimes spells out the product name instead of interpolating it.
     const variables = (value: string) =>
       (value.match(/{{[^{}]+}}/g) ?? [])
-        .filter((key) => key !== '{{appName}}' && key !== '{{cloudName}}')
+        .filter(
+          (key) => key !== '{{appName}}' && key !== '{{shortName}}' && key !== '{{cloudName}}',
+        )
         .sort();
 
     const mismatches = Object.entries(resources).flatMap(([namespace, entries]) => {
@@ -150,7 +152,11 @@ describe('Persian interface translations', () => {
   it('never renders stale or undeclared interpolation placeholders in French locales', () => {
     const extractVars = (value: string) =>
       [...new Set(value.match(/{{[^{}]+}}/g) ?? [])].filter(
-        (key) => key !== '{{appName}}' && key !== '{{brandName}}' && key !== '{{cloudName}}',
+        (key) =>
+          key !== '{{appName}}' &&
+          key !== '{{shortName}}' &&
+          key !== '{{brandName}}' &&
+          key !== '{{cloudName}}',
       );
 
     const stale = Object.entries(resources).flatMap(([namespace, entries]) => {

@@ -19,7 +19,7 @@ export const jina: CrawlImpl<{ apiKey?: string }> = async (url, params) => {
           headers: {
             'Accept': 'application/json',
             'Authorization': token ? `Bearer ${token}` : '',
-            'x-send-from': 'LobeChat Community',
+            'x-send-from': 'PanaChat Community',
           },
           signal,
         }),

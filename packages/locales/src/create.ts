@@ -1,9 +1,3 @@
-import {
-  BRANDING_EMAIL,
-  getLocalizedBrandingCloudName,
-  getLocalizedBrandingName,
-  getLocalizedOrgName,
-} from '@lobechat/const';
 import i18n from 'i18next';
 import LanguageDetector from 'i18next-browser-languagedetector';
 import resourcesToBackend from 'i18next-resources-to-backend';
@@ -30,9 +24,9 @@ import { unwrapESMModule } from '@/utils/esm/unwrapESMModule';
 import { loadI18nNamespaceModule } from '@/utils/i18n/loadI18nNamespaceModule';
 
 import {
-  BRAND_POST_PROCESSOR,
-  brandPostProcessor,
-  isBrandPostProcessorEnabled,
+  brandingVariables,
+  brandPostProcessOptions,
+  withBrandPostProcessor,
 } from './brandPostProcessor';
 
 const mergeNamespace = (
@@ -57,10 +51,7 @@ const { I18N_DEBUG, I18N_DEBUG_BROWSER, I18N_DEBUG_SERVER } = getDebugConfig();
 const debugMode = (I18N_DEBUG ?? isOnServerSide) ? I18N_DEBUG_SERVER : I18N_DEBUG_BROWSER;
 
 export const createI18nNext = (lang?: string) => {
-  let instance = i18n;
-  if (isBrandPostProcessorEnabled) instance = instance.use(brandPostProcessor);
-
-  instance = instance
+  const instance = withBrandPostProcessor(i18n)
     .use(initReactI18next)
     .use(LanguageDetector)
     .use(
@@ -75,21 +66,7 @@ export const createI18nNext = (lang?: string) => {
         );
       }),
     );
-  const brandingVariables = (lng?: string) => ({
-    appName: getLocalizedBrandingName(lng),
-    cloudName: getLocalizedBrandingCloudName(lng),
-    orgName: getLocalizedOrgName(lng),
-    supportEmail: BRANDING_EMAIL.support || 'support@example.com',
-  });
-
-  // Dynamically set HTML direction + localized brand tokens on language change
-  instance.on('languageChanged', (lng) => {
-    applyDocumentDirection(lng);
-    instance.options.interpolation = {
-      ...instance.options.interpolation,
-      defaultVariables: brandingVariables(lng),
-    };
-  });
+  instance.on('languageChanged', applyDocumentDirection);
   return {
     init: (params: { initAsync?: boolean } = {}) => {
       const { initAsync = true } = params;
@@ -154,7 +131,7 @@ export const createI18nNext = (lang?: string) => {
 
         lng: initialLang,
         // Rewrite brand strings baked into the locale copy (white-label only).
-        ...(isBrandPostProcessorEnabled ? { postProcess: [BRAND_POST_PROCESSOR] } : {}),
+        ...brandPostProcessOptions,
         // Silence the Locize promotional console.info printed on init (i18next >= 25)
         showSupportNotice: false,
       });

@@ -107,7 +107,7 @@ export class PiRuntime implements HarnessRuntime {
           apiKey: `$${HOST_API_KEY_ENV}`,
           baseUrl: resolution.endpoint,
           models: [buildPiModel(model, model, resolution.modelMetadata)],
-          name: 'LobeHub Provider',
+          name: 'PanaChat Provider',
         },
       },
     };
@@ -142,7 +142,7 @@ export class PiRuntime implements HarnessRuntime {
           apiKey: `$${HOST_API_KEY_ENV}`,
           baseUrl: `${endpoint}/api/v1/openai/v1`,
           models: [buildPiModel(model, requestModel, modelDescriptor)],
-          name: 'LobeHub Server Default',
+          name: 'PanaChat Server Default',
         },
       },
     };

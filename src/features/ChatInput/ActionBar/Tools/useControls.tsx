@@ -30,6 +30,7 @@ import type { ReactNode } from 'react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { formatSkillAuthor } from '@/components/Branding/formatSkillAuthor';
 import { buildAgentProfileTabPath } from '@/features/AgentProfileTabs/tabOptions';
 import { openLegacyPluginMigrationModal } from '@/features/Connectors/CustomConnectorModal/imperative';
 import { useConnectorConfigure } from '@/features/Connectors/CustomConnectorModal/useConnectorConfigure';
@@ -672,7 +673,7 @@ export const useControls = ({
               <ToolItemDetailPopover
                 icon={<ComposioSkillIcon icon={type.icon} label={type.label} size={36} />}
                 identifier={type.identifier}
-                sourceLabel={type.author}
+                sourceLabel={formatSkillAuthor(type.author)}
                 title={type.label}
                 description={t(`tools.composio.servers.${type.identifier}.description` as any, {
                   defaultValue: type.description,
@@ -756,7 +757,7 @@ export const useControls = ({
               <ToolItemDetailPopover
                 icon={<LobehubSkillIcon icon={provider.icon} label={provider.label} size={36} />}
                 identifier={provider.id}
-                sourceLabel={provider.author}
+                sourceLabel={formatSkillAuthor(provider.author)}
                 title={provider.label}
                 description={t(`tools.lobehubSkill.providers.${provider.id}.description` as any, {
                   defaultValue: provider.description,

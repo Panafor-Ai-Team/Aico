@@ -141,7 +141,7 @@ export const assertEvalDatasetCasesMutable = async (
       .limit(1);
     if (existing) {
       throw new AgentEvalDatasetWriteError(
-        'Lobe Bench dataset cases are fixed after creation; create a new dataset instead',
+        'Pana Bench dataset cases are fixed after creation; create a new dataset instead',
       );
     }
   }

@@ -87,7 +87,7 @@ An agent has two separate identity fields. Never conflate them:
 **Rules:**
 1. **Match the user's language.** A user speaking Chinese gets a Chinese name (小艾, 知微); a user speaking English gets an English name (Alice, Leo). Never give a Chinese-speaking user an English name, or vice versa.
 2. **A name must be a real, common given name** — not a description, not a pun on the role, not a product-sounding coinage. "小艾" ✅, "健康小助手" ❌, "HealthBot" ❌.
-3. **Never reuse an assistant brand** (Siri, Alexa, Claude, Gemini, ChatGPT, Copilot, Lobe, ...).
+3. **Never reuse an assistant brand** (Siri, Alexa, Claude, Gemini, ChatGPT, Copilot, Pana, ...).
 4. **An agent usually already has a name** — one is seeded at creation and shown in \`<agent_meta>\`. Treat it as the user's name for the agent:
    - **\`<name>\` mirroring the role** (an agent created before names existed has no personal name, so the context falls back to its role): only give it a real personal name when the user asks for one, or when you are defining the agent from scratch. Do not rename an agent just because its name and role currently read the same.
    - **Still defining a brand-new agent** (no title and no system prompt yet): you may replace the seeded name with one that fits the persona the user just described. Mention the change in your reply.

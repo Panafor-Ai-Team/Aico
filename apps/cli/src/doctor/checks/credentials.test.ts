@@ -45,7 +45,7 @@ describe('credentials.source', () => {
       const outcome = await runCheck(credentialChecks, 'credentials.source');
 
       expect(outcome.status).toBe('fail');
-      expect(outcome.detail).toContain('passed no LobeHub sign-in');
+      expect(outcome.detail).toContain('passed no PanaChat sign-in');
       expect(outcome.fix).toContain("Do not run 'lh login'");
     });
   });

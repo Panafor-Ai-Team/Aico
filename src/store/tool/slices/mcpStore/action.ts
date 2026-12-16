@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import {
   CURRENT_VERSION,
   hasCallableMcpEndpoint,
@@ -229,7 +230,7 @@ export class PluginMCPStoreActionImpl {
     let data: any;
     let result: CheckMcpInstallResult | undefined;
     let connection: any;
-    const userAgent = `LobeHub Desktop/${CURRENT_VERSION}`;
+    const userAgent = `${BRANDING_NAME} Desktop/${CURRENT_VERSION}`;
     const oauthPopup = options.oauthPopup;
 
     try {

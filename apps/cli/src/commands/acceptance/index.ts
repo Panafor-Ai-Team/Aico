@@ -105,14 +105,14 @@ export function registerAcceptanceCommands(parent: Command, options?: { deprecat
     acceptance
       .command('publish <acceptanceDir>')
       .description(
-        'Publish a local acceptance to LobeHub for team review: its unpublished rounds in order, then the local review decisions',
+        'Publish a local acceptance to PanaChat for team review: its unpublished rounds in order, then the local review decisions',
       ),
   ).action(publishAction);
 
   acceptance
     .command('preflight')
     .description(
-      'Say whether acceptance publishes to LobeHub (signed in) or renders locally (never signed in), and print the language every acceptance text must be written in. ' +
+      'Say whether acceptance publishes to PanaChat (signed in) or renders locally (never signed in), and print the language every acceptance text must be written in. ' +
         'Run it before authoring anything, and pass the language to any subagent you delegate to.',
     )
     .option('--json [fields]', 'Output JSON')
@@ -128,7 +128,7 @@ export function registerAcceptanceCommands(parent: Command, options?: { deprecat
           );
           return;
         }
-        console.log(`${pc.yellow('○')} Not signed in to LobeHub — reports are rendered locally`);
+        console.log(`${pc.yellow('○')} Not signed in to PanaChat — reports are rendered locally`);
         console.log(instruction);
         return;
       }
@@ -183,7 +183,7 @@ export function registerAcceptanceCommands(parent: Command, options?: { deprecat
     )
     .option(
       '--project <ref>',
-      "File under a project (id, slug or identifier such as LOBE), overriding the subject's own; otherwise the subject's project, then the one in .agents/acceptance/config.json",
+      "File under a project (id, slug or identifier such as PANA), overriding the subject's own; otherwise the subject's project, then the one in .agents/acceptance/config.json",
     )
     .option(
       '--json [fields]',

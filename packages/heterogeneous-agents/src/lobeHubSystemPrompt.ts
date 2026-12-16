@@ -5,7 +5,7 @@ import { usesHeterogeneousAgentSystemRole } from './config';
  * else rides along by default: behavior rules belong to the runs that need them.
  */
 export const lobeHubIdentityPrompt =
-  'You are running inside LobeHub as an external agent: the user is talking to you in a LobeHub conversation, which shows your replies.';
+  'You are running inside PanaChat as an external agent: the user is talking to you in a PanaChat conversation, which shows your replies.';
 
 /**
  * A share visitor talks to the creator's agent from their own browser while it

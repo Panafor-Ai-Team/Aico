@@ -23,6 +23,8 @@ describe('buildHeterogeneousSystemPrompt', () => {
   });
 
   it('keeps the identity line for an agent without a core instruction', () => {
+    expect(lobeHubIdentityPrompt).toContain('inside PanaChat');
+    expect(lobeHubIdentityPrompt).not.toMatch(/\bLobe(?:Hub|Chat)?\b/);
     expect(buildHeterogeneousSystemPrompt('claude-code')).toBe(lobeHubIdentityPrompt);
     expect(buildHeterogeneousSystemPrompt('claude-code', { systemRole: '   ' })).toBe(
       lobeHubIdentityPrompt,

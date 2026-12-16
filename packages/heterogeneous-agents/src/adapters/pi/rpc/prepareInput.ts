@@ -28,7 +28,7 @@ export const preparePiRpcInput = async (
     const pluginDir = await resolveLobeHubCliPluginDir();
     if (!pluginDir) {
       throw new Error(
-        'Cannot prepare the LobeHub skill for Pi. Check access to the temporary and user cache directories, then retry.',
+        'Cannot prepare the PanaChat skill for Pi. Check access to the temporary and user cache directories, then retry.',
       );
     }
     const skillPath = path.join(pluginDir, 'skills', LOBEHUB_CLI_SKILL_NAME, 'SKILL.md');

@@ -123,7 +123,7 @@ export class AgentEvalDatasetPackageRepo {
             .for('update');
           if (!benchmark || benchmark.metadata?.kind !== 'lobe-bench') {
             throw new AgentEvalDatasetWriteError(
-              'Choose a LobeBench benchmark owned by your account or workspace',
+              'Choose a Pana Bench benchmark owned by your account or workspace',
             );
           }
           benchmarkId = benchmark.id;

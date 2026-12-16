@@ -105,7 +105,7 @@ export const lobehubSkillStoreSelectors = {
           identifier: server.identifier,
           manifest: {
             api: apis,
-            author: 'LobeHub Market',
+            author: `${BRANDING_NAME} Market`,
             homepage: urlJoin(OFFICIAL_SITE, 'market'),
             identifier: server.identifier,
             meta: {

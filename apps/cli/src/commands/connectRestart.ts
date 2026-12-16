@@ -82,7 +82,7 @@ export async function restartConnector(
   log.warn(
     'Restarting disconnects the device and closes its remote terminals. Wait for active tasks to finish.',
   );
-  log.info('If this terminal is provided by LobeHub, it may close or show "Terminated".');
+  log.info('If this terminal is provided by PanaChat, it may close or show "Terminated".');
   log.info(
     "After reconnecting, run 'lh connect status' to confirm the running version and connection.",
   );

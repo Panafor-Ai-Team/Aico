@@ -6,16 +6,17 @@ import { describe, expect, it, vi } from 'vitest';
 import { Manifest, manifestModule } from './manifest';
 
 // Mock external dependencies
-vi.mock('@/const/branding', () => ({
-  BRANDING_LOGO_URL: 'https://example.com/logo.png',
-}));
-
 vi.mock('@/server/utils/url', () => ({
   getCanonicalUrl: vi.fn().mockReturnValue('https://example.com/manifest.webmanifest'),
 }));
 
 describe('Manifest', () => {
   const manifest = new Manifest();
+
+  it('retains the installed app ID when the display name changes capitalization', async () => {
+    const { default: manifest } = await import('@/app/manifest');
+    expect(await manifest()).toMatchObject({ id: 'panachat', name: 'PanaChat' });
+  });
 
   describe('generate', () => {
     it('should generate a valid manifest object', () => {
@@ -148,7 +149,7 @@ describe('Manifest', () => {
         immutable: 'true',
         max_age: 31536000,
         sizes: '1280x676',
-        src: 'https://example.com/screenshot.png?v=1',
+        src: qs.stringifyUrl({ query: { v: 1 }, url: BRANDING_LOGO_URL || screenshot.url }),
         type: 'image/png',
       });
     });

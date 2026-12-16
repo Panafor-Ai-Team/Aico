@@ -1,4 +1,8 @@
-import { BRANDING_INBOX_TITLE, BRANDING_LOGO_URL } from '@lobechat/business-const';
+import {
+  BRANDING_INBOX_TITLE,
+  BRANDING_LOGO_URL,
+  BRANDING_SHORT_NAME,
+} from '@lobechat/business-const';
 import type { MetaData } from '@lobechat/types';
 
 export const DEFAULT_AVATAR = '/avatars/agent-default.png';
@@ -13,8 +17,10 @@ export const DEFAULT_INBOX_TITLE = BRANDING_INBOX_TITLE;
 /**
  * The assistant's name as a built-in prompt spells it.
  */
-export const promptAssistantName = (upstreamForm: string): string =>
-  (BRANDING_INBOX_TITLE as string) === 'Lobe AI' ? upstreamForm : BRANDING_INBOX_TITLE;
+export const promptAssistantName = (upstreamForm: string): string => {
+  if (BRANDING_INBOX_TITLE === 'Lobe AI') return upstreamForm;
+  return upstreamForm === 'Lobe' ? BRANDING_SHORT_NAME : BRANDING_INBOX_TITLE;
+};
 export const DEFAULT_INBOX_AVATAR = BRANDING_LOGO_URL || '/avatars/agent-default.png';
 export const DEFAULT_USER_AVATAR_URL = BRANDING_LOGO_URL || '/app-icons/icon-192x192.png';
 

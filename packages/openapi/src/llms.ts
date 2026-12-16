@@ -187,9 +187,9 @@ const operationLine = ({ method, op, path }: Operation) =>
 const header = (origin: string) => {
   const api = `${origin}/api/v1`;
   return [
-    '# LobeHub API',
+    '# PanaChat API',
     '',
-    `> REST API for LobeHub: agents, topics, messages, files, libraries, tasks, goals, agent runs, and text, object, image, video and audio generation. Base URL: ${api}. OpenAPI 3.1 spec: ${api}/openapi.json.`,
+    `> REST API for PanaChat: agents, topics, messages, files, libraries, tasks, goals, agent runs, and text, object, image, video and audio generation. Base URL: ${api}. OpenAPI 3.1 spec: ${api}/openapi.json.`,
     '',
     '## Rules for callers',
     '',

@@ -218,14 +218,14 @@ export const formatSkillImportRoutes = (routes: SkillImportRoute[]): string | nu
     ...(pages.length > 0
       ? [
           "The user's message links to pages about a skill that are not installable sources themselves",
-          '(not a SKILL.md, a GitHub skill directory, a ZIP or a LobeHub skill page):',
+          '(not a SKILL.md, a GitHub skill directory, a ZIP or a marketplace skill page):',
           '',
           '<skill_pages>',
           ...pages.map((route) => `  <page url="${route.url}" />`),
           '</skill_pages>',
           '',
           'Read the page. To install or use the skill, find its installable source on the page (a',
-          'SKILL.md, GitHub or LobeHub skill link), install that with the Skill Store',
+          'SKILL.md, GitHub or marketplace skill link), install that with the Skill Store',
           '(`lobe-skill-store`), then activate it. If the page has no installable source, follow the',
           'instructions it shows for this request.',
           '',

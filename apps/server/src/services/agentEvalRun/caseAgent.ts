@@ -105,7 +105,7 @@ const buildCaseAgent = (
     // Name and title reach the prompt (`<agent_identity>`), so the Agent carries
     // only what the case or the target Agent declares; the eval label lives in
     // the description, which the model never sees.
-    description: `Lobe Bench attempt agent for case ${(testCase.sortOrder ?? 0) + 1}`,
+    description: `Pana Bench attempt agent for case ${(testCase.sortOrder ?? 0) + 1}`,
     name: caseAgent?.name ?? base?.name ?? null,
     slug: caseAgentSlug(run.id, testCase.id),
     systemRole: caseAgent?.systemRole ?? base?.systemRole ?? '',

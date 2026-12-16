@@ -613,7 +613,7 @@ export function withIngestReportOptions(cmd: Command): Command {
     )
     .option(
       '--project <ref>',
-      "File an ungrouped acceptance under a project (id, slug or identifier such as LOBE), overriding the subject's own; otherwise the subject's project, then the one in .agents/acceptance/config.json",
+      "File an ungrouped acceptance under a project (id, slug or identifier such as PANA), overriding the subject's own; otherwise the subject's project, then the one in .agents/acceptance/config.json",
     )
     .option('--open', 'Print the in-app URL to open the report')
     .option(

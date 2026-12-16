@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
+import { BRANDING_INSTALL_NAME } from '@lobechat/business-const';
 import type { SandboxCapability } from '@lobechat/device-sandbox';
 import type {
   DesktopShellSettings,
@@ -199,7 +199,7 @@ export default class ShellCommandCtr extends ControllerModule {
   async ensureSandboxWorkspace({
     agentId,
   }: EnsureSandboxWorkspaceParams): Promise<EnsureSandboxWorkspaceResult> {
-    const target = path.join(os.homedir(), BRANDING_NAME, 'sandbox', safeSegment(agentId));
+    const target = path.join(os.homedir(), BRANDING_INSTALL_NAME, 'sandbox', safeSegment(agentId));
     try {
       fs.mkdirSync(target, { recursive: true });
       // Resolve symlinks now: this exact string becomes the fence root, and the

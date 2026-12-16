@@ -3,8 +3,13 @@ export const SERVER_DEFAULT_HETEROGENEOUS_MODEL_ALIAS = 'lobehub-default';
 
 const SERVER_DEFAULT_HETEROGENEOUS_MODEL_NAMESPACE = 'lobehub/';
 
-/** Legacy ids a CLI reported for server-default runs, before the `lobehub/` namespace. */
-const LEGACY_SERVER_DEFAULT_HETEROGENEOUS_MODELS = new Set([
+// Droid derives the selector for the first temporary custom model from its display name.
+export const DROID_SERVER_DEFAULT_NAME = 'PanaChat Server Default';
+export const DROID_SERVER_DEFAULT_ALIAS = `custom:${DROID_SERVER_DEFAULT_NAME.replaceAll(' ', '-')}-0`;
+
+/** Recognize both current and historical CLI reports without rewriting saved model IDs. */
+const SERVER_DEFAULT_MODEL_ALIASES = new Set([
+  DROID_SERVER_DEFAULT_ALIAS,
   SERVER_DEFAULT_HETEROGENEOUS_MODEL_ALIAS,
   'custom:LobeHub-Server-Default-0',
 ]);
@@ -62,7 +67,7 @@ export const isServerDefaultHeterogeneousRelayInvocation = (
  */
 export const isServerDefaultHeterogeneousReportedModel = (reportedModel: string | undefined) =>
   !!reportedModel &&
-  (LEGACY_SERVER_DEFAULT_HETEROGENEOUS_MODELS.has(reportedModel) ||
+  (SERVER_DEFAULT_MODEL_ALIASES.has(reportedModel) ||
     reportedModel.startsWith(SERVER_DEFAULT_HETEROGENEOUS_MODEL_NAMESPACE));
 
 /** Provider that serves server-default runs; the `lobehub/` model namespace names it. */
@@ -107,7 +112,7 @@ export const unwrapServerDefaultHeterogeneousModel = (
 
   if (!reportedModel) return configured;
 
-  if (LEGACY_SERVER_DEFAULT_HETEROGENEOUS_MODELS.has(reportedModel)) {
+  if (SERVER_DEFAULT_MODEL_ALIASES.has(reportedModel)) {
     return configured ?? reportedModel;
   }
 

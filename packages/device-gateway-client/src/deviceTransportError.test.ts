@@ -128,7 +128,7 @@ describe('describeGatewayResponseFailure NO_CAPABLE_CONNECTION', () => {
     const failure = describeGatewayResponseFailure(503, body, 'tool call');
 
     expect(failure.code).toBe(DeviceTransportErrorCode.NoCapableClient);
-    expect(failure.content).toContain('the LobeHub desktop app');
+    expect(failure.content).toContain('the PanaChat desktop app');
     expect(failure.content).toContain('only cli is connected');
     expect(failure.content).toContain('Nothing ran');
     expect(failure.content).not.toContain('retry up to');

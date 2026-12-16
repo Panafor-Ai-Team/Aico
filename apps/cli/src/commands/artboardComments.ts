@@ -12,7 +12,7 @@ const runAgentId = () => {
   const id = process.env.LOBEHUB_AGENT_ID?.trim();
   if (!id)
     throw new Error(
-      'Comments are answered by the agent of a LobeHub conversation, and LOBEHUB_AGENT_ID is not set in this shell',
+      'Comments are answered by the agent of a PanaChat conversation, and LOBEHUB_AGENT_ID is not set in this shell',
     );
   return id;
 };

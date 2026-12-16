@@ -227,7 +227,7 @@ export class AgentEvalDatasetModel {
             key === 'metadata' ? isEqual(next ?? {}, previous ?? {}) : isEqual(next, previous);
           if (!unchanged) {
             throw new AgentEvalDatasetWriteError(
-              'Lobe Bench dataset configuration is fixed; create a new dataset instead',
+              'Pana Bench dataset configuration is fixed; create a new dataset instead',
             );
           }
         }

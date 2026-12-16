@@ -741,7 +741,7 @@
   "skills.details.related.listTitle": "مهارت‌های مرتبط",
   "skills.details.related.more": "مشاهده بیشتر",
   "skills.details.sidebar.agent.title": "این پرامپت را به ایجنت خود ارسال کنید تا این مهارت نصب شود",
-  "skills.details.sidebar.agent.useOnLobeAI": "استفاده در دستیار هوشمند پاناچت",
+  "skills.details.sidebar.agent.useOnLobeAI": "استفاده در دستیار هوشمند {{shortName}}",
   "skills.details.sidebar.directoryLayout": "چیدمان دایرکتوری",
   "skills.details.sidebar.downloadSkill": "دانلود مهارت",
   "skills.details.sidebar.installCommand": "دستور نصب",

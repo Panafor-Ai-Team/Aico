@@ -218,7 +218,7 @@ export const parseCollectionImageRef = (ref: string): string => {
   } catch {
     // Fall through to the error below.
   }
-  throw new AgentWorkRunError(`${value} is not a LobeHub file link (/f/<file id>)`, 404);
+  throw new AgentWorkRunError(`${value} is not a PanaChat file link (/f/<file id>)`, 404);
 };
 
 const isGenerationId = (id: string) => id.startsWith('gen_');

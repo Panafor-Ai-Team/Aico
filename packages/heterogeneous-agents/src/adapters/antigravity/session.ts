@@ -226,7 +226,7 @@ export class AntigravityAcpSession extends AcpAgentSession<
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
       },
-      clientInfo: { name: 'lobehub', title: 'LobeHub', version: this.options.clientVersion },
+      clientInfo: { name: 'lobehub', title: 'PanaChat', version: this.options.clientVersion },
       protocolVersion: ACP_PROTOCOL_VERSION,
     };
   }

@@ -85,7 +85,7 @@ describe('preparePiRpcInput', () => {
       vi.spyOn(cliPlugin, 'resolveLobeHubCliPluginDir').mockResolvedValue(undefined);
       await expect(
         preparePiRpcInput(buildHeterogeneousPrompt({ isNewSession, prompt: 'work' }), options),
-      ).rejects.toThrow('Cannot prepare the LobeHub skill for Pi');
+      ).rejects.toThrow('Cannot prepare the PanaChat skill for Pi');
     },
   );
 

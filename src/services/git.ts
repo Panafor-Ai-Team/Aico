@@ -1,3 +1,4 @@
+import { BRANDING_NAME } from '@lobechat/business-const';
 import type {
   GitBranchDiffPatches,
   GitFileRevertResult,
@@ -39,7 +40,7 @@ import { electronGitService } from '@/services/electron/git';
 export class DeviceGitOutdatedError extends Error {
   readonly reason = DEVICE_GIT_OUTDATED;
   constructor(what: string) {
-    super(`The device did not honour ${what}; update the LobeHub app or lh CLI on it.`);
+    super(`The device did not honour ${what}; update the ${BRANDING_NAME} app or lh CLI on it.`);
     this.name = 'DeviceGitOutdatedError';
   }
 }

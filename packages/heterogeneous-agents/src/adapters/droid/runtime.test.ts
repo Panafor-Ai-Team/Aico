@@ -27,7 +27,7 @@ describe('DroidRuntime', () => {
       profileDir: '/managed/droid',
     });
     expect(plan.args).toEqual(['--settings', '/managed/droid/settings.json', '--tag', 'keep']);
-    expect(plan.model).toBe('custom:LobeHub-Server-Default-0');
+    expect(plan.model).toBe('custom:PanaChat-Server-Default-0');
     expect(plan.operationTokenEnvKey).toBe('LOBEHUB_DROID_API_KEY');
     expect(plan.env).toEqual({ FACTORY_API_KEY: 'native-identity' });
     expect(JSON.parse(plan.profileFiles![0].content)).toEqual({
@@ -35,7 +35,7 @@ describe('DroidRuntime', () => {
         {
           apiKey: '${LOBEHUB_DROID_API_KEY}',
           baseUrl: 'https://example.test/api/v1/anthropic',
-          displayName: 'LobeHub Server Default',
+          displayName: 'PanaChat Server Default',
           maxOutputTokens: 8192,
           model: 'lobehub/vendor/model',
           noImageSupport: false,

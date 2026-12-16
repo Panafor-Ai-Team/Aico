@@ -354,7 +354,7 @@ describe('describeTokenLookup', () => {
     it('explains a run without its sign-in and rules out the machine credentials', () => {
       const report = describeTokenLookup({ status: 'agent-run' });
 
-      expect(report?.detail).toContain('passed no LobeHub sign-in');
+      expect(report?.detail).toContain('passed no PanaChat sign-in');
       expect(report?.detail).toContain("never this machine's login or API key");
       expect(report?.fix).toContain("Do not run 'lh login'");
     });
