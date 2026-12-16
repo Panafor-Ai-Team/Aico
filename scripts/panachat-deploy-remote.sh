@@ -237,13 +237,18 @@ other_slot() {
 }
 
 compose() {
+  local -a files=(-f docker-compose.panachat.yml)
+  # Persist activation outside the immutable release, only on the production host.
+  if [[ "$PANACHAT_ENV" == canary && -f "$STATE_DIR/panaken.enabled" ]]; then
+    files+=(-f docker-compose.panaken.yml)
+  fi
   (
     cd "$DEPLOY_DIR"
     docker compose \
       -p "$PANACHAT_STACK" \
       --env-file "$APP_ENV_FILE" \
       --env-file "$INFRA_ENV_FILE" \
-      -f docker-compose.panachat.yml \
+      "${files[@]}" \
       "$@"
   )
 }
@@ -251,16 +256,7 @@ compose() {
 compose_with_profile() {
   local profile="$1"
   shift
-  (
-    cd "$DEPLOY_DIR"
-    docker compose \
-      -p "$PANACHAT_STACK" \
-      --env-file "$APP_ENV_FILE" \
-      --env-file "$INFRA_ENV_FILE" \
-      -f docker-compose.panachat.yml \
-      --profile "$profile" \
-      "$@"
-  )
+  compose --profile "$profile" "$@"
 }
 
 set_image_env() {
@@ -837,6 +833,17 @@ cmd_bootstrap() {
 # 0147 replaces the workspace-wide unique index with partial indexes.
 # Both slots use one database, including while a failed rollout is unwinding.
 # The bridge understands both shapes and is the oldest safe rollback target.
+check_panaken_images() {
+  [[ "$PANACHAT_ENV" == canary && -f "$STATE_DIR/panaken.enabled" ]] || return 0
+  local image
+  for image in "$1" "$2"; do
+    if [[ -z "$image" || "$(docker image inspect --format '{{index .Config.Labels "io.panafor.panaken"}}' "$image")" != 1 ]]; then
+      err "A Panaken-capable chat and control-plane image are both required"
+      return 1
+    fi
+  done
+}
+
 check_permission_transition() {
   local active incoming label='{{index .Config.Labels "io.panafor.permission-schema"}}'
   active="$(docker inspect -f "$label" "$1")" || return 1
@@ -889,6 +896,7 @@ cmd_deploy() {
   # any slot changes, so chat and the control plane stay on one release.
   pull_with_retry "$image"
   pull_control_plane_image
+  check_panaken_images "$image" "${PANACHAT_CONTROL_PLANE_IMAGE:-}" || exit 1
   check_permission_transition "$active_svc" "$image" || exit 1
 
   export PANACHAT_IMAGE="$image"

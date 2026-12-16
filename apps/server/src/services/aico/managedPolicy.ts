@@ -5,8 +5,10 @@ import {
   type ManagedProviderId,
   OPENROUTER_AUTO_MODEL_ID,
 } from '@lobechat/business-const';
+import { isPanaken } from '@lobechat/const/panaken';
 import { ChatErrorType, type ErrorType } from '@lobechat/types';
 import { eq } from 'drizzle-orm';
+import { CHEAPVIBECODE_GENERATION_CATALOG_CARDS } from 'model-bank';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
 import { OrganizationModel } from '@/database/models/organization';
@@ -193,6 +195,28 @@ export class AicoManagedPolicy {
         throw new AicoManagedPolicyError('PERSONAL_WALLET_INACTIVE', ChatErrorType.InvalidUserKey);
       }
 
+      // `balance_micro_usd` counts deposits only; under the ledger the spendable
+      // amount is raw capacity minus settled usage and open holds. Without it,
+      // the last known usage is the floor (W1): deposits alone stay positive
+      // after an admin debit takes everything that was left. The persisted
+      // usage lags real spend, so this can only err towards letting a request
+      // through — the shadow ledger's own funds check uses the same figure.
+      const exhausted = (subject: NonNullable<typeof wallet>) =>
+        authoritative
+          ? Number(subject.rawCapacityMicroUsd ?? 0) -
+              Number(subject.rawUsedMicroUsd ?? 0) -
+              Number(subject.rawHeldMicroUsd ?? 0) <=
+            0
+          : Number(subject.balanceMicroUsd ?? 0) -
+              Math.max(0, Number(subject.settledUsageMicroUsd ?? 0)) <=
+            0;
+      if (!trialActive && exhausted(wallet)) {
+        throw new AicoManagedPolicyError(
+          'PERSONAL_FUNDS_UNAVAILABLE',
+          ChatErrorType.InvalidUserKey,
+        );
+      }
+
       const walletKeyUsable = (row: typeof wallet) =>
         Boolean(
           row?.openrouterKeyCiphertext &&
@@ -215,30 +239,15 @@ export class AicoManagedPolicy {
         }
       }
 
-      if (!sharedKey && !walletKeyUsable(wallet)) {
-        throw keyUnavailableError(repairError);
-      }
-      // `balance_micro_usd` counts deposits only; under the ledger the spendable
-      // amount is raw capacity minus settled usage and open holds. Without it,
-      // the last known usage is the floor (W1): deposits alone stay positive
-      // after an admin debit takes everything that was left. The persisted
-      // usage lags real spend, so this can only err towards letting a request
-      // through — the shadow ledger's own funds check uses the same figure.
-      const exhausted = authoritative
-        ? Number(wallet.rawCapacityMicroUsd ?? 0) -
-            Number(wallet.rawUsedMicroUsd ?? 0) -
-            Number(wallet.rawHeldMicroUsd ?? 0) <=
-          0
-        : Number(wallet.balanceMicroUsd ?? 0) -
-            Math.max(0, Number(wallet.settledUsageMicroUsd ?? 0)) <=
-          0;
-      if (exhausted && !trialActive) {
+      if (!wallet.isActive || (!trialActive && exhausted(wallet))) {
         throw new AicoManagedPolicyError(
           'PERSONAL_FUNDS_UNAVAILABLE',
           ChatErrorType.InvalidUserKey,
         );
       }
-
+      if (!sharedKey && !walletKeyUsable(wallet)) {
+        throw keyUnavailableError(repairError);
+      }
       // Narrowing only; `walletKeyUsable` above already proved it is present.
       const apiKey = sharedKey ?? (await this.decryptKey(wallet.openrouterKeyCiphertext ?? ''));
       if (!apiKey) {
@@ -349,6 +358,14 @@ export class AicoManagedPolicy {
     // Auto is the product's meta-router, not an admin-grantable team model —
     // always usable on the org wallet regardless of the team's allow-list.
     if (modelId === OPENROUTER_AUTO_MODEL_ID) return;
+    // Saved selections and the automatic image tool can bypass the picker.
+    if (
+      isPanaken() &&
+      (isDefaultAutoImageModelId(modelId) ||
+        CHEAPVIBECODE_GENERATION_CATALOG_CARDS.some((card) => card.id === modelId))
+    ) {
+      throw new AicoManagedPolicyError(`MODEL_DISABLED:${modelId}`, ChatErrorType.BadRequest);
+    }
     // Same reasoning for the product's default image generator: image
     // generation is a product feature rather than a chat-model grant, and a
     // team that never listed it would otherwise fail every image request with

@@ -105,6 +105,7 @@ COPY --link --chown=1001:1001 --from=builder /app/apps/aico-control-plane/packag
 # previous ownership. Dirs only: a tiny layer.
 RUN find /app -type d ! -user 1001 -exec chown nextjs:nodejs {} +
 
+LABEL io.panafor.panaken="1"
 USER nextjs
 EXPOSE 3020
 CMD ["node", "dist/standalone.js"]

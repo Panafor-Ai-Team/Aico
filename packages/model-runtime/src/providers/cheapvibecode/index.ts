@@ -1,3 +1,4 @@
+import { assertManagedIssuer, isPanaken, PANAKEN_ORIGIN } from '@lobechat/const/panaken';
 import { ModelProvider } from 'model-bank';
 
 import type { OpenAICompatibleFactoryOptions } from '../../core/openaiCompatible';
@@ -86,4 +87,19 @@ export const params = {
   provider: ModelProvider.CheapVibeCode,
 } satisfies OpenAICompatibleFactoryOptions;
 
-export const LobeCheapVibeCodeAI = createOpenAICompatibleRuntime(params);
+const CompatibleRuntime = createOpenAICompatibleRuntime(params);
+
+export class LobeCheapVibeCodeAI extends CompatibleRuntime {
+  constructor(options: ConstructorParameters<typeof CompatibleRuntime>[0] = {}) {
+    assertManagedIssuer(options.apiKey?.trim() || '');
+    super(
+      isPanaken()
+        ? {
+            ...options,
+            baseURL: `${PANAKEN_ORIGIN}/v1`,
+            fetchOptions: { ...options.fetchOptions, redirect: 'error' },
+          }
+        : options,
+    );
+  }
+}

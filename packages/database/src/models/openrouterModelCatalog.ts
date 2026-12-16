@@ -6,6 +6,7 @@ import {
   MANAGED_EMBEDDING_MODEL,
   MANAGED_PROVIDER_ID,
 } from '@lobechat/business-const';
+import { isPanaken } from '@lobechat/const/panaken';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AiProviderModelListItem, ModelAbilities, Pricing } from 'model-bank';
 import {
@@ -76,6 +77,10 @@ const EMBEDDING_CATALOG_CARDS: OpenRouterCatalogModelInput[] = [
 
 const managedGenerationCatalogCards = (): OpenRouterCatalogModelInput[] =>
   MANAGED_PROVIDER_ID === 'cheapvibecode' ? CHEAPVIBECODE_GENERATION_CATALOG_CARDS : [];
+
+// Keep media rows for history and rollback, even while their transport is unavailable.
+const unavailableMedia = (id: string) =>
+  isPanaken() && managedGenerationCatalogCards().some((card) => card.id === id);
 
 /**
  * Drop stored rows for models this code no longer defines. Embedding rows are
@@ -227,7 +232,7 @@ const catalogRow = (model: OpenRouterCatalogModelInput, now: Date): NewOpenroute
     displayName: displayName ?? null,
     // Only reaches the table on insert; the upsert below leaves `enabled`
     // alone so an existing row keeps whatever the admin set.
-    enabled: true,
+    enabled: !unavailableMedia(id),
     id,
     payload: {
       ...rest,
@@ -377,7 +382,7 @@ export class OpenRouterModelCatalogModel {
         const coefficient = coefficientOf(row);
         return {
           displayName: row.displayName ?? null,
-          enabled: row.enabled,
+          enabled: row.enabled && !unavailableMedia(row.id),
           id: row.id,
           publishedBp:
             Number.isFinite(coefficient) && coefficient > 0
@@ -395,7 +400,7 @@ export class OpenRouterModelCatalogModel {
     if (ids.length === 0) return 0;
 
     const now = new Date();
-    const unique = [...new Set(ids)];
+    const unique = [...new Set(ids)].filter((id) => !enabled || !unavailableMedia(id));
     const cards = [...EMBEDDING_CATALOG_CARDS, ...managedGenerationCatalogCards()].filter((card) =>
       unique.includes(card.id),
     );
@@ -440,7 +445,7 @@ export class OpenRouterModelCatalogModel {
           // The stored flag is authoritative: it is what the platform admin edits,
           // and the only thing deciding whether the site offers this model.
           // Per-user overrides still layer on top, from `ai_models`.
-          enabled: row.enabled,
+          enabled: row.enabled && !unavailableMedia(row.id),
           id: row.id,
           pricing: (row.pricing ?? undefined) as Pricing | undefined,
           releasedAt: row.releasedAt ?? undefined,
@@ -470,7 +475,9 @@ export class OpenRouterModelCatalogModel {
     // Keep the embedding and generation cards available before the first sync.
     return ensureOpenRouterModels(mapped, [
       ...EMBEDDING_PROVIDER_CARDS,
-      ...managedGenerationCatalogCards().map(toProviderCard),
+      ...managedGenerationCatalogCards()
+        .filter((card) => !unavailableMedia(card.id))
+        .map(toProviderCard),
     ]);
   };
 
@@ -493,6 +500,7 @@ export class OpenRouterModelCatalogModel {
     if (rows.length === 0) return 0;
 
     const defaultEnabled = computeDefaultEnabledOpenRouterModelIds(rows);
+    for (const id of defaultEnabled) if (unavailableMedia(id)) defaultEnabled.delete(id);
     const now = new Date();
 
     await this.db.transaction(async (tx) => {

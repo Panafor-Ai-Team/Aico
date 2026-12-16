@@ -1,7 +1,11 @@
 import { and, eq } from 'drizzle-orm';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
-import { OrganizationModel, type ReclaimBudgetSnapshot } from '@/database/models/organization';
+import {
+  OrganizationModel,
+  type ReclaimBudgetSnapshot,
+  reclaimSnapshotOf,
+} from '@/database/models/organization';
 import { users } from '@/database/schemas';
 import {
   aicoKeyOutbox,
@@ -15,9 +19,11 @@ import {
   billedUsageFromRaw,
   blendedMultiplierBp,
   type BudgetPeriod,
+  committedCycleFigures,
   confirmedUnusedMicro,
   currentCycleLimitMicroUsd,
   DEFAULT_USAGE_MULTIPLIER_BP,
+  hasRetiredCycleFunds,
   hasValidManagedKeyId,
   isPeriodScopedBudget,
   isStaleManagedKeyId,
@@ -1172,11 +1178,15 @@ export class AicoOpenRouterKeyService {
         return { created: false, keyId: null };
       }
 
+      // A provider cutover may retire a fully spent key without minting a zero-cap
+      // successor. Only capacity bought after that retirement belongs on a new key.
+      const available = this.managed.capabilities.readKeyBySecret
+        ? limitMicro - Math.max(0, Number(wallet.rawUsageBeforeKeyMicroUsd ?? 0))
+        : limitMicro;
+      if (available <= 0) return { created: false, keyId: null };
       return this.createAndPersistUserKey({
-        limitUsd,
-        // Only meaningful to a provider that reports remaining rather than
-        // usage; the OpenRouter path leaves the column alone.
-        managedKeyLimitMicroUsd: this.managed.capabilities.readKeyBySecret ? limitMicro : undefined,
+        limitUsd: microToOpenRouterLimitUsd(available),
+        managedKeyLimitMicroUsd: this.managed.capabilities.readKeyBySecret ? available : undefined,
         name: `aico-user-${userId}`,
         replacing: wallet.openrouterKeyId ?? null,
         userId,
@@ -1878,8 +1888,11 @@ export class AicoOpenRouterKeyService {
 
     // Under the ledger, spend is settled per call and open holds are committed,
     // so the key (if any) is not the source of truth.
-    if (await isLedgerAuthoritative(this.db)) {
-      const { remainingMicroUsd, usageMicroUsd } = this.ledgerCycleFigures(budget);
+    if (
+      (!budget.openrouterKeyId && hasRetiredCycleFunds(budget)) ||
+      (await isLedgerAuthoritative(this.db))
+    ) {
+      const { remainingMicroUsd, usageMicroUsd } = committedCycleFigures(budget);
       return {
         keyId: budget.openrouterKeyId ?? null,
         keyProviderId: budget.managedKeyProviderId ?? null,
@@ -2031,16 +2044,19 @@ export class AicoOpenRouterKeyService {
     // between the two calls is not credited back (FIN-031).
     if (aicoEnv.AICO_FIX_R1_FROZEN_RECLAIM && !(await isLedgerAuthoritative(this.db))) {
       const budget = await this.orgModel.getMemberBudgetForOrg(params);
-      if (!budget?.openrouterKeyId) return null;
+      if (!budget) return null;
+      if (!budget.openrouterKeyId) {
+        if (!hasRetiredCycleFunds(budget)) return null;
+        const { remainingMicroUsd, usageMicroUsd } = committedCycleFigures(budget);
+        return {
+          expected: reclaimSnapshotOf(budget),
+          remainingMicroUsd:
+            remainingMicroUsd + Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
+          usageMicroUsd,
+        };
+      }
       const keyed = { ...budget, openrouterKeyId: budget.openrouterKeyId };
-      const expected: ReclaimBudgetSnapshot | undefined = aicoEnv.AICO_FIX_SA_RECLAIM_GUARD
-        ? {
-            ledgerEpoch: Number(budget.ledgerEpoch ?? 0),
-            openrouterKeyId: budget.openrouterKeyId,
-            pendingPeriodAmountMicroUsd: Number(budget.pendingPeriodAmountMicroUsd ?? 0),
-            periodAmountMicroUsd: Number(budget.periodAmountMicroUsd ?? 0),
-          }
-        : undefined;
+      const expected = aicoEnv.AICO_FIX_SA_RECLAIM_GUARD ? reclaimSnapshotOf(budget) : undefined;
 
       const freeze = () =>
         this.disableManagedKey(
@@ -2309,26 +2325,6 @@ export class AicoOpenRouterKeyService {
     return Math.max(0, Number(budget.usageBaselineMicroUsd ?? 0));
   };
 
-  /**
-   * Cycle figures from ledger columns: settled spend plus open holds count as
-   * used, so a refund never hands back money an in-flight call may still spend.
-   */
-  private ledgerCycleFigures = (budget: {
-    heldMicroUsd?: number | null;
-    periodAmountMicroUsd?: number | null;
-    reservedMicroUsd?: number | null;
-    settledUsageMicroUsd?: number | null;
-  }): { remainingMicroUsd: number; usageMicroUsd: number } => {
-    const cycle = currentCycleLimitMicroUsd(budget);
-    const committed =
-      Math.max(0, Number(budget.settledUsageMicroUsd ?? 0)) +
-      Math.max(0, Number(budget.heldMicroUsd ?? 0));
-    return {
-      remainingMicroUsd: Math.max(0, cycle - committed),
-      usageMicroUsd: Math.min(cycle, committed),
-    };
-  };
-
   settleMemberPeriod = async (
     orgMemberId: string,
   ): Promise<{
@@ -2341,7 +2337,7 @@ export class AicoOpenRouterKeyService {
     if (!budget) return null;
 
     if (await isLedgerAuthoritative(this.db)) {
-      const figures = this.ledgerCycleFigures(budget);
+      const figures = committedCycleFigures(budget);
       // The money figures are the ledger's, but the key is still the thing that
       // meters the next cycle. A provider whose counters do not reset (CVC) keeps
       // counting across the boundary, so the new cycle has to start from where the
@@ -2366,7 +2362,11 @@ export class AicoOpenRouterKeyService {
       };
     }
 
-    if (!budget.openrouterKeyId) return null;
+    if (!budget.openrouterKeyId) {
+      return hasRetiredCycleFunds(budget)
+        ? { nextCycleBaselineMicroUsd: 0, ...committedCycleFigures(budget) }
+        : null;
+    }
 
     const info = await this.readFrozenMemberKeyInfo({
       managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
@@ -2467,13 +2467,12 @@ export class AicoOpenRouterKeyService {
       };
     }
 
-    // No key was ever provisioned, so no spend was ever possible through us.
-    // That is a known zero, not an unknown — the wallet is fully spendable.
+    // Retiring the last key does not erase a wallet's prior metered spend.
     if (!wallet.openrouterKeyId) {
       return {
-        remainingMicroUsd: Math.max(0, balanceMicroUsd),
+        remainingMicroUsd: Math.max(0, balanceMicroUsd - lastSettledMicroUsd),
         usageKnown: true,
-        usageMicroUsd: 0,
+        usageMicroUsd: lastSettledMicroUsd,
       };
     }
 

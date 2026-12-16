@@ -199,7 +199,7 @@ export class AicoUsageLedgerModel {
               eq(memberBudgets.isActive, true),
               eq(memberBudgets.renewalStatus, 'active'),
               lt(memberBudgets.openHolds, maxOpen),
-              sql`(CASE WHEN ${memberBudgets.periodAmountMicroUsd} > 0 THEN ${memberBudgets.periodAmountMicroUsd} ELSE ${memberBudgets.reservedMicroUsd} END) - GREATEST(${memberBudgets.settledUsageMicroUsd}, 0) - ${memberBudgets.heldMicroUsd} >= ${holdBilled}`,
+              sql`(CASE WHEN ${memberBudgets.periodAmountMicroUsd} > 0 THEN ${memberBudgets.periodAmountMicroUsd} ELSE GREATEST(0, ${memberBudgets.reservedMicroUsd} - COALESCE(${memberBudgets.pendingPeriodAmountMicroUsd}, 0)) END) - GREATEST(${memberBudgets.settledUsageMicroUsd}, 0) - ${memberBudgets.heldMicroUsd} >= ${holdBilled}`,
             ),
           )
           .returning({ ledgerEpoch: memberBudgets.ledgerEpoch });

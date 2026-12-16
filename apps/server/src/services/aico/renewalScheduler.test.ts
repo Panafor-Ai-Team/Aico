@@ -124,6 +124,55 @@ describe('processDueRenewals (AICO-140)', () => {
       })),
     }) as unknown as AicoOpenRouterKeyService;
 
+  it.each([0, 1])('restores the unfunded renewal after a temporary cap of $%d', async (cap) => {
+    const { member, org } = await setupDailyBudget({ capUsd: 5, orgWalletUsd: 20 });
+    await serverDB
+      .update(memberBudgets)
+      .set({
+        periodAmountMicroUsd: usd(cap),
+        renewalAmountMicroUsd: usd(5),
+        reservedMicroUsd: usd(cap),
+      })
+      .where(eq(memberBudgets.orgMemberId, member.id));
+
+    const dashboard = await orgModel.getOrgDashboardStats(org.id);
+    expect(dashboard.grossNextRenewalMicroUsd).toBe(usd(5));
+    expect(dashboard.allocatedMicroUsd).toBe(usd(cap));
+    const keyService = mockKeyService({ remainingMicroUsd: usd(cap), usageMicroUsd: 0 });
+    const [result] = await processDueRenewals(serverDB, { keyService });
+    expect(result.status).toBe('funded');
+    expect((await orgModel.getById(org.id))?.walletBalanceMicroUsd).toBe(usd(10 + cap));
+    expect(await orgModel.getMemberBudget(member.id)).toMatchObject({
+      periodAmountMicroUsd: usd(5),
+      renewalAmountMicroUsd: null,
+      reservedMicroUsd: usd(5),
+      settledUsageMicroUsd: 0,
+    });
+  });
+
+  it('does not fund a cleared cycle for free without sufficient renewal money', async () => {
+    const { member, org } = await setupDailyBudget({ capUsd: 5, orgWalletUsd: 5 });
+    await serverDB
+      .update(memberBudgets)
+      .set({
+        openrouterKeyId: null,
+        openrouterKeyCiphertext: null,
+        periodAmountMicroUsd: 0,
+        renewalAmountMicroUsd: usd(5),
+        reservedMicroUsd: 0,
+      })
+      .where(eq(memberBudgets.orgMemberId, member.id));
+    const keyService = mockKeyService({ remainingMicroUsd: 0, usageMicroUsd: 0 });
+    const [result] = await processDueRenewals(serverDB, { keyService });
+    expect(result.status).toBe('failed');
+    expect((await orgModel.getById(org.id))?.walletBalanceMicroUsd).toBe(0);
+    expect(await orgModel.getMemberBudget(member.id)).toMatchObject({
+      periodAmountMicroUsd: 0,
+      renewalAmountMicroUsd: usd(5),
+      reservedMicroUsd: 0,
+    });
+  });
+
   it('non-rollover: cap $5 spent $3 → org pays ~$3 and member returns to $5', async () => {
     const { member, org } = await setupDailyBudget({
       capUsd: 5,

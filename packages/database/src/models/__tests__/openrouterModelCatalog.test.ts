@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTestDB } from '../../core/getTestDB';
 import {
@@ -24,6 +24,27 @@ beforeEach(async () => {
 }, 30_000);
 
 describe('OpenRouterModelCatalogModel', () => {
+  it('keeps the embedding and chat but suppresses bundled media on Panaken across syncs', async () => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      for (const sync of [false, true]) {
+        if (sync)
+          await catalog.replaceCatalog({
+            models: [{ id: 'glm-5.3-flash', type: 'chat' }],
+            triggeredBy: 'test',
+          });
+        const models = await catalog.listAsProviderModels();
+        expect(models.find((m) => m.id === 'google/gemini-embedding-2')?.enabled).toBe(true);
+        if (sync) expect(models.find((m) => m.id === 'glm-5.3-flash')?.enabled).toBe(true);
+        expect(
+          models.filter((m) => m.enabled && ['image', 'video', 'asr'].includes(m.type ?? '')),
+        ).toEqual([]);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('lists pricing rows with the output cap kept in the payload', async () => {
     await catalog.replaceCatalog({
       models: [

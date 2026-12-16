@@ -43,12 +43,101 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   vi.unstubAllGlobals();
   process.env.AICO_CONTROL_PLANE_SERVICE_TOKEN = prevServiceToken;
   process.env.CHEAPVIBECODE_MANAGEMENT_API_KEY = prevCvcKey;
 });
 
 describe('/internal/cheapvibecode', () => {
+  describe('Panaken management', () => {
+    const secret = (letter: string) => ['pana', letter.repeat(60)].join('-');
+    const post = (path: string, body: unknown) =>
+      call(path, { body: JSON.stringify(body), method: 'POST' });
+    beforeEach(() => {
+      vi.stubEnv('AICO_PANAKEN', '1');
+      process.env.CHEAPVIBECODE_MANAGEMENT_API_KEY = secret('a');
+    });
+
+    it('routes key edits only to Panaken and rejects old CVC keys', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          meta: { is_active: false, token_limit: 100, tokens_used: 2 },
+        }),
+      );
+      const edit = (key: string) => post('/v1/keys/edit', { active: false, key });
+      expect((await edit('sk-cvc-member')).status).toBe(400);
+      expect((await edit(secret('a'))).status).toBe(403);
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect((await edit(secret('b'))).status).toBe(200);
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://panaken.vercel.app/v1/keys/edit',
+        expect.objectContaining({ redirect: 'error' }),
+      );
+    });
+
+    it('reads total wallet funds including delegated credits, with the issuer conversion', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          balance: 5_000_000,
+          credits_per_usd: 20_000_000,
+          key: { is_primary: true },
+          wallet_available_credits: 40_000_000,
+        }),
+      );
+      expect(await (await call('/v1/balance')).json()).toEqual({ balanceUsd: 2 });
+    });
+
+    it.each([null, 101, 99])(
+      'withholds and freezes a mint with incorrect cap %s',
+      async (tokenLimit) => {
+        fetchMock
+          .mockResolvedValueOnce(
+            jsonResponse({
+              key: secret('b'),
+              meta: {
+                id: 'subject',
+                is_active: true,
+                is_primary: false,
+                token_limit: tokenLimit,
+                tokens_used: 0,
+              },
+            }),
+          )
+          .mockResolvedValueOnce(
+            jsonResponse({ meta: { is_active: false, token_limit: tokenLimit, tokens_used: 0 } }),
+          );
+        const res = await post('/v1/keys', { name: 'test', token_limit: 100 });
+        expect(res.status).toBe(502);
+        expect(await res.text()).not.toContain(secret('b'));
+        expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+          active: false,
+          key: secret('b'),
+        });
+      },
+    );
+
+    it('accepts only a fresh, finite inference key', async () => {
+      fetchMock.mockResolvedValue(
+        jsonResponse({
+          key: secret('b'),
+          meta: {
+            id: 'subject',
+            is_active: true,
+            is_primary: false,
+            token_limit: 100,
+            tokens_used: 0,
+          },
+        }),
+      );
+      const res = await post('/v1/keys', { name: 'test', token_limit: 100 });
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({
+        meta: { id: 'subject', token_limit: 100, tokens_used: 0 },
+      });
+    });
+  });
+
   it('refuses an unauthenticated request before touching the primary key', async () => {
     const res = await createCheapVibeCodeInternalApp().request(
       new Request('http://control.test/v1/balance'),

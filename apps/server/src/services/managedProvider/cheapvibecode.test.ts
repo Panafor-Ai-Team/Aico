@@ -58,6 +58,72 @@ describe('CVC token <-> USD conversion', () => {
   });
 });
 
+describe('Panaken delegated key balances', () => {
+  const credential = { apiKey: ['pana', 'a'.repeat(60)].join('-'), hash: 'delegated', limitUsd: 1 };
+  const client = new HttpCheapVibeCodeClient(['pana', 'b'.repeat(60)].join('-'));
+  beforeEach(() => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it('uses the key counter even if pool availability is lower, preserving the credit scale', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        balance: 0,
+        credits_per_usd: 20_000_000,
+        key: { is_primary: false },
+        remaining_credits: 15_000_000,
+      }),
+    );
+    expect(await client.getKey(credential)).toMatchObject({ limitRemaining: 0.75, usage: 0.25 });
+    expect(usdToCvcTokens(1)).toBe(20_000_000);
+  });
+  it('rejects a changed rate and never submits a retired credential to the new issuer', async () => {
+    await expect(client.getKey({ ...credential, apiKey: 'sk-cvc-member' })).rejects.toThrow();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fetchMock.mockResolvedValue(
+      jsonResponse({
+        balance: 0,
+        credits_per_usd: 25_000_000,
+        key: { is_primary: false },
+        remaining_credits: 15_000_000,
+      }),
+    );
+    await expect(client.getKey(credential)).rejects.toThrow(/conversion/);
+  });
+  it('keeps integral micro-USD limits exact without rounding up partial credits', () => {
+    expect(usdToCvcTokens(35 / 1_000_000)).toBe(700);
+    expect(usdToCvcTokens(699.9 / 20_000_000)).toBe(699);
+  });
+  it.each([{}, { meta: { is_active: true, token_limit: 100, tokens_used: 0 } }, null])(
+    'fails closed on a missing or contradictory freeze acknowledgement %j',
+    async (response) => {
+      fetchMock.mockResolvedValue(
+        response === null ? new Response('invalid') : jsonResponse(response),
+      );
+      await expect(
+        client.editKey({ key: credential.apiKey, active: false }),
+      ).rejects.toBeInstanceOf(CheapVibeCodeAmbiguousEditError);
+    },
+  );
+  it('rejects a resize if the issuer did not apply the new cap', async () => {
+    fetchMock.mockImplementation(async () =>
+      jsonResponse({ meta: { is_active: true, token_limit: 100, tokens_used: 0 } }),
+    );
+    await expect(
+      client.resizeKey({ ...credential, active: true, limitUsd: 1 }),
+    ).rejects.toBeInstanceOf(CheapVibeCodeAmbiguousEditError);
+  });
+  it('treats lost creation responses as ambiguous and never repeats the mint', async () => {
+    fetchMock.mockRejectedValue(new Error('timeout'));
+    await expect(client.createKey({ limitUsd: 1, name: 'test' })).rejects.toBeInstanceOf(
+      CheapVibeCodeAmbiguousEditError,
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('HttpCheapVibeCodeClient', () => {
   const client = () => new HttpCheapVibeCodeClient('sk-cvc-primary');
 
@@ -460,7 +526,10 @@ describe('HttpCheapVibeCodeClient', () => {
     fetchMock.mockResolvedValue(jsonResponse({ error: { code: 'invalid_api_key' } }, 401));
 
     await expect(client().getKey({ apiKey: 'sk-cvc-member', hash: 'h' })).rejects.toThrow('401');
-    expect(warn).toHaveBeenCalledWith('[cheapvibecode] API error', expect.objectContaining({ status: 401 }));
+    expect(warn).toHaveBeenCalledWith(
+      '[cheapvibecode] API error',
+      expect.objectContaining({ status: 401 }),
+    );
     warn.mockRestore();
   });
 

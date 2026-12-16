@@ -14,6 +14,7 @@
     "./imageRef": "./src/imageRef.ts",
     "./mcpApp": "./src/mcpApp.ts",
     "./mediaRef": "./src/mediaRef.ts",
+    "./panaken": "./src/panaken.ts",
     "./plugin": "./src/plugin.ts",
     "./rbac": "./src/rbac.ts",
     "./url": "./src/url.ts",

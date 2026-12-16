@@ -1,3 +1,9 @@
+import {
+  assertManagedIssuer,
+  isPanaken,
+  PANAKEN_CREDITS_PER_USD,
+  PANAKEN_ORIGIN,
+} from '@lobechat/const/panaken';
 import type { ChatModelCard, Pricing } from 'model-bank';
 
 import { processMultiProviderModelList } from '../../utils/modelParse';
@@ -15,6 +21,7 @@ import type { CheapVibeCodeModelCard, CheapVibeCodeModelsResponse } from './type
 export const DEFAULT_CVC_TOKENS_PER_USD = 25_000_000;
 
 const tokensPerUsd = (): number => {
+  if (isPanaken()) return PANAKEN_CREDITS_PER_USD;
   const configured = Number(process.env.AICO_CVC_TOKENS_PER_USD);
   return Number.isFinite(configured) && configured > 0 ? configured : DEFAULT_CVC_TOKENS_PER_USD;
 };
@@ -43,7 +50,7 @@ export const cvcMultiplierToPricing = (
 };
 
 export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
-  const contextWindowTokens = Number(model.context_window);
+  const contextWindowTokens = Number(model.context_window ?? model.context_length);
   const maxOutput = Number(model.max_output_tokens);
   const supportsReasoning = model.supports_reasoning === true;
 
@@ -87,13 +94,17 @@ export const fetchCheapVibeCodeModels = async ({
   // plain object. `apiKey` is `string | null` on the SDK client.
   client: { apiKey?: string | null; baseURL?: string | null };
 }): Promise<ChatModelCard[]> => {
-  const baseURL = (client.baseURL || 'https://ru.cheapvibecode.ru/v1').replace(/\/$/, '');
+  assertManagedIssuer(client.apiKey ?? '');
+  const baseURL = isPanaken()
+    ? `${PANAKEN_ORIGIN}/v1`
+    : (client.baseURL || 'https://ru.cheapvibecode.ru/v1').replace(/\/$/, '');
   const response = await fetch(`${baseURL}/models`, {
     headers: {
       ...(client.apiKey ? { Authorization: `Bearer ${client.apiKey}` } : {}),
       'Content-Type': 'application/json',
     },
     method: 'GET',
+    redirect: 'error',
   });
 
   if (!response.ok) {

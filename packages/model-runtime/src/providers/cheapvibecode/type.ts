@@ -9,6 +9,7 @@
 export interface CheapVibeCodeModelCard {
   /** Coefficient before any speed tier is applied. */
   base_multiplier?: number | null;
+  context_length?: number | null;
   context_window?: number | null;
   created?: number | null;
   description?: string | null;

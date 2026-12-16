@@ -8,8 +8,8 @@ import {
   OpenRouterModelCatalogModel,
 } from '@/database/models/openrouterModelCatalog';
 import type { LobeChatDatabase } from '@/database/type';
-import { aicoEnv } from '@/envs/aico';
 import { getManagedProviderClient } from '@/server/services/managedProvider';
+import { tokensPerUsd } from '@/server/services/managedProvider/cheapvibecode';
 
 const toAbilities = (model: ChatModelCard): ModelAbilities => {
   const abilities: ModelAbilities = {};
@@ -84,7 +84,7 @@ export class OpenRouterModelCatalogSyncService {
 
   /** Per-model published coefficients for the admin model table. */
   listCatalogCoefficients = async () => {
-    return this.catalog.listCoefficients({ tokensPerUsd: aicoEnv.AICO_CVC_TOKENS_PER_USD });
+    return this.catalog.listCoefficients({ tokensPerUsd: tokensPerUsd() });
   };
 
   /** Choose which catalog models the site offers. */

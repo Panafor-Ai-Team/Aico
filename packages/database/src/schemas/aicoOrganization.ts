@@ -282,8 +282,10 @@ export const memberBudgets = pgTable(
     orgMemberId: text('org_member_id')
       .references(() => organizationMembers.id, { onDelete: 'cascade' })
       .notNull(),
-    /** Configured period amount in micro-USD (gross renewal). */
+    /** Funded current cycle amount. Also the default renewal unless overridden. */
     periodAmountMicroUsd: bigint('period_amount_micro_usd', { mode: 'number' }).notNull(),
+    /** Unfunded renewal default after a one-cycle adjustment. Pending funds take priority. */
+    renewalAmountMicroUsd: bigint('renewal_amount_micro_usd', { mode: 'number' }),
     /** Product periods: daily | weekly | monthly. Legacy `total` grandfathered until reclaim. */
     period: text('period').notNull().default('total'),
     /** OpenRouter limit_reset mirror: daily | weekly | monthly | null */
@@ -291,9 +293,7 @@ export const memberBudgets = pgTable(
     currentPeriodStart: timestamptz('current_period_start'),
     currentPeriodEnd: timestamptz('current_period_end'),
     nextRenewalAt: timestamptz('next_renewal_at'),
-    /**
-     * active | renewal_pending | renewal_failed | disabled | settled
-     */
+    /** active | renewal_pending | renewal_failed | disabled | settled */
     renewalStatus: text('renewal_status').notNull().default('active'),
     reservedMicroUsd: bigint('reserved_micro_usd', { mode: 'number' }).notNull().default(0),
     settledUsageMicroUsd: bigint('settled_usage_micro_usd', { mode: 'number' })

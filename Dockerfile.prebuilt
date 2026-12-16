@@ -4,7 +4,7 @@
 #   docker build -f Dockerfile.prebuilt -t aico/lobehub:local .
 
 FROM node:24-slim
-LABEL io.panafor.permission-schema="member"
+LABEL io.panafor.permission-schema="member" io.panafor.panaken="1"
 
 WORKDIR /app
 

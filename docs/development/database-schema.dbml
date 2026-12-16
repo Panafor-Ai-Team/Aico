@@ -1410,6 +1410,7 @@ table member_budgets {
   org_id text [not null]
   org_member_id text [not null]
   period_amount_micro_usd bigint [not null]
+  renewal_amount_micro_usd bigint
   period text [not null, default: 'total']
   openrouter_limit_reset text
   current_period_start "timestamp with time zone"

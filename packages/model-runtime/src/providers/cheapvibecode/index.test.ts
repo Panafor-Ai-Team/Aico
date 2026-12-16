@@ -4,6 +4,22 @@ import { describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CVC_AUTO_ROUTE, LobeCheapVibeCodeAI, params } from './index';
 
 describe('LobeCheapVibeCodeAI', () => {
+  it('pins Panaken credentials to the chat origin and blocks cross-issuer use', async () => {
+    const apiKey = ['pana', 'a'.repeat(60)].join('-');
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      expect(() => new LobeCheapVibeCodeAI({ apiKey: 'sk-cvc-retired' })).toThrow();
+      const runtime = new LobeCheapVibeCodeAI({
+        apiKey,
+        baseURL: 'https://ru.cheapvibecode.ru/v1',
+      });
+      expect(runtime.client.baseURL).toBe('https://panaken.vercel.app/v1');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+    expect(() => new LobeCheapVibeCodeAI({ apiKey })).toThrow();
+  });
+
   // The usage ledger's hold assumes the upstream never produces more than the
   // injected output cap, so the cap must reach the request body unchanged.
   it.each(['responses', 'chatCompletion'] as const)(

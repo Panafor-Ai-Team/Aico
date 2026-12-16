@@ -130,6 +130,25 @@ pull_with_retry "$CP:abc1234" >"$tmp/out.log" 2>&1 || fail "a present image must
 [[ ! -e "$tmp/pulls" ]] || fail "a present commit-tagged image must not be pulled"
 grep -q 'already on this host' "$tmp/out.log" || fail "skipped pull must say so: $(cat "$tmp/out.log")"
 
+# The Panaken credential mount must never be inherited by Preview.
+(
+  docker() { echo "$*"; }
+  mkdir -p "$STATE_DIR"
+  [[ "$(compose config)" != *docker-compose.panaken.yml* ]] || fail 'unrequested switch'
+  touch "$STATE_DIR/panaken.enabled"
+  [[ "$(compose config)" == *docker-compose.panaken.yml* ]] || fail 'missing management overlay'
+  [[ "$(compose_with_profile slot-blue config)" == *docker-compose.panaken.yml* ]] || fail 'missing chat overlay'
+  PANACHAT_ENV=preview
+  [[ "$(compose config)" != *docker-compose.panaken.yml* ]] || fail 'production overlay in Preview'
+  PANACHAT_ENV=canary
+  docker() { [[ "$*" == *legacy* ]] && echo '<no value>' || echo '1'; }
+  check_panaken_images current current || fail 'current release rejected'
+  if check_panaken_images current legacy 2>/dev/null; then fail 'legacy control image'; fi
+  if check_panaken_images legacy current 2>/dev/null; then fail 'legacy app image'; fi
+  if check_panaken_images current '' 2>/dev/null; then fail 'missing control image'; fi
+  rm "$STATE_DIR/panaken.enabled"
+) || fail "provider deployment isolation"
+
 # 3c. A moving tag (:canary) is pulled even when present.
 reset_fake
 echo "$CP:canary" >"$tmp/present"
