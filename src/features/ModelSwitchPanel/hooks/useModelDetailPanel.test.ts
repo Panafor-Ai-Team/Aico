@@ -9,21 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 
 import { useModelDetailPanel } from './useModelDetailPanel';
-import { useModelDetailSectionsStore } from './useModelDetailSections';
 
-const {
-  globalState,
-  updateExpandedKeysMock,
-  useBusinessModelPricingMock,
-  useEnabledChatModelsMock,
-} = vi.hoisted(() => ({
-  globalState: {
-    status: {
-      modelDetailPanelExpandedKeys: ['pricing'],
-    },
-    updateModelDetailPanelExpandedKeys: vi.fn(),
-  },
-  updateExpandedKeysMock: vi.fn(),
+const { useBusinessModelPricingMock, useEnabledChatModelsMock } = vi.hoisted(() => ({
   useBusinessModelPricingMock: vi.fn(),
   useEnabledChatModelsMock: vi.fn(),
 }));
@@ -34,17 +21,6 @@ vi.mock('@/hooks/useEnabledChatModels', () => ({
 
 vi.mock('@/business/client/hooks/useBusinessModelPricing', () => ({
   useBusinessModelPricing: useBusinessModelPricingMock,
-}));
-
-vi.mock('@/store/global', () => ({
-  useGlobalStore: (selector: (state: typeof globalState) => unknown) => selector(globalState),
-}));
-
-vi.mock('@/store/global/selectors', () => ({
-  systemStatusSelectors: {
-    modelDetailPanelExpandedKeys: (state: typeof globalState) =>
-      state.status.modelDetailPanelExpandedKeys,
-  },
 }));
 
 const translations: Record<string, string> = {};
@@ -148,10 +124,6 @@ const renderModelDetailPanelHook = (
 
 describe('useModelDetailPanel', () => {
   beforeEach(() => {
-    useModelDetailSectionsStore.setState({ openKeys: [] });
-    globalState.status.modelDetailPanelExpandedKeys = [];
-    globalState.updateModelDetailPanelExpandedKeys = updateExpandedKeysMock;
-    updateExpandedKeysMock.mockReset();
     useEnabledChatModelsMock.mockReturnValue([]);
     useBusinessModelPricingMock.mockReturnValue(({ pricing }: { pricing?: Pricing }) => pricing);
   });
@@ -250,15 +222,18 @@ describe('useModelDetailPanel', () => {
     expect(result.current.hasAbilities).toBe(true);
   });
 
-  it('keeps abilities open for the session and persists the rating section', () => {
-    const { result } = renderModelDetailPanelHook();
+  it('starts closed and never shares clicks across popups', () => {
+    const first = renderModelDetailPanelHook();
+    expect(first.result.current.expandedKeys).toEqual([]);
+    act(() => first.result.current.handleExpandedChange(['abilities', 'context']));
+    expect(first.result.current.expandedKeys).toEqual(['abilities', 'context']);
+    expect(first.result.current.isAbilitiesExpanded).toBe(true);
 
-    act(() => {
-      result.current.handleExpandedChange(['abilities', 'rating']);
-    });
-
-    expect(result.current.isAbilitiesExpanded).toBe(true);
-    expect(useModelDetailSectionsStore.getState().openKeys).toEqual(['abilities']);
-    expect(updateExpandedKeysMock).toHaveBeenCalledWith(['rating']);
+    const second = renderModelDetailPanelHook({ modelId: 'other-model' });
+    expect(second.result.current.expandedKeys).toEqual([]);
+    act(() => first.result.current.handleExpandedChange([]));
+    expect(first.result.current.expandedKeys).toEqual([]);
+    first.unmount();
+    expect(renderModelDetailPanelHook().result.current.expandedKeys).toEqual([]);
   });
 });

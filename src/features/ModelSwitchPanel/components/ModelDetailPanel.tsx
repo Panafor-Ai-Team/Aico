@@ -146,7 +146,7 @@ interface ModelDetailPanelProps {
   provider?: string;
 }
 
-const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
+const ModelDetailContent: FC<ModelDetailPanelProps> = memo(
   ({ model: modelId, provider, enabledList: enabledListProp, pricingMode }) => {
     const { t } = useTranslation(['components', 'models']);
     const {
@@ -310,14 +310,20 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
 
             {/* Context Length */}
             {contextWindowLabel && (
-              <AccordionItem disabled value="context">
-                <AccordionHeader style={{ paddingBlock: 6, paddingInline: 8 }}>
-                  <Flexbox horizontal align={'center'} flex={1} gap={8}>
-                    <SectionAccent color={cssVar.blue} />
-                    <span className={styles.titleText}>{t('ModelSwitchPanel.detail.context')}</span>
-                  </Flexbox>
-                  <span className={styles.actionText}>{contextWindowLabel}</span>
+              <AccordionItem value="context">
+                <AccordionHeader>
+                  <AccordionTrigger style={{ paddingBlock: 6, paddingInline: 8 }}>
+                    <Flexbox horizontal align={'center'} gap={8}>
+                      <SectionAccent color={cssVar.blue} />
+                      <span className={styles.titleText}>
+                        {t('ModelSwitchPanel.detail.context')}
+                      </span>
+                    </Flexbox>
+                  </AccordionTrigger>
                 </AccordionHeader>
+                <AccordionPanel>
+                  <div className={styles.row}>{contextWindowLabel}</div>
+                </AccordionPanel>
               </AccordionItem>
             )}
 
@@ -492,6 +498,11 @@ const ModelDetailPanel: FC<ModelDetailPanelProps> = memo(
   },
 );
 
-ModelDetailPanel.displayName = 'ModelDetailPanel';
+ModelDetailContent.displayName = 'ModelDetailContent';
+
+// A submenu can reuse its popup when the hovered model or provider changes.
+const ModelDetailPanel: FC<ModelDetailPanelProps> = (props) => (
+  <ModelDetailContent {...props} key={JSON.stringify([props.provider, props.model])} />
+);
 
 export default ModelDetailPanel;

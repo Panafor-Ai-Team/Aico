@@ -3,12 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { merge } from '@/utils/merge';
 
 import type { GlobalState } from '../initialState';
-import {
-  DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS,
-  INITIAL_STATUS,
-  initialState,
-  MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
-} from '../initialState';
+import { DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS, INITIAL_STATUS, initialState } from '../initialState';
 import {
   DEFAULT_SIDEBAR_ITEMS,
   readOverridableField,
@@ -174,56 +169,6 @@ describe('systemStatusSelectors', () => {
     it('clamps a persisted value above the server cap', () => {
       const s: GlobalState = merge(initialState, { status: { topicPageSize: 140 } });
       expect(systemStatusSelectors.topicPageSize(s)).toBe(100);
-    });
-  });
-
-  describe('modelDetailPanelExpandedKeys', () => {
-    it('should expand the persisted sections by default', () => {
-      const s: GlobalState = {
-        ...initialState,
-        status: {
-          ...initialState.status,
-          modelDetailPanelCollapsedKeys: undefined,
-        },
-      };
-
-      expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).toEqual(
-        MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
-      );
-    });
-
-    it('should exclude collapsed keys stored by the user', () => {
-      const s: GlobalState = merge(initialState, {
-        status: {
-          modelDetailPanelCollapsedKeys: ['rating'],
-        },
-      });
-
-      expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).toEqual(['config']);
-    });
-
-    it('should never expand abilities or pricing from persisted state', () => {
-      // they always start collapsed; a stored empty collapsed list must not open them
-      const s: GlobalState = merge(initialState, {
-        status: { modelDetailPanelCollapsedKeys: [] },
-      });
-
-      expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).not.toContain('abilities');
-      expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).not.toContain('pricing');
-    });
-
-    it('should ignore a legacy persisted expanded-keys array and keep new sections expanded', () => {
-      // before the collapsed-keys migration, an expanded-keys array persisted prior to the
-      // rating section shipping kept it collapsed forever — the legacy field must be inert
-      const s: GlobalState = merge(initialState, {
-        status: {
-          modelDetailPanelExpandedKeys: ['pricing', 'config'],
-        } as never,
-      });
-
-      expect(systemStatusSelectors.modelDetailPanelExpandedKeys(s)).toEqual(
-        MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
-      );
     });
   });
 

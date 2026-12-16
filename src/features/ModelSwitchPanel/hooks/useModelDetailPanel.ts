@@ -29,7 +29,7 @@ import type {
   TieredPricingUnit,
 } from 'model-bank';
 import { isReasoningBilledTwice } from 'model-bank/utils';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
@@ -40,15 +40,11 @@ import {
 } from '@/features/AicoBilling/piToken';
 import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 import { useEnabledChatModels } from '@/hooks/useEnabledChatModels';
-import { useGlobalStore } from '@/store/global';
-import type { ModelDetailPanelExpandedKey } from '@/store/global/initialState';
-import { systemStatusSelectors } from '@/store/global/selectors';
 import type { EnabledProviderWithModels } from '@/types/aiProvider';
 import { formatTokenNumber } from '@/utils/format';
 import { formatPriceByCurrency, getOriginalUnitRateByName, getUnitRateByName } from '@/utils/index';
 
 import type { PricingMode } from '../types';
-import { splitExpandedKeys, useModelDetailSectionsStore } from './useModelDetailSections';
 
 export interface FormattedUnitPrice {
   current: string;
@@ -384,14 +380,7 @@ export const useModelDetailPanel = ({
     return providerData?.children.find((m) => m.id === modelId);
   }, [enabledList, modelId, provider]);
 
-  const persistedExpandedKeys = useGlobalStore(systemStatusSelectors.modelDetailPanelExpandedKeys);
-  const sessionOpenKeys = useModelDetailSectionsStore((s) => s.openKeys);
-  const setSessionOpenKeys = useModelDetailSectionsStore((s) => s.setOpenKeys);
-  const expandedKeys = useMemo(
-    () => [...persistedExpandedKeys, ...sessionOpenKeys],
-    [persistedExpandedKeys, sessionOpenKeys],
-  );
-  const updateExpandedKeys = useGlobalStore((s) => s.updateModelDetailPanelExpandedKeys);
+  const [expandedKeys, handleExpandedChange] = useState<unknown[]>([]);
   const applyBusinessModelPricing = useBusinessModelPricing();
   const applyBusinessModelRating = useBusinessModelRating();
 
@@ -534,16 +523,6 @@ export const useModelDetailPanel = ({
   const isPiAmountUnit = useCallback(
     (unit: PricingUnit['unit']) => isCreditPricing && !isTokenUnit(unit),
     [isCreditPricing],
-  );
-
-  const handleExpandedChange = useCallback(
-    (keys: unknown[]) => {
-      const { persisted, session } = splitExpandedKeys(keys as ModelDetailPanelExpandedKey[]);
-
-      updateExpandedKeys(persisted);
-      setSessionOpenKeys(session);
-    },
-    [setSessionOpenKeys, updateExpandedKeys],
   );
 
   const contextWindowLabel = useMemo(() => {

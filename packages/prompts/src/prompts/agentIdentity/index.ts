@@ -1,3 +1,5 @@
+import { agentDisplayName } from '@lobechat/types';
+
 import { escapeXmlContent } from '../search/xmlEscape';
 
 export interface AgentIdentityContext {
@@ -11,18 +13,18 @@ export interface AgentIdentityContext {
  * The agent's own identity, injected into the system message so the model can
  * answer "who are you?" with the name the user actually gave it — instead of
  * falling back to the product or model name. `name` is the personal name and
- * wins as the primary label; `title` is the role (mirrors `agentDisplayName`).
+ * wins as the primary label; `title` is the role.
  *
  * Deliberately does NOT constrain persona beyond the label: a custom
  * `systemRole` still owns tone and behavior, this only pins the identity facts
  * that live outside the prompt text.
  */
 export const agentIdentityPrompt = ({ name, title }: AgentIdentityContext): string => {
+  const label = agentDisplayName({ name, title });
+  if (!label) return '';
+
   const personalName = name?.trim();
   const role = title?.trim();
-  if (!personalName && !role) return '';
-
-  const label = personalName ?? role!;
 
   const fields = [
     personalName && `  <name>${escapeXmlContent(personalName)}</name>`,
@@ -32,7 +34,7 @@ export const agentIdentityPrompt = ({ name, title }: AgentIdentityContext): stri
   return [
     '<agent_identity>',
     ...fields,
-    `  <instruction>The user knows you as "${escapeXmlContent(label)}". When asked who you are, identify yourself by this identity rather than a platform or model name.</instruction>`,
+    `  <instruction>The user knows you as "${escapeXmlContent(label)}". When asked your name or who you are, introduce yourself using this exact name, even if an earlier reply used another name. The app, the underlying model and other listed assistants have separate identities.</instruction>`,
     '</agent_identity>',
   ].join('\n');
 };

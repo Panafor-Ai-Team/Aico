@@ -1,7 +1,7 @@
 /**
  * @vitest-environment happy-dom
  */
-import { render } from '@testing-library/react';
+import { fireEvent, render, within } from '@testing-library/react';
 import type { ModelRating } from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -54,25 +54,8 @@ vi.mock('@/business/client/hooks/useBusinessModelRating', () => ({
   useBusinessModelRating: () => () => mockRating,
 }));
 
-const globalState = {
-  status: {
-    modelDetailPanelExpandedKeys: ['pricing', 'rating'],
-  },
-  updateModelDetailPanelExpandedKeys: vi.fn(),
-};
-
-vi.mock('@/store/global', () => ({
-  useGlobalStore: (selector: (state: typeof globalState) => unknown) => selector(globalState),
-}));
-
-vi.mock('@/store/global/selectors', () => ({
-  systemStatusSelectors: {
-    modelDetailPanelExpandedKeys: (state: typeof globalState) =>
-      state.status.modelDetailPanelExpandedKeys,
-  },
-}));
-
 const translations: Record<string, string> = {
+  'ModelSwitchPanel.detail.abilities': 'Abilities',
   'ModelSwitchPanel.detail.context': 'Context Length',
   'ModelSwitchPanel.detail.pricing': 'Pricing',
   'ModelSwitchPanel.detail.pricing.group.image': 'Image',
@@ -283,29 +266,23 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
+    fireEvent.click(within(container).getByRole('button', { name: 'Pricing' }));
     expect(container).toHaveTextContent('$5.00/M tokens');
     expect(container).toHaveTextContent('$25.00/M tokens');
     expect(container).not.toHaveTextContent('credits');
   });
 
   it('writes the dollar sign on the prices shown while the section is collapsed', () => {
-    globalState.status.modelDetailPanelExpandedKeys = ['rating'];
+    const { container } = render(
+      <ModelDetailPanel
+        enabledList={createEnabledList('lobehub', discountedTextPricing)}
+        model="test-model"
+        provider="lobehub"
+      />,
+    );
 
-    try {
-      const { container } = render(
-        <ModelDetailPanel
-          enabledList={createEnabledList('lobehub', discountedTextPricing)}
-          model="test-model"
-          provider="lobehub"
-        />,
-      );
-
-      // Collapsed header: both the struck-through price and the current one carry the `$`
-      expect(container.querySelector('.originalPriceText')).toHaveTextContent('$5.00');
-      expect(container).toHaveTextContent('$2.50');
-    } finally {
-      globalState.status.modelDetailPanelExpandedKeys = ['pricing', 'rating'];
-    }
+    expect(container.querySelector('.originalPriceText')).toHaveTextContent('$5.00');
+    expect(container).toHaveTextContent('$2.50');
   });
 
   it('renders the original branding price without repeating the unit suffix', () => {
@@ -317,8 +294,9 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
+    fireEvent.click(within(container).getByRole('button', { name: 'Pricing' }));
     const originalPrice = container.querySelector('.originalPriceText');
-
+    expect(originalPrice).toBeInTheDocument();
     expect(originalPrice).toHaveTextContent('5.00');
     expect(originalPrice).not.toHaveTextContent('/M tokens');
     expect(container).toHaveTextContent('$2.50/M tokens');
@@ -333,6 +311,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
+    fireEvent.click(within(container).getByRole('button', { name: 'Pricing' }));
     expect(container).toHaveTextContent('$5.00/M tokens');
     expect(container).toHaveTextContent('$25.00/M tokens');
     expect(container).not.toHaveTextContent('credits/M tokens');
@@ -375,6 +354,7 @@ describe('ModelDetailPanel pricing', () => {
       />,
     );
 
+    fireEvent.click(within(container).getByRole('button', { name: 'Pricing' }));
     expect(container).toHaveTextContent('Image Generation');
     expect(container).toHaveTextContent('-');
   });
@@ -405,7 +385,7 @@ describe('ModelDetailPanel rating', () => {
     expect(container).not.toHaveTextContent('Benchmarks');
   });
 
-  it('renders the radar chart when five or more dimensions are rated', () => {
+  it('opens details on click, renders the five-dimension radar and resets when the model changes', () => {
     mockRating = {
       design: score(78),
       intelligence: score(100),
@@ -414,20 +394,47 @@ describe('ModelDetailPanel rating', () => {
       writing: score(88),
     };
 
-    const { container } = render(
+    const { container, rerender } = render(
       <ModelDetailPanel
-        enabledList={createEnabledList('lobehub', textPricing)}
+        enabledList={createEnabledList('lobehub', textPricing, { abilities: { vision: true } })}
         model="test-model"
         provider="lobehub"
       />,
     );
 
+    for (const label of ['Benchmarks', 'Context Length', 'Abilities', 'Pricing']) {
+      expect(within(container).getByRole('button', { name: label })).toHaveAttribute(
+        'aria-expanded',
+        'false',
+      );
+    }
+    expect(container.querySelector('[data-testid="radar-chart"]')).not.toBeInTheDocument();
+    expect(container).not.toHaveTextContent('1M tokens');
+    fireEvent.click(within(container).getByRole('button', { name: 'Context Length' }));
+    expect(container).toHaveTextContent('1M tokens');
+    fireEvent.click(within(container).getByRole('button', { name: 'Benchmarks' }));
     expect(container).toHaveTextContent('Benchmarks');
     expect(container.querySelector('[data-testid="radar-chart"]')).toBeInTheDocument();
     expect(container).toHaveTextContent('Intelligence');
     expect(container).toHaveTextContent('100');
     // agentic has no data: the dimension is omitted from the radar entirely
     expect(container).not.toHaveTextContent('Agentic');
+
+    rerender(
+      <ModelDetailPanel
+        model="other-model"
+        provider="lobehub"
+        enabledList={createEnabledList('lobehub', textPricing, {
+          contextWindowTokens: 256_000,
+          id: 'other-model',
+        })}
+      />,
+    );
+    const context = within(container).getByRole('button', { name: 'Context Length' });
+    expect(context).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('[data-testid="radar-chart"]')).not.toBeInTheDocument();
+    fireEvent.click(context);
+    expect(container).toHaveTextContent('256K tokens');
   });
 
   it('renders a dimension list instead of the radar below five dimensions', () => {
@@ -445,6 +452,7 @@ describe('ModelDetailPanel rating', () => {
       />,
     );
 
+    fireEvent.click(within(container).getByRole('button', { name: 'Benchmarks' }));
     expect(container).toHaveTextContent('Benchmarks');
     expect(container.querySelector('[data-testid="radar-chart"]')).not.toBeInTheDocument();
     expect(container).toHaveTextContent('Intelligence');

@@ -10,7 +10,6 @@ import type {
   DocsPageSectionKey,
   DocsPageSectionView,
   GlobalState,
-  ModelDetailPanelExpandedKey,
   ProjectListSortBy,
   ProjectListViewMode,
   ProjectTopicSubGroupMode,
@@ -21,7 +20,6 @@ import {
   DEFAULT_DOCS_PAGE_SECTION_VIEW,
   DEFAULT_HOME_SIDEBAR_EXPANDED_KEYS,
   INITIAL_STATUS,
-  MODEL_DETAIL_PANEL_EXPANDABLE_KEYS,
   WORKSPACE_OVERRIDABLE_FIELDS,
 } from '../initialState';
 
@@ -580,11 +578,6 @@ const showImageTopicPanel = (s: GlobalState) => s.status.showImageTopicPanel;
 const hidePWAInstaller = (s: GlobalState) => s.status.hidePWAInstaller;
 const isShowCredit = (s: GlobalState) => s.status.isShowCredit;
 const language = (s: GlobalState) => s.status.language || (isDesktop ? 'auto' : DEFAULT_LANG);
-const modelDetailPanelExpandedKeys = (s: GlobalState): ModelDetailPanelExpandedKey[] => {
-  const collapsedKeys = s.status.modelDetailPanelCollapsedKeys ?? [];
-
-  return MODEL_DETAIL_PANEL_EXPANDABLE_KEYS.filter((key) => !collapsedKeys.includes(key));
-};
 const modelSwitchPanelWidth = (s: GlobalState) => s.status.modelSwitchPanelWidth || 460;
 const pageAgentPanelWidth = (s: GlobalState) => s.status.pageAgentPanelWidth || 360;
 const workingSidebarWidth = (s: GlobalState) => s.status.workingSidebarWidth || 360;
@@ -710,7 +703,6 @@ export const systemStatusSelectors = {
   leftPanelWidth,
   mobileShowPortal,
   mobileShowTopic,
-  modelDetailPanelExpandedKeys,
   modelSwitchPanelWidth,
   pageAgentPanelWidth,
   pagePageSize,
