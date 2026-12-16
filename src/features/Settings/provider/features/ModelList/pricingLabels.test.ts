@@ -164,7 +164,7 @@ describe('formatModelPricingLabels', () => {
           t,
           { isManagedPricing: true },
         ),
-      ).toEqual(['credits.image:\u2066150 π\u2069']);
+      ).toEqual(['credits.image:\u2066120K π\u2069']);
 
       expect(
         formatModelPricingLabels(
@@ -175,7 +175,7 @@ describe('formatModelPricingLabels', () => {
           t,
           { isManagedPricing: true },
         ),
-      ).toEqual(['credits.inputMinutes:\u2066150 π\u2069']);
+      ).toEqual(['credits.inputMinutes:\u2066120K π\u2069']);
 
       expect(
         formatModelPricingLabels(
@@ -186,7 +186,7 @@ describe('formatModelPricingLabels', () => {
           t,
           { isManagedPricing: true },
         ),
-      ).toEqual(['credits.song:\u2066750 π\u2069']);
+      ).toEqual(['credits.song:\u2066600K π\u2069']);
     });
   });
 });

@@ -1,3 +1,4 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { cvcMultiplierToPricing } from '@lobechat/model-runtime';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -6,8 +7,13 @@ import {
   formatIsolatedCoefficient,
   formatPiAmount,
   formatPiTokens,
+  formatProviderCostUsd,
+  formatRemainingPi,
   formatTokenCoefficient,
   getCvcTokensPerUsd,
+  piTokensToBilledUsdString,
+  previewPiFromToman,
+  previewPiFromUsd,
   rawUsdToCvcCoefficient,
   rawUsdToPiTokens,
   setCvcTokensPerUsd,
@@ -18,7 +24,7 @@ describe('piToken rate formatting', () => {
     expect(rawUsdToCvcCoefficient(0.04)).toBe(1);
     expect(rawUsdToCvcCoefficient(0.16)).toBe(4);
     expect(rawUsdToCvcCoefficient(0.28)).toBeCloseTo(7);
-    expect(rawUsdToPiTokens(0.16)).toBe(4000);
+    expect(rawUsdToPiTokens(0.16)).toBe(3_200_000);
   });
 
   it('formats token rates as a coefficient only', () => {
@@ -38,13 +44,76 @@ describe('piToken rate formatting', () => {
   });
 
   it('formats π amounts without the symbol for icon-based display', () => {
-    expect(formatPiAmount(50)).toBe('50.00');
-    expect(formatPiAmount(1250)).toBe('1,250');
-    expect(formatPiAmount(0.5)).toBe('0.500');
+    expect(formatPiAmount(50)).toBe('50');
+    expect(formatPiAmount(1250)).toBe('1.25K');
+    expect(formatPiAmount(0.5)).toBe('0.5');
     expect(formatPiAmount(0)).toBe('0');
     expect(formatPiAmount('abc')).toBe('0');
-    expect(formatPiTokens(1250)).toBe('1,250 π');
+    expect(formatPiTokens(1250)).toBe('1.25K π');
   });
+});
+
+describe('fixed wallet token units', () => {
+  afterEach(() => setCvcTokensPerUsd(undefined));
+
+  it('converts billed dollars independently of the provider catalog', () => {
+    setCvcTokensPerUsd(50_000_000);
+    expect(rawUsdToPiTokens(1)).toBe(20_000_000);
+    expect(rawUsdToPiTokens(0.09)).toBe(1_800_000);
+    expect(formatPiTokens(rawUsdToPiTokens(0.088514))).toBe('1.77M π');
+    expect(formatTokenCoefficient(0.02)).toBe('1×');
+  });
+
+  it.each([
+    [0.001, '0.001'],
+    [999, '999'],
+    [1000, '1K'],
+    [-12345, '-12.34K'],
+    [999_999, '999.99K'],
+    [1_000_000, '1M'],
+    ['-1800000', '-1.8M'],
+    [1_000_000_000, '1000M'],
+  ] as const)('formats %s without rounding up to the next unit', (amount, label) => {
+    expect(formatPiAmount(amount)).toBe(label);
+  });
+
+  it('distinguishes provider pricing from an estimated or settled wallet balance', () => {
+    expect(formatProviderCostUsd(0.8)).toBe('$0.8');
+    expect(formatProviderCostUsd(0.0000001)).toBe('$0.0000001');
+    expect(formatRemainingPi('20000000', true)).toBe('≈ 20M π');
+    expect(formatRemainingPi('20000000')).toBe('20M π');
+  });
+
+  it('matches top-up previews to the submitted six-decimal USD amount', () => {
+    expect(previewPiFromUsd(0.09)).toBe('1.8M π');
+    expect(previewPiFromUsd(0.0000019)).toBe('40 π');
+    expect(previewPiFromToman(4500, 50_000)).toBe('1.8M π');
+    expect(previewPiFromToman(1, 60_000)).toBe('320 π');
+    expect(previewPiFromToman(1, 0)).toBe('—');
+  });
+
+  it('round-trips an older server wallet without using the legacy display units', () => {
+    const wallet = { balanceMicroUsd: '1000000', balancePi: '20000' };
+    const tokens = walletTokensFromMicroUsd(wallet.balanceMicroUsd);
+    expect(formatPiAmount(tokens)).toBe('20M');
+    expect(piTokensToBilledUsdString(Number(tokens))).toBe('1.000000');
+    expect(walletTokensFromMicroUsd(-1)).toBe('-20');
+    expect(walletTokensFromMicroUsd('9007199254740993')).toBe('180143985094819860');
+  });
+
+  it('preserves the exact member budget across display and submission', () => {
+    expect(piTokensToBilledUsdString(20_000_000)).toBe('1.000000');
+    expect(piTokensToBilledUsdString(1_800_000)).toBe('0.090000');
+    expect(piTokensToBilledUsdString(1_770_280)).toBe('0.088514');
+    expect(piTokensToBilledUsdString(20)).toBe('0.000001');
+  });
+
+  it.each([0, -20, 19, 21, 1000.5, Number.NaN, 1e17])(
+    'rejects inexact or invalid allocations of %s tokens',
+    (pi) => {
+      expect(piTokensToBilledUsdString(pi)).toBeNull();
+    },
+  );
 });
 
 describe('shown coefficient equals the CVC multiplier', () => {

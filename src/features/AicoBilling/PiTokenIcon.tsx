@@ -33,12 +33,13 @@ PiTokenIcon.displayName = 'PiTokenIcon';
 
 interface PiAmountProps {
   className?: string;
+  estimated?: boolean;
   iconSize?: number;
   style?: CSSProperties;
   value: number | string | null | undefined;
 }
 
-export const PiAmount = memo<PiAmountProps>(({ className, iconSize, style, value }) => (
+export const PiAmount = memo<PiAmountProps>(({ className, estimated, iconSize, style, value }) => (
   <span
     className={className}
     style={{
@@ -49,7 +50,10 @@ export const PiAmount = memo<PiAmountProps>(({ className, iconSize, style, value
       ...style,
     }}
   >
-    {formatPiAmount(value)}
+    <bdi dir="ltr" title={String(value ?? 0)}>
+      {estimated && '≈ '}
+      {formatPiAmount(value)}
+    </bdi>
     <PiTokenIcon size={iconSize} />
   </span>
 ));

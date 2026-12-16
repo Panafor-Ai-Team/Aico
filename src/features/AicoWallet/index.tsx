@@ -1,7 +1,7 @@
 'use client';
 
-import { BRANDING_NAME } from '@lobechat/business-const';
-import { Block, Button, createStaticStyles,Flexbox, Table, Tag, Text, toast } from '@lobehub/ui';
+import { BRANDING_NAME, walletTokensFromMicroUsd } from '@lobechat/business-const';
+import { Block, Button, createStaticStyles, Flexbox, Table, Tag, Text, toast } from '@lobehub/ui';
 import { Form, useForm } from '@lobehub/ui/form';
 import { CheckIcon, WalletIcon } from 'lucide-react';
 import { useState } from 'react';
@@ -102,9 +102,10 @@ const WalletTransactions = ({ t }: { t: LooseTFunction }) => {
             columns={[
               { dataIndex: 'type', title: t('wallet.columns.type') },
               {
-                dataIndex: 'amountPi',
+                dataIndex: 'amountMicroUsd',
                 title: t('wallet.columns.pi'),
-                render: (v: number | string | null) => (v == null ? '—' : <PiAmount value={v} />),
+                render: (v: number | string | null) =>
+                  v == null ? '—' : <PiAmount value={walletTokensFromMicroUsd(v)} />,
               },
               {
                 dataIndex: 'createdAt',
@@ -154,7 +155,7 @@ export const AicoWallet = () => {
   );
 
   const display = resolveWalletDisplay({
-    paidInPi: wallet?.paidInPi,
+    balanceMicroUsd: wallet?.balanceMicroUsd,
     personal: personalSource,
   });
 
@@ -241,7 +242,12 @@ export const AicoWallet = () => {
                       </Flexbox>
                       {selected ? <CheckIcon size={14} /> : null}
                     </Flexbox>
-                    <PiAmount iconSize={18} style={{ fontSize: 18 }} value={source.remainingPi} />
+                    <PiAmount
+                      estimated={source.remainingEstimated}
+                      iconSize={18}
+                      style={{ fontSize: 18 }}
+                      value={source.remainingPi}
+                    />
                     <Text style={{ fontSize: 12 }} type="secondary">
                       {t(resolveSourceKeyMessageKey(source))}
                     </Text>
@@ -267,7 +273,6 @@ export const AicoWallet = () => {
               form={topupForm}
               fxRate={fx?.tomanPerUsd}
               fxSource={fx?.source}
-              piPerUsd={fx?.piPerUsd ?? wallet?.topupPiPerUsd}
             />
             <Button disabled type="primary">
               {t('wallet.onlineTopupSubmit')}

@@ -1,4 +1,5 @@
 export default {
+  'billing.providerCost': 'Provider cost before wallet markup ({{price}})',
   'billing.loadFailed': 'Couldn’t load your wallet',
   'billing.retry': 'Retry',
   'nav.org': 'Organization',
@@ -107,6 +108,7 @@ export default {
   'org.allocateTitle': 'Set π period budget for member',
   'org.amountToman': 'Amount (toman)',
   'org.amountPi': 'Period cap (π)',
+  'org.tokenAmountStep': 'Enter a positive multiple of 20 tokens.',
   'org.amountUsd': 'Period cap (USD)',
   'org.assignTeam': 'Assign team',
   'org.columns.actions': 'Actions',
@@ -275,7 +277,7 @@ export default {
   'org.usageMemberAll': 'All members',
   'org.usageMemberFilter': 'Member',
   'org.usageRange': 'Date range',
-  'org.usageSpend': 'Spend (USD)',
+  'org.usageSpend': 'Spend (π)',
   'org.txEmpty': 'No wallet transactions in this date range.',
   'org.txTitle': 'Wallet statement',
   'org.txHint': 'Organization ledger for the selected UTC date range.',
@@ -368,7 +370,7 @@ export default {
   'platform.multiplierTitle': 'Top-up yield',
   'platform.multiplierLabel': 'Multiplier',
   'platform.multiplierHint':
-    'Applied only when credits are added: $1 buys fewer π (margin). Model prices and usage are shown in π at raw upstream rates — one value per upstream provider.',
+    'The multiplier determines how much provider capacity a top-up buys. Each wallet dollar represents 20M tokens.',
   'platform.multiplierSave': 'Save yield',
   'platform.multiplierSaved': 'Top-up yield updated',
   'platform.multiplierFailed': 'Failed to update top-up yield',

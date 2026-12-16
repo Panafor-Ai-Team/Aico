@@ -1,3 +1,5 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+
 import { mutate } from '@/libs/swr';
 
 import {
@@ -5,7 +7,6 @@ import {
   seedBillingSourcesAllowGateCache,
 } from './billingSourcesAllowGateCache';
 import { AICO_BILLING_SOURCES_SWR_KEY, AICO_MY_WALLET_SWR_KEY } from './cacheKeys';
-import { DEFAULT_PI_PER_USD } from './piToken';
 import type { AicoBillingContext, AicoBillingSourcesResponse } from './types';
 
 const BILLING_RECONCILE_DELAY_MS = 1500;
@@ -37,19 +38,13 @@ const applyOptimisticDebit = (
 
       const nextRemainingMicroUsd = Math.max(0, remainingMicroUsd - costMicroUsd);
       const nextRemainingUsd = nextRemainingMicroUsd / 1_000_000;
-      // C9: π per micro-USD is the source's own ratio (a wallet bought at a higher
-      // blended multiplier is worth more π per USD). The fixed default made the
-      // figure jump, then snap back at the next revalidation.
-      const currentPi = Number(source.remainingPi);
-      const piPerMicroUsd =
-        remainingMicroUsd > 0 && Number.isFinite(currentPi) && currentPi > 0
-          ? currentPi / remainingMicroUsd
-          : DEFAULT_PI_PER_USD / 1_000_000;
 
       return {
         ...source,
+        // The stream reports provider cost. Settlement may include a wallet markup.
+        remainingEstimated: true,
         remainingMicroUsd: String(nextRemainingMicroUsd),
-        remainingPi: String(Math.round(nextRemainingMicroUsd * piPerMicroUsd)),
+        remainingPi: walletTokensFromMicroUsd(nextRemainingMicroUsd),
         remainingUsd: nextRemainingUsd.toFixed(6),
       };
     }),

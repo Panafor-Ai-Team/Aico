@@ -16,7 +16,10 @@ vi.mock('@/libs/trpc/client', () => ({
   },
 }));
 
-const sources = (remainingPi: string): AicoBillingSourcesResponse => ({
+const sources = (
+  remainingPi: string,
+  usageKnown = remainingPi !== 'held',
+): AicoBillingSourcesResponse => ({
   preferredBillingSource: 'personal',
   preferredOrganizationId: null,
   sources: [
@@ -28,7 +31,7 @@ const sources = (remainingPi: string): AicoBillingSourcesResponse => ({
       remainingToman: '100000',
       remainingUsd: '1.000000',
       source: 'personal',
-      usageKnown: remainingPi !== 'held',
+      usageKnown,
     },
   ],
   trialActive: false,
@@ -58,7 +61,7 @@ describe('loadBillingSources', () => {
       syncLive ? live.promise : Promise.resolve(sources('held')),
     );
 
-    await expect(load()).resolves.toEqual(sources('held'));
+    await expect(load()).resolves.toEqual(sources('20000000', false));
     expect(getMyBillingSources).toHaveBeenCalledWith({ syncLive: false });
     expect(getMyBillingSources).toHaveBeenCalledWith({ syncLive: true });
     expect(mutate).not.toHaveBeenCalled();
@@ -74,7 +77,7 @@ describe('loadBillingSources', () => {
     live.resolve(sources('42'));
 
     await vi.waitFor(() =>
-      expect(mutate).toHaveBeenCalledWith(AICO_BILLING_SOURCES_SWR_KEY, sources('42'), {
+      expect(mutate).toHaveBeenCalledWith(AICO_BILLING_SOURCES_SWR_KEY, sources('20000000'), {
         revalidate: false,
       }),
     );
@@ -99,7 +102,7 @@ describe('loadBillingSources', () => {
       syncLive ? Promise.reject(new Error('gateway timeout')) : Promise.resolve(sources('held')),
     );
 
-    await expect(load()).resolves.toEqual(sources('held'));
+    await expect(load()).resolves.toEqual(sources('20000000', false));
     await Promise.resolve();
     expect(mutate).not.toHaveBeenCalled();
   });

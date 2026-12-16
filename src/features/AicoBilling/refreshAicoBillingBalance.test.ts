@@ -21,7 +21,7 @@ const billingSources: AicoBillingSourcesResponse = {
       hasManagedKey: true,
       isActive: true,
       remainingMicroUsd: '2000000',
-      remainingPi: '40000',
+      remainingPi: '40000000',
       remainingToman: '100000',
       remainingUsd: '2.000000',
       source: 'personal',
@@ -34,7 +34,7 @@ const billingSources: AicoBillingSourcesResponse = {
       organizationId: 'org-1',
       organizationName: 'One',
       remainingMicroUsd: '5000000',
-      remainingPi: '100000',
+      remainingPi: '100000000',
       remainingUsd: '5.000000',
       renewalBlocked: false,
       source: 'organization',
@@ -54,9 +54,8 @@ describe('refreshAicoBillingBalance', () => {
     vi.useRealTimers();
   });
 
-  it("C9: keeps the source's own π rate instead of assuming the default one", async () => {
+  it('recomputes the display from microdollars even if a cached π value uses the old rate', async () => {
     vi.useFakeTimers();
-    // A wallet bought at a higher blended multiplier: 2 USD is 48,000 π, not 40,000.
     const blended: AicoBillingSourcesResponse = {
       ...billingSources,
       sources: [{ ...billingSources.sources[0], remainingPi: '48000' }, billingSources.sources[1]],
@@ -69,13 +68,11 @@ describe('refreshAicoBillingBalance', () => {
     ) => AicoBillingSourcesResponse;
     const next = optimisticUpdater(blended);
     expect(next.sources[0].remainingMicroUsd).toBe('1750000');
-    // 1.75 USD at 24,000 π/USD — the old constant gave 35,000, which the next
-    // revalidation then snapped back.
-    expect(next.sources[0].remainingPi).toBe('42000');
+    expect(next.sources[0].remainingPi).toBe('35000000');
     await vi.runAllTimersAsync();
   });
 
-  it('C9: falls back to the default rate when the source has no usable π figure', async () => {
+  it('uses the same rate when the source has no cached π value', async () => {
     vi.useFakeTimers();
     const empty: AicoBillingSourcesResponse = {
       ...billingSources,
@@ -87,7 +84,7 @@ describe('refreshAicoBillingBalance', () => {
     const optimisticUpdater = vi.mocked(mutate).mock.calls[0][1] as (
       data: AicoBillingSourcesResponse,
     ) => AicoBillingSourcesResponse;
-    expect(optimisticUpdater(empty).sources[0].remainingPi).toBe('35000');
+    expect(optimisticUpdater(empty).sources[0].remainingPi).toBe('35000000');
     await vi.runAllTimersAsync();
   });
 
@@ -105,8 +102,9 @@ describe('refreshAicoBillingBalance', () => {
       sources: [
         {
           ...billingSources.sources[0],
+          remainingEstimated: true,
           remainingMicroUsd: '1750000',
-          remainingPi: '35000',
+          remainingPi: '35000000',
           remainingUsd: '1.750000',
         },
         billingSources.sources[1],

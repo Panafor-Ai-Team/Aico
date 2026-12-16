@@ -1,9 +1,11 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+
 import type { AicoPersonalBillingSource } from '@/features/AicoBilling';
 import { formatPiAmount, formatPiTokens } from '@/features/AicoBilling/piToken';
 
 export interface WalletDisplayInput {
-  /** Cumulative π from raw capacity (`getMyWallet.paidInPi`). */
-  paidInPi: number | string | null | undefined;
+  /** Cumulative billed credit, in microdollars. */
+  balanceMicroUsd: number | string | null | undefined;
   personal: AicoPersonalBillingSource | undefined;
 }
 
@@ -21,14 +23,16 @@ export interface WalletDisplay {
 /**
  * What the wallet page is allowed to show (π tokens).
  *
- * Paid-in π comes from cumulative raw capacity. Remaining π comes only from
+ * Paid-in π comes from cumulative billed credit. Remaining π comes only from
  * `personal.remainingPi` — never fall back to the deposit total.
  */
 export const resolveWalletDisplay = ({
-  paidInPi,
+  balanceMicroUsd,
   personal,
 }: WalletDisplayInput): WalletDisplay => ({
-  paidInPi: formatPiTokens(paidInPi ?? 0),
-  remainingPi: personal ? formatPiAmount(personal.remainingPi ?? 0) : null,
+  paidInPi: formatPiTokens(walletTokensFromMicroUsd(balanceMicroUsd)),
+  remainingPi: personal
+    ? (personal.remainingEstimated ? '≈ ' : '') + formatPiAmount(personal.remainingPi ?? 0)
+    : null,
   stale: Boolean(personal && !personal.usageKnown),
 });

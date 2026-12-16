@@ -10,7 +10,7 @@ const personal = (
   hasManagedKey: true,
   isActive: true,
   remainingMicroUsd: '9600000',
-  remainingPi: '192000',
+  remainingPi: '192000000',
   remainingToman: '480000',
   remainingUsd: '9.600000',
   source: 'personal',
@@ -19,20 +19,28 @@ const personal = (
 });
 
 describe('resolveWalletDisplay (π tokens)', () => {
-  const paidIn = { paidInPi: '200000' };
+  const paidIn = { balanceMicroUsd: '10000000' };
 
   it('shows remaining π, not the deposit total', () => {
     const display = resolveWalletDisplay({ ...paidIn, personal: personal() });
 
-    expect(display.remainingPi).toBe('192,000');
-    expect(display.paidInPi).toBe('200,000 π');
+    expect(display.remainingPi).toBe('192M');
+    expect(display.paidInPi).toBe('200M π');
+  });
+
+  it('marks a stream estimate while settlement is pending', () => {
+    const display = resolveWalletDisplay({
+      ...paidIn,
+      personal: personal({ remainingEstimated: true }),
+    });
+    expect(display.remainingPi).toBe('≈ 192M');
   });
 
   it('never substitutes the deposit when remaining could not be computed', () => {
     const display = resolveWalletDisplay({ ...paidIn, personal: undefined });
 
     expect(display.remainingPi).toBeNull();
-    expect(display.paidInPi).toBe('200,000 π');
+    expect(display.paidInPi).toBe('200M π');
   });
 
   it('flags a held figure as stale so it is not presented as current (FIN-018)', () => {
@@ -49,6 +57,6 @@ describe('resolveWalletDisplay (π tokens)', () => {
     });
 
     expect(display.remainingPi).toBe('0');
-    expect(display.paidInPi).toBe('200,000 π');
+    expect(display.paidInPi).toBe('200M π');
   });
 });

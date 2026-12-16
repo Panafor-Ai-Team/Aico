@@ -92,7 +92,7 @@ const BillingSourceSwitcher = memo(() => {
       const ctx = sourceToContext(source);
       const selected = isSelected(ctx);
       const label = sourceLabel(source, t);
-      const remaining = formatRemainingPi(source.remainingPi);
+      const remaining = formatRemainingPi(source.remainingPi, source.remainingEstimated);
 
       return {
         icon: WalletIcon,
@@ -161,7 +161,7 @@ const BillingSourceSwitcher = memo(() => {
   if (!activeSource) return null;
 
   const label = sourceLabel(activeSource, t);
-  const remaining = formatRemainingPi(activeSource.remainingPi);
+  const remaining = formatRemainingPi(activeSource.remainingPi, activeSource.remainingEstimated);
 
   const trigger = (
     <Center
@@ -174,7 +174,12 @@ const BillingSourceSwitcher = memo(() => {
     >
       <WalletIcon size={12} style={{ opacity: 0.65 }} />
       <span className={styles.label}>{label}</span>
-      <PiAmount className={styles.remaining} iconSize={12} value={activeSource.remainingPi} />
+      <PiAmount
+        className={styles.remaining}
+        estimated={activeSource.remainingEstimated}
+        iconSize={12}
+        value={activeSource.remainingPi}
+      />
       {canSwitch ? (
         <ChevronDownIcon className={cx(styles.chevron, open && styles.chevronOpen)} size={12} />
       ) : null}

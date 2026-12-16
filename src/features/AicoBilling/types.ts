@@ -11,8 +11,10 @@ export type AicoKeyProvisionError = 'PROVIDER_CAPACITY' | 'PROVIDER_UNAVAILABLE'
 export type AicoPersonalBillingSource = {
   hasManagedKey: boolean;
   isActive: boolean;
+  /** Only true for the provisional estimate while awaiting ledger settlement. */
+  remainingEstimated?: boolean;
   remainingMicroUsd: string;
-  /** Spendable balance in π tokens (derived from raw capacity). */
+  /** Spendable balance in π tokens (converted from remaining billed USD). */
   remainingPi: string;
   /** FIN-016: toman still spendable, pro-rated from what was paid in. */
   remainingToman: string;
@@ -41,6 +43,8 @@ export type AicoOrganizationBillingSource = {
   keyProvisionError?: AicoKeyProvisionError | null;
   organizationId: string;
   organizationName: string;
+  /** Only true for the provisional estimate while awaiting ledger settlement. */
+  remainingEstimated?: boolean;
   remainingMicroUsd: string;
   remainingPi: string;
   remainingUsd: string;
