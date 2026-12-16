@@ -13,7 +13,6 @@ import type {
 } from 'model-bank';
 import { isAiModelVisible, isFreeAiModel } from 'model-bank/aiModel';
 import { useLayoutEffect } from 'react';
-import { type SWRResponse } from 'swr';
 
 import {
   arrayEntity,
@@ -96,6 +95,7 @@ export type ProviderModelListItem = {
   abilities: ModelAbilities;
   approximatePricePerImage?: number;
   approximatePricePerVideo?: number;
+  company?: string;
   contextWindowTokens?: number;
   description?: string;
   displayName: string;
@@ -170,6 +170,7 @@ export const normalizeChatModel = async (model: EnabledAiModel): Promise<Provide
 
   return {
     abilities: (model.abilities || {}) as ModelAbilities,
+    ...(model.company && { company: model.company }),
     contextWindowTokens: model.contextWindowTokens,
     displayName: model.displayName ?? '',
     id: model.id,

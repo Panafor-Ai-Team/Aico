@@ -7,6 +7,7 @@ import {
   MANAGED_PROVIDER_ID,
 } from '@lobechat/business-const';
 import { loadModels } from '@lobechat/business-model-bank/model-config';
+import { isPanaken } from '@lobechat/const/panaken';
 import type {
   AiProviderDetailItem,
   AiProviderListItem,
@@ -40,6 +41,17 @@ export const __resetUsageMultiplierCache = () => undefined;
 // Never append stale user model rows to either managed catalog.
 const isManagedCatalogSlot = (providerId: string) =>
   providerId === BRANDING_PROVIDER || isManagedProviderId(providerId);
+
+// User rows can be snapshots from a previous gateway. Only apply preferences
+// to Panaken cards, never a stale price, capability, position or model name.
+const withPanakenPreferences = (
+  card: AiProviderModelListItem,
+  user?: { config?: AiProviderModelListItem['config'] | null; enabled?: boolean | null },
+): AiProviderModelListItem => ({
+  ...card,
+  config: user?.config ? merge(card.config || {}, user.config) : card.config,
+  enabled: card.enabled !== false && (user?.enabled ?? card.enabled),
+});
 
 // Platform-disabled catalog rows (`openrouter_model_catalog.enabled = false`)
 // are blocked site-wide by `AicoManagedPolicy`, so they must never surface in
@@ -184,6 +196,13 @@ export class AiInfraRepos {
                 abilities: item.abilities || {},
                 providerId: provider.id,
               });
+
+            if (isPanaken() && isManagedCatalogSlot(provider.id) && item.type === 'chat') {
+              return injectSearchSettings(provider.id, {
+                ...withPanakenPreferences(item, user),
+                providerId: provider.id,
+              });
+            }
 
             const mergedModel = {
               ...item,
@@ -439,7 +458,16 @@ export class AiInfraRepos {
     // Filter out DB residual models that are no longer in the managed catalog
     const builtinIds = new Set(defaultModels.map((m) => m.id));
     if (isManagedCatalogSlot(providerId)) {
-      mergedModel = mergedModel.filter((m) => builtinIds.has(m.id));
+      if (isPanaken()) {
+        const byId = new Map(mergedModel.map((model) => [model.id, model]));
+        const users = new Map(aiModels.map((model) => [model.id, model]));
+        mergedModel = defaultModels.map((card) => {
+          if (card.type !== 'chat') return byId.get(card.id) ?? card;
+          return withPanakenPreferences(card, users.get(card.id));
+        });
+      } else {
+        mergedModel = mergedModel.filter((m) => builtinIds.has(m.id));
+      }
     }
 
     // Preference-only shells — rows persisting just `config.chatConfig` (created

@@ -16,6 +16,19 @@ const fixed = (input: number, output = input) =>
   }) as Pricing;
 
 describe('getRowCoefficient', () => {
+  it.each([
+    [0.3, '6×'],
+    [0.075, '1.5×'],
+    [0.00005, '0.001×'],
+  ] as const)(
+    'displays the Panaken multiplier for %s USD/M without changing wallet units',
+    (rate, expected) => {
+      const pricing = { ...fixed(rate), creditsPerUsd: 20_000_000 };
+      expect(getRowCoefficient(pricing, 'cheapvibecode', 'opus')?.label).toBe(isolateLtr(expected));
+      expect(getRowCoefficient(pricing, 'anthropic', 'opus')).toBeUndefined();
+    },
+  );
+
   it('shows the same coefficient the details popup shows', () => {
     // 0.16 USD/M is 4× at the default rate.
     expect(getRowCoefficient(fixed(0.16), BRANDING_PROVIDER, 'x')?.label).toBe(

@@ -90,6 +90,22 @@ describe('formatModelPricingLabels', () => {
   });
 
   describe('managed π / coefficient pricing', () => {
+    it('uses the Panaken multiplier in provider settings', () => {
+      const labels = formatModelPricingLabels(
+        'chat',
+        {
+          creditsPerUsd: 20_000_000,
+          units: [
+            { name: 'textInput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
+            { name: 'textOutput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
+          ],
+        },
+        t,
+        { isManagedPricing: true },
+      );
+      expect(labels).toEqual(['credits.coefficient:\u20666×\u2069']);
+    });
+
     it('formats equal-rate managed chat models as a single CVC coefficient without dollars', () => {
       const labels = formatModelPricingLabels(
         'chat',

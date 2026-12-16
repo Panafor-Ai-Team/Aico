@@ -14,6 +14,7 @@ describe('cvcMultiplierToPricing', () => {
   it('converts a coefficient to USD per million tokens at the configured rate', () => {
     // 25M tokens per USD → one coefficient point costs 0.04 USD / 1M tokens.
     const pricing = cvcMultiplierToPricing(2);
+    expect(pricing?.creditsPerUsd).toBe(25_000_000);
     expect(rateOf(pricing, 'textInput')?.rate).toBeCloseTo(0.08, 10);
     expect(rateOf(pricing, 'textOutput')?.rate).toBeCloseTo(0.08, 10);
   });
@@ -52,6 +53,33 @@ describe('cvcMultiplierToPricing', () => {
 });
 
 describe('mapCheapVibeCodeModelCard', () => {
+  it('uses the Panaken developer and declared reasoning levels', () => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      const card = mapCheapVibeCodeModelCard({
+        company: 'Cursor',
+        id: 'composer-2.5-fast',
+        multiplier: 1,
+        name: 'Composer 2.5 Fast',
+        reasoning_efforts: ['low', 'medium', 'high', 'max'],
+        supports_reasoning: true,
+        supports_vision: false,
+      });
+      expect(card).toMatchObject({
+        company: 'Cursor',
+        displayName: 'Cursor · Composer 2.5 Fast',
+        settings: {
+          reasoningEffort: { default: 'medium', levels: ['low', 'medium', 'high', 'max'] },
+        },
+        vision: false,
+      });
+      expect(card.pricing?.creditsPerUsd).toBe(20_000_000);
+      expect(rateOf(card.pricing, 'textInput')?.rate).toBe(0.05);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('maps the published metadata onto a chat card', () => {
     const card = mapCheapVibeCodeModelCard({
       context_window: 1_050_000,

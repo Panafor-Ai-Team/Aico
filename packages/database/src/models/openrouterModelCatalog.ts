@@ -1,6 +1,7 @@
 import {
   computeDefaultEnabledOpenRouterModelIds,
   ensureOpenRouterModels,
+  groupModelsByCompany,
   isCvcModelId,
   isManagedAutoModelId,
   MANAGED_EMBEDDING_MODEL,
@@ -138,7 +139,7 @@ const withManagedGenerationCards = (
 const withCheapVibeCodeReasoningEffort = (
   models: AiProviderModelListItem[],
 ): AiProviderModelListItem[] => {
-  if (MANAGED_PROVIDER_ID !== 'cheapvibecode') return models;
+  if (isPanaken() || MANAGED_PROVIDER_ID !== 'cheapvibecode') return models;
 
   return models.map((model) => {
     if (model.type && model.type !== 'chat') return model;
@@ -171,7 +172,7 @@ export const withCheapVibeCodeChatAbilities = (
   models: AiProviderModelListItem[],
   managedProviderId: string = MANAGED_PROVIDER_ID,
 ): AiProviderModelListItem[] => {
-  if (managedProviderId !== 'cheapvibecode') return models;
+  if (isPanaken() || managedProviderId !== 'cheapvibecode') return models;
   return models.map((model) => {
     if ((model.type || 'chat') !== 'chat' || isManagedAutoModelId(model.id)) return model;
     return { ...model, abilities: { ...model.abilities, functionCall: true, vision: true } };
@@ -209,6 +210,18 @@ const EMBEDDING_PROVIDER_CARDS: AiProviderModelListItem[] = EMBEDDING_CATALOG_CA
   // `string | undefined` for unrecognised input.
   type: (normalizeAiModelType(card.type) ?? 'embedding') as AiProviderModelListItem['type'],
 }));
+
+// PostgreSQL row order changes on upsert. Rebuild the feed before grouping so
+// late additions (e.g. Opus) stay with their developer on every read.
+const orderCatalog = <T extends { id: string; payload: unknown }>(rows: T[]): T[] => {
+  if (!isPanaken()) return rows;
+  const metadata = (row: T) => row.payload as { catalogOrder?: number; company?: string } | null;
+  const rank = (row: T) => metadata(row)?.catalogOrder ?? Infinity;
+  return groupModelsByCompany(
+    rows.sort((a, b) => rank(a) - rank(b) || a.id.localeCompare(b.id)),
+    (row) => metadata(row)?.company,
+  );
+};
 
 const catalogRow = (model: OpenRouterCatalogModelInput, now: Date): NewOpenrouterModelCatalog => {
   const {
@@ -349,11 +362,10 @@ export class OpenRouterModelCatalogModel {
       .from(openrouterModelCatalog)
       .orderBy(asc(openrouterModelCatalog.id));
 
-    const tokensPerUsd = options?.tokensPerUsd;
-
     const coefficientOf = (row: (typeof rows)[number]): number => {
       const raw = (row.payload as { multiplier?: unknown } | null)?.multiplier;
       if (typeof raw === 'number') return raw;
+      const tokensPerUsd = (row.pricing as Pricing | null)?.creditsPerUsd ?? options?.tokensPerUsd;
       if (!tokensPerUsd) return Number.NaN;
       const units = (row.pricing as { units?: Array<{ name?: string; rate?: unknown }> } | null)
         ?.units;
@@ -376,7 +388,7 @@ export class OpenRouterModelCatalogModel {
         pricing: row.pricing ?? null,
       });
     }
-    return rows
+    return orderCatalog(rows)
       .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
       .map((row) => {
         const coefficient = coefficientOf(row);
@@ -429,7 +441,7 @@ export class OpenRouterModelCatalogModel {
   ): Promise<AiProviderModelListItem[]> => {
     const rows = await this.db.select().from(openrouterModelCatalog);
 
-    const rowModels = rows
+    const rowModels = orderCatalog(rows)
       .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
       .map((row) => {
         // AICO-180: `payload` is the raw OpenRouter model JSON. Drop every

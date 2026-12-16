@@ -5,6 +5,7 @@ import {
   PANAKEN_ORIGIN,
 } from '@lobechat/const/panaken';
 import type { ChatModelCard, Pricing } from 'model-bank';
+import { REASONING_EFFORT_LEVELS } from 'model-bank/aiModel';
 
 import { processMultiProviderModelList } from '../../utils/modelParse';
 import type { CheapVibeCodeModelCard, CheapVibeCodeModelsResponse } from './type';
@@ -40,8 +41,11 @@ export const cvcMultiplierToPricing = (
   const coefficient = Number(multiplier);
   if (!Number.isFinite(coefficient) || coefficient <= 0) return undefined;
 
-  const ratePerMillion = (coefficient * 1_000_000) / tokensPerUsd();
+  const creditsPerUsd = tokensPerUsd();
+  const ratePerMillion = (coefficient * 1_000_000) / creditsPerUsd;
   return {
+    // Keep the unit with the snapshot. A gateway change must never reinterpret old prices.
+    creditsPerUsd,
     units: [
       { name: 'textInput', rate: ratePerMillion, strategy: 'fixed', unit: 'millionTokens' },
       { name: 'textOutput', rate: ratePerMillion, strategy: 'fixed', unit: 'millionTokens' },
@@ -53,6 +57,11 @@ export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
   const contextWindowTokens = Number(model.context_window ?? model.context_length);
   const maxOutput = Number(model.max_output_tokens);
   const supportsReasoning = model.supports_reasoning === true;
+  const company = isPanaken() ? model.company?.trim() : undefined;
+  const name = model.display_name?.trim() || model.name?.trim() || model.id;
+  const levels = isPanaken()
+    ? REASONING_EFFORT_LEVELS.filter((level) => model.reasoning_efforts?.includes(level))
+    : [];
 
   return {
     functionCall: model.supports_tools ?? undefined,
@@ -60,7 +69,8 @@ export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
     vision: model.supports_vision ?? undefined,
     contextWindowTokens: Number.isFinite(contextWindowTokens) ? contextWindowTokens : undefined,
     description: model.description ?? undefined,
-    displayName: model.display_name ?? model.name ?? model.id,
+    ...(company && { company }),
+    displayName: company && !name.startsWith(`${company} · `) ? `${company} · ${name}` : name,
     id: model.id,
     // Three models in the live catalog report `max_output_tokens: 0`. Passing
     // that through would cap every reply at nothing, so an absent or zero value
@@ -69,7 +79,17 @@ export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
     pricing: cvcMultiplierToPricing(model.multiplier),
     // CVC exposes thinking level as OpenAI-shaped `reasoning_effort`; tag the
     // card so ControlsForm shows ReasoningEffortSlider for reasoning models.
-    ...(supportsReasoning ? { settings: { extendParams: ['reasoningEffort' as const] } } : {}),
+    ...(supportsReasoning && {
+      settings: {
+        extendParams: ['reasoningEffort' as const],
+        ...(levels.length > 0 && {
+          reasoningEffort: {
+            ...(levels.includes('medium') && { default: 'medium' as const }),
+            levels,
+          },
+        }),
+      },
+    }),
     type: 'chat' as const,
   };
 };

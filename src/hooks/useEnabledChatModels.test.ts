@@ -257,6 +257,38 @@ describe('useEnabledChatModels', () => {
       expect(ORG_MODEL_ACCESS_REFRESH_INTERVAL).toBeGreaterThan(0);
     });
 
+    it('refreshes personal Panaken order, new cards and stale pricing without restoring disabled models', async () => {
+      const pricing = { creditsPerUsd: 20_000_000, units: [] };
+      useAiInfraStore.mockImplementation((selector: any) =>
+        selector({
+          enabledChatModelList: [
+            {
+              children: [{ id: 'opus', displayName: 'Stale', pricing: { units: [] } }],
+              id: 'cheapvibecode',
+              name: 'PanaChat',
+              source: 'builtin',
+            },
+          ],
+        }),
+      );
+      useClientDataSWR.mockImplementation((key: unknown) => {
+        if (key === 'aico-provider-status') return { data: { managed: true } };
+        if (Array.isArray(key) && key[0] === 'aico-managed-model-catalog')
+          return {
+            data: [
+              { company: 'Anthropic', enabled: true, id: 'sonnet' },
+              { company: 'Anthropic', displayName: 'Opus', enabled: true, id: 'opus', pricing },
+              { company: 'NVIDIA', enabled: false, id: 'disabled' },
+            ],
+          };
+        return { data: undefined };
+      });
+      const { useEnabledChatModels } = await import('./useEnabledChatModels');
+      const { result } = renderHook(() => useEnabledChatModels());
+      expect(result.current[0].children.map((m) => m.id)).toEqual(['sonnet', 'opus']);
+      expect(result.current[0].children[1]).toMatchObject({ displayName: 'Opus', pricing });
+    });
+
     it('drops removed or platform-disabled models in personal mode once the live catalog loads', async () => {
       useAiInfraStore.mockImplementation((selector: any) =>
         selector({

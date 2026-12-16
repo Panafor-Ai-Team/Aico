@@ -49,13 +49,13 @@ export const getRowCoefficient = (
   const output = positive(getUnitRateByName(pricing, 'textOutput'));
 
   const billedTwice = isReasoningBilledTwice(modelId);
-  const inputCoefficient = rawUsdToCvcCoefficient(input);
+  const inputCoefficient = rawUsdToCvcCoefficient(input, pricing.creditsPerUsd);
 
   if (!output || output === input) {
     return { billedTwice, label: formatIsolatedCoefficient(inputCoefficient) };
   }
 
-  const outputCoefficient = rawUsdToCvcCoefficient(output);
+  const outputCoefficient = rawUsdToCvcCoefficient(output, pricing.creditsPerUsd);
   return {
     billedTwice,
     label: isolateLtr(

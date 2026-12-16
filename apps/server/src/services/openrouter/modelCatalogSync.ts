@@ -1,4 +1,5 @@
 import { isCvcModelId } from '@lobechat/business-const';
+import { isPanaken, PANAKEN_CREDITS_PER_USD } from '@lobechat/const/panaken';
 import type { ChatModelCard } from '@lobechat/types';
 import type { ModelAbilities } from 'model-bank';
 
@@ -14,12 +15,12 @@ import { tokensPerUsd } from '@/server/services/managedProvider/cheapvibecode';
 const toAbilities = (model: ChatModelCard): ModelAbilities => {
   const abilities: ModelAbilities = {};
   if (model.files) abilities.files = true;
-  if (model.functionCall) abilities.functionCall = true;
+  if (typeof model.functionCall === 'boolean') abilities.functionCall = model.functionCall;
   if (model.imageOutput) abilities.imageOutput = true;
-  if (model.reasoning) abilities.reasoning = true;
+  if (typeof model.reasoning === 'boolean') abilities.reasoning = model.reasoning;
   if (model.search) abilities.search = true;
   if (model.video) abilities.video = true;
-  if (model.vision) abilities.vision = true;
+  if (typeof model.vision === 'boolean') abilities.vision = model.vision;
   return abilities;
 };
 
@@ -64,6 +65,28 @@ export const catalogFetchRejection = ({
   if (requirePricing && !chat.some((model) => model.pricing)) {
     return 'Refused catalog with no priced chat models; keeping the previous catalog';
   }
+  if (requirePricing && isPanaken()) {
+    if (
+      chat.some(
+        (model) =>
+          !model.company?.trim() || model.pricing?.creditsPerUsd !== PANAKEN_CREDITS_PER_USD,
+      )
+    ) {
+      return 'Refused incomplete Panaken metadata, keeping the previous catalog';
+    }
+    const unpriced = chat.some((model) =>
+      ['textInput', 'textOutput'].some((name) => {
+        const unit = model.pricing?.units?.find((item) => item.name === name);
+        return (
+          unit?.strategy !== 'fixed' ||
+          unit.unit !== 'millionTokens' ||
+          !Number.isFinite(unit.rate) ||
+          unit.rate <= 0
+        );
+      }),
+    );
+    if (unpriced) return 'Refused incomplete Panaken pricing, keeping the previous catalog';
+  }
   return null;
 };
 
@@ -84,6 +107,8 @@ export class OpenRouterModelCatalogSyncService {
 
   /** Per-model published coefficients for the admin model table. */
   listCatalogCoefficients = async () => {
+    // Preserve the admin fallback for pre-upgrade rows. New snapshots carry
+    // their own unit so a future gateway change cannot reinterpret them.
     return this.catalog.listCoefficients({ tokensPerUsd: tokensPerUsd() });
   };
 
@@ -125,8 +150,9 @@ export class OpenRouterModelCatalogSyncService {
       if (rejection) return this.catalog.markSyncError({ error: rejection, triggeredBy });
 
       return await this.catalog.replaceCatalog({
-        models: models.map((model) => ({
+        models: models.map((model, index) => ({
           abilities: toAbilities(model),
+          ...(isPanaken() && { catalogOrder: index, company: model.company }),
           contextWindowTokens: model.contextWindowTokens,
           description: model.description,
           displayName: model.displayName,

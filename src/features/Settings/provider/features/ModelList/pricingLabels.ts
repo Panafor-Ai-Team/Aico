@@ -43,7 +43,8 @@ export interface FormatModelPricingOptions {
 const findUnit = (pricing: Pricing, name: PricingUnitName) =>
   pricing.units?.find((unit) => unit.name === name);
 
-const formatManagedTokenRate = (rate: number) => isolateLtr(formatTokenCoefficient(rate));
+const formatManagedTokenRate = (rate: number, pricing: Pricing) =>
+  isolateLtr(formatTokenCoefficient(rate, pricing.creditsPerUsd));
 const formatManagedPiRate = (rate: number) => isolateLtr(formatPiTokens(rawUsdToPiTokens(rate)));
 
 const getImageUnitRate = (pricing: Pricing): number | undefined => {
@@ -59,7 +60,9 @@ const formatTTSPricing = (
   isManagedPricing: boolean,
 ): (string | false)[] => {
   const formatToken = (rate: number) =>
-    isManagedPricing ? formatManagedTokenRate(rate) : formatPriceByCurrency(rate, pricing.currency);
+    isManagedPricing
+      ? formatManagedTokenRate(rate, pricing)
+      : formatPriceByCurrency(rate, pricing.currency);
   const formatChars = (rate: number) =>
     isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
 
@@ -117,7 +120,9 @@ export const formatModelPricingLabels = (
 
   const isManagedPricing = Boolean(options.isManagedPricing);
   const formatToken = (rate: number) =>
-    isManagedPricing ? formatManagedTokenRate(rate) : formatPriceByCurrency(rate, pricing.currency);
+    isManagedPricing
+      ? formatManagedTokenRate(rate, pricing)
+      : formatPriceByCurrency(rate, pricing.currency);
   const formatUnit = (rate: number) =>
     isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
   let labels: (string | false)[];

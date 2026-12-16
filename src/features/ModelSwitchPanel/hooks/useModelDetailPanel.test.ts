@@ -128,6 +128,22 @@ describe('useModelDetailPanel', () => {
     useBusinessModelPricingMock.mockReturnValue(({ pricing }: { pricing?: Pricing }) => pricing);
   });
 
+  it('uses the Panaken coefficient in both the summary and unit rows', () => {
+    const pricing: Pricing = {
+      creditsPerUsd: 20_000_000,
+      units: [
+        { name: 'textInput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
+        { name: 'textOutput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' },
+      ],
+    };
+    const { result } = renderModelDetailPanelHook({
+      enabledList: createEnabledList('cheapvibecode', pricing),
+      provider: 'cheapvibecode',
+    });
+    expect(result.current.formatPrice?.input.current).toBe('6×');
+    expect(result.current.formatUnitPrice(pricing.units[1]).current).toBe('6×');
+  });
+
   it('applies business pricing before formatting LobeHub USD prices', () => {
     useBusinessModelPricingMock.mockReturnValue(
       ({ pricing, model, provider }: { model?: string; pricing?: Pricing; provider?: string }) =>

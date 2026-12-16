@@ -9,6 +9,7 @@
 export interface CheapVibeCodeModelCard {
   /** Coefficient before any speed tier is applied. */
   base_multiplier?: number | null;
+  company?: string | null;
   context_length?: number | null;
   context_window?: number | null;
   created?: number | null;
@@ -24,6 +25,7 @@ export interface CheapVibeCodeModelCard {
   name?: string | null;
   /** Percentage relative to `gpt-5.6-luna` = 100, where published. */
   quality?: number | null;
+  reasoning_efforts?: string[] | null;
   supports_reasoning?: boolean | null;
   supports_tools?: boolean | null;
   supports_vision?: boolean | null;

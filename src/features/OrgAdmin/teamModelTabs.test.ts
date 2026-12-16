@@ -11,6 +11,24 @@ import {
 } from './teamModelTabs';
 
 describe('buildTeamModelTabs', () => {
+  it('keeps developer groups intact across team switches and uses the Panaken rate', async () => {
+    const catalog = await getTeamCatalog(async () => [
+      { company: 'Anthropic', id: 'sonnet' },
+      { company: 'OpenAI', id: 'gpt' },
+      {
+        company: 'Anthropic',
+        id: 'opus',
+        pricing: {
+          creditsPerUsd: 20_000_000,
+          units: [{ name: 'textInput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' }],
+        },
+      },
+    ]);
+    const [tab] = buildTeamModelTabs(catalog, (id) => id !== 'opus');
+    expect(tab.items.map((model) => model.id)).toEqual(['sonnet', 'opus', 'gpt']);
+    expect(getTeamModelCost(tab.items[1])).toEqual({ coefficient: '6×', kind: 'chat-single' });
+  });
+
   it('orders tabs all → chat → image → video, then other types', () => {
     const tabs = buildTeamModelTabs([
       { id: 'v1', type: 'video' },

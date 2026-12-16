@@ -1,3 +1,4 @@
+import { groupModelsByCompany } from '@lobechat/business-const';
 import { modelMappings } from '@lobehub/icons';
 import dayjs from 'dayjs';
 import { useMemo } from 'react';
@@ -56,9 +57,14 @@ const getModelSeries = (modelId: string): unknown => {
  */
 const sortWithPinnedNewModels = <T>(
   items: T[],
-  getModel: (item: T) => { id: string; releasedAt?: string },
+  getModel: (item: T) => { company?: string; id: string; releasedAt?: string },
   isLast?: (item: T) => boolean,
 ): T[] => {
+  // A managed gateway already ranks the catalog. Pinning individual new
+  // releases across developers would split the same company into two blocks.
+  if (items.some((item) => getModel(item).company)) {
+    return groupModelsByCompany(items, (item) => getModel(item).company, isLast);
+  }
   const releasedAtOf = (item: T) => dayjs(getModel(item).releasedAt).valueOf();
 
   const pinnedSet = new Set(
