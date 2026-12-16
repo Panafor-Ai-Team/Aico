@@ -6,6 +6,7 @@ import { useSWRConfig } from 'swr';
 
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
+import { formatPiAmount } from '@/features/AicoBilling/piToken';
 import { useUserMemoryAllowed } from '@/helpers/userMemoryAvailability';
 import { ORG_MODEL_ACCESS_REFRESH_INTERVAL } from '@/hooks/useEnabledChatModels';
 import { userMemoryKeys } from '@/libs/swr/keys';
@@ -285,7 +286,6 @@ export default function Workspace({
   const locale = i18n.resolvedLanguage ?? i18n.language;
   const visibleWallets = useMemo(() => {
     const byOrganization = new Map(balances?.map((balance) => [balance.organizationId, balance]));
-    const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 3 });
     return wallets.map((entry) => {
       const balance = byOrganization.get(entry.organizationId);
       const change = pending.get(entry.organizationId);
@@ -297,14 +297,14 @@ export default function Workspace({
         ? {
             ...entry,
             balance: {
-              amount: format.format(amount),
+              amount: formatPiAmount(amount),
               stale: balance?.stale ?? false,
               updating: !!change,
             },
           }
         : entry;
     });
-  }, [balances, locale, pending, wallets]);
+  }, [balances, pending, wallets]);
   const visibleWallet = useMemo(
     () =>
       visibleWallets.find((entry) => entry.organizationId === scope.organizationId) ?? {

@@ -15,10 +15,7 @@ export const resolveMessageCost = (
   return undefined;
 };
 
-/**
- * Format a raw USD cost as π tokens (1 π = 1000 CVC). Costs arrive as raw
- * upstream USD after the identity pricing context.
- */
+/** This is the provider price equivalent. Wallet debits are settled separately. */
 export const formatMessageCostUsd = (cost: number): string => {
   if (!Number.isFinite(cost)) return formatPiTokens(0);
   return formatPiTokens(rawUsdToPiTokens(cost));

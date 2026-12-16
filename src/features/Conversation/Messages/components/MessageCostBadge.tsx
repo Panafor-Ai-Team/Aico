@@ -5,6 +5,7 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
+import { formatProviderCostUsd } from '@/features/AicoBilling/piToken';
 import { aiModelSelectors, useAiInfraStore } from '@/store/aiInfra';
 import { useGlobalStore } from '@/store/global';
 import { systemStatusSelectors } from '@/store/global/selectors';
@@ -154,6 +155,7 @@ interface MessageCostBadgeProps {
 const MessageCostBadge = memo<MessageCostBadgeProps>(
   ({ usage, metadata, performance, model, provider }) => {
     const { t } = useTranslation('chat');
+    const { t: billing } = useTranslation('aico');
     const showMessageUsage = useUserStore(userGeneralSettingsSelectors.showMessageUsage);
     const isShowCredit = useGlobalStore(systemStatusSelectors.isShowCredit);
     const costModel = resolveCostModelId(model, metadata);
@@ -172,7 +174,7 @@ const MessageCostBadge = memo<MessageCostBadgeProps>(
     if (cost === undefined || cost <= 0) return null;
 
     const amount = formatMessageCostUsd(cost);
-    const label = t('messageAction.cost');
+    const label = billing('billing.providerCost', { price: formatProviderCostUsd(cost) });
 
     const { name: modelName, showIcon } = resolveMessageModelName({
       displayName: modelCard?.displayName,

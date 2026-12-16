@@ -7,6 +7,7 @@ export * from './managedProvider';
 export * from './oidc';
 export * from './openrouterDefaultModels';
 export * from './url';
+export * from './walletTokens';
 
 export const ENABLE_BUSINESS_FEATURES = false;
 

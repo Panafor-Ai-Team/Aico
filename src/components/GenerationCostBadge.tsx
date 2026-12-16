@@ -5,6 +5,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { formatProviderCostUsd } from '@/features/AicoBilling/piToken';
 import { formatMessageCostUsd } from '@/features/Conversation/Messages/components/resolveMessageCost';
 
 const styles = stylex.create({
@@ -25,13 +26,16 @@ const styles = stylex.create({
 });
 
 export const GenerationCostBadge = memo<{ costUsd?: number; namespace?: 'image' | 'video' }>(
-  ({ costUsd, namespace = 'image' }) => {
-    const { t } = useTranslation(namespace);
+  ({ costUsd }) => {
+    const { t } = useTranslation('aico');
     if (typeof costUsd !== 'number' || !Number.isFinite(costUsd)) return null;
 
     return (
-      <span {...stylex.props(styles.badge)} title={t('generation.cost')}>
-        {formatMessageCostUsd(costUsd)}
+      <span
+        {...stylex.props(styles.badge)}
+        title={t('billing.providerCost', { price: formatProviderCostUsd(costUsd) })}
+      >
+        ≈ {formatMessageCostUsd(costUsd)}
       </span>
     );
   },

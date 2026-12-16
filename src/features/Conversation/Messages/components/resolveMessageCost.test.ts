@@ -24,19 +24,17 @@ describe('resolveMessageCost', () => {
 
 describe('formatMessageCostUsd', () => {
   it('formats typical costs as π tokens', () => {
-    // 0.37 raw USD × 25_000_000 CVC/USD ÷ 1000 = 9_250 π
-    expect(formatMessageCostUsd(0.37)).toBe('9,250 π');
-    expect(formatMessageCostUsd(1)).toBe('25,000 π');
+    expect(formatMessageCostUsd(0.37)).toBe('7.4M π');
+    expect(formatMessageCostUsd(1)).toBe('20M π');
   });
 
-  it('keeps readable precision for small OpenRouter charges', () => {
-    // 0.00015 × 25_000 = 3.75 π
-    expect(formatMessageCostUsd(0.00015)).toBe('3.75 π');
-    expect(formatMessageCostUsd(0.0042)).toBe('105 π');
+  it('keeps readable precision for small charges', () => {
+    expect(formatMessageCostUsd(0.00015)).toBe('3K π');
+    expect(formatMessageCostUsd(0.0042)).toBe('84K π');
   });
 
-  it('rounds large π amounts for display', () => {
-    expect(formatMessageCostUsd(0.12)).toBe('3,000 π');
-    expect(formatMessageCostUsd(1.23)).toBe('30,750 π');
+  it('abbreviates large π amounts for display', () => {
+    expect(formatMessageCostUsd(0.12)).toBe('2.4M π');
+    expect(formatMessageCostUsd(1.23)).toBe('24.6M π');
   });
 });

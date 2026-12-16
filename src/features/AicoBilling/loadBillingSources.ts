@@ -1,3 +1,5 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+
 import { mutate } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
@@ -12,7 +14,14 @@ const queryBillingSources = async (syncLive: boolean) => {
   // Set before SWR notifies subscribers, so the first render after the data
   // lands already formats multipliers at the server's rate.
   if (response.cvcTokensPerUsd) setCvcTokensPerUsd(response.cvcTokensPerUsd);
-  return response;
+  // The wire π fields also serve older clients with a different token scale.
+  return {
+    ...response,
+    sources: response.sources.map((source) => ({
+      ...source,
+      remainingPi: walletTokensFromMicroUsd(source.remainingMicroUsd),
+    })),
+  };
 };
 
 let liveRefresh: Promise<void> | null = null;

@@ -289,7 +289,11 @@ export const PlatformAdminPanel = () => {
         userCreditForm.resetField('amountToman');
         userCreditForm.resetField('amountUsd');
         userCreditForm.resetField('description');
-        await Promise.all([mutateUserWallets(), mutateFinancials(), refreshManualReasons('credit')]);
+        await Promise.all([
+          mutateUserWallets(),
+          mutateFinancials(),
+          refreshManualReasons('credit'),
+        ]);
       } catch (err) {
         toastAicoError(err, t, 'platform.userCreditFailed');
       } finally {
@@ -852,10 +856,7 @@ export const PlatformAdminPanel = () => {
                 </Form.Field>
               </div>
               <Form.Field label={t('platform.trialModels')} name="allowedModelIds">
-                <TextArea
-                  placeholder="glm-5.3-flash, deepseek-v4-flash (empty = all)"
-                  rows={2}
-                />
+                <TextArea placeholder="glm-5.3-flash, deepseek-v4-flash (empty = all)" rows={2} />
               </Form.Field>
               <Button htmlType="submit" loading={busy} type="primary">
                 {t('platform.trialSave')}
@@ -1030,7 +1031,6 @@ export const PlatformAdminPanel = () => {
                   form={creditForm}
                   fxRate={fx?.tomanPerUsd}
                   fxSource={fx?.source}
-                  piPerUsd={fx?.piPerUsd}
                   tomanLabelKey="platform.amountToman"
                   tomanMin={1}
                   usdLabelKey="platform.amountUsd"
@@ -1094,7 +1094,6 @@ export const PlatformAdminPanel = () => {
                   form={userCreditForm}
                   fxRate={fx?.tomanPerUsd}
                   fxSource={fx?.source}
-                  piPerUsd={fx?.piPerUsd}
                   tomanLabelKey="platform.amountToman"
                   tomanMin={1}
                   usdLabelKey="platform.amountUsd"

@@ -41,6 +41,7 @@ import {
   type BillingUsageStatement,
   readBillingUsageStatement,
 } from './usageCosts';
+import { walletSources } from './walletSources';
 
 export interface DesktopAccount {
   getAccessToken: () => Promise<string | null>;
@@ -186,26 +187,8 @@ const modelPricing = z
   })
   .nullish()
   .catch(undefined);
-const billing = z.object({
-  sources: z.array(
-    z.object({
-      hasManagedKey: z.boolean().optional(),
-      isActive: z.boolean().optional(),
-      organizationId: z.string().optional(),
-      remainingMicroUsd: z.string(),
-      remainingPi: z
-        .string()
-        .regex(/^\d+(?:\.\d+)?$/u)
-        .optional()
-        .catch(undefined),
-      source: z.string(),
-      usageKnown: z.boolean().optional(),
-    }),
-  ),
-  trialActive: z.boolean().optional(),
-});
 
-function findWalletSource(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+function findWalletSource(wallet: z.infer<typeof walletSources>, scope: PanabotScope) {
   return wallet.sources.find((item) =>
     scope.organizationId
       ? item.source === 'organization' && item.organizationId === scope.organizationId
@@ -213,7 +196,7 @@ function findWalletSource(wallet: z.infer<typeof billing>, scope: PanabotScope) 
   );
 }
 
-function walletBlockReason(wallet: z.infer<typeof billing>, scope: PanabotScope) {
+function walletBlockReason(wallet: z.infer<typeof walletSources>, scope: PanabotScope) {
   const source = findWalletSource(wallet, scope);
   if (!source || source.isActive === false) return 'PANABOT_BILLING_INACTIVE';
   const remaining = Number(source.remainingMicroUsd);
@@ -1059,7 +1042,7 @@ export class PanabotManagedModel {
   }
 
   private async readWallet(scope: PanabotScope, syncLive: boolean, signal?: AbortSignal) {
-    const wallet = billing.safeParse(
+    const wallet = walletSources.safeParse(
       await this.query(scope.ownerKey, 'aicoBilling.getMyBillingSources', { syncLive }, signal),
     );
     if (!wallet.success) return blocked('PANABOT_UNAVAILABLE');

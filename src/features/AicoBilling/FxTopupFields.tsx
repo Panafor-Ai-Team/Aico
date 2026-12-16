@@ -1,10 +1,15 @@
 'use client';
 
-import { createStaticStyles,InputNumber, Text } from '@lobehub/ui';
+import { createStaticStyles, InputNumber, Text } from '@lobehub/ui';
 import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
 
-import { formatPiTokens } from '@/features/AicoBilling/piToken';
+import {
+  DEFAULT_PI_PER_USD,
+  formatPiAmount,
+  previewPiFromToman,
+  previewPiFromUsd,
+} from '@/features/AicoBilling/piToken';
 import { type LooseTFunction } from '@/types/looseTranslation';
 
 import { groupedNumberInputProps } from './groupedNumberInput';
@@ -27,20 +32,6 @@ export const resolveFxTopupPayload = (
     return { amountToman: values.amountToman };
   }
   return null;
-};
-
-const previewPiFromToman = (
-  toman: number | undefined,
-  tomanPerUsd: number | undefined,
-  piPerUsd: number | undefined,
-): string => {
-  if (!toman || !tomanPerUsd || !piPerUsd) return '—';
-  return formatPiTokens(Math.floor((toman / tomanPerUsd) * piPerUsd));
-};
-
-const previewPiFromUsd = (usd: number | undefined, piPerUsd: number | undefined): string => {
-  if (!usd || !piPerUsd) return '—';
-  return formatPiTokens(Math.floor(usd * piPerUsd));
 };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -87,7 +78,6 @@ interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
   fxRate?: number;
   fxSource?: string;
   onChargeFieldChange?: (field: FxTopupChargeField) => void;
-  piPerUsd?: number;
   tomanLabelKey?: string;
   tomanMin?: number;
   usdLabelKey?: string;
@@ -102,7 +92,6 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
   fxRate,
   fxSource,
   onChargeFieldChange,
-  piPerUsd,
   tomanMin = 1000,
   usdMin = 0.01,
   tomanLabelKey = 'wallet.amountToman',
@@ -119,7 +108,7 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
       <div className={styles.fxBanner}>
         <span className={styles.fxRate}>
           {t('wallet.fxHintPi', {
-            pi: (piPerUsd ?? 0).toLocaleString(),
+            pi: formatPiAmount(DEFAULT_PI_PER_USD),
             rate: fxRate?.toLocaleString() ?? '—',
           })}
         </span>
@@ -177,8 +166,8 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
         {t('wallet.previewPi', {
           pi:
             allowUsd && chargeField === 'usd'
-              ? previewPiFromUsd(amountUsd, piPerUsd)
-              : previewPiFromToman(amountToman, fxRate, piPerUsd),
+              ? previewPiFromUsd(amountUsd)
+              : previewPiFromToman(amountToman, fxRate),
         })}
       </Text>
     </>

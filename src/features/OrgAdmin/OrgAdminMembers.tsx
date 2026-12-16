@@ -1,5 +1,6 @@
 'use client';
 
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { BarChart, BarList } from '@lobehub/charts';
 import {
   Block,
@@ -8,7 +9,6 @@ import {
   DayjsDateRangePicker,
   Flexbox,
   Input,
-  InputNumber,
   Select,
   Table,
   Tabs,
@@ -26,9 +26,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
 import StatisticCard from '@/components/StatisticCard';
 import { FxTopupFields, type FxTopupFormValues } from '@/features/AicoBilling/FxTopupFields';
-import { groupedNumberInputProps } from '@/features/AicoBilling/groupedNumberInput';
 import {
-  DEFAULT_PI_PER_USD,
   formatPiAmount,
   formatPiTokens,
   piTokensToBilledUsdString,
@@ -37,6 +35,7 @@ import { PiAmount, PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import { presentInviteLink } from '@/features/OrgAdmin/InviteLinkModal';
+import { MemberBudgetField, type MemberBudgetValues } from '@/features/OrgAdmin/MemberBudgetField';
 import { resolveOrgLandingView } from '@/features/OrgAdmin/resolveOrgLandingView';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
@@ -68,7 +67,7 @@ type InviteForm = {
   role: 'admin' | 'member';
 };
 
-const pi = (n: number | string | undefined | null) => formatPiTokens(n);
+const pi = (micro: number | string) => formatPiTokens(walletTokensFromMicroUsd(micro));
 
 const nextUtcBoundaryLocal = (period: 'daily' | 'weekly' | 'monthly' | undefined): string => {
   if (!period) return '—';
@@ -238,7 +237,7 @@ export const OrgAdminMembers = () => {
     () =>
       (usageChart || []).map((point) => ({
         date: point.date,
-        [spendCategory]: Number(point.costUsd),
+        [spendCategory]: Number(walletTokensFromMicroUsd(point.costMicroUsd)),
       })),
     [spendCategory, usageChart],
   );
@@ -253,7 +252,7 @@ export const OrgAdminMembers = () => {
         .filter((m) => Number(m.periodAmountUsd) > 0 || Number(m.settledUsageUsd) > 0)
         .map((m) => ({
           name: m.publicCode || m.userId.slice(0, 10),
-          value: Number(Number(m.settledUsageUsd).toFixed(4)),
+          value: Number(walletTokensFromMicroUsd(m.settledUsageMicroUsd)),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, 12),
@@ -329,13 +328,14 @@ export const OrgAdminMembers = () => {
 
   const topupForm = useForm<FxTopupFormValues>();
 
-  const allocForm = useForm<{
-    amountPi?: number;
-    orgMemberId?: string;
-    period?: 'daily' | 'weekly' | 'monthly';
-  }>({
+  const allocForm = useForm<MemberBudgetValues>({
     onSubmit: async (values) => {
-      if (!selectedOrgId || readOnly || !values.orgMemberId || !values.period || !values.amountPi) {
+      if (!selectedOrgId || readOnly || !values.orgMemberId || !values.period) {
+        return;
+      }
+      const amountUsd = piTokensToBilledUsdString(Number(values.amountPi));
+      if (!amountUsd) {
+        toast.warning(t('org.tokenAmountStep'));
         return;
       }
       if (!allocIdempotencyKeyRef.current) {
@@ -347,10 +347,7 @@ export const OrgAdminMembers = () => {
       setBusy(true);
       try {
         const allocated = await lambdaClient.organization.allocateMemberCredit.mutate({
-          amountUsd: piTokensToBilledUsdString(
-            Number(values.amountPi),
-            fx?.piPerUsd ?? DEFAULT_PI_PER_USD,
-          ),
+          amountUsd,
           idempotencyKey: allocIdempotencyKeyRef.current,
           orgId: selectedOrgId,
           orgMemberId: values.orgMemberId,
@@ -527,7 +524,7 @@ export const OrgAdminMembers = () => {
           statistic={{
             prefix: <WalletIcon size={16} />,
             suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(dashboard?.unallocatedPi),
+            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.unallocatedMicroUsd)),
           }}
         />
         <StatisticCard
@@ -535,14 +532,14 @@ export const OrgAdminMembers = () => {
           statistic={{
             prefix: <DollarSignIcon size={16} />,
             suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(dashboard?.allocatedPi),
+            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.allocatedMicroUsd)),
           }}
         />
         <StatisticCard
           title={t('org.stat.used')}
           statistic={{
             suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(dashboard?.settledUsagePi),
+            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.settledUsageMicroUsd)),
           }}
         />
         <StatisticCard
@@ -592,7 +589,7 @@ export const OrgAdminMembers = () => {
                   categories={[spendCategory]}
                   data={chartData}
                   index="date"
-                  valueFormatter={(v) => pi(v)}
+                  valueFormatter={formatPiTokens}
                 />
               ) : (
                 <Text type="secondary">{t('org.usageEmpty')}</Text>
@@ -604,7 +601,7 @@ export const OrgAdminMembers = () => {
             <Flexbox gap={12}>
               <Text strong>{t('org.memberUsageTitle')}</Text>
               {usageBars.length > 0 ? (
-                <BarList data={usageBars} valueFormatter={(v) => pi(v)} />
+                <BarList data={usageBars} valueFormatter={formatPiTokens} />
               ) : null}
               <div className={aicoPanelStyles.tableScroll}>
                 <Table
@@ -645,19 +642,19 @@ export const OrgAdminMembers = () => {
                       render: (v: string | null) => t(periodLabelKey(v)),
                     },
                     {
-                      dataIndex: 'periodAmountPi',
+                      dataIndex: 'periodAmountMicroUsd',
                       title: t('org.columns.limit'),
-                      render: (v: string) => <PiAmount value={v} />,
+                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
                     },
                     {
-                      dataIndex: 'settledUsagePi',
+                      dataIndex: 'settledUsageMicroUsd',
                       title: t('org.columns.used'),
-                      render: (v: string) => <PiAmount value={v} />,
+                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
                     },
                     {
-                      dataIndex: 'remainingPi',
+                      dataIndex: 'remainingMicroUsd',
                       title: t('org.columns.remaining'),
-                      render: (v: string) => <PiAmount value={v} />,
+                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
                     },
                     {
                       dataIndex: 'nextRenewalAt',
@@ -669,7 +666,7 @@ export const OrgAdminMembers = () => {
                       title: t('org.columns.pending'),
                       render: (_, row) =>
                         row.pendingPeriod
-                          ? `${t(periodLabelKey(row.pendingPeriod))} ${pi(row.pendingPeriodAmountPi)}`
+                          ? `${t(periodLabelKey(row.pendingPeriod))} ${pi(row.pendingPeriodAmountMicroUsd)}`
                           : '—',
                     },
                     {
@@ -792,20 +789,7 @@ export const OrgAdminMembers = () => {
                       ]}
                     />
                   </Form.Field>
-                  <Form.Field
-                    required
-                    label={t('org.amountPi')}
-                    name="amountPi"
-                    style={{ minWidth: 140 }}
-                  >
-                    <InputNumber
-                      {...groupedNumberInputProps}
-                      disabled={readOnly}
-                      min={1}
-                      step={1000}
-                      style={{ width: '100%' }}
-                    />
-                  </Form.Field>
+                  <MemberBudgetField form={allocForm} readOnly={readOnly} />
                 </Flexbox>
                 <Text type="secondary">{t('org.allocatePeriodHint')}</Text>
                 {allocPeriod ? (
@@ -1109,7 +1093,9 @@ export const OrgAdminMembers = () => {
                 {t('org.walletPi')}:{' '}
                 <PiAmount
                   style={{ fontWeight: 600 }}
-                  value={wallet?.balancePi ?? dashboard?.balancePi}
+                  value={walletTokensFromMicroUsd(
+                    wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd,
+                  )}
                 />
               </Text>
               <Flexbox horizontal align="center" gap={8}>
@@ -1124,7 +1110,6 @@ export const OrgAdminMembers = () => {
                   form={topupForm}
                   fxRate={fx?.tomanPerUsd}
                   fxSource={fx?.source}
-                  piPerUsd={fx?.piPerUsd}
                   tomanLabelKey="org.amountToman"
                 />
                 <Button disabled type="primary">
@@ -1190,7 +1175,7 @@ export const OrgAdminMembers = () => {
                         render: (v: string) => Number(v).toLocaleString(),
                       },
                       {
-                        dataIndex: 'walletChangePi',
+                        dataIndex: 'walletChangeMicroUsd',
                         title: t('wallet.columns.pi'),
                         render: (v: string) => pi(v),
                       },
@@ -1221,7 +1206,9 @@ export const OrgAdminMembers = () => {
                 {t('org.danger.balanceLost')}{' '}
                 <PiAmount
                   style={{ fontWeight: 600 }}
-                  value={wallet?.balancePi ?? dashboard?.balancePi}
+                  value={walletTokensFromMicroUsd(
+                    wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd,
+                  )}
                 />
               </Text>
             )}

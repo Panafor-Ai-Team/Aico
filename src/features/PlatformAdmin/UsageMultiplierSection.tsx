@@ -1,24 +1,12 @@
 'use client';
 
-/**
- * Per-provider usage multiplier editor (AICO-186).
- *
- * The markup used to be one global value. It is now one row per managed
- * provider, because the gateways have different unit economics: OpenRouter is
- * resold at 1.20x, CheapVibeCode at 1.25x (CVC sells 25M tokens per USD, so a
- * $1 top-up should credit 20M — i.e. buy $0.80 of raw capacity).
- *
- * Only one provider is live at a time (`AICO_MANAGED_PROVIDER`); the dormant
- * one is still editable so a switch does not need a deploy to set its rate.
- */
-
 import { Block, Button, Flexbox, InputNumber, Tag, Text, toast } from '@lobehub/ui';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { mutate as globalMutate } from 'swr';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
-import { CVC_TOKENS_PER_PI, DEFAULT_CVC_TOKENS_PER_USD } from '@/features/AicoBilling/piToken';
+import { DEFAULT_PI_PER_USD, formatPiAmount } from '@/features/AicoBilling/piToken';
 import { aicoPanelStyles } from '@/features/AicoPanels';
 import { useClientDataSWR } from '@/libs/swr';
 import { controlPlaneClient } from '@/libs/trpc/client/controlPlane';
@@ -28,7 +16,6 @@ const BP_SCALE = 10_000;
 interface ProviderRow {
   isActive: boolean;
   multiplierBp: number;
-  piPerUsd: number;
   providerId: string;
 }
 
@@ -42,9 +29,6 @@ export const UsageMultiplierSection = () => {
   );
 
   const providers: ProviderRow[] = useMemo(() => data?.providers ?? [], [data?.providers]);
-
-  // π bought by $1 at a 1× multiplier, from the server's CVC rate (not a client constant).
-  const piPerUsdAtOne = (data?.cvcTokensPerUsd ?? DEFAULT_CVC_TOKENS_PER_USD) / CVC_TOKENS_PER_PI;
 
   // Hydrate the inputs from the server, converting bp -> x at the boundary.
   // Keyed by provider so a save on one row never clobbers an unsaved edit on
@@ -114,9 +98,7 @@ export const UsageMultiplierSection = () => {
             </Button>
             <Text type="secondary">
               {t('platform.multiplierPreview', {
-                pi: Math.floor(
-                  piPerUsdAtOne / (drafts[provider.providerId] ?? provider.multiplierBp / BP_SCALE),
-                ).toLocaleString(),
+                pi: formatPiAmount(DEFAULT_PI_PER_USD),
               })}
             </Text>
           </Flexbox>

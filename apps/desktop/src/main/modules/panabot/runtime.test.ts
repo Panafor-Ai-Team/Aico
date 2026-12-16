@@ -1492,14 +1492,14 @@ describe('desktop device, account and model boundary', () => {
     });
   });
 
-  it('returns real zero balances, tracks held readings, and limits an organization workspace to its wallet', async () => {
+  it('uses billed amounts even when legacy token fields disagree, including zero and held readings', async () => {
     await expect(runtime.model.walletBalances(await scope(), false)).resolves.toEqual([
-      { organizationId: null, remainingPi: '0', stale: true },
-      { organizationId: 'acme', remainingPi: '1500', stale: false },
+      { organizationId: null, remainingPi: '2000', stale: true },
+      { organizationId: 'acme', remainingPi: '2000', stale: false },
     ]);
-    await expect(runtime.model.walletBalances(await scope('acme'), true)).resolves.toEqual([
-      { organizationId: 'acme', remainingPi: '1500', stale: false },
-    ]);
+    wallet = 0;
+    const scoped = await runtime.model.walletBalances(await scope('acme'), true);
+    expect(scoped).toEqual([{ organizationId: 'acme', remainingPi: '0', stale: false }]);
   });
 
   it('journals the decrease from the billed wallet and the cost reported by the model stream', async () => {
@@ -1540,7 +1540,7 @@ describe('desktop device, account and model boundary', () => {
               output: 5,
               uncachedInput: 7,
             },
-            walletCharge: { beforePi: 1500, estimatedRemainingPi: 1200 },
+            walletCharge: { beforePi: 2000, estimatedRemainingPi: 1600 },
           },
         ],
         status: 'succeeded',

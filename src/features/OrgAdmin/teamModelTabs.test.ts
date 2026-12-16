@@ -186,7 +186,7 @@ describe('getTeamModelCost', () => {
       type: 'image',
     });
 
-    expect(cost).toEqual({ kind: 'per-image', piAmount: '1,000' });
+    expect(cost).toEqual({ kind: 'per-image', piAmount: '800K' });
   });
 
   it('shows π per video from the generation unit', () => {
@@ -199,7 +199,7 @@ describe('getTeamModelCost', () => {
       type: 'video',
     });
 
-    expect(cost).toEqual({ kind: 'per-video', piAmount: '2,000' });
+    expect(cost).toEqual({ kind: 'per-video', piAmount: '1.6M' });
   });
 
   it('returns null when the catalog has no usable price', () => {
@@ -242,8 +242,8 @@ describe('formatCoefficientLabel', () => {
   });
 
   it('returns null for per-asset costs', () => {
-    expect(formatCoefficientLabel({ kind: 'per-image', piAmount: '1,000' })).toBeNull();
-    expect(formatCoefficientLabel({ kind: 'per-video', piAmount: '2,000' })).toBeNull();
+    expect(formatCoefficientLabel({ kind: 'per-image', piAmount: '800K' })).toBeNull();
+    expect(formatCoefficientLabel({ kind: 'per-video', piAmount: '1.6M' })).toBeNull();
   });
 });
 

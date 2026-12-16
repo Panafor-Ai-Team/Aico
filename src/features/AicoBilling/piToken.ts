@@ -1,20 +1,13 @@
-/**
- * Client-side π token formatting (1 π = 1000 CVC tokens).
- * Prefer server-provided `remainingPi` / `piPerUsd` when available; these
- * helpers cover message costs and model rates that still arrive as raw USD.
- */
+import {
+  WALLET_TOKENS_PER_MICRO_USD,
+  WALLET_TOKENS_PER_USD,
+  walletTokensFromMicroUsd,
+} from '@lobechat/business-const';
 
-export const CVC_TOKENS_PER_PI = 1000;
+export const DEFAULT_PI_PER_USD = WALLET_TOKENS_PER_USD;
+// Fallback for legacy catalog prices without provider-specific creditsPerUsd.
 export const DEFAULT_CVC_TOKENS_PER_USD = 25_000_000;
 
-/**
- * CVC tokens per USD as the server has it (`AICO_CVC_TOKENS_PER_USD`).
- *
- * Every catalog price is derived from CVC's published multiplier at this rate,
- * so the coefficient shown has to be converted back at the same rate or it stops
- * matching CVC. The server hands it to the client with the billing sources;
- * until that arrives (or if it is invalid) the 25M default applies.
- */
 let serverCvcTokensPerUsd: number | undefined;
 
 export const getCvcTokensPerUsd = (): number => serverCvcTokensPerUsd ?? DEFAULT_CVC_TOKENS_PER_USD;
@@ -23,21 +16,14 @@ export const setCvcTokensPerUsd = (value: number | null | undefined): void => {
   const n = Number(value);
   serverCvcTokensPerUsd = Number.isFinite(n) && n > 0 ? n : undefined;
 };
-/** Default top-up yield at CVC 1.25×: $1 → 20_000 π. */
-export const DEFAULT_PI_PER_USD = 20_000;
 
-export const rawUsdToPiTokens = (
-  rawUsd: number,
-  cvcTokensPerUsd: number = getCvcTokensPerUsd(),
-): number => {
-  if (!Number.isFinite(rawUsd) || rawUsd <= 0) return 0;
-  return (rawUsd * cvcTokensPerUsd) / CVC_TOKENS_PER_PI;
-};
+/** Message and model costs can be smaller than one wallet microdollar. */
+export const rawUsdToPiTokens = (rawUsd: number): number =>
+  Number.isFinite(rawUsd) && rawUsd > 0
+    ? Number((rawUsd * WALLET_TOKENS_PER_USD).toPrecision(15))
+    : 0;
 
-/**
- * CVC usage coefficient for a catalog USD rate.
- * At default 25M CVC/$: 1× ≈ $0.04/M tokens ≈ 1,000 π/M tokens.
- */
+/** Recover the provider's usage coefficient independently of wallet units. */
 export const rawUsdToCvcCoefficient = (
   rawUsd: number,
   cvcTokensPerUsd: number = getCvcTokensPerUsd(),
@@ -53,6 +39,8 @@ const smallMultiplier = new Intl.NumberFormat('en-US', {
 });
 
 export const formatSmallMultiplier = (value: number): string => smallMultiplier.format(value);
+
+export const formatProviderCostUsd = (cost: number): string => '$' + formatSmallMultiplier(cost);
 
 /** Format a CVC coefficient for UI (`4×`, `0.33×`, `62.5×`). */
 export const formatCvcCoefficient = (coefficient: number): string => {
@@ -81,31 +69,47 @@ export const formatTokenCoefficient = (
   cvcTokensPerUsd: number = getCvcTokensPerUsd(),
 ): string => formatCvcCoefficient(rawUsdToCvcCoefficient(rawUsd, cvcTokensPerUsd));
 
-/** Format a π amount without its unit (balances are integers; tiny costs keep decimals). */
+/** Truncate compact balances to avoid overstating available credit. */
 export const formatPiAmount = (pi: number | string | null | undefined): string => {
-  const n = typeof pi === 'string' ? Number(pi) : Number(pi ?? 0);
-  if (!Number.isFinite(n) || n === 0) return '0';
-  const abs = Math.abs(n);
-  const sign = n < 0 ? '-' : '';
-  if (abs >= 100) return `${sign}${Math.round(abs).toLocaleString()}`;
-  if (abs >= 1) return `${sign}${abs.toFixed(2)}`;
-  return `${sign}${abs.toFixed(3)}`;
+  const n = Number(pi);
+  if (!Number.isFinite(n) || !n) return '0';
+  if (Math.abs(n) < 1000) return formatSmallMultiplier(n);
+  const millions = Math.abs(n) >= 1_000_000;
+  const scale = millions ? 1_000_000 : 1000;
+  return String(Math.trunc(n / (scale / 100)) / 100) + (millions ? 'M' : 'K');
 };
 
 /** Plain-text π amount for strings (tooltips, toasts, i18n sentences). */
 export const formatPiTokens = (pi: number | string | null | undefined): string =>
   `${formatPiAmount(pi)} π`;
 
-export const formatRemainingPi = (remainingPi: string | number | undefined): string =>
-  formatPiTokens(remainingPi ?? 0);
+export const formatRemainingPi = (
+  remainingPi: string | number | undefined,
+  estimated = false,
+): string => (estimated ? '≈ ' : '') + formatPiTokens(remainingPi ?? 0);
 
-/** Convert π → billed USD string for APIs that still take amountUsd. */
-export const piTokensToBilledUsdString = (
-  pi: number,
-  piPerUsd: number = DEFAULT_PI_PER_USD,
-): string => {
-  if (!Number.isFinite(pi) || pi <= 0 || !Number.isFinite(piPerUsd) || piPerUsd <= 0) {
-    return '0.000000';
-  }
-  return (pi / piPerUsd).toFixed(6);
+/** Reject amounts that cannot be represented exactly by the micro-USD ledger. */
+export const piTokensToBilledUsdString = (pi: number): string | null => {
+  if (!Number.isSafeInteger(pi) || pi <= 0 || pi % WALLET_TOKENS_PER_MICRO_USD !== 0) return null;
+  return (pi / WALLET_TOKENS_PER_USD).toFixed(6);
 };
+
+/** Match the server's whole-microdollar conversion for a toman top-up. */
+export const previewPiFromToman = (toman?: number, tomanPerUsd?: number): string => {
+  if (
+    !toman ||
+    !tomanPerUsd ||
+    toman < 0 ||
+    tomanPerUsd < 0 ||
+    !Number.isSafeInteger(toman) ||
+    !Number.isSafeInteger(tomanPerUsd)
+  )
+    return '—';
+  const microUsd = (BigInt(toman) * 1_000_000n) / BigInt(tomanPerUsd);
+  return formatPiTokens(walletTokensFromMicroUsd(microUsd));
+};
+
+export const previewPiFromUsd = (usd?: number): string =>
+  usd && Number.isFinite(usd) && usd > 0
+    ? formatPiTokens(rawUsdToPiTokens(Number(usd.toFixed(6))))
+    : '—';
