@@ -38,3 +38,21 @@ export const isCvcModelId = (id: string) => !!id && !id.includes('/') && !isMana
 // can legitimately publish a model under that name.
 export const isRetiredManagedModel = (provider: string, model: string) =>
   (provider === BRANDING_PROVIDER || isManagedProviderId(provider)) && isManagedAutoModelId(model);
+
+/** Preserve the first appearance of each developer and the feed order within it. */
+export const groupModelsByCompany = <T>(
+  models: T[],
+  companyOf: (model: T) => string | undefined,
+  sortLast?: (model: T) => boolean,
+): T[] => {
+  const groups = new Map<string | undefined, T[]>();
+  for (const model of models) {
+    const company = companyOf(model);
+    const group = groups.get(company);
+    if (group) group.push(model);
+    else groups.set(company, [model]);
+  }
+  return [...groups.values()].flatMap((group) =>
+    sortLast ? group.sort((a, b) => Number(sortLast(a)) - Number(sortLast(b))) : group,
+  );
+};

@@ -33,6 +33,70 @@ beforeEach(async () => {
 }, 30_000);
 
 describe('the branded provider slot while another gateway is live', () => {
+  it('retains switches and reasoning preferences without hoisting stale Panaken snapshots', async () => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      const { AiInfraRepos } = await import('../index');
+      const providerId = 'cheapvibecode';
+      const repo = new AiInfraRepos(db, 'test-user-id', { cheapvibecode: { enabled: true } });
+      const pricing = {
+        units: [{ name: 'textInput', rate: 0.3, strategy: 'fixed', unit: 'millionTokens' }],
+      } as const;
+      const catalog = new OpenRouterModelCatalogModel(db);
+      await catalog.replaceCatalog({
+        models: [
+          {
+            catalogOrder: 2,
+            company: 'Anthropic',
+            displayName: 'Opus',
+            id: 'opus',
+            pricing: { units: [...pricing.units] },
+            type: 'chat',
+          },
+          { catalogOrder: 1, company: 'OpenAI', id: 'gpt', type: 'chat' },
+          { catalogOrder: 0, company: 'Anthropic', id: 'sonnet', type: 'chat' },
+          { catalogOrder: 3, company: 'Anthropic', id: 'disabled', type: 'chat' },
+        ],
+        triggeredBy: 'test',
+      });
+      await catalog.setModelsEnabled(['disabled'], false);
+      const config = { chatConfig: { reasoningEffort: 'high' as const } };
+      const saved = [
+        {
+          abilities: { vision: true },
+          config,
+          displayName: 'Old',
+          enabled: true,
+          id: 'opus',
+          pricing: { units: [] },
+          providerId,
+          sort: 0,
+          type: 'chat' as const,
+        },
+        { enabled: false, id: 'gpt', providerId, type: 'chat' as const },
+        { enabled: true, id: 'disabled', providerId, type: 'chat' as const },
+      ];
+      vi.spyOn(repo.aiModelModel, 'getModelListByProviderId').mockResolvedValue(saved);
+      vi.spyOn(repo.aiModelModel, 'getAllModels').mockResolvedValue(
+        saved as Awaited<ReturnType<typeof repo.aiModelModel.getAllModels>>,
+      );
+      vi.spyOn(repo, 'getAiProviderList').mockResolvedValue([
+        { enabled: true, id: providerId },
+      ] as Awaited<ReturnType<typeof repo.getAiProviderList>>);
+      const list = await repo.getAiProviderModelList(providerId, { type: 'chat' });
+      expect(list.map((m) => m.id)).toEqual(['sonnet', 'opus', 'gpt']);
+      expect(list[2].enabled).toBe(false);
+      const enabled = await repo.getEnabledModels();
+      expect(enabled.map((m) => m.id)).toEqual(['sonnet', 'opus']);
+      for (const opus of [list[1], enabled[1]]) {
+        expect(opus).toMatchObject({ config, displayName: 'Opus', pricing });
+        expect(opus.abilities?.vision).not.toBe(true);
+      }
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('serves the synced catalog, not the slot name’s static model bank', async () => {
     const { __resetUsageMultiplierCache, AiInfraRepos } = await import('../index');
     __resetUsageMultiplierCache();

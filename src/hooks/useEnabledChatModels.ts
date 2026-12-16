@@ -26,6 +26,7 @@ import { filterRetiredManagedModels } from '@/utils/filterHiddenModels';
 
 const catalogModelToSelect = (model: AiProviderModelListItem): AiModelForSelect => ({
   abilities: (model.abilities || {}) as AiModelForSelect['abilities'],
+  company: model.company,
   contextWindowTokens: model.contextWindowTokens,
   description: model.description,
   displayName: model.displayName,
@@ -154,23 +155,22 @@ export const useEnabledChatModelsState = (): EnabledChatModelsState => {
     if (!orgId) {
       if (!Array.isArray(catalog)) return scoped;
 
-      const liveChatIds = new Set(
-        catalog
-          .filter(
-            (model) =>
-              (model.type || 'chat') === 'chat' &&
-              isCvcModelId(model.id) &&
-              model.enabled !== false,
-          )
-          .map((model) => model.id),
+      // This endpoint already applies the user's model switches and platform
+      // restrictions. Refresh cards and ordering, not just membership, on poll.
+      const liveChat = catalog.filter(
+        (model) =>
+          (model.type || 'chat') === 'chat' && isCvcModelId(model.id) && model.enabled !== false,
       );
-
+      const liveChatIds = new Set(liveChat.map((model) => model.id));
+      const panaken = liveChat.some((model) => model.company);
       return scoped
         .map((provider) =>
           isAicoManagedRuntimeProvider(provider.id)
             ? {
                 ...provider,
-                children: provider.children.filter((child) => liveChatIds.has(child.id)),
+                children: panaken
+                  ? liveChat.map(catalogModelToSelect)
+                  : provider.children.filter((child) => liveChatIds.has(child.id)),
               }
             : provider,
         )

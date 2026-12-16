@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROVIDER,
+  groupModelsByCompany,
   isCvcModelId,
   isManagedAutoModelId,
   MANAGED_EMBEDDING_MODEL,
@@ -15,6 +16,7 @@ import {
 export type TeamCatalogModel = {
   approximatePricePerImage?: number | null;
   approximatePricePerVideo?: number | null;
+  company?: string;
   displayName?: string | null;
   id: string;
   pricing?: Pricing | null;
@@ -38,6 +40,7 @@ export const getTeamCatalog = async (
     .map((model) => ({
       approximatePricePerImage: model.pricing?.approximatePricePerImage,
       approximatePricePerVideo: model.pricing?.approximatePricePerVideo,
+      company: model.company,
       displayName: model.displayName,
       id: model.id,
       pricing: model.pricing,
@@ -58,8 +61,7 @@ export const isAlwaysOnTeamModel = (model: Pick<TeamCatalogModel, 'id' | 'type'>
  * admin can search across everything. Built from the whole catalog (not the
  * search result) so tabs don't vanish while the admin is typing.
  *
- * When `isEnabled` is given, each tab lists enabled models first (stable —
- * catalog order is kept within each group).
+ * Enabled models lead within each developer group, preserving catalog order for ties.
  *
  * Embedding infra rides the `all` tab only: it gets no type tab of its own,
  * keeping tab totals identical to the provider catalog.
@@ -88,9 +90,12 @@ export const buildTeamModelTabs = (
   for (const [type, items] of [...byType.entries()].sort(([a], [b]) => rank(a) - rank(b))) {
     ordered.push({ items, type });
   }
-  if (!isEnabled) return ordered;
   for (const tab of ordered) {
-    tab.items.sort((a, b) => Number(isEnabled(b.id)) - Number(isEnabled(a.id)));
+    tab.items = groupModelsByCompany(
+      tab.items,
+      (model) => model.company,
+      isEnabled && ((model) => !isEnabled(model.id)),
+    );
   }
   return ordered;
 };
@@ -180,11 +185,14 @@ export const getTeamModelCost = (model: TeamCatalogModel): TeamModelCost | null 
   if (!input) return null;
   const output = unitRate(model.pricing, 'textOutput');
   if (!output || output === input) {
-    return { coefficient: formatTokenCoefficient(input), kind: 'chat-single' };
+    return {
+      coefficient: formatTokenCoefficient(input, model.pricing?.creditsPerUsd),
+      kind: 'chat-single',
+    };
   }
   return {
-    input: formatTokenCoefficient(input),
+    input: formatTokenCoefficient(input, model.pricing?.creditsPerUsd),
     kind: 'chat-split',
-    output: formatTokenCoefficient(output),
+    output: formatTokenCoefficient(output, model.pricing?.creditsPerUsd),
   };
 };

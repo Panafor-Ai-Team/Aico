@@ -26,6 +26,88 @@ describe('OpenRouterModelCatalogSyncService', () => {
     listCvcModels.mockReset();
   }, 30_000);
 
+  it('syncs interleaved Panaken developers and keeps the last good prices on a partial refresh', async () => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      const { OpenRouterModelCatalogSyncService } = await import('./modelCatalogSync');
+      const service = new OpenRouterModelCatalogSyncService(db);
+      const catalog = new OpenRouterModelCatalogModel(db);
+      const oldPrice = {
+        units: [{ name: 'textInput', rate: 0.04, strategy: 'fixed', unit: 'millionTokens' }],
+      } as const;
+      await catalog.replaceCatalog({
+        models: [
+          { id: 'old', pricing: { units: [...oldPrice.units] }, type: 'chat' },
+          {
+            id: 'prior-panaken',
+            pricing: { units: [{ ...oldPrice.units[0], rate: 0.05 }] },
+            type: 'chat',
+          },
+          {
+            id: 'tagged-cvc',
+            pricing: { creditsPerUsd: 25_000_000, units: [...oldPrice.units] },
+            type: 'chat',
+          },
+        ],
+        triggeredBy: 'test',
+      });
+      listCvcModels.mockResolvedValue([{ id: 'new', type: 'chat' }]);
+      expect((await service.sync('test')).lastStatus).toBe('error');
+      const previous = (await catalog.listAsProviderModels()).find((m) => m.id === 'old');
+      expect(previous?.pricing).toEqual(oldPrice);
+      // A pre-upgrade Panaken snapshot has no tag. Keep the admin's existing
+      // gateway fallback until a complete tagged response replaces it.
+      const legacy = await service.listCatalogCoefficients();
+      expect(legacy.find((m) => m.id === 'prior-panaken')?.publishedBp).toBe(10_000);
+      expect(legacy.find((m) => m.id === 'tagged-cvc')?.publishedBp).toBe(10_000);
+
+      const chat = (company: string, id: string, rate: number): ChatModelCard => ({
+        company,
+        id,
+        pricing: {
+          creditsPerUsd: 20_000_000,
+          units: [
+            { name: 'textInput', rate, strategy: 'fixed', unit: 'millionTokens' },
+            { name: 'textOutput', rate, strategy: 'fixed', unit: 'millionTokens' },
+          ],
+        },
+        type: 'chat',
+        vision: false,
+      });
+      const models = [
+        chat('OpenAI', 'gpt-6-sol', 0.075),
+        chat('Anthropic', 'claude-sonnet-5', 0.15),
+        chat('NVIDIA', 'nemotron-3-ultra', 0.00005),
+        chat('Anthropic', 'claude-opus-5', 0.3),
+      ];
+      listCvcModels.mockResolvedValue(models);
+      expect((await service.sync('test')).lastStatus).toBe('success');
+      const chats = (await catalog.listAsProviderModels()).filter((m) => m.type === 'chat');
+      const ids = ['gpt-6-sol', 'claude-sonnet-5', 'claude-opus-5', 'nemotron-3-ultra'];
+      expect(chats.map((m) => m.id)).toEqual(ids);
+      expect(chats[2]).toMatchObject({
+        abilities: { vision: false },
+        company: 'Anthropic',
+        pricing: { creditsPerUsd: 20_000_000 },
+      });
+      const coefficients = await service.listCatalogCoefficients();
+      expect(coefficients.filter((m) => ids.includes(m.id)).map((m) => m.id)).toEqual(ids);
+      expect(coefficients.find((m) => m.id === 'claude-opus-5')?.publishedBp).toBe(60_000);
+      expect(coefficients.find((m) => m.id === 'nemotron-3-ultra')?.publishedBp).toBe(10);
+      listCvcModels.mockResolvedValue([
+        ...models.slice(0, 3),
+        { ...models[3], pricing: undefined },
+      ]);
+      expect((await service.sync('test')).lastStatus).toBe('error');
+      expect(
+        (await service.listCatalogCoefficients()).find((m) => m.id === 'claude-opus-5')
+          ?.publishedBp,
+      ).toBe(60_000);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('writes catalog rows on successful fetch', async () => {
     listCvcModels.mockResolvedValue([
       {

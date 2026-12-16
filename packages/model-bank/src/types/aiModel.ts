@@ -271,6 +271,8 @@ export interface Pricing {
    * Authoritative billing continues to use provider-reported usage.
    */
   audioTokensPerSecond?: number;
+  /** Conversion for displaying gateway token multipliers, independent of wallet units. */
+  creditsPerUsd?: number;
   currency?: ModelPriceCurrency;
   units: PricingUnit[];
 }
@@ -696,6 +698,7 @@ export type CreateAiModelParams = z.infer<typeof CreateAiModelSchema>;
 export interface AiProviderModelListItem {
   abilities?: ModelAbilities;
   agentCompatibility?: AgentCompatibility;
+  company?: string;
   config?: AiModelConfig;
   contextWindowTokens?: number;
   description?: string;
@@ -761,6 +764,7 @@ export interface AiModelForSelect {
    * Approximate per-video price (USD), used when exact calculation is not possible
    */
   approximatePricePerVideo?: number;
+  company?: string;
   contextWindowTokens?: number;
   description?: string;
   displayName?: string;
@@ -783,6 +787,7 @@ export interface AiModelForSelect {
 
 export interface EnabledAiModel {
   abilities: ModelAbilities;
+  company?: string;
   config?: AiModelConfig;
   contextWindowTokens?: number;
   displayName?: string;

@@ -7,6 +7,8 @@ export interface ChatModelCard {
    *  whether model supports audio input
    */
   audio?: boolean;
+  /** Model developer, independent of the gateway serving it. */
+  company?: string;
   /**
    * the context window (or input + output tokens limit)
    */

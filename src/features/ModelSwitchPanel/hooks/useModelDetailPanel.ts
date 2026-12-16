@@ -58,6 +58,7 @@ interface TextPriceSummary {
 }
 
 interface FormatPricingRateOptions {
+  creditsPerUsd?: number;
   isCreditPricing?: boolean;
   unit?: PricingUnit['unit'];
 }
@@ -82,8 +83,11 @@ const isTokenUnit = (unit?: PricingUnit['unit']) => unit === 'millionTokens' || 
  * Token rates: coefficient only (`4×`).
  * Non-token units (image/video/…): π amount, rendered next to the π coin.
  */
-export const formatManagedPricingRate = (rate: number, unit?: PricingUnit['unit']): string =>
-  isTokenUnit(unit) ? formatTokenCoefficient(rate) : formatPiRate(rate);
+export const formatManagedPricingRate = (
+  rate: number,
+  unit?: PricingUnit['unit'],
+  creditsPerUsd?: number,
+): string => (isTokenUnit(unit) ? formatTokenCoefficient(rate, creditsPerUsd) : formatPiRate(rate));
 
 const formatPricingRate = (
   rate: number | undefined,
@@ -93,7 +97,7 @@ const formatPricingRate = (
   if (typeof rate !== 'number') return '0';
 
   if (options.isCreditPricing) {
-    return formatManagedPricingRate(rate, options.unit);
+    return formatManagedPricingRate(rate, options.unit, options.creditsPerUsd);
   }
 
   return formatPriceByCurrency(rate, currency);
@@ -110,12 +114,14 @@ const getFormattedUnitPrice = (
 
   return {
     current: formatPricingRate(currentRate, currency, {
+      creditsPerUsd: pricing.creditsPerUsd,
       isCreditPricing,
       unit: 'millionTokens',
     }),
     original:
       typeof originalRate === 'number'
         ? formatPricingRate(originalRate, currency, {
+            creditsPerUsd: pricing.creditsPerUsd,
             isCreditPricing,
             unit: 'millionTokens',
           })
@@ -244,9 +250,10 @@ const formatUnitRate = (
   unit: PricingUnit,
   currency?: ModelPriceCurrency,
   isCreditPricing?: boolean,
+  creditsPerUsd?: number,
 ): FormattedUnitPrice => {
   const formatRate = (rate: number) =>
-    formatPricingRate(rate, currency, { isCreditPricing, unit: unit.unit });
+    formatPricingRate(rate, currency, { creditsPerUsd, isCreditPricing, unit: unit.unit });
   const formatRange = (low: string, high: string) =>
     isCreditPricing ? `${low} ~ ${high}` : `${low} ~ $${high}`;
 
@@ -498,11 +505,12 @@ export const useModelDetailPanel = ({
         unit,
         displayPricing?.currency as ModelPriceCurrency,
         isCreditPricing,
+        displayPricing?.creditsPerUsd,
       );
       const digits = decimalsByUnit.get(unit.unit);
       return digits ? alignPrice(price, digits) : price;
     },
-    [decimalsByUnit, displayPricing?.currency, isCreditPricing],
+    [decimalsByUnit, displayPricing?.creditsPerUsd, displayPricing?.currency, isCreditPricing],
   );
 
   const getUnitPriceSuffix = useCallback(

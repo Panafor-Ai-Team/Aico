@@ -45,6 +45,28 @@ const listedIds = ({ items }: ModelListView) =>
 const providerIds = ({ providers }: ModelListView) => providers.map((item) => item.id);
 
 describe('buildListItems providers', () => {
+  it('keeps late Panaken releases with their developer in the list and search', () => {
+    const feed = [
+      provider('cheapvibecode', [
+        { ...model('gpt', 'Chat GPT'), company: 'OpenAI' },
+        { ...model('sonnet', 'Chat Sonnet'), company: 'Anthropic' },
+        { ...model('nemotron', 'Chat Nemotron'), company: 'NVIDIA' },
+        { ...model('opus', 'Chat Opus', daysAgo(1)), company: 'Anthropic' },
+      ]),
+    ];
+    for (const searchKeyword of ['', 'chat']) {
+      expect(listedIds(buildListItems(feed, { searchKeyword }))).toEqual([
+        'gpt',
+        'sonnet',
+        'opus',
+        'nemotron',
+      ]);
+      expect(
+        listedIds(buildListItems(feed, { searchKeyword, sortModelLast: (id) => id === 'sonnet' })),
+      ).toEqual(['gpt', 'opus', 'sonnet', 'nemotron']);
+    }
+  });
+
   const catalog = [
     provider('openai', [model('gpt-6-sol', 'GPT-6 Sol'), model('gpt-6-terra', 'GPT-6 Terra')]),
     provider('githubcopilot', [model('gpt-6-sol', 'GPT-6 Sol')]),
