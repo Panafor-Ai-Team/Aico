@@ -1,8 +1,11 @@
 'use client';
 
-import { COMPOSIO_APP_TYPES, getLobehubSkillProviderById } from '@lobechat/const';
+import { COMPOSIO_APP_TYPES, getLobehubSkillProviderById, isDesktop } from '@lobechat/const';
+import { toast } from '@lobehub/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 
+import { formatConnectorActionError } from '@/features/Connectors/formatConnectorActionError';
 import { isAuthorizedForScope } from '@/features/Settings/skill/features/connectorRowState';
 import { useLobehubSkillScope } from '@/features/Settings/skill/features/useLobehubSkillScope';
 import { useToolStore } from '@/store/tool';
@@ -11,6 +14,13 @@ import { ComposioServerStatus } from '@/store/tool/slices/composioStore';
 import { LobehubSkillStatus } from '@/store/tool/slices/lobehubSkillStore/types';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { toConnectorActionError } from '@/utils/connectorActionError';
+import {
+  closeSkillOAuthPopup,
+  navigateSkillOAuthPopup,
+  openSkillOAuthPopup,
+  takePendingSkillOAuthPopup,
+} from '@/utils/oauthPopup';
 
 const POLL_INTERVAL_MS = 1000;
 const POLL_TIMEOUT_MS = 15_000;
@@ -22,6 +32,8 @@ interface UseSkillConnectOptions {
 }
 
 export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnectOptions) => {
+  const { t: tSetting } = useTranslation('setting');
+  const { t: tTool } = useTranslation('tool');
   const [isConnecting, setIsConnecting] = useState(false);
   const [isWaitingAuth, setIsWaitingAuth] = useState(false);
 
@@ -47,9 +59,14 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
   // Composio hooks
   const userId = useUserStore(userProfileSelectors.userId);
   const createComposioConnection = useToolStore((s) => s.createComposioConnection);
+  const reauthorizeComposioConnection = useToolStore((s) => s.reauthorizeComposioConnection);
   const refreshComposioConnectionStatus = useToolStore((s) => s.refreshComposioConnectionStatus);
   const removeComposioConnection = useToolStore((s) => s.removeComposioConnection);
+  const setComposioServerError = useToolStore((s) => s.setComposioServerError);
   const composioServer = useToolStore(composioStoreSelectors.getServerByIdentifier(identifier));
+  const composioServerError = useToolStore((s) =>
+    type === 'composio' ? composioStoreSelectors.getServerError?.(identifier)(s) : undefined,
+  );
 
   const cleanup = useCallback(() => {
     if (windowCheckIntervalRef.current) {
@@ -129,9 +146,20 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
           pollIntervalRef.current = null;
         }
         setIsWaitingAuth(false);
+        if (type === 'composio') {
+          const latest = composioStoreSelectors.getServerByIdentifier(serverIdOrName)(
+            useToolStore.getState(),
+          );
+          if (latest?.status !== ComposioServerStatus.ACTIVE) {
+            setComposioServerError?.(serverIdOrName, {
+              action: 'connect',
+              code: 'AUTH_INCOMPLETE',
+            });
+          }
+        }
       }, POLL_TIMEOUT_MS);
     },
-    [type, checkLobehubStatus, refreshComposioConnectionStatus],
+    [type, checkLobehubStatus, refreshComposioConnectionStatus, setComposioServerError],
   );
 
   const startWindowMonitor = useCallback(
@@ -144,13 +172,21 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
               windowCheckIntervalRef.current = null;
             }
             oauthWindowRef.current = null;
-            // Check status and then reset waiting state
+            // Check status and then settle or keep polling briefly while the callback finishes
             if (type === 'lobehub') {
               await checkLobehubStatus(serverIdOrName);
+              setIsWaitingAuth(false);
             } else {
               await refreshComposioConnectionStatus(serverIdOrName);
+              const latest = composioStoreSelectors.getServerByIdentifier(serverIdOrName)(
+                useToolStore.getState(),
+              );
+              if (latest?.status === ComposioServerStatus.ACTIVE) {
+                setIsWaitingAuth(false);
+              } else {
+                startFallbackPolling(serverIdOrName);
+              }
             }
-            setIsWaitingAuth(false);
           }
         } catch {
           if (windowCheckIntervalRef.current) {
@@ -165,77 +201,131 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
   );
 
   const openOAuthWindow = useCallback(
-    (redirectUrl: string, serverIdOrName: string) => {
+    (redirectUrl: string, serverIdOrName: string, preopenedPopup?: Window | null) => {
       cleanup();
       setIsWaitingAuth(true);
 
-      const oauthWindow = window.open(redirectUrl, '_blank', 'width=600,height=700');
+      const oauthWindow = navigateSkillOAuthPopup(redirectUrl, preopenedPopup);
       if (oauthWindow) {
         oauthWindowRef.current = oauthWindow;
         startWindowMonitor(oauthWindow, serverIdOrName);
-      } else {
+      } else if (isDesktop) {
         startFallbackPolling(serverIdOrName);
+      } else {
+        setIsWaitingAuth(false);
+        const popupBlockedMessage = tTool('connector.add.popupBlocked');
+        if (type === 'composio') {
+          setComposioServerError?.(serverIdOrName, {
+            action: 'connect',
+            code: 'POPUP_BLOCKED',
+            message: popupBlockedMessage,
+          });
+        }
+        toast.error(popupBlockedMessage);
       }
     },
-    [cleanup, startWindowMonitor, startFallbackPolling],
+    [cleanup, startWindowMonitor, startFallbackPolling, tTool, type, setComposioServerError],
   );
 
   // Handle connect for LobeHub
   const handleLobehubConnect = useCallback(async () => {
-    if (!canManage) return;
+    const stashedPopup = takePendingSkillOAuthPopup(identifier);
+    if (!canManage) {
+      closeSkillOAuthPopup(stashedPopup);
+      return;
+    }
     // A borrowed personal authorization is replaced by authorizing the
     // workspace itself; any other connected row has nothing to connect.
-    if (lobehubServer?.isConnected && !lobehubServer.reference) return;
+    if (lobehubServer?.isConnected && !lobehubServer.reference) {
+      closeSkillOAuthPopup(stashedPopup);
+      return;
+    }
 
+    const provider = getLobehubSkillProviderById(identifier);
+    if (!provider) {
+      closeSkillOAuthPopup(stashedPopup);
+      return;
+    }
+
+    const popup = stashedPopup ?? openSkillOAuthPopup();
     setIsConnecting(true);
     try {
-      const provider = getLobehubSkillProviderById(identifier);
-      if (!provider) return;
-
       // Skip redirectUri on desktop (app:// protocol) since the system browser can't navigate to it
       const redirectUri = window.location.protocol.startsWith('http')
         ? `${window.location.origin}/oauth/callback/success?provider=${encodeURIComponent(identifier)}`
         : undefined;
       const { authorizeUrl } = await getAuthorizeUrl(identifier, { redirectUri });
-      openOAuthWindow(authorizeUrl, identifier);
+      openOAuthWindow(authorizeUrl, identifier, popup);
     } catch (error) {
+      closeSkillOAuthPopup(popup);
       console.error('[SkillStore] Failed to get authorize URL:', error);
+      toast.error(
+        formatConnectorActionError(
+          tSetting,
+          toConnectorActionError('connect', error),
+          serverName ?? provider.label ?? identifier,
+        ),
+      );
     } finally {
       setIsConnecting(false);
     }
   }, [
     identifier,
+    serverName,
     lobehubServer?.isConnected,
     lobehubServer?.reference,
     canManage,
     getAuthorizeUrl,
     openOAuthWindow,
+    tSetting,
   ]);
 
   // Handle connect for Composio
   const handleComposioConnect = useCallback(async () => {
-    if (!userId) return;
-    if (composioServer) return;
+    const stashedPopup = takePendingSkillOAuthPopup(identifier);
+    if (!userId || composioServer?.status === ComposioServerStatus.ACTIVE) {
+      closeSkillOAuthPopup(stashedPopup);
+      return;
+    }
 
     const appType = COMPOSIO_APP_TYPES.find((t) => t.identifier === identifier);
+    const displayName = serverName ?? appType?.label ?? identifier;
+    const popup = stashedPopup ?? openSkillOAuthPopup();
 
     setIsConnecting(true);
     try {
-      const newServer = await createComposioConnection({
-        appSlug: appType?.appSlug ?? serverName ?? identifier,
-        identifier,
-        label: appType?.label ?? identifier,
-      });
+      const newServer = composioServer
+        ? await reauthorizeComposioConnection(composioServer.identifier)
+        : await createComposioConnection({
+            appSlug: appType?.appSlug ?? serverName ?? identifier,
+            identifier,
+            label: appType?.label ?? identifier,
+          });
 
       if (newServer) {
         if (newServer.status === ComposioServerStatus.ACTIVE) {
+          closeSkillOAuthPopup(popup);
           await refreshComposioConnectionStatus(newServer.identifier);
         } else if (newServer.redirectUrl) {
-          openOAuthWindow(newServer.redirectUrl, newServer.identifier);
+          openOAuthWindow(newServer.redirectUrl, newServer.identifier, popup);
+        } else {
+          closeSkillOAuthPopup(popup);
+        }
+      } else {
+        closeSkillOAuthPopup(popup);
+        const latestError = composioStoreSelectors.getServerError?.(identifier)(
+          useToolStore.getState(),
+        );
+        if (latestError) {
+          toast.error(formatConnectorActionError(tSetting, latestError, displayName));
         }
       }
     } catch (error) {
+      closeSkillOAuthPopup(popup);
       console.error('[SkillStore] Failed to connect server:', error);
+      toast.error(
+        formatConnectorActionError(tSetting, toConnectorActionError('connect', error), displayName),
+      );
     } finally {
       setIsConnecting(false);
     }
@@ -245,8 +335,10 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
     composioServer,
     identifier,
     createComposioConnection,
+    reauthorizeComposioConnection,
     refreshComposioConnectionStatus,
     openOAuthWindow,
+    tSetting,
   ]);
 
   const handleConnect = type === 'lobehub' ? handleLobehubConnect : handleComposioConnect;
@@ -292,10 +384,12 @@ export const useSkillConnect = ({ identifier, serverName, type }: UseSkillConnec
 
   return {
     canManage,
+    connectError: composioServerError,
     handleConnect,
     handleDisconnect,
     isConnected,
     isConnecting: isConnecting || isWaitingAuth,
+    isReady: type === 'composio' ? Boolean(userId) : true,
     manageReason: canManage ? undefined : scope.manageReason,
   };
 };
