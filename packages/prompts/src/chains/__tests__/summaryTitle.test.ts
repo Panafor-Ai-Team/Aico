@@ -1,6 +1,7 @@
 import type { OpenAIChatMessage } from '@lobechat/types';
 import { describe, expect, it } from 'vitest';
 
+import { chainSummaryGenerationTitle } from '../summaryGenerationTitle';
 import {
   chainSummaryTitle,
   TOPIC_TITLE_JSON_SCHEMA,
@@ -21,8 +22,28 @@ describe('chainSummaryTitle', () => {
 
     // Assert
     expect(result).toMatchSnapshot();
-    expect(TOPIC_TITLE_PROMPT_VERSION).toBe('v1');
+    expect(TOPIC_TITLE_PROMPT_VERSION).toBe('v1.1');
     expect(TOPIC_TITLE_JSON_SCHEMA.name).toBe('topic_title');
+  });
+
+  it('uses the user prompt for automatic titles even after an English assistant reply', () => {
+    const result = chainSummaryTitle(
+      [
+        { content: 'از خودت بگو', role: 'user' },
+        { content: 'I am Kian.', role: 'assistant' },
+      ],
+      'auto',
+    );
+
+    expect(result.messages[0].content).toContain("language of the user's latest message");
+    expect(result.messages[0].content).toContain('Persian (fa-IR)');
+    expect(result.messages[0].content).not.toContain('locale code: auto');
+  });
+
+  it('does not pass a literal automatic locale to media title generation', () => {
+    const prompt = chainSummaryGenerationTitle(['یک گربه'], 'image', 'auto').messages?.[0].content;
+    expect(prompt).toContain('fa-IR');
+    expect(prompt).not.toContain('auto');
   });
 
   // Regression: a message sent as "[Image #1] [Image #2] dup test" was titled

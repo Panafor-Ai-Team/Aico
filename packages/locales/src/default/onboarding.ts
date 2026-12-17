@@ -155,8 +155,8 @@ export default {
   'proSettings.connectors.popupBlocked':
     'Connection popup blocked. Allow popups in your browser to continue.',
   'proSettings.connectors.title': 'Connect Your Favorite Tools',
-  'responseLanguage.hint':
-    'Choose a language if you want replies in that language. You can change this later in Settings.',
+  'responseLanguage.matchPromptHint':
+    'Replies follow the language of each message. If the language is unclear, replies are in Persian. You can also choose a fixed reply language without changing the app language.',
   'responseLanguage.saveFailed': 'Failed to save. Please try again.',
   'responseLanguage.title': 'Which language should we use to communicate?',
   'responseLanguage.title2': 'Start with language, build true understanding.',

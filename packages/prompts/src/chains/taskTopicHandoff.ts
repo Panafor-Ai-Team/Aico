@@ -5,7 +5,7 @@ import type { ChatStreamPayload } from '@lobechat/types';
  * `tracing.promptVersion` at the call site so per-call tracing groups runs
  * by prompt iteration.
  */
-export const TASK_TOPIC_HANDOFF_PROMPT_VERSION = 'v1.2';
+export const TASK_TOPIC_HANDOFF_PROMPT_VERSION = 'v1.3';
 
 export const TASK_TOPIC_HANDOFF_SCHEMA_NAME = 'task_topic_handoff';
 
@@ -27,7 +27,7 @@ export const chainTaskTopicHandoff = (params: {
 }): Partial<ChatStreamPayload> => {
   const languageInstruction = params.responseLanguage
     ? `Output language: ${params.responseLanguage}. Always use this language for title and summary regardless of the content language.`
-    : 'Use the same language as the content.';
+    : 'Use the language of the task instruction for the title and summary. If unclear, use Persian (fa-IR).';
 
   const earlierReportRules = params.earlierReport
     ? `

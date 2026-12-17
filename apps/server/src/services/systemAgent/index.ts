@@ -57,7 +57,7 @@ export class SystemAgentService {
 
     try {
       const { model, provider } = await this.getTaskModelConfig('topic');
-      const locale = await this.getUserLocale();
+      const locale = (await this.getUserLocale()) || 'auto';
 
       log('generateTopicTitle: locale=%s, model=%s, provider=%s', locale, model, provider);
 
@@ -125,7 +125,10 @@ export class SystemAgentService {
 
     try {
       const { model, provider } = await this.getTaskModelConfig('agentMeta');
-      const locale = await this.getUserLocale();
+      const { responseLanguage: locale } = await UserModel.getInfoForAIGeneration(
+        this.db,
+        this.userId,
+      );
 
       log('generateSkillMeta: locale=%s, model=%s, provider=%s', locale, model, provider);
 
@@ -193,10 +196,10 @@ export class SystemAgentService {
   }
 
   /**
-   * Get the user's preferred response language (locale).
+   * Leave the locale unset when titles and task summaries should follow the prompt.
    */
-  async getUserLocale(): Promise<string> {
+  async getUserLocale(): Promise<string | undefined> {
     const userInfo = await UserModel.getInfoForAIGeneration(this.db, this.userId);
-    return userInfo.responseLanguage || 'en-US';
+    return userInfo.preferredReplyLanguage;
   }
 }

@@ -37,7 +37,12 @@ describe('resolveUILocale', () => {
     expect(resolveUILocale('ja-JP')).toBe('ja-JP');
   });
 
-  it.each([undefined, 'auto'])('resolves %s to the OS language', (stored) => {
-    expect(resolveUILocale(stored)).toBe('zh-CN');
+  it('uses Persian before any UI language choice', () => {
+    expect(resolveUILocale()).toBe('fa-IR');
+    expect(resolveUILocale('')).toBe('fa-IR');
+  });
+
+  it('follows the OS only after an explicit auto choice', () => {
+    expect(resolveUILocale('auto')).toBe('zh-CN');
   });
 });

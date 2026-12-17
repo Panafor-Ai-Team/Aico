@@ -1,5 +1,3 @@
-import { isDesktop } from '@lobechat/const';
-
 import { DEFAULT_LANG } from '@/const/locale';
 import { HOME_CUSTOMIZE_DEFAULTS } from '@/features/Home/CustomizeModal/config';
 import { type TopicGroupMode } from '@/types/topic';
@@ -577,7 +575,7 @@ const showImagePanel = (s: GlobalState) => s.status.showImagePanel;
 const showImageTopicPanel = (s: GlobalState) => s.status.showImageTopicPanel;
 const hidePWAInstaller = (s: GlobalState) => s.status.hidePWAInstaller;
 const isShowCredit = (s: GlobalState) => s.status.isShowCredit;
-const language = (s: GlobalState) => s.status.language || (isDesktop ? 'auto' : DEFAULT_LANG);
+const language = (s: GlobalState) => s.status.language || DEFAULT_LANG;
 const modelSwitchPanelWidth = (s: GlobalState) => s.status.modelSwitchPanelWidth || 460;
 const pageAgentPanelWidth = (s: GlobalState) => s.status.pageAgentPanelWidth || 360;
 const workingSidebarWidth = (s: GlobalState) => s.status.workingSidebarWidth || 360;

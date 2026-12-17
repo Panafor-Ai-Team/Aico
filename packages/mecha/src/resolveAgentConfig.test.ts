@@ -60,11 +60,44 @@ describe('resolveAgentConfig without a host', () => {
     );
   });
 
-  it('leaves the system role alone when no locale is supplied', () => {
-    const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot());
+  it.each([undefined, '', 'auto'])(
+    'matches each prompt for a custom agent with locale %s',
+    (userLocale) => {
+      const saved = snapshot({ userLocale });
+      const resolved = resolveAgentConfig({ agentId: 'agt_1' }, saved);
+      const role = resolved.agentConfig.systemRole;
 
-    expect(resolved.agentConfig.systemRole).toBe('You are helpful.');
+      expect(role).toContain('You are helpful.');
+      expect(role).toContain("language of the user's latest message");
+      expect(role).toContain('Persian (fa-IR)');
+      expect(role).not.toContain('Preferred reply language:');
+      expect(saved.agentConfig.systemRole).toBe('You are helpful.');
+    },
+  );
+
+  it('gives the inbox one language rule even when the user customized its role', () => {
+    const resolved = resolveAgentConfig({ agentId: 'agt_1' }, snapshot({ slug: 'inbox' }));
+
+    expect(resolved.agentConfig.systemRole).toContain('You are helpful.');
+    expect(
+      resolved.agentConfig.systemRole?.split("language of the user's latest message"),
+    ).toHaveLength(2);
   });
+
+  it.each(['page', 'task'] as const)(
+    'keeps the explicit language when composing the %s role',
+    (scope) => {
+      const resolved = resolveAgentConfig(
+        { agentId: 'agt_1', scope },
+        snapshot({ userLocale: 'en-US' }),
+      );
+
+      expect(resolved.agentConfig.systemRole).toContain('Preferred reply language: en-US.');
+      expect(resolved.agentConfig.systemRole).not.toContain(
+        "language of the user's latest message",
+      );
+    },
+  );
 
   it('returns no plugins when the caller disables tools', () => {
     const resolved = resolveAgentConfig(
@@ -232,7 +265,7 @@ describe('resolveAgentConfig without a host', () => {
       }),
     );
     expect(customized.isBuiltinAgent).toBe(true);
-    expect(customized.agentConfig.systemRole).toBe('Mine.');
+    expect(customized.agentConfig.systemRole).toMatch(/^Mine\.\n\nFor each reply/);
 
     const empty = resolveAgentConfig(
       { agentId: 'agt_inbox' },

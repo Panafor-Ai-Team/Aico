@@ -5,6 +5,7 @@ import { Button, createModal, ModalFooter } from '@lobehub/ui';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDesktopLocaleUpgrade } from '@/features/Electron/system/useDesktopLocaleUpgrade';
 import { useDrainWorktreeCleanups } from '@/features/Electron/system/useDrainWorktreeCleanups';
 import { useMacWindowFullscreen } from '@/features/Electron/system/useMacWindowFullscreen';
 import { rendererOtaService } from '@/services/electron/rendererOta';
@@ -90,6 +91,7 @@ const ElectronAppStateSync = () => {
   ]);
 
   useInitElectronAppState();
+  useDesktopLocaleUpgrade();
 
   useEffect(() => {
     // Renderer OTA boot check: main rolls back the hot-updated bundle if this

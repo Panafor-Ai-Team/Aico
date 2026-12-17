@@ -1,7 +1,7 @@
 import { stripImageRefs } from '@lobechat/const/imageRef';
 import type { OpenAIChatMessage, UIChatMessage } from '@lobechat/types';
 
-export const TOPIC_TITLE_PROMPT_VERSION = 'v1';
+export const TOPIC_TITLE_PROMPT_VERSION = 'v1.1';
 
 export const TOPIC_TITLE_JSON_SCHEMA = {
   name: 'topic_title',
@@ -20,6 +20,11 @@ export const chainSummaryTitle = (
   messages: (UIChatMessage | OpenAIChatMessage)[],
   locale: string,
 ): { messages: Array<{ content: string; role: 'system' | 'user' }> } => {
+  const languageRule =
+    locale && locale !== 'auto'
+      ? `Use the language specified by the locale code: ${locale}`
+      : "Use the language of the user's latest message for the title, ignoring code, quoted text and assistant replies. If unclear, use Persian (fa-IR).";
+
   const conversationText = messages
     .map(
       (message) =>
@@ -38,7 +43,7 @@ Rules:
 - Maximum 15 words
 - Maximum 80 characters
 - No punctuation marks
-- Use the language specified by the locale code: ${locale}
+- ${languageRule}
 - The title should accurately reflect the main topic of the conversation
 - Keep it short and to the point`,
         role: 'system',

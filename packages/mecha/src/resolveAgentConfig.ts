@@ -396,14 +396,12 @@ export const resolveAgentConfig = (
     // Regular agent - use provided plugins if available, fallback to agent's plugins
     const finalPlugins = plugins && plugins.length > 0 ? plugins : basePlugins;
 
-    // Inject response language preference into system role for regular agents
-    const { userLocale } = snapshot;
-    const localeInstruction = userLocale && getReplyLanguageInstruction(userLocale);
-    const systemRoleWithLocale = localeInstruction
-      ? agentConfig.systemRole
-        ? `${agentConfig.systemRole}\n\n${localeInstruction}`
-        : localeInstruction
-      : agentConfig.systemRole;
+    const systemRoleWithLocale = [
+      agentConfig.systemRole,
+      getReplyLanguageInstruction(snapshot.userLocale),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     // Apply params adjustments based on chatConfig
     let finalAgentConfig = applyParamsFromChatConfig(
@@ -546,7 +544,8 @@ export const resolveAgentConfig = (
     plugins: plugins || basePlugins,
     storedSystemRole: agentConfig.systemRole || undefined,
     targetAgentConfig,
-    userLocale: snapshot.userLocale,
+    // An unset preference and a saved Automatic choice share one chat policy.
+    userLocale: snapshot.userLocale ?? '',
   });
 
   // The runtime prompt is the authority for a builtin; a builtin that treats

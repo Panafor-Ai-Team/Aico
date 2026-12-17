@@ -4,10 +4,8 @@ import {
   type InterfaceDensity,
 } from '@lobechat/types';
 
-import { DEFAULT_LANG } from '@/const/locale';
-import { type Locales, normalizeLocale } from '@/locales/resources';
-import { getSystemLanguage } from '@/utils/client/systemLanguage';
-import { isOnServerSide } from '@/utils/env';
+import { normalizeLocale } from '@/locales/resources';
+import type { LocaleMode } from '@/types/locale';
 
 import { type UserStore } from '../../../store';
 import { currentSettings } from './settings';
@@ -22,13 +20,10 @@ const mermaidTheme = (s: UserStore) => generalConfig(s).mermaidTheme;
 const transitionMode = (s: UserStore) => generalConfig(s).transitionMode;
 const animationMode = (s: UserStore) => generalConfig(s).animationMode;
 const responseLanguage = (s: UserStore) => generalConfig(s).responseLanguage;
-const currentResponseLanguage = (s: UserStore): Locales => {
+// Title generators need to see Automatic, even when the browser uses a fixed locale.
+const currentResponseLanguage = (s: UserStore): LocaleMode => {
   const locale = responseLanguage(s);
-
-  if (locale) return normalizeLocale(locale);
-  if (isOnServerSide) return DEFAULT_LANG;
-
-  return normalizeLocale(getSystemLanguage());
+  return locale && locale !== 'auto' ? normalizeLocale(locale) : 'auto';
 };
 const telemetry = (s: UserStore) => generalConfig(s).telemetry;
 const timezone = (s: UserStore) => generalConfig(s).timezone;

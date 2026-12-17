@@ -16,10 +16,9 @@ const setCookieSimple = (key: string, value: string, days: number) => {
 
 const AuthLangButton = memo(() => {
   const { i18n } = useTranslation();
-  const browserLanguage = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
-  const current = normalizeLocale(i18n.resolvedLanguage || i18n.language || browserLanguage);
+  const current = normalizeLocale(i18n.resolvedLanguage || i18n.language);
   const currentLabel =
-    visibleLocaleOptions.find((item) => item.value === current)?.label || 'English';
+    visibleLocaleOptions.find((item) => item.value === current)?.label || current;
 
   const items = useMemo<DropdownMenuCheckboxItem[]>(
     () =>

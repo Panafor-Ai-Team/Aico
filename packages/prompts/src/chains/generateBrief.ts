@@ -5,7 +5,7 @@ import type { BriefArtifacts, ChatStreamPayload, TaskTopicHandoff } from '@lobec
  * `tracing.promptVersion` at the call site so per-call tracing groups runs
  * by prompt iteration.
  */
-export const GENERATE_BRIEF_PROMPT_VERSION = 'v1.0';
+export const GENERATE_BRIEF_PROMPT_VERSION = 'v1.1';
 
 export const GENERATE_BRIEF_SCHEMA_NAME = 'task_topic_brief';
 
@@ -53,7 +53,7 @@ ${params.artifacts.documents.map((d) => `- ${d.title || '(untitled)'} [id=${d.id
 
   const languageInstruction = params.responseLanguage
     ? `Output language: ${params.responseLanguage}. Always use this language regardless of the content language.`
-    : "Use the same language as the assistant's content.";
+    : 'Use the language of the task instruction for the title and summary. If unclear, use Persian (fa-IR).';
 
   const systemContent = `You are writing the user-facing brief for a topic that has already been judged worth surfacing. Your job is to produce a short delivery report — no skip option, no emit vote. Always return a non-empty title and summary.
 

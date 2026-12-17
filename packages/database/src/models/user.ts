@@ -88,7 +88,7 @@ export type ListUsersForMemoryExtractorOptions = {
 export type ListUsersForHourlyMemoryExtractorOptions = ListUsersForMemoryExtractorOptions;
 
 export interface UserInfoForAIGeneration {
-  /** Only a saved user choice may become a chat instruction. */
+  /** Undefined lets the assistant follow the current prompt. */
   preferredReplyLanguage?: string;
   /** Resolved locale for generators that require a concrete output language. */
   responseLanguage: string;
@@ -1107,9 +1107,12 @@ export class UserModel {
     const user = result[0];
     const general = user?.general as UserGeneralConfig | undefined;
 
+    const language = general?.responseLanguage;
+    const preferredReplyLanguage = language && language !== 'auto' ? language : undefined;
+
     return {
-      preferredReplyLanguage: general?.responseLanguage || undefined,
-      responseLanguage: general?.responseLanguage || 'en-US',
+      preferredReplyLanguage,
+      responseLanguage: preferredReplyLanguage || 'fa-IR',
       userName: user?.fullName || user?.firstName || 'User',
     };
   };

@@ -72,7 +72,7 @@ export default class SystemController extends ControllerModule {
       isLinux: platform === 'linux',
       isMac: platform === 'darwin',
       isWindows: platform === 'win32',
-      locale: this.app.storeManager.get('locale', 'auto'),
+      locale: this.app.storeManager.get('locale'),
 
       platform: platform as 'darwin' | 'win32' | 'linux',
       userPath: {

@@ -3,6 +3,12 @@ import { initialState } from '@/store/global/initialState';
 import { merge } from '@/utils/merge';
 
 import { globalGeneralSelectors } from './general';
+import { systemStatusSelectors } from './systemStatus';
+
+vi.mock('@lobechat/const', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  isDesktop: true,
+}));
 
 describe('settingsSelectors', () => {
   describe('currentLanguage', () => {
@@ -32,10 +38,12 @@ describe('settingsSelectors', () => {
   });
 
   describe('language', () => {
-    it('should default to Persian on web until the user picks a language', () => {
+    it('defaults to Persian even on desktop until the user picks a language', () => {
       const s: GlobalState = merge(initialState, { status: { language: undefined } });
 
       expect(globalGeneralSelectors.language(s)).toBe('fa-IR');
+      expect(systemStatusSelectors.language(s)).toBe('fa-IR');
+      expect(globalGeneralSelectors.currentLanguage(s)).toBe('fa-IR');
     });
 
     it('should keep an explicit `auto` choice', () => {

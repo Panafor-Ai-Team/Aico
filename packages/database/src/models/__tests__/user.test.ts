@@ -1447,23 +1447,21 @@ describe('UserModel', () => {
     });
 
     describe('getInfoForAIGeneration', () => {
-      it('should return user info with language preference', async () => {
-        await serverDB.insert(userSettings).values({
-          id: userId,
-          general: { responseLanguage: 'zh-CN' },
-        });
-
-        const result = await UserModel.getInfoForAIGeneration(serverDB, userId);
-
-        expect(result.userName).toBe('Test User');
-        expect(result.preferredReplyLanguage).toBe('zh-CN');
-      });
-
-      it('should omit the language for a user without a preference', async () => {
-        const result = await UserModel.getInfoForAIGeneration(serverDB, userId);
-
-        expect(result.preferredReplyLanguage).toBeUndefined();
-      });
+      it.each([undefined, '', 'auto', 'zh-CN'])(
+        'resolves chat and fixed-locale preferences for %s',
+        async (responseLanguage) => {
+          if (responseLanguage !== undefined) {
+            await serverDB
+              .insert(userSettings)
+              .values({ id: userId, general: { responseLanguage } });
+          }
+          const result = await UserModel.getInfoForAIGeneration(serverDB, userId);
+          const fixed = responseLanguage === 'zh-CN';
+          expect(result.userName).toBe('Test User');
+          expect(result.preferredReplyLanguage).toBe(fixed ? 'zh-CN' : undefined);
+          expect(result.responseLanguage).toBe(fixed ? 'zh-CN' : 'fa-IR');
+        },
+      );
 
       it('should use firstName when fullName is not available', async () => {
         await serverDB.delete(users);
@@ -1492,7 +1490,7 @@ describe('UserModel', () => {
         const result = await UserModel.getInfoForAIGeneration(serverDB, 'non-existent-user');
 
         expect(result.userName).toBe('User');
-        expect(result.responseLanguage).toBe('en-US');
+        expect(result.responseLanguage).toBe('fa-IR');
       });
     });
 
