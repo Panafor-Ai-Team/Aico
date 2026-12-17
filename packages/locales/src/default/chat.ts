@@ -2311,7 +2311,7 @@ export default {
   "reasoningEffort.levels.xhigh": "Extra High",
   "reasoningEffort.mode.pro": "Pro",
   "reasoningEffort.mode.standard": "Standard",
-  "reasoningEffort.title": "Reasoning Effort",
+  "reasoningEffort.title": "Thinking Level",
   "reasoningEffort.updateFailed": "Failed to update reasoning effort, please try again",
   "recommendAgent": "Add to recommended agents",
   "recommendAgentForbidden": "Only workspace owners and admins can change recommended agents",

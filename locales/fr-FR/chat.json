@@ -2302,7 +2302,7 @@
   "reasoningEffort.levels.xhigh": "Très élevé",
   "reasoningEffort.mode.pro": "Pro",
   "reasoningEffort.mode.standard": "Standard",
-  "reasoningEffort.title": "Effort de raisonnement",
+  "reasoningEffort.title": "Niveau de réflexion",
   "reasoningEffort.updateFailed": "Échec de la mise à jour de l'effort de raisonnement, veuillez réessayer",
   "recommendAgent": "Ajouter aux agents recommandés",
   "recommendAgentForbidden": "Seuls les propriétaires et administrateurs de l'espace de travail peuvent modifier les agents recommandés",
