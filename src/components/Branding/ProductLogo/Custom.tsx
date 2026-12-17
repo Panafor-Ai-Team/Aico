@@ -1,4 +1,8 @@
-import { BRANDING_LOGO_URL, getLocalizedBrandingName } from '@lobechat/business-const';
+import {
+  BRANDING_LOGO_URL,
+  getLocalizedBrandingName,
+  isPersianBrandingLocale,
+} from '@lobechat/business-const';
 import { type IconType } from '@lobehub/icons';
 import { type FlexboxProps } from '@lobehub/ui';
 import { Flexbox } from '@lobehub/ui';
@@ -12,22 +16,33 @@ import { useTranslation } from 'react-i18next';
 import Image from '@/libs/next/Image';
 import { type ImageProps } from '@/libs/next/Image';
 
+import { PanaChatMark, type PanaChatMarkVariant } from './PanaChatMark';
+
+const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
+
 const styles = stylex.create({ extraTitle: { fontWeight: 300, whiteSpace: 'nowrap' } });
 
 const useBrandName = () => {
   const { i18n } = useTranslation();
-  return getLocalizedBrandingName(i18n.language);
+  return {
+    brandName: getLocalizedBrandingName(i18n.language),
+    isPersian: isPersianBrandingLocale(i18n.language),
+  };
 };
 
 const CustomTextLogo = memo<FlexboxProps & { size: number }>(({ size, style, ...rest }) => {
-  const brandName = useBrandName();
+  const { brandName, isPersian } = useBrandName();
 
   return (
     <Flexbox
+      align={'center'}
       height={size}
+      justify={'center'}
       style={{
-        fontSize: size / 1.5,
-        fontWeight: 'bolder',
+        fontSize: Math.round(size / 1.45),
+        fontWeight: 600,
+        letterSpacing: isPersian ? undefined : '-0.02em',
+        lineHeight: 1,
         userSelect: 'none',
         ...style,
       }}
@@ -38,22 +53,36 @@ const CustomTextLogo = memo<FlexboxProps & { size: number }>(({ size, style, ...
   );
 });
 
-const CustomImageLogo = memo<Omit<ImageProps, 'alt' | 'src'> & { size: number }>(
-  ({ size, ...rest }) => {
-    const brandName = useBrandName();
+const CustomImageLogo = memo<
+  Omit<ImageProps, 'alt' | 'src'> & { size: number; variant?: PanaChatMarkVariant }
+>(({ className, size, style, variant = 'tile', ...rest }) => {
+  const { brandName } = useBrandName();
 
+  if (BRANDING_LOGO_URL === DEFAULT_PANACHAT_LOGO_URL) {
     return (
-      <Image
-        alt={brandName}
-        height={size}
-        src={BRANDING_LOGO_URL}
-        unoptimized={true}
-        width={size}
-        {...rest}
+      <PanaChatMark
+        aria-label={brandName}
+        className={className}
+        size={size}
+        style={style}
+        variant={variant}
       />
     );
-  },
-);
+  }
+
+  return (
+    <Image
+      alt={brandName}
+      className={className}
+      height={size}
+      src={BRANDING_LOGO_URL}
+      style={variant === 'mono' ? { filter: 'grayscale(100%)', ...style } : style}
+      unoptimized={true}
+      width={size}
+      {...rest}
+    />
+  );
+});
 
 const Divider: IconType = (({ ref, size = '1em', style, ...rest }) => (
   <svg
@@ -79,13 +108,11 @@ const CustomLogo = memo<LobeChatProps>(({ extra, size = 32, className, style, ty
   switch (type) {
     case '3d':
     case 'flat': {
-      logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
+      logoComponent = <CustomImageLogo size={size} style={style} variant={'tile'} {...rest} />;
       break;
     }
     case 'mono': {
-      logoComponent = (
-        <CustomImageLogo size={size} style={{ filter: 'grayscale(100%)', ...style }} {...rest} />
-      );
+      logoComponent = <CustomImageLogo size={size} style={style} variant={'mono'} {...rest} />;
       break;
     }
     case 'text': {
@@ -94,23 +121,15 @@ const CustomLogo = memo<LobeChatProps>(({ extra, size = 32, className, style, ty
     }
     case 'combine': {
       logoComponent = (
-        <>
-          <CustomImageLogo size={size} />
-          <CustomTextLogo size={size} style={{ marginLeft: Math.round(size / 4) }} />
-        </>
+        <Flexbox horizontal align={'center'} flex={'none'} gap={Math.round(size / 4)} {...rest}>
+          <CustomImageLogo size={size} variant={'tile'} />
+          <CustomTextLogo size={size} />
+        </Flexbox>
       );
-
-      if (!extra)
-        logoComponent = (
-          <Flexbox horizontal align={'center'} flex={'none'} {...rest}>
-            {logoComponent}
-          </Flexbox>
-        );
-
       break;
     }
     default: {
-      logoComponent = <CustomImageLogo size={size} style={style} {...rest} />;
+      logoComponent = <CustomImageLogo size={size} style={style} variant={'tile'} {...rest} />;
       break;
     }
   }

@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <link rel="icon" href="/favicon.ico" />
-    <link rel="shortcut icon" href="/favicon-32x32.ico" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3" />
+    <link rel="icon" href="/favicon.ico?v=3" />
+    <link rel="shortcut icon" href="/favicon-32x32.ico?v=3" />
     <!--SEO_META-->
     <style>
       html body {
@@ -79,6 +80,12 @@
         var rtl = ['ar', 'arc', 'dv', 'fa', 'ha', 'he', 'khw', 'ks', 'ku', 'ps', 'ur', 'yi'];
         document.documentElement.dir =
           rtl.indexOf(locale.split('-')[0].toLowerCase()) >= 0 ? 'rtl' : 'ltr';
+        if (document.head) {
+          var fl = document.createElement('link');
+          fl.rel = 'stylesheet';
+          fl.href = '/fonts/vazirmatn/font-face.css';
+          document.head.appendChild(fl);
+        }
       })();
     </script>
     <script>

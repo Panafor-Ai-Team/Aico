@@ -6,7 +6,16 @@ import { getLocalizedBrandingName } from '@lobechat/business-const';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { PANACHAT_BRAND_COLORS } from '@/components/Branding/ProductLogo/PanaChatMark';
+
 import AppShellSkeleton from './AppShellSkeleton';
+
+const mockGeometry = {
+  isDark: true,
+  navPanelBackground: '#000',
+  navPanelWidth: 260,
+  showLeftPanel: false,
+};
 
 vi.mock('@/const/version', () => ({
   isCustomBranding: true,
@@ -18,12 +27,7 @@ vi.mock('@lobehub/ui/brand', () => ({
 }));
 
 vi.mock('./geometry', () => ({
-  readBootShellGeometry: () => ({
-    isDark: true,
-    navPanelBackground: '#000',
-    navPanelWidth: 260,
-    showLeftPanel: false,
-  }),
+  readBootShellGeometry: () => mockGeometry,
 }));
 
 vi.mock('./useLoadingHint', () => ({
@@ -37,13 +41,29 @@ describe('AppShellSkeleton custom branding', () => {
     document.documentElement.lang = originalLang;
   });
 
-  it('renders localized custom brand name instead of LobeHub when isCustomBranding is true', () => {
+  it('renders localized custom brand mark and name instead of LobeHub when isCustomBranding is true', () => {
+    mockGeometry.isDark = true;
     document.documentElement.lang = 'fa-IR';
 
-    render(<AppShellSkeleton />);
+    const { container } = render(<AppShellSkeleton />);
+    const paths = container.querySelectorAll('svg path');
 
     expect(screen.queryByTestId('lobehub-brand')).toBeNull();
     expect(screen.getByText(getLocalizedBrandingName('fa-IR'))).toBeTruthy();
+    expect(paths[0]?.getAttribute('stroke')).toBe(PANACHAT_BRAND_COLORS.paper);
+    expect(paths[2]?.getAttribute('stroke')).toBe(PANACHAT_BRAND_COLORS.amber);
+  });
+
+  it('uses single-color ink mark in light mode without amber on light background', () => {
+    mockGeometry.isDark = false;
+    document.documentElement.lang = 'en-US';
+
+    const { container } = render(<AppShellSkeleton />);
+    const paths = container.querySelectorAll('svg path');
+
+    expect(screen.getByText(getLocalizedBrandingName('en-US'))).toBeTruthy();
+    expect(paths[0]?.getAttribute('stroke')).toBe(PANACHAT_BRAND_COLORS.ink);
+    expect(paths[2]?.getAttribute('stroke')).toBe(PANACHAT_BRAND_COLORS.ink);
   });
 
   it('centers the loading hint without RTL-broken insetInlineStart + translateX(-50%)', () => {

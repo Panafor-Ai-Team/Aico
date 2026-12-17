@@ -32,9 +32,12 @@ export const generateMetadata = async (props: DynamicLayoutProps) => {
       isCustomBranding && BRANDING_LOGO_URL.startsWith('http')
         ? BRANDING_LOGO_URL
         : {
-            apple: '/apple-touch-icon.png?v=1',
-            icon: isDev ? '/favicon-dev.ico' : '/favicon.ico?v=1',
-            shortcut: isDev ? '/favicon-32x32-dev.ico' : '/favicon-32x32.ico?v=1',
+            apple: '/apple-touch-icon.png?v=3',
+            icon: [
+              { type: 'image/svg+xml', url: '/favicon.svg?v=3' },
+              { url: isDev ? '/favicon-dev.ico?v=3' : '/favicon.ico?v=3' },
+            ],
+            shortcut: isDev ? '/favicon-32x32-dev.ico?v=3' : '/favicon-32x32.ico?v=3',
           },
     ...(APPLE_APP_STORE_ID ? { itunes: { appId: APPLE_APP_STORE_ID } } : {}),
     manifest: '/manifest.json',

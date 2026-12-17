@@ -1,6 +1,6 @@
 'use client';
 
-import { getLocalizedBrandingName } from '@lobechat/business-const';
+import { getLocalizedBrandingName, isPersianBrandingLocale } from '@lobechat/business-const';
 import { TITLE_BAR_HEIGHT } from '@lobechat/desktop-bridge';
 import {
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- StyleX cannot target the shell from a body :has() condition without a universal selector
@@ -13,6 +13,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo, useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { PanaChatLoadingVisual } from '@/components/Loading/BrandTextLoading/PanaChatLoadingVisual';
 import { retainSkeleton } from '@/components/Skeleton/skeletonHandover';
 import { isCustomBranding, isDesktop } from '@/const/version';
 import {
@@ -72,11 +73,13 @@ const styles = stylex.create({
   // + `translateX(-50%)`, which misaligns to the left in RTL.
   hint: {
     position: 'absolute',
-    insetBlockStart: 'calc(100% + 8px)',
+    insetBlockStart: 'calc(100% + 14px)',
     insetInline: 0,
     display: 'flex',
     justifyContent: 'center',
     fontSize: '13px',
+    lineHeight: '20px',
+    color: cssVar.colorTextTertiary,
     whiteSpace: 'nowrap',
   },
   hintEnter: {
@@ -93,12 +96,6 @@ const styles = stylex.create({
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  customBrandText: {
-    fontSize: '27px',
-    fontWeight: 'bolder',
-    lineHeight: '40px',
-    userSelect: 'none',
   },
   dragRegion: {
     pointerEvents: 'auto',
@@ -150,9 +147,11 @@ const AppShellSkeleton = memo<AppShellSkeletonProps>(({ id }) => {
     <div {...stylex.props(styles.contentBrand)}>
       <div {...stylex.props(styles.brand)}>
         {isCustomBranding ? (
-          <span {...stylex.props(styles.customBrandText)}>
-            {getLocalizedBrandingName(customBrandLocale)}
-          </span>
+          <PanaChatLoadingVisual
+            brandName={getLocalizedBrandingName(customBrandLocale)}
+            isDark={isDark}
+            isPersian={isPersianBrandingLocale(customBrandLocale)}
+          />
         ) : (
           <LobeHub size={40} type={'text'} />
         )}

@@ -1,11 +1,16 @@
+'use client';
+
+import { getLocalizedBrandingName, isPersianBrandingLocale } from '@lobechat/business-const';
 // oxlint-disable-next-line stylex-migration/no-emotion-styles -- BrandLoading renders its svg without a slot
 import { createStaticStyles } from '@lobehub/ui';
 import { BrandLoading, LobeHubText } from '@lobehub/ui/brand';
 import * as stylex from '@stylexjs/stylex';
+import { useSyncExternalStore } from 'react';
+import { useTranslation } from 'react-i18next';
 
 import { isCustomBranding } from '@/const/version';
 
-import CircleLoading from '../CircleLoading';
+import { PanaChatLoadingVisual } from './PanaChatLoadingVisual';
 
 const fallback = createStaticStyles(({ css }) => ({
   brand: css`
@@ -76,6 +81,13 @@ const fallback = createStaticStyles(({ css }) => ({
 }));
 
 const stylesAtomic = stylex.create({
+  caption: {
+    marginBlockStart: '14px',
+    fontSize: '13px',
+    lineHeight: '20px',
+    color: 'var(--brand-muted-color)',
+    userSelect: 'none',
+  },
   debug: {
     display: 'flex',
     flexDirection: 'column',
@@ -86,17 +98,50 @@ const stylesAtomic = stylex.create({
   debugHint: { fontSize: '12px', color: 'var(--brand-muted-color)' },
 });
 
+const readIsDarkTheme = () => {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.dataset.theme === 'dark';
+};
+
+const subscribeDocumentTheme = (onStoreChange: () => void) => {
+  if (typeof document === 'undefined') return () => {};
+
+  const observer = new MutationObserver(onStoreChange);
+  observer.observe(document.documentElement, {
+    attributeFilter: ['data-theme'],
+    attributes: true,
+  });
+
+  return () => observer.disconnect();
+};
+
+const useDocumentDarkTheme = () =>
+  useSyncExternalStore(subscribeDocumentTheme, readIsDarkTheme, () => false);
+
 interface BrandTextLoadingProps {
   debugId: string;
 }
 
+const CustomBrandLoading = () => {
+  const { i18n, t } = useTranslation('common');
+  const isDark = useDocumentDarkTheme();
+  const locale =
+    i18n.language || (typeof document !== 'undefined' ? document.documentElement.lang : undefined);
+  const brandName = getLocalizedBrandingName(locale);
+  const isPersian = isPersianBrandingLocale(locale);
+  const loadingText = t('loading', { defaultValue: isPersian ? 'در حال بارگذاری…' : 'Loading…' });
+
+  return (
+    <div aria-label={loadingText} className={fallback.container} role="status">
+      <PanaChatLoadingVisual brandName={brandName} isDark={isDark} isPersian={isPersian}>
+        <span {...stylex.props(stylesAtomic.caption)}>{loadingText}</span>
+      </PanaChatLoadingVisual>
+    </div>
+  );
+};
+
 const BrandTextLoading = ({ debugId }: BrandTextLoadingProps) => {
-  if (isCustomBranding)
-    return (
-      <div className={fallback.container}>
-        <CircleLoading />
-      </div>
-    );
+  if (isCustomBranding) return <CustomBrandLoading />;
 
   const showDebug = process.env.NODE_ENV === 'development' && debugId;
 
