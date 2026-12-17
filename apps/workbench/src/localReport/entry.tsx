@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 
 import BootErrorBoundary from '@/components/BootErrorBoundary';
+import { DEFAULT_LANG } from '@/const/locale';
 import NextThemeProvider from '@/layout/GlobalProvider/NextThemeProvider';
 import { normalizeDayjsLocale } from '@/utils/dayjsLocale';
 
@@ -17,7 +18,7 @@ import { LocalAcceptanceReport } from './LocalAcceptanceReport';
 import { getLocalReport } from './localReportData';
 
 const render = async () => {
-  const locale = document.documentElement.lang || navigator.language || 'en-US';
+  const locale = document.documentElement.lang || DEFAULT_LANG;
   const resources = await loadWorkbenchResources(locale);
   // Relative times render once — nothing re-renders a static page after the
   // shell's async locale load — so the date locale is set before the first paint.

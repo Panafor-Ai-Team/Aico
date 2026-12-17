@@ -3,6 +3,7 @@
 import { ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui';
 import { memo, type PropsWithChildren } from 'react';
 
+import { DEFAULT_LANG } from '@/const/locale';
 import { ServerConfigStoreProvider } from '@/store/serverConfig/Provider';
 import type { SPAServerConfig } from '@/types/spaServerConfig';
 
@@ -28,7 +29,9 @@ const ShareAppShell = memo<ShareAppShellProps>((props) => {
 
   const locale =
     props.locale ??
-    (typeof document === 'undefined' ? 'en-US' : document.documentElement.lang || 'en-US');
+    (typeof document === 'undefined'
+      ? DEFAULT_LANG
+      : document.documentElement.lang || DEFAULT_LANG);
 
   return (
     <ShareLocale defaultLang={locale} resources={resources}>

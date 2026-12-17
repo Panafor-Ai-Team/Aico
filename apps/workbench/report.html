@@ -34,7 +34,10 @@
           document.documentElement.setAttribute('data-theme', resolvedTheme);
         }
         var hl = new URLSearchParams(location.search).get('hl');
-        document.documentElement.lang = hl || navigator.language || 'en-US';
+        var locale = hl || 'fa-IR';
+        if (locale === 'auto') locale = navigator.language || 'fa-IR';
+        document.documentElement.lang = locale;
+        document.documentElement.dir = /^(fa|ar|he|ur)(-|$)/i.test(locale) ? 'rtl' : 'ltr';
       })();
     </script>
   </head>

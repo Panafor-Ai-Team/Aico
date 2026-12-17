@@ -3,6 +3,8 @@
 import { ModalHost, ToastHost, TooltipGroup } from '@lobehub/ui';
 import { memo, type PropsWithChildren } from 'react';
 
+import { DEFAULT_LANG } from '@/const/locale';
+
 import WorkbenchLocale from './WorkbenchLocale';
 import WorkbenchTheme from './WorkbenchTheme';
 
@@ -16,7 +18,9 @@ const WorkbenchShell = memo<WorkbenchShellProps>(
   ({ children, enableCustomFonts, resources, locale: localeProp }) => {
     const locale =
       localeProp ??
-      (typeof document === 'undefined' ? 'en-US' : document.documentElement.lang || 'en-US');
+      (typeof document === 'undefined'
+        ? DEFAULT_LANG
+        : document.documentElement.lang || DEFAULT_LANG);
 
     return (
       <WorkbenchLocale defaultLang={locale} resources={resources}>
