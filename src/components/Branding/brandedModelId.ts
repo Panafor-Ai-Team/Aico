@@ -1,5 +1,6 @@
 import { BRANDING_NAME, MANAGED_PROVIDER_IDS } from '@lobechat/business-const';
 import { isCustomBranding } from '@lobechat/const';
+import { normalizeModelDisplayName } from '@lobechat/const/modelDisplayName';
 
 /** Slug used in UI model ids, e.g. `aico` from branding name `Aico`. */
 export const getBrandingModelSlug = (): string => BRANDING_NAME.trim().toLowerCase();
@@ -49,4 +50,4 @@ export const formatBrandedProviderId = (provider: string): string => {
 };
 
 export const getBrandedModelLabel = (id: string, displayName?: string | null) =>
-  formatBrandedModelId(displayName || id);
+  formatBrandedModelId(displayName ? normalizeModelDisplayName(displayName) : id);

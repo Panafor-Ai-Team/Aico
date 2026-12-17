@@ -119,6 +119,31 @@ describe('mapCheapVibeCodeModelCard', () => {
     ).toBeUndefined();
   });
 
+  it('restores missing version dots in Panaken model display names', () => {
+    vi.stubEnv('AICO_PANAKEN', '1');
+    try {
+      expect(
+        mapCheapVibeCodeModelCard({
+          company: 'Anthropic',
+          display_name: 'Claude Opus 5 5',
+          id: 'claude-opus-5-5',
+          multiplier: 6,
+        }).displayName,
+      ).toBe('Anthropic · Claude Opus 5.5');
+
+      expect(
+        mapCheapVibeCodeModelCard({
+          company: 'Anthropic',
+          display_name: 'Claude Fable 5 2',
+          id: 'claude-fable-5-2',
+          multiplier: 12,
+        }).displayName,
+      ).toBe('Anthropic · Claude Fable 5.2');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('falls back through display_name → name → id', () => {
     expect(mapCheapVibeCodeModelCard({ id: 'x', name: 'X Model' }).displayName).toBe('X Model');
     expect(mapCheapVibeCodeModelCard({ id: 'x' }).displayName).toBe('x');

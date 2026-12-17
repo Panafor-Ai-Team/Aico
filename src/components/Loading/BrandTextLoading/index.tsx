@@ -5,9 +5,9 @@ import { getLocalizedBrandingName, isPersianBrandingLocale } from '@lobechat/bus
 import { createStaticStyles } from '@lobehub/ui';
 import { BrandLoading, LobeHubText } from '@lobehub/ui/brand';
 import * as stylex from '@stylexjs/stylex';
-import { useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useDocumentDarkTheme } from '@/components/Branding/ProductLogo/useDocumentDarkTheme';
 import { isCustomBranding } from '@/const/version';
 
 import { PanaChatLoadingVisual } from './PanaChatLoadingVisual';
@@ -97,26 +97,6 @@ const stylesAtomic = stylex.create({
   },
   debugHint: { fontSize: '12px', color: 'var(--brand-muted-color)' },
 });
-
-const readIsDarkTheme = () => {
-  if (typeof document === 'undefined') return false;
-  return document.documentElement.dataset.theme === 'dark';
-};
-
-const subscribeDocumentTheme = (onStoreChange: () => void) => {
-  if (typeof document === 'undefined') return () => {};
-
-  const observer = new MutationObserver(onStoreChange);
-  observer.observe(document.documentElement, {
-    attributeFilter: ['data-theme'],
-    attributes: true,
-  });
-
-  return () => observer.disconnect();
-};
-
-const useDocumentDarkTheme = () =>
-  useSyncExternalStore(subscribeDocumentTheme, readIsDarkTheme, () => false);
 
 interface BrandTextLoadingProps {
   debugId: string;

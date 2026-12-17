@@ -1,6 +1,9 @@
+import { isLegacyInboxAvatar, isPanaChatBrandAvatar } from '@lobechat/const';
 import { FluentEmoji, getEmoji } from '@lobehub/fluent-emoji';
 import { memo, useMemo } from 'react';
 
+import { PanaChatMark } from '../../../../src/components/Branding/ProductLogo/PanaChatMark';
+import { useDocumentDarkTheme } from '../../../../src/components/Branding/ProductLogo/useDocumentDarkTheme';
 import * as styles from './avatar.css.ts';
 
 export interface OverlayAvatarProps {
@@ -21,6 +24,7 @@ const firstGlyph = (value?: string | null) => {
 };
 
 const OverlayAvatar = memo<OverlayAvatarProps>(({ avatar, background, size = 18, title }) => {
+  const isDark = useDocumentDarkTheme();
   const emoji = useMemo(
     () => (avatar && typeof avatar === 'string' ? getEmoji(avatar) : undefined),
     [avatar],
@@ -31,6 +35,30 @@ const OverlayAvatar = memo<OverlayAvatarProps>(({ avatar, background, size = 18,
     height: size,
     width: size,
   };
+
+  if (
+    typeof avatar === 'string' &&
+    (isPanaChatBrandAvatar(avatar) || isLegacyInboxAvatar(avatar))
+  ) {
+    return (
+      <span
+        style={{
+          alignItems: 'center',
+          display: 'inline-flex',
+          flex: 'none',
+          height: size,
+          justifyContent: 'center',
+          width: size,
+        }}
+      >
+        <PanaChatMark
+          aria-label={title ?? 'PanaChat'}
+          size={size}
+          variant={isDark ? 'mark-dark' : 'mark-light'}
+        />
+      </span>
+    );
+  }
 
   if (emoji) {
     return (

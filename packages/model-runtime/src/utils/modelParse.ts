@@ -1,3 +1,4 @@
+import { normalizeModelDisplayName } from '@lobechat/const/modelDisplayName';
 import type { ChatModelCard } from '@lobechat/types';
 import type {
   AIBaseModelCard,
@@ -397,16 +398,18 @@ const processReleasedAt = (model: any, knownModel?: any): string | undefined => 
  * @returns Processed display name
  */
 const processDisplayName = (displayName: string): string => {
-  if (displayName.includes('Gemini 3.1 Flash Image Preview')) {
-    return displayName.replace('Gemini 3.1 Flash Image Preview', 'Nano Banana 2');
+  const normalized = normalizeModelDisplayName(displayName);
+
+  if (normalized.includes('Gemini 3.1 Flash Image Preview')) {
+    return normalized.replace('Gemini 3.1 Flash Image Preview', 'Nano Banana 2');
   }
 
   // If it contains "Gemini 2.5 Flash Image Preview", replace the corresponding part with "Nano Banana"
-  if (displayName.includes('Gemini 2.5 Flash Image Preview')) {
-    return displayName.replace('Gemini 2.5 Flash Image Preview', 'Nano Banana');
+  if (normalized.includes('Gemini 2.5 Flash Image Preview')) {
+    return normalized.replace('Gemini 2.5 Flash Image Preview', 'Nano Banana');
   }
 
-  return displayName;
+  return normalized;
 };
 
 const mergeExtendParams = (

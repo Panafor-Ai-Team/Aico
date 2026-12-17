@@ -1,3 +1,4 @@
+import { normalizeModelDisplayName } from '@lobechat/const/modelDisplayName';
 import {
   assertManagedIssuer,
   isPanaken,
@@ -58,7 +59,8 @@ export const mapCheapVibeCodeModelCard = (model: CheapVibeCodeModelCard) => {
   const maxOutput = Number(model.max_output_tokens);
   const supportsReasoning = model.supports_reasoning === true;
   const company = isPanaken() ? model.company?.trim() : undefined;
-  const name = model.display_name?.trim() || model.name?.trim() || model.id;
+  const rawName = model.display_name?.trim() || model.name?.trim() || model.id;
+  const name = normalizeModelDisplayName(rawName);
   const levels = isPanaken()
     ? REASONING_EFFORT_LEVELS.filter((level) => model.reasoning_efforts?.includes(level))
     : [];

@@ -72,6 +72,11 @@ export interface PanaChatMarkProps {
   'variant'?: PanaChatMarkVariant;
 }
 
+export const resolvePanaChatMarkVariant = (isDark: boolean, type?: string): PanaChatMarkVariant => {
+  if (type === 'mono') return 'mono';
+  return isDark ? 'mark-dark' : 'mark-light';
+};
+
 export const getPanaChatMarkPalette = (variant: PanaChatMarkVariant) => {
   switch (variant) {
     case 'mark-dark': {

@@ -6,9 +6,11 @@ import type {
   ProviderCombine as LobeProviderCombine,
   ProviderIcon as LobeProviderIcon,
 } from '@lobehub/icons';
-import { Avatar, Skeleton, Tag } from '@lobehub/ui';
+import { Skeleton, Tag } from '@lobehub/ui';
 import type { ComponentProps } from 'react';
 import { lazy, Suspense } from 'react';
+
+import Avatar from '@/components/Avatar';
 
 // The catalog-backed features of @lobehub/icons statically import every brand
 // icon (~3 MB). Mounting them through lazy() keeps that catalog in one shared

@@ -7,6 +7,7 @@ import {
   DEFAULT_MODEL,
   DEFAUTT_AGENT_TTS_CONFIG,
   isDesktop,
+  isLegacyInboxAvatar,
 } from '@lobechat/const';
 import {
   agentDisplayName,
@@ -44,14 +45,19 @@ const currentAgentTitle = (s: AgentStoreState) => currentAgentData(s)?.title;
  */
 const currentAgentDisplayName = (s: AgentStoreState) => agentDisplayName(currentAgentData(s));
 
-const getDefaultAvatarByAgentId = (s: AgentStoreState, agentId?: string) => {
-  const inboxAgentId = builtinAgentSelectors.inboxAgentId(s);
+const resolveAgentAvatar = (
+  s: AgentStoreState,
+  agentId: string | undefined,
+  avatar?: string | null,
+) => {
+  const isInbox = Boolean(agentId && builtinAgentSelectors.inboxAgentId(s) === agentId);
+  if (isInbox && (!avatar || isLegacyInboxAvatar(avatar))) return DEFAULT_INBOX_AVATAR;
 
-  return agentId && inboxAgentId === agentId ? DEFAULT_INBOX_AVATAR : undefined;
+  return avatar || undefined;
 };
 
 const currentAgentAvatar = (s: AgentStoreState) =>
-  currentAgentData(s)?.avatar || getDefaultAvatarByAgentId(s, s.activeAgentId);
+  resolveAgentAvatar(s, s.activeAgentId, currentAgentData(s)?.avatar);
 
 const currentAgentDescription = (s: AgentStoreState) => currentAgentData(s)?.description;
 
@@ -77,7 +83,7 @@ const getAgentVisibilityById = (agentId: string) => (s: AgentStoreState) =>
 const currentAgentMeta = (s: AgentStoreState): MetaData => {
   const data = currentAgentData(s);
   return {
-    avatar: data?.avatar || getDefaultAvatarByAgentId(s, s.activeAgentId),
+    avatar: resolveAgentAvatar(s, s.activeAgentId, data?.avatar),
     backgroundColor: data?.backgroundColor || DEFAULT_BACKGROUND_COLOR,
     description: data?.description || undefined,
     marketIdentifier: data?.marketIdentifier || undefined,
@@ -98,7 +104,7 @@ const getAgentMetaById =
     if (!data) return {};
 
     return {
-      avatar: data.avatar || getDefaultAvatarByAgentId(s, agentId),
+      avatar: resolveAgentAvatar(s, agentId, data.avatar),
       backgroundColor: data.backgroundColor || DEFAULT_BACKGROUND_COLOR,
       description: data.description || undefined,
       marketIdentifier: data.marketIdentifier || undefined,

@@ -5,7 +5,6 @@ import { AGENT_CHAT_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
 import { productLink } from '@lobechat/const/url';
 import { Claude, Cline, Cursor, OpenAI } from '@lobehub/icons';
 import {
-  Avatar,
   Block,
   Button,
   // oxlint-disable-next-line stylex-migration/no-emotion-styles -- Highlighter renders its pre without a slot
@@ -22,6 +21,7 @@ import { BotIcon, UserRoundIcon } from 'lucide-react';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import Avatar from '@/components/Avatar';
 import { CatalogMarkdown as Markdown } from '@/features/Marketplace/CatalogMarkdown';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { useAgentStore } from '@/store/agent';
