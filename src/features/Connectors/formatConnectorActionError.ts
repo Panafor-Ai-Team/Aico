@@ -53,7 +53,8 @@ export const formatConnectorActionError = (
       reason = t('tools.connectorFeedback.reason.authIncomplete', { name });
       break;
     }
-    case 'BAD_REQUEST': {
+    case 'BAD_REQUEST':
+    case 'POPUP_BLOCKED': {
       reason = error.message || t('tools.connectorFeedback.reason.unknown');
       break;
     }

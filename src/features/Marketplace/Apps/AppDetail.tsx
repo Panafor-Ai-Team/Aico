@@ -12,18 +12,22 @@ import { useLocation, useParams, useSearchParams } from 'react-router';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import AsyncBoundary from '@/components/AsyncBoundary';
 import { MarketplaceDetailBodySkeleton } from '@/components/Skeleton/MarketplaceCatalog';
+import ConnectorActionErrorText from '@/features/Connectors/ConnectorActionErrorText';
 import { ConnectorDetailEmbeddedContext } from '@/features/Connectors/ConnectorDetail';
 import { hasConnectorPage } from '@/features/Integrations/connectorPage';
 import InstallResult from '@/features/Messenger/InstallResult';
 import IntegrationDetail from '@/features/Messenger/IntegrationDetail';
 import ComposioSkillItem from '@/features/Settings/skill/features/ComposioSkillItem';
+import { isSettledByConnection } from '@/features/Settings/skill/features/connectorRowState';
 import SkillDetail from '@/features/Settings/skill/features/SkillDetail';
 import { useSkillConnect } from '@/features/SkillStore/SkillList/LobeHub/useSkillConnect';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
+import { composioStoreSelectors } from '@/store/tool/selectors';
 import { connectorSelectors, isIntegrationInConnectorTab } from '@/store/tool/slices/connector';
 import { isMobileSurface } from '@/utils/mobileSurface';
+import { closeSkillOAuthPopup, takePendingSkillOAuthPopup } from '@/utils/oauthPopup';
 
 import { catalogStyles } from '../Catalog/styles';
 import { MARKETPLACE_APPS_PATH } from '../paths';
@@ -92,7 +96,7 @@ const ConnectButton = memo<{
   const location = useLocation();
   const { allowed: canCreate } = usePermission('create_content');
   const { allowed: canEdit } = usePermission('edit_own_content');
-  const { canManage, handleConnect, isConnecting, manageReason } = useSkillConnect({
+  const { canManage, handleConnect, isConnecting, isReady, manageReason } = useSkillConnect({
     identifier: app.id,
     serverName: app.name,
     type: app.tool.type,
@@ -103,14 +107,19 @@ const ConnectButton = memo<{
 
   useEffect(() => {
     if (started.current || params.get(CONNECT_ON_OPEN_PARAM) !== '1') return;
+    if (!isReady) return;
     started.current = true;
     const next = new URLSearchParams(params);
     next.delete(CONNECT_ON_OPEN_PARAM);
     setParams(next, { replace: true, state: location.state });
-    if (allowed) void handleConnect();
-    // Once per arrival; `handleConnect` changes identity on every render.
+    if (allowed) {
+      void handleConnect();
+    } else {
+      closeSkillOAuthPopup(takePendingSkillOAuthPopup(app.id));
+    }
+    // Once per arrival after auth readiness settles; `handleConnect` changes identity on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isReady]);
 
   const button = (
     <Button
@@ -206,6 +215,10 @@ export default function AppDetail() {
   const useConnectors = useToolStore((s) => s.useFetchConnectors);
   useConnectors(!!tool);
   const connectors = useToolStore(connectorSelectors.connectorList, isEqual);
+  const setComposioServerError = useToolStore((s) => s.setComposioServerError);
+  const composioActionError = useToolStore((s) =>
+    appId ? composioStoreSelectors.getServerError(appId)(s) : undefined,
+  );
   const composioServer = composioServers.find((s) => s.identifier === appId);
   const account = tool?.type === 'composio' ? composioServer?.connectedAccountId : undefined;
   const inPublic = app && isIntegrationInConnectorTab(app.id, connectors, 'public', account);
@@ -226,6 +239,20 @@ export default function AppDetail() {
 
   const connectorPage = !!app && (hasConnectorPage(app.id) || app.toolConnected);
   const inlineTool = app && getInlineConnectTool(app, lobehubEnabled);
+  const hasStaleConnectError = isSettledByConnection(
+    Boolean(app?.toolConnected),
+    composioActionError,
+  );
+
+  useEffect(() => {
+    if (appId && hasStaleConnectError) setComposioServerError(appId, undefined);
+  }, [appId, hasStaleConnectError, setComposioServerError]);
+
+  useEffect(() => {
+    if (!loading && appId && (!app || !inlineTool)) {
+      closeSkillOAuthPopup(takePendingSkillOAuthPopup(appId));
+    }
+  }, [app, appId, inlineTool, loading]);
 
   return (
     <div
@@ -265,6 +292,9 @@ export default function AppDetail() {
                 </Flexbox>
                 {inlineTool && <ConnectButton app={{ ...app, tool: inlineTool }} />}
               </Flexbox>
+              {tool?.type === 'composio' && !connectorPage && composioActionError && (
+                <ConnectorActionErrorText error={composioActionError} name={app.name} />
+              )}
               {channel && tool && (
                 <Segmented<'channel' | 'tools'>
                   style={{ alignSelf: 'flex-start' }}

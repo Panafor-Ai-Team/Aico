@@ -1,6 +1,6 @@
 'use client';
 
-import { type ComposioAppType } from '@lobechat/const';
+import { type ComposioAppType, isDesktop } from '@lobechat/const';
 import {
   Avatar,
   Button,
@@ -10,6 +10,7 @@ import {
   DropdownMenu,
   Flexbox,
   Icon,
+  toast,
   Tooltip,
 } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
@@ -21,6 +22,11 @@ import { usePermission } from '@/hooks/usePermission';
 import { useToolStore } from '@/store/tool';
 import { type ComposioServer } from '@/store/tool/slices/composioStore';
 import { ComposioServerStatus, composioStoreSelectors } from '@/store/tool/slices/composioStore';
+import {
+  closeSkillOAuthPopup,
+  navigateSkillOAuthPopup,
+  openSkillOAuthPopup,
+} from '@/utils/oauthPopup';
 
 import {
   AskAdminButton,
@@ -51,7 +57,7 @@ interface ComposioSkillItemProps {
 
 const ComposioSkillItem = memo<ComposioSkillItemProps>(
   ({ catalogRow, hideConnectedStatus, serverType, server, isSelected, onSelect }) => {
-    const { t } = useTranslation(['setting', 'discover']);
+    const { t } = useTranslation(['setting', 'discover', 'tool']);
     const isPage = useSkillListVariant() === 'page';
     const { allowed: canCreate, reason: createReason } = usePermission('create_content');
     const { allowed: canEdit, reason: editReason } = usePermission('edit_own_content');
@@ -161,41 +167,59 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
     );
 
     const openOAuthWindow = useCallback(
-      (redirectUrl: string, identifier: string) => {
+      (redirectUrl: string, identifier: string, preopenedPopup?: Window | null) => {
         cleanup();
         setIsWaitingAuth(true);
 
-        const oauthWindow = window.open(redirectUrl, '_blank', 'width=600,height=700');
+        const oauthWindow = navigateSkillOAuthPopup(redirectUrl, preopenedPopup);
         if (oauthWindow) {
           oauthWindowRef.current = oauthWindow;
           startWindowMonitor(oauthWindow, identifier);
-        } else {
+        } else if (isDesktop) {
           startFallbackPolling(identifier);
+        } else {
+          setIsWaitingAuth(false);
+          const popupBlockedMessage = t('connector.add.popupBlocked', { ns: 'tool' });
+          setServerError(identifier, {
+            action: 'connect',
+            code: 'POPUP_BLOCKED',
+            message: popupBlockedMessage,
+          });
+          toast.error(popupBlockedMessage);
         }
       },
-      [cleanup, startWindowMonitor, startFallbackPolling],
+      [cleanup, startWindowMonitor, startFallbackPolling, setServerError, t],
     );
 
     const handleConnect = async () => {
       if (!canCreate || !canEdit || !canManage) return;
-      if (server) return;
+      if (server?.status === ComposioServerStatus.ACTIVE) return;
 
+      const popup = openSkillOAuthPopup();
       setIsConnecting(true);
       try {
-        const newServer = await createComposioConnection({
-          appSlug: serverType.appSlug,
-          identifier: serverType.identifier,
-          label: serverType.label,
-        });
+        const newServer = server
+          ? await reauthorizeComposioConnection(server.identifier)
+          : await createComposioConnection({
+              appSlug: serverType.appSlug,
+              identifier: serverType.identifier,
+              label: serverType.label,
+            });
 
         if (newServer) {
           if (newServer.status === ComposioServerStatus.ACTIVE) {
+            closeSkillOAuthPopup(popup);
             await refreshComposioConnectionStatus(newServer.identifier);
           } else if (newServer.redirectUrl) {
-            openOAuthWindow(newServer.redirectUrl, newServer.identifier);
+            openOAuthWindow(newServer.redirectUrl, newServer.identifier, popup);
+          } else {
+            closeSkillOAuthPopup(popup);
           }
+        } else {
+          closeSkillOAuthPopup(popup);
         }
       } catch (error) {
+        closeSkillOAuthPopup(popup);
         console.error('[Composio] Failed to connect server:', error);
       } finally {
         setIsConnecting(false);
@@ -204,13 +228,17 @@ const ComposioSkillItem = memo<ComposioSkillItemProps>(
 
     const handleReauthorize = async () => {
       if (!canCreate || !canEdit || !canManage || !server) return;
+      const popup = openSkillOAuthPopup();
       setIsConnecting(true);
       try {
         const newServer = await reauthorizeComposioConnection(server.identifier);
         if (newServer?.redirectUrl) {
-          openOAuthWindow(newServer.redirectUrl, newServer.identifier);
+          openOAuthWindow(newServer.redirectUrl, newServer.identifier, popup);
+        } else {
+          closeSkillOAuthPopup(popup);
         }
       } catch (error) {
+        closeSkillOAuthPopup(popup);
         console.error('[Composio] Failed to re-authorize server:', error);
       } finally {
         setIsConnecting(false);

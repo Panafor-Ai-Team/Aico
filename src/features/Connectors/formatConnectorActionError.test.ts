@@ -98,6 +98,22 @@ describe('formatConnectorActionError', () => {
     ).toBe('tools.connectorFeedback.connectFailed({"reason":"Provide an OAuth Client ID"})');
   });
 
+  it('shows a POPUP_BLOCKED message as-is', () => {
+    expect(
+      formatConnectorActionError(
+        t,
+        {
+          action: 'connect',
+          code: 'POPUP_BLOCKED',
+          message: 'Please allow popups for this site and try again.',
+        },
+        'Gmail',
+      ),
+    ).toBe(
+      'tools.connectorFeedback.connectFailed({"reason":"Please allow popups for this site and try again."})',
+    );
+  });
+
   it('hides raw upstream output behind a generic reason', () => {
     expect(
       formatConnectorActionError(

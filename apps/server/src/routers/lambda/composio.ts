@@ -315,10 +315,14 @@ export const composioRouter = router({
       // auto-creating a Composio-managed one.
       let authConfigId = getServerComposioAuthConfigId(identifier);
       if (!authConfigId) {
-        const authConfigs = await (ctx.composioClient.authConfigs as any).list();
-        let authConfig = authConfigs?.items?.find(
-          (c: any) => c.toolkit?.slug?.toLowerCase() === appSlug.toLowerCase(),
-        );
+        const toolkitSlug = appSlug.toLowerCase();
+        const authConfigs = await (ctx.composioClient.authConfigs as any).list({
+          toolkit: toolkitSlug,
+        });
+        let authConfig =
+          authConfigs?.items?.find(
+            (c: any) => c.toolkit?.slug?.toLowerCase() === toolkitSlug && c.status !== 'DISABLED',
+          ) ?? authConfigs?.items?.find((c: any) => c.toolkit?.slug?.toLowerCase() === toolkitSlug);
         if (!authConfig) {
           authConfig = await (ctx.composioClient.authConfigs as any).create(appSlug, {
             name: appSlug,

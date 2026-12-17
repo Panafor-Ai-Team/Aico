@@ -190,6 +190,32 @@ describe('composioRouter.createConnection dual-write', () => {
     // pre-auth seed must NOT prune (tool list may be incomplete before auth)
     expect(mocks.connectorToolDeleteToolsNotIn).not.toHaveBeenCalled();
   });
+
+  it('filters authConfigs.list by lowercase toolkit slug and reuses an enabled config', async () => {
+    mocks.getServerComposioAuthConfigId.mockReturnValue(undefined);
+    mocks.authConfigsList.mockResolvedValue({
+      items: [
+        { id: 'ac_disabled', status: 'DISABLED', toolkit: { slug: 'gmail' } },
+        { id: 'ac_active', status: 'ENABLED', toolkit: { slug: 'gmail' } },
+      ],
+    });
+    mocks.connectedAccountsLink.mockResolvedValue({ id: 'ca-2', redirectUrl: 'https://auth' });
+    mocks.getRawComposioTools.mockResolvedValue({ items: [] });
+
+    const res = await caller().createConnection({
+      appSlug: 'GMAIL',
+      identifier: 'gmail',
+      label: 'Gmail',
+    });
+
+    expect(mocks.authConfigsList).toHaveBeenCalledWith({ toolkit: 'gmail' });
+    expect(mocks.authConfigsCreate).not.toHaveBeenCalled();
+    expect(mocks.connectedAccountsLink).toHaveBeenCalledWith('user-1', 'ac_active', {
+      allowMultiple: true,
+      callbackUrl: '/api/composio/oauth/callback',
+    });
+    expect(res.authConfigId).toBe('ac_active');
+  });
 });
 
 describe('composioRouter.updateComposioPlugin dual-write', () => {

@@ -15,6 +15,7 @@ import {
 import { RowAddAction } from '@/features/Settings/skill/features/RowActions';
 import { useToolStore } from '@/store/tool';
 import { isMobileSurface } from '@/utils/mobileSurface';
+import { openSkillOAuthPopup, stashPendingSkillOAuthPopup } from '@/utils/oauthPopup';
 
 import CatalogSection from '../Catalog/CatalogSection';
 import DiscoverCatalogHeader from '../Catalog/DiscoverCatalogHeader';
@@ -110,15 +111,18 @@ export default function AppCatalog() {
               ) : (
                 <RowAddAction
                   label={label}
-                  onClick={() =>
+                  onClick={() => {
+                    if (inlineTool) {
+                      stashPendingSkillOAuthPopup(app.id, openSkillOAuthPopup());
+                    }
                     navigate(
                       inlineTool
                         ? appUrl(home, {
                             [CONNECT_ON_OPEN_PARAM]: '1',
                           })
                         : home,
-                    )
-                  }
+                    );
+                  }}
                 />
               )}
             </>
