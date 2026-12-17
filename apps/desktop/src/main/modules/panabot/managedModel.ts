@@ -36,6 +36,7 @@ import {
 } from './connectorCompatibility';
 import type { ComputerTool } from './device/computer';
 import type { AttachmentMediaPart } from './files';
+import { formatManagedPanabotModel } from './managedModelCard';
 import {
   billingHistoryLimit,
   type BillingUsageStatement,
@@ -1145,27 +1146,7 @@ export class PanabotManagedModel {
           !isManagedAutoModelId(row.id) &&
           (!allowed || allowed.has(row.id)),
       )
-      .map((row) => {
-        const input = row.pricing?.units.find((unit) => unit?.name === 'textInput')?.rate;
-        const output = row.pricing?.units.find((unit) => unit?.name === 'textOutput')?.rate;
-        return {
-          ...(row.contextWindowTokens &&
-            row.contextWindowTokens > 0 && {
-              contextWindowTokens: row.contextWindowTokens,
-            }),
-          description: row.description?.trim().replaceAll(/\s+/g, ' '),
-          id: row.id,
-          label: row.displayName?.trim() || row.id,
-          ...(row.pricing &&
-            (input !== undefined || output !== undefined) && {
-              pricing: { currency: row.pricing.currency, input, output },
-            }),
-          provider: modelProvider(row.id),
-          ...(row.settings?.reasoningEffort?.levels?.length && {
-            reasoningEfforts: row.settings.reasoningEffort.levels,
-          }),
-        };
-      });
+      .map((row) => formatManagedPanabotModel(row, modelProvider(row.id)));
   }
 
   async complete(

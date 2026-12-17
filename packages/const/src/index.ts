@@ -26,6 +26,7 @@ export * from './llmGenerationTracing';
 export * from './lobehubSkill';
 export * from './message';
 export * from './meta';
+export * from './modelDisplayName';
 export * from './officialMcp';
 export * from './plugin';
 export * from './promptBudget';

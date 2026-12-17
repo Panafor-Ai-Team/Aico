@@ -1,5 +1,6 @@
 'use client';
 
+import { isPanaChatBrandAvatar } from '@lobechat/const';
 import {
   AgentAvatar as GeneratedAgentAvatar,
   Avatar as LobeAvatar,
@@ -9,6 +10,8 @@ import {
 import { memo, type ReactNode } from 'react';
 
 import { pickDomProps } from '@/components/AgentAvatar/resolve';
+import { PanaChatMark } from '@/components/Branding/ProductLogo/PanaChatMark';
+import { useDocumentDarkTheme } from '@/components/Branding/ProductLogo/useDocumentDarkTheme';
 
 import { remoteAvatarSrc, resolveAvatar } from './fallback';
 import { useBrokenSrc } from './useBrokenSrc';
@@ -41,8 +44,36 @@ export interface AvatarProps extends LobeAvatarProps {
  */
 const Avatar = memo<AvatarProps>(
   ({ alt, avatar, background, brokenFallback, name, size = 48, title, unoptimized, ...rest }) => {
+    const isDark = useDocumentDarkTheme();
     const src = remoteAvatarSrc(avatar);
     const [isBroken, markBroken] = useBrokenSrc(src);
+
+    // Render the official vector mark directly for the PanaChat brand avatar so
+    // dark mode uses `panachat-mark-dark` and light mode uses `panachat-mark-light`.
+    if (typeof avatar === 'string' && isPanaChatBrandAvatar(avatar)) {
+      const markAlt = alt || name || title || 'PanaChat';
+      return (
+        <span
+          {...pickDomProps(rest)}
+          className={rest.className}
+          style={{
+            alignItems: 'center',
+            display: 'inline-flex',
+            flex: 'none',
+            height: size,
+            justifyContent: 'center',
+            width: size,
+            ...rest.style,
+          }}
+        >
+          <PanaChatMark
+            aria-label={markAlt}
+            size={size}
+            variant={isDark ? 'mark-dark' : 'mark-light'}
+          />
+        </span>
+      );
+    }
 
     // A character picked for an Agent (`agent-avatar:<shape>:<color>`) is no emoji or image:
     // the library's Avatar would print the raw value, so draw the character itself.

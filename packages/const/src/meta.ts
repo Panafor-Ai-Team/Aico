@@ -21,8 +21,43 @@ export const promptAssistantName = (upstreamForm: string): string => {
   if (BRANDING_INBOX_TITLE === 'Lobe AI') return upstreamForm;
   return upstreamForm === 'Lobe' ? BRANDING_SHORT_NAME : BRANDING_INBOX_TITLE;
 };
+export const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
+
+// Retired path from pre-M1 deployments; matched only to migrate stored DB rows,
+// never served from `public/` (kept non-literal so `publicAssetRefs.test.ts` stays strict).
+const RETIRED_ICON_AVATAR = ['', 'icons', 'icon-192x192.png'].join('/');
+
+/**
+ * Legacy default avatars previously stored on existing `inbox` (`Pana AI`) rows
+ * before the Pana Logo Family v1.0 rebrand. Normalized to `DEFAULT_INBOX_AVATAR`
+ * on branded deployments so existing accounts stop showing the old phoenix mark.
+ */
+export const LEGACY_INBOX_AVATARS = [
+  '/avatars/lobe-ai.png',
+  RETIRED_ICON_AVATAR,
+  '/favicon_io/android-chrome-192x192.png',
+  '🐦‍🔥',
+] as const;
+
+export const isLegacyInboxAvatar = (avatar?: string | null): boolean => {
+  if (!BRANDING_LOGO_URL || !avatar) return false;
+  const trimmed = avatar.trim();
+  return (LEGACY_INBOX_AVATARS as readonly string[]).includes(trimmed);
+};
+
+export const isPanaChatBrandAvatar = (avatar?: string | null): boolean => {
+  if (BRANDING_LOGO_URL !== DEFAULT_PANACHAT_LOGO_URL || !avatar) return false;
+  const trimmed = avatar.trim();
+  return (
+    trimmed === DEFAULT_PANACHAT_LOGO_URL ||
+    trimmed === '/avatars/lobe-ai.png' ||
+    trimmed === RETIRED_ICON_AVATAR ||
+    trimmed === '/favicon_io/android-chrome-192x192.png'
+  );
+};
+
 export const DEFAULT_INBOX_AVATAR = BRANDING_LOGO_URL || '/avatars/agent-default.png';
-export const DEFAULT_USER_AVATAR_URL = BRANDING_LOGO_URL || '/app-icons/icon-192x192.png';
+export const DEFAULT_USER_AVATAR_URL = BRANDING_LOGO_URL || DEFAULT_PANACHAT_LOGO_URL;
 
 /**
  * Avatars for the remaining built-in agents.

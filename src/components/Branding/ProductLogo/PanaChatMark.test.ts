@@ -3,7 +3,11 @@ import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { getPanaChatMarkPalette, PANACHAT_BRAND_COLORS } from './PanaChatMark';
+import {
+  getPanaChatMarkPalette,
+  PANACHAT_BRAND_COLORS,
+  resolvePanaChatMarkVariant,
+} from './PanaChatMark';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
 
@@ -25,6 +29,14 @@ describe('PanaChat brand mark & loading shells', () => {
       arch: PANACHAT_BRAND_COLORS.ink,
       core: PANACHAT_BRAND_COLORS.ink,
     });
+    expect(resolvePanaChatMarkVariant(true, 'flat')).toBe('mark-dark');
+    expect(resolvePanaChatMarkVariant(true, '3d')).toBe('mark-dark');
+    expect(resolvePanaChatMarkVariant(true, 'combine')).toBe('mark-dark');
+    expect(resolvePanaChatMarkVariant(true)).toBe('mark-dark');
+    expect(resolvePanaChatMarkVariant(false, 'flat')).toBe('mark-light');
+    expect(resolvePanaChatMarkVariant(false)).toBe('mark-light');
+    expect(resolvePanaChatMarkVariant(true, 'mono')).toBe('mono');
+    expect(resolvePanaChatMarkVariant(false, 'mono')).toBe('mono');
   });
 
   it.each([
@@ -44,4 +56,21 @@ describe('PanaChat brand mark & loading shells', () => {
       expect(html).not.toContain('alt="Aico"');
     },
   );
+
+  it('uses panachat-mark-dark in dark mode for favicon.svg and replaces the legacy phoenix lobe-ai avatar', () => {
+    const faviconSvg = readFileSync(path.join(REPO_ROOT, 'public/favicon.svg'), 'utf8');
+    expect(faviconSvg).toContain('prefers-color-scheme:dark');
+    expect(faviconSvg).toContain(PANACHAT_BRAND_COLORS.paper);
+    expect(faviconSvg).toContain(PANACHAT_BRAND_COLORS.amber);
+
+    const lobeAiAvatar = readFileSync(path.join(REPO_ROOT, 'public/avatars/lobe-ai.png'));
+    const appIcon512 = readFileSync(path.join(REPO_ROOT, 'public/app-icons/icon-512x512.png'));
+    expect(lobeAiAvatar.equals(appIcon512)).toBe(true);
+
+    const desktopBrandIcon = readFileSync(
+      path.join(REPO_ROOT, 'apps/desktop/resources/brand-icon.png'),
+    );
+    const appIcon192 = readFileSync(path.join(REPO_ROOT, 'public/app-icons/icon-192x192.png'));
+    expect(desktopBrandIcon.equals(appIcon192)).toBe(true);
+  });
 });

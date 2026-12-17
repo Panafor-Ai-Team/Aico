@@ -15,6 +15,12 @@ describe('brandedModelId', () => {
     );
     expect(getBrandedModelLabel('glm-5.3-flash', 'GLM Flash')).toBe('GLM Flash');
     expect(getBrandedModelLabel('glm-5.3-flash', undefined)).toBe('glm-5.3-flash');
+    expect(getBrandedModelLabel('claude-opus-5-5', 'Anthropic · Claude Opus 5 5')).toBe(
+      'Anthropic · Claude Opus 5.5',
+    );
+    expect(getBrandedModelLabel('claude-fable-5-2', 'Anthropic · Claude Fable 5 2')).toBe(
+      'Anthropic · Claude Fable 5.2',
+    );
   });
 
   it('rewrites openrouter/ ids to branding slug when custom branding is on', async () => {

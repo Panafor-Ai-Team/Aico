@@ -1,4 +1,10 @@
-import { DEFAULT_INBOX_AVATAR, DEFAULT_INBOX_TITLE, INBOX_SESSION_ID } from '@lobechat/const';
+import {
+  DEFAULT_INBOX_AVATAR,
+  DEFAULT_INBOX_TITLE,
+  INBOX_SESSION_ID,
+  isLegacyInboxAvatar,
+  LEGACY_INBOX_AVATARS,
+} from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 import { eq, not, or, type SQL, sql } from 'drizzle-orm';
 
@@ -44,7 +50,9 @@ export function normalizeInboxAgentAvatar(
   avatar: string | null | undefined,
   identity: InboxAgentIdentity,
 ) {
-  return isInboxAgentIdentity(identity) && isBlank(avatar) ? DEFAULT_INBOX_AVATAR : avatar;
+  return isInboxAgentIdentity(identity) && (isBlank(avatar) || isLegacyInboxAvatar(avatar))
+    ? DEFAULT_INBOX_AVATAR
+    : avatar;
 }
 
 export const normalizeInboxAgentMeta = <T extends InboxAgentMeta>(
@@ -73,10 +81,20 @@ export const resolveAgentLabel = (agent: AgentLabelFields, fallback: string) =>
   );
 
 /** {@link normalizeInboxAgentAvatar} in SQL, selected in place of `agents.avatar`. */
-export const agentAvatarSql = () =>
-  sql<
+export const agentAvatarSql = () => {
+  if (!isLegacyInboxAvatar(LEGACY_INBOX_AVATARS[0])) {
+    return sql<
+      string | null
+    >`case when ${agents.slug} = ${INBOX_SESSION_ID} and nullif(trim(${agents.avatar}), '') is null then ${DEFAULT_INBOX_AVATAR} else ${agents.avatar} end`;
+  }
+
+  return sql<
     string | null
-  >`case when ${agents.slug} = ${INBOX_SESSION_ID} and nullif(trim(${agents.avatar}), '') is null then ${DEFAULT_INBOX_AVATAR} else ${agents.avatar} end`;
+  >`case when ${agents.slug} = ${INBOX_SESSION_ID} and (nullif(trim(${agents.avatar}), '') is null or trim(${agents.avatar}) in (${sql.join(
+    LEGACY_INBOX_AVATARS.map((value) => sql`${value}`),
+    sql`, `,
+  )})) then ${DEFAULT_INBOX_AVATAR} else ${agents.avatar} end`;
+};
 
 /**
  * {@link normalizeInboxAgentTitle} in SQL. Select it in place of `agents.title` wherever a query

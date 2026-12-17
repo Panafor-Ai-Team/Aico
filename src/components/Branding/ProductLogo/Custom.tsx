@@ -16,7 +16,8 @@ import { useTranslation } from 'react-i18next';
 import Image from '@/libs/next/Image';
 import { type ImageProps } from '@/libs/next/Image';
 
-import { PanaChatMark, type PanaChatMarkVariant } from './PanaChatMark';
+import { PanaChatMark, type PanaChatMarkVariant, resolvePanaChatMarkVariant } from './PanaChatMark';
+import { useDocumentDarkTheme } from './useDocumentDarkTheme';
 
 const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
 
@@ -55,8 +56,10 @@ const CustomTextLogo = memo<FlexboxProps & { size: number }>(({ size, style, ...
 
 const CustomImageLogo = memo<
   Omit<ImageProps, 'alt' | 'src'> & { size: number; variant?: PanaChatMarkVariant }
->(({ className, size, style, variant = 'tile', ...rest }) => {
+>(({ className, size, style, variant, ...rest }) => {
   const { brandName } = useBrandName();
+  const isDark = useDocumentDarkTheme();
+  const resolvedVariant: PanaChatMarkVariant = variant ?? (isDark ? 'mark-dark' : 'mark-light');
 
   if (BRANDING_LOGO_URL === DEFAULT_PANACHAT_LOGO_URL) {
     return (
@@ -65,7 +68,7 @@ const CustomImageLogo = memo<
         className={className}
         size={size}
         style={style}
-        variant={variant}
+        variant={resolvedVariant}
       />
     );
   }
@@ -76,7 +79,7 @@ const CustomImageLogo = memo<
       className={className}
       height={size}
       src={BRANDING_LOGO_URL}
-      style={variant === 'mono' ? { filter: 'grayscale(100%)', ...style } : style}
+      style={resolvedVariant === 'mono' ? { filter: 'grayscale(100%)', ...style } : style}
       unoptimized={true}
       width={size}
       {...rest}
@@ -103,16 +106,17 @@ const Divider: IconType = (({ ref, size = '1em', style, ...rest }) => (
 )) as IconType;
 
 const CustomLogo = memo<LobeChatProps>(({ extra, size = 32, className, style, type, ...rest }) => {
+  const isDark = useDocumentDarkTheme();
+  const themeVariant = resolvePanaChatMarkVariant(isDark, type);
   let logoComponent: ReactNode;
 
   switch (type) {
     case '3d':
-    case 'flat': {
-      logoComponent = <CustomImageLogo size={size} style={style} variant={'tile'} {...rest} />;
-      break;
-    }
+    case 'flat':
     case 'mono': {
-      logoComponent = <CustomImageLogo size={size} style={style} variant={'mono'} {...rest} />;
+      logoComponent = (
+        <CustomImageLogo size={size} style={style} variant={themeVariant} {...rest} />
+      );
       break;
     }
     case 'text': {
@@ -122,14 +126,16 @@ const CustomLogo = memo<LobeChatProps>(({ extra, size = 32, className, style, ty
     case 'combine': {
       logoComponent = (
         <Flexbox horizontal align={'center'} flex={'none'} gap={Math.round(size / 4)} {...rest}>
-          <CustomImageLogo size={size} variant={'tile'} />
+          <CustomImageLogo size={size} variant={themeVariant} />
           <CustomTextLogo size={size} />
         </Flexbox>
       );
       break;
     }
     default: {
-      logoComponent = <CustomImageLogo size={size} style={style} variant={'tile'} {...rest} />;
+      logoComponent = (
+        <CustomImageLogo size={size} style={style} variant={themeVariant} {...rest} />
+      );
       break;
     }
   }

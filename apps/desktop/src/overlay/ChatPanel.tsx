@@ -1,6 +1,7 @@
 import { Select } from '@base-ui/react/select';
 import { BRANDING_LOGO_URL, BRANDING_NAME } from '@lobechat/business-const';
-import { isCustomBranding, scrubVendorNames } from '@lobechat/const';
+import { DEFAULT_PANACHAT_LOGO_URL, isCustomBranding, scrubVendorNames } from '@lobechat/const';
+import { normalizeModelDisplayName } from '@lobechat/const/modelDisplayName';
 import type {
   OverlayCaptureUploadStatus,
   ScreenCaptureAgentOption,
@@ -28,6 +29,8 @@ import {
   isBrandedOpenRouterModelId,
   isBrandedOpenRouterProvider,
 } from '../../../../src/components/Branding/brandedModelId';
+import { PanaChatMark } from '../../../../src/components/Branding/ProductLogo/PanaChatMark';
+import { useDocumentDarkTheme } from '../../../../src/components/Branding/ProductLogo/useDocumentDarkTheme';
 import OverlayAvatar from './Avatar';
 import * as styles from './chatPanel.css.ts';
 import { cn } from './cn';
@@ -105,7 +108,9 @@ export const isOverlayModelBrandedIcon = (modelId: string, provider?: string): b
   isBrandedOpenRouterModelId(modelId) || isBrandedOpenRouterProvider(provider);
 
 export const getOverlayModelLabel = (modelId: string, displayName?: string): string => {
-  const label = displayName || formatBrandedModelId(modelId);
+  const label = displayName
+    ? normalizeModelDisplayName(displayName)
+    : formatBrandedModelId(modelId);
   if (!isCustomBranding) return label;
 
   return scrubVendorNames(label);
@@ -177,6 +182,7 @@ const ChatPanel = memo<ChatPanelProps>(
     viewportHeight,
     viewportWidth,
   }) => {
+    const isDark = useDocumentDarkTheme();
     const [prompt, setPrompt] = useState('');
     const [agentId, setAgentId] = useState<string | undefined>(initialAgentId);
     const [modelId, setModelId] = useState<string | undefined>(initialModelId);
@@ -566,7 +572,20 @@ const ChatPanel = memo<ChatPanelProps>(
                     {currentModel ? (
                       <span className={styles.modelIconBox}>
                         {isOverlayModelBrandedIcon(currentModel.id, currentModel.provider) ? (
-                          <img alt={BRANDING_NAME} height={16} src={BRANDING_LOGO_URL} width={16} />
+                          BRANDING_LOGO_URL === DEFAULT_PANACHAT_LOGO_URL ? (
+                            <PanaChatMark
+                              aria-label={BRANDING_NAME}
+                              size={16}
+                              variant={isDark ? 'mark-dark' : 'mark-light'}
+                            />
+                          ) : (
+                            <img
+                              alt={BRANDING_NAME}
+                              height={16}
+                              src={BRANDING_LOGO_URL}
+                              width={16}
+                            />
+                          )
                         ) : (
                           <ModelIcon model={currentModel.id} size={16} />
                         )}

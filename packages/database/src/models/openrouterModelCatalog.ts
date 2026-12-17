@@ -7,6 +7,7 @@ import {
   MANAGED_EMBEDDING_MODEL,
   MANAGED_PROVIDER_ID,
 } from '@lobechat/business-const';
+import { normalizeModelDisplayName } from '@lobechat/const/modelDisplayName';
 import { isPanaken } from '@lobechat/const/panaken';
 import { asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { AiProviderModelListItem, ModelAbilities, Pricing } from 'model-bank';
@@ -238,11 +239,13 @@ const catalogRow = (model: OpenRouterCatalogModelInput, now: Date): NewOpenroute
     ...rest
   } = model;
 
+  const normalizedDisplayName = displayName ? normalizeModelDisplayName(displayName) : null;
+
   return {
     abilities: abilities ?? {},
     contextWindowTokens: contextWindowTokens ?? null,
     description: description ?? null,
-    displayName: displayName ?? null,
+    displayName: normalizedDisplayName,
     // Only reaches the table on insert; the upsert below leaves `enabled`
     // alone so an existing row keeps whatever the admin set.
     enabled: !unavailableMedia(id),
@@ -252,7 +255,7 @@ const catalogRow = (model: OpenRouterCatalogModelInput, now: Date): NewOpenroute
       abilities,
       contextWindowTokens,
       description,
-      displayName: displayName ?? null,
+      displayName: normalizedDisplayName,
       id,
       pricing,
       releasedAt,
@@ -393,7 +396,7 @@ export class OpenRouterModelCatalogModel {
       .map((row) => {
         const coefficient = coefficientOf(row);
         return {
-          displayName: row.displayName ?? null,
+          displayName: row.displayName ? normalizeModelDisplayName(row.displayName) : null,
           enabled: row.enabled && !unavailableMedia(row.id),
           id: row.id,
           publishedBp:
@@ -453,7 +456,7 @@ export class OpenRouterModelCatalogModel {
           abilities: (row.abilities ?? {}) as ModelAbilities,
           contextWindowTokens: row.contextWindowTokens ?? undefined,
           description: row.description ?? undefined,
-          displayName: row.displayName ?? undefined,
+          displayName: row.displayName ? normalizeModelDisplayName(row.displayName) : undefined,
           // The stored flag is authoritative: it is what the platform admin edits,
           // and the only thing deciding whether the site offers this model.
           // Per-user overrides still layer on top, from `ai_models`.
