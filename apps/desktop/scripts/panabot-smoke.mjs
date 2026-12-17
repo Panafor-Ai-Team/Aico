@@ -133,8 +133,8 @@ const desktopWalletReads = [];
 const guestRemoteRequests = [];
 const guestPageErrors = [];
 let walletState = 'funded';
-let personalPi = '12345';
-let organizationPi = '6789';
+let personalMicroUsd = '1000';
+let organizationMicroUsd = '350';
 let walletReadsUnavailable = false;
 let rejectedWalletReads = 0;
 let usageStatement = [];
@@ -627,8 +627,8 @@ const gateway = createServer(async (req, res) => {
             {
               hasManagedKey: true,
               isActive: true,
-              remainingMicroUsd: funded ? '1000' : '0',
-              remainingPi: funded ? personalPi : '0',
+              remainingMicroUsd: funded ? personalMicroUsd : '0',
+              remainingPi: funded ? personalMicroUsd : '0',
               remainingUsd: funded ? '0.001000' : '0.000000',
               source: 'personal',
             },
@@ -637,9 +637,9 @@ const gateway = createServer(async (req, res) => {
               isActive: true,
               organizationId: 'personal',
               organizationName: 'Demo organization',
-              remainingMicroUsd: '1000',
-              remainingPi: organizationPi,
-              remainingUsd: '0.001000',
+              remainingMicroUsd: organizationMicroUsd,
+              remainingPi: organizationMicroUsd,
+              remainingUsd: '0.000350',
               source: 'organization',
             },
           ],
@@ -1176,18 +1176,11 @@ async function verifySplitPicker(
   await expect(modelPickerSurface(guest)).toBeHidden();
   await expect(menu.getByRole('menuitemradio', { name: personal })).toBeChecked();
   await expect(menu.getByRole('menuitemradio', { name: 'Demo organization' })).toBeVisible();
-  const format = new Intl.NumberFormat(locale);
-  await expectWalletAmount(wallet, format.format(12345), { locale });
-  await expectWalletAmount(
-    menu.getByRole('menuitemradio', { name: personal }),
-    format.format(12345),
-    { locale },
-  );
-  await expectWalletAmount(
-    menu.getByRole('menuitemradio', { name: 'Demo organization' }),
-    format.format(6789),
-    { locale },
-  );
+  await expectWalletAmount(wallet, '20K', { locale });
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: personal }), '20K', { locale });
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Demo organization' }), '7K', {
+    locale,
+  });
   await expect(menu).toBeInViewport({ ratio: 0.98 });
   await saveScreenshot(
     page,
@@ -1260,12 +1253,12 @@ async function verifyWalletBalanceEdges(page, guest) {
   };
   try {
     await expect.poll(() => guest.locator('html').evaluate(() => innerWidth)).toBeLessThan(460);
-    personalPi = '1234567890.125';
-    organizationPi = 'not-a-balance';
+    personalMicroUsd = '61728394506000';
+    organizationMicroUsd = 'not-a-balance';
     await wallet.press('Space');
     await expect(personal).toBeChecked();
-    await expectWalletAmount(personal, '1,234,567,890.125');
-    await expectWalletAmount(wallet, '1,234,567,890.125', { fits: false });
+    await expectWalletAmount(personal, '1234567890.12M');
+    await expectWalletAmount(wallet, '1234567890.12M', { fits: false });
     await expect(organization).toHaveAttribute('aria-description', 'Balance unavailable');
     await expect(organization.locator('[data-wallet-balance]')).toHaveCount(0);
     await expect(menu).toBeInViewport();
@@ -1275,24 +1268,24 @@ async function verifyWalletBalanceEdges(page, guest) {
     const rejectedBefore = rejectedWalletReads;
     await wallet.press('ArrowDown');
     await expect.poll(() => rejectedWalletReads).toBeGreaterThan(rejectedBefore);
-    await expectWalletAmount(personal, '1,234,567,890.125');
+    await expectWalletAmount(personal, '1234567890.12M');
     await dismiss();
 
     walletReadsUnavailable = false;
-    personalPi = '12345';
-    organizationPi = '0';
+    personalMicroUsd = '1000';
+    organizationMicroUsd = '0';
     await wallet.press('Space');
     await expectWalletAmount(organization, '0');
-    await expectWalletAmount(wallet, '12,345');
+    await expectWalletAmount(wallet, '20K');
     await dismiss();
-    organizationPi = '6789';
+    organizationMicroUsd = '350';
     await wallet.click();
-    await expectWalletAmount(organization, '6,789');
+    await expectWalletAmount(organization, '7K');
     await expect(personal).toBeChecked();
     await dismiss();
   } finally {
-    personalPi = '12345';
-    organizationPi = '6789';
+    personalMicroUsd = '1000';
+    organizationMicroUsd = '350';
     walletReadsUnavailable = false;
     await setWindowSize(desktop, previous);
   }
@@ -1435,16 +1428,16 @@ async function verifyWalletPayment(page, guest, scope) {
   });
   // The gateway deliberately keeps returning the old balance until the
   // desktop has already shown the deduction reported by the chat stream.
-  await expect(wallet).toContainText('6,721');
+  await expect(wallet).toContainText('6.8K');
   await expect(wallet).toHaveAttribute('aria-description', /Updating balance/);
   await wallet.click();
   const organization = menu.getByRole('menuitemradio', { name: organizationName, exact: true });
   await expect(organization.getByText('Updating balance…', { exact: true })).toBeVisible();
-  await expectWalletAmount(organization, '6,721');
+  await expectWalletAmount(organization, '6.8K');
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
-  organizationPi = '6720';
-  await expect(wallet).toHaveAttribute('aria-description', '6,720 π', { timeout: 12_000 });
+  organizationMicroUsd = '339';
+  await expect(wallet).toHaveAttribute('aria-description', '6.78K π', { timeout: 12_000 });
   await verifyUsageReport(page, guest, 'Organization reader', '8', 'organization');
   await verifyConnectorNavigation(page, guest, false);
   await verifyWorkflowRecovery(page, guest, organizationScope);
@@ -1452,8 +1445,8 @@ async function verifyWalletPayment(page, guest, scope) {
   await expect(wallet).toHaveAccessibleName('Wallet, ' + organizationName);
   await wallet.click();
   await expect(organization).toBeChecked();
-  await expectWalletAmount(organization, '6,720');
-  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Personal' }), '12,345');
+  await expectWalletAmount(organization, '6.78K');
+  await expectWalletAmount(menu.getByRole('menuitemradio', { name: 'Personal' }), '20K');
   await activateWalletOption(menu.getByRole('menuitemradio', { name: 'Personal' }));
   await expect(wallet).toHaveAccessibleName('Wallet, Personal');
   await expect(guest.locator('.conversation-agent-name')).toHaveText(botName);
