@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createAuthI18n, loadAuthNamespace } from './createAuthI18n';
+import { createAuthI18n, getAuthLocaleOption, loadAuthNamespace } from './createAuthI18n';
 
 describe('loadAuthNamespace', () => {
   it('loads Persian auth copy instead of English fallback', async () => {
@@ -30,6 +30,20 @@ describe('createAuthI18n', () => {
   beforeEach(() => {
     // each test gets a fresh instance via createAuthI18n
   });
+
+  it.each([
+    ['en-US', 'English'],
+    ['fa-IR', 'فارسی'],
+    ['fr-FR', 'Français'],
+  ])(
+    'shows the saved %s selection on reload with bundled Persian resources',
+    async (language, label) => {
+      const { init, instance } = createAuthI18n(language);
+      await init({ initAsync: false });
+
+      expect(getAuthLocaleOption(instance)).toMatchObject({ label, value: language });
+    },
+  );
 
   it('switches login phone strings to Persian after changeLanguage without manual reload', async () => {
     const { init, instance } = createAuthI18n('en-US');

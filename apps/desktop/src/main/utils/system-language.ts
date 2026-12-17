@@ -1,3 +1,4 @@
+import { DEFAULT_LANG } from '@lobechat/desktop-bridge';
 import { app } from 'electron';
 
 import { normalizeSystemLanguage } from '~common/systemLanguage';
@@ -12,4 +13,4 @@ export const getSystemLanguage = (): string =>
   normalizeSystemLanguage(app.getPreferredSystemLanguages()[0] || app.getLocale());
 
 export const resolveUILocale = (storedLocale?: string): string =>
-  !storedLocale || storedLocale === 'auto' ? getSystemLanguage() : storedLocale;
+  storedLocale === 'auto' ? getSystemLanguage() : storedLocale || DEFAULT_LANG;

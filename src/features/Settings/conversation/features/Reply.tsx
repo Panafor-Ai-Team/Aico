@@ -36,7 +36,7 @@ const Reply = memo(() => {
             <Select
               value={general.responseLanguage || 'auto'}
               options={[
-                { label: t('settingCommon.responseLanguage.auto'), value: 'auto' },
+                { label: t('settingCommon.responseLanguage.matchPrompt'), value: 'auto' },
                 ...localeOptions,
               ]}
               style={{

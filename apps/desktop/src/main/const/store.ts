@@ -2,6 +2,7 @@
  * Application settings storage related constants
  */
 import { DEFAULT_ELECTRON_DESKTOP_SHORTCUTS } from '@lobechat/const/desktopGlobalShortcuts';
+import { DEFAULT_LANG } from '@lobechat/desktop-bridge';
 import type { NetworkProxySettings } from '@lobechat/electron-client-ipc';
 
 import { appStorageDir } from '@/const/dir';
@@ -40,7 +41,7 @@ export const STORE_DEFAULTS: ElectronMainStore = {
   heteroTracingEnabled: false,
   imessageBridgeConfigs: [],
   lastWorkspaceSlugByAccount: {},
-  locale: 'auto',
+  locale: DEFAULT_LANG,
   localFileWorkspaceRoots: [],
   networkProxy: defaultProxySettings,
   pendingRestoreRoute: '',

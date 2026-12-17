@@ -6,8 +6,10 @@ import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { LOBE_LOCALE_COOKIE } from '@/const/locale';
-import { normalizeLocale, visibleLocaleOptions } from '@/locales/resources';
+import { visibleLocaleOptions } from '@/locales/resources';
 import { applyDocumentDirection } from '@/utils/client/applyDocumentDirection';
+
+import { getAuthLocaleOption } from './createAuthI18n';
 
 const setCookieSimple = (key: string, value: string, days: number) => {
   const expires = new Date(Date.now() + days * 86_400_000).toUTCString();
@@ -16,10 +18,7 @@ const setCookieSimple = (key: string, value: string, days: number) => {
 
 const AuthLangButton = memo(() => {
   const { i18n } = useTranslation();
-  const browserLanguage = typeof navigator !== 'undefined' ? navigator.language : 'en-US';
-  const current = normalizeLocale(i18n.resolvedLanguage || i18n.language || browserLanguage);
-  const currentLabel =
-    visibleLocaleOptions.find((item) => item.value === current)?.label || 'English';
+  const { label: currentLabel, value: current } = getAuthLocaleOption(i18n);
 
   const items = useMemo<DropdownMenuCheckboxItem[]>(
     () =>

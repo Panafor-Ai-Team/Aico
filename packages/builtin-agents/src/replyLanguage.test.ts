@@ -18,6 +18,25 @@ describe('replyLanguage', () => {
     expect(isPersianLocale('fr-FR')).toBe(false);
   });
 
+  it('matches the current request and supports translations in automatic mode', () => {
+    const instruction = getReplyLanguageInstruction('');
+    expect(instruction).toContain("language of the user's latest message");
+    expect(instruction).toContain('explicitly requested output language');
+    expect(instruction).toContain('Persian (fa-IR)');
+    expect(instruction).toContain(PERSIAN_NATURAL_TONE_INSTRUCTION);
+    expect(instruction).not.toContain('Preferred reply language:');
+  });
+
+  it('keeps the default inbox language rule consistent with the chosen mode', () => {
+    const inbox = (userLocale: string) =>
+      getAgentRuntimeConfig(BUILTIN_AGENT_SLUGS.inbox, { userLocale })!.systemRole!;
+    expect(inbox('').split("language of the user's latest message")).toHaveLength(2);
+    expect(inbox('').split(PERSIAN_NATURAL_TONE_INSTRUCTION)).toHaveLength(2);
+    expect(inbox('en-US')).not.toContain('Respond in the same language');
+    expect(inbox('en-US')).not.toContain("language of the user's latest message");
+    expect(inbox('en-US')).toContain('Preferred reply language: en-US.');
+  });
+
   it('appends natural Persian tone guidance for Persian locales', () => {
     const instruction = getReplyLanguageInstruction('fa-IR');
 

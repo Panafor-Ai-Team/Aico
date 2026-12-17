@@ -198,25 +198,14 @@ describe('settingsSelectors', () => {
       expect(result).toBe('zh-CN');
     });
 
-    it('should fallback to the normalized browser language', () => {
-      const originalLanguage = navigator.language;
-      Object.defineProperty(window.navigator, 'language', { configurable: true, value: 'fr' });
+    it.each([undefined, '', 'auto'])(
+      'keeps the prompt language mode for %s regardless of the browser',
+      (responseLanguage) => {
+        const s = merge(initialState, { settings: { general: { responseLanguage } } });
 
-      const s: UserState = merge(initialState, {
-        settings: {
-          general: {},
-        },
-      });
-
-      const result = userGeneralSettingsSelectors.currentResponseLanguage(s as UserStore);
-
-      expect(result).toBe('fr-FR');
-
-      Object.defineProperty(window.navigator, 'language', {
-        configurable: true,
-        value: originalLanguage,
-      });
-    });
+        expect(userGeneralSettingsSelectors.currentResponseLanguage(s as UserStore)).toBe('auto');
+      },
+    );
   });
 
   describe('neutralColor', () => {

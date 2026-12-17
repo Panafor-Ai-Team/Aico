@@ -1,8 +1,4 @@
-import {
-  type CategoryItem,
-  type CategoryListQuery,
-  type PluginManifest,
-} from '@lobehub/market-sdk';
+import { type CategoryItem, type CategoryListQuery } from '@lobehub/market-sdk';
 import {
   type AgentEventRequest,
   type CallReportRequest,
@@ -192,10 +188,7 @@ class DiscoverService {
     });
   };
 
-  getMCPPluginManifest = async (
-    identifier: string,
-    options: { install?: boolean } = {},
-  ): Promise<PluginManifest> => {
+  getMCPPluginManifest = async (identifier: string, options: { install?: boolean } = {}) => {
     const locale = globalHelpers.getCurrentLanguage();
 
     return lambdaClient.market.getMcpManifest.query({

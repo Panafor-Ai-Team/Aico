@@ -107,7 +107,9 @@ export const getAgentRuntimeConfig = (slug: string, ctx: RuntimeContext) => {
   // Handle both function and plain object forms
   const runtime = agent.runtime;
   const config = typeof runtime === 'function' ? runtime(ctx) : runtime;
-  if (!ctx.userLocale) return config;
+  // Page and task fragments are also composed into other agents. Only the
+  // primary runtime receives a language setting (empty means automatic).
+  if (ctx.userLocale === undefined) return config;
 
   const replyInstruction = config.systemRole?.includes(PERSIAN_NATURAL_TONE_INSTRUCTION)
     ? getBaseReplyLanguageInstruction(ctx.userLocale)

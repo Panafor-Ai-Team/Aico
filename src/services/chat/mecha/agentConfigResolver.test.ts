@@ -28,6 +28,9 @@ vi.hoisted(() => {
   });
 });
 
+const automaticRole =
+  'You are a helpful assistant\n\n' + builtinAgents.getReplyLanguageInstruction('');
+
 describe('resolveAgentConfig', () => {
   const mockAgentStoreState = { someState: true };
   const mockAgentConfig = {
@@ -143,7 +146,7 @@ describe('resolveAgentConfig', () => {
     it('should return agent config and chat config correctly', () => {
       const result = resolveAgentConfig({ agentId: 'test-agent' });
 
-      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe(automaticRole);
       expect(result.agentConfig.model).toBe(mockAgentConfig.model);
       expect(result.agentConfig.plugins).toEqual(mockAgentConfig.plugins);
       expect(result.chatConfig).toEqual(mockChatConfig);
@@ -552,7 +555,7 @@ describe('resolveAgentConfig', () => {
           model: 'gpt-4-turbo',
           plugins: ['input-plugin'],
           targetAgentConfig,
-          userLocale: undefined,
+          userLocale: '',
         }),
       );
     });
@@ -892,7 +895,7 @@ describe('resolveAgentConfig', () => {
 
       // Should still inject PageAgentIdentifier but with no page-agent systemRole
       expect(result.plugins).toContain(PageAgentIdentifier);
-      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe(automaticRole);
       expect(result.chatConfig.enableHistoryCount).toBe(false);
     });
 
@@ -908,7 +911,7 @@ describe('resolveAgentConfig', () => {
       });
 
       expect(result.plugins).toContain(PageAgentIdentifier);
-      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe(automaticRole);
       expect(result.chatConfig.enableHistoryCount).toBe(false);
     });
 
@@ -1399,7 +1402,7 @@ describe('resolveAgentConfig', () => {
 
       // Only plugins should be empty, other config should be preserved
       expect(result.plugins).toEqual([]);
-      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
+      expect(result.agentConfig.systemRole).toBe(automaticRole);
       expect(result.agentConfig.model).toBe(mockAgentConfig.model);
       expect(result.agentConfig.plugins).toEqual(mockAgentConfig.plugins);
       expect(result.chatConfig).toEqual(mockChatConfig);
@@ -1443,12 +1446,11 @@ describe('resolveAgentConfig', () => {
       );
     });
 
-    it('should preserve systemRole after switching back to Automatic', () => {
+    it('restores prompt matching alongside the saved role after switching back to Automatic', () => {
       vi.spyOn(userSelectors.userGeneralSettingsSelectors, 'responseLanguage').mockReturnValue('');
 
-      const result = resolveAgentConfig({ agentId: 'test-agent' });
-
-      expect(result.agentConfig.systemRole).toBe('You are a helpful assistant');
+      const { agentConfig } = resolveAgentConfig({ agentId: 'test-agent' });
+      expect(agentConfig.systemRole).toBe(automaticRole);
     });
   });
 });

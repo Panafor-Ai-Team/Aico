@@ -41,8 +41,8 @@ export class I18nManager {
     const i18n = i18next.createInstance();
     this.i18n = i18n;
 
-    // Priority: parameter language > stored locale > system language
-    const storedLocale = this.app.storeManager.get('locale', 'auto') as string;
+    // An explicit system-language choice follows the OS. New profiles start in Persian.
+    const storedLocale = this.app.storeManager.get('locale');
     const defaultLanguage = lang || resolveUILocale(storedLocale);
 
     logger.info(

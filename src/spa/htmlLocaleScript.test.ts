@@ -13,7 +13,7 @@ const extractLocaleScript = (html: string) => {
   const script = html
     .split('<script>')
     .map((chunk) => chunk.split('</script>')[0])
-    .find((chunk) => chunk.includes('LOBE_LOCALE'));
+    .find((chunk) => chunk.includes('document.documentElement.lang = locale'));
   if (!script) throw new Error('inline locale script not found');
   return script;
 };
@@ -41,7 +41,11 @@ const runInlineScript = (file: string, { cookie = '', hl, languages = [] }: Env)
   const navigator = { language: languages[0], languages };
   const location = { search: hl ? `?hl=${hl}` : '' };
   // Pass the page's own `window` so `window.location.href` redirects can't navigate the test
-  const window = { location: { href: '' }, matchMedia: undefined, lobeEnv: undefined };
+  const window = {
+    location: { href: '', search: hl ? `?lng=${hl}` : '' },
+    matchMedia: undefined,
+    lobeEnv: undefined,
+  };
   const storage = { getItem: () => null };
 
   new Function(
@@ -59,6 +63,28 @@ const runInlineScript = (file: string, { cookie = '', hl, languages = [] }: Env)
 
   return documentElement;
 };
+
+describe.each([
+  'apps/desktop/index.html',
+  'apps/desktop/popup.html',
+  'apps/share/index.html',
+  'apps/workbench/index.html',
+  'apps/workbench/report.html',
+  'index.workbench.html',
+])('%s additional entry points', (file) => {
+  it('uses Persian before a language choice even with an English OS', () => {
+    expect(runInlineScript(file, { languages: ['en-US'] })).toMatchObject({
+      dir: 'rtl',
+      lang: 'fa-IR',
+    });
+  });
+  it('honors an explicit English choice', () => {
+    expect(runInlineScript(file, { hl: 'en-US', languages: ['fa-IR'] })).toMatchObject({
+      dir: 'ltr',
+      lang: 'en-US',
+    });
+  });
+});
 
 describe.each(HTML_ENTRIES)('%s inline locale script', (file) => {
   it('should default a visitor with no stored choice to Persian, whatever the browser says', () => {

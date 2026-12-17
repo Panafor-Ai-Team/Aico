@@ -1,10 +1,11 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 import { discoverService } from './discover';
 
 const market = vi.hoisted(() => ({
   getAssistantList: { query: vi.fn().mockResolvedValue({ items: [] }) },
   getMcpList: { query: vi.fn().mockResolvedValue({ items: [] }) },
+  getMcpManifest: { query: vi.fn() },
   reportMcpEvent: { mutate: vi.fn().mockResolvedValue({}) },
   reportMcpInstallResult: { mutate: vi.fn().mockResolvedValue({}) },
   reportCall: { mutate: vi.fn().mockResolvedValue({}) },
@@ -30,6 +31,25 @@ it('reads the public assistant index without a community token', async () => {
 });
 
 describe('MCP on a self-hosted deployment', () => {
+  it('exposes the same manifest type for catalog details and installation', async () => {
+    const manifest = {
+      deploymentOptions: [{ connection: { type: 'http' } }],
+      identifier: 'example',
+    };
+    market.getMcpManifest.query.mockResolvedValue(manifest);
+
+    const details = await discoverService.getMcpManifest({ identifier: 'example' });
+    const install = await discoverService.getMCPPluginManifest('example', { install: true });
+
+    expectTypeOf(install).toEqualTypeOf(details);
+    expect(install).toEqual(details);
+    expect(market.getMcpManifest.query).toHaveBeenLastCalledWith({
+      identifier: 'example',
+      install: true,
+      locale: 'fa-IR',
+    });
+  });
+
   it('lists and connects without registering a marketplace client even with telemetry enabled', async () => {
     vi.stubGlobal('__SERVER_CONFIG__', undefined);
     vi.stubEnv('NEXT_PUBLIC_MARKET_BASE_URL', '');

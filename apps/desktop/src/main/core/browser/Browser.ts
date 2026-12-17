@@ -697,13 +697,13 @@ export default class Browser {
     // Always inject `lng` — including for `auto`, where the main process is the
     // only side that can resolve the real OS language (the renderer's
     // `navigator.language` reports English once packaging prunes the app's locales).
-    const locale = resolveUILocale(this.app.storeManager.get('locale', 'auto'));
+    const locale = resolveUILocale(this.app.storeManager.get('locale'));
 
     return `${initUrl}${initUrl.includes('?') ? '&' : '?'}lng=${locale}`;
   }
 
   private getErrorPageLoadOptions(): Electron.LoadFileOptions {
-    const locale = resolveUILocale(this.app.storeManager.get('locale', 'auto'));
+    const locale = resolveUILocale(this.app.storeManager.get('locale'));
 
     return { query: { lng: locale } };
   }
@@ -753,7 +753,7 @@ export default class Browser {
   private async loadFallbackError(): Promise<void> {
     try {
       logger.warn(`[${this.identifier}] Attempting to load fallback error HTML string...`);
-      const locale = resolveUILocale(this.app.storeManager.get('locale', 'auto')).toLowerCase();
+      const locale = resolveUILocale(this.app.storeManager.get('locale')).toLowerCase();
       const copy = locale.startsWith('fa')
         ? {
             body: 'اتصال به سرور ممکن نیست. لطفاً برنامه را مجدداً راه‌اندازی کنید.',

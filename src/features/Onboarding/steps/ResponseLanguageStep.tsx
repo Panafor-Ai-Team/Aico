@@ -78,7 +78,10 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
             </Flexbox>
           )}
           options={[
-            { label: t('settingCommon.responseLanguage.auto', { ns: 'setting' }), value: 'auto' },
+            {
+              label: t('settingCommon.responseLanguage.matchPrompt', { ns: 'setting' }),
+              value: 'auto',
+            },
             ...localeOptions,
           ]}
           style={{
@@ -98,7 +101,7 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
         />
       </Flexbox>
       <Text style={{ fontSize: 12 }} type="secondary">
-        {t('responseLanguage.hint')}
+        {t('responseLanguage.matchPromptHint')}
       </Text>
       {hasError && (
         <Text style={{ color: cssVar.colorError, fontSize: 12 }}>

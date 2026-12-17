@@ -3,6 +3,7 @@
 import dayjs from 'dayjs';
 import { memo, type PropsWithChildren, useEffect, useState } from 'react';
 
+import { DEFAULT_LANG } from '@/const/locale';
 import type { DayjsLocaleGlobEntry } from '@/utils/dayjsLocale';
 import { loadDayjsLocaleModule, normalizeDayjsLocale } from '@/utils/dayjsLocale';
 
@@ -48,7 +49,7 @@ const ShareLocale = memo<ShareLocaleProps>(({ children, defaultLang, resources }
   if (!i18n.instance.isInitialized) void i18n.init({ initAsync: !resources });
 
   useEffect(() => {
-    void updateDayjs(i18n.instance.language || defaultLang || 'en-US');
+    void updateDayjs(i18n.instance.language || defaultLang || DEFAULT_LANG);
     i18n.instance.on('languageChanged', updateDayjs);
 
     return () => {

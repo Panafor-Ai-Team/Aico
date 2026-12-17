@@ -72,9 +72,7 @@
         // The main process resolves `lng` from the stored setting, or from the OS
         // language when that setting is `auto`, so it always wins. The i18next
         // cache is only a fallback for renderer-side reloads (Cmd+R) that landed
-        // on a client-routed URL without the query param. `navigator.language`
-        // is last — packaging prunes the app's locales, which makes it report
-        // English on a non-English system.
+        // on a client-routed URL without the query param.
         var urlParams = new URLSearchParams(window.location.search);
         var locale = urlParams.get('lng');
         if (!locale) {
@@ -82,7 +80,7 @@
             locale = localStorage.getItem('i18nextLng');
           } catch (_) {}
         }
-        if (!locale) locale = navigator.language || 'fa-IR';
+        if (!locale) locale = 'fa-IR';
         document.documentElement.lang = locale;
         var rtl = ['ar', 'arc', 'dv', 'fa', 'ha', 'he', 'khw', 'ks', 'ku', 'ps', 'ur', 'yi'];
         document.documentElement.dir =

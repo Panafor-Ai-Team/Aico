@@ -129,7 +129,8 @@ describe('resolveRunAgentConfig', () => {
   });
 
   it('reads the reply language for the caller on an ordinary run', async () => {
-    await resolveRunAgentConfig(
+    getInfoForAIGeneration.mockResolvedValue({ responseLanguage: 'fa-IR' });
+    const { agentConfig } = await resolveRunAgentConfig(
       {
         ...deps,
         resolveAgentConfigOrThrow: async () =>
@@ -139,6 +140,8 @@ describe('resolveRunAgentConfig', () => {
     );
 
     expect(getInfoForAIGeneration).toHaveBeenCalledWith(expect.anything(), 'member-1');
+    expect(agentConfig.systemRole).toContain("language of the user's latest message");
+    expect(agentConfig.systemRole).not.toContain('Preferred reply language: fa-IR.');
   });
 
   it('applies a saved member device override to a regular workspace agent', async () => {

@@ -123,7 +123,7 @@
   "proSettings.connectors.connectFailed": "无法开始连接，请重试。",
   "proSettings.connectors.popupBlocked": "连接弹窗被阻止。请在浏览器中允许弹窗后继续。",
   "proSettings.connectors.title": "连接你常用的工具",
-  "responseLanguage.hint": "如果希望助理用固定语言回复，可以在这里选择。之后也可以在设置中更改。",
+  "responseLanguage.matchPromptHint": "默认使用每条消息的语言回复。无法判断时使用波斯语。你也可以指定固定的回复语言，这不会更改应用界面的语言。",
   "responseLanguage.saveFailed": "保存失败，请重试。",
   "responseLanguage.title": "我们用哪种语言协作？",
   "responseLanguage.title2": "从语言开始，建立理解",

@@ -221,7 +221,7 @@ describe('Browser', () => {
     it('loads the renderer directly without a splash-page navigation', async () => {
       await vi.waitFor(() => {
         expect(mockBrowserWindow.loadURL).toHaveBeenCalledWith(
-          'http://localhost:3000/test?lng=en-US',
+          'http://localhost:3000/test?lng=fa-IR',
         );
       });
 
@@ -558,7 +558,7 @@ describe('Browser', () => {
       await browser.loadUrl('/test-path');
 
       expect(mockBrowserWindow.loadURL).toHaveBeenCalledWith(
-        'http://localhost:3000/test-path?lng=en-US',
+        'http://localhost:3000/test-path?lng=fa-IR',
       );
     });
 
@@ -600,7 +600,7 @@ describe('Browser', () => {
       await browser.loadUrl('/test-path');
 
       expect(mockBrowserWindow.loadURL).toHaveBeenCalledWith(
-        'http://localhost:3000/test-path?foo=1&lng=en-US',
+        'http://localhost:3000/test-path?foo=1&lng=fa-IR',
       );
     });
 
@@ -611,7 +611,7 @@ describe('Browser', () => {
       await browser.loadUrl('/test-path');
 
       expect(mockBrowserWindow.loadFile).toHaveBeenCalledWith('/mock/resources/error.html', {
-        query: { lng: 'en-US' },
+        query: { lng: 'fa-IR' },
       });
     });
 
