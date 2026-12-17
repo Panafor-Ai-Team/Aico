@@ -6,20 +6,11 @@ import { users } from '@/database/schemas/user';
 import { serverDB } from '@/database/server';
 import { recordAuthAbuseSignal } from '@/server/services/aico/securityAlert';
 
-import { consumeCheckUserRateLimit } from './rateLimit';
+import { clientKeyFromRequest, consumeCheckUserRateLimit } from './rateLimit';
 
 export interface CheckUserResponseData {
   exists: boolean;
 }
-
-const clientKeyFromRequest = (req: NextRequest): string => {
-  const forwarded = req.headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first;
-  }
-  return req.headers.get('x-real-ip')?.trim() || 'anonymous';
-};
 
 /**
  * Check if a user exists by email.

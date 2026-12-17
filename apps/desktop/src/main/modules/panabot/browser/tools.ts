@@ -27,7 +27,7 @@ export interface BrowserAutomationHandle {
   navigate: (
     url: string,
     signal: AbortSignal,
-  ) => Promise<{ origin: string; title: string; url: string }>;
+  ) => Promise<{ failed: boolean; origin: string; title: string; url: string }>;
   openTab: (url: string, signal: AbortSignal) => Promise<BrowserTabInfo>;
   pressKey: (key: string) => Promise<{ ok: boolean }>;
   readPage: () => Promise<{ content: string; selectedText: string; title: string; url: string }>;
@@ -273,7 +273,12 @@ export async function executeBrowserAutomationTool(
         .safeParse(raw);
       if (!parsed.success) return { text: JSON.stringify({ status: 'invalid_arguments' }) };
       const res = await handle.navigate(parsed.data.url, signal);
-      return { text: JSON.stringify({ ...res, status: 'navigated' }) };
+      // QA B07: a failed load keeps the previous page current — report it as
+      // such instead of claiming `navigated` and letting the bot read the
+      // stale page as if it were the requested one.
+      return {
+        text: JSON.stringify({ ...res, status: res.failed ? 'navigation_failed' : 'navigated' }),
+      };
     }
 
     case 'browser_snapshot': {

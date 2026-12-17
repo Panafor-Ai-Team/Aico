@@ -21,6 +21,7 @@
   "accountDeletion.emailMismatch": "این ایمیل با ایمیل حساب شما مطابقت ندارد. لطفاً آن را بررسی کنید و دوباره تلاش کنید.",
   "accountDeletion.emailPlaceholder": "برای تأیید، نشانی ایمیل خود را وارد کنید",
   "accountDeletion.immediateConfirmContent": "با این کار حساب شما و همهٔ داده‌های مرتبط با آن همین حالا برای همیشه حذف می‌شود. این عمل قابل بازگشت نیست و دیگر نمی‌توانید با همین ایمیل و شمارهٔ تلفن دورهٔ آزمایشی رایگان دیگری آغاز کنید.",
+  "accountDeletion.orgOwnerBlocked": "شما مالک یک تیم هستید. پیش از حذف حساب، مالکیت تیم را منتقل کنید یا تیم را حذف کنید.",
   "accountDeletion.pendingDesc": "حساب شما در صف حذف قرار دارد",
   "accountDeletion.pendingMessage": "حساب شما در {{hours}} ساعت آینده حذف خواهد شد",
   "accountDeletion.processingMessage": "حساب شما در حال حذف شدن است...",

@@ -40,8 +40,10 @@ interface SignInFormValues {
 }
 
 interface ResolvedEmailResult {
-  email: string;
+  email?: string;
   identifierType: 'email' | 'username';
+  /** Present for username identifiers; the email never reaches the client (QA A01). */
+  ticket?: string;
 }
 
 const mapPhoneOtpError = (code: string | undefined, fallback: string, t: LooseTFunction) => {
@@ -97,6 +99,7 @@ export const useSignIn = () => {
     searchParams.get('mode') === 'phone' ? 'phone' : 'email',
   );
   const [email, setEmail] = useState('');
+  const [signInTicket, setSignInTicket] = useState<string | null>(null);
   const [phoneE164, setPhoneE164] = useState('');
   const [sentInfo, setSentInfo] = useState<SentEmailInfo | null>(null);
   const [isSocialOnly, setIsSocialOnly] = useState(false);
@@ -199,11 +202,11 @@ export const useSignIn = () => {
         method: 'POST',
       });
       const data: ResolveUsernameResponseData = await response.json();
-      if (!response.ok || !data.exists || !data.email) {
+      if (!response.ok || !data.exists || !data.ticket) {
         toast.error(t('betterAuth.errors.usernameNotRegistered'));
         return null;
       }
-      return { email: data.email, identifierType: 'username' };
+      return { identifierType: 'username', ticket: data.ticket };
     } catch (error) {
       console.error('Error resolving username:', error);
       toast.error(t('betterAuth.signin.error'));
@@ -219,12 +222,31 @@ export const useSignIn = () => {
       const resolvedEmail = await resolveEmailFromIdentifier(values.email);
       if (!resolvedEmail) return;
 
-      const { email: targetEmail, identifierType } = resolvedEmail;
+      const { email: targetEmail, identifierType, ticket } = resolvedEmail;
+
+      // Username identifiers carry an opaque ticket instead of the email
+      // (QA A01): the account exists, so go straight to the password step
+      // and redeem the ticket server-side at sign-in.
+      if (identifierType === 'username' && ticket) {
+        setEmail(values.email.trim());
+        setSignInTicket(ticket);
+        setStep('password');
+        setIsSocialOnly(false);
+        return;
+      }
+
       const response = await fetch('/api/auth/check-user', {
         body: JSON.stringify({ email: targetEmail }),
         headers: { 'Content-Type': 'application/json' },
         method: 'POST',
       });
+      // QA A05: a failed check (5xx/429) used to parse as `exists:false` and
+      // bounce an existing user to signup. Only a successful not-found
+      // response may do that.
+      if (!response.ok) {
+        toast.error(t('betterAuth.signin.error'));
+        return;
+      }
       const data: CheckUserResponseData = await response.json();
 
       if (!data.exists) {
@@ -234,7 +256,7 @@ export const useSignIn = () => {
         }
         const callbackUrl = searchParams.get('callbackUrl') || '/';
         const signupParams = new URLSearchParams();
-        signupParams.set('email', targetEmail);
+        signupParams.set('email', targetEmail ?? '');
         signupParams.set('callbackUrl', callbackUrl);
         const utmSource = searchParams.get('utm_source');
         if (utmSource) signupParams.set('utm_source', utmSource);
@@ -244,7 +266,7 @@ export const useSignIn = () => {
         return;
       }
 
-      setEmail(targetEmail);
+      setEmail(targetEmail ?? '');
       // AUTH-001: check-user no longer returns hasPassword. Always offer the password
       // step for existing accounts; social SSO remains on the email step (back).
       // Magic-link auto-branch removed — it required an auth-method oracle.
@@ -264,6 +286,29 @@ export const useSignIn = () => {
 
     try {
       const callbackUrl = searchParams.get('callbackUrl') || '/';
+
+      // Username flow (QA A01): redeem the ticket server-side; the email
+      // never reaches the client.
+      if (signInTicket) {
+        const response = await fetch('/api/auth/signin-ticket', {
+          body: JSON.stringify({ password: values.password, ticket: signInTicket }),
+          headers: { 'Content-Type': 'application/json' },
+          method: 'POST',
+        });
+        if (response.ok) {
+          window.location.href = sanitizeRedirectPath(callbackUrl);
+          return;
+        }
+        const data = (await response.json().catch(() => null)) as {
+          code?: string;
+          message?: string;
+        } | null;
+        form.setErrors({
+          password: data?.message || t('betterAuth.signin.error'),
+        });
+        return;
+      }
+
       const result = await signIn.email(
         { callbackURL: callbackUrl, email, password: values.password },
         {
@@ -273,8 +318,7 @@ export const useSignIn = () => {
             if (ctx.error.status === 403 && (code === 'BANNED_USER' || code === 'USER_BANNED')) {
               form.setErrors({
                 password:
-                  ctx.error.message ||
-                  'Your account has been deactivated. Please contact support.',
+                  ctx.error.message || 'Your account has been deactivated. Please contact support.',
               });
               return;
             }
@@ -348,6 +392,7 @@ export const useSignIn = () => {
   const handleBackToEmail = () => {
     setStep('email');
     setEmail('');
+    setSignInTicket(null);
     setPhoneE164('');
     setIsSocialOnly(false);
     otpForm.reset();

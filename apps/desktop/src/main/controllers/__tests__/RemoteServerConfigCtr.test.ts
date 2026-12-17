@@ -9,13 +9,14 @@ import type { App } from '@/core/App';
 
 import RemoteServerConfigCtr from '../RemoteServerConfigCtr';
 
-const { appSignInMock, ipcMainHandleMock, mockFetch } = vi.hoisted(() => ({
+const { appSignInMock, ipcMainHandleMock, mockFetch, mockWebRequest } = vi.hoisted(() => ({
   appSignInMock: {
     refreshAppSignIn: vi.fn(async () => {}),
     withdrawAppSignIn: vi.fn(async () => {}),
   },
   ipcMainHandleMock: vi.fn(),
   mockFetch: vi.fn(),
+  mockWebRequest: { onBeforeSendHeaders: vi.fn() },
 }));
 
 vi.mock('@/modules/cliEmbedding/appSignInFile', () => appSignInMock);
@@ -36,6 +37,9 @@ vi.mock('electron', () => ({
     decryptString: vi.fn((buffer: Buffer) => buffer.toString()),
     encryptString: vi.fn((str: string) => Buffer.from(str)),
     isEncryptionAvailable: vi.fn(() => true),
+  },
+  session: {
+    fromPartition: vi.fn(() => ({ webRequest: mockWebRequest })),
   },
 }));
 
@@ -1112,6 +1116,53 @@ describe('RemoteServerConfigCtr', () => {
       });
 
       expect(result).toBe(true);
+    });
+  });
+
+  describe('setupSubscriptionWebviewSession (QA D01)', () => {
+    it('injects the token only for the configured server origin, never lobehub wildcards', async () => {
+      mockStoreManager.get.mockReturnValue({
+        active: true,
+        remoteServerUrl: 'https://chat.panafor.com',
+        storageMode: 'selfHost',
+      });
+      vi.spyOn(controller, 'getAccessToken').mockResolvedValue('secret-token');
+
+      await controller.setupSubscriptionWebviewSession({ partition: 'persist:subscription' });
+
+      expect(mockWebRequest.onBeforeSendHeaders).toHaveBeenCalledWith(
+        { urls: ['https://chat.panafor.com/*'] },
+        expect.any(Function),
+      );
+      const handler = mockWebRequest.onBeforeSendHeaders.mock.calls[0][1] as (
+        details: any,
+        callback: (result: any) => void,
+      ) => Promise<void>;
+
+      const sameOrigin = vi.fn();
+      await handler(
+        { requestHeaders: {}, url: 'https://chat.panafor.com/subscription' },
+        sameOrigin,
+      );
+      expect(sameOrigin).toHaveBeenCalledWith({
+        requestHeaders: expect.objectContaining({ 'Oidc-Auth': 'secret-token' }),
+      });
+
+      const otherOrigin = vi.fn();
+      await handler({ requestHeaders: {}, url: 'https://app.lobehub.com/pricing' }, otherOrigin);
+      expect(otherOrigin.mock.calls[0][0].requestHeaders).not.toHaveProperty('Oidc-Auth');
+    });
+
+    it('registers no interceptor when the server URL is unusable', async () => {
+      mockStoreManager.get.mockReturnValue({
+        active: true,
+        remoteServerUrl: '',
+        storageMode: 'selfHost',
+      });
+
+      await controller.setupSubscriptionWebviewSession({ partition: 'persist:subscription' });
+
+      expect(mockWebRequest.onBeforeSendHeaders).not.toHaveBeenCalled();
     });
   });
 });

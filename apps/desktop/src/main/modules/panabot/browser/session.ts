@@ -276,7 +276,9 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
     return entry;
   }
 
-  navigate(value: string): Promise<{ origin: string; title: string; url: string }> {
+  navigate(
+    value: string,
+  ): Promise<{ failed: boolean; origin: string; title: string; url: string }> {
     const address = browserAddress(value);
     const navigation = ++this.navigation;
     this.control('human');
@@ -288,6 +290,7 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
     return loadPromise.then(() => {
       const current = this.view.webContents.getURL();
       return {
+        failed: this.failed,
         origin: canVisit(current) ? new URL(current).origin : '',
         title:
           typeof this.view.webContents.getTitle === 'function'

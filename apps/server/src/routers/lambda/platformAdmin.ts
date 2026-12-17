@@ -73,13 +73,28 @@ const resolveTargetUserId = async (
   organizationModel: OrganizationModel,
   input: { email?: string; publicCode?: string; userId?: string },
 ) => {
-  let userId = input.userId;
-  if (!userId && input.email) {
-    userId = (await organizationModel.findUserIdByEmail(input.email)) ?? undefined;
+  // Every supplied identifier must resolve, and all must name the same user.
+  // Silently preferring userId over a freshly typed email credited the wrong
+  // wallet when an admin edited one field without clearing the other (QA
+  // M01); dropping an unresolvable identifier kept that hole open when the
+  // new email was mistyped, so unresolved identifiers are rejected too.
+  const byEmail = input.email ? await organizationModel.findUserIdByEmail(input.email) : undefined;
+  const byCode = input.publicCode
+    ? await organizationModel.getUserIdByPublicCode(input.publicCode)
+    : undefined;
+  const provided: Array<string | null | undefined> = [
+    input.email ? byEmail : undefined,
+    input.publicCode ? byCode : undefined,
+    input.userId,
+  ].filter((value) => value !== undefined);
+  const distinct = new Set(provided.filter((value): value is string => value !== null));
+  if (provided.length > 1 && (provided.some((value) => value === null) || distinct.size !== 1)) {
+    throw new TRPCError({
+      code: 'BAD_REQUEST',
+      message: 'AMBIGUOUS_USER_TARGET: identifiers resolve to different users',
+    });
   }
-  if (!userId && input.publicCode) {
-    userId = (await organizationModel.getUserIdByPublicCode(input.publicCode)) ?? undefined;
-  }
+  const userId = [...distinct][0];
   if (!userId) {
     throw new TRPCError({
       code: 'BAD_REQUEST',
@@ -623,19 +638,7 @@ export const platformAdminRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      let userId = input.userId;
-      if (!userId && input.email) {
-        userId = (await ctx.organizationModel.findUserIdByEmail(input.email)) ?? undefined;
-      }
-      if (!userId && input.publicCode) {
-        userId = (await ctx.organizationModel.getUserIdByPublicCode(input.publicCode)) ?? undefined;
-      }
-      if (!userId) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: 'userId, email, or publicCode of an existing user is required',
-        });
-      }
+      const userId = await resolveTargetUserId(ctx.organizationModel, input);
 
       let amountMicroUsd: number;
       let amountToman: number;

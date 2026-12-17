@@ -94,6 +94,80 @@ describe('Phase 6: Final Adversarial QA, Security & Stress Verification', () => 
     }
   });
 
+  it('QA B04: unsupported deliver destinations fail loudly instead of reporting delivered', async () => {
+    const dir = makeTempDir();
+    const scope: PanabotScope = { organizationId: null, ownerKey: 'f'.repeat(64) };
+    const fakeModel = {
+      authorize: async () => {},
+      billingUsage: async () => [],
+      complete: vi.fn(async (_s, _m, _msgs, _sig, opts) => {
+        opts?.beforeSend?.();
+        return { calls: [], finishReason: 'stop', text: 'payload' };
+      }),
+      identity: async () => ({ ownerKey: scope.ownerKey, server: 'https://a.test', subject: 'u1' }),
+      invalidate: () => {},
+      listConnectedConnectors: async () => [],
+      models: async () => [{ id: 'openai/gpt-4o', label: 'GPT-4o', provider: 'openai' }],
+    } as unknown as PanabotManagedModel;
+
+    const inst = new PanabotInstallation(dir);
+    inst.setConsent(true);
+    const runtime = new PanabotRuntime(inst, fakeModel, dir);
+    try {
+      const botId = (
+        await runtime.send(scope, {
+          commandId: '11111111-1111-4111-8111-411111111191',
+          instructions: 'Test',
+          model: 'openai/gpt-4o',
+          name: 'DeliverBot',
+          type: 'saveBot',
+        })
+      ).bots[0]!.id;
+
+      let wfSeq = 0;
+      const saveAndRun = async (
+        name: string,
+        destination: 'dashboard' | 'email' | 'slack' | 'webhook',
+      ) => {
+        wfSeq += 1;
+        const wf = await runtime.send(scope, {
+          commandId: `22222222-2222-4222-8222-22222222229${wfSeq}`,
+          graph: {
+            entryNodeId: 'a1',
+            id: `wf-${name}`,
+            name,
+            nodes: [
+              { botId, id: 'a1', instruction: 'gen', kind: 'agent', label: 'Gen', next: ['d1'] },
+              { deliver: { destination }, id: 'd1', kind: 'deliver', label: 'Deliver' },
+            ],
+          },
+          name,
+          steps: [{ botId, instruction: 'gen' }],
+          type: 'saveWorkflow',
+        });
+        const wfId = wf.workflows.find((w) => w.name === name)!.id;
+        return runtime.runWorkflowGraph(scope, wfId, 'go');
+      };
+
+      // Previously these returned `delivered:email` without sending anything.
+      await expect(saveAndRun('MailDest', 'email')).rejects.toThrow(
+        'PANABOT_DELIVERY_UNSUPPORTED:email',
+      );
+      await expect(saveAndRun('SlackDest', 'slack')).rejects.toThrow(
+        'PANABOT_DELIVERY_UNSUPPORTED:slack',
+      );
+      await expect(saveAndRun('HookDest', 'webhook')).rejects.toThrow(
+        'PANABOT_DELIVERY_FAILED:webhook:missing_target',
+      );
+
+      const ok = await saveAndRun('DashDest', 'dashboard');
+      expect(ok.status).toBe('succeeded');
+      expect(ok.outputs.d1).toBe('delivered:dashboard');
+    } finally {
+      runtime.close();
+    }
+  });
+
   it('rejects cyclic workflow graphs on saveWorkflow', () => {
     const dir = makeTempDir();
     const repo = new PanabotRepository(dir, { organizationId: null, ownerKey: 'e'.repeat(64) });

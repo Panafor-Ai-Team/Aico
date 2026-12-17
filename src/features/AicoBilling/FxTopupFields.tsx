@@ -25,13 +25,17 @@ export const resolveFxTopupPayload = (
   values: FxTopupFormValues,
   chargeField: FxTopupChargeField = 'toman',
 ): { amountToman: number } | { amountUsd: string } | null => {
-  if (chargeField === 'usd' && values.amountUsd != null && values.amountUsd > 0) {
-    return { amountUsd: Number(values.amountUsd).toFixed(6) };
+  // The selected charge field is authoritative. Falling back to the other
+  // field's stale value silently charged the previous amount when an admin
+  // cleared the USD box but an old Toman value remained in the form (QA M02).
+  if (chargeField === 'usd') {
+    return values.amountUsd != null && values.amountUsd > 0
+      ? { amountUsd: Number(values.amountUsd).toFixed(6) }
+      : null;
   }
-  if (values.amountToman != null && values.amountToman > 0) {
-    return { amountToman: values.amountToman };
-  }
-  return null;
+  return values.amountToman != null && values.amountToman > 0
+    ? { amountToman: values.amountToman }
+    : null;
 };
 
 const styles = createStaticStyles(({ css, cssVar }) => ({

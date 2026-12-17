@@ -204,18 +204,12 @@ describe('useSignIn', () => {
       expect(result.current.email).toBe('user@example.com');
     });
 
-    it('should resolve username to email before checking', async () => {
-      // First call: resolve-username
-      mockFetch
-        .mockResolvedValueOnce({
-          json: async () => ({ email: 'resolved@example.com', exists: true }),
-          ok: true,
-        })
-        // Second call: check-user
-        .mockResolvedValueOnce({
-          json: async () => ({ exists: true }),
-          ok: true,
-        });
+    it('should resolve username to a ticket (never the email) before the password step', async () => {
+      // QA A01: resolve-username returns an opaque ticket, not the email.
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ exists: true, ticket: 'ticket-123' }),
+        ok: true,
+      });
 
       const { result } = renderHook(() => useSignIn());
 
@@ -224,8 +218,60 @@ describe('useSignIn', () => {
       });
 
       expect(mockFetch).toHaveBeenCalledWith('/api/auth/resolve-username', expect.any(Object));
+      // No check-user round-trip is needed (or possible) without the email.
+      expect(mockFetch).toHaveBeenCalledTimes(1);
       expect(result.current.step).toBe('password');
-      expect(result.current.email).toBe('resolved@example.com');
+      expect(result.current.email).toBe('myusername');
+    });
+
+    it('QA A05: a failed check-user request must not bounce an existing user to signup', async () => {
+      mockFetch.mockResolvedValueOnce({
+        json: async () => ({ error: 'Internal server error', exists: false }),
+        ok: false,
+        status: 500,
+      });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'user@example.com' });
+      });
+
+      expect(mockNavigate).not.toHaveBeenCalledWith(expect.stringContaining('/signup'));
+      expect(mockMessageError).toHaveBeenCalled();
+      expect(result.current.step).toBe('email');
+    });
+
+    it('QA A01: username sign-in redeems the ticket instead of signIn.email', async () => {
+      mockFetch
+        .mockResolvedValueOnce({
+          json: async () => ({ exists: true, ticket: 'ticket-123' }),
+          ok: true,
+        })
+        .mockResolvedValueOnce({
+          json: async () => ({}),
+          ok: true,
+          status: 200,
+        });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleCheckUser({ email: 'myusername' });
+      });
+      await act(async () => {
+        await result.current.handleSignIn({ password: 'password123' });
+      });
+
+      expect(mockSignInEmail).not.toHaveBeenCalled();
+      expect(mockFetch).toHaveBeenLastCalledWith(
+        '/api/auth/signin-ticket',
+        expect.objectContaining({
+          method: 'POST',
+          body: JSON.stringify({ password: 'password123', ticket: 'ticket-123' }),
+        }),
+      );
+      expect(window.location.href).toBe('/');
     });
 
     it('should show error for unregistered username', async () => {

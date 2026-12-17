@@ -421,11 +421,18 @@ export class AicoManagedPolicy {
    */
   private assertCatalogModelEnabled = async (modelId: string): Promise<string | undefined> => {
     const [row] = await this.db
-      .select({ enabled: openrouterModelCatalog.enabled, type: openrouterModelCatalog.type })
+      .select({
+        enabled: openrouterModelCatalog.enabled,
+        payload: openrouterModelCatalog.payload,
+        type: openrouterModelCatalog.type,
+      })
       .from(openrouterModelCatalog)
       .where(eq(openrouterModelCatalog.id, modelId))
       .limit(1);
-    if (row && row.enabled === false) {
+    // QA M10 follow-up: a tombstoned row (dropped by the vendor) must deny
+    // execution even when its preserved `enabled` flag is still true.
+    const removedAt = (row?.payload as { removedAt?: unknown } | null)?.removedAt;
+    if (row && (row.enabled === false || typeof removedAt === 'string')) {
       throw new AicoManagedPolicyError(`MODEL_DISABLED:${modelId}`, ChatErrorType.BadRequest);
     }
     return row?.type?.toLowerCase();

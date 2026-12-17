@@ -29,7 +29,12 @@ function createMockHandle(): BrowserAutomationHandle {
       },
     ]),
     listTabs: vi.fn(() => tabs),
-    navigate: vi.fn(async (url) => ({ origin: new URL(url).origin, title: 'Loaded', url })),
+    navigate: vi.fn(async (url) => ({
+      failed: false,
+      origin: new URL(url).origin,
+      title: 'Loaded',
+      url,
+    })),
     openTab: vi.fn(async (url) => ({ active: true, id: 'tab-2', title: 'New', url })),
     pressKey: vi.fn(async () => ({ ok: true })),
     readPage: vi.fn(async () => ({
@@ -79,6 +84,25 @@ describe('Phase 2: Browser automation tools & Chrome CDP discovery', () => {
     expect(JSON.parse(nav.text)).toMatchObject({
       status: 'navigated',
       url: 'https://example.com/app',
+    });
+
+    // QA B07: a failed load must not be reported as a successful navigation.
+    vi.mocked(handle.navigate).mockResolvedValueOnce({
+      failed: true,
+      origin: 'https://old.example',
+      title: 'Yesterday',
+      url: 'https://old.example/page',
+    } as never);
+    const failedNav = await executeBrowserAutomationTool(
+      'browser_navigate',
+      JSON.stringify({ url: 'https://example.com/today' }),
+      handle,
+      signal,
+    );
+    expect(JSON.parse(failedNav.text)).toMatchObject({
+      failed: true,
+      status: 'navigation_failed',
+      url: 'https://old.example/page',
     });
 
     const snap = await executeBrowserAutomationTool('browser_snapshot', '{}', handle, signal);

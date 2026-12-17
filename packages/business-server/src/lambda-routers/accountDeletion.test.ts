@@ -37,7 +37,12 @@ const expectNoDeletion = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(AicoBillingModel).mockImplementation(() => ({ addAbuseBlocklist }) as any);
+  // A class (not an arrow) so `new AicoBillingModel(db)` works under the mock.
+  vi.mocked(AicoBillingModel).mockImplementation(
+    class {
+      addAbuseBlocklist = addAbuseBlocklist;
+    } as never,
+  );
 });
 
 describe('accountDeletionRouter.requestDeletion', () => {
@@ -103,5 +108,14 @@ describe('accountDeletionRouter.requestDeletion', () => {
     );
 
     expectNoDeletion();
+  });
+
+  it('QA A03: surfaces ORG_OWNER_DELETE_BLOCKED for org owners instead of a bare failure', async () => {
+    mockUser({ email: 'user@example.com', id: 'test-user', phone: null });
+    vi.mocked(UserModel.deleteUser).mockRejectedValueOnce(new Error('ORG_OWNER_DELETE_BLOCKED'));
+
+    await expect(
+      caller().requestDeletion({ confirmEmail: 'user@example.com' }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST', message: 'ORG_OWNER_DELETE_BLOCKED' });
   });
 });

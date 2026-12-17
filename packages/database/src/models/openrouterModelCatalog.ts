@@ -211,6 +211,10 @@ const EMBEDDING_PROVIDER_CARDS: AiProviderModelListItem[] = EMBEDDING_CATALOG_CA
   type: (normalizeAiModelType(card.type) ?? 'embedding') as AiProviderModelListItem['type'],
 }));
 
+/** Tombstoned by `replaceCatalog` when a snapshot stops listing the model. */
+const isCatalogRemoved = (payload: unknown): boolean =>
+  typeof (payload as { removedAt?: unknown } | null)?.removedAt === 'string';
+
 // PostgreSQL row order changes on upsert. Rebuild the feed before grouping so
 // late additions (e.g. Opus) stay with their developer on every read.
 const orderCatalog = <T extends { id: string; payload: unknown }>(rows: T[]): T[] => {
@@ -276,19 +280,38 @@ export class OpenRouterModelCatalogModel {
 
   /**
    * Include disabled models so a request already in flight can still be priced.
+   * Tombstoned rows (dropped by the vendor) are excluded: their pricing must
+   * not resurrect a model the catalog no longer lists (QA M10).
    */
-  listPricingRows = async () =>
-    this.db
+  listPricingRows = async () => {
+    const rows = await this.db
       .select({
         contextWindowTokens: openrouterModelCatalog.contextWindowTokens,
         id: openrouterModelCatalog.id,
         maxOutput: sql<
           number | null
         >`NULLIF(${openrouterModelCatalog.payload}->>'maxOutput', '')::int`,
+        payload: openrouterModelCatalog.payload,
         pricing: openrouterModelCatalog.pricing,
         type: openrouterModelCatalog.type,
       })
       .from(openrouterModelCatalog);
+    return rows
+      .filter((row) => !isCatalogRemoved(row.payload))
+      .map(({ payload: _payload, ...row }) => row);
+  };
+
+  /**
+   * Ids tombstoned by `replaceCatalog` (dropped by the vendor). Execution and
+   * pricing gates consult this so a preserved `enabled=true` bundled model
+   * cannot stay usable through catalog-miss fallbacks (QA M10 follow-up).
+   */
+  listRemovedCatalogIds = async (): Promise<string[]> => {
+    const rows = await this.db
+      .select({ id: openrouterModelCatalog.id, payload: openrouterModelCatalog.payload })
+      .from(openrouterModelCatalog);
+    return rows.filter((row) => isCatalogRemoved(row.payload)).map((row) => row.id);
+  };
 
   getSyncStatus = async (): Promise<OpenRouterCatalogSyncStatus> => {
     const row = await this.db.query.openrouterModelSyncState.findFirst({
@@ -326,7 +349,8 @@ export class OpenRouterModelCatalogModel {
   count = async (): Promise<number> => {
     const [row] = await this.db
       .select({ count: sql<number>`count(*)::int` })
-      .from(openrouterModelCatalog);
+      .from(openrouterModelCatalog)
+      .where(sql`${openrouterModelCatalog.payload}->>'removedAt' is null`);
     return row?.count ?? 0;
   };
 
@@ -389,6 +413,7 @@ export class OpenRouterModelCatalogModel {
       });
     }
     return orderCatalog(rows)
+      .filter((row) => !isCatalogRemoved(row.payload))
       .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
       .map((row) => {
         const coefficient = coefficientOf(row);
@@ -441,7 +466,7 @@ export class OpenRouterModelCatalogModel {
   ): Promise<AiProviderModelListItem[]> => {
     const rows = await this.db.select().from(openrouterModelCatalog);
 
-    const rowModels = orderCatalog(rows)
+    const rowModels = orderCatalog(rows.filter((row) => !isCatalogRemoved(row.payload)))
       .filter((row) => row.id === MANAGED_EMBEDDING_MODEL || isCvcModelId(row.id))
       .map((row) => {
         // AICO-180: `payload` is the raw OpenRouter model JSON. Drop every
@@ -547,6 +572,11 @@ export class OpenRouterModelCatalogModel {
    * rows that already exist — it is the platform admin's setting, and a sync
    * that recomputed it would silently revert their choices. New ids arrive
    * enabled, so a model added upstream reaches the site without an extra step.
+   *
+   * Rows missing from a snapshot are tombstoned (`payload.removedAt`) instead
+   * of deleted, and filtered out of serving while tombstoned. Deleting them
+   * made a model that merely vanished from one snapshot come back enabled on
+   * the next, discarding the admin's disable decision (QA M10).
    */
   replaceCatalog = async (params: {
     models: OpenRouterCatalogModelInput[];
@@ -570,11 +600,22 @@ export class OpenRouterModelCatalogModel {
     const rows = models.map((model) => catalogRow(model, now));
 
     await this.db.transaction(async (tx) => {
+      const tombstone = async (ids: string[]) => {
+        if (ids.length === 0) return;
+        await tx
+          .update(openrouterModelCatalog)
+          .set({
+            payload: sql`jsonb_set(coalesce(${openrouterModelCatalog.payload}, '{}'::jsonb), '{removedAt}', to_jsonb(${now.toISOString()}::text))`,
+            updatedAt: now,
+          })
+          .where(inArray(openrouterModelCatalog.id, ids));
+      };
       if (incomingIds.length > 0) {
-        // Retire stale rows, including synthetic entries from older releases.
+        // Tombstone stale rows, including synthetic entries from older
+        // releases, so their `enabled` flag survives a temporary absence.
         const stale = removedModelIds;
-        if (stale.length > 0) {
-          await tx.delete(openrouterModelCatalog).where(inArray(openrouterModelCatalog.id, stale));
+        for (let i = 0; i < stale.length; i += 200) {
+          await tombstone(stale.slice(i, i + 200));
         }
 
         // Upsert in chunks to stay under parameter limits
@@ -602,7 +643,7 @@ export class OpenRouterModelCatalogModel {
             });
         }
       } else {
-        await tx.delete(openrouterModelCatalog);
+        await tombstone(existingIds.size ? [...existingIds] : []);
       }
 
       await tx

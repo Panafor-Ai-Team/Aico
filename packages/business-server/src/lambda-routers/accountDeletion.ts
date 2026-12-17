@@ -29,17 +29,26 @@ export const accountDeletionRouter = router({
         throw new TRPCError({ code: 'BAD_REQUEST', message: 'EMAIL_MISMATCH' });
       }
 
-      await ctx.serverDB.transaction(async (tx) => {
-        const db = tx as LobeChatDatabase;
-        const billing = new AicoBillingModel(db);
-        await billing.addAbuseBlocklist({
-          email: user.email,
-          phone: user.phone,
-          reason: 'account_deletion',
-        });
+      try {
+        await ctx.serverDB.transaction(async (tx) => {
+          const db = tx as LobeChatDatabase;
+          const billing = new AicoBillingModel(db);
+          await billing.addAbuseBlocklist({
+            email: user.email,
+            phone: user.phone,
+            reason: 'account_deletion',
+          });
 
-        await UserModel.deleteUser(db, ctx.userId);
-      });
+          await UserModel.deleteUser(db, ctx.userId);
+        });
+      } catch (error) {
+        // QA A03: surface the org-owner guard as an actionable code instead
+        // of a bare failure the client can only show as a generic error.
+        if (error instanceof Error && error.message.includes('ORG_OWNER_DELETE_BLOCKED')) {
+          throw new TRPCError({ code: 'BAD_REQUEST', message: 'ORG_OWNER_DELETE_BLOCKED' });
+        }
+        throw error;
+      }
 
       return { ok: true as const };
     }),
