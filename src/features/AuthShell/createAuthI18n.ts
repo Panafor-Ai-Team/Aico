@@ -1,4 +1,4 @@
-import i18next from 'i18next';
+import i18next, { type i18n } from 'i18next';
 import resourcesToBackend from 'i18next-resources-to-backend';
 import { initReactI18next } from 'react-i18next';
 
@@ -16,7 +16,7 @@ import defaultCommon from '@/locales/default/common';
 import defaultError from '@/locales/default/error';
 import defaultMarketAuth from '@/locales/default/marketAuth';
 import defaultOauth from '@/locales/default/oauth';
-import { normalizeLocale } from '@/locales/resources';
+import { normalizeLocale, visibleLocaleOptions } from '@/locales/resources';
 import { unwrapESMModule } from '@/utils/esm/unwrapESMModule';
 import { loadI18nNamespaceModule } from '@/utils/i18n/loadI18nNamespaceModule';
 
@@ -138,6 +138,12 @@ export const loadAuthNamespace = async (
   }
 
   return defaultResources[safeNamespace];
+};
+
+// The bundled Persian fallback can remain resolved while the selected locale loads.
+export const getAuthLocaleOption = (instance: Pick<i18n, 'language'>) => {
+  const value = normalizeLocale(instance.language);
+  return visibleLocaleOptions.find((option) => option.value === value) ?? { label: value, value };
 };
 
 export const createAuthI18n = (lang?: string) => {
