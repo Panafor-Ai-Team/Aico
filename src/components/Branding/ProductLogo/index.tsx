@@ -13,6 +13,8 @@ interface ProductLogoProps extends LobeHubProps {
   width?: number;
 }
 
+export { PanaChatMark, type PanaChatMarkProps, type PanaChatMarkVariant } from './PanaChatMark';
+
 export const ProductLogo = memo<ProductLogoProps>((props) => {
   if (isCustomBranding) {
     return <CustomLogo {...props} />;

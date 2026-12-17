@@ -78,7 +78,7 @@ export default {
   'betaFeedback.wechat.desc': 'Scan with WeChat to join the group.',
   'betaFeedback.wechat.title': 'WeChat group',
   'blog': 'Product Blog',
-  'bootLoadingHint': 'Setting the stage…',
+  'bootLoadingHint': 'Preparing your workspace…',
   'branching': 'Create Subtopic',
   'branchingDisable':
     'The "Sub-topic" feature is unavailable in the current mode. To use this feature, please switch to Postgres/Pglite DB mode or use {{cloudName}}.',

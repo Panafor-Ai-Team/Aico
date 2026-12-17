@@ -3,10 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Panachat</title>
+    <title>PanaChat</title>
     <link rel="icon" type="image/png" href="/app-icons/icon-192x192.png" />
     <style>
       #loading-screen {
+        --pc-arch: #111111;
+        --pc-core: #111111;
+        --pc-text: #111111;
+        --pc-muted: rgba(17, 17, 17, 0.56);
+        --pc-track: rgba(17, 17, 17, 0.1);
+        --pc-bar: #111111;
         position: fixed;
         inset: 0;
         z-index: 99999;
@@ -15,7 +21,23 @@
         align-items: center;
         justify-content: center;
         background: inherit;
-        gap: 12px;
+        font-family:
+          Vazirmatn,
+          -apple-system,
+          BlinkMacSystemFont,
+          'Segoe UI',
+          Roboto,
+          Helvetica,
+          Arial,
+          sans-serif;
+      }
+      html[data-theme='dark'] #loading-screen {
+        --pc-arch: #f6f6f6;
+        --pc-core: #ffcb74;
+        --pc-text: #f6f6f6;
+        --pc-muted: rgba(246, 246, 246, 0.54);
+        --pc-track: rgba(246, 246, 246, 0.12);
+        --pc-bar: #ffcb74;
       }
       /* The window is frameless, so the titlebar band is only draggable through CSS. This
          screen is the whole window until React mounts, which left the titlebar dead for the
@@ -26,31 +48,122 @@
         height: 38px;
         -webkit-app-region: drag;
       }
-      @keyframes loading-draw {
-        0% {
-          stroke-dashoffset: 1000;
-        }
-        100% {
-          stroke-dashoffset: 0;
-        }
-      }
-      @keyframes loading-fill {
-        30% {
-          fill-opacity: 0.05;
-        }
-        100% {
-          fill-opacity: 1;
-        }
-      }
       #loading-brand {
+        position: relative;
         display: flex;
+        flex-direction: column;
         align-items: center;
-        gap: 12px;
+        justify-content: center;
       }
-      #loading-brand img {
-        width: 40px;
-        height: 40px;
-        border-radius: 8px;
+      .pc-glow {
+        display: none;
+        pointer-events: none;
+        position: absolute;
+        top: -34px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 156px;
+        height: 156px;
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(255, 203, 116, 0.12) 0%,
+          rgba(255, 203, 116, 0.03) 48%,
+          transparent 72%
+        );
+      }
+      html[data-theme='dark'] .pc-glow {
+        display: block;
+      }
+      .pc-mark {
+        display: block;
+        width: 68px;
+        height: 68px;
+      }
+      .pc-wave {
+        animation: pc-wave-pulse 2.2s ease-in-out infinite;
+      }
+      .pc-spark-lg,
+      .pc-spark-sm {
+        transform-box: fill-box;
+        transform-origin: center;
+        animation: pc-sparkle 2.2s ease-in-out infinite;
+      }
+      .pc-spark-sm {
+        animation-delay: 0.65s;
+      }
+      .pc-wordmark {
+        margin-top: 12px;
+        font-size: 20px;
+        font-weight: 600;
+        line-height: 26px;
+        letter-spacing: -0.025em;
+        color: var(--pc-text);
+        user-select: none;
+      }
+      html[dir='rtl'] .pc-wordmark {
+        letter-spacing: 0;
+      }
+      .pc-track {
+        position: relative;
+        overflow: hidden;
+        width: 112px;
+        height: 2px;
+        margin-top: 16px;
+        border-radius: 999px;
+        background: var(--pc-track);
+      }
+      .pc-bar {
+        position: absolute;
+        inset-block: 0;
+        left: 0;
+        width: 42%;
+        border-radius: 999px;
+        background: var(--pc-bar);
+        animation: pc-slide 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      .pc-caption {
+        margin-top: 14px;
+        font-size: 13px;
+        line-height: 20px;
+        color: var(--pc-muted);
+        user-select: none;
+      }
+      @keyframes pc-wave-pulse {
+        0%,
+        100% {
+          opacity: 0.72;
+        }
+        50% {
+          opacity: 1;
+        }
+      }
+      @keyframes pc-sparkle {
+        0%,
+        100% {
+          opacity: 0.45;
+          transform: scale(0.86);
+        }
+        50% {
+          opacity: 1;
+          transform: scale(1.06);
+        }
+      }
+      @keyframes pc-slide {
+        0% {
+          transform: translateX(-115%);
+        }
+        100% {
+          transform: translateX(265%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .pc-wave,
+        .pc-spark-lg,
+        .pc-spark-sm,
+        .pc-bar {
+          animation: none;
+        }
       }
     </style>
   </head>
@@ -92,9 +205,67 @@
     <div id="loading-screen">
       <div id="loading-drag-bar"></div>
       <div id="loading-brand" aria-label="Loading" role="status">
-        <img alt="Panachat" height="40" src="/app-icons/icon-192x192.png" width="40" />
+        <div class="pc-glow" aria-hidden="true"></div>
+        <svg
+          class="pc-mark"
+          dir="ltr"
+          viewBox="0 0 328 328"
+          width="68"
+          height="68"
+          aria-hidden="true"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <g transform="translate(36 40)">
+            <path
+              d="M26 214 V136 A102 102 0 0 1 230 136 V214"
+              fill="none"
+              stroke="var(--pc-arch)"
+              stroke-width="20"
+              stroke-linecap="round"
+            />
+            <path
+              d="M58 224 V136 A70 70 0 0 1 174.10 83.3 Q173.8 94.5 162 99.34 A50 50 0 0 0 78 136 V190 Z"
+              fill="var(--pc-arch)"
+            />
+            <g fill="var(--pc-core)">
+              <path
+                class="pc-wave"
+                d="M82 213 L103 178 Q113 160 125 176 L139 195 Q151 209 163 194 L169 185"
+                fill="none"
+                stroke="var(--pc-core)"
+                stroke-width="16"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+              <path
+                class="pc-spark-lg"
+                d="M177 129 C180.230 142.870 182.130 144.770 196 148 C182.130 151.230 180.230 153.130 177 167 C173.770 153.130 171.870 151.230 158 148 C171.870 144.770 173.770 142.870 177 129 Z"
+              />
+              <path
+                class="pc-spark-sm"
+                d="M196 171 C197.360 176.840 198.160 177.640 204 179 C198.160 180.360 197.360 181.160 196 187 C194.640 181.160 193.840 180.360 188 179 C193.840 177.640 194.640 176.840 196 171 Z"
+              />
+            </g>
+          </g>
+        </svg>
+        <span id="loading-wordmark" class="pc-wordmark">PanaChat</span>
+        <div class="pc-track" dir="ltr" aria-hidden="true"><div class="pc-bar"></div></div>
+        <span id="loading-caption" class="pc-caption">Loading…</span>
       </div>
     </div>
+    <script>
+      (function () {
+        var lang = (document.documentElement.lang || '').toLowerCase();
+        var wm = document.getElementById('loading-wordmark');
+        var cap = document.getElementById('loading-caption');
+        var isFa = lang === 'fa' || lang.indexOf('fa-') === 0;
+        var isFr = lang === 'fr' || lang.indexOf('fr-') === 0;
+        if (wm && isFa) wm.textContent = 'پاناچت';
+        if (cap) {
+          cap.textContent = isFa ? 'در حال بارگذاری…' : isFr ? 'Chargement…' : 'Loading…';
+        }
+      })();
+    </script>
     <div id="root" style="height: 100%"></div>
     <script>
       window.__SERVER_CONFIG__ = undefined;

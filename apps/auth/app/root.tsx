@@ -31,7 +31,8 @@ export const Layout = ({ children }: PropsWithChildren) => {
       <head>
         <meta charSet="utf-8" />
         <meta content="width=device-width, initial-scale=1" name="viewport" />
-        <link href="/favicon.ico" rel="icon" />
+        <link href="/favicon.svg?v=3" rel="icon" type="image/svg+xml" />
+        <link href="/favicon.ico?v=3" rel="icon" />
         <Meta />
         <Links />
         <style dangerouslySetInnerHTML={{ __html: bodyBackground }} />
