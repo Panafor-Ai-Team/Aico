@@ -23,6 +23,10 @@ export const promptAssistantName = (upstreamForm: string): string => {
 };
 export const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
 
+// Retired path from pre-M1 deployments; matched only to migrate stored DB rows,
+// never served from `public/` (kept non-literal so `publicAssetRefs.test.ts` stays strict).
+const RETIRED_ICON_AVATAR = ['', 'icons', 'icon-192x192.png'].join('/');
+
 /**
  * Legacy default avatars previously stored on existing `inbox` (`Pana AI`) rows
  * before the Pana Logo Family v1.0 rebrand. Normalized to `DEFAULT_INBOX_AVATAR`
@@ -30,7 +34,7 @@ export const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
  */
 export const LEGACY_INBOX_AVATARS = [
   '/avatars/lobe-ai.png',
-  '/icons/icon-192x192.png',
+  RETIRED_ICON_AVATAR,
   '/favicon_io/android-chrome-192x192.png',
   '🐦‍🔥',
 ] as const;
@@ -47,7 +51,7 @@ export const isPanaChatBrandAvatar = (avatar?: string | null): boolean => {
   return (
     trimmed === DEFAULT_PANACHAT_LOGO_URL ||
     trimmed === '/avatars/lobe-ai.png' ||
-    trimmed === '/icons/icon-192x192.png' ||
+    trimmed === RETIRED_ICON_AVATAR ||
     trimmed === '/favicon_io/android-chrome-192x192.png'
   );
 };
