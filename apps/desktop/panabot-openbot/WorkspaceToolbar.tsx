@@ -51,31 +51,38 @@ export function WorkspaceToolbar(props: {
   }
 
   // Automatically repair a bot or draft default whose model disappeared from the catalog.
-  createEffect(() => {
-    const models = props.state.models;
-    if (props.state.modelsLoading || models.length === 0 || props.switchingWallet) return;
+  createEffect(
+    () => ({
+      agent: props.agent,
+      commandPending: props.client.commandPending(),
+      defaultModel: props.defaultModel,
+      models: props.state.models,
+      modelsLoading: props.state.modelsLoading,
+      switchingWallet: props.switchingWallet,
+    }),
+    ({ agent, commandPending, defaultModel, models, modelsLoading, switchingWallet }) => {
+      if (modelsLoading || models.length === 0 || switchingWallet) return;
 
-    const agent = props.agent;
-    if (agent) {
-      if (agent.archived || props.client.commandPending()) return;
-      if (models.some((item) => item.id === agent.model)) return;
-      const next = resolveAvailableModelSelection(agent, models);
-      if (!next?.model || next.model === agent.model) return;
-      const key = `${agent.id}:${agent.revision}:${next.model}`;
-      if (key === lastAutoSwitchKey) return;
-      lastAutoSwitchKey = key;
-      changeModel(next);
-      return;
-    }
-
-    const fallbackDefault = props.defaultModel;
-    if (fallbackDefault && !models.some((item) => item.id === fallbackDefault.model)) {
-      const next = resolveAvailableModelSelection(fallbackDefault, models);
-      if (next?.model && next.model !== fallbackDefault.model) {
-        props.setDefaultModel(next);
+      if (agent) {
+        if (agent.archived || commandPending) return;
+        if (models.some((item) => item.id === agent.model)) return;
+        const next = resolveAvailableModelSelection(agent, models);
+        if (!next?.model || next.model === agent.model) return;
+        const key = `${agent.id}:${agent.revision}:${next.model}`;
+        if (key === lastAutoSwitchKey) return;
+        lastAutoSwitchKey = key;
+        changeModel(next);
+        return;
       }
-    }
-  });
+
+      if (defaultModel && !models.some((item) => item.id === defaultModel.model)) {
+        const next = resolveAvailableModelSelection(defaultModel, models);
+        if (next?.model && next.model !== defaultModel.model) {
+          props.setDefaultModel(next);
+        }
+      }
+    },
+  );
 
   return (
     <header class="panabot-workspace-toolbar">
