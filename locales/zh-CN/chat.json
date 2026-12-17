@@ -2319,7 +2319,7 @@
   "reasoningEffort.levels.xhigh": "超高",
   "reasoningEffort.mode.pro": "专业",
   "reasoningEffort.mode.standard": "标准",
-  "reasoningEffort.title": "推理强度",
+  "reasoningEffort.title": "思考水平",
   "reasoningEffort.updateFailed": "推理强度更新失败，请重试",
   "recommendAgent": "加入推荐 Agents",
   "recommendAgentForbidden": "仅工作区所有者和管理员可以修改推荐 Agents",
