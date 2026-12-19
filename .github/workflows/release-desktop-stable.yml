@@ -20,14 +20,17 @@ name: Release Desktop Stable
 #   - UPDATE_SERVER_URL (客户端检查更新的 URL)
 # ============================================
 
-# Panachat: manual dispatch only. Builds unsigned installers and publishes them to
-# GitHub Releases on this repo, which the in-app updater reads (no UPDATE_SERVER_URL).
+# Panachat: manual dispatch only. Builds unsigned installers, publishes the latest
+# release to the Panachat server (`DESKTOP_SERVER_URL/desktop-releases/stable/`),
+# and optionally mirrors to GitHub Releases (kept enabled as a bridge for older clients).
 #
 # Required repository variable (Settings → Secrets and variables → Actions → Variables):
 #   - DESKTOP_SERVER_URL: the Panachat server the app connects to (production APP_URL)
 # Optional repository variable:
 #   - DESKTOP_DEVICE_GATEWAY_URL: device gateway; leave unset to keep the gateway off
-# Optional secrets: APPLE_* / CSC_* to sign macOS builds later.
+# Optional secrets:
+#   - UPDATE_SERVER_URL: overrides the default `${DESKTOP_SERVER_URL}/desktop-releases`
+#   - APPLE_* / CSC_* to sign macOS builds later.
 on:
   workflow_dispatch:
     inputs:
@@ -60,13 +63,18 @@ on:
         required: false
         type: boolean
         default: true
+      skip_server_upload:
+        description: 'Skip uploading the latest release to the Panachat server'
+        required: false
+        type: boolean
+        default: false
       skip_github_release:
-        description: 'Skip GitHub release upload (for testing)'
+        description: 'Skip GitHub release upload (keep unchecked as bridge for existing v1.0.11 clients)'
         required: false
         type: boolean
         default: false
       publish_release:
-        description: 'Publish the release (unchecked = draft; the in-app updater only sees published releases)'
+        description: 'Publish live to Panachat server & GitHub Release (unchecked = draft only)'
         required: false
         type: boolean
         default: false
@@ -92,6 +100,7 @@ jobs:
       version: ${{ steps.check.outputs.version }}
       is_manual: ${{ steps.check.outputs.is_manual }}
       release_notes: ${{ steps.check.outputs.release_notes }}
+      update_server_url: ${{ steps.check.outputs.update_server_url }}
     steps:
       - name: Require desktop server URL
         env:
@@ -106,7 +115,12 @@ jobs:
         id: check
         env:
           RELEASE_BODY: ${{ github.event.release.body || '' }}
+          DESKTOP_SERVER_URL: ${{ vars.DESKTOP_SERVER_URL }}
+          CUSTOM_UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
         run: |
+          update_url="${CUSTOM_UPDATE_SERVER_URL:-${DESKTOP_SERVER_URL%/}/desktop-releases}"
+          echo "update_server_url=${update_url}" >> "$GITHUB_OUTPUT"
+          echo "📡 Desktop update server URL: ${update_url}"
           # 判断触发方式
           if [ "${{ github.event_name }}" == "workflow_dispatch" ]; then
             # 手动触发: 使用输入的版本号
@@ -233,7 +247,7 @@ jobs:
         run: npm run desktop:package:app
         env:
           UPDATE_CHANNEL: stable
-          UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
+          UPDATE_SERVER_URL: ${{ needs.check-stable.outputs.update_server_url }}
           RELEASE_NOTES: ${{ needs.check-stable.outputs.release_notes }}
           APP_URL: ${{ vars.DESKTOP_SERVER_URL }}
           OFFICIAL_CLOUD_SERVER: ${{ vars.DESKTOP_SERVER_URL }}
@@ -255,7 +269,7 @@ jobs:
         run: npm run desktop:package:app
         env:
           UPDATE_CHANNEL: stable
-          UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
+          UPDATE_SERVER_URL: ${{ needs.check-stable.outputs.update_server_url }}
           RELEASE_NOTES: ${{ needs.check-stable.outputs.release_notes }}
           APP_URL: ${{ vars.DESKTOP_SERVER_URL }}
           OFFICIAL_CLOUD_SERVER: ${{ vars.DESKTOP_SERVER_URL }}
@@ -274,7 +288,7 @@ jobs:
           tar -czf apps/desktop/release/panachat-renderer.tar.gz -C apps/desktop/dist/renderer .
         env:
           UPDATE_CHANNEL: stable
-          UPDATE_SERVER_URL: ${{ secrets.UPDATE_SERVER_URL }}
+          UPDATE_SERVER_URL: ${{ needs.check-stable.outputs.update_server_url }}
           RELEASE_NOTES: ${{ needs.check-stable.outputs.release_notes }}
           APP_URL: ${{ vars.DESKTOP_SERVER_URL }}
           OFFICIAL_CLOUD_SERVER: ${{ vars.DESKTOP_SERVER_URL }}
@@ -402,6 +416,40 @@ jobs:
             release/*.tar.gz*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ============================================
+  # 发布到自托管 Panachat 服务器 (仅保留最新版本)
+  # ============================================
+  publish-server:
+    needs: [merge-mac-files, check-stable]
+    name: Publish to Panachat Server
+    runs-on: ubuntu-latest
+    if: ${{ !(github.event_name == 'workflow_dispatch' && (inputs.skip_server_upload || !inputs.publish_release)) }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Download merged artifacts
+        uses: actions/download-artifact@v7
+        with:
+          name: merged-release
+          path: release
+
+      - name: Upload latest desktop release to Panachat server
+        env:
+          DEPLOY_HOST: ${{ secrets.CANARY_DEPLOY_HOST || secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          RELEASE_DIR: release
+          RELEASE_VERSION: ${{ needs.check-stable.outputs.version }}
+          RELEASE_CHANNEL: stable
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" >~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -T 30 "$DEPLOY_HOST" >>~/.ssh/known_hosts
+          DEPLOY_SSH_KEY_FILE=~/.ssh/deploy_key \
+            DEPLOY_SSH_TARGET="$DEPLOY_USER@$DEPLOY_HOST" \
+            ./scripts/panachat-publish-desktop-release.sh
 
   # ============================================
   # 发布到 S3 更新服务器

@@ -612,7 +612,7 @@ describe('UpdaterManager', () => {
       updaterManager.installNow();
 
       await vi.advanceTimersByTimeAsync(100);
-      expect(autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+      expect(autoUpdater.quitAndInstall).toHaveBeenCalledWith(false, true);
       expect(mockQuit).not.toHaveBeenCalled();
 
       // The failsafe must not fire while a package manager prompt could still
@@ -653,7 +653,7 @@ describe('UpdaterManager', () => {
       updaterManager.installNow();
       expect(autoUpdater.quitAndInstall).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(100);
-      expect(autoUpdater.quitAndInstall).toHaveBeenCalledWith(true, true);
+      expect(autoUpdater.quitAndInstall).toHaveBeenCalledWith(false, true);
     });
   });
 
