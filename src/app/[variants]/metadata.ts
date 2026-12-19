@@ -34,10 +34,10 @@ export const generateMetadata = async (props: DynamicLayoutProps) => {
         : {
             apple: '/apple-touch-icon.png?v=3',
             icon: [
-              { type: 'image/svg+xml', url: '/favicon.svg?v=3' },
-              { url: isDev ? '/favicon-dev.ico?v=3' : '/favicon.ico?v=3' },
+              { sizes: '32x32', url: isDev ? '/favicon-dev.ico?v=4' : '/favicon.ico?v=4' },
+              { type: 'image/svg+xml', url: '/favicon.svg?v=4' },
             ],
-            shortcut: isDev ? '/favicon-32x32-dev.ico?v=3' : '/favicon-32x32.ico?v=3',
+            shortcut: isDev ? '/favicon-32x32-dev.ico?v=4' : '/favicon-32x32.ico?v=4',
           },
     ...(APPLE_APP_STORE_ID ? { itunes: { appId: APPLE_APP_STORE_ID } } : {}),
     manifest: '/manifest.json',
