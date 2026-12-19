@@ -126,13 +126,20 @@ describe('PanaChat brand mark & loading shells', () => {
       'public/favicon-progress.svg',
       'public/favicon-done.svg',
       'public/favicon-error.svg',
+      'apps/desktop/resources/brand-mark.svg',
     ]) {
       const svg = readFileSync(path.join(REPO_ROOT, file), 'utf8');
       expect(svg).toContain('viewBox="10 6 236 236"');
       expect(svg).not.toContain('<rect');
     }
 
-    for (const file of ['public/favicon-16x16.png', 'public/favicon-32x32.png']) {
+    for (const file of [
+      'public/favicon-16x16.png',
+      'public/favicon-32x32.png',
+      'apps/desktop/resources/tray.png',
+      'apps/desktop/resources/trayTemplate.png',
+      'apps/desktop/resources/trayTemplate@2x.png',
+    ]) {
       const { width, height, pixels } = decodeRgbaPng(readFileSync(path.join(REPO_ROOT, file)));
       const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
 
@@ -164,6 +171,9 @@ describe('PanaChat brand mark & loading shells', () => {
     'index.mobile.html',
     'index.auth.html',
     'index.workbench.html',
+    'apps/desktop/index.html',
+    'apps/desktop/popup.html',
+    'apps/desktop/overlay.html',
     'apps/share/index.html',
     'apps/workbench/index.html',
     'apps/auth/app/root.tsx',

@@ -11,6 +11,7 @@ const TRACKED_INPUTS = [
   'apps/desktop/shell',
   'apps/desktop/src/common/branding.json',
   'apps/desktop/resources/brand-icon.png',
+  'apps/desktop/resources/brand-mark.svg',
   'apps/desktop/scripts/buildShellStrings.mjs',
   'locales/en-US/electron.json',
   'locales/fa-IR/electron.json',
