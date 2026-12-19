@@ -3,7 +3,7 @@
 import { Center, createStaticStyles, cssVar, Flexbox, Skeleton, Text, Tooltip } from '@lobehub/ui';
 import { memo, type ReactNode } from 'react';
 
-import AgentAvatar, { isGeneratedAgentAvatar } from '@/components/AgentAvatar';
+import AgentAvatar from '@/components/AgentAvatar';
 import { densityVars } from '@/styles/densityVars';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
@@ -102,12 +102,6 @@ const AgentProfileCard = memo<AgentProfileCardProps>(
             name={title}
             shape={'square'}
             size={48}
-            // The generated character has no tile, so a frame would box empty space.
-            style={
-              isGeneratedAgentAvatar(avatar)
-                ? undefined
-                : { border: `2px solid ${cssVar.colorBgElevated}` }
-            }
             onClick={onHeaderClick}
           />
           <Flexbox gap={2}>
