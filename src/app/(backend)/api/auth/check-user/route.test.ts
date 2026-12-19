@@ -22,6 +22,16 @@ vi.mock('@/database/schemas/user', () => ({
 }));
 
 vi.mock('./rateLimit', () => ({
+  // Mirror the real helper's last-hop rule so the route test stays honest.
+  clientKeyFromRequest: vi.fn(
+    (req: Request) =>
+      req.headers
+        .get('x-forwarded-for')
+        ?.split(',')
+        .map((hop) => hop.trim())
+        .filter(Boolean)
+        .at(-1) ?? 'anonymous',
+  ),
   consumeCheckUserRateLimit: vi.fn(() => true),
 }));
 
@@ -72,11 +82,11 @@ describe('POST /api/auth/check-user (AUTH-001)', () => {
     expect(mockSelect).not.toHaveBeenCalled();
   });
 
-  it('rate-limits using the first x-forwarded-for hop', async () => {
+  it('rate-limits using the last (proxy-appended) x-forwarded-for hop, not the spoofable first hop', async () => {
     mockLimit.mockResolvedValueOnce([]);
 
     await post({ email: 'a@example.com' }, { 'x-forwarded-for': '198.51.100.1, 10.0.0.1' });
 
-    expect(consumeCheckUserRateLimit).toHaveBeenCalledWith('198.51.100.1');
+    expect(consumeCheckUserRateLimit).toHaveBeenCalledWith('10.0.0.1');
   });
 });

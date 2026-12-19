@@ -1617,7 +1617,11 @@ export class OrganizationModel {
           const consumed =
             Math.max(0, Number(existing.settledUsageMicroUsd ?? 0)) +
             Math.max(0, Number(existing.heldMicroUsd ?? 0));
-          // Decrease cannot go below already-consumed spend this cycle.
+          // Decrease cannot go below already-consumed spend this cycle — but
+          // the floored cap must not become next cycle's amount either.
+          // Carry the requested amount as the renewal amount so the next
+          // cycle funds what the manager asked for, not what was already
+          // spent this cycle (QA M04).
           const effectiveCap = Math.max(params.periodAmountMicroUsd, consumed);
           const delta = effectiveCap - oldCap;
 
@@ -1638,7 +1642,8 @@ export class OrganizationModel {
               pendingPeriod: null,
               pendingPeriodAmountMicroUsd: null,
               periodAmountMicroUsd: effectiveCap,
-              renewalAmountMicroUsd: null,
+              renewalAmountMicroUsd:
+                params.periodAmountMicroUsd < effectiveCap ? params.periodAmountMicroUsd : null,
               renewalStatus: 'active',
               // reserved = current cap only once pending is cleared
               reservedMicroUsd: effectiveCap,
@@ -1677,7 +1682,9 @@ export class OrganizationModel {
               pendingPeriodAmountMicroUsd: null,
               period: params.period,
               periodAmountMicroUsd: effectiveCap,
-              renewalAmountMicroUsd: null,
+              // Same QA M04 carry-over guard as the same-period branch above.
+              renewalAmountMicroUsd:
+                params.periodAmountMicroUsd < effectiveCap ? params.periodAmountMicroUsd : null,
               renewalStatus: 'active',
               reservedMicroUsd: effectiveCap,
             })

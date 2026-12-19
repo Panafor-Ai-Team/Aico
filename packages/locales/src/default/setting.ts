@@ -28,6 +28,8 @@ export default {
     'Sorry about that! Come tell us in our <0>Discord</0> community and we’ll follow up.',
   'accountDeletion.emailMismatch':
     'That email doesn’t match the one on your account. Please check it and try again.',
+  'accountDeletion.orgOwnerBlocked':
+    'You own a team. Transfer ownership or delete the team before deleting your account.',
   'accountDeletion.emailPlaceholder': 'Type your email address to confirm',
   'accountDeletion.immediateConfirmContent':
     'This permanently deletes your account and all associated data right now. It cannot be undone, and the same email and phone number cannot be used to start another free trial.',

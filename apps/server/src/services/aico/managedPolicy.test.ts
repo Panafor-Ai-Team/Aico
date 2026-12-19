@@ -229,6 +229,16 @@ describe('org wallet: Auto model is not gated by the team allow-list', () => {
     await expect(
       policy.authorize({ billing, modelId: 'openai/text-embedding-3-small', userId: ownerId }),
     ).rejects.toMatchObject({ code: 'MODEL_DISABLED:openai/text-embedding-3-small' });
+
+    // QA M10 follow-up: a tombstoned row (vendor dropped the model) stays
+    // denied even though its preserved `enabled` flag is true again.
+    await db
+      .update(openrouterModelCatalog)
+      .set({ enabled: true, payload: { removedAt: new Date().toISOString() } })
+      .where(eq(openrouterModelCatalog.id, 'openai/text-embedding-3-small'));
+    await expect(
+      policy.authorize({ billing, modelId: 'openai/text-embedding-3-small', userId: ownerId }),
+    ).rejects.toMatchObject({ code: 'MODEL_DISABLED:openai/text-embedding-3-small' });
   });
 
   it('lets Auto through even when the team is locked to zero models', async () => {

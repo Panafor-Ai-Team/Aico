@@ -18,9 +18,15 @@ import PanabotCtr from './PanabotCtr';
 type Input<K extends keyof PanabotBrowserBridge> = Parameters<PanabotBrowserBridge[K]>[0];
 interface Entry {
   attachment?: { result: Promise<PanabotAttachment>; token: string };
+  /** Last automation/UI use; idle entries are evicted before the limit bites (QA B06). */
+  lastUsedAt: number;
   session: PanabotBrowserSession;
   target: PanabotBrowserTarget;
 }
+
+/** Idle browser sessions are evicted after this long when at the entry cap. */
+const BROWSER_IDLE_EVICT_MS = 60_000;
+const BROWSER_ENTRY_LIMIT = 8;
 
 function key({ botId, scope }: PanabotBrowserTarget) {
   return JSON.stringify([scope.ownerKey, scope.organizationId, botId]);
@@ -63,7 +69,7 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
     const target = { botId, scope };
     let entry = this.entries.get(key(target));
     if (!entry) {
-      if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
+      this.ensureCapacity();
       const { PanabotBrowserSession } = await import('@/modules/panabot/browser/session');
       const window = this.app.browserManager.getMainWindow().browserWindow;
       const baseDir =
@@ -72,11 +78,13 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
           : (this.app.appStoragePath ?? '');
       const downloadsDir = baseDir ? path.join(baseDir, 'panabot', 'browser-downloads', botId) : '';
       entry = {
+        lastUsedAt: Date.now(),
         session: new PanabotBrowserSession(window, target, { downloadsDir }),
         target,
       };
       this.entries.set(key(target), entry);
     }
+    entry.lastUsedAt = Date.now();
     return entry.session;
   }
 
@@ -99,6 +107,29 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
     entry.session.close();
   }
 
+  /**
+   * QA B06: finished runs used to leave their browser entries behind forever,
+   * so eight idle sessions blocked a ninth bot. Evict the least-recently-used
+   * non-visible idle entry; never evict the visible or recently used one.
+   */
+  private evictIdleEntry(): boolean {
+    const now = Date.now();
+    let oldest: Entry | undefined;
+    for (const entry of this.entries.values()) {
+      if (entry.session === this.visible) continue;
+      if (now - entry.lastUsedAt < BROWSER_IDLE_EVICT_MS) continue;
+      if (!oldest || entry.lastUsedAt < oldest.lastUsedAt) oldest = entry;
+    }
+    if (!oldest) return false;
+    this.remove(oldest);
+    return true;
+  }
+
+  private ensureCapacity() {
+    if (this.entries.size < BROWSER_ENTRY_LIMIT) return;
+    if (!this.evictIdleEntry()) throw new Error('PANABOT_BROWSER_LIMIT');
+  }
+
   private withTarget<T>(
     input: PanabotBrowserTarget,
     work: (target: PanabotBrowserTarget, check: () => void, workspace: Workspace) => T | Promise<T>,
@@ -114,6 +145,8 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
         if (existing) this.remove(existing);
         throw new Error('PANABOT_BROWSER_BOT');
       }
+      const used = this.entries.get(key(target));
+      if (used) used.lastUsedAt = Date.now();
       return work(target, check, workspace);
     });
   }
@@ -135,7 +168,7 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       check();
       let entry = this.entries.get(key(target));
       if (!entry) {
-        if (this.entries.size >= 8) throw new Error('PANABOT_BROWSER_LIMIT');
+        this.ensureCapacity();
         const window = this.app.browserManager.getMainWindow().browserWindow;
         const baseDir =
           typeof app.getPath === 'function'
@@ -145,11 +178,13 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
           ? path.join(baseDir, 'panabot', 'browser-downloads', target.botId)
           : '';
         entry = {
+          lastUsedAt: Date.now(),
           session: new PanabotBrowserSession(window, target, { downloadsDir }),
           target,
         };
         this.entries.set(key(target), entry);
       }
+      entry.lastUsedAt = Date.now();
       try {
         entry.session.navigate(address.href);
         check();

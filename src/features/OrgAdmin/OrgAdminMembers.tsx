@@ -5,6 +5,7 @@ import { BarChart, BarList } from '@lobehub/charts';
 import {
   Block,
   Button,
+  confirmModal,
   createStaticStyles,
   DayjsDateRangePicker,
   Flexbox,
@@ -885,23 +886,30 @@ export const OrgAdminMembers = () => {
                             <Button
                               size="small"
                               type="text"
-                              onClick={async () => {
+                              onClick={() => {
                                 if (!selectedOrgId) return;
-                                try {
-                                  const result =
-                                    await lambdaClient.organization.revokeMemberBudget.mutate({
-                                      orgId: selectedOrgId,
-                                      orgMemberId: row.id,
-                                    });
-                                  toast.success(
-                                    t('org.reclaimSuccess', {
-                                      usd: Number(result.reclaimedUsd).toFixed(2),
-                                    }),
-                                  );
-                                  await refreshAll();
-                                } catch (error) {
-                                  toastAicoError(error, t, 'org.reclaimFailed');
-                                }
+                                confirmModal({
+                                  content: t('org.reclaimConfirmContent', { email: row.email }),
+                                  okText: t('org.reclaim'),
+                                  onOk: async () => {
+                                    try {
+                                      const result =
+                                        await lambdaClient.organization.revokeMemberBudget.mutate({
+                                          orgId: selectedOrgId,
+                                          orgMemberId: row.id,
+                                        });
+                                      toast.success(
+                                        t('org.reclaimSuccess', {
+                                          usd: Number(result.reclaimedUsd).toFixed(2),
+                                        }),
+                                      );
+                                      await refreshAll();
+                                    } catch (error) {
+                                      toastAicoError(error, t, 'org.reclaimFailed');
+                                    }
+                                  },
+                                  title: t('org.reclaimConfirmTitle'),
+                                });
                               }}
                             >
                               {t('org.reclaim')}
@@ -909,18 +917,26 @@ export const OrgAdminMembers = () => {
                             <Button
                               size="small"
                               type="text"
-                              onClick={async () => {
+                              onClick={() => {
                                 if (!selectedOrgId) return;
-                                try {
-                                  await lambdaClient.organization.removeMember.mutate({
-                                    memberId: row.id,
-                                    orgId: selectedOrgId,
-                                  });
-                                  toast.success(t('org.removeSuccess'));
-                                  await refreshAll();
-                                } catch (error) {
-                                  toastAicoError(error, t, 'org.removeFailed');
-                                }
+                                confirmModal({
+                                  content: t('org.removeConfirmContent', { email: row.email }),
+                                  okButtonProps: { danger: true },
+                                  okText: t('org.remove'),
+                                  onOk: async () => {
+                                    try {
+                                      await lambdaClient.organization.removeMember.mutate({
+                                        memberId: row.id,
+                                        orgId: selectedOrgId,
+                                      });
+                                      toast.success(t('org.removeSuccess'));
+                                      await refreshAll();
+                                    } catch (error) {
+                                      toastAicoError(error, t, 'org.removeFailed');
+                                    }
+                                  },
+                                  title: t('org.removeConfirmTitle'),
+                                });
                               }}
                             >
                               {t('org.remove')}
@@ -981,11 +997,19 @@ export const OrgAdminMembers = () => {
                             type="text"
                             onClick={async () => {
                               if (!selectedOrgId || readOnly) return;
-                              await lambdaClient.organization.revokeInvite.mutate({
-                                inviteId: row.id,
-                                orgId: selectedOrgId,
-                              });
-                              await mutate();
+                              // QA W05: report success/failure explicitly — a
+                              // silent await left admins unsure whether the
+                              // invite was actually revoked.
+                              try {
+                                await lambdaClient.organization.revokeInvite.mutate({
+                                  inviteId: row.id,
+                                  orgId: selectedOrgId,
+                                });
+                                toast.success(t('org.invite.revoked'));
+                                await mutate();
+                              } catch (error) {
+                                toastAicoError(error, t, 'org.invite.revokeFailed');
+                              }
                             }}
                           >
                             {t('org.revoke')}

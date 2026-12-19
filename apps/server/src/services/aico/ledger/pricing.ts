@@ -51,7 +51,11 @@ interface PricingRow {
   pricing: unknown;
 }
 
-let catalogCache: { expiresAt: number; rows: Map<string, PricingRow> } | null = null;
+let catalogCache: {
+  expiresAt: number;
+  removed: Set<string>;
+  rows: Map<string, PricingRow>;
+} | null = null;
 
 export const resetManagedPricingCacheForTests = () => {
   catalogCache = null;
@@ -82,9 +86,11 @@ const loadCatalog = async (db: LobeChatDatabase): Promise<Map<string, PricingRow
   const now = Date.now();
   if (catalogCache && catalogCache.expiresAt > now) return catalogCache.rows;
 
-  const rows = await new OpenRouterModelCatalogModel(db).listPricingRows();
+  const catalogModel = new OpenRouterModelCatalogModel(db);
+  const rows = await catalogModel.listPricingRows();
   const map = new Map(rows.map((row) => [row.id, row as PricingRow]));
-  catalogCache = { expiresAt: now + CATALOG_CACHE_MS, rows: map };
+  const removed = new Set(await catalogModel.listRemovedCatalogIds());
+  catalogCache = { expiresAt: now + CATALOG_CACHE_MS, removed, rows: map };
   return map;
 };
 
@@ -107,6 +113,9 @@ export const getManagedModelRates = async (
   if (!modelId) return null;
 
   const catalog = await loadCatalog(db);
+  // QA M10 follow-up: a tombstoned model must not become priceable again via
+  // the bundled-snapshot fallback below — the vendor no longer lists it.
+  if (catalogCache?.removed.has(modelId)) return null;
   const bundled = cvcModels.find((model) => model.id === modelId);
   const row: PricingRow | undefined =
     catalog.get(modelId) ??
@@ -161,6 +170,9 @@ export const getManagedChatPricing = async (
   const catalog = await loadCatalog(db);
   const rowPricing = catalog.get(modelId)?.pricing;
   if (isUsableChatPricing(rowPricing)) return rowPricing;
+
+  // Same tombstone gate as getManagedModelRates (QA M10 follow-up).
+  if (catalogCache?.removed.has(modelId)) return undefined;
 
   const bundled = cvcModels.find((model) => model.id === modelId);
   if (bundled?.pricing && isUsableChatPricing(bundled.pricing)) {

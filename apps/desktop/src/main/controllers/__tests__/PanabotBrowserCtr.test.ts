@@ -138,4 +138,27 @@ describe('browser control boundaries', () => {
     );
     expect(guest.navigate).toHaveBeenCalledOnce();
   });
+
+  it('QA B06: evicts an idle finished session instead of blocking the ninth bot forever', async () => {
+    const now = vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+    try {
+      const bots = Array.from({ length: 8 }, () => randomUUID());
+      for (const botId of bots) {
+        await ctr.open({ botId, scope: personal, url: 'https://site.test' });
+      }
+      // All eight are fresh: the ninth is refused, nothing is evictable.
+      await expect(
+        ctr.open({ botId: randomUUID(), scope: personal, url: 'https://site.test' }),
+      ).rejects.toThrow('PANABOT_BROWSER_LIMIT');
+      expect(guest.close).not.toHaveBeenCalled();
+
+      // Once idle past the eviction window, the oldest session makes room.
+      now.mockReturnValue(1_700_000_000_000 + 61_000);
+      await ctr.open({ botId: randomUUID(), scope: personal, url: 'https://site.test' });
+      expect(guest.close).toHaveBeenCalledOnce();
+      expect(await ctr.state({ botId: bots[0], scope: personal })).toBeNull();
+    } finally {
+      now.mockRestore();
+    }
+  });
 });

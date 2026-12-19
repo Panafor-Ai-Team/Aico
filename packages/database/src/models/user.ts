@@ -35,6 +35,7 @@ import {
   goals,
   messages,
   nextauthAccounts,
+  organizations,
   sessions,
   taskLabels,
   topics,
@@ -679,6 +680,17 @@ export class UserModel {
    * drop `topics` where `senderId = id`; messages, threads, and topic
    * documents cascade from `topics.id`, so the topic delete is enough.
    */
+  private static assertNoOwnedOrganizations = async (db: LobeChatDatabase, id: string) => {
+    const ownedOrg = await db
+      .select({ id: organizations.id })
+      .from(organizations)
+      .where(eq(organizations.ownerUserId, id))
+      .limit(1);
+    if (ownedOrg.length > 0) {
+      throw new Error('ORG_OWNER_DELETE_BLOCKED');
+    }
+  };
+
   static deleteUser = async (
     db: LobeChatDatabase,
     id: string,
@@ -696,6 +708,10 @@ export class UserModel {
     if (await AgentTransferJobModel.hasPendingJobTouchingUser(db, id)) {
       throw new Error(AGENT_TRANSFER_PENDING_OWNER_DELETE);
     }
+    // QA A03: `organizations.owner_user_id` is FK RESTRICT, so deleting an
+    // org owner used to die mid-transaction and surface as a bare "error".
+    // The coded guard runs inside the transaction below, after the account
+    // row lock, so an org created concurrently cannot slip past it (TOCTOU).
     return db.transaction(async (tx) => {
       const deadline =
         options.transactionTimeoutMs === undefined
@@ -719,6 +735,18 @@ export class UserModel {
       // then fails its FK — none can slip in between a cleanup and the final
       // delete, where a SET NULL FK would orphan it.
       await tx.select({ id: users.id }).from(users).where(eq(users.id, id)).for('update');
+      await applyRemainingTimeout();
+      // After the lock: a concurrent org insert referencing this user would
+      // have taken a KEY SHARE lock and either committed before us (visible
+      // here) or waits and fails its FK — the guard cannot be raced.
+      const ownedOrg = await tx
+        .select({ id: organizations.id })
+        .from(organizations)
+        .where(eq(organizations.ownerUserId, id))
+        .limit(1);
+      if (ownedOrg.length > 0) {
+        throw new Error('ORG_OWNER_DELETE_BLOCKED');
+      }
       await applyRemainingTimeout();
       // A goal decision can reference the same user that owns its parent goal.
       // Delete the graph first so its CASCADE completes before the user delete
@@ -788,10 +816,16 @@ export class UserModel {
     if (await AgentTransferJobModel.hasPendingJobTouchingUser(db, id)) {
       throw new Error(AGENT_TRANSFER_PENDING_OWNER_DELETE);
     }
+    // Batches commit irreversibly, so the org-owner guard must run before
+    // the first batch, not only in the final deleteUser (QA A03).
+    await UserModel.assertNoOwnedOrganizations(db, id);
 
     const topiclessMessage = and(eq(messages.userId, id), isNull(messages.topicId));
     for (;;) {
       if (options.shouldContinue?.() === false) return false;
+      // Re-check per batch: batches commit irreversibly, so an org created
+      // mid-run must stop the loop before more history is destroyed (QA A03).
+      await UserModel.assertNoOwnedOrganizations(db, id);
       const rows = await db
         .select({
           id: messages.id,

@@ -17,7 +17,7 @@ import { PanabotInstallation } from './installation';
 import { PanabotManagedModel, readModelTurn } from './managedModel';
 import { type ApproveConnector, executePanaChatTool } from './panaChatTools';
 import { scopeDirectory } from './repositoryDatabase';
-import { PanabotRuntime } from './runtime';
+import { approvalPreview, PanabotRuntime } from './runtime';
 import { readCommand } from './validation';
 
 const frame = (event: string, data: unknown) =>
@@ -1421,6 +1421,50 @@ describe('desktop device, account and model boundary', () => {
     await expect(snapshot(s)).rejects.toThrow('PANABOT_SCOPE_DENIED');
   });
 
+  it('QA B09: a follow-up turn re-attaches the previous turn image', async () => {
+    runtime.setConsent(true);
+    const s = await scope('acme');
+    const id = await bot(s);
+    const pngPath = nodePath.join(root, 'chart.png');
+    await writeFile(
+      pngPath,
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]),
+    );
+    const attachment = await runtime.withWorkspace(s, async ({ files, repo }) => {
+      const value = await files.importSelected(pngPath);
+      repo.addAttachment(value);
+      return value;
+    });
+
+    await runtime.send(s, {
+      attachmentIds: [attachment.id],
+      botId: id,
+      commandId: uuid(),
+      prompt: 'The chart is attached. Describe its title.',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => expect((await snapshot(s)).runs[0]?.status).toBe('succeeded'));
+
+    await runtime.send(s, {
+      botId: id,
+      commandId: uuid(),
+      prompt: 'And what color is the chart line?',
+      type: 'startRun',
+    });
+    await vi.waitFor(async () => {
+      const state = await snapshot(s);
+      expect(state.runs).toHaveLength(2);
+      expect(state.runs.every((r) => r.status === 'succeeded')).toBe(true);
+    });
+
+    const posts = calls.filter((call) => call.method === 'POST');
+    expect(posts).toHaveLength(2);
+    // First turn sends the image with the current prompt…
+    expect(JSON.stringify(posts[0].body)).toContain('data:image/png;base64,');
+    // …and the follow-up turn carries it again from history.
+    expect(JSON.stringify(posts[1].body)).toContain('data:image/png;base64,');
+  });
+
   it('lists only available models and honors a concrete model’s reasoning levels', async () => {
     runtime.setConsent(true);
     const s = await scope('acme');
@@ -2148,5 +2192,20 @@ describe('desktop device, account and model boundary', () => {
     expect(app.consent).toBe(false);
     expect(() => app.setConsent(true)).toThrow('PANABOT_INSTALLATION_NEWER');
     expect(await readFile(config, 'utf8')).toBe(newer);
+  });
+});
+
+describe('approvalPreview (QA B03)', () => {
+  it('keeps short text unchanged', () => {
+    expect(approvalPreview('approve this')).toBe('approve this');
+  });
+
+  it('keeps the tail visible when truncating, instead of hiding the last clause', () => {
+    const text = `${'a'.repeat(2500)} PRICE=$2`;
+    const preview = approvalPreview(text);
+    expect(preview.startsWith('a'.repeat(100))).toBe(true);
+    expect(preview).toContain('chars omitted');
+    expect(preview.endsWith('PRICE=$2')).toBe(true);
+    expect(preview).toContain('PRICE=$2');
   });
 });

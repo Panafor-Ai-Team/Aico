@@ -21,6 +21,7 @@
   "accountDeletion.emailMismatch": "Cette adresse e-mail ne correspond pas à celle de votre compte. Veuillez la vérifier et réessayer.",
   "accountDeletion.emailPlaceholder": "Saisissez votre adresse e-mail pour confirmer",
   "accountDeletion.immediateConfirmContent": "Cette action supprime définitivement votre compte et toutes les données associées, immédiatement. Elle est irréversible, et les mêmes adresse e-mail et numéro de téléphone ne pourront pas servir à démarrer un nouvel essai gratuit.",
+  "accountDeletion.orgOwnerBlocked": "Vous êtes propriétaire d’une équipe. Transférez la propriété ou supprimez l’équipe avant de supprimer votre compte.",
   "accountDeletion.pendingDesc": "Votre compte est en cours de suppression",
   "accountDeletion.pendingMessage": "Votre compte sera supprimé dans {{hours}} heures",
   "accountDeletion.processingMessage": "Votre compte est en cours de suppression…",

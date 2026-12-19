@@ -504,4 +504,37 @@ describe('OpenRouterModelCatalogModel', () => {
       expect((await catalog.listSyncRuns())[0].removedModelIds).toContain('openrouter/auto');
     },
   );
+
+  it('QA M10: an admin-disabled model stays disabled after a one-sync absence upstream', async () => {
+    await catalog.replaceCatalog({
+      models: [
+        { id: 'glm-5.3-flash', type: 'chat' },
+        { id: 'real-model', type: 'chat' },
+      ],
+      triggeredBy: 'test',
+    });
+    await catalog.setModelsEnabled(['real-model'], false);
+
+    // The vendor drops the model for one snapshot: it leaves the serving list…
+    await catalog.replaceCatalog({
+      models: [{ id: 'glm-5.3-flash', type: 'chat' }],
+      triggeredBy: 'test',
+    });
+    expect(
+      (await catalog.listAsProviderModels()).find((m) => m.id === 'real-model'),
+    ).toBeUndefined();
+    expect((await catalog.listPricingRows()).map((r) => r.id)).not.toContain('real-model');
+
+    // …and when it returns upstream, the admin's disable decision survives.
+    await catalog.replaceCatalog({
+      models: [
+        { id: 'glm-5.3-flash', type: 'chat' },
+        { id: 'real-model', type: 'chat' },
+      ],
+      triggeredBy: 'test',
+    });
+    const models = await catalog.listAsProviderModels();
+    expect(models.find((m) => m.id === 'real-model')?.enabled).toBe(false);
+    expect(models.find((m) => m.id === 'glm-5.3-flash')?.enabled).toBe(true);
+  });
 });

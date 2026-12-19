@@ -287,6 +287,33 @@ export interface ModelMessage {
   tool_call_id?: string;
   tool_calls?: ToolCalls;
 }
+
+/**
+ * Wire content parts for a message with attachments. Only `image/*` parts may
+ * travel as `image_url`; audio/video attachments are named as text instead
+ * of being mislabeled as images (QA B08). Returns undefined for plain text.
+ */
+export const mediaContentParts = (
+  message: Pick<ModelMessage, 'content' | 'desktopImage' | 'mediaParts'>,
+): Array<Record<string, unknown>> | undefined => {
+  const { content, desktopImage, mediaParts } = message;
+  if (!desktopImage && !mediaParts?.length) return undefined;
+  const parts: Array<Record<string, unknown>> = [{ text: content, type: 'text' }];
+  if (desktopImage) {
+    parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
+  }
+  for (const part of mediaParts ?? []) {
+    if (part.mimeType.startsWith('image/')) {
+      parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
+    } else {
+      parts.push({
+        text: `[${part.mimeType.startsWith('audio/') ? 'Audio' : 'Video'} attachment attached: ${part.name} (${part.mimeType})]`,
+        type: 'text',
+      });
+    }
+  }
+  return parts;
+};
 interface ModelTurn {
   calls: ToolCalls;
   finishReason?: string;
@@ -1196,18 +1223,8 @@ export class PanabotManagedModel {
       aicoBilling: payer,
       ...(maxOutputTokens !== undefined && { max_tokens: maxOutputTokens }),
       messages: prepared.map(({ desktopImage, mediaParts, ...message }) => {
-        const parts: Array<Record<string, unknown>> = [];
-        if (desktopImage || mediaParts?.length) {
-          parts.push({ text: message.content, type: 'text' });
-          if (desktopImage) {
-            parts.push({ image_url: { url: desktopImage }, type: 'image_url' });
-          }
-          for (const part of mediaParts ?? []) {
-            parts.push({ image_url: { url: part.dataUrl }, type: 'image_url' });
-          }
-          return { ...message, content: parts };
-        }
-        return message;
+        const parts = mediaContentParts({ content: message.content, desktopImage, mediaParts });
+        return parts ? { ...message, content: parts } : message;
       }),
       model: selectedModel.id,
       ...(reasoningEffort &&

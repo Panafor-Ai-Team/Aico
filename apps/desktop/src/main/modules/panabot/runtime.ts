@@ -123,6 +123,21 @@ interface Worker extends Workspace {
 
 const maxConcurrentRunsPerWorkspace = 4;
 
+/**
+ * Approval surfaces must not silently hide the tail of a long action: a
+ * price change in the last clause is exactly what a reviewer needs to see
+ * before approving (QA B03). Keep head and tail, marking the omitted middle.
+ */
+export const approvalPreview = (text: string, max = 2000): string => {
+  const chars = Array.from(text);
+  if (chars.length <= max) return text;
+  const head = Math.floor(max / 2);
+  const tail = max - head;
+  return `${chars.slice(0, head).join('')}\n… [${
+    chars.length - max
+  } chars omitted] …\n${chars.slice(-tail).join('')}`;
+};
+
 interface ScheduledComputer {
   open: (scope: PanabotScope, run: PanabotRun, signal: AbortSignal) => Promise<ComputerSession>;
   stop: (session: ComputerSession) => void;
@@ -556,7 +571,7 @@ export class PanabotRuntime {
           interactive
             ? this.approveConnector(
                 {
-                  args: sanitize(request.args).slice(0, 2_000),
+                  args: approvalPreview(sanitize(request.args)),
                   botName: worker.repo.getBot(run.botId)?.name ?? '',
                   connector: sanitize(request.connector),
                   tool: sanitize(request.tool),
@@ -642,7 +657,38 @@ export class PanabotRuntime {
               worker.repo.saveConversationSummary(run, summary);
             }
           }
-          messages.splice(1, 0, ...conversationMessages(context.recent, summary, sanitize));
+          const historyMessages = conversationMessages(context.recent, summary, sanitize);
+          // QA B09: history was rebuilt as text-only, so a follow-up about
+          // last turn's chart reached the model imageless. Re-attach recent
+          // turns' media (newest first, capped) to their user messages.
+          const visibleTurns = context.recent.filter(
+            (turn) => !summary || turn.sequence > summary.throughSequence,
+          );
+          const mediaBySequence = new Map<number, AttachmentMediaPart[]>();
+          let mediaBudget = 4;
+          for (const turn of [...visibleTurns].reverse()) {
+            if (mediaBudget <= 0) break;
+            const parts: AttachmentMediaPart[] = [];
+            for (const id of turn.attachmentIds ?? []) {
+              if (mediaBudget <= 0) break;
+              const file = worker.repo.getAttachment(id);
+              if (!file) continue;
+              const media = await worker.files.mediaPart(file);
+              if (media) {
+                parts.push(media);
+                mediaBudget -= 1;
+              }
+            }
+            if (parts.length > 0) mediaBySequence.set(turn.sequence, parts);
+          }
+          // conversationMessages order: [summary?, (user, assistant) per turn]
+          let historyCursor = summary ? 1 : 0;
+          for (const turn of visibleTurns) {
+            const parts = mediaBySequence.get(turn.sequence);
+            if (parts) historyMessages[historyCursor].mediaParts = parts;
+            historyCursor += 2;
+          }
+          messages.splice(1, 0, ...historyMessages);
         }
         const mayExtract = () =>
           this.canUseAccountMemory(worker.scope) && this.accountMemory?.autoExtract === true;
@@ -1083,7 +1129,7 @@ export class PanabotRuntime {
                 if (isGuiMutation && permissionGate) {
                   const allowed = await permissionGate.authorize(
                     {
-                      detail: call.function.arguments.slice(0, 1000),
+                      detail: approvalPreview(call.function.arguments),
                       summary: `Desktop action: ${call.function.name}`,
                       tier: 'gui_control',
                       tool: call.function.name,
@@ -1661,7 +1707,7 @@ export class PanabotRuntime {
             if (!this.systemTools?.approveAction) return { approved: false };
             const approved = await this.systemTools.approveAction(
               {
-                detail: draft.slice(0, 1000),
+                detail: approvalPreview(draft),
                 summary: `Workflow approval: ${label}`,
                 tier: 'sensitive_write',
                 tool: `workflow_gate:${nodeId}`,
@@ -1671,7 +1717,11 @@ export class PanabotRuntime {
             return { approved };
           },
           deliverOutput: async ({ content, destination, target }) => {
-            if (destination === 'dashboard') {
+            // QA B04: composing text, writing an artifact and actually
+            // delivering it are different outcomes. Only report `delivered:*`
+            // for work this code really performed; anything else fails the
+            // node loudly instead of claiming "sent".
+            if (destination === 'dashboard' || destination === 'artifact') {
               await this.withWorkspace(scope, ({ repo }) => {
                 repo.richOutputs.upsertCard('workflow', {
                   config: { markdown: content.slice(0, 8000) },
@@ -1679,21 +1729,27 @@ export class PanabotRuntime {
                   title: target || graph.name,
                 });
               });
-              return 'delivered:dashboard';
+              return `delivered:${destination}`;
             }
-            if (destination === 'webhook' && target) {
+            if (destination === 'webhook') {
+              if (!target) throw new Error('PANABOT_DELIVERY_FAILED:webhook:missing_target');
               // Enforce the strict HTTPS public-host policy (blocks IP literals, loopback, .local, .internal).
               const safeUrl = browserAddress(target);
-              await fetch(safeUrl.href, {
+              const response = await fetch(safeUrl.href, {
                 body: JSON.stringify({ content, workflowId: graph.id, workflowName: graph.name }),
                 headers: { 'Content-Type': 'application/json' },
                 method: 'POST',
                 redirect: 'error',
                 signal,
               });
+              const status = response.status;
+              await response.body?.cancel().catch(() => undefined);
+              if (!response.ok) {
+                throw new Error(`PANABOT_DELIVERY_FAILED:webhook:${status}`);
+              }
               return 'delivered:webhook';
             }
-            return `delivered:${destination}`;
+            throw new Error(`PANABOT_DELIVERY_UNSUPPORTED:${destination}`);
           },
           runAgentNode: async ({ botId, prompt: nodePrompt }) => {
             const before = new Set(

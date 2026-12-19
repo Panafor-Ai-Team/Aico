@@ -14,11 +14,15 @@ import {
   resolveChatRates,
 } from '../pricing';
 
-const catalogRows = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const catalogRows = vi.hoisted(() => ({
+  removed: [] as string[],
+  rows: [] as Record<string, unknown>[],
+}));
 
 vi.mock('@/database/models/openrouterModelCatalog', () => ({
   OpenRouterModelCatalogModel: class {
     listPricingRows = async () => catalogRows.rows;
+    listRemovedCatalogIds = async () => catalogRows.removed;
   },
 }));
 
@@ -53,6 +57,7 @@ const glmRates = (extra: Partial<ManagedModelRates> = {}): ManagedModelRates => 
 
 beforeEach(() => {
   resetManagedPricingCacheForTests();
+  catalogRows.removed = [];
   catalogRows.rows = [
     row('glm-5.3-flash', 0.3),
     row('grok-4.6', 0.5),
@@ -145,6 +150,12 @@ describe('getManagedModelRates', () => {
     });
   });
 
+  it('QA M10 follow-up: a tombstoned model is not priced via the bundled fallback', async () => {
+    catalogRows.rows = [];
+    catalogRows.removed = ['mimo-v2.5'];
+    await expect(getManagedModelRates(db, 'mimo-v2.5')).resolves.toBeNull();
+  });
+
   it('refuses tiered or missing input pricing', async () => {
     catalogRows.rows = [
       row('tiered', 1, {
@@ -165,6 +176,12 @@ describe('getManagedChatPricing', () => {
   it('falls back to the bundled CVC snapshot by exact id', async () => {
     catalogRows.rows = [];
     await expect(getManagedChatPricing(db, 'gpt-5.6-luna')).resolves.toEqual(cvcPricing(0.33));
+  });
+
+  it('QA M10 follow-up: a tombstoned model has no chat pricing via the bundled fallback', async () => {
+    catalogRows.rows = [];
+    catalogRows.removed = ['gpt-5.6-luna'];
+    await expect(getManagedChatPricing(db, 'gpt-5.6-luna')).resolves.toBeUndefined();
   });
 
   it('returns undefined for unknown or malformed pricing', async () => {

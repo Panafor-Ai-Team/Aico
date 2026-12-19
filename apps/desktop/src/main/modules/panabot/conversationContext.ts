@@ -15,7 +15,7 @@ export interface ConversationSummary {
   throughSequence: number;
 }
 
-type ConversationTurn = Pick<PanabotRun, 'prompt' | 'questions' | 'result'> & {
+type ConversationTurn = Pick<PanabotRun, 'attachmentIds' | 'prompt' | 'questions' | 'result'> & {
   sequence: number;
 };
 
@@ -58,8 +58,14 @@ export function readConversationContext(
   const earlier = `${conversationTurns} AND r.rowid < ${runRow} AND e.seq > :after`;
   const readTurns = (rows: Record<string, unknown>[]): ConversationTurn[] =>
     rows.map(({ data, sequence }) => {
-      const { prompt, questions, result }: PanabotRun = JSON.parse(String(data));
-      return { prompt, questions, result, sequence: Number(sequence) };
+      const { attachmentIds, prompt, questions, result }: PanabotRun = JSON.parse(String(data));
+      return {
+        attachmentIds: attachmentIds ?? [],
+        prompt,
+        questions,
+        result,
+        sequence: Number(sequence),
+      };
     });
   const newest = readTurns(
     database

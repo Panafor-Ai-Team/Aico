@@ -657,9 +657,12 @@ export default class RemoteServerConfigCtr extends ControllerModule {
   }
 
   /**
-   * Setup subscription webview session with OIDC token injection
-   * This configures a webRequest interceptor on the given partition session
-   * to automatically inject the Oidc-Auth token header for official domain requests.
+   * Setup subscription webview session with OIDC token injection.
+   *
+   * QA D01: the interceptor used to attach the access token to every
+   * `*.lobehub.com` request — a trust domain wider than (and different from)
+   * the configured PanaChat server. Restrict injection to the effective
+   * remote server's own origin, and register nothing when it is unknown.
    * @param params.partition The partition name for the webview session
    */
   @IpcMethod()
@@ -668,24 +671,44 @@ export default class RemoteServerConfigCtr extends ControllerModule {
 
     logger.info(`Setting up subscription webview session for partition: ${partition}`);
 
+    const serverUrl = await this.getRemoteServerUrl();
+    let origin: string | null = null;
+    try {
+      origin = serverUrl ? new URL(serverUrl).origin : null;
+    } catch {
+      origin = null;
+    }
+    if (!origin || origin === 'null') {
+      logger.warn(
+        `Skipping subscription token injection: no usable remote server URL (${serverUrl ?? 'unset'})`,
+      );
+      return { success: true };
+    }
+
     const session = electronSession.fromPartition(partition);
 
-    session.webRequest.onBeforeSendHeaders(
-      { urls: [`https://lobehub.com/*`, `https://*.lobehub.com/*`] },
-      async (details, callback) => {
-        const requestHeaders = { ...details.requestHeaders };
+    session.webRequest.onBeforeSendHeaders({ urls: [`${origin}/*`] }, async (details, callback) => {
+      const requestHeaders = { ...details.requestHeaders };
 
+      // Defense in depth: never attach the token to a different origin,
+      // even if a future match-pattern change widens the filter.
+      let sameOrigin = false;
+      try {
+        sameOrigin = new URL(details.url).origin === origin;
+      } catch {
+        sameOrigin = false;
+      }
+      if (sameOrigin) {
         const token = await this.getAccessToken();
-
         if (token) {
           requestHeaders['Oidc-Auth'] = token;
           logger.debug(`Injected Oidc-Auth token for: ${details.url}`);
         }
-        setDesktopUserAgentHeader(requestHeaders);
+      }
+      setDesktopUserAgentHeader(requestHeaders);
 
-        callback({ requestHeaders });
-      },
-    );
+      callback({ requestHeaders });
+    });
 
     logger.debug(`Subscription webview session setup completed for partition: ${partition}`);
 

@@ -22,11 +22,14 @@ export default function AccountDeletion() {
     } catch (err) {
       // The server rejects a confirmation that doesn't match the stored email with
       // EMAIL_MISMATCH — surface that as guidance rather than the raw TRPC message.
+      // QA A03: an org owner gets transfer/delete-team guidance, not a bare error.
       const message = err instanceof Error ? err.message : '';
       toast.error(
         message.includes('EMAIL_MISMATCH')
           ? t('accountDeletion.emailMismatch')
-          : t('accountDeletion.requestFailed'),
+          : message.includes('ORG_OWNER_DELETE_BLOCKED')
+            ? t('accountDeletion.orgOwnerBlocked')
+            : t('accountDeletion.requestFailed'),
       );
     } finally {
       setBusy(false);

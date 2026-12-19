@@ -409,6 +409,51 @@ describe('Aico RBAC / IDOR matrix (Phase 2)', () => {
     expect(await testDB.select().from(walletTransactions)).toEqual([]);
   });
 
+  it('QA M01: refuses a manual user credit whose identifiers name different users', async () => {
+    const platformCaller = platformAdminRouter.createCaller(createAdminContext(operatorId));
+
+    // userId of the stranger + email of the member: previously userId silently
+    // won and the money landed in the wrong wallet.
+    await expect(
+      platformCaller.addManualUserCredit({
+        amountToman: 10_000,
+        description: 'conflicting target',
+        email: 'member@rbac.test',
+        idempotencyKey: 'qa-m01-conflict',
+        userId: strangerId,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    const { walletTransactions } = await import('@/database/schemas/aicoOrganization');
+    const txRows = await testDB
+      .select()
+      .from(walletTransactions)
+      .where(eq(walletTransactions.gatewayRefId, 'qa-m01-conflict'));
+    expect(txRows).toEqual([]);
+
+    // A stale userId plus a mistyped (unresolvable) email must not silently
+    // credit the stale user either.
+    await expect(
+      platformCaller.addManualUserCredit({
+        amountToman: 10_000,
+        description: 'stale id, unknown email',
+        email: 'nobody@rbac.test',
+        idempotencyKey: 'qa-m01-stale',
+        userId: strangerId,
+      }),
+    ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+    // Identifiers that agree on the same user are still accepted.
+    const ok = await platformCaller.addManualUserCredit({
+      amountToman: 10_000,
+      description: 'agreeing target',
+      email: 'member@rbac.test',
+      idempotencyKey: 'qa-m01-agree',
+      userId: memberId,
+    });
+    expect(ok.userId).toBe(memberId);
+  });
+
   describe('FIN-013 a committed credit is never reported as a failure', () => {
     it('reports success and queues a key retry when the OpenRouter push fails', async () => {
       ensureUserKeyMock.mockRejectedValueOnce(new Error('OpenRouter Management API 503'));
