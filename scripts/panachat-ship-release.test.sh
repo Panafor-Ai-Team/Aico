@@ -63,8 +63,13 @@ cat >"$tmp/bin/curl" <<'EOF'
 #!/usr/bin/env bash
 printf '%s' "${FAKE_REGISTRY_CODE:-000}"
 EOF
+cat >"$tmp/bin/sudo" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_DIR/sudo-calls"
+EOF
 chmod +x "$tmp/bin/"*
 export PATH="$tmp/bin:$PATH" FAKE_DIR="$tmp"
+unset GITHUB_ACTIONS
 export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com
 export GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
 
@@ -233,4 +238,11 @@ if git -C "$DEPLOY_PATH" cat-file -e "$second^{commit}" 2>/dev/null; then fail "
 IMAGE_TRANSFER=ssh run_ship
 [[ "$(wc -l <"$tmp/host-images")" -eq 2 ]] || fail "forced SSH image transfer failed"
 [[ "$(cat "$host/.env")" == HOST_ONLY_TOKEN=test-only && "$(cat "$host/docker-compose/deploy/.env")" == STACK=test-only ]] || fail "operator env changed"
+
+# On GitHub Actions runners, only free disk space when streaming images over SSH.
+rm -f "$tmp/sudo-calls" "$tmp/host-images" "$tmp/runner-pulls"
+GITHUB_ACTIONS=true FAKE_REGISTRY_CODE=401 run_ship
+[[ ! -e "$tmp/sudo-calls" ]] || fail "freed runner disk space when registry was reachable"
+GITHUB_ACTIONS=true IMAGE_TRANSFER=ssh run_ship
+grep -q 'rm -rf /usr/share/dotnet' "$tmp/sudo-calls" || fail "did not free runner disk space before SSH image transfer"
 echo 'OK: panachat-ship-release'

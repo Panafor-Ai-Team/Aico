@@ -225,6 +225,24 @@ require_backup_volume() {
   fi
 }
 
+# Prefer fast compression (-1) and parallel pigz when available on the host;
+# keeps standard .sql.gz / .tar.gz output while avoiding single-threaded -6 stalls.
+gzip_compress() {
+  if command -v pigz >/dev/null 2>&1; then
+    pigz -1 -c
+  else
+    gzip -1 -c
+  fi
+}
+
+gzip_decompress() {
+  if command -v pigz >/dev/null 2>&1; then
+    pigz -dc -- "$@"
+  else
+    gzip -dc -- "$@"
+  fi
+}
+
 # Archive the RustFS volume as rustfs/… into $1. Exit 2 = volume has no files.
 # Prefer exec into the running RustFS container: no new container, no network.
 # A wedged dockerd can drop docker0 and lose exit events of new containers, so
@@ -234,7 +252,7 @@ archive_rustfs_volume() {
   # shellcheck disable=SC2016
   local pack='first="$(find "$1" -type f ! -path "*/.*" -print -quit)" || exit 1
     [ -n "$first" ] || [ "${2:-0}" = 1 ] || exit 2
-    d="$(mktemp -d)" && ln -s "$1" "$d/rustfs" && tar -C "$d" -chzf - rustfs; rc=$?; rm -rf "$d"; [ "$rc" = 0 ]'
+    d="$(mktemp -d)" && ln -s "$1" "$d/rustfs" && GZIP=-1 tar -C "$d" -chzf - rustfs; rc=$?; rm -rf "$d"; [ "$rc" = 0 ]'
   if container_running "$RUSTFS_CONTAINER"; then
     echo "    via: docker exec $RUSTFS_CONTAINER"
     timeout "$DOCKER_TIMEOUT" docker exec "$RUSTFS_CONTAINER" sh -c "$pack" sh /data "$REQUIRE_DEPLOY_BACKUP" >"$out"
@@ -561,14 +579,14 @@ EOF
     echo "==> Dumping database '$LOBE_DB_NAME' from $POSTGRES_CONTAINER"
     local sql_tmp
     sql_tmp="$(mktemp "${sql_path}.partial.XXXXXX")"
-    if ! docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres -d "$LOBE_DB_NAME" --no-owner --no-acl | gzip -c >"$sql_tmp"; then
+    if ! docker exec "$POSTGRES_CONTAINER" pg_dump -U postgres -d "$LOBE_DB_NAME" --no-owner --no-acl | gzip_compress >"$sql_tmp"; then
       rm -f "$sql_tmp"
       echo "Error: database dump failed" >&2
       return 1
     fi
     # Read to EOF to verify gzip's checksum as well as pg_dump's end marker.
     # PostgreSQL can append a short \unrestrict command after the marker.
-    if (( REQUIRE_DEPLOY_BACKUP )) && ! gzip -dc -- "$sql_tmp" | tail -c 4096 |
+    if (( REQUIRE_DEPLOY_BACKUP )) && ! gzip_decompress "$sql_tmp" | tail -c 4096 |
       LC_ALL=C grep -aFx -- '-- PostgreSQL database dump complete' >/dev/null; then
       rm -f "$sql_tmp"
       echo "Error: incomplete or unreadable pre-deploy database dump" >&2
