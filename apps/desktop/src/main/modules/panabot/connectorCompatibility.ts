@@ -49,8 +49,10 @@ export function readCompatibleConnectorTools(response: unknown): CompatibleConne
       const parsed = legacyConnector.safeParse(value);
       if (!parsed.success) return [];
       const connector = parsed.data;
-      if (connector.agentId || connector.workspaceId || connector.metadata?.mountedByAgentId)
-        return [];
+      // QA C01/C04: mirror the server's connectorTransport exclusions — only
+      // agent-scoped rows are hidden. Workspace connectors stay visible so a
+      // team calendar connected in PanaChat is also listed for PanaBot.
+      if (connector.agentId || connector.metadata?.mountedByAgentId) return [];
 
       const transport =
         connector.mcpConnectionType === 'http' && connector.mcpServerUrl

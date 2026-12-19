@@ -1744,6 +1744,16 @@ export class OrganizationModel {
                 ? `Reduce period budget for member ${params.orgMemberId}`
                 : `Set period budget for member ${params.orgMemberId}`,
             gatewayRefId: params.idempotencyKey ?? null,
+            // QA M05/M06: the receipt must say what was asked for vs what was
+            // actually applied (floored cap / queued pending), not just the
+            // net wallet delta.
+            metadata: {
+              effectivePeriodAmountMicroUsd: budget.periodAmountMicroUsd,
+              pendingPeriod: budget.pendingPeriod ?? null,
+              pendingPeriodAmountMicroUsd: budget.pendingPeriodAmountMicroUsd ?? null,
+              requestedPeriod: params.period,
+              requestedPeriodAmountMicroUsd: params.periodAmountMicroUsd,
+            },
             orgId: params.orgId,
             orgMemberId: params.orgMemberId,
             type: 'allocate',

@@ -18,6 +18,8 @@ export interface BrowserDownloadInfo {
 }
 
 export interface BrowserAutomationHandle {
+  /** Throws PANABOT_BROWSER_HUMAN_CONTROL while the human holds the browser (QA B02). */
+  assertBotMayAct?: () => void;
   click: (ref: string) => Promise<{ ok: boolean; error?: string; x?: number; y?: number }>;
   closeTab: (tabId?: string) => Promise<BrowserTabInfo[]>;
   fill: (ref: string, value: string) => Promise<{ ok: boolean; error?: string }>;
@@ -264,6 +266,19 @@ export async function executeBrowserAutomationTool(
   } catch {
     return { text: JSON.stringify({ status: 'invalid_arguments' }) };
   }
+
+  // QA B02 follow-up: mutating browser actions (navigate/scroll/tabs too, not
+  // just clicks/fills) refuse to run while the human holds the browser.
+  const MUTATING_BROWSER_TOOLS = new Set([
+    'browser_click',
+    'browser_fill',
+    'browser_navigate',
+    'browser_press_key',
+    'browser_scroll',
+    'browser_select',
+    'browser_tabs',
+  ]);
+  if (MUTATING_BROWSER_TOOLS.has(name)) handle.assertBotMayAct?.();
 
   switch (name) {
     case 'browser_navigate': {

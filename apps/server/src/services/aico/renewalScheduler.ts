@@ -623,6 +623,9 @@ const renewOrg = async (params: {
   const refundedBudgetByKey = new Map<string, string>();
   const duplicateKeys: { budgetId: string; keyId: string; refundedBudgetId: string }[] = [];
   const overCap: { budgetId: string; capMicroUsd: number; reportedMicroUsd: number }[] = [];
+  const providerRemainingByMember = new Map<string, number>();
+  const providerClamped: { budgetId: string; ledgerRefund: number; providerRemaining: number }[] =
+    [];
   try {
     for (const b of budgets) {
       const settled = await keyService.settleMemberPeriod(b.memberId);
@@ -652,6 +655,25 @@ const renewOrg = async (params: {
         });
       }
       refunds.set(b.memberId, Number(reported > cap ? cap : reported));
+
+      // QA M03: under the ledger the refund is recomputed from ledger columns
+      // inside the funding transaction. Read the provider's live remaining
+      // allowance now (outside any transaction) so that recomputation can be
+      // clamped to it — a lagging settlement must not refund money the
+      // provider has already consumed. A keyed budget whose live allowance
+      // cannot be read fails the batch (never guess money, same as the
+      // settlement read above); keyless budgets have nothing to clamp.
+      if (ledgerAuthoritative) {
+        const providerRemaining = await keyService
+          .providerRemainingForMember?.(b.memberId)
+          .catch(() => 'read-failed' as const);
+        if (providerRemaining === 'read-failed') {
+          return failBatch('SETTLEMENT_FAILED:provider_remaining_unavailable');
+        }
+        if (typeof providerRemaining === 'number' && Number.isFinite(providerRemaining)) {
+          providerRemainingByMember.set(b.memberId, providerRemaining);
+        }
+      }
     }
   } catch (error) {
     return failBatch(`SETTLEMENT_FAILED:${error instanceof Error ? error.message : String(error)}`);
@@ -749,7 +771,17 @@ const renewOrg = async (params: {
           const held = Math.max(0, Number(row.heldMicroUsd ?? 0));
           const settledUsage = Math.max(0, Number(row.settledUsageMicroUsd ?? 0));
           const cycle = Math.max(0, Number(row.periodAmountMicroUsd ?? 0));
-          refunds.set(b.memberId, Math.max(0, cycle - settledUsage - held));
+          const ledgerRefund = Math.max(0, cycle - settledUsage - held);
+          // QA M03: never refund more than the provider still allows.
+          const providerRemaining = providerRemainingByMember.get(b.memberId);
+          const refund =
+            providerRemaining == null
+              ? ledgerRefund
+              : Math.min(ledgerRefund, Math.max(0, providerRemaining));
+          if (providerRemaining != null && refund < ledgerRefund) {
+            providerClamped.push({ budgetId: b.budgetId, ledgerRefund, providerRemaining });
+          }
+          refunds.set(b.memberId, refund);
           withheldByBudget.set(b.budgetId, Math.min(held, Math.max(0, cycle - settledUsage)));
         }
         refundedMicroUsd = [...refunds.values()].reduce((sum, v) => sum + v, 0);
@@ -927,6 +959,17 @@ const renewOrg = async (params: {
       );
     }
     return failBatch(`RENEWAL_FAILED:${message}`);
+  }
+
+  // QA M03: surface every provider-clamped refund after the funding commit.
+  if (providerClamped.length > 0) {
+    await sendSecurityAlert(db, {
+      dedupeKey: `renewal.refund_provider_clamp:${batchKey}`,
+      details: { batchKey, clamped: providerClamped, orgId },
+      severity: 'warning',
+      summary: `Renewal clamped ${providerClamped.length} refund(s) to the provider's live remaining allowance in org ${orgId}`,
+      type: 'renewal.refund_provider_clamp',
+    });
   }
 
   // 3. Push the new limit + limit_reset to OpenRouter (re-enables funded keys).

@@ -164,6 +164,53 @@ describe('renewals under the usage ledger', () => {
     expect(budget?.ledgerEpoch).toBe(1);
   });
 
+  it('QA M03: clamps the ledger refund to the provider live remaining allowance', async () => {
+    ledger.authoritative = true;
+    ledger.shared = true;
+    const { member, org } = await setupDueBudget({ settledUsageMicroUsd: usd(1) });
+    const before = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
+    // Ledger says $5 − $1 settled = $4 refundable; the provider says only $2
+    // of allowance is actually left (settlement lagged real spend).
+    const keyService = {
+      ensureMemberKey: vi.fn(async () => ({ created: false, keyId: null })),
+      providerRemainingForMember: vi.fn(async () => usd(2)),
+      settleMemberPeriod: vi.fn(async () => ({
+        nextCycleBaselineMicroUsd: 0,
+        remainingMicroUsd: usd(4),
+        usageMicroUsd: usd(1),
+      })),
+    } as unknown as AicoOpenRouterKeyService;
+
+    const [result] = await processDueRenewals(db, { keyService });
+    expect(result.status).toBe('funded');
+    expect(result.refundedMicroUsd).toBe(usd(2));
+
+    const after = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
+    expect(after).toBe(before + usd(2) - usd(5));
+    expect(member.id).toBeTruthy();
+  });
+
+  it('QA M03 follow-up: fails the batch (moves no money) when provider remaining is unreadable', async () => {
+    ledger.authoritative = true;
+    ledger.shared = true;
+    const { org } = await setupDueBudget({ settledUsageMicroUsd: usd(1) });
+    const before = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
+    const keyService = {
+      ensureMemberKey: vi.fn(async () => ({ created: false, keyId: null })),
+      providerRemainingForMember: vi.fn(async () => 'read-failed' as const),
+      settleMemberPeriod: vi.fn(async () => ({
+        nextCycleBaselineMicroUsd: 0,
+        remainingMicroUsd: usd(4),
+        usageMicroUsd: usd(1),
+      })),
+    } as unknown as AicoOpenRouterKeyService;
+
+    const [result] = await processDueRenewals(db, { keyService });
+    expect(result.status).toBe('failed');
+    const after = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
+    expect(after).toBe(before);
+  });
+
   describe('an enforce hold that straddles the renewal', () => {
     /** A $0.36 billed hold; settling it for $0.12 leaves $0.24 unused. */
     const HOLD_BILLED = 360_000;

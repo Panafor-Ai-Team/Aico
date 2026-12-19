@@ -223,6 +223,22 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
 
   private sendingSyntheticInput = false;
 
+  /**
+   * QA B02: set only on an explicit human takeover (handoff or the control
+   * IPC), never by the bot's own navigate(). While held, bot page actions
+   * refuse to run so the bot cannot change the page mid-review.
+   */
+  private humanHold = false;
+
+  private assertBotControl() {
+    if (this.humanHold) throw new Error('PANABOT_BROWSER_HUMAN_CONTROL');
+  }
+
+  /** Called by the tool layer before any page-mutating bot action (QA B02). */
+  assertBotMayAct() {
+    this.assertBotControl();
+  }
+
   private createTab(): TabEntry {
     const view = new WebContentsView({
       webPreferences: {
@@ -314,9 +330,11 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
     };
   }
 
-  control(owner: BrowserOwner) {
+  control(owner: BrowserOwner, external = false) {
     if (this.owner !== owner) this.generation++;
     this.owner = owner;
+    if (external) this.humanHold = owner === 'human';
+    if (owner === 'assistant') this.humanHold = false;
     if (owner === 'human' && this.mounted) this.view.webContents.focus();
     return this.state();
   }
@@ -378,20 +396,24 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
   }
 
   async click(ref: string) {
+    this.assertBotControl();
     return this.execJson<{ error?: string; ok: boolean; x?: number; y?: number }>(
       clickRefScript(ref),
     );
   }
 
   async fill(ref: string, value: string) {
+    this.assertBotControl();
     return this.execJson<{ error?: string; ok: boolean }>(fillRefScript(ref, value));
   }
 
   async selectOption(ref: string, value: string) {
+    this.assertBotControl();
     return this.execJson<{ error?: string; ok: boolean }>(selectRefScript(ref, value));
   }
 
   async pressKey(key: string) {
+    this.assertBotControl();
     const guest = this.view.webContents;
     if (guest.isDestroyed()) throw new Error('PANABOT_BROWSER_CLOSED');
     if (typeof guest.sendInputEvent === 'function') {
@@ -503,7 +525,7 @@ export class PanabotBrowserSession implements BrowserAutomationHandle {
   }
 
   handoffToHuman(reason: string) {
-    const state = this.control('human');
+    const state = this.control('human', true);
     return {
       origin: state.origin,
       reason,

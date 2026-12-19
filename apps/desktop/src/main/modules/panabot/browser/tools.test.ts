@@ -120,6 +120,28 @@ describe('Phase 2: Browser automation tools & Chrome CDP discovery', () => {
     expect(shot.image).toMatch(/^data:image\/png;base64,/);
   });
 
+  it('QA B02: mutating browser tools refuse while the human holds the browser', async () => {
+    const handle = createMockHandle();
+    handle.assertBotMayAct = vi.fn(() => {
+      throw new Error('PANABOT_BROWSER_HUMAN_CONTROL');
+    });
+    const signal = new AbortController().signal;
+
+    await expect(
+      executeBrowserAutomationTool(
+        'browser_navigate',
+        JSON.stringify({ url: 'https://example.com/app' }),
+        handle,
+        signal,
+      ),
+    ).rejects.toThrow('PANABOT_BROWSER_HUMAN_CONTROL');
+    expect(handle.navigate).not.toHaveBeenCalled();
+
+    // Read-only tools still work during a human hold.
+    const snap = await executeBrowserAutomationTool('browser_snapshot', '{}', handle, signal);
+    expect(snap.text).toContain('[ref=e1]');
+  });
+
   it('hands off login/CAPTCHA to human and fills vault secrets without leaking values', async () => {
     const handle = createMockHandle();
     const signal = new AbortController().signal;

@@ -218,7 +218,9 @@ export default class PanabotBrowserCtr extends ControllerModule implements Panab
       if (input.owner !== 'assistant' && input.owner !== 'human')
         throw new Error('PANABOT_INVALID_INPUT');
       const { session } = this.matching({ ...target, id: input.id });
-      session.control(input.owner);
+      // QA B02: an explicit UI takeover holds the page against bot actions
+      // until control is handed back.
+      session.control(input.owner, true);
       if (input.owner === 'assistant') await session.selection().catch(() => undefined);
       check();
       return session.state();

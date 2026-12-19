@@ -11,6 +11,7 @@ import { useAuthServerConfigStore } from '@/features/AuthShell';
 import { useAuthAgreement } from '@/features/AuthShell/AuthAgreement';
 import { trackLoginOrSignupClicked } from '@/features/User/UserLoginOrSignup/trackLoginOrSignupClicked';
 import {
+  getSession,
   phoneNumber as phoneNumberApi,
   requestPasswordReset,
   signIn,
@@ -21,7 +22,11 @@ import {
 } from '@/libs/better-auth/phone';
 import { normalizeProviderId } from '@/libs/better-auth/utils/client';
 import { type LooseTFunction } from '@/types/looseTranslation';
-import { buildOnboardingRedirectUrl, sanitizeRedirectPath } from '@/utils/onboardingRedirect';
+import {
+  buildOnboardingRedirectUrl,
+  sanitizeRedirectPath,
+  toAbsoluteAuthCallbackUrl,
+} from '@/utils/onboardingRedirect';
 
 import { EMAIL_REGEX, USERNAME_REGEX } from './SignInEmailStep';
 
@@ -155,7 +160,12 @@ export const useSignIn = () => {
       setSending(true);
       const callbackUrl = searchParams.get('callbackUrl') || '/';
       const { error } = await signIn.magicLink({
-        callbackURL: callbackUrl,
+        // QA A02: never hand the raw callbackUrl to the server — sanitize
+        // client-side first, then bind to this origin when it is a safe path.
+        callbackURL: toAbsoluteAuthCallbackUrl(
+          sanitizeRedirectPath(callbackUrl),
+          window.location.origin,
+        ),
         email: emailValue,
         // First-time magic-link users land on onboarding first
         newUserCallbackURL: buildOnboardingRedirectUrl(callbackUrl),
@@ -310,7 +320,15 @@ export const useSignIn = () => {
       }
 
       const result = await signIn.email(
-        { callbackURL: callbackUrl, email, password: values.password },
+        {
+          // QA A02: sanitize here too; the success redirect re-sanitizes.
+          callbackURL: toAbsoluteAuthCallbackUrl(
+            sanitizeRedirectPath(callbackUrl),
+            window.location.origin,
+          ),
+          email,
+          password: values.password,
+        },
         {
           onError: (ctx: { error: { code?: string; message?: string; status?: number } }) => {
             console.error('Sign in error:', ctx.error);
@@ -375,7 +393,11 @@ export const useSignIn = () => {
       const additionalData = await getAdditionalData();
       const result = await signIn.social({
         additionalData,
-        callbackURL: callbackUrl,
+        // QA A02: same sanitization as the magic-link path above.
+        callbackURL: toAbsoluteAuthCallbackUrl(
+          sanitizeRedirectPath(callbackUrl),
+          window.location.origin,
+        ),
         newUserCallbackURL,
         provider: normalizedProvider,
       });
@@ -461,6 +483,15 @@ export const useSignIn = () => {
 
       if (error) {
         toast.error(mapPhoneOtpError(error.code, error.message || '', t));
+        return;
+      }
+
+      // QA A06: a verified OTP is not proof a session exists. Only redirect
+      // when the session read-back confirms sign-in; otherwise surface an
+      // error instead of bouncing the user into an unauthenticated onboarding.
+      const session = await getSession().catch(() => null);
+      if (!session?.data?.user) {
+        toast.error(t('betterAuth.signin.error'));
         return;
       }
 

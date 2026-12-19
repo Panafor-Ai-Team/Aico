@@ -7,14 +7,16 @@ import { Trans, useTranslation } from 'react-i18next';
 import { PRIVACY_PATH, TERMS_PATH } from '@/const/url';
 
 /**
- * Remembers that the user already accepted the terms & privacy policy on this
- * browser, so returning users are not asked to confirm again on every sign-in.
+ * Remembers acceptance for this browser TAB SESSION only, so a returning
+ * user is not asked again on every sign-in in the same session — but a
+ * different person on a shared computer (new session) is never pre-checked
+ * by someone else's acceptance (QA A08; `localStorage` was per-browser).
  */
 const AGREEMENT_ACCEPTED_KEY = 'lobehub:auth:agreement-accepted:v1';
 
 const readStoredAgreement = () => {
   try {
-    return localStorage.getItem(AGREEMENT_ACCEPTED_KEY) === 'true';
+    return sessionStorage.getItem(AGREEMENT_ACCEPTED_KEY) === 'true';
   } catch {
     return false;
   }
@@ -23,12 +25,12 @@ const readStoredAgreement = () => {
 const persistAgreement = (accepted: boolean) => {
   try {
     if (accepted) {
-      localStorage.setItem(AGREEMENT_ACCEPTED_KEY, 'true');
+      sessionStorage.setItem(AGREEMENT_ACCEPTED_KEY, 'true');
     } else {
-      localStorage.removeItem(AGREEMENT_ACCEPTED_KEY);
+      sessionStorage.removeItem(AGREEMENT_ACCEPTED_KEY);
     }
   } catch {
-    // Ignore localStorage errors (e.g., quota exceeded, private mode)
+    // Ignore sessionStorage errors (e.g., quota exceeded, private mode)
   }
 };
 

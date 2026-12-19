@@ -307,6 +307,31 @@ describe('AicoUsageLedgerModel.settleHold', () => {
     );
   });
 
+  it('QA M08 follow-up: honors the estimated charge capped at the hold for no-usage settles', async () => {
+    await seedWallet();
+    const estimated = await placeOk({ holdRawMicroUsd: 200_000 });
+    const overEstimated = await placeOk({ holdRawMicroUsd: 100_000 });
+
+    await ledger.settleHold(estimated, { chargedRawMicroUsd: 50_000, reason: 'estimate_no_usage' });
+    await ledger.settleHold(overEstimated, {
+      chargedRawMicroUsd: 999_999,
+      reason: 'estimate_aborted',
+    });
+
+    expect(await getWallet()).toMatchObject({
+      openHolds: 0,
+      rawHeldMicroUsd: 0,
+      rawUsedMicroUsd: 150_000,
+    });
+    expect(await getHold(estimated)).toMatchObject({
+      chargedRawMicroUsd: 50_000,
+      settleReason: 'estimate_no_usage',
+      status: 'settled',
+    });
+    // Never more than the reservation itself.
+    expect(await getHold(overEstimated)).toMatchObject({ chargedRawMicroUsd: 100_000 });
+  });
+
   it('expireHolds charges the full hold and a later settle is a no-op', async () => {
     await seedWallet();
     const holdId = await placeOk();

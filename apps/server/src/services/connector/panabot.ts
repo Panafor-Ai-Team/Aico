@@ -38,8 +38,8 @@ export class PanabotConnectors {
     private readonly userId: string,
   ) {}
 
-  async workspace(organizationId: string | null) {
-    if (!organizationId) return undefined;
+  private async access(organizationId: string | null) {
+    if (!organizationId) return { role: undefined, workspaceId: undefined };
     const organizations = new OrganizationModel(this.db);
     const [org, membership] = await Promise.all([
       organizations.getById(organizationId),
@@ -54,7 +54,9 @@ export class PanabotConnectors {
           userId: this.userId,
           workspaceId: workspace.id,
         });
-        if (role === 'owner' || role === 'admin' || role === 'member') return workspace.id;
+        if (role === 'owner' || role === 'admin' || role === 'member') {
+          return { role, workspaceId: workspace.id };
+        }
       }
     }
     throw new TRPCError({
@@ -63,8 +65,34 @@ export class PanabotConnectors {
     });
   }
 
+  async workspace(organizationId: string | null) {
+    return (await this.access(organizationId)).workspaceId;
+  }
+
+  /**
+   * QA A04: in a workspace, a plain member may execute write tools on another
+   * member's shared connector only when the workspace policy allows member
+   * co-maintenance (`all_members`). Under `admins_only`, writes need an
+   * owner/admin; reads stay available to members. Own connectors and
+   * personal scope are never gated here.
+   */
+  private async isMemberWriteDenied(
+    access: Awaited<ReturnType<PanabotConnectors['access']>>,
+    connector: DecryptedConnector,
+    crudType: string,
+  ): Promise<boolean> {
+    if (!access.workspaceId || crudType === 'read') return false;
+    if (connector.userId === this.userId) return false;
+    if (access.role === 'owner' || access.role === 'admin') return false;
+    const policy = await new WorkspaceModel(this.db, this.userId).getConnectorMemberManage(
+      access.workspaceId,
+    );
+    return policy === 'admins_only';
+  }
+
   async listConnected(organizationId: string | null) {
-    const workspaceId = await this.workspace(organizationId);
+    const access = await this.access(organizationId);
+    const workspaceId = access.workspaceId;
     const model = new ConnectorModel(this.db, this.userId, workspaceId);
     const connectors = (await model.resolveAll()).filter(connectorTransport);
     if (!connectors.length) return [];
@@ -73,9 +101,23 @@ export class PanabotConnectors {
       this.userId,
       workspaceId,
     ).queryByConnectorIds(connectors.map(({ id }) => id));
+    // QA A04 follow-up: keep write tools out of the listing too under
+    // `admins_only`, matching search() (execution itself is gated in call()).
+    const memberWriteRestricted =
+      workspaceId &&
+      access.role === 'member' &&
+      (await new WorkspaceModel(this.db, this.userId).getConnectorMemberManage(workspaceId)) ===
+        'admins_only';
+    const ownerByConnectorId = new Map(connectors.map((c) => [c.id, c.userId]));
     const grouped = new Map<string, string[]>();
     for (const tool of tools) {
       if (tool.permission === ConnectorToolPermission.disabled) continue;
+      if (
+        memberWriteRestricted &&
+        tool.crudType !== 'read' &&
+        ownerByConnectorId.get(tool.userConnectorId) !== this.userId
+      )
+        continue;
       const list = grouped.get(tool.userConnectorId) ?? [];
       list.push(tool.toolName);
       grouped.set(tool.userConnectorId, list);
@@ -97,7 +139,8 @@ export class PanabotConnectors {
   }
 
   async search(organizationId: string | null, query: string) {
-    const workspaceId = await this.workspace(organizationId);
+    const access = await this.access(organizationId);
+    const workspaceId = access.workspaceId;
     const model = new ConnectorModel(this.db, this.userId, workspaceId);
     const connectors = (await model.resolveAll()).filter(connectorTransport);
     if (!connectors.length) return [];
@@ -107,12 +150,21 @@ export class PanabotConnectors {
       workspaceId,
     ).queryByConnectorIds(connectors.map(({ id }) => id));
     const byId = new Map(connectors.map((connector) => [connector.id, connector]));
+    // QA A04: don't even offer write tools a plain member may not execute
+    // under an `admins_only` workspace policy (own connectors excluded).
+    const memberWriteRestricted =
+      workspaceId &&
+      access.role === 'member' &&
+      (await new WorkspaceModel(this.db, this.userId).getConnectorMemberManage(workspaceId)) ===
+        'admins_only';
     const normalizedQuery = query.toLowerCase().trim();
     const terms = normalizedQuery.split(/[\s_,/-]+/u).filter(Boolean);
     const scored = tools.flatMap((tool) => {
       if (tool.permission === ConnectorToolPermission.disabled) return [];
       const connector = byId.get(tool.userConnectorId);
       if (!connector) return [];
+      if (memberWriteRestricted && tool.crudType !== 'read' && connector.userId !== this.userId)
+        return [];
       const nameText = `${connector.name} ${connector.identifier} ${tool.toolName}`
         .toLowerCase()
         .replaceAll('_', ' ');
@@ -161,7 +213,8 @@ export class PanabotConnectors {
     organizationId: string | null;
     toolId: string;
   }) {
-    const workspaceId = await this.workspace(input.organizationId);
+    const access = await this.access(input.organizationId);
+    const workspaceId = access.workspaceId;
     const tool = await new ConnectorToolModel(this.db, this.userId, workspaceId).findById(
       input.toolId,
     );
@@ -176,6 +229,15 @@ export class PanabotConnectors {
     const connector = await model.findById(tool.userConnectorId);
     const transport = connector && connectorTransport(connector);
     if (!connector || !transport) return { status: 'unavailable' } as const;
+    // QA A04: members under an `admins_only` policy cannot execute writes on
+    // other members' shared connectors (reads and own connectors unaffected).
+    if (await this.isMemberWriteDenied(access, connector, tool.crudType)) {
+      return {
+        connector: connector.name,
+        name: tool.toolName,
+        status: 'forbidden',
+      } as const;
+    }
     if (tool.permission === ConnectorToolPermission.needs_approval && input.approved !== true)
       return {
         connector: connector.name,
