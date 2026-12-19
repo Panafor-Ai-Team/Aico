@@ -108,6 +108,24 @@ describe('isolated native PanaBot sessions', () => {
     expect(() => session.reviewedExcerpt(preview.token)).toThrow('PANABOT_BROWSER_STALE');
   });
 
+  it('QA B02: bot page actions refuse to run while the human holds control', async () => {
+    const { guest, session } = browserFixture();
+    guest.executeJavaScriptInIsolatedWorld.mockResolvedValue('{"ok":true}');
+
+    // Ordinary bot flow (navigate flips owner to human internally) still works.
+    await session.navigate('https://site.test/');
+    await expect(session.click('e1')).resolves.toEqual({ ok: true });
+
+    // Explicit handoff: the bot must not change the page mid-review.
+    session.handoffToHuman('please review the form');
+    await expect(session.click('e1')).rejects.toThrow('PANABOT_BROWSER_HUMAN_CONTROL');
+    await expect(session.fill('e1', 'x')).rejects.toThrow('PANABOT_BROWSER_HUMAN_CONTROL');
+
+    // Handing control back re-enables bot actions.
+    session.control('assistant', true);
+    await expect(session.click('e1')).resolves.toEqual({ ok: true });
+  });
+
   it('mounts once and detaches the native view before closing it', () => {
     const { guest, session, view, window } = browserFixture();
     const bounds = { height: 100, width: 100, x: 20, y: 20 };

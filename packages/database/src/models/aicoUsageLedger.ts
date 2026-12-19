@@ -96,7 +96,7 @@ export interface SettleTokens {
 }
 
 export interface SettleParams {
-  /** Actual raw cost; used only when `reason === 'usage'`. */
+  /** Actual raw cost. Honored for `usage` and `estimate_*` settles (QA M08). */
   chargedRawMicroUsd?: number;
   rawCostMicroUsd?: number | null;
   reason: SettleReason;
@@ -506,6 +506,16 @@ export class AicoUsageLedgerModel {
         return params.chargedRawMicroUsd === undefined
           ? nonNegInt(hold.holdRawMicroUsd)
           : nonNegInt(params.chargedRawMicroUsd);
+      }
+      case 'estimate_no_usage':
+      case 'estimate_error':
+      case 'estimate_aborted': {
+        // QA M08 follow-up: no-usage settlements carry the hooks' estimated
+        // actual (input-only) cost — honor it, capped at the reservation.
+        // No figure keeps the previous full-hold charge (e.g. expiry).
+        return params.chargedRawMicroUsd === undefined
+          ? nonNegInt(hold.holdRawMicroUsd)
+          : Math.min(nonNegInt(hold.holdRawMicroUsd), nonNegInt(params.chargedRawMicroUsd));
       }
       case 'released_rejected':
       case 'not_metered': {

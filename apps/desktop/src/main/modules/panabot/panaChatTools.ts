@@ -58,6 +58,8 @@ const callInput = z.strictObject({
 const toolResult = z.discriminatedUnion('status', [
   z.object({ content: z.string(), status: z.literal('completed') }),
   z.object({ connector: z.string(), name: z.string(), status: z.literal('approval_required') }),
+  // QA A04: workspace policy denied this write for the calling member.
+  z.object({ connector: z.string(), name: z.string(), status: z.literal('forbidden') }),
   z.object({ status: z.enum(['unavailable', 'failed']) }),
 ]);
 

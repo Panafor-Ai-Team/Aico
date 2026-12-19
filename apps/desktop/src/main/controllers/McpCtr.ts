@@ -253,7 +253,7 @@ export default class McpCtr extends ControllerModule {
 
   private get runtime(): DeviceMcpRuntime {
     this.runtimeInstance ??= new DeviceMcpRuntime({
-      clientName: 'lobehub-desktop-mcp-client',
+      clientName: 'panachat-desktop-mcp-client',
       getMediaUrl: (key) => this.fileService.getFileHTTPURL(key),
       logger,
       toolTimeoutMs: getDesktopEnv().MCP_TOOL_TIMEOUT,

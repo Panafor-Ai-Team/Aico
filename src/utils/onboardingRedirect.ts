@@ -17,8 +17,16 @@ export const isSafeRedirectPath = (url: string): boolean =>
  * different origin. Bind safe web paths to the browser's current origin before sending them to the
  * server, while preserving explicit absolute URLs and mobile schemes.
  */
-export const toAbsoluteAuthCallbackUrl = (callbackUrl: string, origin: string): string =>
-  isSafeRedirectPath(callbackUrl) ? new URL(callbackUrl, origin).toString() : callbackUrl;
+export const toAbsoluteAuthCallbackUrl = (callbackUrl: string, origin: string): string => {
+  if (!isSafeRedirectPath(callbackUrl)) return callbackUrl;
+  try {
+    return new URL(callbackUrl, origin).toString();
+  } catch {
+    // Opaque origins report 'null' (and some embeddings pass junk) — keep the
+    // safe relative path instead of throwing on the sign-in path.
+    return callbackUrl;
+  }
+};
 
 /**
  * Auth detours can produce same-origin absolute callback URLs (e.g. the

@@ -187,7 +187,8 @@ describe('UpdaterManager', () => {
     it('should configure autoUpdater properties', async () => {
       await updaterManager.initialize();
 
-      expect(autoUpdater.autoDownload).toBe(false);
+      // QA U04: background download is on (updaterConfig.app.autoDownloadUpdate).
+      expect(autoUpdater.autoDownload).toBe(true);
       expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
       expect(autoUpdater.channel).toBe('stable');
       expect(autoUpdater.allowPrerelease).toBe(false);

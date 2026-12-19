@@ -2325,6 +2325,36 @@ export class AicoOpenRouterKeyService {
     return Math.max(0, Number(budget.usageBaselineMicroUsd ?? 0));
   };
 
+  /**
+   * QA M03: live provider-side remaining allowance (billed µUSD) for a member
+   * key. Outcomes are explicit so callers cannot silently fall back:
+   * - number: provider read succeeded (finite, ≥ 0)
+   * - 'no-key': no per-member key exists (shared/keyless mode — no clamp possible)
+   * - 'read-failed': a key exists but its live allowance could not be read;
+   *   renewal must fail the batch rather than refund unclamped (money safety).
+   */
+  providerRemainingForMember = async (
+    orgMemberId: string,
+  ): Promise<number | 'no-key' | 'read-failed'> => {
+    const budget = await this.orgModel.getMemberBudget(orgMemberId);
+    if (!budget) return 'read-failed';
+    if (!budget.openrouterKeyId) return 'no-key';
+    const info = await this.readFrozenMemberKeyInfo({
+      managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
+      managedKeyProviderId: budget.managedKeyProviderId,
+      openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
+      openrouterKeyId: budget.openrouterKeyId,
+    }).catch(() => null);
+    if (!info) return 'read-failed';
+    try {
+      const bp = await this.billingModel.getUsageMultiplierBp(this.managed.providerId);
+      const remaining = this.computeCycleUsageFromKeyInfo(budget, info, bp).remainingMicroUsd;
+      return Number.isFinite(remaining) && remaining >= 0 ? remaining : 'read-failed';
+    } catch {
+      return 'read-failed';
+    }
+  };
+
   settleMemberPeriod = async (
     orgMemberId: string,
   ): Promise<{

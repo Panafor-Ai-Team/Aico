@@ -34,6 +34,7 @@ vi.mock('react-i18next', async (importOriginal) => ({
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
 const expectLinksToOpenInNewTabs = () => {
@@ -288,6 +289,15 @@ describe('useAuthAgreement', () => {
 
     expect(requestConfirmation).toHaveBeenCalledOnce();
     expect(continueAction).toHaveBeenCalledTimes(2);
+  });
+
+  it('QA A08: acceptance from a previous browser session (localStorage) does not pre-check', () => {
+    localStorage.setItem('lobehub:auth:agreement-accepted:v1', 'true');
+    sessionStorage.clear();
+
+    const visit = renderHook(() => useAuthAgreement(vi.fn()));
+
+    expect(visit.result.current.agreementChecked).toBe(false);
   });
 
   it('should forget persisted consent once the agreement is unchecked', () => {

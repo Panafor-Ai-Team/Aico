@@ -580,6 +580,9 @@ export class PanabotRuntime {
               )
             : Promise.resolve(false);
         let text: string | undefined;
+        // QA B01: set when a turn fails over to the fallback model so the
+        // final answer can say so instead of looking like one execution.
+        let failoverModelUsed: string | undefined;
         const connectedSummary = await this.describeConnectedConnectors(
           worker.scope,
           direct,
@@ -632,9 +635,20 @@ export class PanabotRuntime {
           let { summary } = context;
           if (context.candidates.length) {
             const compaction = prepareCompaction(context.candidates, summary, sanitize);
+            // QA B10: compact with a currently available model, not the run's
+            // original model — it may have been removed since the chat began,
+            // which used to fail summarization silently.
+            const compactionModelId = await resolveAvailablePanabotModel({
+              bot: worker.repo.getBot(run.botId),
+              listModels: (s, sig) => this.model.models(s, sig),
+              repo: worker.repo,
+              requestedModelId: run.model,
+              scope: payer,
+              signal,
+            });
             const response = await this.model.complete(
               payer,
-              run.model,
+              compactionModelId,
               compaction.messages,
               signal,
               {
@@ -813,9 +827,17 @@ export class PanabotRuntime {
               role: 'user',
             });
           }
-          const activeRichOutputTools = questionsAvailable
-            ? richOutputTools
-            : richOutputTools.filter((t) => t.function.name !== 'ask_user_form');
+          const activeRichOutputTools = richOutputTools.filter((t) => {
+            if (t.function.name === 'ask_user_form' && !questionsAvailable) return false;
+            // QA B13: don't offer generation tools in a session that has no
+            // permission to act — the call could only fail downstream.
+            if (
+              permissionGate?.level === 'none' &&
+              (t.function.name === 'generate_image' || t.function.name === 'generate_video')
+            )
+              return false;
+            return true;
+          });
           const activeBrowserAutomationTools = questionsAvailable
             ? browserAutomationTools
             : browserAutomationTools.filter(
@@ -887,6 +909,7 @@ export class PanabotRuntime {
               }
               const previousModelId = activeModelId;
               activeModelId = failoverModel;
+              failoverModelUsed = failoverModel;
               worker.repo.appendRunEvent(run.id, 'model.fallback');
               try {
                 response = await this.model.complete(
@@ -937,6 +960,21 @@ export class PanabotRuntime {
             throw new Error(turn === lastTurn ? 'PANABOT_TOOL_LIMIT' : 'PANABOT_TOOL_INPUT');
           if (!response.calls.length) {
             text = response.text;
+            if (failoverModelUsed) {
+              text += `\n\n[continued with fallback model: ${failoverModelUsed}]`;
+            }
+            // QA B11/B12: output-cap stops are accepted as complete by the
+            // stream layer; mark them so a clipped answer is never shown
+            // as a whole response.
+            if (
+              response.finishReason === 'length' ||
+              response.finishReason === 'max_tokens' ||
+              response.finishReason === 'max_output_tokens' ||
+              response.finishReason === 'model_length'
+            ) {
+              text += '\n\n… [response truncated — output limit reached; ask to continue]';
+              worker.repo.appendRunEvent(run.id, 'response.truncated');
+            }
             break;
           }
           // Preserve an initial user-facing preamble across intermediate tool turns;
@@ -2142,6 +2180,8 @@ export class PanabotRuntime {
               : []),
             ...(workspaceDir ? [`Agent local workspace directory: ${workspaceDir}`] : []),
             'Use find_panachat_connectors and use_panachat_connector to interact with the user’s connected external accounts (GitHub, Slack, Gmail, Linear, etc.). In direct chat, use connectionScope "personal" for personal accounts even when billing an organization wallet.',
+            // QA C02: never upgrade a non-success tool result into a success claim.
+            'Only claim an action succeeded when its tool result explicitly confirms it. A busy, unavailable or empty result means it did not happen — say so plainly and offer the next step instead of inventing success.',
             ...(connectedSummary ? [connectedSummary] : []),
             ...(agentMemories.length ? ['Saved agent memories:\n' + agentMemories.join('\n')] : []),
             ...(channelMemories.length

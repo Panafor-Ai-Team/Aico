@@ -401,7 +401,16 @@ describe('createManagedBillingHooks', () => {
       const payload = chatPayload();
       await hooks.beforeChat!(payload);
       await hooks.onChatFinal!(data as never, { payload });
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', { reason });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({ chargedRawMicroUsd: expect.any(Number), reason }),
+      );
+      // QA M08: no-usage settlements charge the estimated input cost, never
+      // the full worst-case reservation.
+      const settled = deps.ledger.settleHold.mock.calls[0][1] as { chargedRawMicroUsd?: number };
+      const held = (deps.ledger.placeHold.mock.calls[0][0] as { holdRawMicroUsd: number })
+        .holdRawMicroUsd;
+      expect(settled.chargedRawMicroUsd).toBeLessThan(held);
     });
 
     it('releases an upstream rejection and charges other errors', async () => {
@@ -416,9 +425,13 @@ describe('createManagedBillingHooks', () => {
       const failed = chatPayload();
       await hooks.beforeChat!(failed);
       await hooks.onChatError!({ status: 500 } as never, { payload: failed });
-      expect(deps.ledger.settleHold).toHaveBeenLastCalledWith('uhld_1', {
-        reason: 'estimate_error',
-      });
+      expect(deps.ledger.settleHold).toHaveBeenLastCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_error',
+        }),
+      );
     });
 
     it('does nothing on an error without a hold', async () => {
@@ -440,7 +453,13 @@ describe('createManagedBillingHooks', () => {
       const payload = chatPayload();
       await hooks.beforeChat!(payload);
       await hooks.beforeChat!(payload);
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', { reason: 'estimate_error' });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_error',
+        }),
+      );
       expect(deps.ledger.placeHold).toHaveBeenCalledTimes(2);
     });
 
@@ -465,7 +484,13 @@ describe('createManagedBillingHooks', () => {
       await vi.advanceTimersByTimeAsync(ABORT_SETTLE_DELAY_MS - 1);
       expect(deps.ledger.settleHold).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(1);
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', { reason: 'estimate_aborted' });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_aborted',
+        }),
+      );
     });
 
     it('does not settle twice when the stream finalizes after an abort', async () => {
@@ -479,9 +504,13 @@ describe('createManagedBillingHooks', () => {
       await hooks.onChatFinal!({ text: '' }, { payload });
       await vi.advanceTimersByTimeAsync(ABORT_SETTLE_DELAY_MS * 2);
       expect(deps.ledger.settleHold).toHaveBeenCalledTimes(1);
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', {
-        reason: 'estimate_no_usage',
-      });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_no_usage',
+        }),
+      );
     });
 
     it('handles a signal that is already aborted', async () => {
@@ -490,7 +519,13 @@ describe('createManagedBillingHooks', () => {
       controller.abort();
       await build().beforeChat!(chatPayload(), { signal: controller.signal });
       await vi.advanceTimersByTimeAsync(ABORT_SETTLE_DELAY_MS);
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', { reason: 'estimate_aborted' });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_aborted',
+        }),
+      );
     });
   });
 
@@ -558,7 +593,13 @@ describe('createManagedBillingHooks', () => {
       await hooks.onGenerateObjectError!({ status: 500 } as never, { payload });
       await hooks.onGenerateObjectComplete!({ latencyMs: 1, success: false }, { payload });
       expect(deps.ledger.settleHold).toHaveBeenCalledTimes(1);
-      expect(deps.ledger.settleHold).toHaveBeenCalledWith('uhld_1', { reason: 'estimate_error' });
+      expect(deps.ledger.settleHold).toHaveBeenCalledWith(
+        'uhld_1',
+        expect.objectContaining({
+          chargedRawMicroUsd: expect.any(Number),
+          reason: 'estimate_error',
+        }),
+      );
     });
 
     it('settles embeddings from usage', async () => {

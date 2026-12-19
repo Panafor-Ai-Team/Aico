@@ -2,7 +2,6 @@
 
 import SiDiscord from '@icons-pack/react-simple-icons/icons/SiDiscord';
 import SiGithub from '@icons-pack/react-simple-icons/icons/SiGithub';
-import SiRss from '@icons-pack/react-simple-icons/icons/SiRss';
 import SiX from '@icons-pack/react-simple-icons/icons/SiX';
 import SiYoutube from '@icons-pack/react-simple-icons/icons/SiYoutube';
 import { BRANDING_EMAIL, getLocalizedBrandingName, SOCIAL_URL } from '@lobechat/business-const';
@@ -14,7 +13,7 @@ import * as stylex from '@stylexjs/stylex';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { BLOG, mailTo, OFFICIAL_SITE, PRIVACY_URL, TERMS_URL } from '@/const/url';
+import { mailTo, OFFICIAL_SITE, PRIVACY_URL, TERMS_URL } from '@/const/url';
 import { densityTokens } from '@/styles/density.stylex';
 
 import AboutList from './AboutList';
@@ -36,14 +35,9 @@ const About = memo<{ mobile?: boolean }>(({ mobile }) => {
 
   // SOCIAL_URL entries are undefined unless a deployment configures them, so
   // filter before rendering — an unbranded build must not show dead links to
-  // upstream's social accounts.
+  // upstream's social accounts. No blog item: there is no /blog page in this
+  // deployment, so the old link only led to a 404 (QA U06).
   const socialItems = [
-    {
-      href: BLOG,
-      icon: SiRss,
-      label: t('blog'),
-      value: 'blog',
-    },
     {
       href: SOCIAL_URL.github,
       icon: SiGithub,

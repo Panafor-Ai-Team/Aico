@@ -84,12 +84,19 @@ describe('allocateMemberCredit cap decrease below consumed spend (QA M04)', () =
       .where(eq(memberBudgets.orgMemberId, member.id));
 
     // Manager lowers the monthly cap to $1.
-    await orgModel.allocateMemberCredit({
+    const allocated = await orgModel.allocateMemberCredit({
       createdByUserId: ownerId,
       orgId: org.id,
       orgMemberId: member.id,
       period: 'monthly',
       periodAmountMicroUsd: usd(1),
+    });
+
+    // QA M05/M06: the receipt states requested vs actually applied amounts.
+    expect(allocated.transaction?.metadata).toMatchObject({
+      effectivePeriodAmountMicroUsd: usd(4),
+      requestedPeriod: 'monthly',
+      requestedPeriodAmountMicroUsd: usd(1),
     });
 
     const budget = await readBudget(member.id);

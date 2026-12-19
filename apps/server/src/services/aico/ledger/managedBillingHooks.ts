@@ -50,6 +50,8 @@ export const ABORT_SETTLE_DELAY_MS = 5000;
 
 interface Handle {
   abortCleanup?: () => void;
+  /** Estimated input tokens captured at hold time, for no-usage settlements. */
+  estInput: number;
   finalizing: boolean;
   holdId: string;
   holdRaw: number;
@@ -205,6 +207,24 @@ export const createManagedBillingHooks = (params: {
     }
   };
 
+  /**
+   * QA M08: when no usage was reported, charge the estimated actual input
+   * cost instead of finalizing the full worst-case reservation. Shadow mode
+   * keeps the previous reason-only settlement (it moves no money).
+   */
+  const settleEstimated = (handle: Handle, reason: SettleParams['reason']) => {
+    if (enforce && handle.rates) {
+      const raw = rawCostMicroUsd(handle.rates, {
+        completion: 0,
+        prompt: handle.estInput,
+        reasoning: 0,
+        total: handle.estInput,
+      });
+      return settle(handle, { chargedRawMicroUsd: raw, rawCostMicroUsd: raw, reason });
+    }
+    return settle(handle, { reason });
+  };
+
   interface PlaceArgs {
     estInput: number;
     maxOutput: number;
@@ -274,7 +294,14 @@ export const createManagedBillingHooks = (params: {
 
       if (!result.ok) throw refusalError(result.refusal);
 
-      return { finalizing: false, holdId: result.holdId, holdRaw, rates, settled: false };
+      return {
+        estInput: args.estInput,
+        finalizing: false,
+        holdId: result.holdId,
+        holdRaw,
+        rates,
+        settled: false,
+      };
     } catch (error) {
       if (error instanceof AicoManagedPolicyError) throw error;
       console.error('[aico-ledger] placing hold failed', {
@@ -320,7 +347,7 @@ export const createManagedBillingHooks = (params: {
         ttlSeconds: cfg.holdTtlSeconds,
         wouldRefuse: Boolean(refuseReason),
       });
-      return { finalizing: false, holdId, holdRaw, rates, settled: false };
+      return { estInput: args.estInput, finalizing: false, holdId, holdRaw, rates, settled: false };
     } catch (error) {
       console.warn('[aico-ledger] shadow hold failed', {
         message: (error as Error)?.message,
@@ -335,7 +362,7 @@ export const createManagedBillingHooks = (params: {
     args: Omit<PlaceArgs, 'rates'> & { rates: ManagedModelRates | null },
   ): Promise<Handle | null> => {
     const previous = handles.get(args.payload);
-    if (previous && !previous.settled) await settle(previous, { reason: 'estimate_error' });
+    if (previous && !previous.settled) await settleEstimated(previous, 'estimate_error');
 
     if (!args.rates) {
       if (enforce) throw policyError('MODEL_PRICING_UNAVAILABLE');
@@ -359,8 +386,7 @@ export const createManagedBillingHooks = (params: {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const onAbort = () => {
       timer = setTimeout(() => {
-        if (!handle.finalizing && !handle.settled)
-          void settle(handle, { reason: 'estimate_aborted' });
+        if (!handle.finalizing && !handle.settled) void settleEstimated(handle, 'estimate_aborted');
       }, ABORT_SETTLE_DELAY_MS);
       (timer as { unref?: () => void }).unref?.();
     };
@@ -388,7 +414,7 @@ export const createManagedBillingHooks = (params: {
 
     const tokens = mapUsage(data.usage);
     if (!tokens || !handle.rates) {
-      await settle(handle, { reason: data.failed ? 'estimate_error' : 'estimate_no_usage' });
+      await settleEstimated(handle, data.failed ? 'estimate_error' : 'estimate_no_usage');
       return;
     }
 
@@ -422,9 +448,13 @@ export const createManagedBillingHooks = (params: {
   const fail = async (handle: Handle | undefined, error: unknown) => {
     if (!handle || handle.settled) return;
     handle.finalizing = true;
-    await settle(handle, {
-      reason: isUpstreamRejection(error) ? 'released_rejected' : 'estimate_error',
-    });
+    if (isUpstreamRejection(error)) {
+      await settle(handle, { reason: 'released_rejected' });
+    } else {
+      // QA M08: non-rejection failures without usage charge the estimated
+      // input cost, not the full reservation.
+      await settleEstimated(handle, 'estimate_error');
+    }
   };
 
   const notMetered = async (operation: HoldOperation, modelId: string) => {

@@ -7,6 +7,9 @@ const mockNavigate = vi.hoisted(() => vi.fn());
 const mockSearchParamsGet = vi.hoisted(() => vi.fn().mockReturnValue(null));
 const mockPhoneSendOtp = vi.hoisted(() => vi.fn());
 const mockPhoneVerify = vi.hoisted(() => vi.fn());
+const mockGetSession = vi.hoisted(() =>
+  vi.fn(async () => ({ data: { session: { id: 's1' }, user: { id: 'u1' } } })),
+);
 const mockMessageError = vi.hoisted(() => vi.fn());
 const mockMessageSuccess = vi.hoisted(() => vi.fn());
 const mockSignInSocial = vi.hoisted(() => vi.fn());
@@ -44,6 +47,7 @@ vi.mock('@lobehub/ui', () => ({
 }));
 
 vi.mock('@/libs/better-auth/auth-client', () => ({
+  getSession: mockGetSession,
   phoneNumber: {
     sendOtp: mockPhoneSendOtp,
     verify: mockPhoneVerify,
@@ -768,6 +772,24 @@ describe('useSignIn', () => {
         phoneNumber: '+989121234567',
       });
       expect(window.location.href).toBe('/onboarding');
+    });
+
+    it('QA A06: does not redirect when OTP verification produced no session', async () => {
+      mockPhoneSendOtp.mockResolvedValue({ error: null });
+      mockPhoneVerify.mockResolvedValue({ error: null });
+      mockGetSession.mockResolvedValueOnce({ data: null });
+
+      const { result } = renderHook(() => useSignIn());
+
+      await act(async () => {
+        await result.current.handleSendPhoneOtp({ phoneNumber: '09121234567' });
+      });
+      await act(async () => {
+        await result.current.handleVerifyPhoneOtp({ code: '123456' });
+      });
+
+      expect(mockMessageError).toHaveBeenCalledWith('betterAuth.signin.error');
+      expect(window.location.href).not.toBe('/onboarding');
     });
 
     it('should thread callbackUrl through the onboarding redirect', async () => {

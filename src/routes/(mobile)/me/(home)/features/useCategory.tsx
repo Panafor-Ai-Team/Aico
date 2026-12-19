@@ -56,17 +56,21 @@ export const useCategory = () => {
     },
   ];
 
-  const getDesktopApp: CellProps[] = [
-    {
-      icon: Download,
-      key: 'get-desktop-app',
-      label: t('getDesktopApp'),
-      onClick: () => window.open(downloadUrl, '__blank'),
-    },
-    {
-      type: 'divider',
-    },
-  ];
+  // QA U05: no store build exists to offer on iOS/Android (mobile is the web
+  // app), so don't show a "get the app" cell that loops back to this site.
+  const getDesktopApp: CellProps[] = downloadUrl
+    ? [
+        {
+          icon: Download,
+          key: 'get-desktop-app',
+          label: t('getDesktopApp'),
+          onClick: () => window.open(downloadUrl, '__blank'),
+        },
+        {
+          type: 'divider',
+        },
+      ]
+    : [];
 
   const helps: CellProps[] = [
     showCloudPromotion && {

@@ -210,11 +210,16 @@ export const AES_GCM_URL = 'https://datatracker.ietf.org/doc/html/draft-ietf-avt
 export const BASE_PROVIDER_DOC_URL = urlJoin(GITHUB, 'blob/canary/docs/usage/providers');
 export const CHANGELOG_URL = CHANGELOG_PATH;
 
+/**
+ * Download targets. There are no store builds (mobile is the web app itself,
+ * per D-017), so the mobile/store entries stay empty and callers must hide
+ * their buttons instead of linking back to the same site (QA U05).
+ */
 export const DOWNLOAD_URL = {
-  android: APP_ORIGIN,
+  android: '',
   default: RELEASES_URL,
-  ios: APP_ORIGIN,
-  mobile: APP_ORIGIN,
+  ios: '',
+  mobile: '',
 } as const;
 
 export const channelDocUrl = (platform: string) => urlJoin(USAGE_DOCUMENTS, 'channels', platform);

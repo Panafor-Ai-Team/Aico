@@ -84,9 +84,13 @@ const AppsPage = () => {
                 {t('apps.mobile.desc')}
               </Text>
               <div className={styles.ctaRow}>
-                <Button onClick={() => openExternal(DOWNLOAD_URL.mobile)}>
-                  {t('apps.mobile.cta')}
-                </Button>
+                {/* QA U05: no store build exists; don't offer a button that
+                    just reopens this same site. */}
+                {DOWNLOAD_URL.mobile && (
+                  <Button onClick={() => openExternal(DOWNLOAD_URL.mobile)}>
+                    {t('apps.mobile.cta')}
+                  </Button>
+                )}
               </div>
             </div>
             <MobileScene />
