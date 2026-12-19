@@ -104,6 +104,12 @@ ship_image() {
   log "$ref loaded on the host in $((SECONDS - start))s"
 }
 
+free_runner_disk_space() {
+  [[ "${GITHUB_ACTIONS:-}" == true ]] || return 0
+  log "Freeing GitHub Actions runner disk space before SSH image transfer"
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/az /opt/hostedtoolcache/CodeQL
+}
+
 ship_images() {
   local mode="$IMAGE_TRANSFER"
   if [[ "$mode" == auto ]]; then
@@ -117,6 +123,7 @@ ship_images() {
     log "Host pulls the images from the registry"
     return 0
   fi
+  free_runner_disk_space
   ship_image "$IMAGE"
   if [[ -n "${CONTROL_PLANE_IMAGE:-}" ]]; then
     ship_image "$CONTROL_PLANE_IMAGE"
