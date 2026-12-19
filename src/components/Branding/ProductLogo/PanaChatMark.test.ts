@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { inflateSync } from 'node:zlib';
 
 import { describe, expect, it } from 'vitest';
 
@@ -10,6 +11,51 @@ import {
 } from './PanaChatMark';
 
 const REPO_ROOT = path.resolve(__dirname, '../../../..');
+
+const decodeRgbaPng = (buffer: Buffer) => {
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  const colorType = buffer.readUInt8(25);
+  expect(colorType).toBe(6); // RGBA
+
+  const idatChunks: Buffer[] = [];
+  let offset = 8;
+  while (offset < buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.subarray(offset + 4, offset + 8).toString('ascii');
+    if (type === 'IDAT') idatChunks.push(buffer.subarray(offset + 8, offset + 8 + length));
+    offset += 12 + length;
+  }
+
+  const raw = inflateSync(Buffer.concat(idatChunks));
+  const stride = width * 4;
+  const pixels = Buffer.alloc(height * stride);
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const rowStart = y * (stride + 1) + 1;
+    const outStart = y * stride;
+    for (let x = 0; x < stride; x++) {
+      const val = raw[rowStart + x];
+      const left = x >= 4 ? pixels[outStart + x - 4] : 0;
+      const up = y > 0 ? pixels[outStart - stride + x] : 0;
+      const upLeft = x >= 4 && y > 0 ? pixels[outStart - stride + x - 4] : 0;
+      let recon = val;
+      if (filter === 1) recon = (val + left) & 0xff;
+      else if (filter === 2) recon = (val + up) & 0xff;
+      else if (filter === 3) recon = (val + ((left + up) >> 1)) & 0xff;
+      else if (filter === 4) {
+        const p = left + up - upLeft;
+        const pa = Math.abs(p - left);
+        const pb = Math.abs(p - up);
+        const pc = Math.abs(p - upLeft);
+        const pr = pa <= pb && pa <= pc ? left : pb <= pc ? up : upLeft;
+        recon = (val + pr) & 0xff;
+      }
+      pixels[outStart + x] = recon;
+    }
+  }
+  return { height, pixels, width };
+};
 
 describe('PanaChat brand mark & loading shells', () => {
   it('uses paper arches + amber core on dark surfaces and single-color ink on light surfaces', () => {
@@ -72,5 +118,62 @@ describe('PanaChat brand mark & loading shells', () => {
     );
     const appIcon192 = readFileSync(path.join(REPO_ROOT, 'public/app-icons/icon-192x192.png'));
     expect(desktopBrandIcon.equals(appIcon192)).toBe(true);
+  });
+
+  it('ships tight-framed, background-free SVG and raster website favicons', () => {
+    for (const file of [
+      'public/favicon.svg',
+      'public/favicon-progress.svg',
+      'public/favicon-done.svg',
+      'public/favicon-error.svg',
+    ]) {
+      const svg = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+      expect(svg).toContain('viewBox="10 6 236 236"');
+      expect(svg).not.toContain('<rect');
+    }
+
+    for (const file of ['public/favicon-16x16.png', 'public/favicon-32x32.png']) {
+      const { width, height, pixels } = decodeRgbaPng(readFileSync(path.join(REPO_ROOT, file)));
+      const alphaAt = (x: number, y: number) => pixels[(y * width + x) * 4 + 3];
+
+      // All four corners must be fully transparent (no background tile)
+      expect([
+        alphaAt(0, 0),
+        alphaAt(width - 1, 0),
+        alphaAt(0, height - 1),
+        alphaAt(width - 1, height - 1),
+      ]).toEqual([0, 0, 0, 0]);
+
+      // Visible mark must fill almost the entire canvas width for small-tab legibility
+      let minX = width;
+      let maxX = -1;
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          if (alphaAt(x, y) > 0) {
+            minX = Math.min(minX, x);
+            maxX = Math.max(maxX, x);
+          }
+        }
+      }
+      expect((maxX - minX + 1) / width).toBeGreaterThanOrEqual(0.9);
+    }
+  });
+
+  it.each([
+    'index.html',
+    'index.mobile.html',
+    'index.auth.html',
+    'index.workbench.html',
+    'apps/share/index.html',
+    'apps/workbench/index.html',
+    'apps/auth/app/root.tsx',
+    'apps/share/app/root.tsx',
+  ])('%s lists the SVG favicon after the ICO fallback so browsers prefer SVG', (file) => {
+    const content = readFileSync(path.join(REPO_ROOT, file), 'utf8');
+    const icoIndex = content.indexOf('/favicon.ico');
+    const svgIndex = content.indexOf('/favicon.svg');
+
+    expect(icoIndex).toBeGreaterThan(-1);
+    expect(svgIndex).toBeGreaterThan(icoIndex);
   });
 });

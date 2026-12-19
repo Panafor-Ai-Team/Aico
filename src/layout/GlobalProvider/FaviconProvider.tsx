@@ -41,50 +41,47 @@ const stateToFileName: Record<FaviconState, string> = {
   progress: '-progress',
 };
 
-const getFaviconPath = (state: FaviconState, isDev: boolean, size?: '32x32'): string => {
+export const getFaviconPath = (state: FaviconState, isDev: boolean, size?: '32x32'): string => {
   const devSuffix = isDev ? '-dev' : '';
   const stateSuffix = stateToFileName[state];
   const sizeSuffix = size ? `-${size}` : '';
   return `/favicon${sizeSuffix}${stateSuffix}${devSuffix}.ico`;
 };
 
-const updateFaviconDOM = (state: FaviconState, isDev: boolean) => {
+export const getSvgFaviconPath = (state: FaviconState): string => {
+  const stateSuffix = stateToFileName[state];
+  return `/favicon${stateSuffix}.svg`;
+};
+
+export const updateFaviconDOM = (state: FaviconState, isDev: boolean) => {
   if (typeof document === 'undefined') return;
 
   const head = document.head;
   const existingLinks = document.querySelectorAll<HTMLLinkElement>(
     'link[rel="icon"], link[rel="shortcut icon"]',
   );
+  const version = Date.now();
 
-  if (existingLinks.length === 0) {
-    // No favicon links found — create them
-    const iconLink = document.createElement('link');
-    iconLink.rel = 'icon';
-    iconLink.href = `${getFaviconPath(state, isDev)}?v=${Date.now()}`;
-    head.append(iconLink);
+  // Remove existing favicon links and re-append in canonical order:
+  // ICO fallbacks first, scalable theme-aware SVG last so modern browsers always pick SVG.
+  existingLinks.forEach((link) => link.remove());
 
-    const shortcutLink = document.createElement('link');
-    shortcutLink.rel = 'shortcut icon';
-    shortcutLink.href = `${getFaviconPath(state, isDev, '32x32')}?v=${Date.now()}`;
-    head.append(shortcutLink);
-    return;
-  }
+  const icoLink = document.createElement('link');
+  icoLink.rel = 'icon';
+  icoLink.sizes = '32x32';
+  icoLink.href = `${getFaviconPath(state, isDev)}?v=${version}`;
+  head.append(icoLink);
 
-  // Remove existing favicon links and create new ones to bust cache
-  existingLinks.forEach((link) => {
-    const oldHref = link.href;
-    const is32 = oldHref.includes('32x32');
-    const rel = link.rel;
+  const shortcutLink = document.createElement('link');
+  shortcutLink.rel = 'shortcut icon';
+  shortcutLink.href = `${getFaviconPath(state, isDev, '32x32')}?v=${version}`;
+  head.append(shortcutLink);
 
-    // Remove old link
-    link.remove();
-
-    // Create new link with cache-busting query param
-    const newLink = document.createElement('link');
-    newLink.rel = rel;
-    newLink.href = `${getFaviconPath(state, isDev, is32 ? '32x32' : undefined)}?v=${Date.now()}`;
-    head.append(newLink);
-  });
+  const svgLink = document.createElement('link');
+  svgLink.rel = 'icon';
+  svgLink.type = 'image/svg+xml';
+  svgLink.href = `${getSvgFaviconPath(state)}?v=${version}`;
+  head.append(svgLink);
 };
 
 export const FaviconProvider = memo<{ children: ReactNode }>(({ children }) => {
