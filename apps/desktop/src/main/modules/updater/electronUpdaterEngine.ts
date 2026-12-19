@@ -58,5 +58,8 @@ export const electronUpdaterEngine: UpdateEngine = {
   on: (event, listener) => {
     autoUpdater.on(event, listener as (...args: any[]) => void);
   },
-  quitAndInstall: () => autoUpdater.quitAndInstall(true, true),
+  // `isSilent = false` launches the interactive installer wizard directly on
+  // Windows (NSIS `oneClick: false`); `isForceRunAfter = true` relaunches the
+  // app once installation completes. Linux package/AppImage updaters ignore `isSilent`.
+  quitAndInstall: () => autoUpdater.quitAndInstall(false, true),
 };

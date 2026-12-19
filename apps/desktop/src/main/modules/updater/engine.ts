@@ -11,7 +11,7 @@ export interface UpdateEngineEvents {
   'update-not-available': [AppUpdateInfo];
 }
 
-export type UpdateEngineKind = 'electron-updater' | 'sparkle';
+export type UpdateEngineKind = 'electron-updater' | 'mac-dmg' | 'sparkle';
 
 export interface UpdateEngine {
   checkForUpdates: () => Promise<unknown>;
