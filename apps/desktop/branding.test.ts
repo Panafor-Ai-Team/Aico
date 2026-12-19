@@ -39,8 +39,9 @@ describe('desktop branding', () => {
   it('ships our mark in the shell and keeps recovery windows on the product brand', async () => {
     const load = (path: string) => readFile(new URL('./shell/' + path, import.meta.url), 'utf8');
     const page = await load('update/index.html');
-    expect(page).toContain('brand-icon.png');
+    expect(page).toContain('brand-mark.svg');
     expect(config.files).toContain('resources/brand-icon.png');
+    expect(config.files).toContain('resources/brand-mark.svg');
     for (const file of ['main.js', 'rescue/index.js', 'update/index.js', 'update/index.html']) {
       expect(await load(file)).not.toMatch(/\bLobe(?:Chat|Hub|AI)?\b/);
     }
@@ -80,16 +81,20 @@ describe('desktop branding', () => {
   });
 
   it('uses the product logo on the native splash and offline pages', async () => {
-    const [nativeLogo, productLogo, splash, offline] = await Promise.all([
+    const [nativeLogo, productLogo, brandMark, splash, offline] = await Promise.all([
       readFile(new URL('./resources/brand-icon.png', import.meta.url)),
       readFile(new URL('../../public/app-icons/icon-192x192.png', import.meta.url)),
+      readFile(new URL('./resources/brand-mark.svg', import.meta.url), 'utf8'),
       readFile(new URL('./resources/splash.html', import.meta.url), 'utf8'),
       readFile(new URL('./resources/error.html', import.meta.url), 'utf8'),
     ]);
     expect(nativeLogo.equals(productLogo)).toBe(true);
+    expect(brandMark).toContain('viewBox="10 6 236 236"');
+    expect(brandMark).toContain('prefers-color-scheme:dark');
+    expect(brandMark).not.toContain('<rect');
     for (const page of [splash, offline]) {
       expect(page).toContain('alt="Panachat"');
-      expect(page).toContain('src="./brand-icon.png"');
+      expect(page).toContain('src="./brand-mark.svg"');
       expect(page).not.toMatch(/\b(?:lobe(?:hub|chat)?|openrouter|cheapvibecode|cvc)\b/i);
     }
   });

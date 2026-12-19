@@ -117,12 +117,12 @@ export const PanaChatMark = memo<PanaChatMarkProps>(
         height={size}
         role={ariaHidden ? undefined : 'img'}
         style={{ ...svgProps.style, ...style }}
-        viewBox={isTile ? '0 0 320 320' : '0 0 328 328'}
+        viewBox={isTile ? '0 0 320 320' : '0 0 264 264'}
         width={size}
         xmlns={'http://www.w3.org/2000/svg'}
       >
         {isTile && <rect fill={PANACHAT_BRAND_COLORS.amber} height={320} rx={60} width={320} />}
-        <g transform={isTile ? 'translate(32 36)' : 'translate(36 40)'}>
+        <g transform={isTile ? 'translate(32 36)' : 'translate(4 8)'}>
           <path
             d={PANACHAT_OUTER_ARCH_D}
             fill={'none'}

@@ -371,6 +371,7 @@ const config = {
   files: [
     'shell/**',
     'resources/brand-icon.png',
+    'resources/brand-mark.svg',
     '!shell/__tests__',
     ...(useSparkle ? ['!shell/rescue/electron-updater.cjs'] : []),
     'package.json',

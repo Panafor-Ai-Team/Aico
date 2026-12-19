@@ -136,7 +136,7 @@ const WindowsAppMenu = memo(() => {
           title={t('navigation.appMenu')}
         >
           <span className={styles.logo}>
-            <ProductLogo size={16} type={'mono'} />
+            <ProductLogo size={20} type={'mono'} />
             <ChevronDown aria-hidden className={styles.chevron} size={12} />
           </span>
         </Tooltip>
