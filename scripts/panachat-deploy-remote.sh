@@ -898,12 +898,36 @@ cmd_deploy() {
     err "A pre-deploy backup is required on canary"
     exit 1
   fi
-  run_backup || { err "Pre-deploy backup failed. Leaving both slots untouched."; exit 1; }
-
-  # Both images first: a registry failure must abort before the infra .env or
-  # any slot changes, so chat and the control plane stay on one release.
-  pull_with_retry "$image"
-  pull_control_plane_image
+  # Pull both images while the pre-deploy backup runs: a pull only touches
+  # the local image store, and no slot starts (migrations included) until
+  # the backup and both pulls have succeeded. A registry failure must abort
+  # before the infra .env or any slot changes, so chat and the control
+  # plane stay on one release.
+  pull_with_retry "$image" &
+  local app_pull_pid=$!
+  local cp_pull_pid=""
+  if [[ -n "${PANACHAT_CONTROL_PLANE_IMAGE:-}" ]]; then
+    ( pull_with_retry "$PANACHAT_CONTROL_PLANE_IMAGE" ) &
+    cp_pull_pid=$!
+  fi
+  if ! run_backup; then
+    kill "$app_pull_pid" ${cp_pull_pid:+"$cp_pull_pid"} 2>/dev/null || true
+    err "Pre-deploy backup failed. Leaving both slots untouched."
+    exit 1
+  fi
+  if ! wait "$app_pull_pid"; then
+    err "App image pull failed. Leaving both slots untouched."
+    exit 1
+  fi
+  if [[ -n "$cp_pull_pid" ]]; then
+    if ! wait "$cp_pull_pid"; then
+      err "Control-plane image pull failed. Leaving both slots untouched."
+      exit 1
+    fi
+    # Set here, in the parent shell: the background subshell's copy is lost,
+    # and deploy_control_plane must not pull the same image a second time.
+    CONTROL_PLANE_PULLED="$PANACHAT_CONTROL_PLANE_IMAGE"
+  fi
   check_panaken_images "$image" "${PANACHAT_CONTROL_PLANE_IMAGE:-}" || exit 1
   check_permission_transition "$active_svc" "$image" || exit 1
 
