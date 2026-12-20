@@ -22,10 +22,11 @@
 #   RUSTFS_VOLUME_NAME     default panachat_rustfs_data
 #   RUSTFS_CONTAINER       default <POSTGRES_CONTAINER prefix>-rustfs (lobe-rustfs, panachat-rustfs)
 #   PANACHAT_BACKUP_DOCKER_TIMEOUT=900  seconds before a hung docker exec/run is killed
-#   PANACHAT_KEEP_DAILY_DAYS=14
-#   PANACHAT_KEEP_WEEKLY_DAYS=56
-#   PANACHAT_KEEP_MONTHLY_DAYS=365
-#   PANACHAT_KEEP_PREDEPLOY=5
+#   PANACHAT_KEEP_DAILY=7        newest daily dumps kept
+#   PANACHAT_KEEP_WEEKLY=4       newest Sunday daily dumps kept (extra)
+#   PANACHAT_KEEP_MONTHLY=2      newest 1st-of-month daily dumps kept (extra)
+#   PANACHAT_KEEP_PREDEPLOY=5    newest pre-deploy dumps kept
+#   PANACHAT_KEEP_MANUAL=2       newest manual dumps kept
 #   MOZ_SKIP_BACKUP=1              no-op exit 0 (used by moz)
 #   MOZ_ALLOW_EMPTY_BACKUP=1       allow dump when live users=0 but fingerprint>0,
 #                                  or when Postgres is down but fingerprint has users
@@ -45,10 +46,11 @@ POSTGRES_VOLUME_NAME="${POSTGRES_VOLUME_NAME:-panachat_postgres_data}"
 RUSTFS_VOLUME_NAME="${RUSTFS_VOLUME_NAME:-panachat_rustfs_data}"
 LOBE_DB_NAME="${LOBE_DB_NAME:-lobechat}"
 
-KEEP_DAILY_DAYS="${PANACHAT_KEEP_DAILY_DAYS:-14}"
-KEEP_WEEKLY_DAYS="${PANACHAT_KEEP_WEEKLY_DAYS:-56}"
-KEEP_MONTHLY_DAYS="${PANACHAT_KEEP_MONTHLY_DAYS:-365}"
+KEEP_DAILY="${PANACHAT_KEEP_DAILY:-7}"
+KEEP_WEEKLY="${PANACHAT_KEEP_WEEKLY:-4}"
+KEEP_MONTHLY="${PANACHAT_KEEP_MONTHLY:-2}"
 KEEP_PREDEPLOY="${PANACHAT_KEEP_PREDEPLOY:-5}"
+KEEP_MANUAL="${PANACHAT_KEEP_MANUAL:-2}"
 
 REASON="manual"
 DO_INSTALL_CRON=0
@@ -89,11 +91,12 @@ Postgres / Redis / RustFS storage (moz local):
   RustFS volume:   ${RUSTFS_VOLUME_NAME}
   Fingerprint:     \$PANACHAT_DATA_DIR/.moz-db-fingerprint
 
-Retention (one dump job; keepers from the same files):
-  daily:      last ${KEEP_DAILY_DAYS} days
-  weekly:     Sunday dumps up to ${KEEP_WEEKLY_DAYS} days
-  monthly:    1st-of-month dumps up to ${KEEP_MONTHLY_DAYS} days
-  pre-deploy: last ${KEEP_PREDEPLOY} pre-deploy dumps (always)
+Retention (count-based per reason; keepers from the same files):
+  daily:      newest ${KEEP_DAILY} daily dumps
+  weekly:     newest ${KEEP_WEEKLY} Sunday daily dumps (extra)
+  monthly:    newest ${KEEP_MONTHLY} 1st-of-month daily dumps (extra)
+  pre-deploy: newest ${KEEP_PREDEPLOY} pre-deploy dumps
+  manual:     newest ${KEEP_MANUAL} manual dumps
 
 Skip: MOZ_SKIP_BACKUP=1
 EOF
@@ -181,7 +184,9 @@ mkdir -p "$PANACHAT_BACKUP_DIR"
 install_cron() {
   local script="$ROOT/scripts/panachat-backup.sh"
   local log="$PANACHAT_BACKUP_DIR/backup.log"
-  local line="0 3 * * * $script --reason daily >>$log 2>&1"
+  # Capture the effective dirs/env: bare defaults (~/.local/share) are wrong
+  # on the server, where deploys export /var/lib/panachat/* explicitly.
+  local line="0 3 * * * PANACHAT_BACKUP_DIR=$PANACHAT_BACKUP_DIR PANACHAT_DATA_DIR=$PANACHAT_DATA_DIR PANACHAT_INFRA_ENV_FILE=${PANACHAT_INFRA_ENV_FILE:-$DEPLOY_DIR/.env} $script --reason daily >>$log 2>&1"
   local existing
   existing="$(crontab -l 2>/dev/null || true)"
   if printf '%s\n' "$existing" | grep -Fq "$script"; then
@@ -435,30 +440,28 @@ parse_backup_name() {
   return 1
 }
 
-calendar_keep() {
-  local ymd="$1"
-  local file_day age_days file_dow file_dom
-  file_day="${ymd:0:4}-${ymd:4:2}-${ymd:6:2}"
-  age_days=$(( ( $(date +%s) - $(date -d "$file_day" +%s) ) / 86400 ))
-  file_dow="$(date -d "$file_day" +%u)"
-  file_dom="$(date -d "$file_day" +%d)"
+# Day-of-week (1=Mon..7=Sun) / day-of-month for a YYYYMMDD stamp.
+stamp_dow() { date -d "${1:0:4}-${1:4:2}-${1:6:2}" +%u; }
+stamp_dom() { date -d "${1:0:4}-${1:4:2}-${1:6:2}" +%d; }
 
-  if (( age_days <= KEEP_DAILY_DAYS )); then
-    return 0
-  fi
-  if [[ "$file_dow" == "7" ]] && (( age_days <= KEEP_WEEKLY_DAYS )); then
-    return 0
-  fi
-  if [[ "$file_dom" == "01" ]] && (( age_days <= KEEP_MONTHLY_DAYS )); then
-    return 0
-  fi
-  return 1
+# Keep the newest $2 stems (descending, deduped) of array $1.
+keep_newest_group() {
+  local -n _group="$1"
+  local _n="$2" _i=0 _s
+  ((${#_group[@]} > 0)) || return 0
+  while IFS= read -r _s; do
+    _i=$((_i + 1))
+    (( _i > _n )) && break
+    KEEP_STEMS+=("$_s")
+  done < <(printf '%s\n' "${_group[@]}" | sort -ru)
 }
 
 # Build set of backup stems (panachat-YYYYMMDD-HHMMSS-reason) to keep.
+# Count-based per reason: the old age/calendar rules applied to every
+# reason, so pre-deploy dumps (several per day) were kept for the full
+# daily window and accumulated unboundedly (173GB on prod by 2026-12-20).
 compute_keep_stems() {
-  local -a sql_files=()
-  local -a pre_deploy=()
+  local -a daily_all=() sunday_daily=() first_daily=() pre_deploy=() manual_all=()
   local f base stem
   KEEP_STEMS=()
 
@@ -470,26 +473,22 @@ compute_keep_stems() {
     parse_backup_name "$base" || continue
     stem="${base%.sql.gz}"
     stem="${stem%.rustfs.tar.gz}"
-    stem_is_kept "$stem" && continue
-    sql_files+=("$stem")
-    if calendar_keep "$_ymd"; then
-      KEEP_STEMS+=("$stem")
-      continue
-    fi
-    if [[ "$_reason_tag" == "pre-deploy" ]]; then
-      pre_deploy+=("$stem")
-    fi
+    case "$_reason_tag" in
+      daily)
+        daily_all+=("$stem")
+        if [[ "$(stamp_dow "$_ymd")" == "7" ]]; then sunday_daily+=("$stem"); fi
+        if [[ "$(stamp_dom "$_ymd")" == "01" ]]; then first_daily+=("$stem"); fi
+        ;;
+      pre-deploy) pre_deploy+=("$stem") ;;
+      *) manual_all+=("$stem") ;;
+    esac
   done
 
-  if ((${#pre_deploy[@]} > 0)); then
-    mapfile -t pre_deploy < <(printf '%s\n' "${pre_deploy[@]}" | sort -ru)
-    local i=0
-    for stem in "${pre_deploy[@]}"; do
-      i=$((i + 1))
-      (( i > KEEP_PREDEPLOY )) && break
-      KEEP_STEMS+=("$stem")
-    done
-  fi
+  keep_newest_group daily_all "$KEEP_DAILY"
+  keep_newest_group sunday_daily "$KEEP_WEEKLY"
+  keep_newest_group first_daily "$KEEP_MONTHLY"
+  keep_newest_group pre_deploy "$KEEP_PREDEPLOY"
+  keep_newest_group manual_all "$KEEP_MANUAL"
 }
 
 stem_is_kept() {
@@ -525,7 +524,8 @@ prune_backups() {
     echo "  pruned: $base"
   done
 
-  echo "==> Retention: removed $removed file(s) (daily≤${KEEP_DAILY_DAYS}d, weekly≤${KEEP_WEEKLY_DAYS}d, monthly≤${KEEP_MONTHLY_DAYS}d, pre-deploy≤${KEEP_PREDEPLOY})"
+  echo "==> Retention: removed $removed file(s) (daily≤${KEEP_DAILY}, weekly≤${KEEP_WEEKLY}, monthly≤${KEEP_MONTHLY}, pre-deploy≤${KEEP_PREDEPLOY}, manual≤${KEEP_MANUAL})"
+  df -h "$PANACHAT_BACKUP_DIR" | tail -1
 }
 
 create_backup() {
