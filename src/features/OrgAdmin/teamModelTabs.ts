@@ -10,6 +10,7 @@ import type { Pricing, PricingUnit, PricingUnitName } from 'model-bank';
 import {
   formatPiAmount,
   formatTokenCoefficient,
+  isolateLtr,
   rawUsdToPiTokens,
 } from '@/features/AicoBilling/piToken';
 
@@ -139,20 +140,13 @@ export type TeamModelCost =
   | { kind: 'per-video'; piAmount: string };
 
 /**
- * LTR-isolate a coefficient label for RTL-safe plain-text rendering: without
- * isolation the trailing `×` mirrors to the wrong side (`×4`) in RTL locales.
- * Uses explicit U+2066/U+2069 escapes so the isolates stay visible in source.
- */
-const bidiIsolate = (value: string): string => `\u2066${value}\u2069`;
-
-/**
- * Plain-text chat coefficient label (`4×`, `↑1× ↓4×`) for surfaces that render
+ * Plain-text chat coefficient label (`×4`, `↑×1 ↓×4`) for surfaces that render
  * strings instead of JSX (e.g. the provider model list). Null for per-asset
  * costs and anything else without a chat coefficient.
  */
 export const formatCoefficientLabel = (cost: TeamModelCost): string | null => {
-  if (cost.kind === 'chat-single') return bidiIsolate(cost.coefficient);
-  if (cost.kind === 'chat-split') return bidiIsolate(`↑${cost.input} ↓${cost.output}`);
+  if (cost.kind === 'chat-single') return isolateLtr(cost.coefficient);
+  if (cost.kind === 'chat-split') return isolateLtr(`↑${cost.input} ↓${cost.output}`);
   return null;
 };
 
@@ -162,7 +156,10 @@ export const formatCoefficientLabel = (cost: TeamModelCost): string | null => {
  * image/video shows the π amount per item. Null when the catalog has no usable
  * price for the model.
  */
-export const getTeamModelCost = (model: TeamCatalogModel): TeamModelCost | null => {
+export const getTeamModelCost = (
+  model: TeamCatalogModel,
+  locale?: string,
+): TeamModelCost | null => {
   const type = teamModelType(model);
   // Embedding infra has per-token input pricing but no per-team cost meaning —
   // showing a chat coefficient for it would be wrong.
@@ -186,13 +183,13 @@ export const getTeamModelCost = (model: TeamCatalogModel): TeamModelCost | null 
   const output = unitRate(model.pricing, 'textOutput');
   if (!output || output === input) {
     return {
-      coefficient: formatTokenCoefficient(input, model.pricing?.creditsPerUsd),
+      coefficient: formatTokenCoefficient(input, model.pricing?.creditsPerUsd, locale),
       kind: 'chat-single',
     };
   }
   return {
-    input: formatTokenCoefficient(input, model.pricing?.creditsPerUsd),
+    input: formatTokenCoefficient(input, model.pricing?.creditsPerUsd, locale),
     kind: 'chat-split',
-    output: formatTokenCoefficient(output, model.pricing?.creditsPerUsd),
+    output: formatTokenCoefficient(output, model.pricing?.creditsPerUsd, locale),
   };
 };

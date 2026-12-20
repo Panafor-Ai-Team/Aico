@@ -82,7 +82,7 @@ export const TeamModelsForm = ({
   readOnly: boolean;
   teams: Team[];
 }) => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   // Re-render once the server's CVC rate is known; costs below are formatted at it.
   useCvcTokensPerUsd();
   const [teamId, setTeamId] = useState<string | undefined>(teams[0]?.id);
@@ -255,7 +255,7 @@ export const TeamModelsForm = ({
         ) : (
           visibleModels.map((model) => {
             const isAlwaysOn = isAlwaysOnTeamModel(model);
-            const cost = isAlwaysOn ? null : getTeamModelCost(model);
+            const cost = isAlwaysOn ? null : getTeamModelCost(model, i18n.language);
             const costLabel = !cost
               ? null
               : cost.kind === 'chat-single'
@@ -276,8 +276,7 @@ export const TeamModelsForm = ({
                   <BrandedModelIcon model={model.id} size={24} />
                   <Flexbox style={{ minWidth: 0 }}>
                     <Text ellipsis>{model.displayName || model.id}</Text>
-                    {/* bdi keeps Latin ids and coefficients (`4×`) left-to-right
-                        inside RTL locales — otherwise × mirrors to the wrong side. */}
+                    {/* Keep model IDs and coefficients left-to-right in Persian. */}
                     <Text ellipsis fontSize={12} type="secondary">
                       {isAlwaysOn ? (
                         subtitle
@@ -287,7 +286,15 @@ export const TeamModelsForm = ({
                           {costLabel ? (
                             <>
                               {' · '}
-                              <bdi>{costLabel}</bdi>
+                              <bdi
+                                dir={
+                                  cost?.kind === 'chat-single' || cost?.kind === 'chat-split'
+                                    ? 'ltr'
+                                    : 'auto'
+                                }
+                              >
+                                {costLabel}
+                              </bdi>
                             </>
                           ) : null}
                         </>

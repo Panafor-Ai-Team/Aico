@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useBusinessModelPricing } from '@/business/client/hooks/useBusinessModelPricing';
 import { useBusinessModelRating } from '@/business/client/hooks/useBusinessModelRating';
+import { formatModelMultiplier } from '@/features/AicoBilling/piToken';
 import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 
 import { getPrice, hasSingleTextRate } from '../../hooks/useModelDetailPanel';
@@ -65,7 +66,7 @@ interface ModelRowMetaProps {
  * measures and its exact score or price.
  */
 export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, provider }) => {
-  const { t } = useTranslation('components');
+  const { t, i18n } = useTranslation('components');
   const resolvePricing = useBusinessModelPricing();
   const resolveRating = useBusinessModelRating();
 
@@ -82,7 +83,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
   useCvcTokensPerUsd();
 
   const columns = useMetaColumns();
-  const rowCoefficient = getRowCoefficient(pricing, provider, model.id);
+  const rowCoefficient = getRowCoefficient(pricing, provider, model.id, i18n.language);
   const multiplier = rowCoefficient ? undefined : getRowPriceMultiplier(provider, pricing);
   const bars = RATING_KEYS.map((key) => {
     const score = rating?.[key]?.score;
@@ -91,7 +92,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
 
   let priceTooltip: React.ReactNode;
   if (pricing && rowCoefficient) {
-    const price = getPrice(pricing, true);
+    const price = getPrice(pricing, true, i18n.language);
     priceTooltip = (
       <Flexbox gap={2}>
         <span>
@@ -177,7 +178,7 @@ export const ModelRowMeta = memo<ModelRowMetaProps>(({ model, pricePlaceholder, 
             <div className={styles.price}>
               {multiplier === 0
                 ? t('ModelSwitchPanel.free')
-                : `${formatPriceMultiplier(multiplier)}x`}
+                : formatModelMultiplier(formatPriceMultiplier(multiplier), i18n.language, 'x')}
             </div>
           </Tooltip>
         ))}

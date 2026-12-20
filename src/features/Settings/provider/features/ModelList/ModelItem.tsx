@@ -65,7 +65,7 @@ const ModelItem = memo<ModelItemProps>(
     abilities,
     type,
   }) => {
-    const { t } = useTranslation(['modelProvider', 'components', 'models', 'common']);
+    const { t, i18n } = useTranslation(['modelProvider', 'components', 'models', 'common']);
     const { isManagedPricing, modelEditable, showDeployName } = use(ProviderSettingsContext);
     const { allowed: canManageProvider, reason } = usePermission('manage_provider_key');
     const compact = useInterfaceDensity() === 'compact';
@@ -86,7 +86,7 @@ const ModelItem = memo<ModelItemProps>(
 
     const content = [
       releasedAt && t('providerModels.item.releasedAt', { releasedAt }),
-      ...formatModelPricingLabels(type, pricing, t, { isManagedPricing }),
+      ...formatModelPricingLabels(type, pricing, t, { isManagedPricing, locale: i18n.language }),
     ].filter(Boolean) as string[];
 
     const copyModelId = async () => {

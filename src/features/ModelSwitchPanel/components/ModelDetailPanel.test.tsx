@@ -82,6 +82,7 @@ const translations: Record<string, string> = {
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'fa-IR' },
     t: (
       key: string,
       options?: Record<string, string | boolean> & {
@@ -238,7 +239,7 @@ describe('ModelDetailPanel pricing', () => {
     );
 
     expect(container).not.toHaveTextContent('$');
-    expect(container.querySelector('bdi[dir="ltr"]')).toHaveTextContent('×');
+    expect(container.querySelector('bdi[dir="ltr"]')).toHaveTextContent(/^×\d/);
   });
 
   it('shows the π token and per-image unit for managed media estimates', () => {
