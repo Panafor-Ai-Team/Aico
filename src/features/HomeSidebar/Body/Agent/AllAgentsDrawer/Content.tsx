@@ -29,9 +29,11 @@ const Content = memo<ContentProps>(({ searchKeyword }) => {
     s.closeAllAgentsDrawer,
     s.useSearchAgents,
   ]);
-  const { data: searchResults, isLoading: isSearchLoading } = useSearchAgents(
+  const { data: results, isLoading: isSearchLoading } = useSearchAgents(
     isSearching ? trimmedKeyword : undefined,
   );
+
+  const searchResults = useHomeStore(homeAgentListSelectors.searchResults(results, trimmedKeyword));
 
   // Get all agents from homeStore (ungrouped agents for default view)
   const allUngroupedAgents = useHomeStore(homeAgentListSelectors.ungroupedAgents, isEqual);

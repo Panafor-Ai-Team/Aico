@@ -1,3 +1,4 @@
+import { starterAgents } from '@lobechat/builtin-agents/starters';
 import { describe, expect, it } from 'vitest';
 
 import { type HomeStore } from '@/store/home/store';
@@ -57,5 +58,63 @@ describe('homeAgentListSelectors.hasInboxAgent', () => {
         createState({ agentGroups: [{ id: 'g', items: [inbox], name: 'g' } as any] }),
       ),
     ).toBe(true);
+  });
+});
+
+describe('Persian agent list', () => {
+  it('translates every installed profile, then restores the same cached rows in English', () => {
+    const rows = starterAgents.map(({ avatar, description, title }) => ({
+      ...agent(title),
+      avatar,
+      description,
+    }));
+    const state = createState({ agentProfileLocale: 'fa-IR', ungroupedAgents: rows });
+    const localized = homeAgentListSelectors.ungroupedAgents(state);
+    expect(localized).toHaveLength(7);
+    for (const row of localized) {
+      expect(row.title).toMatch(/^\p{Script=Arabic}/u);
+      expect(row.description).toMatch(/^\p{Script=Arabic}/u);
+      expect(homeAgentListSelectors.getAgentById(row.id)(state)).toEqual(row);
+    }
+    expect(homeAgentListSelectors.ungroupedAgents(state)).toBe(localized);
+    const english = homeAgentListSelectors.ungroupedAgents({
+      ...state,
+      agentProfileLocale: 'en-US',
+    });
+    expect(english).toBe(rows);
+    expect(english.map((item) => item.title)).toEqual(starterAgents.map((item) => item.title));
+  });
+
+  it('finds a grouped inbox by Persian name even when the server searched English', () => {
+    const inbox = { ...agent('inbox'), slug: 'inbox', title: 'Pana AI' };
+    const state = createState({
+      agentProfileLocale: 'fa-IR',
+      agentGroups: [{ id: 'folder', items: [inbox], name: 'Folder', sort: null }],
+    });
+    for (const hits of [[], [inbox]]) {
+      expect(homeAgentListSelectors.searchResults(hits, 'پانا')(state)).toMatchObject([
+        { title: 'دستیار هوشمند پانا', description: expect.stringMatching(/^در یک/) },
+      ]);
+    }
+  });
+
+  it('keeps personal edits and unrelated agents with the same role', () => {
+    const { avatar, description, title } = starterAgents.find(
+      (item) => item.title === 'Code Reviewer',
+    )!;
+    const custom = { ...agent('custom'), title, description: 'Our team' };
+    const state = createState({
+      agentProfileLocale: 'fa',
+      pinnedAgents: [
+        { ...agent('1'), avatar, description, name: 'Ada', title: 'My reviewer' },
+        { ...agent('2'), avatar, description: 'My description', title },
+        custom,
+      ],
+    });
+    expect(homeAgentListSelectors.pinnedAgents(state)).toMatchObject([
+      { description: expect.stringMatching(/^کد/), name: 'Ada', title: 'My reviewer' },
+      { description: 'My description', title: 'بازبین کد' },
+      custom,
+    ]);
   });
 });

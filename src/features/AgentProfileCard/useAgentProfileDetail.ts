@@ -15,6 +15,7 @@ export interface AgentProfileDetail extends Partial<AgentProfilePreview> {
   id?: string;
   knowledgeBases?: unknown[];
   plugins?: string[];
+  slug?: string | null;
 }
 
 /**

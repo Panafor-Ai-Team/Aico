@@ -24,6 +24,7 @@ import { useWorkspaceMemberProfile } from '@/features/MemberProfileCard/useWorks
 import ModelSelect from '@/features/ModelSelect';
 import { useResourceAccess } from '@/features/ResourcePermission/useResourceAccess';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
+import { localizeAgentProfile } from '@/helpers/localizeAgentProfile';
 import { usePermission } from '@/hooks/usePermission';
 import { useAgentGroupStore } from '@/store/agentGroup';
 import { useHomeStore } from '@/store/home';
@@ -112,7 +113,7 @@ interface AgentProfilePopupProps extends PropsWithChildren {
 
 const AgentProfilePopup = memo<AgentProfilePopupProps>(
   ({ agent, agentId, groupId, children, placement, trigger = 'click' }) => {
-    const { t } = useTranslation('chat');
+    const { t, i18n } = useTranslation('chat');
     const navigate = useWorkspaceAwareNavigate();
     const [open, setOpen] = useState(false);
     const { detached, instant, onOpenChange, triggerProps } = useAutoClosePopup({
@@ -147,15 +148,19 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
     });
     const isExternal = !!runtimeLabel;
 
-    const merged: Partial<AgentPreview> = {
-      avatar: fetched?.avatar ?? agent?.avatar,
-      backgroundColor: fetched?.backgroundColor ?? agent?.backgroundColor,
-      description: fetched?.description ?? agent?.description,
-      model: fetched?.model ?? agent?.model,
-      name: fetched?.name ?? agent?.name,
-      provider: fetched?.provider ?? agent?.provider,
-      title: fetched?.title ?? agent?.title,
-    };
+    const merged: Partial<AgentPreview> = localizeAgentProfile(
+      {
+        avatar: fetched?.avatar ?? agent?.avatar,
+        backgroundColor: fetched?.backgroundColor ?? agent?.backgroundColor,
+        description: fetched?.description ?? agent?.description,
+        model: fetched?.model ?? agent?.model,
+        name: fetched?.name ?? agent?.name,
+        provider: fetched?.provider ?? agent?.provider,
+        title: fetched?.title ?? agent?.title,
+        slug: fetched?.slug ?? listEntry?.slug,
+      },
+      i18n.language,
+    );
 
     const handleModelChange = async (props: { model: string; provider: string }) => {
       if (!groupId || !canConfigure) return;

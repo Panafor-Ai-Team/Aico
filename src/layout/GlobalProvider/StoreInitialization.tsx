@@ -14,6 +14,7 @@ import { useUserStore } from '@/store/user';
 import { authSelectors } from '@/store/user/selectors';
 
 import ElectronAppStateSync from './ElectronAppStateSync';
+import { useAgentProfileLocale } from './useAgentProfileLocale';
 import { useUserStateRedirect } from './useUserStateRedirect';
 
 const DeferredStoreInitialization = lazy(() => import('./DeferredStoreInitialization'));
@@ -28,7 +29,9 @@ export const BuiltinAgentInitialization = () => {
 
 const StoreInitialization = memo(() => {
   // prefetch error ns to avoid don't show error content correctly
-  useTranslation('error');
+  const { i18n } = useTranslation('error');
+
+  useAgentProfileLocale(i18n.language);
 
   const [isLogin, useInitUserState] = useUserStore((s) => [
     authSelectors.isLogin(s),

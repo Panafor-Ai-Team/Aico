@@ -27,14 +27,18 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
   const { t } = useTranslation('setting');
 
   const meta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
+  const stored = useAgentStore((s) => s.agentMap[agentId]);
   const slug = useAgentStore(agentSelectors.getAgentSlugById(agentId));
   const refreshAgentConfig = useAgentStore((s) => s.internal_refreshAgentConfig);
   const confirmAgentSlug = useAgentStore((s) => s.internal_confirmAgentSlug);
   const updateAgentMeta = useHomeStore((s) => s.updateAgentMeta);
 
-  const [name, setName] = useState(meta.name || '');
-  const [title, setTitle] = useState(meta.title || '');
-  const [description, setDescription] = useState(meta.description || '');
+  const [nameDraft, setName] = useState<string>();
+  const name = nameDraft ?? meta.name ?? '';
+  const [titleDraft, setTitle] = useState<string>();
+  const title = titleDraft ?? meta.title ?? '';
+  const [descriptionDraft, setDescription] = useState<string>();
+  const description = descriptionDraft ?? meta.description ?? '';
   const [nextSlug, setNextSlug] = useState(slug || '');
   const [error, setError] = useState<string | undefined>();
   const [saving, setSaving] = useState(false);
@@ -63,10 +67,12 @@ export const useAgentIdentityForm = ({ agentId, onSaved }: UseAgentIdentityFormO
         await refreshAgentConfig(agentId);
       }
 
+      // A translated default is a display value. Preserve the original when saving other edits.
       await updateAgentMeta(agentId, {
-        description: description.trim(),
-        name: name.trim(),
-        title: title.trim(),
+        description:
+          description === meta.description ? (stored?.description ?? '') : description.trim(),
+        name: name === meta.name ? (stored?.name ?? '') : name.trim(),
+        title: title === meta.title ? (stored?.title ?? '') : title.trim(),
       });
       onSaved();
     } catch {

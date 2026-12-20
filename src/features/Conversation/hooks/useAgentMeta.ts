@@ -1,4 +1,4 @@
-import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
+import { getLocalizedBrandingInboxName } from '@lobechat/business-const';
 import { type MetaData } from '@lobechat/types';
 import { useMemo } from 'react';
 
@@ -6,8 +6,6 @@ import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 
 import { contextSelectors, useConversationStore } from '../store';
-
-const LOBE_AI_TITLE = DEFAULT_INBOX_TITLE;
 
 /**
  * Hook to get agent meta data for a specific agent or the current conversation.
@@ -22,6 +20,7 @@ export const useAgentMeta = (messageAgentId?: string | null): MetaData => {
   const contextAgentId = useConversationStore(contextSelectors.agentId);
   // Use message's agentId if provided, otherwise fallback to context agentId
   const agentId = messageAgentId || contextAgentId;
+  const inboxTitle = useAgentStore((s) => getLocalizedBrandingInboxName(s.agentProfileLocale));
   const agentMeta = useAgentStore(agentSelectors.getAgentMetaById(agentId));
   const builtinAgentIdMap = useAgentStore((s) => s.builtinAgentIdMap);
 
@@ -32,14 +31,14 @@ export const useAgentMeta = (messageAgentId?: string | null): MetaData => {
 
     if (isBuiltinAgent) {
       // Use DB-stored title if customized (e.g. via onboarding), otherwise fallback to Lobe AI
-      return { ...agentMeta, title: agentMeta.title || LOBE_AI_TITLE };
+      return { ...agentMeta, title: agentMeta.title || inboxTitle };
     }
 
     // `name` and `title` both stay intact — resolving them into a single label is
     // the renderer's job (see `agentDisplayName`), not this hook's. Collapsing here
     // would leave a consumer that wants the role holding the personal name.
     return agentMeta;
-  }, [agentId, agentMeta, builtinAgentIdMap]);
+  }, [agentId, agentMeta, builtinAgentIdMap, inboxTitle]);
 };
 
 /**

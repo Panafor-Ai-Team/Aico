@@ -34,6 +34,7 @@ export interface AgentSliceState {
    * agent is made public again).
    */
   agentNotFoundMap: Record<string, boolean>;
+  agentProfileLocale?: string;
   agentSettingInstance?: AgentSettingsInstance | null;
   /** Replica view of user-chosen slugs: `slug → agent id`. */
   agentSlugIdMap: Record<string, string>;

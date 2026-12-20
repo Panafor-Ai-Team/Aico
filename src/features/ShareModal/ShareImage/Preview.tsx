@@ -1,5 +1,4 @@
 import { BRANDING_SITE_URL } from '@lobechat/business-const';
-import { DEFAULT_INBOX_TITLE } from '@lobechat/const';
 import {
   agentDisplayName,
   type ConversationContext,
@@ -90,11 +89,12 @@ const Preview = memo<PreviewProps>(
       ];
     });
 
+    const inboxTitle = useAgentStore(agentSelectors.inboxAgentDisplayName);
     const displayTitle =
       agentDisplayName(headerMeta) ||
       title ||
       currentTitle ||
-      ((isHeaderInbox ?? isInbox) ? DEFAULT_INBOX_TITLE : undefined);
+      ((isHeaderInbox ?? isInbox) ? inboxTitle : undefined);
     const resolvedAgentId = (headerMeta && headerAgentId) || activeAgentId;
     const displayAvatar = resolveHeaderAvatar(headerMeta, currentAvatar);
     const displayBackgroundColor = headerMeta?.backgroundColor || currentBackgroundColor;
