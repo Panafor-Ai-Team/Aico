@@ -1,9 +1,8 @@
-import { DEFAULT_PROVIDER } from '@lobechat/business-const';
+import { DEFAULT_PROVIDER, getLocalizedBrandingInboxName } from '@lobechat/business-const';
 import {
   DEFAULT_AGENT_CONFIG,
   DEFAULT_BACKGROUND_COLOR,
   DEFAULT_INBOX_AVATAR,
-  DEFAULT_INBOX_TITLE,
   DEFAULT_MODEL,
   DEFAUTT_AGENT_TTS_CONFIG,
   isDesktop,
@@ -26,6 +25,7 @@ import {
 import { DEFAULT_OPENING_QUESTIONS } from '@/features/AgentSetting/store/selectors';
 import { resolveTargetDeviceId } from '@/helpers/agentWorkingDirectory';
 import { globalAgentContextManager } from '@/helpers/GlobalAgentContextManager';
+import { localizeAgentProfile } from '@/helpers/localizeAgentProfile';
 import { filterToolIds } from '@/helpers/toolFilters';
 
 import { type AgentStoreState } from '../initialState';
@@ -36,6 +36,14 @@ import { builtinAgentSelectors } from './builtinAgentSelectors';
 const currentAgentData = (s: AgentStoreState) =>
   s.activeAgentId ? s.agentMap[s.activeAgentId] : undefined;
 
+const displayAgent = (s: AgentStoreState, id?: string) => {
+  const data = id ? s.agentMap[id] : undefined;
+  return (
+    data &&
+    localizeAgentProfile(data, s.agentProfileLocale, id === builtinAgentSelectors.inboxAgentId(s))
+  );
+};
+
 const currentAgentTitle = (s: AgentStoreState) => currentAgentData(s)?.title;
 
 /**
@@ -43,7 +51,8 @@ const currentAgentTitle = (s: AgentStoreState) => currentAgentData(s)?.title;
  * fallback. Use this for rendering; `currentAgentTitle` stays the raw role for
  * anything that edits or reasons about it.
  */
-const currentAgentDisplayName = (s: AgentStoreState) => agentDisplayName(currentAgentData(s));
+const currentAgentDisplayName = (s: AgentStoreState) =>
+  agentDisplayName(displayAgent(s, s.activeAgentId));
 
 const resolveAgentAvatar = (
   s: AgentStoreState,
@@ -59,7 +68,8 @@ const resolveAgentAvatar = (
 const currentAgentAvatar = (s: AgentStoreState) =>
   resolveAgentAvatar(s, s.activeAgentId, currentAgentData(s)?.avatar);
 
-const currentAgentDescription = (s: AgentStoreState) => currentAgentData(s)?.description;
+const currentAgentDescription = (s: AgentStoreState) =>
+  displayAgent(s, s.activeAgentId)?.description;
 
 const currentAgentBackgroundColor = (s: AgentStoreState) =>
   currentAgentData(s)?.backgroundColor || 'transparent';
@@ -81,7 +91,7 @@ const getAgentVisibilityById = (agentId: string) => (s: AgentStoreState) =>
  * Used to replace sessionMetaSelectors.currentAgentMeta
  */
 const currentAgentMeta = (s: AgentStoreState): MetaData => {
-  const data = currentAgentData(s);
+  const data = displayAgent(s, s.activeAgentId);
   return {
     avatar: resolveAgentAvatar(s, s.activeAgentId, data?.avatar),
     backgroundColor: data?.backgroundColor || DEFAULT_BACKGROUND_COLOR,
@@ -100,7 +110,7 @@ const currentAgentMeta = (s: AgentStoreState): MetaData => {
 const getAgentMetaById =
   (agentId: string) =>
   (s: AgentStoreState): MetaData => {
-    const data = s.agentMap[agentId];
+    const data = displayAgent(s, agentId);
     if (!data) return {};
 
     return {
@@ -115,13 +125,13 @@ const getAgentMetaById =
   };
 
 /**
- * The inbox agent's label: the name the user gave it, else its title, else `DEFAULT_INBOX_TITLE`.
+ * The inbox agent's label: the name the user gave it, else its title, else the localized default.
  * Use it wherever the inbox is named, rather than the brand constant.
  */
 const inboxAgentDisplayName = (s: AgentStoreState) =>
   agentDisplayName(
     getAgentMetaById(builtinAgentSelectors.inboxAgentId(s) ?? '')(s),
-    DEFAULT_INBOX_TITLE,
+    getLocalizedBrandingInboxName(s.agentProfileLocale),
   );
 
 /** The inbox agent's avatar, else `DEFAULT_INBOX_AVATAR`. */

@@ -19,6 +19,7 @@ export interface AgentListState {
   agentGroups: SidebarGroup[];
   /** Replica bookkeeping for the sidebar agent list (the flat fields are its view). */
   agentListReplica: ReplicaState<SidebarAgentListResponse>;
+  agentProfileLocale?: string;
   /**
    * Whether all agents drawer is open
    */

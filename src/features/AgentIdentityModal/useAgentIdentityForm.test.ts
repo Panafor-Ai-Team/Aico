@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useAgentIdentityForm } from './useAgentIdentityForm';
 
 const mocks = vi.hoisted(() => ({
+  display: undefined as { title: string; description: string } | undefined,
   agentMap: {} as Record<
     string,
     { description?: string; name?: string; slug?: string; title?: string }
@@ -37,7 +38,7 @@ vi.mock('@/store/agent', () => ({
 vi.mock('@/store/agent/selectors', () => ({
   agentSelectors: {
     getAgentMetaById: (agentId: string) => (state: { agentMap: typeof mocks.agentMap }) =>
-      state.agentMap[agentId] || {},
+      mocks.display ?? state.agentMap[agentId] ?? {},
     getAgentSlugById: (agentId: string) => (state: { agentMap: typeof mocks.agentMap }) =>
       state.agentMap[agentId]?.slug,
   },
@@ -51,6 +52,7 @@ const setup = () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.display = undefined;
   mocks.agentMap = {
     'agent-a': {
       description: 'Tracks sleep and workouts',
@@ -88,6 +90,26 @@ describe('useAgentIdentityForm', () => {
     });
     expect(mocks.updateAgentSlug).not.toHaveBeenCalled();
     expect(onSaved).toHaveBeenCalled();
+  });
+
+  it('never writes translated defaults back when editing another field', async () => {
+    mocks.agentMap = { 'agent-a': { title: 'Pana AI', slug: 'inbox' } };
+    mocks.display = { title: 'دستیار هوشمند پانا', description: 'توضیحات پانا' };
+    const { result, rerender } = setup();
+    expect(result.current.title).toBe('دستیار هوشمند پانا');
+    act(() => result.current.setName('Ada'));
+    await act(async () => {
+      await result.current.save();
+    });
+    expect(mocks.updateAgentMeta).toHaveBeenCalledWith('agent-a', {
+      name: 'Ada',
+      title: 'Pana AI',
+      description: '',
+    });
+    mocks.display = undefined;
+    rerender();
+    expect(result.current.title).toBe('Pana AI');
+    expect(result.current.name).toBe('Ada');
   });
 
   it('saves the trimmed description with the rest of the identity', async () => {
