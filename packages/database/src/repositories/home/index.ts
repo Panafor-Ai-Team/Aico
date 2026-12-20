@@ -1,3 +1,4 @@
+import { starterAgents } from '@lobechat/builtin-agents/starters';
 import { INBOX_SESSION_ID } from '@lobechat/const';
 import {
   type SidebarAgentItem,
@@ -8,6 +9,7 @@ import {
 import { cleanObject } from '@lobechat/utils';
 import { and, asc, count, desc, eq, inArray, isNull, not, or, sql } from 'drizzle-orm';
 
+import { AgentModel } from '../../models/agent';
 import { ChatGroupModel } from '../../models/chatGroup';
 import {
   agentLabelAssignments,
@@ -91,6 +93,34 @@ export class HomeRepository {
     // bucket only exists inside a workspace, so personal rows must stay in the
     // regular list even if they retain `visibility = 'private'` after a transfer.
     return this.workspaceId ? visibility : 'public';
+  }
+
+  /** Install personal copies once. A deleted or edited agent stays that way. */
+  async ensureStarterAgents(): Promise<void> {
+    if (this.workspaceId) return;
+
+    const pending = and(
+      eq(users.id, this.userId),
+      sql`${users.preference} ->> 'starterAgentsInstalled' is distinct from 'true'`,
+    );
+    // Keep ordinary sidebar refreshes read-only.
+    const [user] = await this.db.select({ id: users.id }).from(users).where(pending);
+    if (!user) return;
+
+    await this.db.transaction(async (tx) => {
+      // Recheck after taking the row lock. Concurrent first loads share one install,
+      // and a failed batch rolls the marker back so the next load can retry.
+      const [claimed] = await tx
+        .update(users)
+        .set({
+          preference: sql`coalesce(${users.preference}, '{}'::jsonb) || '{"starterAgentsInstalled": true}'::jsonb`,
+        })
+        .where(pending)
+        .returning({ id: users.id });
+      if (!claimed) return;
+
+      await new AgentModel(tx as LobeChatDatabase, this.userId).batchCreate(starterAgents);
+    });
   }
 
   /**

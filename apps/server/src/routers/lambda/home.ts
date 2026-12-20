@@ -60,6 +60,13 @@ export const homeRouter = router({
   ),
 
   getSidebarAgentList: homeProcedure.input(includeInboxInput).query(async ({ ctx, input }) => {
+    if (ctx.apiKeyScopes === undefined && !ctx.heteroOperationScope) {
+      await ctx.homeRepository.ensureStarterAgents().catch((error) => {
+        // Existing agents must remain available if first-time setup fails.
+        console.error('[home:getSidebarAgentList] Failed to install starter agents', error);
+      });
+    }
+
     // The sidebar payload carries applied label names and colors, so it has to
     // respect the same grant as the label registry itself — otherwise denying
     // `agent_label:read` only closes the front door. Personal scope has no
