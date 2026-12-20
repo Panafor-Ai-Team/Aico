@@ -6,6 +6,10 @@
     ".": {
       "types": "./src/index.ts",
       "default": "./src/index.ts"
+    },
+    "./starters": {
+      "types": "./src/starters/index.ts",
+      "default": "./src/starters/index.ts"
     }
   },
   "main": "./src/index.ts",
