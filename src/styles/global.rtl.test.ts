@@ -5,22 +5,13 @@ import { fileURLToPath } from 'node:url';
 import { parse } from 'postcss';
 import { describe, expect, it } from 'vitest';
 
-/**
- * Regression: Persian (RTL) must not double-mirror Switch thumbs or place
- * Tabs/Segmented sliding backgrounds with logical inset against physical offsets.
- */
 describe('global RTL control fixes', () => {
   const source = readFileSync(
     path.join(path.dirname(fileURLToPath(import.meta.url)), 'global.css'),
     'utf8',
   );
 
-  it('lets v6 mirror RTL switches and keeps nested LTR tracks moving forward', () => {
-    expect(source).not.toContain("[role='switch']");
-    expect(source).toMatch(/\.lobe-switch:dir\(ltr\)\s*\{\s*--switch-dir: 1;/);
-  });
-
-  it('keeps switch contrast and direction independent of the order of UI and density layers', () => {
+  it('keeps switches off-left and on-right in RTL without changing unchecked contrast', () => {
     // In the browser, lobe-ui can outrank lobe-density even when global.css loads last.
     const root = parse(source);
     const overrides = new Map<string, string>();
@@ -34,7 +25,10 @@ describe('global RTL control fixes', () => {
     expect(
       overrides.get('.lobe-switch[data-unchecked] > .lobe-switch__thumb:background-color'),
     ).toBe('var(--lobe-color-text-secondary)');
-    expect(overrides.get('.lobe-switch:dir(ltr):--switch-dir')).toBe('1');
+    // The track starts at flex-start, while the thumb moves by a signed translateX.
+    expect(overrides.get('.lobe-switch:direction')).toBe('ltr');
+    expect(overrides.get('.lobe-switch:--switch-dir')).toBe('1');
+    expect(source).not.toContain("[role='switch']");
   });
 
   it('keeps Base UI slider controls LTR so dragging right moves the thumb right under RTL', () => {
