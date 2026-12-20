@@ -331,10 +331,12 @@ html.desktop[data-window-fullscreen] body {
   }
 }
 
-/* These control states must win even when lobe-ui loads after lobe-density.
-   Keep v6's native RTL movement, including inside a nested LTR section. */
-.lobe-switch:dir(ltr) {
+/* Keep the thumb on the left when off and on the right when on. Lobe UI
+   mirrors both the flex starting edge and the thumb translation in RTL. */
+.lobe-switch {
   --switch-dir: 1;
+
+  direction: ltr;
 }
 
 .lobe-switch[data-unchecked] > .lobe-switch__thumb {
