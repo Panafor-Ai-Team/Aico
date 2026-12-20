@@ -128,6 +128,23 @@ describe('useModelDetailPanel', () => {
     useBusinessModelPricingMock.mockReturnValue(({ pricing }: { pricing?: Pricing }) => pricing);
   });
 
+  it.each(['fa-IR', 'en-US'])(
+    'prefixes %s model detail rates, including original and cached prices',
+    (locale) => {
+      const pricing = { ...discountedPricing, creditsPerUsd: 20_000_000 };
+      const { result } = renderModelDetailPanelHook({
+        enabledList: createEnabledList('cheapvibecode', pricing),
+        locale,
+        provider: 'cheapvibecode',
+      });
+      expect(result.current.formatPrice?.cachedInput).toEqual({ current: '×6', original: '×20' });
+      expect(result.current.formatUnitPrice(pricing.units[0])).toEqual({
+        current: '×50',
+        original: '×100',
+      });
+    },
+  );
+
   it('uses the Panaken coefficient in both the summary and unit rows', () => {
     const pricing: Pricing = {
       creditsPerUsd: 20_000_000,

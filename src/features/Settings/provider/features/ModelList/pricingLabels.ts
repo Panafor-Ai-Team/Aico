@@ -38,13 +38,14 @@ type Translate = (key: PricingLabelKey, options: { amount: string }) => string;
 export interface FormatModelPricingOptions {
   /** Managed provider prices render as CVC coefficients (token units) or π (non-token units), never `$`. */
   isManagedPricing?: boolean;
+  locale?: string;
 }
 
 const findUnit = (pricing: Pricing, name: PricingUnitName) =>
   pricing.units?.find((unit) => unit.name === name);
 
-const formatManagedTokenRate = (rate: number, pricing: Pricing) =>
-  isolateLtr(formatTokenCoefficient(rate, pricing.creditsPerUsd));
+const formatManagedTokenRate = (rate: number, pricing: Pricing, locale?: string) =>
+  isolateLtr(formatTokenCoefficient(rate, pricing.creditsPerUsd, locale));
 const formatManagedPiRate = (rate: number) => isolateLtr(formatPiTokens(rawUsdToPiTokens(rate)));
 
 const getImageUnitRate = (pricing: Pricing): number | undefined => {
@@ -57,11 +58,12 @@ const getImageUnitRate = (pricing: Pricing): number | undefined => {
 const formatTTSPricing = (
   pricing: Pricing,
   t: Translate,
-  isManagedPricing: boolean,
+  options: FormatModelPricingOptions,
 ): (string | false)[] => {
+  const { isManagedPricing } = options;
   const formatToken = (rate: number) =>
     isManagedPricing
-      ? formatManagedTokenRate(rate, pricing)
+      ? formatManagedTokenRate(rate, pricing, options.locale)
       : formatPriceByCurrency(rate, pricing.currency);
   const formatChars = (rate: number) =>
     isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
@@ -121,7 +123,7 @@ export const formatModelPricingLabels = (
   const isManagedPricing = Boolean(options.isManagedPricing);
   const formatToken = (rate: number) =>
     isManagedPricing
-      ? formatManagedTokenRate(rate, pricing)
+      ? formatManagedTokenRate(rate, pricing, options.locale)
       : formatPriceByCurrency(rate, pricing.currency);
   const formatUnit = (rate: number) =>
     isManagedPricing ? formatManagedPiRate(rate) : formatPriceByCurrency(rate, pricing.currency);
@@ -192,7 +194,7 @@ export const formatModelPricingLabels = (
       break;
     }
     case 'tts': {
-      labels = formatTTSPricing(pricing, t, isManagedPricing);
+      labels = formatTTSPricing(pricing, t, options);
       break;
     }
     case 'asr': {

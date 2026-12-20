@@ -34,11 +34,11 @@ interface ModelRow {
   publishedBp: number | null;
 }
 
-const formatCoefficient = (bp: number | null | undefined) =>
-  typeof bp === 'number' ? formatIsolatedCoefficient(bp / BP_SCALE) : '—';
+const formatCoefficient = (bp: number | null | undefined, locale: string) =>
+  typeof bp === 'number' ? formatIsolatedCoefficient(bp / BP_SCALE, locale) : '—';
 
 export const ModelMultiplierTable = () => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const [busyModelId, setBusyModelId] = useState<string | null>(null);
   const [selectedModelIds, setSelectedModelIds] = useState<string[]>([]);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -111,7 +111,9 @@ export const ModelMultiplierTable = () => {
     },
     {
       key: 'published',
-      render: (_: unknown, row: ModelRow) => <Text>{formatCoefficient(row.publishedBp)}</Text>,
+      render: (_: unknown, row: ModelRow) => (
+        <Text>{formatCoefficient(row.publishedBp, i18n.language)}</Text>
+      ),
       title: t('platform.modelMultiplierPublished'),
       width: 130,
     },

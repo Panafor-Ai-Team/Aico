@@ -60,6 +60,7 @@ interface TextPriceSummary {
 interface FormatPricingRateOptions {
   creditsPerUsd?: number;
   isCreditPricing?: boolean;
+  locale?: string;
   unit?: PricingUnit['unit'];
 }
 
@@ -80,14 +81,16 @@ export const formatPiRate = (rate: number) => formatPiAmount(rawUsdToPiTokens(ra
 const isTokenUnit = (unit?: PricingUnit['unit']) => unit === 'millionTokens' || unit === undefined;
 
 /**
- * Token rates: coefficient only (`4×`).
+ * Token rates: coefficient only (`×4`).
  * Non-token units (image/video/…): π amount, rendered next to the π coin.
  */
 export const formatManagedPricingRate = (
   rate: number,
   unit?: PricingUnit['unit'],
   creditsPerUsd?: number,
-): string => (isTokenUnit(unit) ? formatTokenCoefficient(rate, creditsPerUsd) : formatPiRate(rate));
+  locale?: string,
+): string =>
+  isTokenUnit(unit) ? formatTokenCoefficient(rate, creditsPerUsd, locale) : formatPiRate(rate);
 
 const formatPricingRate = (
   rate: number | undefined,
@@ -97,7 +100,7 @@ const formatPricingRate = (
   if (typeof rate !== 'number') return '0';
 
   if (options.isCreditPricing) {
-    return formatManagedPricingRate(rate, options.unit, options.creditsPerUsd);
+    return formatManagedPricingRate(rate, options.unit, options.creditsPerUsd, options.locale);
   }
 
   return formatPriceByCurrency(rate, currency);
@@ -107,24 +110,23 @@ const getFormattedUnitPrice = (
   pricing: Pricing,
   unitName: PricingUnitName,
   isCreditPricing: boolean,
+  locale?: string,
 ): FormattedUnitPrice => {
   const currency = pricing.currency as ModelPriceCurrency | undefined;
   const currentRate = getUnitRateByName(pricing, unitName);
   const originalRate = getOriginalUnitRateByName(pricing, unitName);
 
+  const options: FormatPricingRateOptions = {
+    creditsPerUsd: pricing.creditsPerUsd,
+    isCreditPricing,
+    locale,
+    unit: 'millionTokens',
+  };
   return {
-    current: formatPricingRate(currentRate, currency, {
-      creditsPerUsd: pricing.creditsPerUsd,
-      isCreditPricing,
-      unit: 'millionTokens',
-    }),
+    current: formatPricingRate(currentRate, currency, options),
     original:
       typeof originalRate === 'number'
-        ? formatPricingRate(originalRate, currency, {
-            creditsPerUsd: pricing.creditsPerUsd,
-            isCreditPricing,
-            unit: 'millionTokens',
-          })
+        ? formatPricingRate(originalRate, currency, options)
         : undefined,
   };
 };
@@ -153,10 +155,19 @@ const alignPrice = (price: FormattedUnitPrice, digits: number): FormattedUnitPri
   original: price.original === undefined ? undefined : padDecimals(price.original, digits),
 });
 
-export const getPrice = (pricing: Pricing, isCreditPricing = false): TextPriceSummary => {
-  const cachedInput = getFormattedUnitPrice(pricing, 'textInput_cacheRead', isCreditPricing);
-  const input = getFormattedUnitPrice(pricing, 'textInput', isCreditPricing);
-  const output = getFormattedUnitPrice(pricing, 'textOutput', isCreditPricing);
+export const getPrice = (
+  pricing: Pricing,
+  isCreditPricing = false,
+  locale?: string,
+): TextPriceSummary => {
+  const cachedInput = getFormattedUnitPrice(
+    pricing,
+    'textInput_cacheRead',
+    isCreditPricing,
+    locale,
+  );
+  const input = getFormattedUnitPrice(pricing, 'textInput', isCreditPricing, locale);
+  const output = getFormattedUnitPrice(pricing, 'textOutput', isCreditPricing, locale);
   if (isCreditPricing) return { cachedInput, input, output };
 
   const digits = getMaxDecimals(
@@ -251,9 +262,10 @@ const formatUnitRate = (
   currency?: ModelPriceCurrency,
   isCreditPricing?: boolean,
   creditsPerUsd?: number,
+  locale?: string,
 ): FormattedUnitPrice => {
   const formatRate = (rate: number) =>
-    formatPricingRate(rate, currency, { creditsPerUsd, isCreditPricing, unit: unit.unit });
+    formatPricingRate(rate, currency, { creditsPerUsd, isCreditPricing, locale, unit: unit.unit });
   const formatRange = (low: string, high: string) =>
     isCreditPricing ? `${low} ~ ${high}` : `${low} ~ $${high}`;
 
@@ -364,6 +376,7 @@ const ABILITY_CONFIG: AbilityItem[] = [
 
 interface UseModelDetailPanelParams {
   enabledList?: EnabledProviderWithModels[];
+  locale?: string;
   modelId?: string;
   pricingMode?: PricingMode;
   provider?: string;
@@ -372,6 +385,7 @@ interface UseModelDetailPanelParams {
 
 export const useModelDetailPanel = ({
   enabledList: enabledListProp,
+  locale,
   modelId,
   pricingMode,
   provider,
@@ -406,7 +420,7 @@ export const useModelDetailPanel = ({
   // understates their real cost. Only managed (π) pricing carries that coefficient.
   const reasoningBilledTwice = isCreditPricing && isReasoningBilledTwice(modelId);
   const hasPricing = !!displayPricing;
-  const formatPrice = displayPricing ? getPrice(displayPricing, isCreditPricing) : null;
+  const formatPrice = displayPricing ? getPrice(displayPricing, isCreditPricing, locale) : null;
   const hasCachedInputPricing = displayPricing
     ? !!getCachedTextInputUnitRate(displayPricing)
     : false;
@@ -506,11 +520,18 @@ export const useModelDetailPanel = ({
         displayPricing?.currency as ModelPriceCurrency,
         isCreditPricing,
         displayPricing?.creditsPerUsd,
+        locale,
       );
       const digits = decimalsByUnit.get(unit.unit);
       return digits ? alignPrice(price, digits) : price;
     },
-    [decimalsByUnit, displayPricing?.creditsPerUsd, displayPricing?.currency, isCreditPricing],
+    [
+      decimalsByUnit,
+      displayPricing?.creditsPerUsd,
+      displayPricing?.currency,
+      isCreditPricing,
+      locale,
+    ],
   );
 
   const getUnitPriceSuffix = useCallback(

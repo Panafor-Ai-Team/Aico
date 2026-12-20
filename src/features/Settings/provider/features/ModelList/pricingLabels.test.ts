@@ -90,6 +90,28 @@ describe('formatModelPricingLabels', () => {
   });
 
   describe('managed π / coefficient pricing', () => {
+    it.each(['fa-IR', 'en-US'])(
+      'prefixes %s multipliers without losing small decimals',
+      (locale) => {
+        const labels = formatModelPricingLabels(
+          'chat',
+          {
+            creditsPerUsd: 20_000_000,
+            units: [
+              { name: 'textInput', rate: 0.00005, strategy: 'fixed', unit: 'millionTokens' },
+              { name: 'textOutput', rate: 0.075, strategy: 'fixed', unit: 'millionTokens' },
+            ],
+          },
+          t,
+          { isManagedPricing: true, locale },
+        );
+        expect(labels).toEqual([
+          'credits.inputTokens:\u2066×0.001\u2069',
+          'credits.outputTokens:\u2066×1.5\u2069',
+        ]);
+      },
+    );
+
     it('uses the Panaken multiplier in provider settings', () => {
       const labels = formatModelPricingLabels(
         'chat',

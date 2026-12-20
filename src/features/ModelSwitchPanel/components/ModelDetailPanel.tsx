@@ -148,7 +148,7 @@ interface ModelDetailPanelProps {
 
 const ModelDetailContent: FC<ModelDetailPanelProps> = memo(
   ({ model: modelId, provider, enabledList: enabledListProp, pricingMode }) => {
-    const { t } = useTranslation(['components', 'models']);
+    const { t, i18n } = useTranslation(['components', 'models']);
     const {
       approximatePiPrice,
       approximatePriceLabel,
@@ -175,6 +175,7 @@ const ModelDetailContent: FC<ModelDetailPanelProps> = memo(
       rating,
     } = useModelDetailPanel({
       enabledList: enabledListProp,
+      locale: i18n.language,
       modelId,
       pricingMode,
       provider,

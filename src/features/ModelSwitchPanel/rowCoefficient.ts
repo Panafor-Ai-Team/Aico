@@ -25,7 +25,7 @@ const isPiPricingProvider = (provider?: string): boolean => {
 export interface RowCoefficient {
   /** CVC counts thinking tokens twice for this model: the real cost exceeds `label`. */
   billedTwice: boolean;
-  /** LTR-isolated, e.g. `4×` or `↑1× ↓4×`. */
+  /** LTR-isolated, e.g. `×4` or `↑×1 ↓×4`. */
   label: string;
 }
 
@@ -41,6 +41,7 @@ export const getRowCoefficient = (
   pricing: Pricing | undefined,
   provider: string | undefined,
   modelId: string | undefined,
+  locale?: string,
 ): RowCoefficient | undefined => {
   if (!pricing || !isPiPricingProvider(provider)) return undefined;
 
@@ -52,14 +53,14 @@ export const getRowCoefficient = (
   const inputCoefficient = rawUsdToCvcCoefficient(input, pricing.creditsPerUsd);
 
   if (!output || output === input) {
-    return { billedTwice, label: formatIsolatedCoefficient(inputCoefficient) };
+    return { billedTwice, label: formatIsolatedCoefficient(inputCoefficient, locale) };
   }
 
   const outputCoefficient = rawUsdToCvcCoefficient(output, pricing.creditsPerUsd);
   return {
     billedTwice,
     label: isolateLtr(
-      `↑${formatCvcCoefficient(inputCoefficient)} ↓${formatCvcCoefficient(outputCoefficient)}`,
+      `↑${formatCvcCoefficient(inputCoefficient, locale)} ↓${formatCvcCoefficient(outputCoefficient, locale)}`,
     ),
   };
 };

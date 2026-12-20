@@ -27,6 +27,13 @@ describe('piToken rate formatting', () => {
     expect(rawUsdToPiTokens(0.16)).toBe(3_200_000);
   });
 
+  it.each([0, 0.000125, 1.5, 62.5])('puts the sign before %s in English and Persian', (rate) => {
+    expect(formatCvcCoefficient(rate, 'en-US')).toBe(`×${rate}`);
+    expect(formatCvcCoefficient(rate, 'fa-IR')).toBe(`×${rate}`);
+    expect(formatIsolatedCoefficient(rate, 'fa')).toBe(`\u2066×${rate}\u2069`);
+    expect(formatIsolatedCoefficient(rate, 'en')).toBe(`\u2066×${rate}\u2069`);
+  });
+
   it('formats token rates as a coefficient only', () => {
     expect(formatCvcCoefficient(4)).toBe('4×');
     expect(formatCvcCoefficient(0.33)).toBe('0.33×');

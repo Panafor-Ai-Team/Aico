@@ -42,32 +42,34 @@ export const formatSmallMultiplier = (value: number): string => smallMultiplier.
 
 export const formatProviderCostUsd = (cost: number): string => '$' + formatSmallMultiplier(cost);
 
-/** Format a CVC coefficient for UI (`4×`, `0.33×`, `62.5×`). */
-export const formatCvcCoefficient = (coefficient: number): string => {
-  if (!Number.isFinite(coefficient) || coefficient === 0) return '0×';
-  if (Math.abs(coefficient) < 0.01) return `${formatSmallMultiplier(coefficient)}×`;
-  // One decimal from 10× up (keeps 62.5× / 312.5×); two decimals below 10×.
+/** English and Persian put the sign first. Other locales keep their existing suffix. */
+export const formatModelMultiplier = (text: string, locale?: string, suffix = '×'): string =>
+  /^(?:en|fa)(?:-|$)/i.test(locale ?? '') ? `×${text}` : `${text}${suffix}`;
+
+const coefficientNumber = (coefficient: number): string => {
+  if (!Number.isFinite(coefficient) || coefficient === 0) return '0';
+  if (Math.abs(coefficient) < 0.01) return formatSmallMultiplier(coefficient);
+  // Keep one decimal from 10 up and two decimals below 10.
   const rounded =
     coefficient >= 10 ? Math.round(coefficient * 10) / 10 : Math.round(coefficient * 100) / 100;
-  const text = Number.isInteger(rounded) ? String(rounded) : String(parseFloat(rounded.toFixed(2)));
-  return `${text}×`;
+  return Number.isInteger(rounded) ? String(rounded) : String(parseFloat(rounded.toFixed(2)));
 };
 
-/**
- * Coefficient for plain-text surfaces in RTL locales: without isolation the
- * trailing `×` mirrors to the wrong side (`×4`). Explicit U+2066/U+2069 escapes
- * keep the isolates visible in source.
- */
+export const formatCvcCoefficient = (coefficient: number, locale?: string): string =>
+  formatModelMultiplier(coefficientNumber(coefficient), locale);
+
+/** Keep the sign and digits together in right-to-left text. */
 export const isolateLtr = (text: string): string => `\u2066${text}\u2069`;
 
-export const formatIsolatedCoefficient = (coefficient: number): string =>
-  isolateLtr(formatCvcCoefficient(coefficient));
+export const formatIsolatedCoefficient = (coefficient: number, locale?: string): string =>
+  isolateLtr(formatCvcCoefficient(coefficient, locale));
 
-/** Managed token rate as its CVC coefficient only: `$0.16/M` → `4×`. */
+/** Managed token rate as its CVC coefficient only. */
 export const formatTokenCoefficient = (
   rawUsd: number,
   cvcTokensPerUsd: number = getCvcTokensPerUsd(),
-): string => formatCvcCoefficient(rawUsdToCvcCoefficient(rawUsd, cvcTokensPerUsd));
+  locale?: string,
+): string => formatCvcCoefficient(rawUsdToCvcCoefficient(rawUsd, cvcTokensPerUsd), locale);
 
 /** Truncate compact balances to avoid overstating available credit. */
 export const formatPiAmount = (pi: number | string | null | undefined): string => {

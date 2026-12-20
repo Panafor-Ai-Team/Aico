@@ -27,6 +27,12 @@ describe('buildTeamModelTabs', () => {
     const [tab] = buildTeamModelTabs(catalog, (id) => id !== 'opus');
     expect(tab.items.map((model) => model.id)).toEqual(['sonnet', 'opus', 'gpt']);
     expect(getTeamModelCost(tab.items[1])).toEqual({ coefficient: '6×', kind: 'chat-single' });
+    for (const locale of ['en-US', 'fa-IR']) {
+      expect(getTeamModelCost(tab.items[1], locale)).toEqual({
+        coefficient: '×6',
+        kind: 'chat-single',
+      });
+    }
   });
 
   it('orders tabs all → chat → image → video, then other types', () => {
