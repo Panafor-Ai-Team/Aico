@@ -38,8 +38,13 @@ cat >"$tmp/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1" in
   pull)
+    # Deploys pull both images in parallel; flock keeps this counter exact.
+    exec 9>"$FAKE_DIR/pulls.lock"
+    flock 9
     n=$(($(cat "$FAKE_DIR/pulls" 2>/dev/null || echo 0) + 1))
     echo "$n" >"$FAKE_DIR/pulls"
+    flock -u 9
+    exec 9>&-
     [[ "${FAKE_PULL_HANG:-0}" == 1 ]] && exec sleep 30
     [[ -n "${FAKE_PULL_FAIL_REF:-}" && "$2" == "$FAKE_PULL_FAIL_REF" ]] &&
       { echo "Error response from daemon: dial tcp 192.0.2.1:443: i/o timeout" >&2; exit 1; }
