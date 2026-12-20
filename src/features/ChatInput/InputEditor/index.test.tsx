@@ -3,6 +3,7 @@ import { act, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import InputEditor from './index';
+import ReactAutoDirectionPlugin from './ReactAutoDirectionPlugin';
 
 const permission = vi.hoisted(() => ({
   allowed: false,
@@ -330,11 +331,13 @@ describe('ChatInput InputEditor', () => {
     );
   });
 
-  it('always mounts the rich text plugins with markdown shortcuts', async () => {
+  it('mounts first-letter direction detection alongside the rich text plugins', async () => {
     render(<InputEditor />);
 
     const props = await getEditorProps();
-    expect(props.plugins).toEqual(['rich-plugins']);
+    expect(props.plugins).toEqual(
+      expect.arrayContaining([ReactAutoDirectionPlugin, 'rich-plugins']),
+    );
     expect(props.markdownOption).toBeUndefined();
   });
 

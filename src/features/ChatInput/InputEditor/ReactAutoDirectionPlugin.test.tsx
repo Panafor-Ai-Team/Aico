@@ -108,6 +108,37 @@ describe('ReactAutoDirectionPlugin', () => {
     expect(readRootAndBlock(lexicalEditor)).toEqual({ block: 'rtl', root: null });
   });
 
+  it('returns to the Persian UI direction on clear and switches on the first letter', async () => {
+    const previous = document.dir;
+    document.dir = 'rtl';
+    try {
+      const editor = createPersianEditor();
+      mockEditor.getLexicalEditor.mockReturnValue(editor);
+      render(<ReactAutoDirectionPlugin />);
+      await flushUpdates();
+
+      for (const [text, direction] of [
+        ['', 'rtl'],
+        ['h', 'ltr'],
+        ['', 'rtl'],
+        ['س', 'rtl'],
+      ] as const) {
+        editor.update(
+          () => {
+            const block = $getRoot().getFirstChildOrThrow<ParagraphNode>();
+            block.clear();
+            if (text) block.append($createTextNode(text));
+          },
+          { discrete: true },
+        );
+        await flushUpdates();
+        expect(readRootAndBlock(editor)).toEqual({ block: direction, root: null });
+      }
+    } finally {
+      document.dir = previous;
+    }
+  });
+
   it('re-reconciles on programmatic content swaps', async () => {
     const lexicalEditor = createPersianEditor();
     mockEditor.getLexicalEditor.mockImplementation(() => lexicalEditor);

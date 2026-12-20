@@ -1,9 +1,11 @@
-import { ActionIcon, createStaticStyles, Flexbox } from '@lobehub/ui';
+import { ActionIcon, createStaticStyles, cx, Flexbox } from '@lobehub/ui';
 import { ArrowUpIcon, PlusIcon } from 'lucide-react';
 import { type ChangeEventHandler, type CompositionEventHandler, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { composerDirectionClassName } from '@/styles/composerDirection';
 import { densityVars } from '@/styles/densityVars';
+import { getTextDirectionFromFirstStrong, resolveAppDirection } from '@/utils/textDirection';
 
 import { HOME_INPUT_BOTTOM_PADDING, HOME_INPUT_METRICS } from './constants';
 import DeviceSelectSkeleton from './DeviceSelectSkeleton';
@@ -56,7 +58,7 @@ const styles = createStaticStyles(({ css, cssVar }) => ({
   textarea: css`
     resize: none;
 
-    unicode-bidi: plaintext;
+    unicode-bidi: isolate;
     display: block;
     flex: 1;
 
@@ -101,7 +103,7 @@ const InputFallback = memo<InputFallbackProps>(
     placeholder,
     value,
   }) => {
-    const { t } = useTranslation('common');
+    const { i18n, t } = useTranslation('common');
     const handleChange: ChangeEventHandler<HTMLTextAreaElement> = (event) => {
       onValueChange(event.currentTarget.value);
     };
@@ -112,8 +114,8 @@ const InputFallback = memo<InputFallbackProps>(
           <textarea
             autoFocus
             aria-label={placeholder}
-            className={styles.textarea}
-            dir="auto"
+            className={cx(styles.textarea, composerDirectionClassName)}
+            dir={getTextDirectionFromFirstStrong(value) ?? resolveAppDirection(i18n.language)}
             placeholder={placeholder}
             value={value}
             onChange={handleChange}

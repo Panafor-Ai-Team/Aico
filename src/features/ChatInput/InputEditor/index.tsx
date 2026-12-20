@@ -39,6 +39,7 @@ import {
   userGeneralSettingsSelectors,
   userProfileSelectors,
 } from '@/store/user/selectors';
+import { composerDirectionClassName } from '@/styles/composerDirection';
 
 import { useAgentId } from '../hooks/useAgentId';
 import { useChatInputDraft } from '../hooks/useChatInputDraft';
@@ -69,23 +70,26 @@ import {
 import { mentionPlainClassName } from './mentionStyle';
 import Placeholder, { type PlaceholderVariant } from './Placeholder';
 import { createChatInputRichPlugins } from './plugins';
+import ReactAutoDirectionPlugin from './ReactAutoDirectionPlugin';
 import { INSERT_REFER_TOPIC_COMMAND } from './ReferTopic';
 import { useLocalFileTag } from './useLocalFileTag';
 import { MentionSourceSync, useMentionCategories } from './useMentionCategories';
 
 const fallback = createStaticStyles(({ css }) => ({
   editor: css`
-    /* Per-line first-strong direction for soft breaks; Lexical sets dir per paragraph. */
-    unicode-bidi: plaintext;
-
     p {
-      unicode-bidi: plaintext;
       margin-block-end: 0;
+    }
+
+    /* Plaintext resolves an empty line to LTR in Chrome. Only soft breaks
+       need independent line directions within a Lexical paragraph. */
+    p:has(br:not(:only-child)) {
+      unicode-bidi: plaintext;
     }
   `,
 }));
 
-const className = cx(fallback.editor, mentionPlainClassName);
+const className = cx(fallback.editor, composerDirectionClassName, mentionPlainClassName);
 
 // Single-line dimmed preview of the highlighted history entry, shown through the
 // editor's placeholder slot while the input is empty (history popup open).
@@ -577,7 +581,10 @@ const InputEditor = memo<{
   );
 
   const plugins = useMemo(() => {
-    const basePlugins = createChatInputRichPlugins({ linkPlugin: false });
+    const basePlugins = [
+      ReactAutoDirectionPlugin,
+      ...createChatInputRichPlugins({ linkPlugin: false }),
+    ];
 
     return autoCompletePlugin ? [...basePlugins, autoCompletePlugin] : basePlugins;
   }, [autoCompletePlugin]);
