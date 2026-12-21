@@ -47,6 +47,13 @@ const desktopUrls = [...new Set(collectLeafPatterns(mainAreaMetaRoutes).map(toSa
   .sort();
 
 describe('mobile router parity with the desktop main area', () => {
+  it('resolves the personal quota page outside workspace routes', () => {
+    for (const routes of [mainAreaMetaRoutes, mobileRoutes]) {
+      expect(resolvedPattern(routes, '/org/team-account/me')).toBe('org/:orgId/me');
+      expect(resolvedPattern(routes, '/acme/org/team-account/me')).not.toContain('org/:orgId/me');
+    }
+  });
+
   it('covers a meaningful slice of the desktop tree', () => {
     expect(desktopUrls.length).toBeGreaterThan(150);
   });

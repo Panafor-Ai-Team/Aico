@@ -435,6 +435,7 @@ export const OrgAdminMembers = () => {
             <Text type="secondary">
               {memberOrg.name} · {t('org.role.member')}
             </Text>
+            <Link to={`/org/${encodeURIComponent(memberOrg.id)}/me`}>{t('org.myQuota')}</Link>
           </Flexbox>
         </Block>
       </Flexbox>

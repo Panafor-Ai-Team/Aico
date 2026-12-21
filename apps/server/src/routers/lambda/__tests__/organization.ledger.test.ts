@@ -500,3 +500,49 @@ it('only accepts explicit archive RPCs and preserves the default team', async ()
   });
   expect(await caller.listTeams({ orgId })).toHaveLength(1);
 });
+
+it('scopes personal quota to the active actor, excluding future prepayments and authoritative holds', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ name: 'Org A', ownerUserId: ownerId });
+  const userId = 'self-member';
+  await seedUsers(testDB, [{ id: userId, email: 'self@example.org' }]);
+  const member = await model.assignManager({ orgId, userId, role: 'member' });
+  await testDB.insert(memberBudgets).values({
+    orgId,
+    orgMemberId: member.id,
+    periodAmountMicroUsd: 0,
+    reservedMicroUsd: 500,
+    pendingPeriodAmountMicroUsd: 100,
+    settledUsageMicroUsd: 100,
+    heldMicroUsd: 100,
+  });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const self = organizationRouter.createCaller(createTestContext(userId));
+  expect(await owner.getMyQuota({ orgId })).toMatchObject({ remainingPi: '0', status: null });
+  const forgedInput = { orgMemberId: member.id, orgId };
+  await expect(owner.getMyQuota(forgedInput)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(self.getMyQuota({ orgId: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(await self.getMyQuota({ orgId })).toMatchObject({
+    estimated: true,
+    percent: 75,
+    remainingPi: '6000',
+  });
+  h.authoritative = true;
+  const data = await self.getMyQuota({ orgId });
+  expect(data).toMatchObject({ estimated: false, percent: 50, remainingPi: '4000' });
+  expect(Object.keys(data).sort()).toEqual([
+    'estimated',
+    'orgName',
+    'percent',
+    'remainingPi',
+    'renewal',
+    'status',
+    'teamName',
+    'updatedAt',
+  ]);
+  await model.setOrganizationStatus(orgId, 'suspended');
+  await expect(self.getMyQuota({ orgId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await model.setOrganizationStatus(orgId, 'active');
+  await model.removeMember({ orgId, memberId: member.id });
+  await expect(self.getMyQuota({ orgId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});

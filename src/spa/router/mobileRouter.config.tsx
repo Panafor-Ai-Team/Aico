@@ -390,6 +390,15 @@ export const mobileRoutes: RouteObject[] = [
       },
       {
         element: dynamicElement(
+          () => import('@/routes/(main)/org/[orgId]/me'),
+          'Mobile > Org > My quota',
+        ),
+        errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizations' }) },
+        path: 'org/:orgId/me',
+      },
+      {
+        element: dynamicElement(
           () => import('@/routes/(main)/org/[orgId]/members'),
           'Mobile > Org > Members',
         ),

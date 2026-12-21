@@ -27,6 +27,7 @@ import {
 } from '@/server/services/aico/orgBudgetSweep';
 import { piFromBilledMicro, signedPiFromBilledMicro } from '@/server/services/aico/piToken';
 import { recordAicoSecurityEvent } from '@/server/services/aico/securityAudit';
+import { readOwnQuota } from '@/server/services/auth/orgScope';
 import { EmailService } from '@/server/services/email';
 import { isManagedKeyCapacityError } from '@/server/services/managedProvider/cheapvibecode';
 import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
@@ -181,6 +182,10 @@ export const organizationRouter = router({
       });
       return { id: org.id, name: org.name, publicCode: org.publicCode, slug: org.slug };
     }),
+
+  getMyQuota: orgProcedure
+    .input(z.object({ orgId: z.string().min(1) }).strict())
+    .query(async ({ ctx, input }) => readOwnQuota(ctx.serverDB, ctx.userId, input.orgId)),
 
   getMine: orgProcedure.query(async ({ ctx }) => {
     return ctx.organizationModel.listForUser(ctx.userId, { includeSuspended: true });

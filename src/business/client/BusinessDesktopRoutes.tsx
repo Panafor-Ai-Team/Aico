@@ -53,6 +53,21 @@ export const BusinessDesktopRoutesWithMainLayout: RouteObject[] = [
   },
   {
     element: dynamicElement(
+      () => import('@/routes/(main)/org/[orgId]/me'),
+      'Desktop > Org > My quota',
+    ),
+    errorElement: <ErrorBoundary />,
+    handle: {
+      meta: routeMeta({
+        Skeleton: BusinessSurfaceSkeleton,
+        titleKey: 'navigation.organizations',
+        DynamicMeta: MembersMeta,
+      }),
+    },
+    path: 'org/:orgId/me',
+  },
+  {
+    element: dynamicElement(
       () => import('@/routes/(main)/org/[orgId]/members'),
       'Desktop > Org > Members',
     ),
