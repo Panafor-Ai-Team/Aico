@@ -729,17 +729,17 @@ describe('HomeRepository', () => {
         virtual: true,
       });
 
-      expect((await homeRepo.searchAgents('LobeAI')).map((a) => a.id)).not.toContain(
+      expect((await homeRepo.searchAgents('PanaHelp')).map((a) => a.id)).not.toContain(
         'search-inbox',
       );
 
-      for (const keyword of ['LobeAI', 'lobe ai', 'Lobe']) {
+      for (const keyword of ['PanaHelp', 'pana help', 'Pana']) {
         const result = await homeRepo.searchAgents(keyword, true);
         expect(result.map((a) => a.id)).toContain('search-inbox');
       }
 
-      const [inbox] = await homeRepo.searchAgents('LobeAI', true);
-      expect(inbox).toMatchObject({ slug: 'inbox', title: 'Lobe AI' });
+      const [inbox] = await homeRepo.searchAgents('PanaHelp', true);
+      expect(inbox).toMatchObject({ slug: 'inbox', title: 'Pana Help' });
       expect((await homeRepo.searchAgents('Searchable', true)).map((a) => a.id)).not.toContain(
         'search-inbox',
       );

@@ -8,11 +8,18 @@ import en from '@/locales/default/chat';
 const starters = {
   apiPlatformEngineer: '/avatars/api-developer.png',
   codeReviewer: '/avatars/code-reviewer.png',
+  dailyPlanner: '/avatars/software-architect.png',
   databaseOptimizer: '/avatars/database-engineer.png',
+  decisionHelper: '/avatars/database-engineer.png',
   frontendDeveloper: '/avatars/frontend-engineer.png',
+  ideaGenerator: '/avatars/market-researcher.png',
+  personalTutor: '/avatars/pair-programmer.png',
   seniorDeveloper: '/avatars/pair-programmer.png',
   softwareArchitect: '/avatars/software-architect.png',
+  summarizer: '/avatars/code-reviewer.png',
+  translator: '/avatars/api-developer.png',
   trendResearcher: '/avatars/market-researcher.png',
+  writingAssistant: '/avatars/frontend-engineer.png',
 } as const;
 
 const starterKeys = Object.keys(starters) as (keyof typeof starters)[];
@@ -46,13 +53,14 @@ export const localizeAgentProfile = <T extends Profile>(
 
   if (!persian) return profile;
 
-  // The original portrait identifies a copy even after one field was edited.
-  // The full original description also identifies copies with custom portraits.
-  const key = starterKeys.find(
-    (id) =>
-      profile.description === en[`starterAgent.${id}.description`] ||
-      profile.avatar === starters[id],
-  );
+  // Two generations share the same portraits. A description identifies the
+  // original even after an avatar edit. Otherwise also require a matching title.
+  const key =
+    starterKeys.find((id) => profile.description === en[`starterAgent.${id}.description`]) ??
+    starterKeys.find((id) => {
+      const title = en[`starterAgent.${id}.title`];
+      return profile.avatar === starters[id] && (profile.title === title || profile.name === title);
+    });
   if (!key) return profile;
 
   const titleKey = `starterAgent.${key}.title` as const;
