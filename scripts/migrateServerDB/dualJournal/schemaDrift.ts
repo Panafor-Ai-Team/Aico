@@ -5,17 +5,18 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { isOptionalPgSearchMigration } from '../bm25Compatibility';
+import { schemaFiles } from '../schemaFiles';
 import { diffSnapshots, schemaSnapshot } from './catalog';
 import { type MigrationExecutor, type MigrationTrack, readTrack, runDualJournal } from './runner';
 import { AICO_MIGRATIONS_FOLDER, MAIN_MIGRATIONS_FOLDER } from './tracks';
 
 /**
- * Fails when Aico's migrations and `aicoOrganization.ts` describe different schemas.
+ * Fails when Aico's migrations and `schemas/aico` describe different schemas.
  *
  * Builds two in-memory PGlite databases and compares their full catalogs:
  *   - from migrations: `packages/database/migrations`, then `packages/database/migrations-aico`;
  *   - from the schema: `packages/database/migrations` only, then the DDL
- *     `drizzle-kit generate` emits for `aicoOrganization.ts` on its own.
+ *     `drizzle-kit generate` emits for `schemas/aico` on its own.
  *
  *   bunx tsx scripts/migrateServerDB/dualJournal/schemaDrift.ts
  *
@@ -26,7 +27,6 @@ import { AICO_MIGRATIONS_FOLDER, MAIN_MIGRATIONS_FOLDER } from './tracks';
 const repoRoot = path.join(__dirname, '../../..');
 const mainFolder = path.join(repoRoot, MAIN_MIGRATIONS_FOLDER);
 const aicoFolder = path.join(repoRoot, AICO_MIGRATIONS_FOLDER);
-const aicoSchemaFile = path.join(repoRoot, 'packages/database/src/schemas/aicoOrganization.ts');
 const dbRequire = createRequire(path.join(repoRoot, 'packages/database/package.json'));
 
 const createDb = async () => {
@@ -49,14 +49,14 @@ const migrate = (executor: MigrationExecutor, tracks: MigrationTrack[]) =>
     tracks,
   });
 
-/** Runs drizzle-kit on the Aico schema file alone and returns its DDL statements. */
+/** Runs drizzle-kit on the Aico schema files alone and returns its DDL statements. */
 const generateAicoDdl = (): string[] => {
   const workDir = mkdtempSync(path.join(tmpdir(), 'aico-schema-drift-'));
   try {
     const configFile = path.join(workDir, 'drizzle.config.ts');
     writeFileSync(
       configFile,
-      `export default ${JSON.stringify({ dialect: 'postgresql', out: path.join(workDir, 'out'), schema: aicoSchemaFile })};\n`,
+      `export default ${JSON.stringify({ dialect: 'postgresql', out: path.join(workDir, 'out'), schema: schemaFiles(repoRoot).aico })};\n`,
     );
     execFileSync('bunx', ['drizzle-kit', 'generate', `--config=${configFile}`], {
       cwd: repoRoot,
@@ -64,7 +64,7 @@ const generateAicoDdl = (): string[] => {
     });
     const outDir = path.join(workDir, 'out');
     const sqlFile = readdirSync(outDir).find((file) => file.endsWith('.sql'));
-    if (!sqlFile) throw new Error('drizzle-kit generated no SQL for aicoOrganization.ts');
+    if (!sqlFile) throw new Error('drizzle-kit generated no SQL for schemas/aico');
     return readFileSync(path.join(outDir, sqlFile), 'utf8')
       .split('--> statement-breakpoint')
       .map((statement) => statement.trim())
@@ -102,13 +102,13 @@ const main = async () => {
 
   if (drift.length === 0) {
     console.log(
-      `✅ Aico migrations match aicoOrganization.ts (${aico.entries.length} Aico migrations compared).`,
+      `✅ Aico migrations match schemas/aico (${aico.entries.length} Aico migrations compared).`,
     );
     return;
   }
 
   console.error(
-    '❌ Schema drift between Aico migrations (-) and aicoOrganization.ts (+).\n' +
+    '❌ Schema drift between Aico migrations (-) and schemas/aico (+).\n' +
       'Add a migration, or fix the schema, so both describe the same database:\n',
   );
   for (const line of drift) console.error(`  ${line}`);
