@@ -2218,7 +2218,7 @@
   "settingChatAppearance.pasteAutoConvert.title": "قالب‌بندی Markdown هنگام جای‌گذاری",
   "settingChatAppearance.showImageReadPreview.desc": "در صورت خاموش بودن، فراخوانی‌های خواندن تصویر همراه سایر ابزارها جمع می‌شوند و تا زمان کلیک بسته می‌مانند.",
   "settingChatAppearance.showImageReadPreview.title": "نمایش جداگانه تصاویر خوانده‌شده",
-  "settingChatAppearance.showMessageUsage.desc": "نمایش مدل تولیدکننده هر پاسخ و میزان توکن مصرف‌شده در زیر پاسخ.",
+  "settingChatAppearance.showMessageUsage.desc": "مدل و تعداد توکن‌های مصرف‌شده زیر هر پاسخ نمایش داده می‌شود. اگر نماد سکه ظاهر شد، نشانگر را روی آن ببرید تا هزینهٔ ارائه‌دهنده را پیش از اعمال ضریب کیف پول ببینید.",
   "settingChatAppearance.showMessageUsage.title": "نمایش مدل و مصرف توکن",
   "settingChatAppearance.title": "ظاهر گفتگو",
   "settingChatAppearance.transitionMode.desc": "نحوه نمایش پیام‌های گفتگو را انتخاب کنید",

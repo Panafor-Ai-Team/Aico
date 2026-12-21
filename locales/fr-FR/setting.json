@@ -1726,7 +1726,7 @@
   "settingChatAppearance.pasteAutoConvert.title": "Formater le Markdown lors du collage",
   "settingChatAppearance.showImageReadPreview.desc": "Lorsque cette option est désactivée, les appels d'outils qui lisent une image sont regroupés avec les autres appels et restent réduits jusqu'au clic.",
   "settingChatAppearance.showImageReadPreview.title": "Afficher les lectures d'images séparément",
-  "settingChatAppearance.showMessageUsage.desc": "Afficher, sous chaque réponse, le modèle qui l'a rédigée et les tokens utilisés.",
+  "settingChatAppearance.showMessageUsage.desc": "Afficher le modèle et les tokens utilisés sous chaque réponse. Si l’icône de pièce apparaît, survolez-la pour voir le coût du fournisseur avant la majoration du portefeuille.",
   "settingChatAppearance.showMessageUsage.title": "Afficher le modèle et l'utilisation des tokens",
   "settingChatAppearance.title": "Apparence du chat",
   "settingChatAppearance.transitionMode.desc": "Choisissez comment les messages apparaissent",

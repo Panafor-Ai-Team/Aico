@@ -783,6 +783,8 @@
   "builtins.lobe-topic-reference.apiName.getTopicContext": "دریافت زمینه موضوع",
   "builtins.lobe-topic-reference.title": "ارجاع به موضوع",
   "builtins.lobe-user-interaction.apiName.askUserQuestion": "پرسیدن سوال از کاربر",
+  "builtins.lobe-user-interaction.apiName.showSettings": "تنظیمات شخصی",
+  "builtins.lobe-user-interaction.apiName.showWorkspaceActions": "میان‌بر فضای کاری",
   "builtins.lobe-user-interaction.apiName.cancelUserResponse": "لغو پاسخ کاربر",
   "builtins.lobe-user-interaction.apiName.getInteractionState": "دریافت وضعیت تعامل",
   "builtins.lobe-user-interaction.apiName.skipUserResponse": "رد کردن پاسخ کاربر",

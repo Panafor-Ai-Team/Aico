@@ -1,7 +1,7 @@
 'use client';
 
 import { Switch } from '@lobehub/ui';
-import { Form, type FormGroupItem, useForm } from '@lobehub/ui/form';
+import { Form, type FormFieldProps, type FormGroupItem, useForm } from '@lobehub/ui/form';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -17,7 +17,7 @@ import { FontSizeControl } from './FontSize';
 import LinkIconPreview from './LinkIconPreview';
 
 /** How messages render: text size, link icons and the per-reply usage row. */
-const Display = memo(() => {
+const Display = memo(({ usageOnly = false }: { usageOnly?: boolean }) => {
   const { t } = useTranslation('setting');
   const fontSize = useUserStore(userGeneralSettingsSelectors.fontSize);
   const enableMessageLinkIcon = useUserStore(
@@ -30,59 +30,61 @@ const Display = memo(() => {
 
   if (!isUserStateInit) return <DisplaySectionSkeleton />;
 
+  const usage: FormFieldProps = {
+    children: (
+      <Switch
+        checked={showMessageUsage}
+        onChange={(checked) => save(() => setSettings({ general: { showMessageUsage: checked } }))}
+      />
+    ),
+    desc: t('settingChatAppearance.showMessageUsage.desc'),
+    label: (
+      <SettingsSearchAnchor id={'conversation-message-usage'}>
+        {t('settingChatAppearance.showMessageUsage.title')}
+      </SettingsSearchAnchor>
+    ),
+    minWidth: undefined,
+  };
+
   const group: FormGroupItem = {
-    children: [
-      {
-        children: (
-          <FontSizeControl
-            value={fontSize}
-            onChange={(value) => save(() => setSettings({ general: { fontSize: value } }))}
-          />
-        ),
-        desc: t('settingChatAppearance.fontSize.desc'),
-        label: (
-          <SettingsSearchAnchor id={'conversation-font-size'}>
-            {t('settingChatAppearance.fontSize.title')}
-          </SettingsSearchAnchor>
-        ),
-        layout: 'vertical',
-        minWidth: '100%',
-      },
-      {
-        children: (
-          <Switch
-            checked={enableMessageLinkIcon}
-            onChange={(checked) =>
-              save(() => setSettings({ general: { enableMessageLinkIcon: checked } }))
-            }
-          />
-        ),
-        desc: <LinkIconPreview />,
-        label: (
-          <SettingsSearchAnchor id={'conversation-link-icon'}>
-            {t('settingChatAppearance.linkIcon.title')}
-          </SettingsSearchAnchor>
-        ),
-        minWidth: undefined,
-      },
-      {
-        children: (
-          <Switch
-            checked={showMessageUsage}
-            onChange={(checked) =>
-              save(() => setSettings({ general: { showMessageUsage: checked } }))
-            }
-          />
-        ),
-        desc: t('settingChatAppearance.showMessageUsage.desc'),
-        label: (
-          <SettingsSearchAnchor id={'conversation-message-usage'}>
-            {t('settingChatAppearance.showMessageUsage.title')}
-          </SettingsSearchAnchor>
-        ),
-        minWidth: undefined,
-      },
-    ],
+    children: usageOnly
+      ? [usage]
+      : [
+          {
+            children: (
+              <FontSizeControl
+                value={fontSize}
+                onChange={(value) => save(() => setSettings({ general: { fontSize: value } }))}
+              />
+            ),
+            desc: t('settingChatAppearance.fontSize.desc'),
+            label: (
+              <SettingsSearchAnchor id={'conversation-font-size'}>
+                {t('settingChatAppearance.fontSize.title')}
+              </SettingsSearchAnchor>
+            ),
+            layout: 'vertical',
+            minWidth: '100%',
+          },
+          {
+            children: (
+              <Switch
+                checked={enableMessageLinkIcon}
+                onChange={(checked) =>
+                  save(() => setSettings({ general: { enableMessageLinkIcon: checked } }))
+                }
+              />
+            ),
+            desc: <LinkIconPreview />,
+            label: (
+              <SettingsSearchAnchor id={'conversation-link-icon'}>
+                {t('settingChatAppearance.linkIcon.title')}
+              </SettingsSearchAnchor>
+            ),
+            minWidth: undefined,
+          },
+          usage,
+        ],
     extra: <AutoSaveHint lastUpdatedTime={lastSavedAt} saveStatus={saveStatus} onRetry={retry} />,
     title: t('settingConversation.display.title'),
   };

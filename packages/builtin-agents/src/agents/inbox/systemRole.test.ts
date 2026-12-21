@@ -24,6 +24,32 @@ describe('inbox createSystemRole', () => {
     expect(prompt).toContain('redacted error');
   });
 
+  it('answers a how-to request with directions even when the inbox has tools', () => {
+    const prompt = getAgentRuntimeConfig('inbox', { plugins: [], userLocale: 'en-US' })!.systemRole;
+    expect(prompt).toContain('Give the Settings path first');
+    expect(prompt).toContain('without a tool call');
+    expect(prompt).toContain('How do I enable the price for each response?');
+    expect(prompt).toContain(
+      'Go to Settings → Conversation → Message Display and turn on Show model and token usage.',
+    );
+  });
+
+  it.each([en, fa, fr])(
+    'explains the per-reply cost control with real UI labels ($tab.conversation)',
+    (labels) => {
+      const prompt = createSystemRole();
+      const path = [
+        labels['tab.conversation'],
+        labels['settingConversation.display.title'],
+        labels['settingChatAppearance.showMessageUsage.title'],
+      ].join(' → ');
+      expect(prompt).toContain(path);
+      expect(prompt).toContain('coin icon');
+      expect(prompt).toContain('before the wallet multiplier');
+      expect(prompt).not.toMatch(/showSettings|showWorkspaceActions|replyCost/);
+    },
+  );
+
   it.each([en, fa, fr])(
     'uses the actual appearance and theme labels ($tab.appearance)',
     (labels) => {

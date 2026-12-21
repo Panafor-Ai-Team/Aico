@@ -1038,6 +1038,8 @@ export default {
   'builtins.lobe-web-browsing.inspector.noResults': 'No results',
   'builtins.lobe-web-browsing.title': 'Web Search',
   'builtins.lobe-user-interaction.apiName.askUserQuestion': 'Ask user question',
+  'builtins.lobe-user-interaction.apiName.showSettings': 'Personal settings',
+  'builtins.lobe-user-interaction.apiName.showWorkspaceActions': 'Workspace shortcut',
   'builtins.lobe-user-interaction.apiName.cancelUserResponse': 'Cancel user response',
   'builtins.lobe-user-interaction.apiName.getInteractionState': 'Get interaction state',
   'builtins.lobe-user-interaction.apiName.skipUserResponse': 'Skip user response',

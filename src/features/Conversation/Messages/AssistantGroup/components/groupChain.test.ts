@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssistantContentBlock } from '@/types/index';
 
 import { buildChainView, getChainDurationsMs } from './groupChain';
+import { hasRenderableFinalAnswer, shouldFoldProcess, splitProcessForFold } from './segments';
 
 const blk = (id: string) => ({ content: '', id }) as AssistantContentBlock;
 
@@ -223,4 +224,61 @@ describe('buildChainView image reads', () => {
       }),
     ).toHaveLength(3);
   });
+});
+
+describe('personal controls in completed replies', () => {
+  it.each(['showSettings', 'showWorkspaceActions'])(
+    'keeps %s visible alone and in mixed runs',
+    (apiName) => {
+      const card = {
+        apiName,
+        arguments: '{}',
+        id: 'card',
+        identifier: 'lobe-user-interaction',
+        result: {
+          content: 'Prepared',
+          id: 'result',
+          state: apiName === 'showSettings' ? { panel: 'replyCost' } : { area: 'library' },
+        },
+        type: 'default' as const,
+      };
+      const other = { ...card, apiName: 'getInteractionState', id: 'other' };
+      for (const tools of [[card], [other, card]]) {
+        const view = buildChainView(
+          {
+            blocks: [
+              { content: '', id: 'run', tools },
+              { content: 'Here are the steps.', id: 'answer' },
+            ] as AssistantContentBlock[],
+            id: 'group',
+          },
+          { hasActiveOperation: false, isGenerating: false, showImageReads: false },
+        );
+        const { processSegments, finalSegments } = splitProcessForFold(view.segments, {
+          enableMcpApps: false,
+        });
+        expect(
+          shouldFoldProcess({
+            enabled: true,
+            hasFinalAnswer: hasRenderableFinalAnswer(finalSegments),
+            isGenerating: false,
+            isLatestItem: true,
+            operationEnded: true,
+            processSegments,
+          }),
+        ).toBe(false);
+        if (tools.length > 1) {
+          expect(
+            processSegments.some(
+              (segment) =>
+                segment.kind === 'workflow' &&
+                segment.blocks.some(
+                  (block) => block.tools?.length === 1 && block.tools[0].id === 'card',
+                ),
+            ),
+          ).toBe(true);
+        }
+      }
+    },
+  );
 });

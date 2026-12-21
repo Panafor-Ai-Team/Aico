@@ -8,6 +8,13 @@ import type {
   SkipUserResponseArgs,
   SubmitUserResponseArgs,
 } from '../types';
+import { settingsPanels, workspaceAreas } from '../types';
+
+const actionSchema = z.object({ area: z.enum(workspaceAreas) }).strict();
+
+const settingsSchema = z
+  .object({ panel: z.enum(settingsPanels), query: z.string().trim().max(80).optional() })
+  .strict();
 
 const optionSchema = z.object({
   description: z.string(),
@@ -31,6 +38,39 @@ const generateRequestId = (): string =>
 
 export class UserInteractionExecutionRuntime {
   private interactions: Map<string, InteractionState> = new Map();
+
+  async showWorkspaceActions(args: unknown): Promise<BuiltinServerRuntimeOutput> {
+    const result = actionSchema.safeParse(args);
+    if (!result.success) return { content: 'Choose a supported workspace area.', success: false };
+    return {
+      content:
+        'The client can offer a shortcut if this area is available. Give the next steps. No navigation or account action has happened.',
+      state: result.data,
+      success: true,
+    };
+  }
+
+  // Return a view description only. No account data or settings writes cross the tool boundary.
+  async showSettings(args: unknown): Promise<BuiltinServerRuntimeOutput> {
+    const parsed = settingsSchema.safeParse(args);
+    if (!parsed.success || (parsed.data.panel === 'search' && !parsed.data.query)) {
+      return {
+        content: 'Choose a supported panel and a short keyword for search.',
+        success: false,
+      };
+    }
+    const { panel, query } = parsed.data;
+    return {
+      content: [
+        'Settings card prepared. No preference has been changed. You cannot see the current value or the user’s clicks.',
+        panel === 'replyCost'
+          ? 'Give the localized path first: Settings → Conversation → Message Display → Show model and token usage. Explain how to turn it on or off.'
+          : 'Give the Settings path first, then explain what to select.',
+      ].join(' '),
+      state: panel === 'search' ? { panel, query } : { panel },
+      success: true,
+    };
+  }
 
   async askUserQuestion(args: unknown): Promise<BuiltinServerRuntimeOutput> {
     const parsed = askUserQuestionArgsSchema.safeParse(args);

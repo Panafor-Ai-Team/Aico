@@ -730,6 +730,8 @@
   "builtins.lobe-topic-reference.apiName.getTopicContext": "获取话题上下文",
   "builtins.lobe-topic-reference.title": "话题引用",
   "builtins.lobe-user-interaction.apiName.askUserQuestion": "询问用户问题",
+  "builtins.lobe-user-interaction.apiName.showSettings": "个人设置",
+  "builtins.lobe-user-interaction.apiName.showWorkspaceActions": "工作区快捷入口",
   "builtins.lobe-user-interaction.apiName.cancelUserResponse": "取消用户响应",
   "builtins.lobe-user-interaction.apiName.getInteractionState": "获取交互状态",
   "builtins.lobe-user-interaction.apiName.skipUserResponse": "跳过用户响应",

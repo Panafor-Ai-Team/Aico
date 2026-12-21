@@ -415,6 +415,21 @@ describe('builtin tool registry', () => {
     }
   });
 
+  it('registers the interactive personal settings card and workspace shortcuts', () => {
+    expect(
+      getBuiltinInspector(UserInteractionIdentifier, UserInteractionApiName.showWorkspaceActions),
+    ).toBeDefined();
+    expect(
+      getBuiltinRender(UserInteractionIdentifier, UserInteractionApiName.showWorkspaceActions),
+    ).toBeDefined();
+    expect(
+      getBuiltinInspector(UserInteractionIdentifier, UserInteractionApiName.showSettings),
+    ).toBeDefined();
+    expect(
+      getBuiltinRender(UserInteractionIdentifier, UserInteractionApiName.showSettings),
+    ).toBeDefined();
+  });
+
   it('registers the ask user question surfaces across builtin producers', () => {
     expect(
       getBuiltinInspector(UserInteractionIdentifier, UserInteractionApiName.askUserQuestion),
