@@ -291,9 +291,14 @@ describe('Aico organization lifecycle (Phase 2)', () => {
     const org = await orgModel.createOrganization({ name: 'Team Org', ownerUserId: ownerId });
     const teams = await orgModel.listTeams(org.id);
     const def = teams.find((t) => t.isDefault)!;
-    await expect(orgModel.deleteTeam({ orgId: org.id, teamId: def.id })).rejects.toThrow(
-      'CANNOT_DELETE_DEFAULT_TEAM',
-    );
+    await expect(
+      orgModel.deleteTeam({
+        orgId: org.id,
+        teamId: def.id,
+        destinationTeamId: def.id,
+        actorUserId: ownerId,
+      }),
+    ).rejects.toThrow('CANNOT_DELETE_DEFAULT_TEAM');
   });
 
   it('cannot demote last owner', async () => {

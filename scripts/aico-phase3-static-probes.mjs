@@ -4,7 +4,9 @@ import path from 'node:path';
 const mgmt = fs.readFileSync('apps/server/src/services/openrouter/management.ts', 'utf8');
 const sms = fs.readFileSync('apps/server/src/services/sms/impls/index.ts', 'utf8');
 const bill = fs.readFileSync('apps/server/src/routers/lambda/aicoBilling.ts', 'utf8');
-const orgR = fs.readFileSync('apps/server/src/routers/lambda/organization.ts', 'utf8');
+const orgR = ['organization', 'organization/teams', 'organization/procedure']
+  .map((name) => fs.readFileSync(`apps/server/src/routers/lambda/${name}.ts`, 'utf8'))
+  .join('\n');
 const mig = fs.readFileSync('packages/database/migrations-aico/0132_shocking_blizzard.sql', 'utf8');
 const wallet = fs.readFileSync('src/features/AicoWallet/index.tsx', 'utf8');
 const web = fs.readFileSync('src/spa/router/desktopRouter.config.tsx', 'utf8');

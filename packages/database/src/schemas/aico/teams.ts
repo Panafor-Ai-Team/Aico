@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm';
 import { boolean, index, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 
 import { idGenerator } from '../../utils/idGenerator';
-import { createdAt, updatedAt } from '../_helpers';
+import { createdAt, timestamptz, updatedAt } from '../_helpers';
 import { organizationMembers, organizations } from './organizations';
 
 export const organizationTeams = pgTable(
@@ -17,6 +17,9 @@ export const organizationTeams = pgTable(
       .notNull(),
     name: text('name').notNull(),
     slug: text('slug').notNull(),
+    archivedAt: timestamptz('archived_at'),
+    archivedByMemberId: text('archived_by_member_id'),
+    archivedIntoTeamId: text('archived_into_team_id'),
     isDefault: boolean('is_default').notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),

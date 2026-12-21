@@ -1,11 +1,10 @@
-import { isCvcModelId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { escapeAttribute, escapeText } from 'entities';
 import { z } from 'zod';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
-import { OrganizationModel } from '@/database/models/organization';
+import type { OrganizationModel } from '@/database/models/organization';
 import { aicoKeyOutbox, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -17,8 +16,7 @@ import {
 } from '@/database/utils/aicoMoney';
 import { appEnv } from '@/envs/app';
 import { normalizeIranianPhoneNumber } from '@/libs/better-auth/phone';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
-import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { router } from '@/libs/trpc/lambda';
 import { isSharedInferenceKey } from '@/server/services/aico/ledger/config';
 import { isLedgerAuthoritative } from '@/server/services/aico/ledger/state';
 import {
@@ -33,6 +31,9 @@ import { EmailService } from '@/server/services/email';
 import { isManagedKeyCapacityError } from '@/server/services/managedProvider/cheapvibecode';
 import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 import { SmsService } from '@/server/services/sms';
+
+import { orgProcedure, requireOrgManager } from './organization/procedure';
+import { teamProcedures } from './organization/teams';
 
 const INVITE_EXPIRY_DAYS = 3;
 
@@ -76,28 +77,6 @@ const requireVerifiedPhone = async (serverDB: LobeChatDatabase, userId: string) 
   return user;
 };
 
-const orgProcedure = authedProcedure.use(serverDatabase).use(async ({ ctx, next }) => {
-  return next({
-    ctx: {
-      organizationModel: new OrganizationModel(ctx.serverDB),
-    },
-  });
-});
-
-const requireOrgManager = async (
-  model: OrganizationModel,
-  userId: string,
-  orgId: string,
-): Promise<'owner' | 'admin'> => {
-  const isPlatform = await model.isPlatformAdmin(userId);
-  if (isPlatform) return 'owner';
-
-  const role = await model.getMemberRole(userId, orgId);
-  if (role === 'owner' || role === 'admin') return role;
-
-  throw new TRPCError({ code: 'FORBIDDEN', message: 'Not an organization manager' });
-};
-
 /** Owner-only gate — platform admins cannot soft-delete orgs via this path. */
 const requireOrgOwner = async (
   model: OrganizationModel,
@@ -139,6 +118,10 @@ const requireMemberInOrg = async (model: OrganizationModel, orgId: string, orgMe
 
 const mapInviteError = (error: unknown): never => {
   const message = error instanceof Error ? error.message : 'INVITE_FAILED';
+  if (['INVITER_NO_LONGER_AUTHORIZED', 'MEMBER_NOT_ACTIVE'].includes(message))
+    throw new TRPCError({ code: 'FORBIDDEN', message });
+  if (['TEAM_NOT_FOUND', 'DEFAULT_TEAM_MISSING'].includes(message))
+    throw new TRPCError({ code: 'BAD_REQUEST', message });
   const code =
     message === 'INVITE_NOT_FOUND' || message === 'INVITE_EXPIRED'
       ? 'NOT_FOUND'
@@ -258,6 +241,7 @@ export const organizationRouter = router({
           phone: z.string().min(8).max(32).optional(),
           publicUserId: z.string().min(3).max(64).optional(),
           role: z.enum(['admin', 'member']).default('member'),
+          targetTeamId: z.string().min(1).optional(),
         })
         .refine((v) => Boolean(v.identifierValue || v.email || v.phone || v.publicUserId), {
           message: 'INVITE_IDENTIFIER_REQUIRED',
@@ -293,13 +277,16 @@ export const organizationRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Organization is suspended' });
       }
 
-      const invite = await ctx.organizationModel.createInvite({
-        identifierType,
-        identifierValue,
-        invitedByUserId: ctx.userId,
-        orgId: input.orgId,
-        role: input.role,
-      });
+      const invite = await ctx.organizationModel
+        .createInvite({
+          identifierType,
+          identifierValue,
+          invitedByUserId: ctx.userId,
+          orgId: input.orgId,
+          role: input.role,
+          targetTeamId: input.targetTeamId,
+        })
+        .catch(mapInviteError);
 
       await recordAicoSecurityEvent(ctx.serverDB, {
         action: 'org.member.invite',
@@ -751,128 +738,7 @@ export const organizationRouter = router({
       };
     }),
 
-  listTeams: orgProcedure
-    .input(z.object({ orgId: z.string().min(1) }))
-    .query(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      const teams = await ctx.organizationModel.listTeams(input.orgId);
-      const withModels = await Promise.all(
-        teams.map(async (team) => ({
-          ...team,
-          modelIds: await ctx.organizationModel.getTeamModelIds(team),
-        })),
-      );
-      return withModels;
-    }),
-
-  createTeam: orgProcedure
-    .input(
-      z.object({
-        name: z.string().min(1).max(80),
-        orgId: z.string().min(1),
-        slug: z.string().min(1).max(80).optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      return ctx.organizationModel.createTeam(input);
-    }),
-
-  deleteTeam: orgProcedure
-    .input(z.object({ orgId: z.string().min(1), teamId: z.string().min(1) }))
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        const deleted = await ctx.organizationModel.deleteTeam(input);
-        if (!deleted) throw new TRPCError({ code: 'NOT_FOUND', message: 'Team not found' });
-        return deleted;
-      } catch (error) {
-        if (error instanceof TRPCError) throw error;
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to delete team',
-        });
-      }
-    }),
-
-  assignMemberToTeam: orgProcedure
-    .input(
-      z.object({
-        orgId: z.string().min(1),
-        orgMemberId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        return await ctx.organizationModel.assignMemberToTeam(input);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to assign team',
-        });
-      }
-    }),
-
-  setTeamModels: orgProcedure
-    .input(
-      z.object({
-        // Catalog-scale bulk ops (e.g. enable-all over ~500 models) go through
-        // here in one replace call; per-request DoS ceiling stays sane.
-        modelIds: z.array(z.string().trim().refine(isCvcModelId)).min(1).max(2000),
-        orgId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        return await ctx.organizationModel.setTeamModelAccess(input);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to set models',
-        });
-      }
-    }),
-
-  /** One model on or off for a team, saved immediately like the site's model switches. */
-  setTeamModelEnabled: orgProcedure
-    .input(
-      z.object({
-        enabled: z.boolean(),
-        modelId: z.string().min(1).max(256),
-        orgId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      if (input.enabled && !isCvcModelId(input.modelId)) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unsupported team model' });
-      }
-      try {
-        const result = await ctx.organizationModel.setTeamModelEnabled(input);
-        await recordAicoSecurityEvent(ctx.serverDB, {
-          action: 'org.teamModel.update',
-          actorUserId: ctx.userId,
-          ipAddress: ctx.clientIp,
-          metadata: { enabled: input.enabled, modelId: input.modelId, teamId: input.teamId },
-          organizationId: input.orgId,
-          targetId: `${input.teamId}:${input.modelId}`,
-          targetType: 'model_access_rules',
-          userAgent: ctx.userAgent,
-        });
-        return result;
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to update team model',
-        });
-      }
-    }),
-
+  ...teamProcedures,
   allocateMemberCredit: orgProcedure
     .input(
       z.object({

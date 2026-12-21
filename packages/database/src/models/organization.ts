@@ -1,5 +1,5 @@
 import { DEFAULT_MODEL } from '@lobechat/business-const';
-import { and, count, desc, eq, gte, ilike, inArray, lte, ne, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import {
   aicoRenewalBatches,
@@ -40,6 +40,15 @@ import {
   upgradeTeamDefaults,
 } from '../utils/teamModelDefaults';
 import { measuredCostSql } from './aicoUsageLedger';
+import { claimInvite } from './organization/invitations';
+import {
+  type ArchiveInput,
+  archiveTeam,
+  assignTeamLink,
+  lockAdministration,
+  lockJoiningTeam,
+  moveTeamMember,
+} from './organization/teamLifecycle';
 
 export type OrgMemberRole = 'owner' | 'admin' | 'member';
 export type OrgInviteRole = 'admin' | 'member';
@@ -123,7 +132,11 @@ export const seedDefaultTeamModels = async (
   params: { orgId: string; teamId: string },
 ) => {
   const existing = await db.query.modelAccessRules.findMany({
-    where: and(eq(modelAccessRules.teamId, params.teamId), eq(modelAccessRules.scope, 'team')),
+    where: and(
+      eq(modelAccessRules.orgId, params.orgId),
+      eq(modelAccessRules.teamId, params.teamId),
+      eq(modelAccessRules.scope, 'team'),
+    ),
   });
   if (existing.length > 0) return existing;
 
@@ -586,10 +599,7 @@ export class OrganizationModel {
     const role = params.role ?? 'admin';
 
     return this.db.transaction(async (tx) => {
-      // Lock the membership row first: a removal that is still being settled
-      // (revocation_pending) has a queued reclaim that would settle whatever
-      // budget the revived membership gets, so re-activating it now would
-      // leave an active member with a dead allocation.
+      const teamId = await lockJoiningTeam(tx, params.orgId);
       const [existing] = await tx
         .select()
         .from(organizationMembers)
@@ -628,12 +638,16 @@ export class OrganizationModel {
         const [updated] = await tx
           .update(organizationMembers)
           .set({
-            joinedAt: existing.joinedAt ?? new Date(),
+            joinedAt: existing.status === 'active' ? existing.joinedAt : new Date(),
+            leftAt: null,
+            membershipGeneration:
+              existing.membershipGeneration + (existing.status === 'active' ? 0 : 1),
             role,
             status: 'active',
           })
           .where(eq(organizationMembers.id, existing.id))
           .returning();
+        if (existing.status !== 'active') await assignTeamLink(tx, updated.id, teamId);
         return updated;
       }
 
@@ -647,6 +661,7 @@ export class OrganizationModel {
           userId: params.userId,
         })
         .returning();
+      await assignTeamLink(tx, created.id, teamId);
       return created;
     });
   };
@@ -974,24 +989,41 @@ export class OrganizationModel {
     invitedByUserId: string;
     orgId: string;
     role: OrgInviteRole;
+    targetTeamId?: string;
   }): Promise<OrganizationInviteItem> => {
     const value =
       params.identifierType === 'email'
         ? params.identifierValue.trim().toLowerCase()
         : params.identifierValue.trim();
 
-    const [invite] = await this.db
-      .insert(organizationInvites)
-      .values({
-        expiresAt: new Date(Date.now() + INVITE_TTL_MS),
-        identifierType: params.identifierType,
-        identifierValue: value,
-        invitedByUserId: params.invitedByUserId,
-        orgId: params.orgId,
-        role: params.role,
-      })
-      .returning();
-    return invite;
+    return this.db.transaction(async (tx) => {
+      await lockJoiningTeam(tx, params.orgId, params.targetTeamId);
+      const [inviter] = await tx
+        .select()
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.orgId, params.orgId),
+            eq(organizationMembers.userId, params.invitedByUserId),
+          ),
+        )
+        .for('update');
+      if (!inviter || inviter.status !== 'active' || !['owner', 'admin'].includes(inviter.role))
+        throw new Error('INVITER_NO_LONGER_AUTHORIZED');
+      const [invite] = await tx
+        .insert(organizationInvites)
+        .values({
+          expiresAt: new Date(Date.now() + INVITE_TTL_MS),
+          identifierType: params.identifierType,
+          identifierValue: value,
+          invitedByUserId: params.invitedByUserId,
+          orgId: params.orgId,
+          role: params.role,
+          targetTeamId: params.targetTeamId,
+        })
+        .returning();
+      return invite;
+    });
   };
 
   getInviteByToken = async (token: string) => {
@@ -1054,7 +1086,13 @@ export class OrganizationModel {
       await this.db
         .update(organizationInvites)
         .set({ status: 'expired' })
-        .where(eq(organizationInvites.id, invite.id));
+        .where(
+          and(
+            eq(organizationInvites.id, invite.id),
+            eq(organizationInvites.status, 'pending'),
+            sql`${organizationInvites.expiresAt} <= clock_timestamp()`,
+          ),
+        );
       throw new Error('INVITE_EXPIRED');
     }
 
@@ -1087,79 +1125,7 @@ export class OrganizationModel {
     if (activeElsewhere) throw new Error('USER_ALREADY_IN_ORGANIZATION');
 
     try {
-      return await this.db.transaction(async (tx) => {
-        // Lock the membership row before touching the invite: while a removal
-        // is unsettled (revocation_pending) its queued reclaim would settle
-        // the budget of a re-activated membership. The throw rolls back, so
-        // the invite stays pending and can be accepted once the removal ends.
-        const [existing] = await tx
-          .select()
-          .from(organizationMembers)
-          .where(
-            and(
-              eq(organizationMembers.orgId, invite.orgId),
-              eq(organizationMembers.userId, params.userId),
-            ),
-          )
-          .limit(1)
-          .for('update');
-        if (existing?.status === 'revocation_pending') {
-          throw new Error('MEMBER_REMOVAL_IN_PROGRESS');
-        }
-
-        await tx
-          .update(organizationInvites)
-          .set({ status: 'accepted' })
-          .where(eq(organizationInvites.id, invite.id));
-
-        let member: OrganizationMemberItem;
-        if (existing) {
-          const [updated] = await tx
-            .update(organizationMembers)
-            .set({
-              invitedByUserId: invite.invitedByUserId,
-              joinedAt: new Date(),
-              role: invite.role,
-              status: 'active',
-            })
-            .where(eq(organizationMembers.id, existing.id))
-            .returning();
-          member = updated;
-        } else {
-          const [created] = await tx
-            .insert(organizationMembers)
-            .values({
-              invitedByUserId: invite.invitedByUserId,
-              joinedAt: new Date(),
-              orgId: invite.orgId,
-              role: invite.role,
-              status: 'active',
-              userId: params.userId,
-            })
-            .returning();
-          member = created;
-        }
-
-        const teamMembership = await tx.query.organizationTeamMembers.findFirst({
-          where: eq(organizationTeamMembers.orgMemberId, member.id),
-        });
-        if (!teamMembership) {
-          const defaultTeam = await tx.query.organizationTeams.findFirst({
-            where: and(
-              eq(organizationTeams.orgId, invite.orgId),
-              eq(organizationTeams.isDefault, true),
-            ),
-          });
-          if (defaultTeam) {
-            await tx.insert(organizationTeamMembers).values({
-              orgMemberId: member.id,
-              teamId: defaultTeam.id,
-            });
-          }
-        }
-
-        return { member, orgId: invite.orgId };
-      });
+      return await this.db.transaction((tx) => claimInvite(tx, invite, identifier, params));
     } catch (error) {
       if (isUniqueConstraintViolation(error)) {
         throw new Error('USER_ALREADY_IN_ORGANIZATION', { cause: error });
@@ -1179,13 +1145,17 @@ export class OrganizationModel {
 
   getDefaultTeam = async (orgId: string) => {
     return this.db.query.organizationTeams.findFirst({
-      where: and(eq(organizationTeams.orgId, orgId), eq(organizationTeams.isDefault, true)),
+      where: and(
+        eq(organizationTeams.orgId, orgId),
+        isNull(organizationTeams.archivedAt),
+        eq(organizationTeams.isDefault, true),
+      ),
     });
   };
 
   listTeams = async (orgId: string) => {
     return this.db.query.organizationTeams.findMany({
-      where: eq(organizationTeams.orgId, orgId),
+      where: and(eq(organizationTeams.orgId, orgId), isNull(organizationTeams.archivedAt)),
       orderBy: [desc(organizationTeams.isDefault), desc(organizationTeams.createdAt)],
     });
   };
@@ -1216,88 +1186,47 @@ export class OrganizationModel {
     return team;
   };
 
-  deleteTeam = async (params: { orgId: string; teamId: string }) => {
-    const team = await this.db.query.organizationTeams.findFirst({
-      where: and(
-        eq(organizationTeams.id, params.teamId),
-        eq(organizationTeams.orgId, params.orgId),
-      ),
-    });
-    if (!team) return null;
-    if (team.isDefault) throw new Error('CANNOT_DELETE_DEFAULT_TEAM');
+  deleteTeam = async (params: ArchiveInput) => this.db.transaction((tx) => archiveTeam(tx, params));
 
-    const defaultTeam = await this.getDefaultTeam(params.orgId);
-    if (!defaultTeam) throw new Error('DEFAULT_TEAM_MISSING');
-
-    return this.db.transaction(async (tx) => {
-      const members = await tx.query.organizationTeamMembers.findMany({
-        where: eq(organizationTeamMembers.teamId, params.teamId),
-      });
-      for (const m of members) {
-        await tx
-          .update(organizationTeamMembers)
-          .set({ teamId: defaultTeam.id })
-          .where(eq(organizationTeamMembers.id, m.id));
-      }
-      await tx.delete(modelAccessRules).where(eq(modelAccessRules.teamId, params.teamId));
-      await tx.delete(organizationTeams).where(eq(organizationTeams.id, params.teamId));
-      return team;
-    });
-  };
-
-  assignMemberToTeam = async (params: { orgMemberId: string; orgId: string; teamId: string }) => {
-    const team = await this.db.query.organizationTeams.findFirst({
-      where: and(
-        eq(organizationTeams.id, params.teamId),
-        eq(organizationTeams.orgId, params.orgId),
-      ),
-    });
-    if (!team) throw new Error('TEAM_NOT_FOUND');
-
-    const member = await this.db.query.organizationMembers.findFirst({
-      where: and(
-        eq(organizationMembers.id, params.orgMemberId),
-        eq(organizationMembers.orgId, params.orgId),
-      ),
-    });
-    if (!member) throw new Error('MEMBER_NOT_FOUND');
-
-    const existing = await this.db.query.organizationTeamMembers.findFirst({
-      where: eq(organizationTeamMembers.orgMemberId, params.orgMemberId),
-    });
-
-    if (existing) {
-      const [updated] = await this.db
-        .update(organizationTeamMembers)
-        .set({ teamId: params.teamId })
-        .where(eq(organizationTeamMembers.id, existing.id))
-        .returning();
-      return updated;
-    }
-
-    const [created] = await this.db
-      .insert(organizationTeamMembers)
-      .values({ orgMemberId: params.orgMemberId, teamId: params.teamId })
-      .returning();
-    return created;
-  };
+  assignMemberToTeam = async (params: Parameters<typeof moveTeamMember>[1]) =>
+    this.db.transaction((tx) => moveTeamMember(tx, params));
 
   getMemberTeam = async (orgMemberId: string) => {
-    const link = await this.db.query.organizationTeamMembers.findFirst({
-      where: eq(organizationTeamMembers.orgMemberId, orgMemberId),
-    });
-    if (!link) return null;
-    return this.db.query.organizationTeams.findFirst({
-      where: eq(organizationTeams.id, link.teamId),
-    });
+    const [row] = await this.db
+      .select({ team: organizationTeams })
+      .from(organizationTeamMembers)
+      .innerJoin(
+        organizationTeams,
+        and(
+          eq(organizationTeams.id, organizationTeamMembers.teamId),
+          isNull(organizationTeams.archivedAt),
+        ),
+      )
+      .innerJoin(
+        organizationMembers,
+        and(
+          eq(organizationMembers.id, organizationTeamMembers.orgMemberId),
+          eq(organizationMembers.orgId, organizationTeams.orgId),
+        ),
+      )
+      .where(eq(organizationTeamMembers.orgMemberId, orgMemberId))
+      .limit(1);
+    return row?.team ?? null;
   };
 
   setTeamModelAccess = async (params: { modelIds: string[]; orgId: string; teamId: string }) => {
     return this.db.transaction(async (tx) => {
+      await lockAdministration(tx, params.orgId);
       await lockTeamForModelChange(tx, params);
       await tx
         .delete(modelAccessRules)
-        .where(and(eq(modelAccessRules.teamId, params.teamId), eq(modelAccessRules.scope, 'team')));
+        .where(
+          and(
+            eq(modelAccessRules.orgId, params.orgId),
+            eq(modelAccessRules.teamId, params.teamId),
+            eq(modelAccessRules.scope, 'team'),
+          ),
+        );
       if (params.modelIds.length === 0) return [];
 
       const rows = await tx
@@ -1326,6 +1255,7 @@ export class OrganizationModel {
     teamId: string;
   }) => {
     await this.db.transaction(async (tx) => {
+      await lockAdministration(tx, params.orgId);
       const team = await lockTeamForModelChange(tx, params);
       // Persist legacy defaults before toggling the model shown in the editor.
       if (team.isDefault) await upgradeTeamDefaults(tx, team, true);
@@ -1361,9 +1291,19 @@ export class OrganizationModel {
   };
 
   getTeamModelAccess = async (teamId: string) => {
-    return this.db.query.modelAccessRules.findMany({
-      where: and(eq(modelAccessRules.teamId, teamId), eq(modelAccessRules.scope, 'team')),
-    });
+    const rows = await this.db
+      .select({ rule: modelAccessRules })
+      .from(modelAccessRules)
+      .innerJoin(
+        organizationTeams,
+        and(
+          eq(modelAccessRules.teamId, organizationTeams.id),
+          eq(modelAccessRules.orgId, organizationTeams.orgId),
+          isNull(organizationTeams.archivedAt),
+        ),
+      )
+      .where(and(eq(modelAccessRules.teamId, teamId), eq(modelAccessRules.scope, 'team')));
+    return rows.map(({ rule }) => rule);
   };
 
   /**
@@ -1381,10 +1321,28 @@ export class OrganizationModel {
     const rows = await this.db
       .select({ isDefault: organizationTeams.isDefault, modelId: modelAccessRules.modelId })
       .from(organizationTeamMembers)
-      .innerJoin(organizationTeams, eq(organizationTeams.id, organizationTeamMembers.teamId))
+      .innerJoin(
+        organizationTeams,
+        and(
+          eq(organizationTeams.id, organizationTeamMembers.teamId),
+          isNull(organizationTeams.archivedAt),
+        ),
+      )
+      .innerJoin(
+        organizationMembers,
+        and(
+          eq(organizationMembers.id, organizationTeamMembers.orgMemberId),
+          eq(organizationMembers.orgId, organizationTeams.orgId),
+          eq(organizationMembers.status, 'active'),
+        ),
+      )
       .leftJoin(
         modelAccessRules,
-        and(eq(modelAccessRules.teamId, organizationTeams.id), eq(modelAccessRules.scope, 'team')),
+        and(
+          eq(modelAccessRules.orgId, organizationTeams.orgId),
+          eq(modelAccessRules.teamId, organizationTeams.id),
+          eq(modelAccessRules.scope, 'team'),
+        ),
       )
       .where(eq(organizationTeamMembers.orgMemberId, orgMemberId));
 
@@ -1468,6 +1426,7 @@ export class OrganizationModel {
 
     const apply = () =>
       this.db.transaction(async (tx) => {
+        await lockAdministration(tx, params.orgId);
         // Usage settlement also locks the budget before the organization. Read
         // eligibility after any wait and keep it stable through the wallet write.
         const [existing] = await tx

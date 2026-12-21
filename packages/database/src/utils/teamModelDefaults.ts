@@ -1,4 +1,4 @@
-import { and, asc, eq, gt } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 
 import { modelAccessRules, organizationTeams } from '../schemas/aicoOrganization';
 import type { LobeChatDatabase } from '../type';
@@ -31,7 +31,13 @@ export const lockTeamForModelChange = async (
   const [team] = await tx
     .select()
     .from(organizationTeams)
-    .where(and(eq(organizationTeams.id, teamId), eq(organizationTeams.orgId, orgId)))
+    .where(
+      and(
+        eq(organizationTeams.id, teamId),
+        isNull(organizationTeams.archivedAt),
+        eq(organizationTeams.orgId, orgId),
+      ),
+    )
     .for('update');
   if (!team) throw new Error('TEAM_NOT_FOUND');
   return team;
@@ -89,6 +95,7 @@ export const migrateTeamModelDefaults = async (
         .where(
           and(
             eq(organizationTeams.isDefault, true),
+            isNull(organizationTeams.archivedAt),
             cursor === undefined ? undefined : gt(organizationTeams.id, cursor),
           ),
         )

@@ -288,7 +288,12 @@ describe('OrganizationModel', () => {
     expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(custom.sort());
     const other = await orgModel.createTeam({ name: 'Custom', orgId: org.id });
     await orgModel.setTeamModelAccess({ ...target, modelIds: legacy, teamId: other.id });
-    await orgModel.assignMemberToTeam({ orgId: org.id, orgMemberId: member.id, teamId: other.id });
+    await orgModel.assignMemberToTeam({
+      actorUserId: ownerId,
+      orgId: org.id,
+      orgMemberId: member.id,
+      teamId: other.id,
+    });
     expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(legacy.sort());
   });
 

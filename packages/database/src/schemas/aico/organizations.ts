@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { bigint, index, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import { bigint, index, integer, jsonb, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
 
 import { createNanoId, generatePublicCode, idGenerator } from '../../utils/idGenerator';
 import { createdAt, timestamptz, updatedAt } from '../_helpers';
@@ -23,6 +23,10 @@ export const organizations = pgTable(
     publicCode: text('public_code')
       .$defaultFn(() => generatePublicCode('ORG'))
       .notNull(),
+    reportingTimeZone: text('reporting_time_zone'),
+    reportingTimeZoneVersion: integer('reporting_time_zone_version'),
+    privacyNoticeVersion: text('privacy_notice_version'),
+    alertSettings: jsonb('alert_settings').$type<Record<string, boolean>>(),
     ownerUserId: text('owner_user_id')
       .references(() => users.id, { onDelete: 'restrict' })
       .notNull(),
@@ -70,6 +74,7 @@ export const organizationMembers = pgTable(
     invitedByUserId: text('invited_by_user_id').references(() => users.id, {
       onDelete: 'set null',
     }),
+    membershipGeneration: integer('membership_generation').default(1).notNull(),
     joinedAt: timestamptz('joined_at'),
     leftAt: timestamptz('left_at'),
     createdAt: createdAt(),
@@ -102,6 +107,7 @@ export const organizationInvites = pgTable(
     orgId: text('org_id')
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
+    targetTeamId: text('target_team_id'),
     /** phone | email | public_code — at least one identifier binding required at accept time */
     identifierType: text('identifier_type').notNull(),
     identifierValue: text('identifier_value').notNull(),

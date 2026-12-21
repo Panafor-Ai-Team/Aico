@@ -17,15 +17,8 @@ describe('organization upgrade inventory', () => {
         migrationsFolder: path.join(__dirname, '../../..', folder),
       })) {
         if (isOptionalPgSearchMigration(migration)) continue;
-        for (const statement of migration.sql) await db.exec(statement);
-      }
-    }
-  }, 60_000);
-
-  afterAll(async () => db.close());
-
-  it('reports cross-organization links without disclosing identities or double counting prepaid funds', async () => {
-    await db.exec(`
+        if (migration.sql.some((sql) => sql.includes('ADD COLUMN "archived_into_team_id"'))) {
+          await db.exec(`
       INSERT INTO users (id) VALUES ('sensitive-user'), ('second');
       INSERT INTO organizations (id,name,slug,public_code,owner_user_id,wallet_balance_micro_usd)
         VALUES ('a','sensitive-name','a','a','sensitive-user',9007199254740993), ('b','B','b','b','second',5);
@@ -41,6 +34,43 @@ describe('organization upgrade inventory', () => {
       INSERT INTO aico_key_outbox (id,org_id,action,next_attempt_at,last_error)
         VALUES ('job','a','reclaim_member',now(),'sensitive-error');
     `);
+
+          const snapshot = async () =>
+            Promise.all(
+              [
+                'organizations',
+                'organization_members',
+                'organization_teams',
+                'organization_team_members',
+                'member_budgets',
+                'wallet_transactions',
+                'aico_key_outbox',
+              ].map(async (table) =>
+                (
+                  await db.query<{ payload: Record<string, unknown> }>(
+                    `SELECT to_jsonb(t) AS payload FROM ${table} t ORDER BY id`,
+                  )
+                ).rows.map((row) => row.payload),
+              ),
+            );
+          const before = await snapshot();
+          for (const statement of migration.sql) await db.exec(statement);
+          expect(await snapshot()).toMatchObject(before);
+          expect(
+            (
+              await db.query(
+                'SELECT DISTINCT membership_generation,archived_at FROM organization_members CROSS JOIN organization_teams',
+              )
+            ).rows,
+          ).toEqual([{ membership_generation: 1, archived_at: null }]);
+        } else for (const statement of migration.sql) await db.exec(statement);
+      }
+    }
+  }, 60_000);
+
+  afterAll(async () => db.close());
+
+  it('reports cross-organization links without disclosing identities or double counting prepaid funds', async () => {
     const report = await readOrganizationReadiness(async (statement) => {
       if (statement.includes('WITH links')) {
         expect((await db.query('SHOW transaction_read_only')).rows).toEqual([

@@ -34,6 +34,7 @@ import {
 } from '@/features/AicoBilling/piToken';
 import { PiAmount, PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
+import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import { presentInviteLink } from '@/features/OrgAdmin/InviteLinkModal';
 import { MemberBudgetField, type MemberBudgetValues } from '@/features/OrgAdmin/MemberBudgetField';
@@ -1073,20 +1074,13 @@ export const OrgAdminMembers = () => {
                       title: t('org.columns.actions'),
                       render: (_, row) =>
                         row.isDefault || readOnly ? null : (
-                          <Button
-                            size="small"
-                            type="text"
-                            onClick={async () => {
-                              if (!selectedOrgId) return;
-                              await lambdaClient.organization.deleteTeam.mutate({
-                                orgId: selectedOrgId,
-                                teamId: row.id,
-                              });
-                              await mutateTeams();
-                            }}
-                          >
-                            {t('org.delete')}
-                          </Button>
+                          <ArchiveTeamButton
+                            key={row.id}
+                            orgId={selectedOrgId}
+                            team={row}
+                            teams={teams || []}
+                            onArchived={refreshAll}
+                          />
                         ),
                     },
                   ]}

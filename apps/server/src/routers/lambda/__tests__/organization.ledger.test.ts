@@ -460,3 +460,21 @@ it('rejects an empty bulk replacement without losing the existing grants', async
   });
   expect((await caller.listTeams({ orgId }))[0].modelIds.sort()).toEqual(modelIds);
 });
+
+it('only accepts explicit archive RPCs and preserves the default team', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ name: 'Acme', ownerUserId: ownerId });
+  const caller = organizationRouter.createCaller(createTestContext(ownerId));
+  expect(organizationRouter._def.procedures).not.toHaveProperty('deleteTeam');
+  const { id: teamId } = await caller.createTeam({ orgId, name: 'Engineering' });
+  const destinationTeamId = (await model.getDefaultTeam(orgId))!.id;
+  await expect(caller.archiveTeam({ orgId, teamId, destinationTeamId: '' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  expect(await caller.listTeams({ orgId })).toHaveLength(2);
+  expect(await caller.archiveTeam({ orgId, teamId, destinationTeamId })).toMatchObject({
+    id: teamId,
+    archivedIntoTeamId: destinationTeamId,
+  });
+  expect(await caller.listTeams({ orgId })).toHaveLength(1);
+});
