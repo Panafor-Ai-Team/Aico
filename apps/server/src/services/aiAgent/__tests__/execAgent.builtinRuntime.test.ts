@@ -2,7 +2,7 @@ import { GeneralChatAgent, GraphAgent } from '@lobechat/agent-runtime';
 import { getAgentRuntimeConfig } from '@lobechat/builtin-agents';
 import { PageAgentIdentifier } from '@lobechat/builtin-tool-page-agent';
 import { SELF_FEEDBACK_INTENT_IDENTIFIER } from '@lobechat/builtin-tool-self-iteration';
-import { promptAssistantName } from '@lobechat/const';
+import { DEFAULT_INBOX_TITLE, promptAssistantName } from '@lobechat/const';
 import { RequestTrigger } from '@lobechat/types';
 import type * as ModelBankModule from 'model-bank';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -468,6 +468,10 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
     // Derived, not a literal: the assistant's name comes from the branding slot,
     // so a hardcoded 'Lobe' here only passes on the upstream default.
     expect(callArgs.agentConfig.systemRole).toContain(`You are ${promptAssistantName('Lobe')}`);
+    expect(callArgs.agentConfig.systemRole).toContain('Settings → Conversation → Message Display');
+    expect(callArgs.agentConfig.systemRole).not.toMatch(
+      /showSettings|showWorkspaceActions|replyCost/,
+    );
     // Model identity and date are injected by context providers rather than
     // template placeholders; compare against the inbox runtime config directly.
     expect(callArgs.agentConfig.systemRole).toBe(
@@ -854,7 +858,7 @@ describe('AiAgentService.execAgent - builtin agent runtime config', () => {
       topicId: 'topic-1',
     });
     expect(callArgs.initialContext.initialContext.taskManager.contextPrompt).toContain(
-      'Default Lobe AI agent id: agt_inbox',
+      `Default ${DEFAULT_INBOX_TITLE} agent id: agt_inbox`,
     );
   });
 

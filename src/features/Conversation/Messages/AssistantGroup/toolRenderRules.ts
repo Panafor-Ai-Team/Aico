@@ -2,6 +2,10 @@ import {
   ImageGenerationApiName,
   ImageGenerationIdentifier,
 } from '@lobechat/builtin-tool-image-generation';
+import {
+  UserInteractionApiName,
+  UserInteractionIdentifier,
+} from '@lobechat/builtin-tool-user-interaction';
 import type { ChatToolPayloadWithResult } from '@lobechat/types';
 
 import { getMcpAppFromState } from '@/libs/mcp/mcpApp';
@@ -44,6 +48,12 @@ export const isImageOutputTool = (tool: ChatToolPayloadWithResult): boolean => {
 export const isProposedPlanTool = (tool: ChatToolPayloadWithResult): boolean =>
   tool.identifier === 'codex' && tool.apiName === 'proposed_plan';
 
+// Keep actionable cards visible after the assistant finishes explaining the next step.
+const isPersonalControl = (tool: ChatToolPayloadWithResult): boolean =>
+  tool.identifier === UserInteractionIdentifier &&
+  (tool.apiName === UserInteractionApiName.showSettings ||
+    tool.apiName === UserInteractionApiName.showWorkspaceActions);
+
 const deliverableTools = new Set<string>();
 
 export const registerDeliverableTool = (identifier: string) => {
@@ -51,7 +61,10 @@ export const registerDeliverableTool = (identifier: string) => {
 };
 
 export const isDeliverableTool = (tool: ChatToolPayloadWithResult): boolean =>
-  isImageOutputTool(tool) || isProposedPlanTool(tool) || deliverableTools.has(tool.identifier);
+  isImageOutputTool(tool) ||
+  isPersonalControl(tool) ||
+  isProposedPlanTool(tool) ||
+  deliverableTools.has(tool.identifier);
 
 /**
  * Any tool whose result carries an image, output or read. Drives the workflow
@@ -71,7 +84,10 @@ export const isMcpAppTool = (tool: ChatToolPayloadWithResult): boolean =>
 
 /** Tools that surface on their own between collapsed workflow runs. */
 export const isBreakoutTool = (tool: ChatToolPayloadWithResult): boolean =>
-  isImageBearingTool(tool) || isMcpAppTool(tool) || isProposedPlanTool(tool);
+  isImageBearingTool(tool) ||
+  isMcpAppTool(tool) ||
+  isPersonalControl(tool) ||
+  isProposedPlanTool(tool);
 
 /**
  * A tool that only READ an image (Claude Code `Read`, `readFile`, a browser
@@ -100,7 +116,7 @@ export const getBreakoutPredicate = ({
 }: BreakoutToolOptions): ((tool: ChatToolPayloadWithResult) => boolean) => {
   const isImageBreakout = showImageReads ? isImageBearingTool : isImageOutputTool;
   const isOutputBreakout = (tool: ChatToolPayloadWithResult) =>
-    isImageBreakout(tool) || isProposedPlanTool(tool);
+    isImageBreakout(tool) || isPersonalControl(tool) || isProposedPlanTool(tool);
 
   return enableMcpApps ? (tool) => isOutputBreakout(tool) || isMcpAppTool(tool) : isOutputBreakout;
 };

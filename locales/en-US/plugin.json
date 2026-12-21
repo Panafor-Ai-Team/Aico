@@ -782,6 +782,8 @@
   "builtins.lobe-topic-reference.apiName.getTopicContext": "Get Topic Context",
   "builtins.lobe-topic-reference.title": "Topic Reference",
   "builtins.lobe-user-interaction.apiName.askUserQuestion": "Ask user question",
+  "builtins.lobe-user-interaction.apiName.showSettings": "Personal settings",
+  "builtins.lobe-user-interaction.apiName.showWorkspaceActions": "Workspace shortcut",
   "builtins.lobe-user-interaction.apiName.cancelUserResponse": "Cancel user response",
   "builtins.lobe-user-interaction.apiName.getInteractionState": "Get interaction state",
   "builtins.lobe-user-interaction.apiName.skipUserResponse": "Skip user response",

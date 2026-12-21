@@ -9,6 +9,7 @@ export {
   type GetInteractionStateArgs,
   type InteractionState,
   type InteractionStatus,
+  type ShowSettingsArgs,
   type SkipUserResponseArgs,
   type SubmitUserResponseArgs,
   UserInteractionApiName,

@@ -2133,7 +2133,7 @@
   "settingChatAppearance.pasteAutoConvert.title": "粘贴时转换 Markdown",
   "settingChatAppearance.showImageReadPreview.desc": "关闭后，读取图片的工具调用会和其他调用一起折叠，不再默认展开图片。",
   "settingChatAppearance.showImageReadPreview.title": "单独展示读取的图片",
-  "settingChatAppearance.showMessageUsage.desc": "在每条回复下方显示生成它的模型和消耗的 Token。",
+  "settingChatAppearance.showMessageUsage.desc": "在每条回复下方显示模型和消耗的 Token。若出现金币图标，将鼠标悬停在图标上即可查看钱包加价前的供应商费用。",
   "settingChatAppearance.showMessageUsage.title": "显示模型与用量",
   "settingChatAppearance.title": "聊天外观",
   "settingChatAppearance.transitionMode.desc": "选择聊天消息的显示方式",

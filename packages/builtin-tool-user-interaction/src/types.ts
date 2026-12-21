@@ -6,9 +6,41 @@ export const UserInteractionApiName = {
   askUserQuestion: 'askUserQuestion',
   cancelUserResponse: 'cancelUserResponse',
   getInteractionState: 'getInteractionState',
+  showSettings: 'showSettings',
+  showWorkspaceActions: 'showWorkspaceActions',
   skipUserResponse: 'skipUserResponse',
   submitUserResponse: 'submitUserResponse',
 } as const;
+
+export const workspaceAreas = [
+  'search',
+  'tasks',
+  'projects',
+  'library',
+  'generation',
+  'marketplace',
+  'memory',
+  'wallet',
+  'organizations',
+] as const;
+
+export interface WorkspaceActionArgs {
+  area: (typeof workspaceAreas)[number];
+}
+
+export const settingsPanels = [
+  'replyCost',
+  'messageDisplay',
+  'reply',
+  'sending',
+  'appearance',
+  'search',
+] as const;
+
+export interface ShowSettingsArgs {
+  panel: (typeof settingsPanels)[number];
+  query?: string;
+}
 
 export type InteractionStatus = 'cancelled' | 'pending' | 'skipped' | 'submitted';
 

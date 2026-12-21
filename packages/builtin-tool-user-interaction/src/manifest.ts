@@ -1,10 +1,47 @@
 import type { BuiltinToolManifest } from '@lobechat/types';
 
 import { systemPrompt } from './systemRole';
-import { UserInteractionApiName, UserInteractionIdentifier } from './types';
+import {
+  settingsPanels,
+  UserInteractionApiName,
+  UserInteractionIdentifier,
+  workspaceAreas,
+} from './types';
 
 export const UserInteractionManifest: BuiltinToolManifest = {
   api: [
+    {
+      description:
+        'Offer a native shortcut to a PanaChat area or global search when the user explicitly asks to open it. For directions alone, answer in text. Use library for files and knowledge, generation for media, marketplace for agents, skills and connectors. This does not perform the underlying task.',
+      name: UserInteractionApiName.showWorkspaceActions,
+      parameters: {
+        additionalProperties: false,
+        properties: { area: { enum: [...workspaceAreas], type: 'string' } },
+        required: ['area'],
+        type: 'object',
+      },
+      renderDisplayControl: 'alwaysExpand',
+    },
+    {
+      description:
+        'Only when the user asks to open or change a setting, show live controls in chat. For how-to questions give the Settings path in text. Pick replyCost for per-reply price or token usage, messageDisplay for font size or link icons, reply for reply language or scrolling, sending for input and shortcuts, appearance for theme or interface language. For other settings choose search and provide one short feature keyword. Only the user can operate the controls.',
+      name: UserInteractionApiName.showSettings,
+      parameters: {
+        additionalProperties: false,
+        properties: {
+          panel: { enum: [...settingsPanels], type: 'string' },
+          query: {
+            description:
+              'Required only for search. Use a feature name without personal information.',
+            maxLength: 80,
+            type: 'string',
+          },
+        },
+        required: ['panel'],
+        type: 'object',
+      },
+      renderDisplayControl: 'alwaysExpand',
+    },
     {
       description: 'Ask the user one or more clarifying questions with multiple-choice options.',
       humanIntervention: 'always',

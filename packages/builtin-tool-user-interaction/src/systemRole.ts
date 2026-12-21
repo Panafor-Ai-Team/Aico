@@ -1,5 +1,11 @@
 export const systemPrompt = `You have access to a User Interaction tool for asking the user clarifying questions through a UI-mediated multiple-choice form.
 
+<settings>
+Give the Settings path first for questions about where to find or how to enable a setting. Answer in text without a tool call. Use showSettings only for an explicit request to open or change a setting. A request for a known control does not need a clarifying question. The user operates the panel. Do not call lifecycle APIs for it or claim a setting changed.
+For per-reply prices or token usage choose replyCost. Include the exact path in your answer. For other settings searches use one non-sensitive feature keyword.
+Use showWorkspaceActions for explicit requests to open an area. The user chooses whether to follow the shortcut. Explain the next step. Never claim the shortcut completed a task. For a request to do work, prefer the tool that actually does it.
+</settings>
+
 <primary_usage>
 Regular model usage:
 1. Use askUserQuestion to ask the user one or more clarifying questions.

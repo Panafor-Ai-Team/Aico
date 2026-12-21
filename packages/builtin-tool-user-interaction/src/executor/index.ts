@@ -5,10 +5,12 @@ import {
   type AskUserQuestionArgs,
   type CancelUserResponseArgs,
   type GetInteractionStateArgs,
+  type ShowSettingsArgs,
   type SkipUserResponseArgs,
   type SubmitUserResponseArgs,
   UserInteractionApiName,
   UserInteractionIdentifier,
+  type WorkspaceActionArgs,
 } from '../types';
 
 export class UserInteractionExecutor extends BaseExecutor<typeof UserInteractionApiName> {
@@ -21,6 +23,12 @@ export class UserInteractionExecutor extends BaseExecutor<typeof UserInteraction
     super();
     this.runtime = runtime;
   }
+
+  showWorkspaceActions = async (params: WorkspaceActionArgs): Promise<BuiltinToolResult> =>
+    this.runtime.showWorkspaceActions(params);
+
+  showSettings = async (params: ShowSettingsArgs): Promise<BuiltinToolResult> =>
+    this.runtime.showSettings(params);
 
   askUserQuestion = async (
     params: AskUserQuestionArgs,

@@ -6,6 +6,8 @@ import { ConversationProvider } from '@/features/Conversation/ConversationProvid
 import MessageItem from '@/features/Conversation/Messages';
 import { useConversationStore } from '@/features/Conversation/store';
 
+import { ShareImageContext } from '../ShareImageContext';
+
 interface ChatListContentProps {
   ids: string[];
 }
@@ -38,7 +40,9 @@ interface ChatListProps {
 const ChatList = memo<ChatListProps>(({ context, ids, messages }) => {
   return (
     <ConversationProvider context={context} messages={messages}>
-      <ChatListContent ids={ids} />
+      <ShareImageContext value>
+        <ChatListContent ids={ids} />
+      </ShareImageContext>
     </ConversationProvider>
   );
 });
