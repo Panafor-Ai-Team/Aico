@@ -66,7 +66,10 @@ describe('createI18nNext', () => {
 
     await createI18nNext('en-US').init();
     await vi.waitFor(() => expect(reloadResources).toHaveBeenCalledOnce());
-    expect(reloadResources).toHaveBeenCalledWith(['en-US'], ['chat', 'common', 'error', 'home']);
+    expect(reloadResources).toHaveBeenCalledWith(
+      ['en-US'],
+      ['aico', 'chat', 'common', 'error', 'home'],
+    );
 
     expect(emit.mock.calls.filter(([event]) => event === 'languageChanged')).toHaveLength(1);
   });
@@ -96,3 +99,19 @@ it('does not seed French chat with Persian text while the translation loads', as
   expect(options.fallbackLng).toMatchObject({ 'fr-FR': ['en-US'] });
   expect(options.resources?.['fr-FR']?.chat).not.toHaveProperty('inputQueue.edit', 'ویرایش');
 });
+
+it.each([
+  ['fa-IR', 'سهمیهٔ من', 'بایگانی تیم'],
+  ['fr-FR', 'Mon quota', 'Archiver l’équipe'],
+  ['en-US', 'My quota', 'Archive team'],
+])(
+  'has organization controls on first paint without a lazy language request in %s',
+  async (lng, quota, archive) => {
+    init.mockClear();
+    await createI18nNext(lng).init();
+    expect(init.mock.calls[0]![0].resources?.[lng]?.aico).toMatchObject({
+      'org.myQuota': quota,
+      'org.archive': archive,
+    });
+  },
+);
