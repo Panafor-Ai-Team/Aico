@@ -214,15 +214,19 @@ describe('control-plane CI/CD wiring', () => {
     expect(nginx).toContain('not object authorization');
   });
 
-  it('backs up the active stack, never prod state during preview deploys', () => {
-    const script = read('scripts/panachat-deploy-remote.sh');
-    const backup = read('scripts/panachat-backup.sh');
-
-    // Deploy script pins the backup to this stack's infra env…
-    expect(script).toContain(
-      'export PANACHAT_INFRA_ENV_FILE="${PANACHAT_INFRA_ENV_FILE:-$INFRA_ENV_FILE}"',
+  it.skipIf(process.platform === 'win32')('rejects unpaired or damaged restore archives', () => {
+    const output = execFileSync(
+      'bash',
+      [path.join(root, 'scripts/panachat-restore-drill.test.sh')],
+      { encoding: 'utf8' },
     );
-    // …and the backup script must not hardcode the prod $DEPLOY_DIR/.env.
+    expect(output).toContain('OK: restore drill');
+  });
+
+  it('respects the backup environment selected by the deploy script', () => {
+    // panachat-deploy-remote.test.sh exercises the actual canary and preview arguments.
+    const backup = read('scripts/panachat-backup.sh');
+    // The backup script must not hardcode the production environment.
     expect(backup).toContain('local envf="${PANACHAT_INFRA_ENV_FILE:-$DEPLOY_DIR/.env}"');
     expect(backup).not.toContain('"$DEPLOY_DIR/.env" 2>/dev/null | cut -d= -f2-');
   });
