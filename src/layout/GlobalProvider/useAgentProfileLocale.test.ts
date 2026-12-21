@@ -25,7 +25,7 @@ it('switches the open chat and cached agent list together without changing the p
     resources: { 'en-US': { chat: en }, 'fa-IR': { chat: fa }, 'fr-FR': { chat: fr } },
   });
   const { avatar, description, title } = starterAgents.find(
-    (item) => item.title === 'Software Architect',
+    (item) => item.title === 'Personal Tutor',
   )!;
   const profile = { avatar, description, title };
   const inbox = { slug: 'inbox', title: 'Pana AI' };
@@ -61,9 +61,9 @@ it('switches the open chat and cached agent list together without changing the p
   });
   expect(result.current.main).toMatchObject({ title: 'پانایار', description: fa['inbox.desc'] });
   expect(result.current.mainRow?.title).toBe('پانایار');
-  expect(result.current.chat.title).toBe('معمار نرم‌افزار');
-  expect(result.current.chat.description).toMatch(/^با طراحی/);
-  expect(result.current.greeting).toContain('سلام، من **معمار نرم‌افزار** هستم');
+  expect(result.current.chat.title).toBe('معلم خصوصی');
+  expect(result.current.chat.description).toMatch(/^موضوعات/);
+  expect(result.current.greeting).toContain('سلام، من **معلم خصوصی** هستم');
   expect(result.current.list).toMatchObject({
     title: result.current.chat.title,
     description: result.current.chat.description,
@@ -74,7 +74,7 @@ it('switches the open chat and cached agent list together without changing the p
   });
   expect(result.current.chat).toMatchObject(profile);
   expect(result.current.list).toMatchObject(profile);
-  expect(result.current.greeting).toContain('Hi, I’m **Software Architect**');
+  expect(result.current.greeting).toContain('Hi, I’m **Personal Tutor**');
   expect(result.current.main.title).toBe('Pana Help');
   expect(result.current.mainRow?.title).toBe('Pana Help');
   await act(async () => {

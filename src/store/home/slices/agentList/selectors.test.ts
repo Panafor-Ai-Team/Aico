@@ -1,4 +1,4 @@
-import { starterAgents } from '@lobechat/builtin-agents/starters';
+import { legacyStarterAgents, starterAgents } from '@lobechat/builtin-agents/starters';
 import { describe, expect, it } from 'vitest';
 
 import { type HomeStore } from '@/store/home/store';
@@ -70,7 +70,15 @@ describe('Persian agent list', () => {
     }));
     const state = createState({ agentProfileLocale: 'fa-IR', ungroupedAgents: rows });
     const localized = homeAgentListSelectors.ungroupedAgents(state);
-    expect(localized).toHaveLength(7);
+    expect(localized.map((row) => row.title)).toEqual([
+      'دستیار نویسندگی',
+      'مترجم',
+      'معلم خصوصی',
+      'خلاصه‌ساز',
+      'برنامه‌ریز روزانه',
+      'ایده‌پرداز',
+      'دستیار تصمیم‌گیری',
+    ]);
     for (const row of localized) {
       expect(row.title).toMatch(/^\p{Script=Arabic}/u);
       expect(row.description).toMatch(/^\p{Script=Arabic}/u);
@@ -83,6 +91,23 @@ describe('Persian agent list', () => {
     });
     expect(english).toBe(rows);
     expect(english.map((item) => item.title)).toEqual(starterAgents.map((item) => item.title));
+  });
+
+  it('identifies the right default when two generations share the same portrait', () => {
+    const { avatar, title, description } = starterAgents[0];
+    const state = createState({
+      agentProfileLocale: 'fa-IR',
+      pinnedAgents: [
+        { ...agent('a'), avatar, title, description: 'Keep my text' },
+        { ...agent('b'), avatar: 'my-picture', title, description },
+        { ...agent('c'), avatar, title: 'My writer', description },
+      ],
+    });
+    expect(homeAgentListSelectors.pinnedAgents(state)).toMatchObject([
+      { title: 'دستیار نویسندگی', description: 'Keep my text' },
+      { title: 'دستیار نویسندگی', description: expect.stringMatching(/^برای/) },
+      { title: 'My writer', description: expect.stringMatching(/^برای/) },
+    ]);
   });
 
   it('finds a grouped inbox by Persian name even when the server searched English', () => {
@@ -127,7 +152,7 @@ describe('Persian agent list', () => {
   });
 
   it('keeps personal edits and unrelated agents with the same role', () => {
-    const { avatar, description, title } = starterAgents.find(
+    const { avatar, description, title } = legacyStarterAgents.find(
       (item) => item.title === 'Code Reviewer',
     )!;
     const custom = { ...agent('custom'), title, description: 'Our team' };
