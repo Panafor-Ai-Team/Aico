@@ -2,6 +2,7 @@ import { isCvcModelId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { aicoEnv } from '@/envs/aico';
 import { recordAicoSecurityEvent } from '@/server/services/aico/securityAudit';
 
 import { orgProcedure, requireOrgManager } from './procedure';
@@ -15,6 +16,7 @@ export const teamProcedures = {
       const withModels = await Promise.all(
         teams.map(async (team) => ({
           ...team,
+          canArchive: aicoEnv.AICO_ORG_TEAM_ARCHIVE && !team.isDefault,
           modelIds: await ctx.organizationModel.getTeamModelIds(team),
         })),
       );
@@ -45,6 +47,8 @@ export const teamProcedures = {
     )
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
+      if (!aicoEnv.AICO_ORG_TEAM_ARCHIVE)
+        throw new TRPCError({ code: 'FORBIDDEN', message: 'TEAM_ARCHIVE_DISABLED' });
       try {
         const deleted = await ctx.organizationModel.deleteTeam({
           ...input,

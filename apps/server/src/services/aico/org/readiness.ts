@@ -5,7 +5,7 @@ export const readinessQueries = {
     WITH links AS (
       SELECT m.id, m.status,
         count(l.id) AS assignments,
-        count(t.id) FILTER (WHERE t.org_id = m.org_id) AS valid
+        count(t.id) FILTER (WHERE t.org_id = m.org_id AND to_jsonb(t)->>'archived_at' IS NULL) AS valid
       FROM organization_members m
       LEFT JOIN organization_team_members l ON l.org_member_id = m.id
       LEFT JOIN organization_teams t ON t.id = l.team_id
@@ -13,6 +13,7 @@ export const readinessQueries = {
     ), defaults AS (
       SELECT o.id, count(t.id) AS n
       FROM organizations o LEFT JOIN organization_teams t ON t.org_id = o.id AND t.is_default
+        AND to_jsonb(t)->>'archived_at' IS NULL
       WHERE o.status <> 'deleted' GROUP BY o.id
     )
     SELECT count(*) FILTER (WHERE status = 'active' AND assignments = 0) AS missing_links,
@@ -66,10 +67,15 @@ export const readinessQueries = {
     SELECT count(*) AS open_holds,
            count(*) FILTER (WHERE h.mode = 'shadow') AS shadow_holds,
            count(*) FILTER (WHERE h.expires_at <= current_timestamp) AS expired_open_holds,
-           count(*) FILTER (WHERE b.id IS NULL OR h.budget_epoch IS NULL OR h.budget_epoch > b.ledger_epoch) AS invalid_hold_scope,
+           count(*) FILTER (WHERE h.mode = 'shadow' AND h.budget_epoch IS NULL) AS shadow_without_epoch,
+           count(*) FILTER (WHERE b.id IS NULL OR m.id IS NULL OR h.mode NOT IN ('shadow','enforce')
+             OR (h.mode = 'enforce' AND h.budget_epoch IS NULL)
+             OR h.budget_epoch < 0 OR h.budget_epoch > b.ledger_epoch) AS invalid_hold_scope,
            count(*) FILTER (WHERE h.budget_epoch < b.ledger_epoch) AS prior_epoch_holds
     FROM usage_holds h LEFT JOIN member_budgets b
       ON h.budget_id = b.id AND h.org_id = b.org_id AND h.org_member_id = b.org_member_id
+    LEFT JOIN organization_members m
+      ON m.id = b.org_member_id AND m.org_id = h.org_id AND m.user_id = h.user_id
     WHERE h.status = 'open' AND h.subject_type = 'budget'`,
   outbox: `
     SELECT count(*) FILTER (WHERE status = 'failed') AS failed,

@@ -147,6 +147,8 @@ declare global {
        * Ignored in production — see `createOpenRouterManagementClient`.
        */
       AICO_OPENROUTER_MOCK?: string;
+      /** Set after all old servers and workers have been drained. */
+      AICO_ORG_TEAM_ARCHIVE?: string;
       /** Enable attribution only after every legacy team writer has drained. */
       AICO_ORG_USAGE_ATTRIBUTION?: string;
       /**
@@ -218,6 +220,7 @@ export const getAicoConfig = () => {
   return createEnv({
     server: {
       AICO_ALLOW_TRIAL: z.boolean().optional().default(false),
+      AICO_ORG_TEAM_ARCHIVE: z.boolean().default(false),
       AICO_ORG_USAGE_ATTRIBUTION: z.boolean().default(false),
       AICO_BILLING_LEDGER_MODE: z.enum(['off', 'shadow', 'enforce']).default('off'),
       AICO_CONTROL_PLANE_SERVICE_TOKEN: z.string().optional(),
@@ -268,6 +271,7 @@ export const getAicoConfig = () => {
     },
     runtimeEnv: {
       AICO_ALLOW_TRIAL: process.env.AICO_ALLOW_TRIAL === '1',
+      AICO_ORG_TEAM_ARCHIVE: process.env.AICO_ORG_TEAM_ARCHIVE === '1',
       AICO_ORG_USAGE_ATTRIBUTION: process.env.AICO_ORG_USAGE_ATTRIBUTION === '1',
       AICO_BILLING_LEDGER_MODE: process.env.AICO_BILLING_LEDGER_MODE || 'off',
       AICO_CONTROL_PLANE_SERVICE_TOKEN: process.env.AICO_CONTROL_PLANE_SERVICE_TOKEN,

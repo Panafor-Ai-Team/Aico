@@ -1073,7 +1073,7 @@ export const OrgAdminMembers = () => {
                       key: 'actions',
                       title: t('org.columns.actions'),
                       render: (_, row) =>
-                        row.isDefault || readOnly ? null : (
+                        !row.canArchive || readOnly ? null : (
                           <ArchiveTeamButton
                             key={row.id}
                             orgId={selectedOrgId}

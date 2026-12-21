@@ -236,6 +236,37 @@ describe('ModelRuntime', () => {
     });
   });
 
+  it('reports media responses including pending jobs without masking provider failures', async () => {
+    const onMediaResponse = vi.fn();
+    const runtime = await ModelRuntime.initializeWithProvider(
+      ModelProvider.OpenAI,
+      { apiKey: 'test' },
+      {
+        onMediaResponse,
+      },
+    );
+    const image = { model: 'test', params: { prompt: 'image' } } as CreateImagePayload;
+    const video = { model: 'test', params: { prompt: 'video' } } as CreateVideoPayload;
+    const providerError = new Error('provider rejected');
+    const createImage = vi
+      .fn()
+      .mockResolvedValueOnce({ imageUrl: 'example' })
+      .mockRejectedValueOnce(providerError);
+    Object.assign(runtime['_runtime'], {
+      createImage,
+      createVideo: vi.fn().mockResolvedValue({ inferenceId: 'job' }),
+      getVideoGenerationCapabilities: () => ({ completionModes: ['polling'] }),
+    });
+    await runtime.createImage(image);
+    await runtime.createVideo(video);
+    await expect(runtime.createImage(image)).rejects.toBe(providerError);
+    expect(onMediaResponse.mock.calls).toEqual([
+      [image, 'completed'],
+      [video, 'submitted'],
+      [image, 'failed'],
+    ]);
+  });
+
   describe('ModelRuntime createImage method', () => {
     it('should run correctly', async () => {
       const payload: CreateImagePayload = {

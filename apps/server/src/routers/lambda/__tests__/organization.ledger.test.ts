@@ -16,6 +16,7 @@ import {
   walletTransactions,
 } from '@/database/schemas/aicoOrganization';
 import { microUsdToDecimalString } from '@/database/utils/aicoMoney';
+import type * as AicoEnvironment from '@/envs/aico';
 
 import { aicoBillingRouter } from '../aicoBilling';
 import { organizationRouter } from '../organization';
@@ -41,11 +42,25 @@ vi.mock('@/server/services/sms', () => ({
 
 const h = vi.hoisted(() => ({
   sendMail: vi.fn().mockResolvedValue(undefined),
+  archive: false,
   authoritative: false,
   ensureMemberKey: vi.fn(),
   reclaimMemberKey: vi.fn(),
   shared: false,
 }));
+
+vi.mock('@/envs/aico', async (importOriginal) => {
+  const mod = await importOriginal<typeof AicoEnvironment>();
+  return {
+    ...mod,
+    aicoEnv: {
+      ...mod.aicoEnv,
+      get AICO_ORG_TEAM_ARCHIVE() {
+        return h.archive;
+      },
+    },
+  };
+});
 
 vi.mock('@/server/services/aico/ledger/config', () => ({
   isSharedInferenceKey: () => h.shared,
@@ -68,6 +83,7 @@ const operatorId = 'ledger-org-router-operator';
 const usd = (n: number) => Math.round(n * 1_000_000);
 
 beforeEach(async () => {
+  h.archive = false;
   h.authoritative = false;
   h.shared = false;
   h.ensureMemberKey.mockReset().mockResolvedValue({ created: false, keyId: null });
@@ -472,6 +488,12 @@ it('only accepts explicit archive RPCs and preserves the default team', async ()
     code: 'BAD_REQUEST',
   });
   expect(await caller.listTeams({ orgId })).toHaveLength(2);
+  h.archive = false;
+  await expect(caller.archiveTeam({ orgId, teamId, destinationTeamId })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  expect((await caller.listTeams({ orgId })).every((t) => !t.canArchive)).toBe(true);
+  h.archive = true;
   expect(await caller.archiveTeam({ orgId, teamId, destinationTeamId })).toMatchObject({
     id: teamId,
     archivedIntoTeamId: destinationTeamId,

@@ -37,7 +37,11 @@ export function createProviderUsageHooks(
     });
     pending.set(payload, operationId);
   };
-  const finish = async (payload: object, failed: boolean, resolvedModelId?: string) => {
+  const finish = async (
+    payload: object,
+    failed: boolean | 'submitted',
+    resolvedModelId?: string,
+  ) => {
     const operationId = pending.get(payload);
     if (!operationId) return;
     pending.delete(payload);
@@ -45,8 +49,8 @@ export function createProviderUsageHooks(
       await db
         .update(orgUsageEvents)
         .set({
-          completedAt: sql`clock_timestamp()`,
-          outcome: failed ? 'failed' : 'completed',
+          completedAt: failed === 'submitted' ? null : sql`clock_timestamp()`,
+          outcome: failed === 'submitted' ? 'submitted' : failed ? 'failed' : 'completed',
           resolvedModelId: resolvedModelId ?? null,
         })
         .where(
@@ -69,6 +73,8 @@ export function createProviderUsageHooks(
     beforeGenerateObject: async (payload) => begin('object', payload),
     beforeTextToSpeech: async (payload) => begin('tts', payload),
     beforeTranscribe: async (payload) => begin('transcribe', payload),
+    onMediaResponse: async (payload, outcome) =>
+      finish(payload, outcome === 'submitted' ? 'submitted' : outcome === 'failed'),
     onChatError: async (_, { payload }) => finish(payload, true),
     onChatStreamError: async (_, { payload }) => finish(payload, true),
     onChatFinal: async (data, { payload }) =>

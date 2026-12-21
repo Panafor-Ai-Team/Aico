@@ -28,6 +28,8 @@ describe('organization upgrade inventory', () => {
       INSERT INTO organization_team_members (id,team_id,org_member_id) VALUES ('l','t','m');
       INSERT INTO member_budgets (id,org_id,org_member_id,period_amount_micro_usd,reserved_micro_usd,pending_period,pending_period_amount_micro_usd)
         VALUES ('g','a','m',100,140,'monthly',40);
+      INSERT INTO usage_holds(id,mode,subject_type,user_id,org_id,org_member_id,budget_id,billing_source,operation,model_id,unit,multiplier_bp,expires_at)
+        SELECT mode,mode,'budget','sensitive-user','a','m','g','organization','chat','m','billed',10000,now()+interval '1 hour' FROM (VALUES ('shadow'),('enforce')) modes(mode);
       INSERT INTO wallet_transactions (id,org_id,type,amount_toman,amount_micro_usd,balance_before_micro_usd,balance_after_micro_usd)
         VALUES ('tx','a','manual_credit',0,9007199254741133,0,9007199254741133),
                ('debit','a','allocate',0,140,9007199254741133,9007199254740993);
@@ -44,6 +46,7 @@ describe('organization upgrade inventory', () => {
                 'organization_team_members',
                 'member_budgets',
                 'wallet_transactions',
+                'usage_holds',
                 'aico_key_outbox',
               ].map(async (table) =>
                 (
@@ -90,6 +93,11 @@ describe('organization upgrade inventory', () => {
       wallet_micro_usd: '9007199254740998',
       incomplete_history: 1,
       nonzero_origin_or_drift: 0,
+    });
+    expect(report.holds).toMatchObject({
+      shadow_without_epoch: 1,
+      invalid_hold_scope: 1,
+      open_holds: 2,
     });
     expect(report.outbox?.outstanding).toBe(1);
     expect((await db.query('SHOW transaction_read_only')).rows).toEqual([

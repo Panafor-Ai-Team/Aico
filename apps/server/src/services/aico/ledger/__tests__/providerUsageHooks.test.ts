@@ -61,6 +61,14 @@ it('only logs the organization attempt, with no fake charge, personal links or d
     },
   ]);
   expect(JSON.stringify(events)).not.toContain('sensitive content');
+  const video = { model: 'test', params: { prompt: 'private' } } as Parameters<
+    NonNullable<typeof hooks.beforeCreateVideo>
+  >[0];
+  await hooks.beforeCreateVideo!(video);
+  await hooks.onMediaResponse!(video, 'submitted');
+  const submission = (await db.select().from(orgUsageEvents)).find((e) => e.operation === 'video');
+  expect(submission).toMatchObject({ completedAt: null, outcome: 'submitted' });
+  expect(JSON.stringify(submission)).not.toContain('private');
   expect(await db.select().from(usageHolds)).toEqual([]);
   expect(await db.select().from(usageLogs)).toEqual([]);
   expect(await db.select().from(memberBudgets)).toEqual([budget]);
