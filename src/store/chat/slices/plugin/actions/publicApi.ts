@@ -33,16 +33,40 @@ export class PluginPublicApiActionImpl {
     const message = Object.values(store.dbMessagesMap)
       .flat()
       .find((item) => item.id === id);
-    if (message?.agentId)
-      await messageService.assertToolDispatch({
-        agentId: message.agentId,
-        topicId: message.topicId ?? undefined,
-        identifier: payload.identifier,
-        apiName: payload.apiName,
-        assistantMessageId: authorization?.assistantMessageId ?? message.parentId ?? undefined,
-        expectedDeviceId:
-          authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
-      });
+    if (message?.agentId) {
+      try {
+        await messageService.assertToolDispatch({
+          agentId: message.agentId,
+          topicId: message.topicId ?? undefined,
+          identifier: payload.identifier,
+          apiName: payload.apiName,
+          assistantMessageId: authorization?.assistantMessageId ?? message.parentId ?? undefined,
+          expectedDeviceId:
+            authorization?.expectedDeviceId ?? getElectronStoreState().gatewayDeviceInfo?.deviceId,
+        });
+      } catch (error) {
+        // A dispatch refusal (e.g. a replayed sandbox/device call whose agent
+        // now has executionTarget 'none') is a failed tool result, not a
+        // thrown TRPCClientError — mirror the server path, which returns the
+        // same refusal as TOOL_DISPATCH_REFUSED content. Persist it as the
+        // tool message so the result survives the DB rehydrate.
+        const refusal = error instanceof Error ? error.message : 'Tool dispatch refused';
+        const operationId = store.messageOperationMap[id];
+        await store.optimisticUpdateToolMessage(
+          id,
+          {
+            content: refusal,
+            pluginError: { message: refusal, type: 'ToolExecutionError' },
+          },
+          operationId ? { operationId } : undefined,
+        );
+        return {
+          content: refusal,
+          error: { message: refusal, type: 'ToolExecutionError' },
+          success: false,
+        };
+      }
+    }
     switch (payload.type) {
       // @ts-ignore
       case 'mcp': {
