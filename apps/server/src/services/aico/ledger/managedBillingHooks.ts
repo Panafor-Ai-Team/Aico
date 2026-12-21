@@ -12,6 +12,7 @@ import {
 } from '@/database/models/aicoUsageLedger';
 import type { LobeChatDatabase } from '@/database/type';
 import { applyMultiplierMicroUsd } from '@/database/utils/aicoMoney';
+import { aicoEnv } from '@/envs/aico';
 
 import { AicoManagedPolicyError, type ManagedExecutionContext } from '../managedPolicy';
 import { sendSecurityAlert } from '../securityAlert';
@@ -33,6 +34,7 @@ import {
   rawCostMicroUsd,
   resolveChatRates,
 } from './pricing';
+import { createProviderUsageHooks } from './providerUsageHooks';
 
 export interface ManagedBillingDeps {
   assertPlatformCapacity: typeof assertPlatformCapacity;
@@ -108,7 +110,7 @@ const policyError = (code: string) =>
 /**
  * Hold-and-settle metering for one managed runtime. Every call reserves its
  * worst case before it reaches the upstream and settles when it ends; a hold
- * that never settles is charged in full at expiry. Returns undefined when the
+ * that never settles is charged in full at expiry. Only organization activity is recorded when the
  * ledger is off.
  */
 export const createManagedBillingHooks = (params: {
@@ -118,7 +120,10 @@ export const createManagedBillingHooks = (params: {
   gate: LedgerGate;
 }): ModelRuntimeHooks | undefined => {
   const { authorized, db, gate } = params;
-  if (gate.mode === 'off') return undefined;
+  const captureAttribution =
+    authorized.billing.source === 'organization' && aicoEnv.AICO_ORG_USAGE_ATTRIBUTION;
+  if (gate.mode === 'off')
+    return captureAttribution ? createProviderUsageHooks(db, authorized) : undefined;
 
   const deps: ManagedBillingDeps = {
     assertPlatformCapacity,
@@ -268,6 +273,8 @@ export const createManagedBillingHooks = (params: {
         multiplierBp: platformBp,
         operation,
         pricedModelId: rates.pricedModelId,
+        captureAttribution,
+        requestedModelId: authorized.modelId,
         subject: holdSubject,
         ttlSeconds: cfg.holdTtlSeconds,
       });
@@ -343,6 +350,8 @@ export const createManagedBillingHooks = (params: {
         operation,
         pricedModelId: rates?.pricedModelId ?? null,
         refuseReason,
+        captureAttribution,
+        requestedModelId: authorized.modelId,
         subject: holdSubject,
         ttlSeconds: cfg.holdTtlSeconds,
         wouldRefuse: Boolean(refuseReason),

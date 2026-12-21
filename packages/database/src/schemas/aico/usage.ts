@@ -1,13 +1,39 @@
-import { bigint, boolean, index, integer, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core';
+import {
+  bigint,
+  boolean,
+  date,
+  index,
+  integer,
+  pgTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/pg-core';
 
 import { idGenerator } from '../../utils/idGenerator';
 import { createdAt, timestamptz, updatedAt } from '../_helpers';
 import { users } from '../user';
 import { organizationMembers, organizations } from './organizations';
 
+// Snapshot fields deliberately have no reference to mutable teams. Legacy calls
+// and unverified dimensions stay null, including pre-upgrade settlements.
+const attributionColumns = () => ({
+  authorizedAt: timestamptz('authorized_at'),
+  reportingDate: date('reporting_date'),
+  reportingTimeZoneVersion: integer('reporting_time_zone_version'),
+  teamId: text('team_id'),
+  teamName: text('team_name'),
+  memberGeneration: integer('member_generation'),
+  assistantId: text('assistant_id'),
+  assistantVersion: integer('assistant_version'),
+  workCategory: text('work_category'),
+  requestedModelId: text('requested_model_id'),
+  autoSelected: boolean('auto_selected'),
+});
+
 export const usageLogs = pgTable(
   'usage_logs',
   {
+    ...attributionColumns(),
     id: text('id')
       .$defaultFn(() => idGenerator('usageLogs'))
       .notNull()
@@ -38,6 +64,8 @@ export const usageLogs = pgTable(
     settlementStatus: text('settlement_status').notNull().default('pending'),
     /** The usage hold this row settles; unique so a retried settle logs once. */
     holdId: text('hold_id'),
+    budgetId: text('budget_id'),
+    budgetEpoch: integer('budget_epoch'),
     createdAt: createdAt(),
   },
   (t) => [
@@ -62,6 +90,7 @@ export type NewUsageLog = typeof usageLogs.$inferInsert;
 export const usageHolds = pgTable(
   'usage_holds',
   {
+    ...attributionColumns(),
     id: text('id')
       .$defaultFn(() => idGenerator('usageHolds'))
       .notNull()
@@ -153,3 +182,33 @@ export const aicoLedgerState = pgTable('aico_ledger_state', {
 
 export type AicoLedgerStateItem = typeof aicoLedgerState.$inferSelect;
 export type NewAicoLedgerState = typeof aicoLedgerState.$inferInsert;
+
+// No link from analytics to customer content. A hold and its eventual settlement
+// share a single operation identity, even when the settlement arrives late.
+export const orgUsageEvents = pgTable(
+  'org_usage_events',
+  {
+    operationId: text('operation_id').primaryKey(),
+    orgId: text('org_id').notNull(),
+    orgMemberId: text('org_member_id').notNull(),
+    ...attributionColumns(),
+    memberGeneration: integer('member_generation').notNull(),
+    authorizedAt: timestamptz('authorized_at').notNull(),
+    budgetId: text('budget_id').notNull(),
+    budgetEpoch: integer('budget_epoch').notNull(),
+    operation: text('operation').notNull(),
+    completedAt: timestamptz('completed_at'),
+    outcome: text('outcome'),
+    resolvedModelId: text('resolved_model_id'),
+    mode: text('mode').notNull(),
+    holdId: text('hold_id'),
+    usageLogId: text('usage_log_id'),
+  },
+  (t) => [
+    uniqueIndex('org_usage_events_hold_uidx').on(t.holdId),
+    uniqueIndex('org_usage_events_log_uidx').on(t.usageLogId),
+    index('org_usage_events_team_day_idx').on(t.orgId, t.teamId, t.reportingDate),
+    index('org_usage_events_member_day_idx').on(t.orgId, t.orgMemberId, t.reportingDate),
+    index('org_usage_events_day_idx').on(t.orgId, t.reportingDate),
+  ],
+);

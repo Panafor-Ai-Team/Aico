@@ -84,3 +84,26 @@ describe('team invitation lifecycle', () => {
     expect((await model.getMemberTeam(member.id))?.id).toBe(team.id);
   });
 });
+
+it('admits one concurrent claim and serializes a team move with archive', async () => {
+  const { id: orgId } = await model.createOrganization({ name: 'A', ownerUserId: owner });
+  const { token } = await model.createInvite({ ...inviteData, orgId });
+  const claims = await Promise.allSettled(
+    Array.from({ length: 8 }, () => model.acceptInvite({ userId, email, token })),
+  );
+  const accepted = claims.filter((result) => result.status === 'fulfilled');
+  expect(accepted).toHaveLength(1);
+  for (const result of claims)
+    if (result.status === 'rejected') expect(result.reason.message).toBe('INVITE_NOT_PENDING');
+  const { member } = accepted[0].value;
+  const { id: teamId } = await model.createTeam({ orgId, name: 'Moved' });
+  const destinationTeamId = (await model.getDefaultTeam(orgId))!.id;
+  const input = { orgId, actorUserId: owner, teamId };
+  const [archive, move] = await Promise.allSettled([
+    model.deleteTeam({ ...input, destinationTeamId }),
+    model.assignMemberToTeam({ ...input, orgMemberId: member.id }),
+  ]);
+  expect(archive.status).toBe('fulfilled');
+  if (move.status === 'rejected') expect(move.reason.message).toBe('TEAM_NOT_FOUND');
+  expect((await model.getMemberTeam(member.id))?.id).toBe(destinationTeamId);
+});

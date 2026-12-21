@@ -12,6 +12,7 @@ import {
   organizations,
   organizationTeamMembers,
   organizationTeams,
+  orgUsageEvents,
   platformAdmins,
   platformAdminSessions,
   platformAdminUsers,
@@ -27,6 +28,7 @@ import { users } from '../../schemas/user';
 import type { LobeChatDatabase } from '../../type';
 
 export const cleanupAicoTables = async (db: LobeChatDatabase) => {
+  await db.delete(orgUsageEvents);
   await db.delete(usageHolds);
   await db.delete(usageLogs);
   await db.delete(trialAbuseBlocklist);

@@ -147,6 +147,8 @@ declare global {
        * Ignored in production — see `createOpenRouterManagementClient`.
        */
       AICO_OPENROUTER_MOCK?: string;
+      /** Enable attribution only after every legacy team writer has drained. */
+      AICO_ORG_USAGE_ATTRIBUTION?: string;
       /**
        * Reconcile's wallet and org ledger checks look at transactions from this
        * instant on; older rows are summarised, not re-checked. For history that
@@ -216,6 +218,7 @@ export const getAicoConfig = () => {
   return createEnv({
     server: {
       AICO_ALLOW_TRIAL: z.boolean().optional().default(false),
+      AICO_ORG_USAGE_ATTRIBUTION: z.boolean().default(false),
       AICO_BILLING_LEDGER_MODE: z.enum(['off', 'shadow', 'enforce']).default('off'),
       AICO_CONTROL_PLANE_SERVICE_TOKEN: z.string().optional(),
       AICO_CONTROL_PLANE_URL: z.string().url().optional(),
@@ -265,6 +268,7 @@ export const getAicoConfig = () => {
     },
     runtimeEnv: {
       AICO_ALLOW_TRIAL: process.env.AICO_ALLOW_TRIAL === '1',
+      AICO_ORG_USAGE_ATTRIBUTION: process.env.AICO_ORG_USAGE_ATTRIBUTION === '1',
       AICO_BILLING_LEDGER_MODE: process.env.AICO_BILLING_LEDGER_MODE || 'off',
       AICO_CONTROL_PLANE_SERVICE_TOKEN: process.env.AICO_CONTROL_PLANE_SERVICE_TOKEN,
       AICO_CONTROL_PLANE_URL: process.env.AICO_CONTROL_PLANE_URL,
