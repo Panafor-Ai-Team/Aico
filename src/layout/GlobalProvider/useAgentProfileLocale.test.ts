@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 
 import en from '@/../locales/en-US/chat.json';
 import fa from '@/../locales/fa-IR/chat.json';
+import fr from '@/../locales/fr-FR/chat.json';
 import { useAgentStore } from '@/store/agent';
 import { agentSelectors } from '@/store/agent/selectors';
 import { useHomeStore } from '@/store/home';
@@ -21,15 +22,19 @@ it('switches the open chat and cached agent list together without changing the p
   await instance.init({
     keySeparator: false,
     lng: 'en-US',
-    resources: { 'en-US': { chat: en }, 'fa-IR': { chat: fa } },
+    resources: { 'en-US': { chat: en }, 'fa-IR': { chat: fa }, 'fr-FR': { chat: fr } },
   });
   const { avatar, description, title } = starterAgents.find(
     (item) => item.title === 'Software Architect',
   )!;
   const profile = { avatar, description, title };
-  useAgentStore.setState({ activeAgentId: 'a', agentMap: { a: profile } });
+  const inbox = { slug: 'inbox', title: 'Pana AI' };
+  useAgentStore.setState({ activeAgentId: 'a', agentMap: { a: profile, main: inbox } });
   useHomeStore.setState({
-    ungroupedAgents: [{ ...profile, id: 'a', pinned: false, type: 'agent', updatedAt: new Date() }],
+    ungroupedAgents: [
+      { ...profile, id: 'a', pinned: false, type: 'agent', updatedAt: new Date() },
+      { ...inbox, id: 'main', pinned: false, type: 'agent', updatedAt: new Date() },
+    ],
   });
 
   const { result } = renderHook(
@@ -39,6 +44,8 @@ it('switches the open chat and cached agent list together without changing the p
       const chat = useAgentStore(agentSelectors.getAgentMetaById('a'));
       return {
         chat,
+        main: useAgentStore(agentSelectors.getAgentMetaById('main')),
+        mainRow: useHomeStore(homeAgentListSelectors.getAgentById('main')),
         greeting: t('agentDefaultMessageWithSystemRole', { name: chat.title }),
         list: useHomeStore(homeAgentListSelectors.getAgentById('a')),
       };
@@ -52,6 +59,8 @@ it('switches the open chat and cached agent list together without changing the p
   await act(async () => {
     await instance.changeLanguage('fa-IR');
   });
+  expect(result.current.main).toMatchObject({ title: 'پانایار', description: fa['inbox.desc'] });
+  expect(result.current.mainRow?.title).toBe('پانایار');
   expect(result.current.chat.title).toBe('معمار نرم‌افزار');
   expect(result.current.chat.description).toMatch(/^با طراحی/);
   expect(result.current.greeting).toContain('سلام، من **معمار نرم‌افزار** هستم');
@@ -66,4 +75,12 @@ it('switches the open chat and cached agent list together without changing the p
   expect(result.current.chat).toMatchObject(profile);
   expect(result.current.list).toMatchObject(profile);
   expect(result.current.greeting).toContain('Hi, I’m **Software Architect**');
+  expect(result.current.main.title).toBe('Pana Help');
+  expect(result.current.mainRow?.title).toBe('Pana Help');
+  await act(async () => {
+    await instance.changeLanguage('fr-FR');
+  });
+  expect(result.current.mainRow?.description).toBe(fr['inbox.desc']);
+  expect(result.current.main.description).toBe(fr['inbox.desc']);
+  expect(useAgentStore.getState().agentMap.main).toEqual(inbox);
 });

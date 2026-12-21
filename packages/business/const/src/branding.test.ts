@@ -33,8 +33,8 @@ describe('branding env configuration', () => {
     expect(getLocalizedBrandingName('en-US')).toBe('PanaChat');
     expect(getLocalizedBrandingShortName('en-US')).toBe('Pana');
     expect(getLocalizedBrandingShortName('fa-IR')).toBe('پانا');
-    expect(getLocalizedBrandingInboxName('fa-IR')).toBe('دستیار هوشمند پانا');
-    expect(getLocalizedBrandingInboxName('en-US')).toBe('Pana AI');
+    expect(getLocalizedBrandingInboxName('fa-IR')).toBe('پانایار');
+    expect(getLocalizedBrandingInboxName('en-US')).toBe('Pana Help');
   });
 
   it('uses the current spelling for older PanaChat deployments', async () => {

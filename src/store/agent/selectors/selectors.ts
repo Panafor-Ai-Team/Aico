@@ -40,7 +40,10 @@ const displayAgent = (s: AgentStoreState, id?: string) => {
   const data = id ? s.agentMap[id] : undefined;
   return (
     data &&
-    localizeAgentProfile(data, s.agentProfileLocale, id === builtinAgentSelectors.inboxAgentId(s))
+    localizeAgentProfile(data, s.agentProfileLocale, {
+      inboxDescription: s.inboxDescription,
+      isInbox: id === builtinAgentSelectors.inboxAgentId(s),
+    })
   );
 };
 

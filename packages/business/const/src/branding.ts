@@ -48,7 +48,8 @@ export const BRANDING_SHORT_NAME_FA = BRANDING_NAME_FA === 'پاناچت' ? 'پ�
  * Display name of the built-in default assistant (the inbox agent).
  * Drives `DEFAULT_INBOX_TITLE` and the i18n brand post-processor.
  */
-export const BRANDING_INBOX_TITLE = `${BRANDING_SHORT_NAME} AI`;
+export const BRANDING_INBOX_TITLE =
+  BRANDING_NAME === 'PanaChat' ? 'Pana Help' : `${BRANDING_SHORT_NAME} AI`;
 
 /** Brand mark / emoji used in auth emails and similar surfaces. */
 export const BRANDING_EMOJI = brandingValue(
@@ -181,7 +182,8 @@ export const getLocalizedBrandingShortName = (locale?: string | null) =>
 export const BRANDING_INBOX_NAME = BRANDING_INBOX_TITLE;
 
 /** Persian inbox assistant title for fa-* locales. */
-export const BRANDING_INBOX_NAME_FA = `دستیار هوشمند ${BRANDING_SHORT_NAME_FA}`;
+export const BRANDING_INBOX_NAME_FA =
+  BRANDING_NAME_FA === 'پاناچت' ? 'پانایار' : `دستیار هوشمند ${BRANDING_SHORT_NAME_FA}`;
 
 /** Inbox assistant display name for the given locale. */
 export const getLocalizedBrandingInboxName = (locale?: string | null) =>

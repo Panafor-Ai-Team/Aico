@@ -8,36 +8,57 @@ import { type HomeStore } from '@/store/home/store';
 import { AGENT_LIST_KEY } from './projection';
 
 // Replica arrays are immutable. Keep selector results stable across unrelated store updates.
-const itemViews = new WeakMap<SidebarAgentItem[], SidebarAgentItem[]>();
-const groupViews = new WeakMap<SidebarGroup[], SidebarGroup[]>();
+const createViews = (description?: string) => ({
+  description,
+  groups: new WeakMap<SidebarGroup[], SidebarGroup[]>(),
+  items: new WeakMap<SidebarAgentItem[], SidebarAgentItem[]>(),
+});
+// The French chat bundle can arrive after the language switch.
+const views = new Map<string, ReturnType<typeof createViews>>();
+const viewsFor = ({ agentProfileLocale, inboxDescription }: HomeStore) => {
+  const key = agentProfileLocale ?? '';
+  let cache = views.get(key);
+  if (!cache || cache.description !== inboxDescription) {
+    cache = createViews(inboxDescription);
+    views.set(key, cache);
+  }
+  return cache;
+};
 
-const displayItems = (items: SidebarAgentItem[], locale?: string) => {
-  if (!isPersianBrandingLocale(locale)) return items;
-  const cached = itemViews.get(items);
+const displayItems = (items: SidebarAgentItem[], s: HomeStore) => {
+  const cache = viewsFor(s).items;
+  const cached = cache.get(items);
   if (cached) return cached;
 
-  const view = items.map((item) =>
-    item.type === 'agent' ? localizeAgentProfile(item, locale) : item,
-  );
-  itemViews.set(items, view);
+  const view =
+    !isPersianBrandingLocale(s.agentProfileLocale) &&
+    !items.some((item) => item.slug === INBOX_SESSION_ID)
+      ? items
+      : items.map((item) =>
+          item.type === 'agent'
+            ? localizeAgentProfile(item, s.agentProfileLocale, {
+                inboxDescription: s.inboxDescription,
+              })
+            : item,
+        );
+  cache.set(items, view);
   return view;
 };
 
-const displayGroups = (groups: SidebarGroup[], locale?: string) => {
-  if (!isPersianBrandingLocale(locale)) return groups;
-  const cached = groupViews.get(groups);
+const displayGroups = (groups: SidebarGroup[], s: HomeStore) => {
+  const cache = viewsFor(s).groups;
+  const cached = cache.get(groups);
   if (cached) return cached;
 
-  const view = groups.map((group) => ({ ...group, items: displayItems(group.items, locale) }));
-  groupViews.set(groups, view);
+  const view = groups.map((group) => ({ ...group, items: displayItems(group.items, s) }));
+  cache.set(groups, view);
   return view;
 };
 
 /**
  * Get all pinned agents
  */
-const pinnedAgents = (s: HomeStore): SidebarAgentItem[] =>
-  displayItems(s.pinnedAgents, s.agentProfileLocale);
+const pinnedAgents = (s: HomeStore): SidebarAgentItem[] => displayItems(s.pinnedAgents, s);
 
 /**
  * Ids of the Agents / chat groups recommended to every workspace member, in
@@ -49,35 +70,32 @@ const recommendedAgentIds = (s: HomeStore): string[] => s.recommendedAgentIds ??
 /**
  * Get all agent groups (folders)
  */
-const agentGroups = (s: HomeStore): SidebarGroup[] =>
-  displayGroups(s.agentGroups, s.agentProfileLocale);
+const agentGroups = (s: HomeStore): SidebarGroup[] => displayGroups(s.agentGroups, s);
 
 /**
  * Get private agent groups (folders) owned by the current user.
  * Empty array in personal mode.
  */
-const privateAgentGroups = (s: HomeStore): SidebarGroup[] =>
-  displayGroups(s.privateAgentGroups, s.agentProfileLocale);
+const privateAgentGroups = (s: HomeStore): SidebarGroup[] => displayGroups(s.privateAgentGroups, s);
 
 /**
  * Get pinned private agents owned by the current user.
  * Empty array in personal mode.
  */
 const privatePinnedAgents = (s: HomeStore): SidebarAgentItem[] =>
-  displayItems(s.privatePinnedAgents, s.agentProfileLocale);
+  displayItems(s.privatePinnedAgents, s);
 
 /**
  * Get all ungrouped agents
  */
-const ungroupedAgents = (s: HomeStore): SidebarAgentItem[] =>
-  displayItems(s.ungroupedAgents, s.agentProfileLocale);
+const ungroupedAgents = (s: HomeStore): SidebarAgentItem[] => displayItems(s.ungroupedAgents, s);
 
 /**
  * Get ungrouped private agents owned by the current user.
  * Empty array in personal mode.
  */
 const privateUngroupedAgents = (s: HomeStore): SidebarAgentItem[] =>
-  displayItems(s.privateUngroupedAgents, s.agentProfileLocale);
+  displayItems(s.privateUngroupedAgents, s);
 
 /**
  * Whether the current user has any private content in this workspace.
@@ -156,16 +174,23 @@ const sharedAgents = (s: HomeStore): SidebarAgentItem[] => [
   ...ungroupedAgents(s),
 ];
 
-// The server searches the stored English text. Include matches for the visible Persian labels.
+// Include localized labels and inbox titles that still have the old name on the server.
 const searchResults =
   (results: SidebarAgentItem[] | undefined, keyword: string) => (s: HomeStore) => {
-    if (!results || !keyword || !isPersianBrandingLocale(s.agentProfileLocale)) return results;
+    if (!results || !keyword) return results;
+    const persian = isPersianBrandingLocale(s.agentProfileLocale);
+    const query = keyword.toLowerCase();
 
-    const rows = [...displayItems(results, s.agentProfileLocale)];
+    const rows = [...displayItems(results, s)];
     const seen = new Set(rows.map((item) => item.id));
     for (const item of allAgents(s)) {
       if (item.type !== 'agent' || seen.has(item.id)) continue;
-      if ([item.name, item.title, item.description].some((text) => text?.includes(keyword))) {
+      if (!persian && item.slug !== INBOX_SESSION_ID) continue;
+      if (
+        [item.name, item.title, item.description].some((text) =>
+          text?.toLowerCase().includes(query),
+        )
+      ) {
         rows.push(item);
         seen.add(item.id);
       }

@@ -718,7 +718,7 @@ export default {
   "skills.details.related.listTitle": "Related Skills",
   "skills.details.related.more": "View More",
   "skills.details.sidebar.agent.title": "Send this prompt to your Agent to install this Skill",
-  "skills.details.sidebar.agent.useOnLobeAI": "Use on {{shortName}} AI",
+  "skills.details.sidebar.agent.useOnLobeAI": "Use on {{inboxName}}",
   "skills.details.sidebar.directoryLayout": "Directory Layout",
   "skills.details.sidebar.downloadSkill": "Download Skill",
   "skills.details.sidebar.installCommand": "Install Command",

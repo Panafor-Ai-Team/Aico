@@ -19,7 +19,7 @@ export default {
   "editMessage.title": "Edit Message",
   "findInTopic.desc": "Search every message of the current topic in the right panel, or find text on the open task page",
   "findInTopic.title": "Find in Topic or Task",
-  "navigateToChat.desc": "Switch to the Chat tab and enter {{shortName}} AI",
+  "navigateToChat.desc": "Switch to the Chat tab and enter {{inboxName}}",
   "navigateToChat.title": "Switch to Default Chat",
   "nextTab.desc": "Cycle to the next browser-style tab in the Desktop app; wraps around to the first tab at the end",
   "nextTab.title": "Next Tab",

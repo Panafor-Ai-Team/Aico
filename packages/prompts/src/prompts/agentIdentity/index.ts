@@ -1,3 +1,9 @@
+import {
+  BRANDING_INBOX_NAME_FA,
+  DEFAULT_INBOX_TITLE,
+  INBOX_SESSION_ID,
+  isDefaultInboxTitle,
+} from '@lobechat/const';
 import { agentDisplayName } from '@lobechat/types';
 
 import { escapeXmlContent } from '../search/xmlEscape';
@@ -5,6 +11,7 @@ import { escapeXmlContent } from '../search/xmlEscape';
 export interface AgentIdentityContext {
   /** Personal name the user addresses the agent by ("Alice", "小艾"). */
   name?: string | null;
+  slug?: string | null;
   /** The role the agent plays ("Health Assistant"). */
   title?: string | null;
 }
@@ -19,7 +26,14 @@ export interface AgentIdentityContext {
  * `systemRole` still owns tone and behavior, this only pins the identity facts
  * that live outside the prompt text.
  */
-export const agentIdentityPrompt = ({ name, title }: AgentIdentityContext): string => {
+export const agentIdentityPrompt = ({ name, slug, title }: AgentIdentityContext): string => {
+  // A localized display fallback is not an exact user-assigned identity.
+  if (slug === INBOX_SESSION_ID) {
+    if (isDefaultInboxTitle(title)) title = undefined;
+    if (!name?.trim() && !title?.trim()) {
+      return `<agent_identity>Introduce yourself as ${escapeXmlContent(BRANDING_INBOX_NAME_FA)} in Persian and ${escapeXmlContent(DEFAULT_INBOX_TITLE)} in other languages.</agent_identity>`;
+    }
+  }
   const label = agentDisplayName({ name, title });
   if (!label) return '';
 

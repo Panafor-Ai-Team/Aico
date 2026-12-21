@@ -92,10 +92,38 @@ describe('Persian agent list', () => {
       agentGroups: [{ id: 'folder', items: [inbox], name: 'Folder', sort: null }],
     });
     for (const hits of [[], [inbox]]) {
-      expect(homeAgentListSelectors.searchResults(hits, 'پانا')(state)).toMatchObject([
-        { title: 'دستیار هوشمند پانا', description: expect.stringMatching(/^در یک/) },
+      expect(homeAgentListSelectors.searchResults(hits, 'پانایار')(state)).toMatchObject([
+        { title: 'پانایار', description: expect.stringMatching(/^برای تنظیمات/) },
       ]);
     }
+  });
+
+  it('refreshes old inbox labels across language changes without renaming other agents', () => {
+    const inbox = { ...agent('inbox'), slug: 'inbox', title: 'Pana AI' };
+    const rows = [inbox, { ...agent('other'), title: 'Pana AI' }];
+    const state = createState({ agentProfileLocale: 'en-US', ungroupedAgents: rows });
+    const list = homeAgentListSelectors.ungroupedAgents;
+    const english = list(state);
+    expect(english.map((item) => item.title)).toEqual(['Pana Help', 'Pana AI']);
+    expect(list({ ...state, agentProfileLocale: 'fa-IR' })[0].title).toBe('پانایار');
+    expect(list(state)).toBe(english);
+    expect(inbox.title).toBe('Pana AI');
+  });
+
+  it('finds the visible English inbox name even when the server has the old title', () => {
+    const inbox = { ...agent('inbox'), slug: 'inbox', title: 'Pana AI' };
+    const state = createState({ agentProfileLocale: 'en-US', pinnedAgents: [inbox] });
+    for (const hits of [[], [inbox]]) {
+      expect(homeAgentListSelectors.searchResults(hits, 'pana help')(state)).toMatchObject([
+        { id: 'inbox', title: 'Pana Help' },
+      ]);
+    }
+  });
+
+  it('keeps a personal name even when it matches an old inbox title', () => {
+    const inbox = { ...agent('inbox'), name: 'Pana AI', slug: 'inbox', title: 'Finance' };
+    const state = createState({ agentProfileLocale: 'fa-IR', pinnedAgents: [inbox] });
+    expect(homeAgentListSelectors.pinnedAgents(state)[0]).toMatchObject(inbox);
   });
 
   it('keeps personal edits and unrelated agents with the same role', () => {

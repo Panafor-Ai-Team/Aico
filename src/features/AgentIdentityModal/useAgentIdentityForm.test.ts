@@ -93,22 +93,22 @@ describe('useAgentIdentityForm', () => {
   });
 
   it('never writes translated defaults back when editing another field', async () => {
-    mocks.agentMap = { 'agent-a': { title: 'Pana AI', slug: 'inbox' } };
-    mocks.display = { title: 'دستیار هوشمند پانا', description: 'توضیحات پانا' };
+    mocks.agentMap = { 'agent-a': { title: 'Pana Help', slug: 'inbox' } };
+    mocks.display = { title: 'پانایار', description: 'توضیحات پانا' };
     const { result, rerender } = setup();
-    expect(result.current.title).toBe('دستیار هوشمند پانا');
+    expect(result.current.title).toBe('پانایار');
     act(() => result.current.setName('Ada'));
     await act(async () => {
       await result.current.save();
     });
     expect(mocks.updateAgentMeta).toHaveBeenCalledWith('agent-a', {
       name: 'Ada',
-      title: 'Pana AI',
+      title: 'Pana Help',
       description: '',
     });
     mocks.display = undefined;
     rerender();
-    expect(result.current.title).toBe('Pana AI');
+    expect(result.current.title).toBe('Pana Help');
     expect(result.current.name).toBe('Ada');
   });
 
