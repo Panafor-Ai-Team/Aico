@@ -1,5 +1,5 @@
 import { getLocalizedBrandingInboxName, isPersianBrandingLocale } from '@lobechat/business-const';
-import { DEFAULT_INBOX_TITLE, INBOX_SESSION_ID } from '@lobechat/const';
+import { INBOX_SESSION_ID, isDefaultInboxTitle } from '@lobechat/const';
 
 // Both chat bundles are already available synchronously at SPA startup.
 import fa from '@/../locales/fa-IR/chat.json';
@@ -29,22 +29,22 @@ interface Profile {
 export const localizeAgentProfile = <T extends Profile>(
   profile: T,
   locale?: string,
-  isInbox = false,
+  { inboxDescription, isInbox }: { inboxDescription?: string; isInbox?: boolean } = {},
 ): T => {
-  if (!isPersianBrandingLocale(locale)) return profile;
-
+  const persian = isPersianBrandingLocale(locale);
   if (isInbox || profile.slug === INBOX_SESSION_ID) {
     const title = getLocalizedBrandingInboxName(locale);
     return {
       ...profile,
       description:
         !profile.description || profile.description === en['inbox.desc']
-          ? fa['inbox.desc']
+          ? (inboxDescription ?? (persian ? fa : en)['inbox.desc'])
           : profile.description,
-      name: profile.name === DEFAULT_INBOX_TITLE ? title : profile.name,
-      title: !profile.title || profile.title === DEFAULT_INBOX_TITLE ? title : profile.title,
+      title: !profile.title || isDefaultInboxTitle(profile.title) ? title : profile.title,
     };
   }
+
+  if (!persian) return profile;
 
   // The original portrait identifies a copy even after one field was edited.
   // The full original description also identifies copies with custom portraits.

@@ -655,11 +655,11 @@ describe('Persian agent metadata', () => {
       agentProfileLocale: 'fa-IR',
       builtinAgentIdMap: { [INBOX_SESSION_ID]: 'inbox-id' },
     });
-    expect(agentSelectors.inboxAgentDisplayName(state)).toBe('دستیار هوشمند پانا');
+    expect(agentSelectors.inboxAgentDisplayName(state)).toBe('پانایار');
     state.agentMap['inbox-id'] = { title: 'Pana AI' };
-    expect(agentSelectors.currentAgentDisplayName(state)).toBe('دستیار هوشمند پانا');
-    expect(agentSelectors.currentAgentMeta(state).description).toMatch(/^در یک/);
-    expect(agentSelectors.getAgentMetaById('inbox-id')(state).title).toBe('دستیار هوشمند پانا');
+    expect(agentSelectors.currentAgentDisplayName(state)).toBe('پانایار');
+    expect(agentSelectors.currentAgentMeta(state).description).toMatch(/^برای تنظیمات/);
+    expect(agentSelectors.getAgentMetaById('inbox-id')(state).title).toBe('پانایار');
     expect(agentSelectors.currentAgentTitle(state)).toBe('Pana AI');
     state.agentMap['inbox-id'] = { description: 'My description', name: 'Alice' };
     expect(agentSelectors.currentAgentDisplayName(state)).toBe('Alice');

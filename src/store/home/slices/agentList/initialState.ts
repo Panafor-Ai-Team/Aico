@@ -24,6 +24,7 @@ export interface AgentListState {
    * Whether all agents drawer is open
    */
   allAgentsDrawerOpen: boolean;
+  inboxDescription?: string;
   /**
    * Whether the agent list has been initialized
    */

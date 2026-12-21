@@ -16,7 +16,8 @@ export const INBOX: BuiltinAgentDefinition = {
     plugins: [UserInteractionIdentifier, ...(ctx.plugins || [])],
     // A user-customized prompt wins; the runtime one is only the default.
     systemRole:
-      ctx.storedSystemRole || createSystemRole({ name: ctx.agentName, title: ctx.agentTitle }),
+      ctx.storedSystemRole ||
+      createSystemRole({ name: ctx.agentName, title: ctx.agentTitle, userLocale: ctx.userLocale }),
   }),
 
   slug: BUILTIN_AGENT_SLUGS.inbox,

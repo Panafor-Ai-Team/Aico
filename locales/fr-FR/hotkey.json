@@ -19,7 +19,7 @@
   "editMessage.title": "Modifier le message",
   "findInTopic.desc": "Recherchez chaque message du sujet actuel dans le panneau de droite",
   "findInTopic.title": "Rechercher dans le sujet",
-  "navigateToChat.desc": "Passer à l'onglet Chat et entrer dans {{shortName}} AI",
+  "navigateToChat.desc": "Passer à l'onglet Chat et entrer dans {{inboxName}}",
   "navigateToChat.title": "Passer au chat par défaut",
   "nextTab.desc": "Passer à l'onglet suivant de style navigateur dans l'application de bureau ; revient au premier onglet à la fin",
   "nextTab.title": "Onglet suivant",

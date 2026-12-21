@@ -2792,7 +2792,7 @@ export default {
   'settingSelfIteration.enabled.desc':
     'Allow this assistant to review recent signals and improve its own skills when the self-iteration workflow runs.',
   'settingSelfIteration.enabled.managedDesc':
-    'Always on for {{shortName}} AI while Self-Iteration is available.',
+    'Always on for {{inboxName}} while Self-Iteration is available.',
   'settingSelfIteration.enabled.title': 'Enable Self-Iteration',
   'settingSelfIteration.title': 'Self-Iteration',
   'settingSystem.oauth.info.desc': 'Logged in',
@@ -3017,7 +3017,7 @@ export default {
   'storage.actions.title': 'Advanced Operations',
   'storage.actions.transfer.button': 'Move to…',
   'storage.actions.transfer.desc':
-    'Move agents and their data to another Workspace or your personal account. The originals leave the current space. {{shortName}} AI cannot be moved; copy it instead.',
+    'Move agents and their data to another Workspace or your personal account. The originals leave the current space. {{inboxName}} cannot be moved; copy it instead.',
   'storage.actions.transfer.title': 'Move Agents',
   'storage.actions.transferAgentGroups.button': 'Move to…',
   'storage.actions.transferAgentGroups.desc':
@@ -4793,7 +4793,7 @@ export default {
   'workspace.general.copyLobeAI.modal.copyOptions.title': 'Copy options',
   'workspace.general.copyLobeAI.modal.copyOptions.unsupported': 'Unavailable',
   'workspace.general.copyLobeAI.modal.create': 'Copy {{count}} agent(s)',
-  'workspace.general.copyLobeAI.modal.defaultInboxTitle': '{{shortName}} AI',
+  'workspace.general.copyLobeAI.modal.defaultInboxTitle': '{{inboxName}}',
   'workspace.general.copyLobeAI.modal.done': 'Done',
   'workspace.general.copyLobeAI.modal.failed': 'Failed to copy agents',
   'workspace.general.copyLobeAI.modal.goToTarget': 'Go to {{target}}',
@@ -4853,7 +4853,7 @@ export default {
   'workspace.general.devReset.confirm.title': 'Rerun setup wizard?',
   'workspace.general.devReset.cta': 'Rerun setup',
   'workspace.general.devReset.description':
-    'Reopens the setup wizard so you can revise {{shortName}} AI, pick new scenarios, or invite more teammates. Your existing settings and data are kept.',
+    'Reopens the setup wizard so you can revise {{inboxName}}, pick new scenarios, or invite more teammates. Your existing settings and data are kept.',
   'workspace.general.devReset.failed': 'Could not reopen setup wizard',
   'workspace.general.devReset.hint': '',
   'workspace.general.devReset.success': 'Setup wizard reopened',
@@ -5405,7 +5405,7 @@ export default {
   'workspace.onboarding.skip': 'Skip',
   'workspace.onboarding.skipConfirm.cancel': 'Continue setup',
   'workspace.onboarding.skipConfirm.description':
-    'You can always customize {{shortName}} AI and add agents later in Workspace settings.',
+    'You can always customize {{inboxName}} and add agents later in Workspace settings.',
   'workspace.onboarding.skipConfirm.ok': 'Skip',
   'workspace.onboarding.skipConfirm.title': 'Skip workspace setup?',
   'workspace.onboarding.skipFailed': "Couldn't skip setup. Please try again.",
@@ -5414,7 +5414,7 @@ export default {
   'workspace.onboarding.step1.avatarTooLarge': 'Avatar file must be smaller than 5MB.',
   'workspace.onboarding.step1.avatarUploadFailed': 'Failed to upload avatar',
   'workspace.onboarding.step1.footer':
-    "Set up your workspace's {{shortName}} AI assistant — it learns from every conversation and grows into your team's go-to teammate.",
+    "Set up your workspace's {{inboxName}} assistant — it learns from every conversation and grows into your team's go-to teammate.",
   'workspace.onboarding.step1.guide.growTogether.desc':
     "Every conversation teaches me your team's vibe — the longer we work together, the better.",
   'workspace.onboarding.step1.guide.growTogether.title': 'Grow with the Team',
@@ -5424,9 +5424,9 @@ export default {
   'workspace.onboarding.step1.guide.name.desc':
     'A name your teammates instantly recognize keeps collaboration smooth.',
   'workspace.onboarding.step1.guide.name.title': 'Give It a Name',
-  'workspace.onboarding.step1.heading': 'Personalize {{shortName}} AI',
-  'workspace.onboarding.step1.nameLabel': "{{shortName}} AI's name",
-  'workspace.onboarding.step1.namePlaceholder': 'e.g. {{shortName}} AI',
+  'workspace.onboarding.step1.heading': 'Personalize {{inboxName}}',
+  'workspace.onboarding.step1.nameLabel': "{{inboxName}}'s name",
+  'workspace.onboarding.step1.namePlaceholder': 'e.g. {{inboxName}}',
   'workspace.onboarding.step1.sentence.1': "Ready? Let me be your team's go-to teammate.",
   'workspace.onboarding.step1.sentence.2': 'What role do you want me to play in this workspace?',
   'workspace.onboarding.step1.sentence.3': 'First, give me a name your team will love :)',

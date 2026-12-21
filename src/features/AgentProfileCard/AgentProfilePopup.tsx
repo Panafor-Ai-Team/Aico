@@ -160,6 +160,7 @@ const AgentProfilePopup = memo<AgentProfilePopupProps>(
         slug: fetched?.slug ?? listEntry?.slug,
       },
       i18n.language,
+      { inboxDescription: t('inbox.desc') },
     );
 
     const handleModelChange = async (props: { model: string; provider: string }) => {

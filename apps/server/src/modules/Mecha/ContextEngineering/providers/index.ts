@@ -19,6 +19,7 @@ import {
   isLiveAgentAccount,
   ordinaryDocumentAccessScope,
 } from '@lobechat/types';
+import { withTimeout } from 'es-toolkit/promise';
 
 import { loadModels } from '@/business/client/model-bank/loadModels';
 import { composioEnv } from '@/config/composio';
@@ -232,7 +233,11 @@ export const createServerContextFactProviders = ({
     },
 
     getUserInfo: async (targetUserId) => {
-      const info = await UserModel.getInfoForAIGeneration(db, targetUserId ?? userId);
+      // The context collector can fall back to automatic language and an empty username.
+      const info = await withTimeout(
+        () => UserModel.getInfoForAIGeneration(db, targetUserId ?? userId),
+        8_000,
+      );
       return { language: info.preferredReplyLanguage, username: info.userName };
     },
 

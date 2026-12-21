@@ -71,14 +71,25 @@ const createTooling = (): ServerCallLlmTooling =>
   }) as unknown as ServerCallLlmTooling;
 
 const ctx = {
-  agentConfig: { chatConfig: { historyCount: 20 }, plugins: [], systemRole: 'You are helpful' },
   operationId: 'op-1',
   serverDB: {},
   stepIndex: 0,
   userId: 'user-1',
 } as unknown as RuntimeExecutorContext;
 
-const state = { metadata: { agentId: 'agent-1' } } as unknown as AgentState;
+const state = {
+  origin: { agentId: 'agent-1' },
+  world: {
+    agent: {
+      chatConfig: { historyCount: 20 },
+      files: [],
+      knowledgeBases: [],
+      plugins: [],
+      slug: 'inbox',
+      title: 'Pana Help',
+    },
+  },
+} as unknown as AgentState;
 
 const build = (tooling: ServerCallLlmTooling) =>
   buildServerCallLlmContext({
@@ -97,9 +108,12 @@ describe('buildServerCallLlmContext lookup timeouts', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.resolveHints.mockResolvedValue(createHints());
-    mocks.serverMessagesEngine.mockImplementation(async (input: any) => input.messages);
+    mocks.serverMessagesEngine.mockImplementation(async ({ messages }) => ({
+      messages,
+      metadata: {},
+    }));
     mocks.getInfoForAIGeneration.mockResolvedValue({
-      responseLanguage: 'fa-IR',
+      preferredReplyLanguage: 'fa-IR',
       userName: 'Arash',
     });
     mocks.credsList.mockResolvedValue({ data: [] });
@@ -120,6 +134,10 @@ describe('buildServerCallLlmContext lookup timeouts', () => {
     const result = await pending;
 
     expect(mocks.serverMessagesEngine).toHaveBeenCalledTimes(1);
+    expect(mocks.serverMessagesEngine.mock.calls[0][0].agentIdentity).toMatchObject({
+      slug: 'inbox',
+      title: 'Pana Help',
+    });
     expect(engineVariables()).toMatchObject({ language: '', username: '' });
     expect(result.processedMessages).toEqual([{ content: 'Hello', role: 'user' }]);
   });

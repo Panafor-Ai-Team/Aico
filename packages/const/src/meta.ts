@@ -1,6 +1,8 @@
 import {
+  BRANDING_INBOX_NAME_FA,
   BRANDING_INBOX_TITLE,
   BRANDING_LOGO_URL,
+  BRANDING_NAME,
   BRANDING_SHORT_NAME,
 } from '@lobechat/business-const';
 import type { MetaData } from '@lobechat/types';
@@ -14,12 +16,20 @@ export const DEFAULT_AGENT_META: MetaData = {};
 /** Title of the built-in inbox assistant — the product's default agent. */
 export const DEFAULT_INBOX_TITLE = BRANDING_INBOX_TITLE;
 
+// Older cached inbox profiles may still contain the previous display label.
+// Only apply this to the built-in inbox, never to other agents with the same name.
+export const isDefaultInboxTitle = (value?: string | null) =>
+  value === DEFAULT_INBOX_TITLE ||
+  value === BRANDING_INBOX_NAME_FA ||
+  (BRANDING_NAME === 'PanaChat' && (value === 'Pana AI' || value === 'دستیار هوشمند پانا'));
+
 /**
  * The assistant's name as a built-in prompt spells it.
  */
 export const promptAssistantName = (upstreamForm: string): string => {
   if (BRANDING_INBOX_TITLE === 'Lobe AI') return upstreamForm;
-  return upstreamForm === 'Lobe' ? BRANDING_SHORT_NAME : BRANDING_INBOX_TITLE;
+  // The group coordinator retains its own identity when the inbox is renamed.
+  return upstreamForm === 'Lobe' ? BRANDING_SHORT_NAME : `${BRANDING_SHORT_NAME} AI`;
 };
 export const DEFAULT_PANACHAT_LOGO_URL = '/app-icons/icon-192x192.png';
 

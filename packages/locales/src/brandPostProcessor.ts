@@ -6,6 +6,7 @@ import {
   BRANDING_SHORT_NAME,
   DEFAULT_INBOX_TITLE,
   getLocalizedBrandingCloudName,
+  getLocalizedBrandingInboxName,
   getLocalizedBrandingName,
   getLocalizedBrandingShortName,
   getLocalizedOrgName,
@@ -122,6 +123,7 @@ export const brandPostProcessOptions: Pick<InitOptions, 'postProcess' | 'postPro
 export const brandingVariables = (lng?: string) => ({
   appName: getLocalizedBrandingName(lng),
   cloudName: getLocalizedBrandingCloudName(lng),
+  inboxName: getLocalizedBrandingInboxName(lng),
   orgName: getLocalizedOrgName(lng),
   shortName: getLocalizedBrandingShortName(lng),
   supportEmail: BRANDING_EMAIL.support || 'support@example.com',

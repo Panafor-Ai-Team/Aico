@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
+import { getLocalizedBrandingInboxName } from '@lobechat/const';
 import { describe, expect, it } from 'vitest';
 
 import resources from './default';
@@ -26,7 +27,11 @@ describe('Persian interface translations', () => {
     const variables = (value: string) =>
       (value.match(/{{[^{}]+}}/g) ?? [])
         .filter(
-          (key) => key !== '{{appName}}' && key !== '{{shortName}}' && key !== '{{cloudName}}',
+          (key) =>
+            key !== '{{appName}}' &&
+            key !== '{{shortName}}' &&
+            key !== '{{inboxName}}' &&
+            key !== '{{cloudName}}',
         )
         .sort();
 
@@ -62,7 +67,9 @@ describe('Persian interface translations', () => {
     })) {
       const fa = loadPersian(namespace);
       for (const key of keys) {
-        const label = fa[key].replaceAll(/{{[^}]+}}/g, '');
+        const label = fa[key]
+          .replaceAll('{{inboxName}}', getLocalizedBrandingInboxName('fa-IR'))
+          .replaceAll(/{{[^}]+}}/g, '');
         expect(label).toMatch(/[آ-ی]/);
         expect(label).not.toMatch(/[a-z]/i);
       }
@@ -155,6 +162,7 @@ describe('Persian interface translations', () => {
         (key) =>
           key !== '{{appName}}' &&
           key !== '{{shortName}}' &&
+          key !== '{{inboxName}}' &&
           key !== '{{brandName}}' &&
           key !== '{{cloudName}}',
       );

@@ -47,11 +47,11 @@ describe('brandPostProcessor', () => {
     const { applyBrandStrings } = await loadWith({
       BRANDING_NAME: 'PanaChat',
       BRANDING_SHORT_NAME: 'Pana',
-      DEFAULT_INBOX_TITLE: 'Pana AI',
+      DEFAULT_INBOX_TITLE: 'Pana Help',
       LOBE_CHAT_CLOUD: 'PanaChat Cloud',
     });
     expect(applyBrandStrings('Lobe Theme in LobeHub · LobeChat · Lobe AI · Lobe')).toBe(
-      'Pana Theme in PanaChat · PanaChat · Pana AI · Pana',
+      'Pana Theme in PanaChat · PanaChat · Pana Help · Pana',
     );
     expect(applyBrandStrings('Lobelia · @Lobe · MyLobe · lobe-theme')).toBe(
       'Lobelia · @Lobe · MyLobe · lobe-theme',
@@ -82,6 +82,27 @@ describe('brandPostProcessor', () => {
     expect(instance.t('unknown', { defaultValue: 'Frontal Lobe Project' })).toBe(
       'Frontal Lobe Project',
     );
+  });
+
+  it('updates the inbox label and actions when switching languages', async () => {
+    const { withBrandPostProcessor } = await import('./brandPostProcessor');
+    const instance = withBrandPostProcessor(createInstance());
+    await instance.init({
+      keySeparator: false,
+      lng: 'en-US',
+      resources: {
+        'en-US': { translation: (await import('./default/chat')).default },
+        'fa-IR': { translation: (await import('../../../locales/fa-IR/chat.json')).default },
+      },
+    });
+    expect(instance.t('inbox.title')).toBe('Pana Help');
+    await instance.changeLanguage('fa-IR');
+    expect(instance.t('inbox.title')).toBe('پانایار');
+    expect(instance.t('createModal.skillSuggestion.actions.tryInLobeAI')).toBe(
+      'استفاده در پانایار',
+    );
+    await instance.changeLanguage('en-US');
+    expect(instance.t('inbox.title')).toBe('Pana Help');
   });
 
   it('keeps the product and short name distinct after a language switch', async () => {

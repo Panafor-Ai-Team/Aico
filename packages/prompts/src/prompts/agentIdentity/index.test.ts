@@ -35,6 +35,25 @@ describe('agentIdentityPrompt', () => {
     expect(result).toContain('The user knows you as "باران"');
   });
 
+  it.each(['Pana AI', 'Pana Help', 'پانایار'])(
+    'keeps the default inbox bilingual for %s',
+    (title) => {
+      const identity = agentIdentityPrompt({ slug: 'inbox', title });
+      expect(identity).toContain('پانایار in Persian and Pana Help');
+      expect(identity).not.toContain('this exact name');
+      expect(agentIdentityPrompt({ slug: 'inbox', name: 'Alice', title })).toContain(
+        'The user knows you as "Alice"',
+      );
+      expect(agentIdentityPrompt({ slug: 'other', title })).toContain('this exact name');
+    },
+  );
+
+  it('honors a saved personal name matching a former default title', () => {
+    expect(agentIdentityPrompt({ name: 'Pana AI', slug: 'inbox', title: 'Finance' })).toContain(
+      'The user knows you as "Pana AI"',
+    );
+  });
+
   it('escapes XML-sensitive characters', () => {
     const result = agentIdentityPrompt({ name: 'A <&> B' });
 

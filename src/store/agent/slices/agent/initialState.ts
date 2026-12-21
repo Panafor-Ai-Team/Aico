@@ -53,6 +53,7 @@ export interface AgentSliceState {
   heteroServerDefaultCapability?: ServerDefaultHeterogeneousCapability;
   /** Replica bookkeeping of `heteroServerDefaultCapability`. */
   heteroServerDefaultCapabilityReplica: ReplicaState<ServerDefaultHeterogeneousCapability>;
+  inboxDescription?: string;
   /**
    * Whether the agent panel is pinned (UI state)
    */

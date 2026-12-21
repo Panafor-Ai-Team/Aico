@@ -42,7 +42,7 @@ describe('built-in agent prompts', () => {
   it('distinguish the assistant from the PanaChat app', async () => {
     const prompts = await loadPrompts();
 
-    expect(prompts.inbox).toContain('You are Pana, an AI Agent');
+    expect(prompts.inbox).toContain('You are Pana Help, the dedicated AI assistant for PanaChat.');
     expect(prompts.agentBuilder).toContain(
       'You are Pana, an Agent Builder integrated into PanaChat.',
     );
@@ -58,7 +58,7 @@ describe('built-in agent prompts', () => {
       BRANDING_SHORT_NAME: 'Acme',
     });
 
-    expect(prompts.inbox).toContain('You are Acme, an AI Agent');
+    expect(prompts.inbox).toContain('You are Acme AI, the dedicated AI assistant for Acme.');
     expect(prompts.agentBuilder).toContain('You are Acme, an Agent Builder integrated into Acme.');
     expect(prompts.supervisor).toContain(
       'You are Acme AI, an intelligent team coordinator developed by Acme,',
@@ -77,6 +77,6 @@ describe('built-in agent prompts', () => {
       BRANDING_SHORT_NAME: 'Acme',
     });
 
-    expect(prompts.inboxNamed).toContain('You are Mia, an AI Agent');
+    expect(prompts.inboxNamed).toContain('You are Mia, the dedicated AI assistant for Acme.');
   });
 });

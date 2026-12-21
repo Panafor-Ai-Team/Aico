@@ -24,7 +24,7 @@ describe('visible migration labels', () => {
       'Aucun environnement d’exécution sélectionné',
     );
     expect(instance.t('createModal.skillSuggestion.actions.tryInLobeAI')).toBe(
-      'Utiliser dans Pana AI',
+      'Utiliser dans Pana Help',
     );
     expect(instance.t('taskSchedule.summary.hourly')).toBe('Chaque heure');
     expect(instance.t('taskSchedule.summary.everyNHours', { count: 3 })).toBe(
