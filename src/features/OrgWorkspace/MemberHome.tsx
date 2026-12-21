@@ -5,6 +5,7 @@ import * as stylex from '@stylexjs/stylex';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
+import { SkeletonBar } from '@/components/Skeleton';
 import { PiAmount } from '@/features/AicoBilling/PiTokenIcon';
 import { aicoPanelStyles, useAicoPanelContainerProps } from '@/features/AicoPanels';
 import SettingContainer from '@/features/Setting/SettingContainer';
@@ -19,7 +20,7 @@ export default function MemberHome() {
   const container = useAicoPanelContainerProps(720);
   const { orgId } = useParams<{ orgId: string }>();
   const actor = useUserStore(userProfileSelectors.userId);
-  const { t, i18n } = useTranslation('aico');
+  const { t, i18n, ready } = useTranslation('aico');
   const { data, error, isLoading, isValidating, mutate } = useClientDataSWR(
     orgId && actor ? ['org-self-quota', orgId, actor] : null,
     () => lambdaClient.organization.getMyQuota.query({ orgId: orgId! }),
@@ -31,6 +32,12 @@ export default function MemberHome() {
       shouldRetryOnError: false,
     },
   );
+  if (!ready)
+    return (
+      <SettingContainer {...container}>
+        <SkeletonBar height={64} width={240} />
+      </SettingContainer>
+    );
   const date = (value: string) =>
     new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   const status = data?.status;

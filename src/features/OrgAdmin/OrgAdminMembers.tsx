@@ -25,6 +25,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
+import { SkeletonBar } from '@/components/Skeleton';
 import StatisticCard from '@/components/StatisticCard';
 import { FxTopupFields, type FxTopupFormValues } from '@/features/AicoBilling/FxTopupFields';
 import {
@@ -123,7 +124,7 @@ const defaultRange = (): [string, string] => {
 };
 
 export const OrgAdminMembers = () => {
-  const { t } = useTranslation('aico');
+  const { t, ready } = useTranslation('aico');
   const navigate = useNavigate();
   const { orgId: orgIdParam } = useParams<{ orgId?: string }>();
   const [selectedOrgId, setSelectedOrgId] = useState(orgIdParam || '');
@@ -419,6 +420,7 @@ export const OrgAdminMembers = () => {
     }
   };
 
+  if (!ready) return <SkeletonBar height={64} width={240} />;
   if (loadingMine) return <Text type="secondary">{t('org.loading')}</Text>;
 
   // Member of the selected org but manager of none: the admin console below
