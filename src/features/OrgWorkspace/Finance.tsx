@@ -10,20 +10,21 @@ import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, creditSummary, Directory, Failure, Panel } from './Controls';
-import { formatCredit, localDate } from './policy';
+import { creditUnit, formatCredit, localDate } from './policy';
 import { Requests } from './Requests';
 import { statementRows } from './statement';
 import type { WorkspaceProps } from './types';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
 const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   return (
     <>
       <Panel title={t('org.walletTitle')}>
         {data.wallet !== null && (
           <Text strong fontSize={20}>
-            {creditSummary(data.wallet, i18n.language)}
+            {creditSummary(data.wallet, i18n.language, unit)}
           </Text>
         )}
         <Text type="secondary">{t('org.walletManualHint')}</Text>
@@ -35,6 +36,7 @@ const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
             danger
             onClick={() =>
               createBudgetSweepModal({
+                unit,
                 executeSweep: (idempotencyKey) =>
                   lambdaClient.organization.sweepAllMemberBudgets.mutate({
                     orgId,
@@ -57,6 +59,7 @@ const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
 };
 
 const Statement = ({ data, orgId }: WorkspaceProps) => {
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const [params, setParams] = useSearchParams();
   const from = params.get('from') || dayjs().subtract(29, 'day').format('YYYY-MM-DD');
@@ -120,7 +123,7 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
                     toast.warning(t('workspace.truncated'));
                     return;
                   }
-                  const file = new Blob([JSON.stringify(statementRows(fresh), null, 2)], {
+                  const file = new Blob([JSON.stringify(statementRows(fresh, unit), null, 2)], {
                     type: 'application/json',
                   });
                   const url = URL.createObjectURL(file);
@@ -145,7 +148,7 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
                   <Text>
                     {row.type} · {localDate(row.createdAt, i18n.language)}
                   </Text>
-                  <Text strong>{formatCredit(row.walletChangeMicroUsd, i18n.language)}</Text>
+                  <Text strong>{formatCredit(row.walletChangeMicroUsd, i18n.language, unit)}</Text>
                 </Flexbox>
                 {row.description && <Text type="secondary">{row.description}</Text>}
               </Flexbox>

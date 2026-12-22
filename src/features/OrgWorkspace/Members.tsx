@@ -10,7 +10,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { Action, creditSummary, Directory, Failure, Panel } from './Controls';
 import { Invitations } from './Invitations';
 import { MemberEdit } from './MemberEdit';
-import { formatCredit, localDate, workspacePath } from './policy';
+import { creditUnit, formatCredit, localDate, workspacePath } from './policy';
 import { Requests } from './Requests';
 import type { Member, WorkspaceProps } from './types';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
@@ -24,6 +24,7 @@ const ActiveMembers = ({ teamId, ...props }: MembersProps) => {
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const { data, orgId } = props;
+  const unit = creditUnit(data.role);
   const [selected, setSelected] = useState<string[]>([]);
   const members = data.members.filter(
     (row) =>
@@ -74,12 +75,12 @@ const ActiveMembers = ({ teamId, ...props }: MembersProps) => {
               </Flexbox>
               {member.spent === null ? (
                 <Text>
-                  {t('org.stat.allocated')} · {creditSummary(member.amount, i18n.language)}
+                  {t('org.stat.allocated')} · {creditSummary(member.amount, i18n.language, unit)}
                 </Text>
               ) : (
                 <Text>
-                  {t('org.columns.used')} · {creditSummary(member.spent, i18n.language)} /{' '}
-                  {creditSummary(member.amount, i18n.language)}
+                  {t('org.columns.used')} · {creditSummary(member.spent, i18n.language, unit)} /{' '}
+                  {creditSummary(member.amount, i18n.language, unit)}
                 </Text>
               )}
             </Flexbox>
@@ -155,6 +156,7 @@ const AssistantHistory = ({ data, orgId, member }: DetailProps) => {
 
 export const MemberDetail = (props: DetailProps) => {
   const { data, member, orgId, refresh } = props;
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const navigate = useNavigate();
@@ -182,30 +184,30 @@ export const MemberDetail = (props: DetailProps) => {
         <Flexbox horizontal gap={16} wrap="wrap">
           <Text strong>
             {period ? t(`org.period.${period}`) : t('org.columns.limit')} ·{' '}
-            {formatCredit(member.amount, i18n.language)}
+            {formatCredit(member.amount, i18n.language, unit)}
           </Text>
           {member.spent !== null && (
             <Text>
-              {t('org.columns.used')} · {formatCredit(member.spent, i18n.language)}
+              {t('org.columns.used')} · {formatCredit(member.spent, i18n.language, unit)}
             </Text>
           )}
           {member.held !== null && (
             <Text>
-              {t('workspace.held')} · {formatCredit(member.held, i18n.language)}
+              {t('workspace.held')} · {formatCredit(member.held, i18n.language, unit)}
             </Text>
           )}
         </Flexbox>
         {member.base !== null && (
           <Flexbox horizontal gap={12} wrap="wrap">
             <Text>
-              {t('workspace.base')} · {formatCredit(member.base, i18n.language)}
+              {t('workspace.base')} · {formatCredit(member.base, i18n.language, unit)}
             </Text>
             <Text>
-              {t('workspace.temporary')} · {formatCredit(member.temporary, i18n.language)}
+              {t('workspace.temporary')} · {formatCredit(member.temporary, i18n.language, unit)}
             </Text>
             {member.prepaid > 0 && (
               <Text>
-                {t('workspace.prepaid')} · {formatCredit(member.prepaid, i18n.language)}
+                {t('workspace.prepaid')} · {formatCredit(member.prepaid, i18n.language, unit)}
               </Text>
             )}
           </Flexbox>
@@ -255,16 +257,16 @@ export const MemberDetail = (props: DetailProps) => {
                 {row.endsAt && <Text strong>{localDate(row.endsAt, i18n.language)}</Text>}
                 <Flexbox horizontal gap={16} wrap="wrap">
                   <Text>
-                    {t('org.stat.allocated')} · {formatCredit(row.funded, i18n.language)}
+                    {t('org.stat.allocated')} · {formatCredit(row.funded, i18n.language, unit)}
                   </Text>
                   <Text>
-                    {t('org.stat.used')} · {formatCredit(row.spent, i18n.language)}
+                    {t('org.stat.used')} · {formatCredit(row.spent, i18n.language, unit)}
                   </Text>
                   <Text>
-                    {t('workspace.held')} · {formatCredit(row.held, i18n.language)}
+                    {t('workspace.held')} · {formatCredit(row.held, i18n.language, unit)}
                   </Text>
                   <Text>
-                    {t('workspace.refund')} · {formatCredit(row.refund, i18n.language)}
+                    {t('workspace.refund')} · {formatCredit(row.refund, i18n.language, unit)}
                   </Text>
                 </Flexbox>
               </Flexbox>

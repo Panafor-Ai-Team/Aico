@@ -1,5 +1,6 @@
 'use client';
 
+import type { CreditUnit } from '@lobechat/business-const';
 import { createStaticStyles, InputNumber, Text } from '@lobehub/ui';
 import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
@@ -9,6 +10,7 @@ import {
   formatPiAmount,
   previewPiFromToman,
   previewPiFromUsd,
+  previewUsdFromToman,
 } from '@/features/AicoBilling/piToken';
 import { type LooseTFunction } from '@/types/looseTranslation';
 
@@ -82,7 +84,7 @@ interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
   fxRate?: number;
   fxSource?: string;
   onChargeFieldChange?: (field: FxTopupChargeField) => void;
-  tokenRateOnly?: boolean;
+  organizationUnit?: CreditUnit;
   tomanLabelKey?: string;
   tomanMin?: number;
   usdLabelKey?: string;
@@ -91,7 +93,7 @@ interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
 
 export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
   allowUsd = false,
-  tokenRateOnly = false,
+  organizationUnit,
   chargeField = 'toman',
   disabled = false,
   form,
@@ -113,10 +115,12 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
     <>
       <div className={styles.fxBanner}>
         <span className={styles.fxRate}>
-          {t(tokenRateOnly ? 'org.fxHintPi' : 'wallet.fxHintPi', {
-            pi: formatPiAmount(DEFAULT_PI_PER_USD),
-            rate: fxRate?.toLocaleString() ?? '—',
-          })}
+          {organizationUnit === 'usd'
+            ? t('wallet.fxHint', { rate: fxRate?.toLocaleString() ?? '—' })
+            : t(organizationUnit === 'pi' ? 'org.fxHintPi' : 'wallet.fxHintPi', {
+                pi: formatPiAmount(DEFAULT_PI_PER_USD),
+                rate: fxRate?.toLocaleString() ?? '—',
+              })}
         </span>
         {fxSource ? <span className={styles.fxSource}>{fxSource}</span> : null}
       </div>
@@ -169,12 +173,14 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
         </Form.Field>
       )}
       <Text type="secondary">
-        {t('wallet.previewPi', {
-          pi:
-            allowUsd && chargeField === 'usd'
-              ? previewPiFromUsd(amountUsd)
-              : previewPiFromToman(amountToman, fxRate),
-        })}
+        {organizationUnit === 'usd'
+          ? t('wallet.previewUsd', { usd: previewUsdFromToman(amountToman, fxRate) })
+          : t('wallet.previewPi', {
+              pi:
+                allowUsd && chargeField === 'usd'
+                  ? previewPiFromUsd(amountUsd)
+                  : previewPiFromToman(amountToman, fxRate),
+            })}
       </Text>
     </>
   );

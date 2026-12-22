@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+import { creditUnit } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -202,7 +202,6 @@ export function summarizeCells(rows: Cell[], member: boolean, today: string, cla
       }));
   return {
     ...serialize(totals),
-    walletTokens: walletTokensFromMicroUsd(String(totals.micro)),
     assistantRequests,
     daily: [...days].map(([day, value]) => ({ day, ...serialize(value) })),
     breakdown,
@@ -306,6 +305,8 @@ export async function readOrgReport(tx: Transaction, userId: string, input: Repo
     zoneVersions: [...new Set(cells.rows.map((r) => r.zone))].toSorted((a, b) => a - b),
     sample: 'settledRequests' as const,
     currency: 'microUSD' as const,
+    // Bind exports and AI citations to the authorized viewer's display unit.
+    displayUnit: creditUnit(current.actor.role),
   };
   const revision = createHash('sha256').update(JSON.stringify(data)).digest('hex');
   return {

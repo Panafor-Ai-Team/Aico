@@ -18,12 +18,12 @@ import {
 } from '@/business/client/resolveAicoErrorMessage';
 import { aicoPanelStyles } from '@/features/AicoPanels';
 
-import { actionError, compactCredit, formatCredit, parseAmount } from './policy';
+import { actionError, compactCredit, type CreditUnit, formatCredit, parseAmount } from './policy';
 import type { Period } from './types';
 
-export const creditSummary = (micro: number | string, language: string) => (
-  <bdi dir="ltr" title={formatCredit(micro, language)}>
-    {compactCredit(micro, language)}
+export const creditSummary = (micro: number | string, language: string, unit: CreditUnit) => (
+  <bdi dir="ltr" title={formatCredit(micro, language, unit)}>
+    {compactCredit(micro, language, unit)}
   </bdi>
 );
 
@@ -60,31 +60,39 @@ export const PeriodInput = ({
 };
 
 export const AmountInput = ({
+  unit,
   value,
   onChange,
   label,
 }: {
+  unit: CreditUnit;
   label?: string;
   value: string;
   onChange: (value: string) => void;
 }) => {
-  const { t } = useTranslation('aico');
-  const invalid = value !== '' && parseAmount(value) === undefined;
+  const { t, i18n } = useTranslation('aico');
+  const invalid = value !== '' && parseAmount(value, unit) === undefined;
   return (
     <Flexbox gap={4}>
       <label>
-        {label ?? t('org.amountPi')}
+        {label ?? t(unit === 'usd' ? 'org.amountUsd' : 'org.amountPi')}
         <Input
           aria-invalid={invalid}
           dir="ltr"
-          inputMode="numeric"
+          inputMode={unit === 'usd' ? 'decimal' : 'numeric'}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={({ target }) =>
+            onChange(
+              unit === 'usd' && i18n.language.startsWith('fr')
+                ? target.value.replace(',', '.')
+                : target.value,
+            )
+          }
         />
       </label>
       {invalid && (
         <Text role="alert" type="danger">
-          {t('workspace.invalidAmount')}
+          {t(unit === 'usd' ? 'workspace.invalidAmountUsd' : 'workspace.invalidAmount')}
         </Text>
       )}
     </Flexbox>

@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Panel, PeriodInput } from './Controls';
-import { canSelfApprove, formatCredit, localDate, parseAmount } from './policy';
+import { canSelfApprove, creditUnit, formatCredit, localDate, parseAmount } from './policy';
 import type { Member, Period, WorkspaceProps } from './types';
 
 const api = lambdaClient.organization;
@@ -18,6 +18,7 @@ export const MemberEdit = ({
   selection,
   onApplied,
 }: WorkspaceProps & { onApplied?: () => void; selection: Member[] }) => {
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const [teamId, setTeam] = useState<string>();
   const [move, setMove] = useState(false);
@@ -25,7 +26,7 @@ export const MemberEdit = ({
   const [raw, setRaw] = useState('');
   const [reason, setReason] = useState('');
   const [quote, setQuote] = useState<{ key: string; preview: Preview }>();
-  const amount = parseAmount(raw);
+  const amount = parseAmount(raw, unit);
   const input = {
     orgId,
     memberIds: selection.map((member) => member.id),
@@ -37,7 +38,7 @@ export const MemberEdit = ({
   const team = data.teams.find((item) => item.id === teamId);
   const target = move
     ? team?.name
-    : formatCredit(amount ?? 0, i18n.language) + ' · ' + t(`org.period.${period}`);
+    : formatCredit(amount ?? 0, i18n.language, unit) + ' · ' + t(`org.period.${period}`);
   return (
     <Panel title={t('workspace.edit', { count: selection.length })}>
       <Text>{selection.map((member) => member.name).join(', ')}</Text>
@@ -48,7 +49,7 @@ export const MemberEdit = ({
           </Text>
           {data.manager && preview.walletDelta !== null && (
             <Text>
-              {t('workspace.delta')} · {formatCredit(preview.walletDelta, i18n.language)}
+              {t('workspace.delta')} · {formatCredit(preview.walletDelta, i18n.language, unit)}
             </Text>
           )}
           <Text>{t('invite.expires', { date: localDate(preview.expiresAt, i18n.language) })}</Text>
@@ -112,7 +113,7 @@ export const MemberEdit = ({
             />
           ) : (
             <>
-              <AmountInput value={raw} onChange={setRaw} />
+              <AmountInput unit={unit} value={raw} onChange={setRaw} />
               <PeriodInput value={period} onChange={setPeriod} />
             </>
           )}

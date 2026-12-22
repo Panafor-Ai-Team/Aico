@@ -5,7 +5,7 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
-import { formatCredit } from '@/features/OrgWorkspace/policy';
+import { type CreditUnit, formatCredit } from '@/features/OrgWorkspace/policy';
 
 import type { SweepResult, SweepResultRow } from './types';
 
@@ -17,20 +17,22 @@ const STATUS_COLOR: Record<SweepResultRow['status'], string | undefined> = {
 
 export interface SweepResultTableProps {
   result: SweepResult;
+  unit?: CreditUnit;
 }
 
-export const SweepResultTable: FC<SweepResultTableProps> = ({ result }) => {
+export const SweepResultTable: FC<SweepResultTableProps> = ({ result, unit = 'pi' }) => {
   const { t, i18n } = useTranslation('aico');
-  const pi = (micro: string) => formatCredit(micro, i18n.language);
+  const credit = (micro: string) => formatCredit(micro, i18n.language, unit);
 
   return (
     <Flexbox gap={12} width={'100%'}>
       <Flexbox gap={4}>
         <Text>
-          {t('org.sweep.totalReclaimed')}: <Text strong>{pi(result.totalReclaimedMicroUsd)}</Text>
+          {t('org.sweep.totalReclaimed')}:{' '}
+          <Text strong>{credit(result.totalReclaimedMicroUsd)}</Text>
         </Text>
         <Text type="secondary">
-          {t('org.sweep.newOrgBalance', { balance: pi(result.orgBalanceMicroUsd) })}
+          {t('org.sweep.newOrgBalance', { balance: credit(result.orgBalanceMicroUsd) })}
         </Text>
         {result.deferredCount > 0 && (
           // Deferred members are not lost — the key outbox retries them — but the
@@ -74,7 +76,7 @@ export const SweepResultTable: FC<SweepResultTableProps> = ({ result }) => {
               align: 'end',
               dataIndex: 'reclaimedMicroUsd',
               title: t('org.sweep.columns.reclaimed'),
-              render: pi,
+              render: credit,
             },
             {
               dataIndex: 'error',

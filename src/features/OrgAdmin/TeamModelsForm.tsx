@@ -19,6 +19,7 @@ import { BrandedModelIcon } from '@/components/Branding/BrandedModelIcon';
 import { formatBrandedModelId } from '@/components/Branding/brandedModelId';
 import { useCvcTokensPerUsd } from '@/features/AicoBilling/useCvcTokensPerUsd';
 import { aicoPanelStyles } from '@/features/AicoPanels';
+import type { CreditUnit } from '@/features/OrgWorkspace/policy';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 import { aiModelService } from '@/services/aiModel';
@@ -76,11 +77,13 @@ export const TeamModelsForm = ({
   orgId,
   readOnly,
   teams,
+  unit,
 }: {
   onSaved: () => Promise<unknown>;
   orgId: string;
   readOnly: boolean;
   teams: Team[];
+  unit: CreditUnit;
 }) => {
   const { t, i18n } = useTranslation('aico');
   // Re-render once the server's CVC rate is known; costs below are formatted at it.
@@ -209,7 +212,9 @@ export const TeamModelsForm = ({
         />
       </Flexbox>
       <Text type="secondary">{t('org.teamModelsHint')}</Text>
-      <Text type="secondary">{t('org.teamModelsCostHint')}</Text>
+      <Text type="secondary">
+        {t(unit === 'usd' ? 'org.teamModelsCostHintUsd' : 'org.teamModelsCostHint')}
+      </Text>
       <Flexbox horizontal align="center" gap={8}>
         <div style={{ flex: 1, minWidth: 0 }}>
           <SearchBar
@@ -255,16 +260,26 @@ export const TeamModelsForm = ({
         ) : (
           visibleModels.map((model) => {
             const isAlwaysOn = isAlwaysOnTeamModel(model);
-            const cost = isAlwaysOn ? null : getTeamModelCost(model, i18n.language);
+            const cost = isAlwaysOn ? null : getTeamModelCost(model, i18n.language, unit);
             const costLabel = !cost
               ? null
               : cost.kind === 'chat-single'
                 ? cost.coefficient
                 : cost.kind === 'chat-split'
                   ? `↑${cost.input} ↓${cost.output}`
-                  : cost.kind === 'per-image'
-                    ? t('org.teamModelCostPerImage', { amount: cost.piAmount })
-                    : t('org.teamModelCostPerVideo', { amount: cost.piAmount });
+                  : 'usdAmount' in cost
+                    ? t(
+                        cost.kind === 'per-image'
+                          ? 'org.teamModelCostPerImageUsd'
+                          : 'org.teamModelCostPerVideoUsd',
+                        { amount: cost.usdAmount },
+                      )
+                    : t(
+                        cost.kind === 'per-image'
+                          ? 'org.teamModelCostPerImage'
+                          : 'org.teamModelCostPerVideo',
+                        { amount: cost.piAmount },
+                      );
             const subtitle = isAlwaysOn
               ? t('org.teamModelAutoAlwaysOn')
               : costLabel

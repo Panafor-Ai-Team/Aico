@@ -1,4 +1,4 @@
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+import { usdFromMicroUsd, walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 
 import { audit } from '@/database/models/organization/governance';
@@ -8,6 +8,7 @@ import {
   denyReport,
   type OrgReportData,
   readOrgReport,
+  type ReportAccess,
   type ReportInput,
 } from './orgReportingService';
 
@@ -25,34 +26,29 @@ function rows(report: OrgReportData) {
     estimates,
     scope,
   } = report;
+  const usd = report.displayUnit === 'usd';
+  const amount = usd ? usdFromMicroUsd : walletTokensFromMicroUsd;
   return [
     ['Organization usage', from, to],
     ['Scope', scope.orgId, scope.teamIds.join(', ') || 'Organization', scope.memberId ?? ''],
     ['Authorization day', zone, 'Zone version', zoneVersion],
     ['Revision', revision],
-    ['Unit', 'π', 'As of', report.asOf],
+    ['Unit', usd ? 'USD' : 'π', 'As of', report.asOf],
     ['Day', 'Settled requests', 'Billed', 'Unresolved', 'Estimates', 'Estimated cost'],
-    [
-      'Total',
-      requests,
-      walletTokensFromMicroUsd(micro),
-      unresolved,
-      estimates,
-      walletTokensFromMicroUsd(estimated),
-    ],
+    ['Total', requests, amount(micro), unresolved, estimates, amount(estimated)],
     ...report.daily.map((d) => [
       d.day,
       d.requests,
-      walletTokensFromMicroUsd(d.micro),
+      amount(d.micro),
       d.unresolved,
       d.estimates,
-      walletTokensFromMicroUsd(d.estimated),
+      amount(d.estimated),
     ]),
     ['Categories', report.withheld ?? ''],
     ...report.breakdown.map((c) => [
       c.category,
       c.requests,
-      walletTokensFromMicroUsd(c.micro),
+      amount(c.micro),
       c.spendPercent === null ? '' : c.spendPercent + '%',
     ]),
     ['Classified requests', report.coverage ?? 'Withheld'],
@@ -130,23 +126,25 @@ export async function exportReport(
   revision: string,
   format: 'pdf' | 'xlsx',
 ) {
-  const read = async (log: boolean) =>
+  const read = async (original?: ReportAccess['actor']) =>
     db.transaction(async (tx) => {
       const { report, access } = await readOrgReport(tx, userId, input);
       if (!report.canExport) denyReport();
       if (report.revision !== revision)
         throw new TRPCError({ code: 'CONFLICT', message: 'REPORT_CHANGED' });
-      if (log)
+      if (original) {
+        if (
+          access.actor.id !== original.id ||
+          access.actor.generation !== original.generation ||
+          access.actor.role !== original.role
+        )
+          denyReport();
         await audit(tx, input.orgId, access.actor.id, 'report.' + format, revision, input.teamId);
+      }
       return { report, access };
     });
-  const { report, access } = await read(false);
+  const { report, access } = await read();
   const data = await renderReport(report, format);
-  const final = await read(true);
-  if (
-    final.access.actor.id !== access.actor.id ||
-    final.access.actor.generation !== access.actor.generation
-  )
-    denyReport();
+  await read(access.actor);
   return { data, format, revision };
 }

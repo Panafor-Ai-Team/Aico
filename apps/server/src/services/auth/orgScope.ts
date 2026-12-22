@@ -69,6 +69,7 @@ export async function readOwnQuota(db: LobeChatDatabase, userId: string, orgId: 
     updatedAt: row.updatedAt?.toISOString() ?? null,
     status: row.status,
     percent: limit > 0n ? Number((available * 10000n) / limit) / 100 : 0,
+    remainingMicroUsd: available.toString(),
     remainingPi: walletTokensFromMicroUsd(available),
     estimated: !useHolds,
   };

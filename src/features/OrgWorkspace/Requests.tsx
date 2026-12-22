@@ -1,4 +1,3 @@
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { Flexbox, Input, Select, Switch, Text } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,8 +8,11 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { Action, AmountInput, Directory, Panel, PeriodInput } from './Controls';
 import { Inbox } from './Overview';
 import {
+  amountInput,
   canReviewQuota,
   canSelfApprove,
+  type CreditUnit,
+  creditUnit,
   formatCredit,
   localDate,
   openRequest,
@@ -22,7 +24,7 @@ import type { Period, QuotaRequest, WorkspaceProps } from './types';
 
 const statuses = ['pending', 'approved', 'rejected', 'cancelled', 'expired', 'escalated'] as const;
 
-const RequestSummary = ({ request }: { request: QuotaRequest }) => {
+const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('aico');
   const status = statuses.find((key) => key === request.status);
   const amount = request.approved ?? request.requested;
@@ -34,7 +36,7 @@ const RequestSummary = ({ request }: { request: QuotaRequest }) => {
             ? t('workspace.initial')
             : t('workspace.increase', { rate: request.rate })}
         </Text>
-        {amount !== null && <Text>{formatCredit(amount, i18n.language)}</Text>}
+        {amount !== null && <Text>{formatCredit(amount, i18n.language, unit)}</Text>}
         {status && <Text>{t(`workspace.status.${status}`)}</Text>}
       </Flexbox>
       {openRequest(request) && (
@@ -53,6 +55,7 @@ type RequestProps = Pick<WorkspaceProps, 'data' | 'orgId' | 'refresh'> & {
 };
 
 export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps) => {
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const [rate, setRate] = useState<25 | 50 | 100>(25);
   const [reason, setReason] = useState('');
@@ -65,7 +68,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
     <Panel title={t('workspace.requests')}>
       {pending ? (
         <>
-          <RequestSummary request={pending} />
+          <RequestSummary request={pending} unit={unit} />
           <Action
             confirmation={t('workspace.withdrawHint')}
             disabled={!data.fundingEnabled}
@@ -124,7 +127,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
       {(!pending || history.length > 1) && (
         <Directory
           empty={t('workspace.noRequests')}
-          render={(request) => <RequestSummary request={request} />}
+          render={(request) => <RequestSummary request={request} unit={unit} />}
           rows={history.filter((row) => row !== pending)}
         />
       )}
@@ -158,10 +161,11 @@ export const PersonalRequests = (props: RequestProps) => {
 
 const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest }) => {
   const { data, orgId, refresh } = props;
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const [raw, setRaw] = useState(
-    request.requested !== null ? walletTokensFromMicroUsd(request.requested) : '',
+    request.requested !== null ? amountInput(request.requested, unit) : '',
   );
   const [period, setPeriod] = useState<Period>('monthly');
   const [permanent, setPermanent] = useState(false);
@@ -169,7 +173,7 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
   const member = data.members.find((row) => row.id === request.orgMemberId);
   const team = data.teams.find((row) => row.id === request.teamId);
   const self = request.orgMemberId === data.id;
-  const amount = parseAmount(raw);
+  const amount = parseAmount(raw, unit);
   const initial = request.kind === 'initial';
   const canReview =
     !!member &&
@@ -213,13 +217,13 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
         )
       }
     >
-      <RequestSummary request={request} />
+      <RequestSummary request={request} unit={unit} />
       {team && (
         <Text type="secondary">
           {team.name} · {t('workspace.capacity')} ·{' '}
           {team.cap === null
             ? t('workspace.unlimited')
-            : formatCredit(team.cap - team.committed, i18n.language)}
+            : formatCredit(team.cap - team.committed, i18n.language, unit)}
         </Text>
       )}
       {openRequest(request) &&
@@ -229,7 +233,14 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
           <>
             {canReview && (
               <>
-                <AmountInput label={t('workspace.approveAmount')} value={raw} onChange={setRaw} />
+                <AmountInput
+                  unit={unit}
+                  value={raw}
+                  label={t(
+                    unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
+                  )}
+                  onChange={setRaw}
+                />
                 {initial ? (
                   <PeriodInput value={period} onChange={setPeriod} />
                 ) : (
@@ -260,7 +271,7 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
                   refresh={refresh}
                   confirmation={t(self ? 'workspace.confirmSelf' : 'workspace.approveHint', {
                     name: member?.name,
-                    amount: formatCredit(amount ?? 0, i18n.language),
+                    amount: formatCredit(amount ?? 0, i18n.language, unit),
                   })}
                   disabled={
                     !amount ||

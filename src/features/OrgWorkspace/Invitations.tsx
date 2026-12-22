@@ -8,10 +8,11 @@ import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
-import { formatCredit, localDate, parseAmount } from './policy';
+import { creditUnit, formatCredit, localDate, parseAmount } from './policy';
 import type { Period, WorkspaceProps } from './types';
 
 const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: string }) => {
+  const unit = creditUnit(data.role);
   const { t } = useTranslation('aico');
   const [identifierType, setType] = useState<'email' | 'phone'>('email');
   const [identifier, setIdentifier] = useState('');
@@ -31,7 +32,7 @@ const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: st
     { keepPreviousData: false },
   );
   const assistants = library.data?.assistants.filter((row) => row.status === 'active') ?? [];
-  const amount = raw ? parseAmount(raw) : 0;
+  const amount = raw ? parseAmount(raw, unit) : 0;
   const phone = identifierType === 'phone';
   const valid = phone
     ? isValidIranianPhoneNumber(identifier.trim())
@@ -81,7 +82,12 @@ const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: st
       />
       {data.manager && data.fundingEnabled && (
         <>
-          <AmountInput label={t('workspace.promise')} value={raw} onChange={setRaw} />
+          <AmountInput
+            label={t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise')}
+            unit={unit}
+            value={raw}
+            onChange={setRaw}
+          />
           {!!amount && <PeriodInput value={period} onChange={setPeriod} />}
           <Text type="secondary">{t('workspace.promiseHint')}</Text>
         </>
@@ -147,6 +153,7 @@ export const Invitations = ({
 }: WorkspaceProps & { tab: string; teamId?: string }) => {
   const { t, i18n } = useTranslation('aico');
   const { orgId, data } = props;
+  const unit = creditUnit(data.role);
   const roster = useClientDataSWR(
     tab === 'pending' ? ['org-pending', orgId, data.id, data.generation] : null,
     () => lambdaClient.organization.listMembers.query({ orgId }),
@@ -168,7 +175,8 @@ export const Invitations = ({
             <Text>{t('invite.expires', { date: localDate(row.expiresAt, i18n.language) })}</Text>
             {!!row.promisedAmountMicroUsd && (
               <Text>
-                {t('workspace.promise')} · {formatCredit(row.promisedAmountMicroUsd, i18n.language)}
+                {t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise')} ·{' '}
+                {formatCredit(row.promisedAmountMicroUsd, i18n.language, unit)}
               </Text>
             )}
             <Flexbox horizontal align="start" gap={12} wrap="wrap">

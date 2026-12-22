@@ -10,11 +10,11 @@ import { SkeletonBar } from '@/components/Skeleton';
 import ActionDropdown from '@/features/ChatInput/ActionBar/components/ActionDropdown';
 import { type LooseTFunction } from '@/types/looseTranslation';
 
+import { BillingSourceAmount, remainingLabel } from './BillingSourceAmount';
 import { BILLING_SOURCE_SWITCHER_PLACEMENT } from './billingSourceSwitcherPlacement';
-import { formatRemainingPi } from './piToken';
-import { PiAmount } from './PiTokenIcon';
 import { type AicoBillingContext, type AicoBillingSource } from './types';
 import { useAicoBillingSources } from './useAicoBillingSources';
+import { useBillingSourceUnit } from './useBillingSourceUnit';
 
 const styles = createStaticStyles(({ css, cssVar }) => ({
   check: css`
@@ -79,12 +79,13 @@ const sourceToContext = (source: AicoBillingSource): AicoBillingContext =>
     : { organizationId: source.organizationId, source: 'organization' };
 
 const BillingSourceSwitcher = memo(() => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const { activeSource, canSwitch, data, isLoading, isSelected, loadFailed, mutate, selectSource } =
     useAicoBillingSources();
 
+  const unitFor = useBillingSourceUnit(data?.sources);
   const menuItems = useMemo(() => {
     if (!data?.sources.length) return [];
 
@@ -92,7 +93,7 @@ const BillingSourceSwitcher = memo(() => {
       const ctx = sourceToContext(source);
       const selected = isSelected(ctx);
       const label = sourceLabel(source, t);
-      const remaining = formatRemainingPi(source.remainingPi, source.remainingEstimated);
+      const remaining = remainingLabel(source, i18n.language, unitFor(source));
 
       return {
         icon: WalletIcon,
@@ -130,7 +131,7 @@ const BillingSourceSwitcher = memo(() => {
         },
       };
     });
-  }, [busy, data?.sources, isSelected, selectSource, t]);
+  }, [busy, data?.sources, i18n.language, isSelected, selectSource, t, unitFor]);
 
   // Keep the pill's footprint while wallets load so Send and the model chip do
   // not shift when it arrives.
@@ -161,7 +162,7 @@ const BillingSourceSwitcher = memo(() => {
   if (!activeSource) return null;
 
   const label = sourceLabel(activeSource, t);
-  const remaining = formatRemainingPi(activeSource.remainingPi, activeSource.remainingEstimated);
+  const remaining = remainingLabel(activeSource, i18n.language, unitFor(activeSource));
 
   const trigger = (
     <Center
@@ -174,11 +175,11 @@ const BillingSourceSwitcher = memo(() => {
     >
       <WalletIcon size={12} style={{ opacity: 0.65 }} />
       <span className={styles.label}>{label}</span>
-      <PiAmount
+      <BillingSourceAmount
         className={styles.remaining}
-        estimated={activeSource.remainingEstimated}
         iconSize={12}
-        value={activeSource.remainingPi}
+        source={activeSource}
+        unit={unitFor(activeSource)}
       />
       {canSwitch ? (
         <ChevronDownIcon className={cx(styles.chevron, open && styles.chevronOpen)} size={12} />

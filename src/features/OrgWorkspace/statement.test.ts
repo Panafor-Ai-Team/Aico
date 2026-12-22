@@ -16,7 +16,18 @@ describe('organization statement', () => {
       amountUsd: 'stale',
       walletChangeUsd: 'stale',
     };
-    expect(statementRows([row])).toEqual([
+    expect(statementRows([row], 'usd')).toEqual([
+      {
+        id: 'entry',
+        orgMemberId: 'member',
+        description: null,
+        type: 'allocate',
+        createdAt: '2026-12-01',
+        amountUsd: '9007199254.740993',
+        walletChangeUsd: '-9007199254.740993',
+      },
+    ]);
+    expect(statementRows([row], 'pi')).toEqual([
       {
         id: 'entry',
         orgMemberId: 'member',

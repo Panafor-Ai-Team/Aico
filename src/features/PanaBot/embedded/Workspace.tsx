@@ -6,7 +6,7 @@ import { useSWRConfig } from 'swr';
 
 import { useWorkspaces } from '@/business/client/hooks/useWorkspaces';
 import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
-import { formatPiAmount } from '@/features/AicoBilling/piToken';
+import { useOrganizationMemberships } from '@/features/AicoBilling/useBillingSourceUnit';
 import { useUserMemoryAllowed } from '@/helpers/userMemoryAvailability';
 import { ORG_MODEL_ACCESS_REFRESH_INTERVAL } from '@/hooks/useEnabledChatModels';
 import { userMemoryKeys } from '@/libs/swr/keys';
@@ -38,6 +38,7 @@ import { WorkspaceToolsPanel } from '../workspaceTools/WorkspaceToolsPanel';
 import { workspacePort } from './port';
 import { useHostDictation } from './useHostDictation';
 import { useWalletBalances } from './useWalletBalances';
+import { workspaceWallets } from './workspaceWallets';
 
 interface Props {
   focusWallet: boolean;
@@ -284,27 +285,13 @@ export default function Workspace({
     };
   }, [attempt, scope]);
   const locale = i18n.resolvedLanguage ?? i18n.language;
-  const visibleWallets = useMemo(() => {
-    const byOrganization = new Map(balances?.map((balance) => [balance.organizationId, balance]));
-    return wallets.map((entry) => {
-      const balance = byOrganization.get(entry.organizationId);
-      const change = pending.get(entry.organizationId);
-      const amount = Math.min(
-        balance ? Number(balance.remainingPi) : Infinity,
-        change?.estimatedRemainingPi ?? Infinity,
-      );
-      return Number.isFinite(amount)
-        ? {
-            ...entry,
-            balance: {
-              amount: formatPiAmount(amount),
-              stale: balance?.stale ?? false,
-              updating: !!change,
-            },
-          }
-        : entry;
-    });
-  }, [balances, pending, wallets]);
+  const { data: memberships } = useOrganizationMemberships(
+    wallets.some((item) => item.organizationId !== null),
+  );
+  const visibleWallets = useMemo(
+    () => workspaceWallets(wallets, balances, pending, memberships, locale),
+    [balances, locale, memberships, pending, wallets],
+  );
   const visibleWallet = useMemo(
     () =>
       visibleWallets.find((entry) => entry.organizationId === scope.organizationId) ?? {

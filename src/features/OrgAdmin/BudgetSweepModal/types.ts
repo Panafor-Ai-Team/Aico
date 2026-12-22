@@ -1,6 +1,6 @@
 /**
  * Wire shapes for the org budget sweep, shared by the org-manager panel and the
- * control plane. Keep signed micro-USD strings intact until formatting to π.
+ * control plane. Keep signed micro-USD strings intact until formatting for the viewer.
  * Display decimals can round small values or lose precision for large balances.
  */
 

@@ -14,6 +14,7 @@ import {
   piTokensToBilledUsdString,
   previewPiFromToman,
   previewPiFromUsd,
+  previewUsdFromToman,
   rawUsdToCvcCoefficient,
   rawUsdToPiTokens,
   setCvcTokensPerUsd,
@@ -97,6 +98,9 @@ describe('fixed wallet token units', () => {
     expect(previewPiFromToman(4500, 50_000)).toBe('1.8M π');
     expect(previewPiFromToman(1, 60_000)).toBe('320 π');
     expect(previewPiFromToman(1, 0)).toBe('—');
+    expect(previewUsdFromToman(4500, 50_000)).toBe('0.09');
+    expect(previewUsdFromToman(1, 60_000)).toBe('0.000016');
+    expect(previewUsdFromToman(1, 0)).toBe('—');
   });
 
   it('round-trips an older server wallet without using the legacy display units', () => {

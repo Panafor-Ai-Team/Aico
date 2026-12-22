@@ -15,14 +15,18 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
+import { type CreditUnit, formatCredit } from './policy';
+
 const styles = stylex.create({ meter: { width: '100%', height: 12 } });
 
 export default function MemberHome({
   children,
   onRefresh,
+  unit,
 }: {
   children?: (status: string | null | undefined) => ReactNode;
   onRefresh?: () => Promise<void>;
+  unit: CreditUnit;
 }) {
   const container = useAicoPanelContainerProps(720);
   const { orgId } = useParams<{ orgId: string }>();
@@ -95,7 +99,14 @@ export default function MemberHome({
                         max={100}
                         value={data.percent}
                       />
-                      <PiAmount estimated={data.estimated} value={data.remainingPi} />
+                      {unit === 'usd' ? (
+                        <bdi dir="ltr">
+                          {data.estimated && '≈ '}
+                          {formatCredit(data.remainingMicroUsd, i18n.language, unit)}
+                        </bdi>
+                      ) : (
+                        <PiAmount estimated={data.estimated} value={data.remainingPi} />
+                      )}
                     </Flexbox>
                     {status !== 'active' && (
                       <Text>

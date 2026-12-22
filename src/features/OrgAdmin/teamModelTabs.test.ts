@@ -208,6 +208,23 @@ describe('getTeamModelCost', () => {
     expect(cost).toEqual({ kind: 'per-video', piAmount: '1.6M' });
   });
 
+  it('shows USD media estimates for managers, including prices below a microdollar', () => {
+    expect(
+      getTeamModelCost(
+        { id: 'img1', type: 'image', approximatePricePerImage: 0.04 },
+        'en-US',
+        'usd',
+      ),
+    ).toEqual({ kind: 'per-image', usdAmount: '$0.04' });
+    expect(
+      getTeamModelCost(
+        { id: 'vid1', type: 'video', approximatePricePerVideo: 0.0000005 },
+        'en-US',
+        'usd',
+      ),
+    ).toEqual({ kind: 'per-video', usdAmount: '$0.0000005' });
+  });
+
   it('returns null when the catalog has no usable price', () => {
     expect(getTeamModelCost({ id: 'm3', type: 'chat' })).toBeNull();
     expect(getTeamModelCost({ id: 'img2', type: 'image' })).toBeNull();

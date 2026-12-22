@@ -7,6 +7,7 @@ import { OrgReport } from '@/features/OrgReporting';
 
 import { creditSummary, Directory, Panel } from './Controls';
 import {
+  creditUnit,
   destinations,
   invitePath,
   localDate,
@@ -55,6 +56,7 @@ export const Inbox = ({ data, orgId }: Pick<WorkspaceProps, 'data' | 'orgId'>) =
 
 export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: string }) => {
   const { data, orgId, orgName } = props;
+  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const [params, setParams] = useSearchParams();
   const storageKey = 'org-setup:' + orgId + ':' + data.id;
@@ -129,7 +131,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
       <Panel title={t('workspace.capacity')}>
         {data.manager && data.wallet !== null && (
           <Text strong>
-            {t('org.stat.unallocated')} · {creditSummary(data.wallet, i18n.language)}
+            {t('org.stat.unallocated')} · {creditSummary(data.wallet, i18n.language, unit)}
           </Text>
         )}
         <Directory
@@ -141,7 +143,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               <Text>
                 {team.cap === null
                   ? t('workspace.unlimited')
-                  : creditSummary(team.cap - team.committed, i18n.language)}
+                  : creditSummary(team.cap - team.committed, i18n.language, unit)}
               </Text>
             </Flexbox>
           )}

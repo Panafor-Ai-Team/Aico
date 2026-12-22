@@ -1,4 +1,11 @@
-import { WALLET_TOKENS_PER_MICRO_USD, walletTokensFromMicroUsd } from '@lobechat/business-const';
+import {
+  type CreditUnit,
+  usdFromMicroUsd,
+  WALLET_TOKENS_PER_MICRO_USD,
+  walletTokensFromMicroUsd,
+} from '@lobechat/business-const';
+
+export { type CreditUnit, creditUnit, usdFromMicroUsd } from '@lobechat/business-const';
 
 export interface Access {
   aiManagerEnabled: boolean;
@@ -64,10 +71,19 @@ const integerDigits = (raw: string) =>
     .replaceAll(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
     .replaceAll(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
 
-// Inputs use the same π units as the personal wallet. Only the ledger
-// amount must fit in a safe number. The token count itself can be larger.
-export const parseAmount = (raw: string) => {
+export const amountInput = (micro: number | string, unit: CreditUnit): string =>
+  unit === 'usd' ? usdFromMicroUsd(micro) : walletTokensFromMicroUsd(micro);
+
+// Both display units round-trip to one integer ledger amount. Never round a
+// pasted credit or infer the unit from its magnitude or from the target member.
+export const parseAmount = (raw: string, unit: CreditUnit) => {
   const normalized = integerDigits(raw);
+  if (unit === 'usd') {
+    const match = /^(\d{1,10})(?:[.٫](\d{1,6}))?$/.exec(normalized);
+    if (!match) return;
+    const micro = Number(match[1] + (match[2] ?? '').padEnd(6, '0'));
+    return Number.isSafeInteger(micro) ? micro : undefined;
+  }
   if (!/^\d{1,18}$/.test(normalized)) return;
   const tokens = BigInt(normalized);
   const step = BigInt(WALLET_TOKENS_PER_MICRO_USD);
@@ -81,19 +97,30 @@ export const parseSeats = (raw: string) => {
   if (/^\d{1,8}$/.test(digits) && Number(digits) > 0) return Number(digits);
 };
 
-export const formatCredit = (micro: number | string, language: string) => {
+export const formatCredit = (micro: number | string, language: string, unit: CreditUnit) => {
   if (typeof micro === 'number' ? !Number.isSafeInteger(micro) : !/^-?\d+$/.test(micro)) return '—';
+  if (unit === 'usd') {
+    const dollars = usdFromMicroUsd(micro);
+    // Keep the decimal string intact through Intl, including values above 2^53 micro-USD.
+    return new Intl.NumberFormat(language, {
+      currency: 'USD',
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 6,
+      style: 'currency',
+    }).format(dollars as `${number}`);
+  }
   const text = BigInt(walletTokensFromMicroUsd(micro)).toLocaleString(language) + ' π';
   return /^(fa|ar)(-|$)/i.test(language) ? '\u2066' + text + '\u2069' : text;
 };
 
 // D-034 truncates compact wallet summaries to two decimals. Keep the
 // integer part in BigInt even when formatting very large collective balances.
-export const compactCredit = (micro: number | string, language: string) => {
+export const compactCredit = (micro: number | string, language: string, unit: CreditUnit) => {
   if (typeof micro === 'number' ? !Number.isSafeInteger(micro) : !/^-?\d+$/.test(micro)) return '—';
+  if (unit === 'usd') return formatCredit(micro, language, unit);
   const tokens = BigInt(walletTokensFromMicroUsd(micro));
   const absolute = tokens < 0n ? -tokens : tokens;
-  if (absolute < 1000n) return formatCredit(micro, language);
+  if (absolute < 1000n) return formatCredit(micro, language, unit);
   const millions = absolute >= 1_000_000n;
   const hundredths = tokens / (millions ? 10_000n : 10n);
   const whole = (hundredths / 100n).toLocaleString(language, { useGrouping: false });

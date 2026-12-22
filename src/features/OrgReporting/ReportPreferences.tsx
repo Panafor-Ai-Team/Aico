@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { SkeletonBar } from '@/components/Skeleton';
 import { Action, AmountInput, Failure } from '@/features/OrgWorkspace/Controls';
-import { parseAmount } from '@/features/OrgWorkspace/policy';
+import { type CreditUnit, parseAmount } from '@/features/OrgWorkspace/policy';
 import { orgReportingService as service, type Schedule } from '@/services/orgReporting';
 
 import { balanceInput } from './credit';
@@ -14,15 +14,17 @@ const ScheduleForm = ({
   schedule,
   orgId,
   refresh,
+  unit,
 }: {
+  unit: CreditUnit;
   schedule: Schedule;
   orgId: string;
   refresh: () => Promise<unknown>;
 }) => {
   const { t } = useTranslation('orgReporting');
   const [cadence, setCadence] = useState(schedule.cadence);
-  const [balance, setBalance] = useState(() => balanceInput(schedule.threshold));
-  const threshold = balance ? parseAmount(balance) : null;
+  const [balance, setBalance] = useState(() => balanceInput(schedule.threshold, unit));
+  const threshold = balance ? parseAmount(balance, unit) : null;
   return (
     <Flexbox gap={12}>
       <Text type="secondary">{t('notice.hint')}</Text>
@@ -38,7 +40,12 @@ const ScheduleForm = ({
           </Button>
         ))}
       </Flexbox>
-      <AmountInput label={t('notice.balance')} value={balance} onChange={setBalance} />
+      <AmountInput
+        label={t(unit === 'usd' ? 'notice.balanceUsd' : 'notice.balance')}
+        unit={unit}
+        value={balance}
+        onChange={setBalance}
+      />
       <Action
         action={() => service.saveSchedule({ orgId, cadence, threshold: threshold ?? null })}
         disabled={threshold === undefined || threshold === 0}
@@ -51,7 +58,7 @@ const ScheduleForm = ({
   );
 };
 
-export const ReportPreferences = ({ orgId }: { orgId: string }) => {
+export const ReportPreferences = ({ orgId, unit }: { orgId: string; unit: CreditUnit }) => {
   const { t } = useTranslation('orgReporting');
   const { data, error, revalidate } = useFetchReport('schedule', service.schedule, { orgId });
   return (
@@ -60,7 +67,13 @@ export const ReportPreferences = ({ orgId }: { orgId: string }) => {
       {error ? (
         <Failure retry={revalidate} />
       ) : data ? (
-        <ScheduleForm key={orgId} orgId={orgId} refresh={revalidate} schedule={data} />
+        <ScheduleForm
+          key={orgId + ':' + unit}
+          orgId={orgId}
+          refresh={revalidate}
+          schedule={data}
+          unit={unit}
+        />
       ) : (
         <SkeletonBar height={48} width={200} />
       )}

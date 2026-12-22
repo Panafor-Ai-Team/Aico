@@ -682,15 +682,22 @@ it('scopes personal quota to the active actor, excluding future prepayments and 
   expect(await self.getMyQuota({ orgId })).toMatchObject({
     estimated: true,
     percent: 75,
+    remainingMicroUsd: '300',
     remainingPi: '6000',
   });
   h.authoritative = true;
   const data = await self.getMyQuota({ orgId });
-  expect(data).toMatchObject({ estimated: false, percent: 50, remainingPi: '4000' });
+  expect(data).toMatchObject({
+    estimated: false,
+    percent: 50,
+    remainingMicroUsd: '200',
+    remainingPi: '4000',
+  });
   expect(Object.keys(data).sort()).toEqual([
     'estimated',
     'orgName',
     'percent',
+    'remainingMicroUsd',
     'remainingPi',
     'renewal',
     'status',

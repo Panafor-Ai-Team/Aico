@@ -1,6 +1,5 @@
 'use client';
 
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { BarChart, BarList } from '@lobehub/charts';
 import {
   Block,
@@ -19,7 +18,7 @@ import {
 } from '@lobehub/ui';
 import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import dayjs from 'dayjs';
-import { Building2Icon, UsersIcon, WalletIcon } from 'lucide-react';
+import { Building2Icon } from 'lucide-react';
 import { nanoid } from 'nanoid';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,25 +26,31 @@ import { Link, useNavigate, useParams } from 'react-router';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
 import { SkeletonBar } from '@/components/Skeleton';
-import StatisticCard from '@/components/StatisticCard';
 import { FxTopupFields, type FxTopupFormValues } from '@/features/AicoBilling/FxTopupFields';
-import {
-  formatPiAmount,
-  formatPiTokens,
-  piTokensToBilledUsdString,
-} from '@/features/AicoBilling/piToken';
-import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
+import { useOrganizationMemberships } from '@/features/AicoBilling/useBillingSourceUnit';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
 import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import { presentInviteLink } from '@/features/OrgAdmin/InviteLinkModal';
-import { MemberBudgetField, type MemberBudgetValues } from '@/features/OrgAdmin/MemberBudgetField';
+import {
+  budgetField,
+  budgetHint,
+  budgetMicro,
+  MemberBudgetField,
+  type MemberBudgetValues,
+} from '@/features/OrgAdmin/MemberBudgetField';
+import { OrgDashboardStats } from '@/features/OrgAdmin/OrgDashboardStats';
 import {
   resolveOrgLandingView,
   resolveSelectedOrg,
 } from '@/features/OrgAdmin/resolveOrgLandingView';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
-import { formatCredit } from '@/features/OrgWorkspace/policy';
+import {
+  compactCredit,
+  creditUnit,
+  formatCredit,
+  usdFromMicroUsd,
+} from '@/features/OrgWorkspace/policy';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -129,7 +134,6 @@ const defaultRange = (): [string, string] => {
 
 export const OrgAdminMembers = () => {
   const { t, ready, i18n } = useTranslation('aico');
-  const pi = (micro: number | string) => formatCredit(micro, i18n.language);
   const navigate = useNavigate();
   const { orgId: orgIdParam } = useParams<{ orgId?: string }>();
   const [tab, setTab] = useState('overview');
@@ -146,13 +150,17 @@ export const OrgAdminMembers = () => {
 
   const {
     data: mine,
+    error: membershipError,
     isLoading: loadingMine,
     mutate: mutateMine,
-  } = useClientDataSWR('aico-org-mine', () => lambdaClient.organization.getMine.query());
+  } = useOrganizationMemberships(true);
 
   const selectedOrgId = resolveSelectedOrg(mine, orgIdParam);
   const manageable = (mine || []).filter((o) => o.myRole === 'owner' || o.myRole === 'admin');
   const currentOrg = manageable.find((o) => o.id === selectedOrgId);
+  const unit = creditUnit(currentOrg?.myRole);
+  const credit = (micro: number | string) => formatCredit(micro, i18n.language, unit);
+  const compact = (micro: number | string) => compactCredit(micro, i18n.language, unit);
   const isOwner = currentOrg?.myRole === 'owner';
   const isSuspended = currentOrg?.status === 'suspended';
   const readOnly = isSuspended;
@@ -189,7 +197,7 @@ export const OrgAdminMembers = () => {
   );
 
   const balance = wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd;
-  const balanceText = balance === undefined ? '—' : pi(balance);
+  const balanceText = balance === undefined ? '—' : credit(balance);
 
   const { data: fx } = useClientDataSWR(currentOrg ? 'aico-fx' : null, () =>
     lambdaClient.aicoBilling.getFxRate.query(),
@@ -235,12 +243,12 @@ export const OrgAdminMembers = () => {
     ]);
   };
 
-  const spendCategory = t('org.usageSpend');
+  const spendCategory = t(unit === 'usd' ? 'org.usageSpendUsd' : 'org.usageSpend');
   const chartData = useMemo(
     () =>
       (usageChart || []).map((point) => ({
         date: point.date,
-        [spendCategory]: Number(walletTokensFromMicroUsd(point.costMicroUsd)),
+        [spendCategory]: Number(point.costMicroUsd),
       })),
     [spendCategory, usageChart],
   );
@@ -255,7 +263,7 @@ export const OrgAdminMembers = () => {
         .filter((m) => Number(m.periodAmountMicroUsd) > 0 || Number(m.settledUsageMicroUsd) > 0)
         .map((m) => ({
           name: m.publicCode || m.userId.slice(0, 10),
-          value: Number(walletTokensFromMicroUsd(m.settledUsageMicroUsd)),
+          value: Number(m.settledUsageMicroUsd),
         }))
         .sort((a, b) => b.value - a.value)
         .slice(0, 12),
@@ -336,16 +344,16 @@ export const OrgAdminMembers = () => {
       if (!selectedOrgId || readOnly || !values.orgMemberId || !values.period) {
         return;
       }
-      const amountUsd = piTokensToBilledUsdString(Number(values.amountPi));
-      if (!amountUsd) {
-        toast.warning(t('org.tokenAmountStep'));
+      const micro = budgetMicro(values, unit, i18n.language);
+      if (!micro) {
+        toast.warning(t(budgetHint(unit)));
         return;
       }
       allocIdempotencyKeyRef.current ??= nanoid();
       setBusy(true);
       try {
         const allocated = await lambdaClient.organization.allocateMemberCredit.mutate({
-          amountUsd,
+          amountUsd: usdFromMicroUsd(micro),
           idempotencyKey: allocIdempotencyKeyRef.current,
           orgId: selectedOrgId,
           orgMemberId: values.orgMemberId,
@@ -363,7 +371,7 @@ export const OrgAdminMembers = () => {
           toast.success(t('org.allocateSuccess'));
         }
         allocIdempotencyKeyRef.current = null;
-        allocForm.resetField('amountPi');
+        allocForm.resetField(budgetField(unit));
         allocForm.resetField('period');
         await refreshAll();
       } catch (err) {
@@ -415,7 +423,16 @@ export const OrgAdminMembers = () => {
   };
 
   if (!ready) return <SkeletonBar height={64} width={240} />;
-  if (loadingMine) return <Text type="secondary">{t('org.loading')}</Text>;
+  if (membershipError)
+    return (
+      <Flexbox gap={8}>
+        <Text role="alert">{t('workspace.refreshFailed')}</Text>
+        <Button onClick={() => void mutateMine().catch(() => undefined)}>
+          {t('workspace.refresh')}
+        </Button>
+      </Flexbox>
+    );
+  if (loadingMine || !mine) return <Text type="secondary">{t('org.loading')}</Text>;
 
   // Member of the selected org but manager of none: the admin console below
   // is manager-only (all its queries 403), so show membership instead of the
@@ -516,34 +533,7 @@ export const OrgAdminMembers = () => {
         </div>
       ) : null}
 
-      <div className={aicoPanelStyles.grid}>
-        <StatisticCard
-          title={t('org.stat.unallocated')}
-          statistic={{
-            prefix: <WalletIcon size={16} />,
-            suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.unallocatedMicroUsd)),
-          }}
-        />
-        <StatisticCard
-          title={t('org.stat.allocated')}
-          statistic={{
-            suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.allocatedMicroUsd)),
-          }}
-        />
-        <StatisticCard
-          title={t('org.stat.used')}
-          statistic={{
-            suffix: <PiTokenIcon size={20} />,
-            value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.settledUsageMicroUsd)),
-          }}
-        />
-        <StatisticCard
-          statistic={{ prefix: <UsersIcon size={16} />, value: dashboard?.memberCount ?? 0 }}
-          title={t('org.stat.members')}
-        />
-      </div>
+      <OrgDashboardStats dashboard={dashboard} unit={unit} />
 
       <div className={aicoPanelStyles.tabs}>
         <Tabs
@@ -586,7 +576,7 @@ export const OrgAdminMembers = () => {
                   categories={[spendCategory]}
                   data={chartData}
                   index="date"
-                  valueFormatter={formatPiTokens}
+                  valueFormatter={compact}
                 />
               ) : (
                 <Text type="secondary">{t('org.usageEmpty')}</Text>
@@ -597,9 +587,7 @@ export const OrgAdminMembers = () => {
           <Block className={aicoPanelStyles.section} variant="outlined">
             <Flexbox gap={12}>
               <Text strong>{t('org.memberUsageTitle')}</Text>
-              {usageBars.length > 0 ? (
-                <BarList data={usageBars} valueFormatter={formatPiTokens} />
-              ) : null}
+              {usageBars.length > 0 ? <BarList data={usageBars} valueFormatter={compact} /> : null}
               <div className={aicoPanelStyles.tableScroll}>
                 <Table
                   dataSource={dashboard?.members || []}
@@ -641,17 +629,17 @@ export const OrgAdminMembers = () => {
                     {
                       dataIndex: 'periodAmountMicroUsd',
                       title: t('org.columns.limit'),
-                      render: pi,
+                      render: credit,
                     },
                     {
                       dataIndex: 'settledUsageMicroUsd',
                       title: t('org.columns.used'),
-                      render: pi,
+                      render: credit,
                     },
                     {
                       dataIndex: 'remainingMicroUsd',
                       title: t('org.columns.remaining'),
-                      render: pi,
+                      render: credit,
                     },
                     {
                       dataIndex: 'nextRenewalAt',
@@ -663,7 +651,7 @@ export const OrgAdminMembers = () => {
                       title: t('org.columns.pending'),
                       render: (_, row) =>
                         row.pendingPeriod
-                          ? `${t(periodLabelKey(row.pendingPeriod))} ${pi(row.pendingPeriodAmountMicroUsd)}`
+                          ? `${t(periodLabelKey(row.pendingPeriod))} ${credit(row.pendingPeriodAmountMicroUsd)}`
                           : '—',
                     },
                     {
@@ -748,8 +736,10 @@ export const OrgAdminMembers = () => {
 
           <Block className={aicoPanelStyles.section} variant="outlined">
             <Flexbox gap={12}>
-              <Text strong>{t('org.allocateTitle')}</Text>
-              <Text type="secondary">{t('org.allocateHint')}</Text>
+              <Text strong>{t(unit === 'usd' ? 'org.allocateTitleUsd' : 'org.allocateTitle')}</Text>
+              <Text type="secondary">
+                {t(unit === 'usd' ? 'org.allocateHintUsd' : 'org.allocateHint')}
+              </Text>
               <Form form={allocForm} layout="vertical" variant="plain">
                 <Flexbox horizontal gap={12} wrap="wrap">
                   <Form.Field
@@ -786,7 +776,7 @@ export const OrgAdminMembers = () => {
                       ]}
                     />
                   </Form.Field>
-                  <MemberBudgetField form={allocForm} readOnly={readOnly} />
+                  <MemberBudgetField form={allocForm} readOnly={readOnly} unit={unit} />
                 </Flexbox>
                 <Text type="secondary">{t('org.allocatePeriodHint')}</Text>
                 {allocPeriod ? (
@@ -897,7 +887,7 @@ export const OrgAdminMembers = () => {
                                         });
                                       toast.success(
                                         t('org.reclaimSuccess', {
-                                          amount: pi(result.reclaimedMicroUsd),
+                                          amount: credit(result.reclaimedMicroUsd),
                                         }),
                                       );
                                       await refreshAll();
@@ -1087,6 +1077,7 @@ export const OrgAdminMembers = () => {
                   orgId={selectedOrgId}
                   readOnly={readOnly}
                   teams={teams || []}
+                  unit={unit}
                   onSaved={mutateTeams}
                 />
               )}
@@ -1104,7 +1095,8 @@ export const OrgAdminMembers = () => {
                 <Text strong>{t('org.walletTitle')}</Text>
               </Flexbox>
               <Text>
-                {t('org.walletPi')}: <Text strong>{balanceText}</Text>
+                {t(unit === 'usd' ? 'org.walletUsd' : 'org.walletPi')}:{' '}
+                <Text strong>{balanceText}</Text>
               </Text>
               <Flexbox horizontal align="center" gap={8}>
                 <Text strong>{t('org.onlineTopupTitle')}</Text>
@@ -1115,10 +1107,10 @@ export const OrgAdminMembers = () => {
               <Form form={topupForm} layout="vertical" variant="plain">
                 <FxTopupFields
                   disabled
-                  tokenRateOnly
                   form={topupForm}
                   fxRate={fx?.tomanPerUsd}
                   fxSource={fx?.source}
+                  organizationUnit={unit}
                   tomanLabelKey="org.amountToman"
                 />
                 <Button disabled type="primary">
@@ -1150,6 +1142,7 @@ export const OrgAdminMembers = () => {
                       }),
                     onCompleted: () => void refreshAll(),
                     orgName: currentOrg.name,
+                    unit,
                   });
                 }}
               >
@@ -1185,8 +1178,8 @@ export const OrgAdminMembers = () => {
                       },
                       {
                         dataIndex: 'walletChangeMicroUsd',
-                        title: t('wallet.columns.pi'),
-                        render: pi,
+                        title: t(unit === 'usd' ? 'wallet.columns.usd' : 'wallet.columns.pi'),
+                        render: credit,
                       },
                       {
                         dataIndex: 'description',

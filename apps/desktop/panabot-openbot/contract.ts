@@ -24,7 +24,7 @@ export interface WorkspaceResume {
 }
 
 export interface WorkspaceWallet {
-  balance?: { amount: string; stale: boolean; updating?: boolean };
+  balance?: { amount: string; stale: boolean; unit: 'pi' | 'usd'; updating?: boolean };
   label: string;
   organizationId: string | null;
 }

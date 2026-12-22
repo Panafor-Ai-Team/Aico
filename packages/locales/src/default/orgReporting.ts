@@ -58,6 +58,7 @@ export default {
   'manager.source': 'Open source report',
   'manager.title': 'AI Manager',
   'notice.balance': 'Low balance alert threshold (π). Leave blank to turn off.',
+  'notice.balanceUsd': 'Low balance alert threshold (USD). Leave blank to turn off.',
   'notice.hint': 'Get an inbox reminder when a reporting period ends.',
   'notice.monthly': 'Monthly',
   'notice.off': 'No reminders',
@@ -90,5 +91,6 @@ export default {
   'usage.trend': 'Daily charges by authorization date',
   'usage.unresolved': 'Cost unavailable for {{value}} attempts',
   'usage.billed': 'Billed tokens (π)',
+  'usage.billedUsd': 'Billed amount (USD)',
   'usage.xlsx': 'Download XLSX',
 };

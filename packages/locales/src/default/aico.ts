@@ -1,4 +1,21 @@
 export default {
+  'org.allocateHintUsd':
+    'Set a recurring spending cap in USD for this member. Unused balance does not roll over at renewal. Period changes apply at the next reset.',
+  'org.allocateTitleUsd': 'Set a member’s period budget in USD',
+  'org.amountUsd': 'Period cap (USD)',
+  'org.teamModelCostPerImageUsd': '~{{amount}} /img',
+  'org.teamModelCostPerVideoUsd': '~{{amount}} /video',
+  'org.teamModelsCostHintUsd':
+    'The organization wallet covers these costs. Chat shows a usage multiplier (×). Image and video prices are in USD per item.',
+  'org.usageSpendUsd': 'Spend (USD)',
+  'org.usdAmountStep': 'Enter a positive dollar amount with up to six decimal places.',
+  'org.walletUsd': 'Unallocated (USD)',
+  'workspace.approveAmountUsd': 'Amount to approve (USD)',
+  'workspace.capUsd': 'Team allocation cap (USD)',
+  'workspace.defaultBudgetUsd': 'Default member budget (USD)',
+  'workspace.invalidAmountUsd':
+    'Enter a dollar amount with up to six decimal places and no thousands separators.',
+  'workspace.promiseUsd': 'Budget on joining (USD)',
   'workspace.base': 'Base quota',
   'workspace.temporary': 'Temporary increase',
   'workspace.prepaid': 'Prepaid next period',

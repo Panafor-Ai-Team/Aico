@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import {
   actionError,
+  amountInput,
   canReviewQuota,
   canSelfApprove,
   compactCredit,
+  creditUnit,
   destinations,
   formatCredit,
   invitePath,
@@ -104,7 +106,7 @@ describe('workspace requests', () => {
     ['20000000', 1000000],
     ['180143985094819820', Number.MAX_SAFE_INTEGER],
   ] as const)('converts π to exact ledger units for %s', (input, expected) => {
-    expect(parseAmount(input)).toBe(expected);
+    expect(parseAmount(input, 'pi')).toBe(expected);
   });
   it('keeps seat counts independent of wallet units', () => {
     expect(parseSeats('۳')).toBe(3);
@@ -113,10 +115,10 @@ describe('workspace requests', () => {
     expect(parseSeats('0')).toBeUndefined();
   });
   it('renders exact signed credits without rounding or losing string precision', () => {
-    expect(formatCredit(-1, 'en-US')).toBe('-20 π');
-    expect(formatCredit('9007199254740993', 'en-US')).toBe('180,143,985,094,819,860 π');
-    expect(formatCredit(1, 'fa-IR')).toContain('۲۰');
-    expect(formatCredit(0, 'fr-FR')).toBe('0 π');
+    expect(formatCredit(-1, 'en-US', 'pi')).toBe('-20 π');
+    expect(formatCredit('9007199254740993', 'en-US', 'pi')).toBe('180,143,985,094,819,860 π');
+    expect(formatCredit(1, 'fa-IR', 'pi')).toContain('۲۰');
+    expect(formatCredit(0, 'fr-FR', 'pi')).toBe('0 π');
   });
   it.each([
     '',
@@ -131,7 +133,7 @@ describe('workspace requests', () => {
     '21',
     '180143985094819840',
   ])('rejects unsafe inputs including %s', (input) => {
-    expect(parseAmount(input)).toBeUndefined();
+    expect(parseAmount(input, 'pi')).toBeUndefined();
   });
 });
 
@@ -216,10 +218,42 @@ it('labels an empty team scope on the trigger and keeps the all-teams option ava
 });
 
 it('truncates wallet summaries without rounding a balance up or losing precision on export', () => {
-  expect(compactCredit('49999', 'en-US')).toBe('999.98K π');
-  expect(compactCredit(-50000, 'en-US')).toBe('-1M π');
-  expect(compactCredit(1250000, 'fr-FR')).toBe('25M π');
-  expect(compactCredit(75000, 'fa-IR')).toContain('۱٫۵M');
-  expect(compactCredit('9007199254740993', 'en-US')).toBe('180143985094.81M π');
-  expect(formatCredit('49999', 'en-US')).toBe('999,980 π');
+  expect(compactCredit('49999', 'en-US', 'pi')).toBe('999.98K π');
+  expect(compactCredit(-50000, 'en-US', 'pi')).toBe('-1M π');
+  expect(compactCredit(1250000, 'fr-FR', 'pi')).toBe('25M π');
+  expect(compactCredit(75000, 'fa-IR', 'pi')).toContain('۱٫۵M');
+  expect(compactCredit('9007199254740993', 'en-US', 'pi')).toBe('180143985094.81M π');
+  expect(formatCredit('49999', 'en-US', 'pi')).toBe('999,980 π');
+});
+
+describe('organization display currency', () => {
+  it('uses the current viewer role and defaults to tokens for unknown roles', () => {
+    expect(creditUnit('owner')).toBe('usd');
+    expect(creditUnit('admin')).toBe('usd');
+    for (const role of ['member', 'team_admin', 'platform_admin', undefined]) {
+      expect(creditUnit(role)).toBe('pi');
+    }
+  });
+
+  it('shows exactly one currency and round-trips the same integer ledger amount', () => {
+    expect(formatCredit(1_250_000, 'en-US', 'usd')).toBe('$1.25');
+    expect(compactCredit(-1, 'en-US', 'usd')).toBe('-$0.000001');
+    expect(formatCredit('9007199254740993', 'en-US', 'usd')).toBe('$9,007,199,254.740993');
+    expect(formatCredit(1, 'fa-IR', 'usd')).toContain('۰۰۰۰۰۱');
+    expect(formatCredit(1_250_000, 'fr-FR', 'usd')).toContain('1,25');
+    expect(formatCredit(1_250_000, 'en-US', 'pi')).toBe('25,000,000 π');
+    for (const value of [1, 20, 123456, 1000000, 123456789, Number.MAX_SAFE_INTEGER]) {
+      for (const unit of ['usd', 'pi'] as const)
+        expect(parseAmount(amountInput(value, unit), unit)).toBe(value);
+    }
+    expect(parseAmount('20', 'usd')).toBe(20_000_000);
+    expect(parseAmount('20', 'pi')).toBe(1);
+    expect(parseAmount('۱٫۲۵', 'usd')).toBe(1_250_000);
+    expect(parseAmount('٠.٠٠٠٠٠١', 'usd')).toBe(1);
+  });
+
+  it.each(['1e2', '-1', '1.0000001', '1,000', '1.', '0x10', '9007199254.740992'])(
+    'rejects ambiguous or inexact dollars %s',
+    (raw) => expect(parseAmount(raw, 'usd')).toBeUndefined(),
+  );
 });

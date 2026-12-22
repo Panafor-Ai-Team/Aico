@@ -176,7 +176,7 @@ it('uses the historical team and local day, excludes personal and shadow costs a
   expect(result).toMatchObject({
     requests: 5,
     micro: '1000000',
-    walletTokens: '20000000',
+    displayUnit: 'usd',
     withheld: null,
     breakdown: [{ category: 'media', micro: '1000000', requests: 5, spendPercent: 100 }],
   });
@@ -206,6 +206,7 @@ it('uses the historical team and local day, excludes personal and shadow costs a
     estimates: 0,
     unresolved: 0,
     canExport: false,
+    displayUnit: 'pi',
   });
   await db
     .update(organizationTeamMembers)
@@ -214,6 +215,57 @@ it('uses the historical team and local day, excludes personal and shadow costs a
   await expect(report('lead', { ...query, memberId: 'a' })).rejects.toThrow();
   expect((await report('lead')).micro).toBe('1000000');
   expect(await db.select().from(orgUsageClassifications)).toHaveLength(5);
+});
+
+it('binds the report and AI citation to the viewer role even on an identical team and member scope', async () => {
+  await charge('scope');
+  const scope = { ...query, teamId: 'blue', memberId: 'a' };
+  const delegated = await report('lead', scope);
+  expect(delegated.displayUnit).toBe('pi');
+  const forged = { ...scope, displayUnit: 'usd' };
+  await expect(report('lead', forged)).rejects.toThrow();
+  const answer = await db.transaction((tx) => askManager(tx, 'lead', scope, 'summary'));
+  expect(answer.report).toMatchObject({ displayUnit: 'pi', revision: delegated.revision });
+  await db
+    .update(organizationMembers)
+    .set({ role: 'admin' })
+    .where(eq(organizationMembers.id, 'lead'));
+  const promoted = await report('lead', scope);
+  expect(promoted).toMatchObject({ displayUnit: 'usd', micro: delegated.micro, canExport: true });
+  expect(promoted.revision).not.toBe(delegated.revision);
+  await expect(exportReport(db, 'lead', scope, delegated.revision, 'pdf')).rejects.toThrow(
+    'REPORT_CHANGED',
+  );
+});
+
+it('denies a role change during export before recording a successful download', async () => {
+  const owner = await report();
+  const original = db.transaction.bind(db);
+  const transactions = vi
+    .spyOn(db, 'transaction')
+    .mockImplementationOnce(async (callback, config) => {
+      const result = await original(callback, config);
+      // An owner transferring ownership can retain admin rights and the same scope.
+      await db.update(organizations).set({ ownerUserId: 'a' }).where(eq(organizations.id, 'org'));
+      await db
+        .update(organizationMembers)
+        .set({ role: 'admin' })
+        .where(eq(organizationMembers.id, 'owner'));
+      await db
+        .update(organizationMembers)
+        .set({ role: 'owner' })
+        .where(eq(organizationMembers.id, 'a'));
+      return result;
+    });
+  try {
+    await expect(exportReport(db, 'owner', query, owner.revision, 'pdf')).rejects.toThrow(
+      'ORG_REPORT_FORBIDDEN',
+    );
+    expect(transactions).toHaveBeenCalledTimes(2);
+    expect(await db.select().from(orgAuditLogs)).toHaveLength(0);
+  } finally {
+    transactions.mockRestore();
+  }
 });
 
 it('checks role, team, flag and revision for reports, exports and history', async () => {
@@ -225,6 +277,8 @@ it('checks role, team, flag and revision for reports, exports and history', asyn
   const owner = await report();
   const ask = await db.transaction((tx) => askManager(tx, 'owner', query, 'summary'));
   expect(ask.report.revision).toBe(owner.revision);
+  expect(ask.report.displayUnit).toBe('usd');
+  expect(ask.report).not.toHaveProperty('walletTokens');
   expect((await exportReport(db, 'owner', query, owner.revision, 'pdf')).data).toMatch(/^JVBER/);
   expect((await exportReport(db, 'owner', query, owner.revision, 'xlsx')).data).toMatch(/^UEs/);
   await expect(exportReport(db, 'lead', query, owner.revision, 'pdf')).rejects.toThrow();

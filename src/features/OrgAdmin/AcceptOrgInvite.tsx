@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
-import { formatCredit, localDate } from '@/features/OrgWorkspace/policy';
+import { creditUnit, formatCredit, localDate } from '@/features/OrgWorkspace/policy';
 import { refreshMembership } from '@/features/OrgWorkspace/refreshMembership';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -79,7 +79,9 @@ export const AcceptOrgInvite = () => {
           {!!data.promisedAmountMicroUsd && (
             <>
               <Flexbox horizontal align="center" gap={8}>
-                <Text>{formatCredit(data.promisedAmountMicroUsd, i18n.language)}</Text>
+                <Text>
+                  {formatCredit(data.promisedAmountMicroUsd, i18n.language, creditUnit(data.role))}
+                </Text>
                 {period && <Text>{t(`org.period.${period}`)}</Text>}
               </Flexbox>
               <Text type="secondary">{t('workspace.promiseHint')}</Text>

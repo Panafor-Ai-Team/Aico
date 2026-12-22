@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, Directory, Panel } from './Controls';
-import { formatCredit, invitePath, localDate, workspacePath } from './policy';
+import { creditUnit, formatCredit, invitePath, localDate, workspacePath } from './policy';
 import { refreshMembership } from './refreshMembership';
 import type { WorkspaceProps } from './types';
 
@@ -62,6 +62,7 @@ const General = ({ data, orgId, orgName, refresh }: WorkspaceProps) => {
 };
 
 const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
+  const unit = creditUnit(data.role);
   const [name, setName] = useState('');
   const [id, setId] = useState<string>();
   const { t, i18n } = useTranslation('aico');
@@ -103,7 +104,7 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
       <Text>{t('org.danger.warning')}</Text>
       {data.wallet !== null && (
         <Text>
-          {t('org.danger.balanceLost')} {formatCredit(data.wallet, i18n.language)}
+          {t('org.danger.balanceLost')} {formatCredit(data.wallet, i18n.language, unit)}
         </Text>
       )}
       <Input

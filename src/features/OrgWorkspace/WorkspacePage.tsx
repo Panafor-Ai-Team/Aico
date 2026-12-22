@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 
 import { SkeletonBar } from '@/components/Skeleton';
+import { useOrganizationMemberships } from '@/features/AicoBilling/useBillingSourceUnit';
 import { useAicoPanelContainerProps } from '@/features/AicoPanels';
 import NavHeader from '@/features/NavHeader';
 import MobileHeaderNav from '@/features/NavHeader/MobileHeaderNav';
@@ -22,7 +23,7 @@ import { Failure } from './Controls';
 import MemberHome from './MemberHome';
 import { MemberDetail, Members } from './Members';
 import { Overview } from './Overview';
-import { destinations, type Section, workspacePath } from './policy';
+import { creditUnit, destinations, type Section, workspacePath } from './policy';
 import { PersonalRequests } from './Requests';
 import { Sidebar, titleKey } from './Sidebar';
 import { Teams, TeamWorkspace } from './Teams';
@@ -95,7 +96,7 @@ const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) =>
     }
     case 'me': {
       return (
-        <MemberHome onRefresh={props.refresh}>
+        <MemberHome unit={creditUnit(data.role)} onRefresh={props.refresh}>
           {(status) => <PersonalRequests {...props} status={status} />}
         </MemberHome>
       );
@@ -110,15 +111,7 @@ export const WorkspacePage = () => {
   const { pathname, search } = useLocation();
   const { t, ready } = useTranslation('aico');
   const container = useAicoPanelContainerProps(1040);
-  const mine = useClientDataSWR(
-    actor ? ['org-workspace-membership', actor, requested] : null,
-    () => lambdaClient.organization.getMine.query(),
-    {
-      keepPreviousData: false,
-      focusThrottleInterval: 0,
-      shouldRetryOnError: false,
-    },
-  );
+  const mine = useOrganizationMemberships(true);
   const org = requested ? mine.data?.find((item) => item.id === requested) : mine.data?.[0];
   const orgId = org?.id ?? '';
   const workspace = useClientDataSWR(
@@ -189,7 +182,7 @@ export const WorkspacePage = () => {
   if (workspace.error) return shell(<Failure retry={refresh} />);
   if (org?.status === 'active' && data === undefined) return shell(loading);
   if (!data || org?.status !== 'active') {
-    if (section === 'me') return shell(<MemberHome />, false, true);
+    if (section === 'me') return shell(<MemberHome unit={creditUnit(org?.myRole)} />, false, true);
     if (section && section !== 'members') return <Navigate replace to="/org" />;
     return shell(<OrgAdminMembers key={requested} />);
   }
@@ -211,6 +204,7 @@ export const WorkspacePage = () => {
         key={[
           actor,
           orgId,
+          data.id,
           data.generation,
           data.role,
           data.fundingEnabled,

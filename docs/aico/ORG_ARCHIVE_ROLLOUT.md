@@ -2,7 +2,7 @@
 
 Merging into canary starts deployment. Keep the PR in draft until the deployment owner records a compatible rollback image, a timed recovery rehearsal and approval of the policies below. The PanaChat canary and preview Compose stack enables the approved organization features when a new app slot starts. Other installations still default to off. Schema expansion, invitation verification, permission checks, archive protection, quota reads, grant revisions, renewal and recovery changes ship with the server even when the workspace is hidden.
 
-Managers and members use the existing π wallet unit. One ledger micro-USD equals 20 π. Amount entry accepts exact multiples of 20. Test Persian and Arabic digits, signed adjustments, invitation and approval previews, limits, report thresholds and export totals. Preserve existing balances and canonical settlement amounts. Check the input amount again when switching between old and updated clients. Toman stays on payment and invoice surfaces.
+Owners and organization admins see and enter USD only, with up to six decimal places. Everyone else, including delegated team admins, sees π and enters whole multiples of 20 π. Use the viewer’s current role in the selected organization, including on another member’s profile and in exports. One ledger micro-USD equals 20 π. Test Persian and Arabic digits, signed adjustments, invitation and approval previews, limits, report thresholds and export totals. Preserve existing balances and canonical settlement amounts. Check the input amount again when switching between old and updated clients. Toman stays on payment and invoice surfaces.
 
 ## Deployment settings
 

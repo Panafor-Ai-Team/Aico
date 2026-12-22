@@ -19,7 +19,6 @@ vi.mock('@/features/AicoPanels', () => ({
   aicoPanelStyles: {},
   useAicoPanelContainerProps: () => ({}),
 }));
-vi.mock('@/features/AicoBilling/PiTokenIcon', () => ({ PiAmount: () => null }));
 vi.mock('@/store/user', () => ({ useUserStore: () => 'user' }));
 vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: {} }));
 vi.mock('@/libs/trpc/client', () => ({ lambdaClient: {} }));
@@ -30,7 +29,9 @@ vi.mock('@/libs/swr', () => ({
       teamName: 'Studio',
       status: 'active',
       percent: 50,
-      remainingPi: '10',
+      remainingPi: '20000020',
+      remainingMicroUsd: '1000001',
+      estimated: true,
     },
   }),
 }));
@@ -64,7 +65,9 @@ it.each([
       keySeparator: false,
       react: { useSuspense: false },
     });
-  const { container } = render(createElement(I18nextProvider, { i18n }, createElement(MemberHome)));
+  const view = (unit: 'pi' | 'usd') =>
+    createElement(I18nextProvider, { i18n }, createElement(MemberHome, { unit }));
+  const { container, rerender } = render(view('pi'));
   expect(container.textContent).not.toContain('org.myQuota');
   await waitFor(() => expect(loaded).toBe(true));
   await act(async () => {
@@ -73,4 +76,16 @@ it.each([
   expect(await screen.findByText(messages['org.myQuota'])).toBeTruthy();
   expect(container.textContent).toContain('Studio');
   expect(container.textContent).not.toContain('org.quota');
+  expect(screen.getByAltText('π')).toBeTruthy();
+  expect(container.textContent).not.toContain('$');
+  rerender(view('usd'));
+  expect(screen.queryByAltText('π')).toBeNull();
+  expect(container.textContent).toContain('≈ ');
+  expect(container.textContent).toContain(
+    new Intl.NumberFormat(lng, {
+      style: 'currency',
+      currency: 'USD',
+      maximumFractionDigits: 6,
+    }).format(1.000001),
+  );
 });

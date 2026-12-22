@@ -1,13 +1,13 @@
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
+import { amountInput, type CreditUnit } from '@/features/OrgWorkspace/policy';
 
 import { localDay } from './dates';
 
-export function balanceInput(threshold: number | null) {
-  return threshold === null ? '' : walletTokensFromMicroUsd(threshold);
+export function balanceInput(threshold: number | null, unit: CreditUnit) {
+  return threshold === null ? '' : amountInput(threshold, unit);
 }
 
 // Charts accept numeric values only. Keep microdollars as the coordinates
-// and format them once in π. Use the exact daily list if any value would round.
+// and format them in the viewer's unit. Use the exact daily list if any value would round.
 export function trendPoints(
   days: { day: string; micro: string }[],
   label: string,

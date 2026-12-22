@@ -44,36 +44,54 @@ const report: OrgReportData = {
     organizationWide: true,
   },
   to: day.day,
-  walletTokens: 'stale',
+  displayUnit: 'usd',
   withheld: null,
   zone: 'Asia/Tehran',
   zoneVersion: 1,
   zoneVersions: [1],
 };
 
-it('keeps π totals, estimates, daily amounts and categories exact in the workbook', async () => {
-  const file = Buffer.from(await renderReport(report, 'xlsx'), 'base64');
-  const book = new Workbook();
-  await book.xlsx.load(Uint8Array.from(file).buffer);
-  const sheet = book.worksheets[0];
-  expect(sheet.getCell('B5').text).toBe('π');
-  for (const cell of ['C7', 'C8', 'C10'])
-    expect(sheet.getCell(cell).text).toBe('180143985094819860');
-  for (const cell of ['F7', 'F8']) expect(sheet.getCell(cell).text).toBe('20');
-  expect(sheet.getCell('D10').text).toBe('100%');
-  expect(report.micro).toBe('9007199254740993');
-});
+const examples = [
+  {
+    displayUnit: 'usd',
+    label: 'USD',
+    other: 'π',
+    amount: '9007199254.740993',
+    estimate: '0.000001',
+  },
+  { displayUnit: 'pi', label: 'π', other: 'USD', amount: '180143985094819860', estimate: '20' },
+] as const;
 
-it('embeds a readable π unit and unrounded amounts in the PDF', async () => {
-  const file = Buffer.from(await renderReport(report, 'pdf'), 'base64');
-  const task = getDocument({ data: new Uint8Array(file), verbosity: 0 });
-  const pdf = await task.promise;
-  const page = await pdf.getPage(1);
-  const { items } = await page.getTextContent();
-  const text = items.map((item) => ('str' in item ? item.str : '')).join(' ');
-  await task.destroy();
-  expect(text).toContain('π');
-  expect(text).not.toContain('USD');
-  expect(text.match(/180143985094819860/g)).toHaveLength(3);
-  expect(text).toMatch(/Total.*\|\s*20\b/);
-});
+it.each(examples)(
+  'keeps workbook totals, estimates, days and categories exact in $label only',
+  async ({ displayUnit, label, amount, estimate }) => {
+    const file = Buffer.from(await renderReport({ ...report, displayUnit }, 'xlsx'), 'base64');
+    const book = new Workbook();
+    await book.xlsx.load(Uint8Array.from(file).buffer);
+    const sheet = book.worksheets[0];
+    expect(sheet.getCell('B5').text).toBe(label);
+    for (const cell of ['C7', 'C8', 'C10']) expect(sheet.getCell(cell).text).toBe(amount);
+    for (const cell of ['F7', 'F8']) expect(sheet.getCell(cell).text).toBe(estimate);
+    expect(sheet.getCell('D10').text).toBe('100%');
+    expect(report.micro).toBe('9007199254740993');
+  },
+);
+
+it.each(examples)(
+  'embeds unrounded $label amounts in the PDF with no secondary unit',
+  async ({ displayUnit, label, other, amount, estimate }) => {
+    const file = Buffer.from(await renderReport({ ...report, displayUnit }, 'pdf'), 'base64');
+    const task = getDocument({ data: new Uint8Array(file), verbosity: 0 });
+    const pdf = await task.promise;
+    const page = await pdf.getPage(1);
+    const { items } = await page.getTextContent();
+    const text = items.map((item) => ('str' in item ? item.str : '')).join(' ');
+    await task.destroy();
+    expect(text).toContain(label);
+    expect(text).not.toContain(other);
+    expect(text.split(amount)).toHaveLength(4);
+    expect(text.split(/\s+\|\s+/).filter((cell) => cell.split(' ')[0] === estimate)).toHaveLength(
+      2,
+    );
+  },
+);

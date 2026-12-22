@@ -20,7 +20,7 @@ import { useFetchReport } from './useFetchReport';
 
 const Trend = ({ report }: { report: ReportResult }) => {
   const { t, i18n } = useTranslation('orgReporting');
-  const label = t('usage.billed');
+  const label = t(report.displayUnit === 'usd' ? 'usage.billedUsd' : 'usage.billed');
   const points = trendPoints(report.daily, label, i18n.language);
   return (
     <>
@@ -37,7 +37,7 @@ const Trend = ({ report }: { report: ReportResult }) => {
             index="date"
             showLegend={false}
             startEndOnly={points.length > 10}
-            valueFormatter={(value) => compactCredit(value, i18n.language)}
+            valueFormatter={(value) => compactCredit(value, i18n.language, report.displayUnit)}
           />
         </div>
       )}
@@ -50,7 +50,7 @@ const Trend = ({ report }: { report: ReportResult }) => {
             <Flexbox horizontal gap={12} justify="space-between" wrap="wrap">
               <Text>{localDay(row.day, i18n.language)}</Text>
               <Text>{t('usage.requests', { value: row.requests })}</Text>
-              <Text strong>{formatCredit(row.micro, i18n.language)}</Text>
+              <Text strong>{formatCredit(row.micro, i18n.language, report.displayUnit)}</Text>
             </Flexbox>
           )}
         />
@@ -70,7 +70,7 @@ const Topics = ({ report }: { report: ReportResult }) => {
           <Text>{t(`category.${item.category}`)}</Text>
           <Text>{t('usage.requests', { value: item.requests })}</Text>
           <Text>
-            {formatCredit(item.micro, i18n.language)}{' '}
+            {formatCredit(item.micro, i18n.language, report.displayUnit)}{' '}
             {item.spendPercent !== null &&
               ' · ' + item.spendPercent.toLocaleString(i18n.language) + '%'}
           </Text>
@@ -101,14 +101,16 @@ export const ReportView = ({
   if (error) return <Failure retry={revalidate} />;
   if (!r) return <SkeletonBar height={80} width={220} />;
   const empty = !r.daily.length;
-  const money = (micro: string) => formatCredit(micro, i18n.language);
+  const money = (micro: string) => formatCredit(micro, i18n.language, r.displayUnit);
   return (
     <>
       {citation && citation !== r.revision && <Text role="status">{t('manager.changed')}</Text>}
       {!empty && (
         <Flexbox horizontal align="center" gap={16} wrap="wrap">
           <Flexbox gap={4}>
-            <Text type="secondary">{t('usage.billed')}</Text>
+            <Text type="secondary">
+              {t(r.displayUnit === 'usd' ? 'usage.billedUsd' : 'usage.billed')}
+            </Text>
             <Text strong fontSize={24}>
               {money(r.micro)}
             </Text>
@@ -157,7 +159,7 @@ export const ReportView = ({
           ))}
       </Flexbox>
       {r.canExport && !tool && !query.teamId && !query.memberId && (
-        <ReportPreferences orgId={query.orgId} />
+        <ReportPreferences orgId={query.orgId} unit={r.displayUnit} />
       )}
     </>
   );
