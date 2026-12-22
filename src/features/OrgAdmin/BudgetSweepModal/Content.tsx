@@ -4,6 +4,7 @@ import { Button, createStaticStyles, Flexbox, Input, Text, useModalContext } fro
 import { type FC, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import type { CreditUnit } from '@/features/OrgWorkspace/policy';
 import { useSingleton } from '@/hooks/useSingleton';
 
 import { SweepPreviewTable } from './SweepPreviewTable';
@@ -34,6 +35,7 @@ export interface BudgetSweepModalContentProps {
   /** Called once a sweep has completed, so the host panel can refresh balances. */
   onCompleted?: () => void;
   orgName: string;
+  unit?: CreditUnit;
 }
 
 /**
@@ -46,6 +48,7 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
   loadPreview,
   onCompleted,
   orgName,
+  unit = 'pi',
 }) => {
   const { t } = useTranslation('aico');
   const { close } = useModalContext();
@@ -61,7 +64,6 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     loadPreview()
       .then((next) => {
         if (!cancelled) setPreview(next);
@@ -91,12 +93,12 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
     }
   };
 
-  const nothingToReclaim = preview?.rows.every((row) => Number(row.reclaimUsd) === 0) ?? false;
+  const nothingToReclaim = preview?.rows.every((row) => row.reclaimMicroUsd === '0') ?? false;
 
   if (result) {
     return (
       <Flexbox gap={16} paddingBlock={8} width={'100%'}>
-        <SweepResultTable result={result} />
+        <SweepResultTable result={result} unit={unit} />
         <Flexbox horizontal gap={8} justify={'flex-end'} width={'100%'}>
           <Button type="primary" onClick={() => close()}>
             {t('org.sweep.done')}
@@ -115,7 +117,7 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
 
       {preview && (
         <>
-          <SweepPreviewTable preview={preview} />
+          <SweepPreviewTable preview={preview} unit={unit} />
 
           {nothingToReclaim ? (
             <Text type="secondary">{t('org.sweep.nothingToReclaim')}</Text>

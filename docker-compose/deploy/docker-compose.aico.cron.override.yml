@@ -84,3 +84,25 @@ services:
         done
     depends_on:
       - lobe
+
+  aico-org-reporting:
+    image: curlimages/curl:8.12.1
+    restart: unless-stopped
+    env_file:
+      - ../../.env
+      - .env
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        set -eu
+        sleep 60
+        while true; do
+          TARGET="$${INTERNAL_APP_URL:-$${APP_URL:-http://lobe:3210}}"
+          curl -fsS --max-time 90 -X GET \
+            -H "Authorization: Bearer $${CRON_SECRET}" \
+            "$$TARGET/api/aico/cron/org-reporting" \
+            || echo "organization reporting failed (retry in 5m)"
+          sleep 300
+        done
+    depends_on:
+      - lobe

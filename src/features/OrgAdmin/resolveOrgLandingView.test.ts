@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { resolveOrgLandingView } from './resolveOrgLandingView';
+import { resolveOrgLandingView, resolveSelectedOrg } from './resolveOrgLandingView';
 
 const org = (id: string, myRole: string) => ({ id, myRole });
 
@@ -33,5 +33,17 @@ describe('resolveOrgLandingView', () => {
     expect(resolveOrgLandingView([org('org-1', 'owner'), org('org-2', 'member')], 'org-2')).toBe(
       'member',
     );
+  });
+});
+
+describe('resolveSelectedOrg', () => {
+  it('follows route changes and falls back to a manager membership only on the index', () => {
+    const mine = [org('member', 'member'), org('admin', 'admin')];
+    expect(resolveSelectedOrg(mine, 'member')).toBe('member');
+    expect(resolveSelectedOrg(mine, 'admin')).toBe('admin');
+    expect(resolveSelectedOrg(mine, 'unavailable')).toBe('unavailable');
+    expect(resolveSelectedOrg(mine)).toBe('admin');
+    expect(resolveSelectedOrg(mine.slice(0, 1))).toBe('member');
+    expect(resolveSelectedOrg(undefined)).toBe('');
   });
 });

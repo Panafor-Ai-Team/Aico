@@ -288,7 +288,12 @@ describe('OrganizationModel', () => {
     expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(custom.sort());
     const other = await orgModel.createTeam({ name: 'Custom', orgId: org.id });
     await orgModel.setTeamModelAccess({ ...target, modelIds: legacy, teamId: other.id });
-    await orgModel.assignMemberToTeam({ orgId: org.id, orgMemberId: member.id, teamId: other.id });
+    await orgModel.assignMemberToTeam({
+      actorUserId: ownerId,
+      orgId: org.id,
+      orgMemberId: member.id,
+      teamId: other.id,
+    });
     expect((await orgModel.getAllowedModelsForMember(member.id))?.sort()).toEqual(legacy.sort());
   });
 
@@ -714,6 +719,17 @@ describe('OrganizationModel.reclaimMemberRemainingCredit', () => {
       orgId: org.id,
     });
     expect(Number(deleted.organization.walletBalanceMicroUsd)).toBe(0);
+    expect(await serverDB.query.aicoKeyOutbox.findMany()).toContainEqual(
+      expect.objectContaining({
+        orgId: org.id,
+        orgMemberId: member.id,
+        action: 'reclaim_member',
+        payload: expect.objectContaining({
+          reason: 'org_deleted',
+          expected: expect.objectContaining({ grantRevision: 1 }),
+        }),
+      }),
+    );
 
     const reclaimed = await orgModel.reclaimMemberRemainingCredit({
       orgId: org.id,

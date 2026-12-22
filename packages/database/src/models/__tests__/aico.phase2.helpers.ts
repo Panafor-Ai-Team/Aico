@@ -3,15 +3,33 @@
  * Finding coverage: AICO-P1-* suite scaffolding.
  */
 import {
+  aicoKeyOutbox,
   aicoLedgerState,
   aicoUserPublicIds,
+  memberBudgetCycles,
   memberBudgets,
   modelAccessRules,
   organizationInvites,
   organizationMembers,
   organizations,
+  organizationTeamAdmins,
   organizationTeamMembers,
-  organizationTeams,
+  orgAssistantAssignments,
+  orgAssistants,
+  orgAssistantSources,
+  orgAssistantTurns,
+  orgAuditLogs,
+  orgBudgetRequests,
+  orgEditPreviews,
+  orgGrantEvents,
+  orgManagerAnswers,
+  orgManagerThreads,
+  orgNotices,
+  orgReportSchedules,
+  orgTeamLimits,
+  orgUsageClassifications,
+  orgUsageEvents,
+  orgUsageTurnLinks,
   platformAdmins,
   platformAdminSessions,
   platformAdminUsers,
@@ -27,6 +45,25 @@ import { users } from '../../schemas/user';
 import type { LobeChatDatabase } from '../../type';
 
 export const cleanupAicoTables = async (db: LobeChatDatabase) => {
+  await db.delete(orgAssistantAssignments);
+  await db.delete(orgAssistantSources);
+  await db.delete(orgAssistantTurns);
+  await db.delete(orgAssistants);
+  await db.delete(orgManagerAnswers);
+  await db.delete(orgManagerThreads);
+  await db.delete(orgReportSchedules);
+  await db.delete(orgUsageClassifications);
+  await db.delete(orgUsageTurnLinks);
+  await db.delete(orgGrantEvents);
+  await db.delete(orgBudgetRequests);
+  await db.delete(orgNotices);
+  await db.delete(orgAuditLogs);
+  await db.delete(orgEditPreviews);
+  await db.delete(organizationTeamAdmins);
+  await db.delete(orgTeamLimits);
+  await db.delete(memberBudgetCycles);
+  await db.delete(aicoKeyOutbox);
+  await db.delete(orgUsageEvents);
   await db.delete(usageHolds);
   await db.delete(usageLogs);
   await db.delete(trialAbuseBlocklist);
@@ -38,9 +75,9 @@ export const cleanupAicoTables = async (db: LobeChatDatabase) => {
   await db.delete(memberBudgets);
   await db.delete(modelAccessRules);
   await db.delete(organizationTeamMembers);
-  await db.delete(organizationTeams);
   await db.delete(organizationInvites);
   await db.delete(organizationMembers);
+  // Let the parent FK cascade clean up both active and protected archived teams.
   await db.delete(organizations);
   await db.delete(userWallets);
   await db.delete(platformAdmins);

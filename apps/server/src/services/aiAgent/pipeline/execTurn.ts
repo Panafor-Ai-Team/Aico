@@ -3,7 +3,11 @@ import { getLegacyDisabledBuiltinToolIds } from '@lobechat/builtin-tools';
 import type { LobeChatDatabase } from '@lobechat/database';
 import { getLegacyDisabledBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import type { AgentSenderMetadata, ExecAgentResult, UserInterventionConfig } from '@lobechat/types';
-import { agentShareFileAccessScope, ordinaryFileAccessScope } from '@lobechat/types';
+import {
+  agentShareFileAccessScope,
+  ordinaryFileAccessScope,
+  RequestTrigger,
+} from '@lobechat/types';
 import { nanoid } from '@lobechat/utils';
 import debug from 'debug';
 
@@ -18,6 +22,7 @@ import type { ConnectorToolModel } from '@/database/models/connectorTool';
 import type { MessageModel } from '@/database/models/message';
 import type { PluginModel } from '@/database/models/plugin';
 import type { TopicModel } from '@/database/models/topic';
+import { aicoEnv } from '@/envs/aico';
 import { appEnv } from '@/envs/app';
 import type { AgentConfigWithId } from '@/server/services/agent';
 import type { AgentDocumentsService } from '@/server/services/agentDocuments';
@@ -934,6 +939,22 @@ export const execAgentTurn = async (
       runContext,
       {
         aicoBilling,
+        // Only this call can attest that the user row was freshly inserted.
+        // History, reservations, copied anchors and delegated runs cannot.
+        aicoFreshTurn: Boolean(
+          aicoBilling?.source === 'organization' &&
+          trigger === RequestTrigger.Chat &&
+          !hasOrchestration &&
+          !deps.workspaceId &&
+          !appContext?.threadId &&
+          !apiKeyId &&
+          !oauthClientId &&
+          turn.userMessageId &&
+          selfMessageIds.has(turn.userMessageId) &&
+          aicoEnv.AICO_ORG_WORKSPACE &&
+          aicoEnv.AICO_ORG_USAGE_ATTRIBUTION &&
+          aicoEnv.AICO_ORG_CLASSIFIER_ENABLED,
+        ),
         acceptsArtboardWorks: params.acceptsArtboardWorks,
         acceptsFileWorks: params.acceptsFileWorks,
         acceptsMemberRuntimeEnd: params.acceptsMemberRuntimeEnd,

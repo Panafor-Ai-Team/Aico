@@ -20,8 +20,10 @@ import { AsyncTaskModel } from '@/database/models/asyncTask';
 import { GenerationModel } from '@/database/models/generation';
 import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
+import { createVideoTaskSubmitError } from '@/server/routers/lambda/video/error';
 import { parseAicoBillingContext } from '@/server/services/aico/billingContext';
 import { toManagedGenerationModelId } from '@/server/services/aico/generationBilling';
+import { AicoManagedPolicyError } from '@/server/services/aico/managedPolicy';
 import { GenerationService } from '@/server/services/generation';
 import { VideoGenerationService } from '@/server/services/generation/video';
 import { isTerminalVideoPollError } from '@/server/services/generation/videoBackgroundPolling';
@@ -332,14 +334,17 @@ export const videoRouter = router({
       });
 
       await asyncTaskModel.update(asyncTaskId, {
-        error: new AsyncTaskError(
-          providerContentPolicyMessage
-            ? AsyncTaskErrorType.ProviderContentModeration
-            : AsyncTaskErrorType.ServerError,
-          providerContentPolicyMessage ??
-            'Background polling failed: ' +
-              (error instanceof Error ? error.message : 'Unknown error'),
-        ),
+        error:
+          error instanceof AicoManagedPolicyError
+            ? createVideoTaskSubmitError(error)
+            : new AsyncTaskError(
+                providerContentPolicyMessage
+                  ? AsyncTaskErrorType.ProviderContentModeration
+                  : AsyncTaskErrorType.ServerError,
+                providerContentPolicyMessage ??
+                  'Background polling failed: ' +
+                    (error instanceof Error ? error.message : 'Unknown error'),
+              ),
         status: AsyncTaskStatus.Error,
       });
 

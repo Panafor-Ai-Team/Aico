@@ -238,6 +238,42 @@ describe('renewal scheduler — stage B', () => {
   });
 
   describe('retryRenewalKeySync leaves inactive subjects alone', () => {
+    it('leaves a reallocated grant active when the prior retry fails', async () => {
+      const { member, org } = await setup();
+      await db
+        .update(memberBudgets)
+        .set({ renewalStatus: 'renewal_failed' })
+        .where(eq(memberBudgets.orgMemberId, member.id));
+      const ks = keyService({
+        ensureMemberKey: async () => {
+          await orgModel.allocateMemberCredit({
+            createdByUserId: ownerId,
+            orgId: org.id,
+            orgMemberId: member.id,
+            period: 'daily',
+            periodAmountMicroUsd: usd(5),
+          });
+          throw new Error('Prior key sync failed');
+        },
+      });
+      expect(await retryRenewalKeySync(db, ks)).toEqual({ failed: 1, synced: 0 });
+      expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('active');
+    });
+
+    it('retains a funded grant for retry until provider sync is verified', async () => {
+      const { member, org } = await setup();
+      await topUp(org.id);
+      const ks = keyService({
+        ensureMemberKey: async () => ({ created: false, keyId: 'mock-key', unverified: true }),
+      });
+      const [batch] = await processDueRenewals(db, { keyService: ks });
+      expect(batch.status).toBe('funded');
+      expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('renewal_failed');
+      expect(await retryRenewalKeySync(db, ks)).toEqual({ failed: 1, synced: 0 });
+      expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('renewal_failed');
+      expect(await retryRenewalKeySync(db, keyService())).toEqual({ failed: 0, synced: 1 });
+    });
+
     it('does not re-open a failed budget of a suspended org', async () => {
       const { member, org } = await setup();
       await db
@@ -490,6 +526,51 @@ describe('renewal scheduler — stage B', () => {
       expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('active');
     });
 
+    it('binds deferred disables to the failed epoch and avoids queueing a superseded sync', async () => {
+      const { member, org } = await setup();
+      const grant = (await orgModel.getMemberBudget(member.id))!;
+      const { failGrants } = await import('./renewal/recovery');
+      const snapshot = {
+        budgetId: grant.id,
+        budgetEpoch: grant.ledgerEpoch,
+        revision: grant.grantRevision,
+        generation: member.membershipGeneration,
+        memberId: member.id,
+      };
+      await failGrants(
+        db,
+        org.id,
+        [snapshot],
+        'superseded',
+        'KEY_SYNC_FAILED',
+        new Date(),
+        new Set(),
+        true,
+      );
+      expect(await db.select().from(aicoKeyOutbox)).toHaveLength(0);
+      await db
+        .update(memberBudgets)
+        .set({ renewalStatus: 'renewal_pending' })
+        .where(eq(memberBudgets.id, grant.id));
+      await failGrants(
+        db,
+        org.id,
+        [snapshot],
+        'original',
+        'INSUFFICIENT_ORG_BALANCE',
+        new Date(),
+        new Set(),
+      );
+      const service = keyService();
+      await processKeyOutbox(db, { keyService: service, now: new Date(Date.now() + MIN) });
+      expect(service.disableMemberKey).toHaveBeenCalledWith(member.id, {
+        id: grant.id,
+        revision: grant.grantRevision,
+        epoch: grant.ledgerEpoch,
+        requiredStatus: 'renewal_failed',
+      });
+    });
+
     it('still runs a removal disable, which carries no batch key', async () => {
       const { member, org } = await setup();
       await db.insert(aicoKeyOutbox).values({
@@ -538,7 +619,13 @@ describe('renewal scheduler — stage B', () => {
         keyService: healthy,
         now: new Date(t0.getTime() + 6 * MIN),
       });
-      expect(healthy.ensureMemberKey).toHaveBeenCalledWith(member.id);
+      expect(healthy.ensureMemberKey).toHaveBeenCalledWith(
+        member.id,
+        expect.objectContaining({
+          orgId: org.id,
+          generation: member.membershipGeneration,
+        }),
+      );
     });
   });
 

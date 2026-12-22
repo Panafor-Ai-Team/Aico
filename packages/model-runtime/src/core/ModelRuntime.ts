@@ -119,6 +119,7 @@ export interface ModelRuntimeHooks {
    * Runs before the LLM call. Throw to abort (e.g., budget exceeded).
    */
   beforeChat?: (payload: ChatStreamPayload, options?: ChatMethodOptions) => Promise<void>;
+
   beforeCreateImage?: (
     payload: CreateImagePayload,
     options?: CreateImageMethodOptions,
@@ -157,7 +158,6 @@ export interface ModelRuntimeHooks {
     error: ChatCompletionErrorPayload,
     context: { options?: ChatMethodOptions; payload: ChatStreamPayload },
   ) => void | Promise<void>;
-
   /**
    * Called after the stream completes. ModelRuntime handles merging into onFinal internally.
    * Hook consumers only need to implement the callback — no need to deal with option merging.
@@ -165,21 +165,6 @@ export interface ModelRuntimeHooks {
   onChatFinal?: (
     data: OnFinishData,
     context: { options?: ChatMethodOptions; payload: ChatStreamPayload },
-  ) => void | Promise<void>;
-
-  /**
-   * Always fires after `embeddings` returns or throws, including when
-   * `beforeEmbeddings` throws. Unlike `onEmbeddingsFinal`, it fires whether or
-   * not the runtime reported usage. Hook failures are swallowed and logged.
-   */
-  onEmbeddingsComplete?: (
-    data: {
-      error?: { code?: string; message?: string; stack?: string };
-      latencyMs: number;
-      success: boolean;
-      usage?: ModelUsage;
-    },
-    context: { options?: EmbeddingsOptions; payload: EmbeddingsPayload },
   ) => void | Promise<void>;
 
   /**
@@ -219,6 +204,21 @@ export interface ModelRuntimeHooks {
     context: { options?: DecisionOptions; payload: DecisionPayload },
   ) => void | Promise<void>;
 
+  /**
+   * Always fires after `embeddings` returns or throws, including when
+   * `beforeEmbeddings` throws. Unlike `onEmbeddingsFinal`, it fires whether or
+   * not the runtime reported usage. Hook failures are swallowed and logged.
+   */
+  onEmbeddingsComplete?: (
+    data: {
+      error?: { code?: string; message?: string; stack?: string };
+      latencyMs: number;
+      success: boolean;
+      usage?: ModelUsage;
+    },
+    context: { options?: EmbeddingsOptions; payload: EmbeddingsPayload },
+  ) => void | Promise<void>;
+
   onEmbeddingsError?: (
     error: ChatCompletionErrorPayload,
     context: { options?: EmbeddingsOptions; payload: EmbeddingsPayload },
@@ -256,6 +256,12 @@ export interface ModelRuntimeHooks {
   onGenerateObjectFinal?: (
     data: { routeAttempt?: RouteAttemptIdentity; speed?: ModelPerformance; usage?: ModelUsage },
     context: { options?: GenerateObjectOptions; payload: GenerateObjectPayload },
+  ) => void | Promise<void>;
+
+  /** A submitted job is still pending. Observers must never change provider results. */
+  onMediaResponse?: (
+    payload: CreateImagePayload | CreateVideoPayload,
+    outcome: 'failed' | 'completed' | 'submitted',
   ) => void | Promise<void>;
 
   onTextToSpeechError?: (
@@ -610,11 +616,31 @@ export class ModelRuntime {
     }
   }
 
+  private async observeMedia<T extends { imageUrl: string } | CreateVideoResponse>(
+    payload: CreateImagePayload | CreateVideoPayload,
+    run: () => Promise<T | undefined> | undefined,
+  ) {
+    const observe = this._hooks?.onMediaResponse;
+    if (!observe) return run();
+    let outcome: 'completed' | 'failed' | 'submitted' = 'failed';
+    try {
+      const result = await run();
+      if (result) outcome = 'imageUrl' in result || result.videoUrl ? 'completed' : 'submitted';
+      return result;
+    } finally {
+      try {
+        await observe(payload, outcome);
+      } catch {
+        console.warn('[model-runtime] Unable to record media outcome');
+      }
+    }
+  }
+
   async createImage(payload: CreateImagePayload, options?: CreateImageMethodOptions) {
     const finalOptions = this._hooks?.beforeCreateImage && !options ? {} : options;
     await this._hooks?.beforeCreateImage?.(payload, finalOptions);
 
-    return this._runtime.createImage?.(payload, finalOptions);
+    return this.observeMedia(payload, () => this._runtime.createImage?.(payload, finalOptions));
   }
 
   async createVideo(
@@ -624,9 +650,11 @@ export class ModelRuntime {
     const finalOptions = this._hooks?.beforeCreateVideo && !options ? {} : options;
     await this._hooks?.beforeCreateVideo?.(payload, finalOptions);
 
-    if (!this._runtime.createVideo) return;
-
-    return createVideoWithCompletionMode(this._runtime, payload, finalOptions);
+    return this.observeMedia(payload, () =>
+      this._runtime.createVideo
+        ? createVideoWithCompletionMode(this._runtime, payload, finalOptions)
+        : undefined,
+    );
   }
 
   /**

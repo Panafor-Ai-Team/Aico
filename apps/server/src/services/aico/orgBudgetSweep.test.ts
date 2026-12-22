@@ -7,7 +7,7 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { OrganizationModel } from '@/database/models/organization';
+import { OrganizationModel, reclaimSnapshotOf } from '@/database/models/organization';
 import { users } from '@/database/schemas';
 import {
   aicoKeyOutbox,
@@ -327,6 +327,40 @@ describe('org budget sweep', () => {
       expect(second.orgBalanceMicroUsd).toBe(first.orgBalanceMicroUsd);
     });
 
+    it('persists the grant identity before a provider freeze and closes its retry after settlement', async () => {
+      const { members, org } = await setupOrg({
+        members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId }],
+        orgWalletUsd: 20,
+      });
+      const grant = await orgModel.getMemberBudget(members[0].id);
+      let observed: unknown;
+      const keyService = mockKeyService({
+        reclaimMemberKey: vi.fn(async () => {
+          observed = await serverDB.query.aicoKeyOutbox.findFirst();
+          return { remainingMicroUsd: usd(5), usageMicroUsd: 0 };
+        }),
+      });
+      const result = await executeOrgBudgetSweep({
+        db: serverDB,
+        keyService,
+        orgId: org.id,
+        batchId: 'before-provider',
+      });
+      expect(observed).toMatchObject({
+        orgId: org.id,
+        orgMemberId: members[0].id,
+        status: 'pending',
+        payload: {
+          batchId: 'before-provider',
+          expected: { budgetId: grant!.id, grantRevision: grant!.grantRevision },
+        },
+      });
+      expect(result.totalReclaimedMicroUsd).toBe(usd(5));
+      expect(await serverDB.query.aicoKeyOutbox.findMany()).toMatchObject([
+        { status: 'succeeded' },
+      ]);
+    });
+
     it('defers to the key outbox when OpenRouter fails, rather than guessing an amount', async () => {
       const { members, org } = await setupOrg({
         members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId }],
@@ -361,46 +395,127 @@ describe('org budget sweep', () => {
       expect(budget!.renewalStatus).not.toBe('settled');
     });
 
-    it('does not let a deferred reclaim wipe an allocation made after the sweep (SW)', async () => {
+    it.each([5, 8])(
+      'does not let a deferred reclaim wipe a replacement of $%i (SW)',
+      async (amount) => {
+        const { members, org } = await setupOrg({
+          members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId }],
+          orgWalletUsd: 20,
+        });
+        await executeOrgBudgetSweep({
+          actorUserId: ownerId,
+          batchId: 'sweep-batch-sw',
+          db: serverDB,
+          keyService: mockKeyService({
+            reclaimMemberKey: vi.fn(async () => {
+              throw new Error('OPENROUTER_DOWN');
+            }),
+          }),
+          orgId: org.id,
+        });
+
+        // The owner gives the member a new allowance while the reclaim is queued.
+        await orgModel.allocateMemberCredit({
+          createdByUserId: ownerId,
+          orgId: org.id,
+          orgMemberId: members[0].id,
+          period: 'daily',
+          periodAmountMicroUsd: usd(amount),
+        });
+        const walletBefore = Number((await orgModel.getById(org.id))!.walletBalanceMicroUsd);
+        const rowsBefore = await serverDB.query.walletTransactions.findMany();
+
+        const keyService = mockKeyService();
+        const run = await processKeyOutbox(serverDB, { keyService });
+
+        expect(run.succeeded).toBe(1);
+        expect(keyService.reclaimMemberKey).not.toHaveBeenCalled();
+        const budget = await orgModel.getMemberBudget(members[0].id);
+        expect(budget!.renewalStatus).not.toBe('settled');
+        expect(Number(budget!.periodAmountMicroUsd)).toBe(usd(amount));
+        expect(Number((await orgModel.getById(org.id))!.walletBalanceMicroUsd)).toBe(walletBefore);
+        expect(await serverDB.query.walletTransactions.findMany()).toHaveLength(rowsBefore.length);
+        const jobs = await serverDB.query.aicoKeyOutbox.findMany();
+        expect(jobs).toContainEqual(
+          expect.objectContaining({ action: 'reclaim_member', status: 'succeeded' }),
+        );
+        expect(jobs).toContainEqual(
+          expect.objectContaining({
+            action: 'sync_member_key',
+            status: 'pending',
+            payload: expect.objectContaining({
+              budgetId: budget!.id,
+              revision: budget!.grantRevision,
+              reason: 'STALE_PROVIDER_EFFECT',
+            }),
+          }),
+        );
+      },
+    );
+
+    it('rejects a same-cap change between provider work and wallet settlement', async () => {
       const { members, org } = await setupOrg({
         members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId }],
         orgWalletUsd: 20,
       });
-      await executeOrgBudgetSweep({
-        actorUserId: ownerId,
-        batchId: 'sweep-batch-sw',
+      const orgMemberId = members[0].id;
+      const result = await executeOrgBudgetSweep({
         db: serverDB,
+        orgId: org.id,
+        batchId: 'same-cap',
         keyService: mockKeyService({
           reclaimMemberKey: vi.fn(async () => {
-            throw new Error('OPENROUTER_DOWN');
+            await orgModel.allocateMemberCredit({
+              orgId: org.id,
+              orgMemberId,
+              createdByUserId: ownerId,
+              period: 'daily',
+              periodAmountMicroUsd: usd(5),
+            });
+            return { remainingMicroUsd: usd(5), usageMicroUsd: 0 };
           }),
         }),
-        orgId: org.id,
       });
+      expect(result.deferredCount).toBe(1);
+      expect(result.totalReclaimedMicroUsd).toBe(0);
+      expect((await orgModel.getMemberBudget(orgMemberId))?.renewalStatus).toBe('active');
+    });
 
-      // The owner gives the member a new allowance while the reclaim is queued.
-      await orgModel.allocateMemberCredit({
-        createdByUserId: ownerId,
+    it('ignores a delayed unversioned removal for an active membership', async () => {
+      const { members, org } = await setupOrg({
+        members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId }],
+        orgWalletUsd: 20,
+      });
+      await serverDB.insert(aicoKeyOutbox).values({
+        action: 'reclaim_member',
         orgId: org.id,
         orgMemberId: members[0].id,
-        period: 'daily',
-        periodAmountMicroUsd: usd(8),
+        nextAttemptAt: new Date(0),
       });
-      const walletBefore = Number((await orgModel.getById(org.id))!.walletBalanceMicroUsd);
-      const rowsBefore = await serverDB.query.walletTransactions.findMany();
-
       const keyService = mockKeyService();
-      const run = await processKeyOutbox(serverDB, { keyService });
-
-      expect(run.succeeded).toBe(1);
+      expect((await processKeyOutbox(serverDB, { keyService })).succeeded).toBe(1);
       expect(keyService.reclaimMemberKey).not.toHaveBeenCalled();
-      const budget = await orgModel.getMemberBudget(members[0].id);
-      expect(budget!.renewalStatus).not.toBe('settled');
-      expect(Number(budget!.periodAmountMicroUsd)).toBe(usd(8));
-      expect(Number((await orgModel.getById(org.id))!.walletBalanceMicroUsd)).toBe(walletBefore);
-      expect(await serverDB.query.walletTransactions.findMany()).toHaveLength(rowsBefore.length);
-      const [outbox] = await serverDB.query.aicoKeyOutbox.findMany();
-      expect(outbox.status).toBe('succeeded');
+      expect((await orgModel.getMemberBudget(members[0].id))?.renewalStatus).toBe('active');
+    });
+
+    it('recovers a keyless sweep after a crash using the locked balance instead of zero', async () => {
+      const { members, org } = await setupOrg({
+        members: [{ capUsd: 5, email: 'member-a@example.com', userId: memberAId, keyId: null }],
+        orgWalletUsd: 20,
+      });
+      const orgMemberId = members[0].id;
+      const budget = await orgModel.getMemberBudget(orgMemberId);
+      await serverDB.insert(aicoKeyOutbox).values({
+        action: 'reclaim_member',
+        orgId: org.id,
+        orgMemberId,
+        nextAttemptAt: new Date(0),
+        payload: { batchId: 'crashed', expected: reclaimSnapshotOf(budget!) },
+      });
+      const keyService = mockKeyService();
+      expect((await processKeyOutbox(serverDB, { keyService })).succeeded).toBe(1);
+      expect(keyService.reclaimMemberKey).not.toHaveBeenCalled();
+      expect(Number((await orgModel.getById(org.id))!.walletBalanceMicroUsd)).toBe(usd(20));
     });
 
     it('reclaims wallet-side for a budget whose managed key is already gone', async () => {

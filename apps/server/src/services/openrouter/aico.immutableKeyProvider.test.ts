@@ -2,10 +2,8 @@
  * Phase 2 — the managed-provider paths that only exist because CheapVibeCode's
  * keys are immutable, non-resetting and unrevokable.
  *
- * Every assertion here is about money that cannot be taken back: a key minted
- * on a guess can never be revoked, a forgotten carry-over re-grants spend that
- * was already used, and a baseline zeroed at a period boundary re-meters a
- * cycle that was already settled.
+ * Protect against unrecoverable key creation, duplicate carry-over and
+ * re-metering usage that has already been settled.
  */
 // @vitest-environment node
 import type { LobeChatDatabase } from '@lobechat/database';
@@ -36,13 +34,11 @@ import {
 import { CheapVibeCodeApiError } from '@/server/services/managedProvider/cheapvibecode';
 import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 
-// Read at call time by `KeyVaultsGateKeeper`, but the modules below are hoisted
-// above ordinary statements — so the stub has to be hoisted with them.
+// Hoist the test vault configuration with KeyVaultsGateKeeper.
 vi.hoisted(() => {
   process.env.KEY_VAULTS_SECRET ||= 'LA7n9k3JdEcbSgml2sxfw+4TV1AzaaFU5+R176aQz4s=';
 });
 
-// A mutable copy, so one describe block can turn `AICO_CVC_RESIZE_IN_PLACE` on.
 vi.mock('@/envs/aico', async (importOriginal) => {
   const actual = await importOriginal<{ aicoEnv: Record<string, unknown> }>();
   return { ...actual, aicoEnv: { ...actual.aicoEnv } };
@@ -793,6 +789,7 @@ describe('immutable-limit provider — member budgets', () => {
       provider.spend(created.keyId!, 3);
       await keys.syncMemberCycleUsage(member.id);
       await keys.disableMemberKey(member.id);
+      await orgModel.removeMember({ orgId: org.id, memberId: member.id });
       return { created, keys, member, org, orgModel, provider };
     };
 
@@ -1062,6 +1059,7 @@ describe('immutable-limit provider — member budgets', () => {
     provider.spend(created.keyId!, 3);
     await keys.disableMemberKey(member.id);
     const before = Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd);
+    await orgModel.removeMember({ orgId: org.id, memberId: member.id });
     await db.insert(aicoKeyOutbox).values({
       action: 'reclaim_member',
       nextAttemptAt: new Date(Date.now() - 1000),
@@ -1234,7 +1232,7 @@ describe('immutable-limit provider — member budgets', () => {
     expect(await processDueRenewals(db, { keyService: keys })).toEqual([]);
   });
 
-  it('AICO_FIX_R5_RENEWAL_LOCK=0 restores the unlocked renewal transaction', async () => {
+  it('a rollback of R5 cannot renew or refund an already closed grant', async () => {
     const flags = aicoEnv as { AICO_FIX_R5_RENEWAL_LOCK: boolean };
     flags.AICO_FIX_R5_RENEWAL_LOCK = false;
     try {
@@ -1259,7 +1257,9 @@ describe('immutable-limit provider — member budgets', () => {
 
       const [result] = await processDueRenewals(db, { keyService: keys });
 
-      expect(result?.status).toBe('funded');
+      expect(result?.status).toBe('failed');
+      expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('settled');
+      expect((await orgModel.getById(org.id))?.walletBalanceMicroUsd).toBe(usd(100));
     } finally {
       flags.AICO_FIX_R5_RENEWAL_LOCK = true;
     }

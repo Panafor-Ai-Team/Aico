@@ -462,6 +462,7 @@ export const videoRouter = router({
       // Step 2: Call model runtime to submit video generation task
       try {
         const modelRuntime = await initModelRuntimeFromDB(serverDB, userId, provider, wsId, {
+          videoTaskId: asyncTaskId,
           billingContext,
           modelId: toManagedGenerationModelId(resolvedModelId),
         });

@@ -9,6 +9,9 @@ import {
   memberBudgets,
   organizationMembers,
   organizations,
+  organizationTeamMembers,
+  organizationTeams,
+  orgUsageEvents,
   usageHolds,
   usageLogs,
   userWallets,
@@ -480,4 +483,99 @@ describe('AicoUsageLedgerModel aggregates and state', () => {
       }),
     ).toBeNull();
   });
+});
+
+it.each(['shadow', 'enforce'])(
+  'retains the authorization team and day through late %s settlement',
+  async (mode) => {
+    const { budget, subject } = await seedBudget();
+    await serverDB
+      .update(organizations)
+      .set({ reportingTimeZone: 'Asia/Tehran', reportingTimeZoneVersion: 1 })
+      .where(eq(organizations.id, budget.orgId));
+    const [source, destination] = await serverDB
+      .insert(organizationTeams)
+      .values(['A', 'B'].map((name) => ({ name, orgId: budget.orgId, slug: name })))
+      .returning();
+    await serverDB
+      .insert(organizationTeamMembers)
+      .values({ orgMemberId: budget.orgMemberId, teamId: source.id });
+    const params = holdParams({ billingSource: 'organization', captureAttribution: true, subject });
+    const id =
+      mode === 'shadow'
+        ? await ledger.recordShadowHold({ ...params, wouldRefuse: false, refuseReason: null })
+        : await placeOk(params);
+    const hold = await getHold(id);
+    expect(hold).toMatchObject({
+      teamId: source.id,
+      teamName: 'A',
+      budgetEpoch: 0,
+      reportingTimeZoneVersion: 1,
+      memberGeneration: 1,
+    });
+    expect(hold.reportingDate).toBe(
+      new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tehran' }).format(hold.authorizedAt!),
+    );
+    await serverDB
+      .update(organizationTeamMembers)
+      .set({ teamId: destination.id })
+      .where(eq(organizationTeamMembers.orgMemberId, budget.orgMemberId));
+    await serverDB
+      .update(organizations)
+      .set({ reportingTimeZone: 'America/New_York', reportingTimeZoneVersion: 2 })
+      .where(eq(organizations.id, budget.orgId));
+    await serverDB
+      .update(memberBudgets)
+      .set({ ledgerEpoch: 1, openHolds: 0, heldMicroUsd: 0 })
+      .where(eq(memberBudgets.id, budget.id));
+    await ledger.settleHold(id, {
+      reason: 'usage',
+      chargedRawMicroUsd: 100,
+      resolvedModelId: 'routed',
+    });
+    await ledger.settleHold(id, { reason: 'usage', chargedRawMicroUsd: 50 });
+    const logs = await serverDB.select().from(usageLogs).where(eq(usageLogs.holdId, id));
+    expect(logs).toHaveLength(1);
+    expect(await serverDB.select().from(orgUsageEvents)).toMatchObject([
+      {
+        holdId: id,
+        usageLogId: logs[0].id,
+        teamId: source.id,
+        budgetEpoch: 0,
+        mode,
+        outcome: 'usage',
+      },
+    ]);
+    expect(logs[0]).toMatchObject({
+      teamId: source.id,
+      teamName: 'A',
+      budgetId: budget.id,
+      budgetEpoch: 0,
+      memberGeneration: 1,
+      authorizedAt: hold.authorizedAt,
+      reportingDate: hold.reportingDate,
+      reportingTimeZoneVersion: 1,
+      modelId: 'routed',
+      requestedModelId: params.modelId,
+    });
+    expect((await getBudget(budget.id)).settledUsageMicroUsd).toBe(0);
+  },
+);
+
+it('rolls back a reservation when the actor and budget disagree and excludes personal calls', async () => {
+  const { subject, budget } = await seedBudget();
+  await expect(
+    ledger.placeHold(
+      holdParams({
+        billingSource: 'organization',
+        captureAttribution: true,
+        subject: { ...subject, userId: ownerId },
+      }),
+    ),
+  ).rejects.toThrow('INVALID_BILLING_SUBJECT');
+  expect((await getBudget(budget.id)).openHolds).toBe(0);
+  await seedWallet();
+  await placeOk({ captureAttribution: true });
+  await placeOk({ billingSource: 'organization', subject });
+  expect(await serverDB.select().from(orgUsageEvents)).toHaveLength(0);
 });

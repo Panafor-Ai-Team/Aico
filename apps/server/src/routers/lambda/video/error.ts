@@ -6,10 +6,12 @@ export const createVideoTaskSubmitError = (
   providerContentPolicyMessage?: string,
 ) => {
   if (error instanceof AicoManagedPolicyError) {
-    return new AsyncTaskError(
+    const taskError = new AsyncTaskError(
       AsyncTaskErrorType.InvalidProviderAPIKey,
       error.code || error.message || 'Billing or authorization error',
     );
+    if (error.quotaFailure) taskError.body.quotaFailure = error.quotaFailure;
+    return taskError;
   }
 
   return new AsyncTaskError(

@@ -2,14 +2,15 @@
 
 ## Cron / worker entrypoints
 
-| Job             | Interval      | Entrypoint                                                                      |
-| --------------- | ------------- | ------------------------------------------------------------------------------- |
-| Due renewals    | every 1–5 min | `GET /api/aico/cron/process-renewals` → `processDueRenewals(db)`                |
-| Key outbox      | every 1 min   | `GET /api/aico/cron/process-key-outbox` → `processKeyOutbox(db)`                |
-| Usage sync      | every 15 min  | sync active member keys                                                         |
-| Daily reconcile | daily         | full org usage vs OR usage                                                      |
-| Master monitor  | every 15 min  | update `aico_master_monitor_state`                                              |
-| Scheduled tasks | every 1 min   | `GET /api/aico/cron/dispatch-scheduled-tasks` → `dispatchDueScheduledTasks(db)` |
+| Job                    | Interval      | Entrypoint                                                                      |
+| ---------------------- | ------------- | ------------------------------------------------------------------------------- |
+| Due renewals           | every 1–5 min | `GET /api/aico/cron/process-renewals` → `processDueRenewals(db)`                |
+| Key outbox             | every 1 min   | `GET /api/aico/cron/process-key-outbox` → `processKeyOutbox(db)`                |
+| Usage sync             | every 15 min  | sync active member keys                                                         |
+| Daily reconcile        | daily         | full org usage vs OR usage                                                      |
+| Master monitor         | every 15 min  | update `aico_master_monitor_state`                                              |
+| Scheduled tasks        | every 1 min   | `GET /api/aico/cron/dispatch-scheduled-tasks` → `dispatchDueScheduledTasks(db)` |
+| Organization reporting | every 5 min   | `GET /api/aico/cron/org-reporting` → `runReportingJobs(db)`                     |
 
 Auth for Aico crons: `Authorization: Bearer $CRON_SECRET`.
 
@@ -23,6 +24,12 @@ Production runs every Aico job from the **`panachat` user's crontab** on the app
 */5 * * * *  aico-cron ledger-maintenance
 */15 * * * * aico-cron reconcile
 0 */6 * * *  aico-cron sync-openrouter-models
+```
+
+For the [organization rollout](./ORG_ARCHIVE_ROLLOUT.md), add this entry once the compatible server is live. Confirm the wrapper accepts the job name, rejects unauthenticated requests at the endpoint, and records successful expiration cleanup. Check the last successful run and queue age after two intervals. Keep cleanup active when reports are disabled.
+
+```cron
+*/5 * * * * /home/panachat/bin/aico-cron org-reporting
 ```
 
 **Still to add on the host (owner):** the scheduled-task sweep. Without it, agent tasks with a cron schedule ("do this tomorrow at 10:00", "every day at 9:00") are saved but never run, because the upstream trigger is a QStash Schedule that this deployment does not have.

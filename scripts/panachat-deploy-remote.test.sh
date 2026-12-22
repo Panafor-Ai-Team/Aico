@@ -217,11 +217,16 @@ grep -q 'Pruning untagged panachat images failed (ignored): .*already running' "
 (
   ROOT="$tmp/canary"
   mkdir -p "$ROOT/scripts"
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@"\n' > "$ROOT/scripts/panachat-backup.sh"
+  cat > "$ROOT/scripts/panachat-backup.sh" <<'BACKUP'
+#!/usr/bin/env bash
+printf '%s\n' "$@" "$PANACHAT_INFRA_ENV_FILE"
+BACKUP
   chmod +x "$ROOT/scripts/panachat-backup.sh"
   PANACHAT_ENV=canary run_backup > "$tmp/canary-args"
   grep -Fxq -- '--strict' "$tmp/canary-args" || fail "production pre-deploy backup must be strict"
-  PANACHAT_ENV=preview run_backup > "$tmp/preview-args"
+  grep -Fxq -- '/dev/null' "$tmp/canary-args" || fail "canary must reuse verified storage targets"
+  PANACHAT_ENV=preview PANACHAT_INFRA_ENV_FILE="$tmp/preview-env" run_backup > "$tmp/preview-args"
+  grep -Fxq -- "$tmp/preview-env" "$tmp/preview-args" || fail "preview must pass its own environment"
   if grep -Fxq -- '--strict' "$tmp/preview-args"; then fail "preview used production backup policy"; fi
 ) || fail "pre-deploy backup options"
 

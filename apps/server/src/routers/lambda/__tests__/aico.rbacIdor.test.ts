@@ -154,7 +154,7 @@ beforeEach(async () => {
       phone: '+989120000002',
       phoneNumberVerified: true,
     },
-    { email: 'member@rbac.test', id: memberId },
+    { email: 'member@rbac.test', emailVerified: true, id: memberId },
     { email: 'stranger@rbac.test', id: strangerId },
     { email: 'platform@rbac.test', id: platformId },
   ]);

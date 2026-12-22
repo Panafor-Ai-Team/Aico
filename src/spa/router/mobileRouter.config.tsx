@@ -390,6 +390,15 @@ export const mobileRoutes: RouteObject[] = [
       },
       {
         element: dynamicElement(
+          () => import('@/routes/(main)/org/[orgId]/me'),
+          'Mobile > Org > My quota',
+        ),
+        errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizations' }) },
+        path: 'org/:orgId/me',
+      },
+      {
+        element: dynamicElement(
           () => import('@/routes/(main)/org/[orgId]/members'),
           'Mobile > Org > Members',
         ),
@@ -397,6 +406,24 @@ export const mobileRoutes: RouteObject[] = [
         handle: { meta: routeMeta({ titleKey: 'navigation.organizationMembers' }) },
         path: 'org/:orgId/members',
       },
+      ...[
+        'org/:orgId/overview',
+        'org/:orgId/ai-manager',
+        'org/:orgId/teams',
+        'org/:orgId/teams/:teamId',
+        'org/:orgId/members/:memberId',
+        'org/:orgId/assistants',
+        'org/:orgId/finance',
+        'org/:orgId/settings',
+      ].map((path) => ({
+        element: dynamicElement(
+          () => import('@/routes/(main)/org/[orgId]'),
+          'Mobile > Org > Workspace',
+        ),
+        errorElement: <ErrorBoundary />,
+        handle: { meta: routeMeta({ titleKey: 'navigation.organizations' }) },
+        path,
+      })),
       {
         element: dynamicElement(
           () => import('@/routes/(main)/invite/[token]'),

@@ -21,7 +21,9 @@ import {
   PiTokenIcon,
   useAicoBillingSources,
 } from '@/features/AicoBilling';
+import { BillingSourceAmount } from '@/features/AicoBilling/BillingSourceAmount';
 import { FxTopupFields, type FxTopupFormValues } from '@/features/AicoBilling/FxTopupFields';
+import { useBillingSourceUnit } from '@/features/AicoBilling/useBillingSourceUnit';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
 import { buildPhoneVerifyRedirectUrl } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
@@ -150,6 +152,7 @@ export const AicoWallet = () => {
   );
 
   const { canSwitch, data: billingSources, isSelected, selectSource } = useAicoBillingSources();
+  const unitFor = useBillingSourceUnit(billingSources?.sources);
   const personalSource = billingSources?.sources.find(
     (source): source is AicoPersonalBillingSource => source.source === 'personal',
   );
@@ -242,11 +245,11 @@ export const AicoWallet = () => {
                       </Flexbox>
                       {selected ? <CheckIcon size={14} /> : null}
                     </Flexbox>
-                    <PiAmount
-                      estimated={source.remainingEstimated}
+                    <BillingSourceAmount
                       iconSize={18}
+                      source={source}
                       style={{ fontSize: 18 }}
-                      value={source.remainingPi}
+                      unit={unitFor(source)}
                     />
                     <Text style={{ fontSize: 12 }} type="secondary">
                       {t(resolveSourceKeyMessageKey(source))}

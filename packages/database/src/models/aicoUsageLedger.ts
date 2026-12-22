@@ -3,9 +3,12 @@ import { and, asc, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
 import {
   aicoLedgerState,
   type AicoLedgerStateItem,
+  memberBudgetCycles,
   memberBudgets,
   type NewAicoLedgerState,
   organizations,
+  orgGrantEvents,
+  orgUsageEvents,
   type UsageHoldItem,
   usageHolds,
   usageLogs,
@@ -19,6 +22,12 @@ import {
   currentCycleLimitMicroUsd,
   cycleRemainingMicroUsd,
 } from '../utils/aicoMoney';
+import type { OrgAssistantContext } from './organization/assistants';
+import {
+  readAuthorization,
+  recordAuthorization,
+  settlementAttribution,
+} from './organization/attribution';
 
 /**
  * Hold-and-settle usage ledger for managed traffic.
@@ -73,6 +82,7 @@ export type HoldRefusal =
 
 export interface PlaceHoldParams {
   billingSource: 'organization' | 'personal';
+  captureAttribution?: boolean;
   estInputTokens: number;
   /** Raw micro-USD; the budget hold is this with `multiplierBp` applied. */
   holdRawMicroUsd: number;
@@ -83,9 +93,12 @@ export interface PlaceHoldParams {
   /** Platform multiplier in force at hold time. */
   multiplierBp: number;
   operation: HoldOperation;
+  orgAssistant?: OrgAssistantContext;
   pricedModelId: string | null;
+  requestedModelId?: string;
   subject: HoldSubject;
   ttlSeconds: number;
+  videoTaskId?: string;
 }
 
 export interface SettleTokens {
@@ -196,6 +209,7 @@ export class AicoUsageLedgerModel {
             and(
               eq(memberBudgets.id, subject.budgetId),
               eq(memberBudgets.orgMemberId, subject.orgMemberId),
+              eq(memberBudgets.orgId, subject.orgId),
               eq(memberBudgets.isActive, true),
               eq(memberBudgets.renewalStatus, 'active'),
               lt(memberBudgets.openHolds, maxOpen),
@@ -210,15 +224,18 @@ export class AicoUsageLedgerModel {
         budgetEpoch = rows[0].ledgerEpoch;
       }
 
+      const snapshot = params.captureAttribution ? await readAuthorization(tx, params) : null;
       const [hold] = await tx
         .insert(usageHolds)
         .values({
           ...this.holdRowValues(params, holdRaw, holdBilled),
+          ...snapshot,
           budgetEpoch,
           mode: 'enforce',
         })
         .returning({ id: usageHolds.id });
 
+      if (snapshot) await recordAuthorization(tx, hold.id, params.subject, snapshot, 'enforce');
       return { holdId: hold.id, ok: true };
     });
   };
@@ -232,16 +249,29 @@ export class AicoUsageLedgerModel {
   ): Promise<string> => {
     const holdRaw = nonNegInt(params.holdRawMicroUsd);
     const holdBilled = applyMultiplierMicroUsd(holdRaw, params.multiplierBp);
-    const [hold] = await this.db
-      .insert(usageHolds)
-      .values({
-        ...this.holdRowValues(params, holdRaw, holdBilled),
-        mode: 'shadow',
-        refuseReason: params.refuseReason,
-        wouldRefuse: params.wouldRefuse,
-      })
-      .returning({ id: usageHolds.id });
-    return hold.id;
+    return this.db.transaction(async (tx) => {
+      const snapshot = params.captureAttribution ? await readAuthorization(tx, params) : null;
+      const [hold] = await tx
+        .insert(usageHolds)
+        .values({
+          ...this.holdRowValues(params, holdRaw, holdBilled),
+          ...snapshot,
+          mode: 'shadow',
+          refuseReason: params.refuseReason,
+          wouldRefuse: params.wouldRefuse,
+        })
+        .returning({ id: usageHolds.id });
+      if (snapshot)
+        await recordAuthorization(
+          tx,
+          hold.id,
+          params.subject,
+          snapshot,
+          'shadow',
+          params.videoTaskId,
+        );
+      return hold.id;
+    });
   };
 
   /**
@@ -561,6 +591,34 @@ export class AicoUsageLedgerModel {
         })
         .where(eq(memberBudgets.id, hold.budgetId));
     }
+    if (hold.budgetId && hold.budgetEpoch !== null && hold.orgMemberId) {
+      const [cycle] = await tx
+        .select({ generation: memberBudgetCycles.generation })
+        .from(memberBudgetCycles)
+        .where(
+          and(
+            eq(memberBudgetCycles.orgId, budget.orgId),
+            eq(memberBudgetCycles.orgMemberId, hold.orgMemberId),
+            eq(memberBudgetCycles.budgetId, hold.budgetId),
+            eq(memberBudgetCycles.epoch, hold.budgetEpoch),
+          ),
+        );
+      if (cycle)
+        await tx
+          .insert(orgGrantEvents)
+          .values({
+            orgId: budget.orgId,
+            orgMemberId: hold.orgMemberId,
+            generation: cycle.generation,
+            budgetId: hold.budgetId,
+            epoch: hold.budgetEpoch,
+            sourceId: hold.id,
+            kind: 'late-charge',
+            amount: Math.min(chargedBilled, holdBilled),
+            teamId: hold.teamId,
+          })
+          .onConflictDoNothing();
+    }
     if (credit <= 0) return result;
 
     // Budget row first (held since the settle update), then the org: the order
@@ -637,9 +695,10 @@ export class AicoUsageLedgerModel {
 
     // Every settled call leaves one priced `usage_logs` row, in both modes: this
     // is the per-request cost trail.
-    await tx
+    const [log] = await tx
       .insert(usageLogs)
       .values({
+        ...settlementAttribution(hold),
         billingSource: hold.billingSource,
         completionTokens: nonNegInt(tokens?.completion),
         costMicroUsd: chargedBilled,
@@ -656,7 +715,19 @@ export class AicoUsageLedgerModel {
         totalTokens: nonNegInt(tokens?.total),
         userId: hold.userId,
       })
-      .onConflictDoNothing({ target: usageLogs.holdId });
+      .onConflictDoNothing({ target: usageLogs.holdId })
+      .returning({ id: usageLogs.id });
+    if (hold.orgId && hold.authorizedAt && log) {
+      await tx
+        .update(orgUsageEvents)
+        .set({
+          completedAt: sql`clock_timestamp()`,
+          outcome: params.reason,
+          resolvedModelId: params.resolvedModelId ?? null,
+          usageLogId: log.id,
+        })
+        .where(and(eq(orgUsageEvents.holdId, hold.id), eq(orgUsageEvents.orgId, hold.orgId)));
+    }
 
     if (hold.mode !== 'enforce') return { settled: true };
 

@@ -1,8 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { schemaFiles } from '../migrateServerDB/schemaFiles';
 import { readJournal } from './migrationLedger';
 
 /**
@@ -15,9 +17,7 @@ import { readJournal } from './migrationLedger';
 const repoRoot = path.join(__dirname, '../..');
 const read = (file: string) => readFileSync(path.join(repoRoot, file), 'utf8');
 
-const aicoTables = [
-  ...read('packages/database/src/schemas/aicoOrganization.ts').matchAll(/pgTable\(\s*'([a-z_]+)'/g),
-].map((match) => match[1]);
+const { aico, main, tables: aicoTables } = schemaFiles(repoRoot);
 
 /** Statement targets: CREATE/ALTER/DROP TABLE, INSERT INTO, UPDATE, DELETE FROM, INDEX … ON, REFERENCES. */
 const touchesTable = (sql: string, table: string) =>
@@ -27,6 +27,48 @@ const touchesTable = (sql: string, table: string) =>
   ).test(sql);
 
 describe('migration layout', () => {
+  it('assigns the declaring files exclusively to the Aico journal and exports each one', () => {
+    expect(main.length).toBeGreaterThan(0);
+    expect(main.some((file) => file.includes(path.sep + 'aico' + path.sep))).toBe(false);
+    const barrel = read('packages/database/src/schemas/aicoOrganization.ts');
+    for (const file of aico) {
+      expect(main).not.toContain(file);
+      const module = path
+        .relative(path.join(repoRoot, 'packages/database/src/schemas'), file)
+        .split(path.sep)
+        .join('/')
+        .replace(/\.ts$/, '');
+      expect(barrel).toContain(`export * from './${module}'`);
+    }
+    for (const name of ['index.ts', 'aicoOrganization.ts']) {
+      expect([...main, ...aico]).not.toContain(
+        path.join(repoRoot, 'packages/database/src/schemas', name),
+      );
+    }
+  });
+
+  it('rejects missing and duplicate declarations, ignoring helpers, fixtures and tests', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'schema-discovery-'));
+    try {
+      const folder = path.join(root, 'packages/database/src/schemas/aico');
+      mkdirSync(path.join(folder, 'nested'), { recursive: true });
+      mkdirSync(path.join(folder, '__fixtures__'));
+      const table = "export const sample = pgTable('sample', {});";
+      for (const file of ['index.ts', 'sample.test.ts', '__fixtures__/table.ts']) {
+        writeFileSync(path.join(folder, file), table);
+      }
+      writeFileSync(path.join(folder, 'types.ts'), 'export type Value = string;');
+      expect(() => schemaFiles(root)).toThrow(/No Aico/);
+      const leaf = path.join(folder, 'nested/sample.ts');
+      writeFileSync(leaf, table);
+      expect(schemaFiles(root)).toEqual({ aico: [leaf], main: [], tables: ['sample'] });
+      writeFileSync(path.join(folder, 'another.ts'), table);
+      expect(() => schemaFiles(root)).toThrow(/Duplicate Aico table: sample/);
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+
   it('finds the Aico tables', () => {
     expect(aicoTables.length).toBeGreaterThan(20);
     expect(aicoTables).toEqual(expect.arrayContaining(['wallet_transactions', 'organizations']));

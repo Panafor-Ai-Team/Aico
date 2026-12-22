@@ -10,10 +10,13 @@ import {
   type SettleParams,
   type SettleTokens,
 } from '@/database/models/aicoUsageLedger';
+import type { OrgAssistantContext } from '@/database/models/organization/assistants';
 import type { LobeChatDatabase } from '@/database/type';
 import { applyMultiplierMicroUsd } from '@/database/utils/aicoMoney';
+import { aicoEnv } from '@/envs/aico';
 
 import { AicoManagedPolicyError, type ManagedExecutionContext } from '../managedPolicy';
+import { linkOrganizationTurn } from '../org/usageTurnLinks';
 import { sendSecurityAlert } from '../securityAlert';
 import { getCachedUsageMultiplierBp } from '../usageMultiplier';
 import { getLedgerConfig, type LedgerConfig } from './config';
@@ -33,6 +36,7 @@ import {
   rawCostMicroUsd,
   resolveChatRates,
 } from './pricing';
+import { createProviderUsageHooks } from './providerUsageHooks';
 
 export interface ManagedBillingDeps {
   assertPlatformCapacity: typeof assertPlatformCapacity;
@@ -108,7 +112,7 @@ const policyError = (code: string) =>
 /**
  * Hold-and-settle metering for one managed runtime. Every call reserves its
  * worst case before it reaches the upstream and settles when it ends; a hold
- * that never settles is charged in full at expiry. Returns undefined when the
+ * that never settles is charged in full at expiry. Only organization activity is recorded when the
  * ledger is off.
  */
 export const createManagedBillingHooks = (params: {
@@ -116,9 +120,28 @@ export const createManagedBillingHooks = (params: {
   db: LobeChatDatabase;
   deps?: Partial<ManagedBillingDeps>;
   gate: LedgerGate;
+  orgAssistant?: OrgAssistantContext;
+  orgTurnId?: string;
+  videoTaskId?: string;
 }): ModelRuntimeHooks | undefined => {
   const { authorized, db, gate } = params;
-  if (gate.mode === 'off') return undefined;
+  const captureAttribution =
+    authorized.billing.source === 'organization' && aicoEnv.AICO_ORG_USAGE_ATTRIBUTION;
+  const { orgAssistant } = params;
+  if (
+    orgAssistant &&
+    (gate.mode !== 'enforce' ||
+      !captureAttribution ||
+      !aicoEnv.AICO_ORG_WORKSPACE ||
+      !aicoEnv.AICO_ORG_ASSISTANT_RUNS ||
+      authorized.orgId !== orgAssistant.orgId ||
+      authorized.orgMemberId !== orgAssistant.memberId)
+  )
+    throw new Error('ASSISTANT_UNAVAILABLE');
+  if (gate.mode === 'off')
+    return captureAttribution
+      ? createProviderUsageHooks(db, authorized, params.videoTaskId)
+      : undefined;
 
   const deps: ManagedBillingDeps = {
     assertPlatformCapacity,
@@ -161,6 +184,24 @@ export const createManagedBillingHooks = (params: {
   const refusalError = (refusal: HoldRefusal) => {
     switch (refusal.reason) {
       case 'funds': {
+        if (
+          isOrg &&
+          !orgAssistant &&
+          authorized.orgId &&
+          authorized.orgMemberId &&
+          authorized.memberGeneration
+        ) {
+          return new AicoManagedPolicyError(
+            'MEMBER_BUDGET_UNFUNDED',
+            ChatErrorType.InvalidUserKey,
+            {
+              userId: authorized.userId,
+              orgId: authorized.orgId,
+              memberId: authorized.orgMemberId,
+              generation: authorized.memberGeneration,
+            },
+          );
+        }
         return policyError(isOrg ? 'MEMBER_BUDGET_UNFUNDED' : 'PERSONAL_FUNDS_UNAVAILABLE');
       }
       case 'concurrency': {
@@ -268,6 +309,10 @@ export const createManagedBillingHooks = (params: {
         multiplierBp: platformBp,
         operation,
         pricedModelId: rates.pricedModelId,
+        captureAttribution,
+        videoTaskId: operation === 'video' ? params.videoTaskId : undefined,
+        orgAssistant,
+        requestedModelId: authorized.modelId,
         subject: holdSubject,
         ttlSeconds: cfg.holdTtlSeconds,
       });
@@ -343,6 +388,10 @@ export const createManagedBillingHooks = (params: {
         operation,
         pricedModelId: rates?.pricedModelId ?? null,
         refuseReason,
+        captureAttribution,
+        videoTaskId: operation === 'video' ? params.videoTaskId : undefined,
+        orgAssistant,
+        requestedModelId: authorized.modelId,
         subject: holdSubject,
         ttlSeconds: cfg.holdTtlSeconds,
         wouldRefuse: Boolean(refuseReason),
@@ -378,6 +427,27 @@ export const createManagedBillingHooks = (params: {
       ? await placeEnforce({ ...args, rates: args.rates })
       : await placeShadow(args);
     if (handle) handles.set(args.payload, handle);
+    if (
+      handle &&
+      enforce &&
+      captureAttribution &&
+      args.operation === 'chat' &&
+      !orgAssistant &&
+      params.orgTurnId &&
+      authorized.orgId &&
+      authorized.orgMemberId &&
+      aicoEnv.AICO_ORG_WORKSPACE &&
+      aicoEnv.AICO_ORG_CLASSIFIER_ENABLED
+    ) {
+      // Analytics failures never reject, delay, or retry a billable call.
+      void linkOrganizationTurn(db, {
+        holdId: handle.holdId,
+        turnId: params.orgTurnId,
+        userId: authorized.userId,
+        orgId: authorized.orgId,
+        orgMemberId: authorized.orgMemberId,
+      }).catch(() => console.warn('[org-usage] Turn link unavailable'));
+    }
     return handle;
   };
 

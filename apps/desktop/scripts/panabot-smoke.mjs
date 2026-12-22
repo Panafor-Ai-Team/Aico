@@ -148,6 +148,7 @@ const workflowQuestionSteps = ['Get the reporting period.', 'Summarize the selec
 const workflowAnswer = 'Quarter four';
 const workflowQuestionResult = 'Period selected: Quarter four.';
 const organizationName = 'Demo organization';
+const demoOrg = { id: 'personal', name: organizationName, slug: 'demo-organization' };
 let firstChatWalletReads;
 let finishStream;
 let finishWalletReply;
@@ -517,9 +518,7 @@ const gateway = createServer(async (req, res) => {
         runtimeProviderId: 'openrouter',
       },
       'aicoBilling.getMyUsage': usageStatement,
-      'organization.getMine': [
-        { id: 'personal', name: organizationName, slug: 'demo-organization', status: 'active' },
-      ],
+      'organization.getMine': [{ ...demoOrg, myRole: 'member', status: 'active' }],
       'organization.getMyAllowedModels': { modelIds: [defaultModel, paidModel] },
       'connector.list': githubRepositories
         ? [
@@ -635,8 +634,8 @@ const gateway = createServer(async (req, res) => {
             {
               hasManagedKey: true,
               isActive: true,
-              organizationId: 'personal',
-              organizationName: 'Demo organization',
+              organizationId: demoOrg.id,
+              organizationName: demoOrg.name,
               remainingMicroUsd: organizationMicroUsd,
               remainingPi: organizationMicroUsd,
               remainingUsd: '0.000350',

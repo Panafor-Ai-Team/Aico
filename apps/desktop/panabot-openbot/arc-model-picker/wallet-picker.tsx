@@ -19,11 +19,16 @@ export interface WalletSelection {
 const key = (wallet: WorkspaceWallet) =>
   wallet.organizationId === null ? 'personal' : `organization/${wallet.organizationId}`;
 
-function WalletAmount({ amount }: { amount: string }) {
+type Balance = NonNullable<WorkspaceWallet['balance']>;
+const amountLabel = ({ amount, unit }: Balance) => (unit === 'usd' ? amount : amount + ' π');
+
+function WalletAmount({ balance }: { balance: Balance }) {
   return (
-    <bdi data-wallet-balance className={styles.walletAmount} dir="ltr" title={amount}>
-      <span>{amount}</span>
-      <img alt="" draggable={false} height={14} src="./assets/pi-token.webp" width={14} />
+    <bdi data-wallet-balance className={styles.walletAmount} dir="ltr" title={amountLabel(balance)}>
+      <span>{balance.amount}</span>
+      {balance.unit === 'pi' && (
+        <img alt="" draggable={false} height={14} src="./assets/pi-token.webp" width={14} />
+      )}
     </bdi>
   );
 }
@@ -51,7 +56,7 @@ export function WalletPicker({
         : undefined;
   const description = ({ balance }: WorkspaceWallet) =>
     balance
-      ? [balance.amount + ' π', status(balance)].filter(Boolean).join(' · ')
+      ? [amountLabel(balance), status(balance)].filter(Boolean).join(' · ')
       : loading
         ? copy.walletBalanceLoading
         : copy.walletBalanceUnavailable;
@@ -69,7 +74,7 @@ export function WalletPicker({
         <bdi data-wallet-name className={styles.triggerName}>
           {selected.label}
         </bdi>
-        {selected.balance && <WalletAmount amount={selected.balance.amount} />}
+        {selected.balance && <WalletAmount balance={selected.balance} />}
         <ChevronDown aria-hidden className={styles.chevron} />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
@@ -97,7 +102,7 @@ export function WalletPicker({
                     {option.label}
                   </bdi>
                 </span>
-                {option.balance && <WalletAmount amount={option.balance.amount} />}
+                {option.balance && <WalletAmount balance={option.balance} />}
                 <span aria-hidden className={styles.walletCheckSlot}>
                   <DropdownMenu.ItemIndicator asChild>
                     <Check size={14} />

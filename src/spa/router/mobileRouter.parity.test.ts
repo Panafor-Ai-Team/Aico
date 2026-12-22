@@ -47,6 +47,32 @@ const desktopUrls = [...new Set(collectLeafPatterns(mainAreaMetaRoutes).map(toSa
   .sort();
 
 describe('mobile router parity with the desktop main area', () => {
+  it('resolves the personal quota page outside workspace routes', () => {
+    for (const routes of [mainAreaMetaRoutes, mobileRoutes]) {
+      expect(resolvedPattern(routes, '/org/team-account/me')).toBe('org/:orgId/me');
+      expect(resolvedPattern(routes, '/acme/org/team-account/me')).not.toContain('org/:orgId/me');
+    }
+  });
+
+  it.each([
+    'overview',
+    'ai-manager',
+    'teams',
+    'teams/:teamId',
+    'members/:memberId',
+    'assistants',
+    'finance',
+    'settings',
+    'members',
+  ])('resolves only personal organization routes for %s', (segment) => {
+    const url = '/org/demo/' + segment.replace(/:[a-z]+/i, 'record');
+    for (const routes of [mainAreaMetaRoutes, mobileRoutes]) {
+      expect(resolvedPattern(routes, url)).toBe('org/:orgId/' + segment);
+      expect(resolvedPattern(routes, '/acme' + url)).not.toContain('org/:orgId/');
+      expect(resolvedPattern(routes, '/invite/sample')).toBe('invite/:token');
+    }
+  });
+
   it('covers a meaningful slice of the desktop tree', () => {
     expect(desktopUrls.length).toBeGreaterThan(150);
   });

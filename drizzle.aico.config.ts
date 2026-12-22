@@ -1,10 +1,12 @@
 import * as dotenv from 'dotenv';
 import type { Config } from 'drizzle-kit';
 
+import { schemaFiles } from './scripts/migrateServerDB/schemaFiles';
+
 dotenv.config();
 
 /**
- * Aico's own tables (`aicoOrganization.ts`) and their journal. Generate with
+ * Aico's own tables (`schemas/aico/`) and their journal. Generate with
  * `bun run db:generate:aico`; never add Aico migrations to `packages/database/migrations`,
  * which stays upstream-shaped so upstream's journal can be merged verbatim.
  * Timestamp prefixes keep new Aico files from looking like upstream index numbers.
@@ -16,6 +18,6 @@ export default {
   dialect: 'postgresql',
   migrations: { prefix: 'timestamp' },
   out: './packages/database/migrations-aico',
-  schema: './packages/database/src/schemas/aicoOrganization.ts',
+  schema: schemaFiles(process.cwd()).aico,
   strict: true,
 } satisfies Config;

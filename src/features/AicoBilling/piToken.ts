@@ -1,4 +1,5 @@
 import {
+  usdFromMicroUsd,
   WALLET_TOKENS_PER_MICRO_USD,
   WALLET_TOKENS_PER_USD,
   walletTokensFromMicroUsd,
@@ -97,7 +98,7 @@ export const piTokensToBilledUsdString = (pi: number): string | null => {
 };
 
 /** Match the server's whole-microdollar conversion for a toman top-up. */
-export const previewPiFromToman = (toman?: number, tomanPerUsd?: number): string => {
+const previewMicroFromToman = (toman?: number, tomanPerUsd?: number) => {
   if (
     !toman ||
     !tomanPerUsd ||
@@ -106,9 +107,18 @@ export const previewPiFromToman = (toman?: number, tomanPerUsd?: number): string
     !Number.isSafeInteger(toman) ||
     !Number.isSafeInteger(tomanPerUsd)
   )
-    return '—';
-  const microUsd = (BigInt(toman) * 1_000_000n) / BigInt(tomanPerUsd);
-  return formatPiTokens(walletTokensFromMicroUsd(microUsd));
+    return;
+  return (BigInt(toman) * 1_000_000n) / BigInt(tomanPerUsd);
+};
+
+export const previewPiFromToman = (toman?: number, tomanPerUsd?: number): string => {
+  const micro = previewMicroFromToman(toman, tomanPerUsd);
+  return micro === undefined ? '—' : formatPiTokens(walletTokensFromMicroUsd(micro));
+};
+
+export const previewUsdFromToman = (toman?: number, tomanPerUsd?: number): string => {
+  const micro = previewMicroFromToman(toman, tomanPerUsd);
+  return micro === undefined ? '—' : usdFromMicroUsd(micro);
 };
 
 export const previewPiFromUsd = (usd?: number): string =>

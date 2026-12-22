@@ -1,4 +1,5 @@
 import {
+  type CreditUnit,
   DEFAULT_PROVIDER,
   groupModelsByCompany,
   isCvcModelId,
@@ -9,6 +10,7 @@ import type { Pricing, PricingUnit, PricingUnitName } from 'model-bank';
 
 import {
   formatPiAmount,
+  formatProviderCostUsd,
   formatTokenCoefficient,
   isolateLtr,
   rawUsdToPiTokens,
@@ -136,8 +138,17 @@ const unitRate = (
 export type TeamModelCost =
   | { input: string; kind: 'chat-split'; output: string }
   | { coefficient: string; kind: 'chat-single' }
-  | { kind: 'per-image'; piAmount: string }
-  | { kind: 'per-video'; piAmount: string };
+  | { kind: 'per-image' | 'per-video'; piAmount: string }
+  | { kind: 'per-image' | 'per-video'; usdAmount: string };
+
+const mediaCost = (
+  kind: 'per-image' | 'per-video',
+  rate: number,
+  unit: CreditUnit,
+): TeamModelCost =>
+  unit === 'usd'
+    ? { kind, usdAmount: formatProviderCostUsd(rate) }
+    : { kind, piAmount: formatPiAmount(rawUsdToPiTokens(rate)) };
 
 /**
  * Plain-text chat coefficient label (`×4`, `↑×1 ↓×4`) for surfaces that render
@@ -153,12 +164,13 @@ export const formatCoefficientLabel = (cost: TeamModelCost): string | null => {
 /**
  * What the org admin pays when a team uses this model, in the same convention
  * as the site's model picker: chat shows the CVC usage coefficient (×),
- * image/video shows the π amount per item. Null when the catalog has no usable
+ * image/video shows the viewer's amount per item. Null when the catalog has no usable
  * price for the model.
  */
 export const getTeamModelCost = (
   model: TeamCatalogModel,
   locale?: string,
+  unit: CreditUnit = 'pi',
 ): TeamModelCost | null => {
   const type = teamModelType(model);
   // Embedding infra has per-token input pricing but no per-team cost meaning —
@@ -169,14 +181,14 @@ export const getTeamModelCost = (
       positiveRate(model.approximatePricePerImage) ??
       positiveRate(model.pricing?.approximatePricePerImage) ??
       unitRate(model.pricing, 'imageGeneration');
-    return rate ? { kind: 'per-image', piAmount: formatPiAmount(rawUsdToPiTokens(rate)) } : null;
+    return rate ? mediaCost('per-image', rate, unit) : null;
   }
   if (type === 'video') {
     const rate =
       positiveRate(model.approximatePricePerVideo) ??
       positiveRate(model.pricing?.approximatePricePerVideo) ??
       unitRate(model.pricing, 'videoGeneration');
-    return rate ? { kind: 'per-video', piAmount: formatPiAmount(rawUsdToPiTokens(rate)) } : null;
+    return rate ? mediaCost('per-video', rate, unit) : null;
   }
   const input = unitRate(model.pricing, 'textInput');
   if (!input) return null;

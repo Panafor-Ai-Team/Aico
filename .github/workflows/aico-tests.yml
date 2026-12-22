@@ -27,6 +27,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Verify organization rollout settings on both app slots
+        run: bash scripts/panachat-org-workspace.test.sh
+
       - name: Setup environment
         uses: ./.github/actions/setup-env
 

@@ -1,11 +1,11 @@
-import { isCvcModelId } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 import { eq } from 'drizzle-orm';
 import { escapeAttribute, escapeText } from 'entities';
 import { z } from 'zod';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
-import { OrganizationModel } from '@/database/models/organization';
+import type { OrganizationModel } from '@/database/models/organization';
+import { grantIdentity, readWorkspaceScope } from '@/database/models/organization/governance';
 import { aicoKeyOutbox, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -15,12 +15,12 @@ import {
   usdDecimalStringToMicro,
   walletChangeMicroUsd,
 } from '@/database/utils/aicoMoney';
+import { aicoEnv } from '@/envs/aico';
 import { appEnv } from '@/envs/app';
 import { normalizeIranianPhoneNumber } from '@/libs/better-auth/phone';
-import { authedProcedure, router } from '@/libs/trpc/lambda';
-import { serverDatabase } from '@/libs/trpc/lambda/middleware';
+import { router } from '@/libs/trpc/lambda';
 import { isSharedInferenceKey } from '@/server/services/aico/ledger/config';
-import { isLedgerAuthoritative } from '@/server/services/aico/ledger/state';
+import { assistantRunsEnabled } from '@/server/services/aico/org/assistantRuntime';
 import {
   executeOrgBudgetSweep,
   previewOrgBudgetSweep,
@@ -29,10 +29,24 @@ import {
 } from '@/server/services/aico/orgBudgetSweep';
 import { piFromBilledMicro, signedPiFromBilledMicro } from '@/server/services/aico/piToken';
 import { recordAicoSecurityEvent } from '@/server/services/aico/securityAudit';
+import { readOwnQuota } from '@/server/services/auth/orgScope';
 import { EmailService } from '@/server/services/email';
 import { isManagedKeyCapacityError } from '@/server/services/managedProvider/cheapvibecode';
 import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 import { SmsService } from '@/server/services/sms';
+
+import { assistantProcedures } from './organization/assistants';
+import { orgProcedure, requireOrgManager } from './organization/procedure';
+import { quotaFailureProcedures } from './organization/quotaFailure';
+import { reportingProcedures } from './organization/reporting';
+import { revokeBudget } from './organization/revoke';
+import { teamProcedures } from './organization/teams';
+import {
+  removeAndDisable,
+  workspaceFundingEnabled,
+  workspaceLedgerReady,
+  workspaceProcedures,
+} from './organization/workspace';
 
 const INVITE_EXPIRY_DAYS = 3;
 
@@ -76,28 +90,6 @@ const requireVerifiedPhone = async (serverDB: LobeChatDatabase, userId: string) 
   return user;
 };
 
-const orgProcedure = authedProcedure.use(serverDatabase).use(async ({ ctx, next }) => {
-  return next({
-    ctx: {
-      organizationModel: new OrganizationModel(ctx.serverDB),
-    },
-  });
-});
-
-const requireOrgManager = async (
-  model: OrganizationModel,
-  userId: string,
-  orgId: string,
-): Promise<'owner' | 'admin'> => {
-  const isPlatform = await model.isPlatformAdmin(userId);
-  if (isPlatform) return 'owner';
-
-  const role = await model.getMemberRole(userId, orgId);
-  if (role === 'owner' || role === 'admin') return role;
-
-  throw new TRPCError({ code: 'FORBIDDEN', message: 'Not an organization manager' });
-};
-
 /** Owner-only gate — platform admins cannot soft-delete orgs via this path. */
 const requireOrgOwner = async (
   model: OrganizationModel,
@@ -139,6 +131,19 @@ const requireMemberInOrg = async (model: OrganizationModel, orgId: string, orgMe
 
 const mapInviteError = (error: unknown): never => {
   const message = error instanceof Error ? error.message : 'INVITE_FAILED';
+  if (['INVITER_NO_LONGER_AUTHORIZED', 'MEMBER_NOT_ACTIVE'].includes(message))
+    throw new TRPCError({ code: 'FORBIDDEN', message });
+  if (
+    [
+      'TEAM_NOT_FOUND',
+      'DEFAULT_TEAM_MISSING',
+      'TEAM_SEATS_EXCEEDED',
+      'INVALID_AMOUNT',
+      'INVITE_DISABLED',
+      'ASSISTANT_UNAVAILABLE',
+    ].includes(message)
+  )
+    throw new TRPCError({ code: 'BAD_REQUEST', message });
   const code =
     message === 'INVITE_NOT_FOUND' || message === 'INVITE_EXPIRED'
       ? 'NOT_FOUND'
@@ -149,7 +154,10 @@ const mapInviteError = (error: unknown): never => {
         : message === 'INVITE_IDENTIFIER_MISMATCH' || message === 'INVITE_NOT_PENDING'
           ? 'BAD_REQUEST'
           : 'INTERNAL_SERVER_ERROR';
-  throw new TRPCError({ code, message });
+  throw new TRPCError({
+    code,
+    message: code === 'INTERNAL_SERVER_ERROR' ? 'INVITE_FAILED' : message,
+  });
 };
 
 export const organizationRouter = router({
@@ -199,8 +207,20 @@ export const organizationRouter = router({
       return { id: org.id, name: org.name, publicCode: org.publicCode, slug: org.slug };
     }),
 
+  getMyQuota: orgProcedure
+    .input(z.object({ orgId: z.string().min(1) }).strict())
+    .query(async ({ ctx, input }) => readOwnQuota(ctx.serverDB, ctx.userId, input.orgId)),
+
   getMine: orgProcedure.query(async ({ ctx }) => {
-    return ctx.organizationModel.listForUser(ctx.userId, { includeSuspended: true });
+    const mine = await ctx.organizationModel.listForUser(ctx.userId, { includeSuspended: true });
+    return mine.map(({ id, name, slug, myRole, status, publicCode }) => ({
+      id,
+      name,
+      slug,
+      myRole,
+      status,
+      publicCode,
+    }));
   }),
 
   /**
@@ -229,9 +249,10 @@ export const organizationRouter = router({
     .input(z.object({ orgId: z.string().min(1) }))
     .query(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      const [members, invites] = await Promise.all([
+      const [members, invites, teams] = await Promise.all([
         ctx.organizationModel.listMembersWithPublicCodes(input.orgId),
         ctx.organizationModel.listPendingInvites(input.orgId),
+        aicoEnv.AICO_ORG_WORKSPACE ? ctx.organizationModel.listTeams(input.orgId) : [],
       ]);
       return {
         // Never leak raw invite tokens through a list endpoint — only the
@@ -239,6 +260,10 @@ export const organizationRouter = router({
         invites: invites.map((i) => ({
           expiresAt: i.expiresAt.toISOString(),
           id: i.id,
+          targetTeamId: i.targetTeamId,
+          teamName: teams.find((t) => t.id === i.targetTeamId)?.name ?? null,
+          promisedAmountMicroUsd: i.promisedAmountMicroUsd,
+          promisedPeriod: i.promisedPeriod,
           identifierType: i.identifierType,
           identifierValue: i.identifierValue,
           role: i.role,
@@ -258,13 +283,34 @@ export const organizationRouter = router({
           phone: z.string().min(8).max(32).optional(),
           publicUserId: z.string().min(3).max(64).optional(),
           role: z.enum(['admin', 'member']).default('member'),
+          targetTeamId: z.string().min(1).optional(),
+          promisedAmountMicroUsd: z
+            .number()
+            .int()
+            .positive()
+            .max(Number.MAX_SAFE_INTEGER)
+            .optional(),
+          promisedPeriod: z.enum(['daily', 'weekly', 'monthly']).optional(),
+          assistantIds: z.array(z.string().uuid()).max(20).optional(),
         })
         .refine((v) => Boolean(v.identifierValue || v.email || v.phone || v.publicUserId), {
           message: 'INVITE_IDENTIFIER_REQUIRED',
         }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
+      if (!aicoEnv.AICO_ORG_WORKSPACE)
+        await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
+      else await readWorkspaceScope(ctx.serverDB, input.orgId, ctx.userId).catch(mapInviteError);
+      if (
+        (input.promisedAmountMicroUsd || input.promisedPeriod) &&
+        !(await workspaceFundingEnabled(ctx.serverDB))
+      )
+        throw new TRPCError({ code: 'FORBIDDEN' });
+      if (
+        input.assistantIds?.length &&
+        (!assistantRunsEnabled() || !(await workspaceLedgerReady(ctx.serverDB)))
+      )
+        throw new TRPCError({ code: 'FORBIDDEN' });
 
       const identifierType: 'email' | 'phone' | 'public_user_id' =
         input.identifierType ??
@@ -293,13 +339,19 @@ export const organizationRouter = router({
         throw new TRPCError({ code: 'FORBIDDEN', message: 'Organization is suspended' });
       }
 
-      const invite = await ctx.organizationModel.createInvite({
-        identifierType,
-        identifierValue,
-        invitedByUserId: ctx.userId,
-        orgId: input.orgId,
-        role: input.role,
-      });
+      const invite = await ctx.organizationModel
+        .createInvite({
+          identifierType,
+          identifierValue,
+          invitedByUserId: ctx.userId,
+          orgId: input.orgId,
+          role: input.role,
+          targetTeamId: input.targetTeamId,
+          promisedAmountMicroUsd: input.promisedAmountMicroUsd,
+          promisedPeriod: input.promisedPeriod,
+          assistantIds: input.assistantIds,
+        })
+        .catch(mapInviteError);
 
       await recordAicoSecurityEvent(ctx.serverDB, {
         action: 'org.member.invite',
@@ -358,8 +410,10 @@ export const organizationRouter = router({
 
       try {
         return await ctx.organizationModel.acceptInvite({
-          email: user?.email,
-          phone: user?.phone,
+          fundingEnabled: await workspaceFundingEnabled(ctx.serverDB),
+          assistantsEnabled: assistantRunsEnabled(),
+          email: user?.emailVerified ? user?.email : null,
+          phone: user?.phoneNumberVerified ? user?.phone : null,
           publicUserId: await ctx.organizationModel.ensureUserPublicCode(ctx.userId),
           token: input.token,
           userId: ctx.userId,
@@ -379,6 +433,8 @@ export const organizationRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       const role = await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
+      if (aicoEnv.AICO_ORG_WORKSPACE)
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'TRANSFER_REQUIRED' });
       if (input.role === 'owner' && role !== 'owner') {
         const isPlatform = await ctx.organizationModel.isPlatformAdmin(ctx.userId);
         if (!isPlatform) {
@@ -413,44 +469,16 @@ export const organizationRouter = router({
     .input(z.object({ memberId: z.string().min(1), orgId: z.string().min(1) }))
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      let updated;
-      try {
-        updated = await ctx.organizationModel.removeMember(input);
-        if (!updated) throw new TRPCError({ code: 'NOT_FOUND', message: 'Member not found' });
-      } catch (error) {
-        if (error instanceof TRPCError) throw error;
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to remove member',
-        });
-      }
-
-      // OR-005: best-effort sync disable so the OR key stops spending immediately.
-      // Durable outbox still owns settlement + retry if OpenRouter is down.
-      const budget = await ctx.organizationModel.getMemberBudgetForOrg({
+      if (aicoEnv.AICO_ORG_WORKSPACE)
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'CONFIRM_REMOVAL_REQUIRED' });
+      const member = await ctx.organizationModel.getMemberInOrg({
         orgId: input.orgId,
         orgMemberId: input.memberId,
       });
-      if (budget?.openrouterKeyId) {
-        try {
-          const keyService = new AicoOpenRouterKeyService(ctx.serverDB);
-          await keyService.disableMemberKey(input.memberId);
-        } catch (error) {
-          console.warn(
-            '[aico] sync disableMemberKey on remove failed; outbox will retry reclaim',
-            error,
-          );
-        }
-      }
-      await ctx.serverDB.insert(aicoKeyOutbox).values({
-        action: 'reclaim_member',
-        nextAttemptAt: new Date(),
-        openrouterKeyId: budget?.openrouterKeyId ?? null,
-        orgId: input.orgId,
-        orgMemberId: input.memberId,
-        payload: { createdByUserId: ctx.userId },
-        status: 'pending',
-        userId: updated.userId,
+      if (!member) throw new TRPCError({ code: 'NOT_FOUND' });
+      const updated = await removeAndDisable(ctx.serverDB, ctx.userId, {
+        ...input,
+        generation: member.membershipGeneration,
       });
 
       await recordAicoSecurityEvent(ctx.serverDB, {
@@ -469,50 +497,28 @@ export const organizationRouter = router({
 
   /** Explicit credit reclaim without removing the member — e.g. pausing an active member's budget. */
   revokeMemberBudget: orgProcedure
-    .input(z.object({ orgId: z.string().min(1), orgMemberId: z.string().min(1) }))
+    .input(
+      z.object({
+        grant: z.string().max(256).nullish(),
+        orgId: z.string().min(1),
+        orgMemberId: z.string().min(1),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
       // TENANT-001: prove orgMemberId ∈ orgId before any OpenRouter disable.
       await requireMemberInOrg(ctx.organizationModel, input.orgId, input.orgMemberId);
 
-      const keyService = new AicoOpenRouterKeyService(ctx.serverDB);
-      const reclaimed = await keyService.reclaimMemberKey({
-        orgId: input.orgId,
-        orgMemberId: input.orgMemberId,
-      });
-      if (!reclaimed) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'No managed key to reclaim' });
-      }
-
-      const result = await ctx.organizationModel.reclaimMemberRemainingCredit({
-        createdByUserId: ctx.userId,
-        expected: reclaimed.expected,
-        metadata: reclaimed.estimated ? { estimatedReclaim: reclaimed.estimated } : undefined,
-        orgId: input.orgId,
-        orgMemberId: input.orgMemberId,
-        remainingMicroUsd: reclaimed.remainingMicroUsd,
-        useLedgerRemaining: await isLedgerAuthoritative(ctx.serverDB),
-      });
-
-      await recordAicoSecurityEvent(ctx.serverDB, {
-        action: 'org.key.reclaim_member',
-        actorUserId: ctx.userId,
+      const result = await revokeBudget(ctx.serverDB, ctx.userId, input, {
         ipAddress: ctx.clientIp,
-        metadata: {
-          estimatedReclaim: reclaimed.estimated ?? null,
-          remainingMicroUsd: reclaimed.remainingMicroUsd,
-        },
-        organizationId: input.orgId,
-        targetId: input.orgMemberId,
-        targetType: 'organization_member',
         userAgent: ctx.userAgent,
       });
 
       return {
-        orgBalanceMicroUsd: String(result.organization.walletBalanceMicroUsd ?? 0),
-        orgBalanceUsd: microUsdToDecimalString(result.organization.walletBalanceMicroUsd ?? 0),
-        reclaimedMicroUsd: String(reclaimed.remainingMicroUsd),
-        reclaimedUsd: microUsdToDecimalString(reclaimed.remainingMicroUsd),
+        orgBalanceMicroUsd: String(result.balance),
+        orgBalanceUsd: microUsdToDecimalString(result.balance),
+        reclaimedMicroUsd: String(result.credited),
+        reclaimedUsd: microUsdToDecimalString(result.credited),
       };
     }),
 
@@ -651,7 +657,18 @@ export const organizationRouter = router({
         throw new TRPCError({ code: 'NOT_FOUND', message: 'Invite not found' });
       }
       const org = await ctx.organizationModel.getById(invite.orgId);
+      const teams = aicoEnv.AICO_ORG_WORKSPACE
+        ? await ctx.organizationModel.listTeams(invite.orgId)
+        : [];
       return {
+        assistantCount: invite.assistantIds?.length ?? 0,
+        fundingPaused:
+          !!invite.promisedAmountMicroUsd && !(await workspaceFundingEnabled(ctx.serverDB)),
+        teamName:
+          teams.find((t) => (invite.targetTeamId ? t.id === invite.targetTeamId : t.isDefault))
+            ?.name ?? null,
+        promisedAmountMicroUsd: invite.promisedAmountMicroUsd,
+        promisedPeriod: invite.promisedPeriod,
         expiresAt: invite.expiresAt.toISOString(),
         identifierType: invite.identifierType,
         orgName: org?.name ?? '',
@@ -751,128 +768,11 @@ export const organizationRouter = router({
       };
     }),
 
-  listTeams: orgProcedure
-    .input(z.object({ orgId: z.string().min(1) }))
-    .query(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      const teams = await ctx.organizationModel.listTeams(input.orgId);
-      const withModels = await Promise.all(
-        teams.map(async (team) => ({
-          ...team,
-          modelIds: await ctx.organizationModel.getTeamModelIds(team),
-        })),
-      );
-      return withModels;
-    }),
-
-  createTeam: orgProcedure
-    .input(
-      z.object({
-        name: z.string().min(1).max(80),
-        orgId: z.string().min(1),
-        slug: z.string().min(1).max(80).optional(),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      return ctx.organizationModel.createTeam(input);
-    }),
-
-  deleteTeam: orgProcedure
-    .input(z.object({ orgId: z.string().min(1), teamId: z.string().min(1) }))
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        const deleted = await ctx.organizationModel.deleteTeam(input);
-        if (!deleted) throw new TRPCError({ code: 'NOT_FOUND', message: 'Team not found' });
-        return deleted;
-      } catch (error) {
-        if (error instanceof TRPCError) throw error;
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to delete team',
-        });
-      }
-    }),
-
-  assignMemberToTeam: orgProcedure
-    .input(
-      z.object({
-        orgId: z.string().min(1),
-        orgMemberId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        return await ctx.organizationModel.assignMemberToTeam(input);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to assign team',
-        });
-      }
-    }),
-
-  setTeamModels: orgProcedure
-    .input(
-      z.object({
-        // Catalog-scale bulk ops (e.g. enable-all over ~500 models) go through
-        // here in one replace call; per-request DoS ceiling stays sane.
-        modelIds: z.array(z.string().trim().refine(isCvcModelId)).min(1).max(2000),
-        orgId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      try {
-        return await ctx.organizationModel.setTeamModelAccess(input);
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to set models',
-        });
-      }
-    }),
-
-  /** One model on or off for a team, saved immediately like the site's model switches. */
-  setTeamModelEnabled: orgProcedure
-    .input(
-      z.object({
-        enabled: z.boolean(),
-        modelId: z.string().min(1).max(256),
-        orgId: z.string().min(1),
-        teamId: z.string().min(1),
-      }),
-    )
-    .mutation(async ({ ctx, input }) => {
-      await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
-      if (input.enabled && !isCvcModelId(input.modelId)) {
-        throw new TRPCError({ code: 'BAD_REQUEST', message: 'Unsupported team model' });
-      }
-      try {
-        const result = await ctx.organizationModel.setTeamModelEnabled(input);
-        await recordAicoSecurityEvent(ctx.serverDB, {
-          action: 'org.teamModel.update',
-          actorUserId: ctx.userId,
-          ipAddress: ctx.clientIp,
-          metadata: { enabled: input.enabled, modelId: input.modelId, teamId: input.teamId },
-          organizationId: input.orgId,
-          targetId: `${input.teamId}:${input.modelId}`,
-          targetType: 'model_access_rules',
-          userAgent: ctx.userAgent,
-        });
-        return result;
-      } catch (error) {
-        throw new TRPCError({
-          code: 'BAD_REQUEST',
-          message: error instanceof Error ? error.message : 'Failed to update team model',
-        });
-      }
-    }),
-
+  ...teamProcedures,
+  ...workspaceProcedures,
+  ...quotaFailureProcedures,
+  ...assistantProcedures,
+  ...reportingProcedures,
   allocateMemberCredit: orgProcedure
     .input(
       z.object({
@@ -889,6 +789,8 @@ export const organizationRouter = router({
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
 
+      if (aicoEnv.AICO_ORG_WORKSPACE)
+        throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'PREVIEW_REQUIRED' });
       let periodAmountMicroUsd: number;
       try {
         if (input.amountMicroUsd) {
@@ -1034,6 +936,11 @@ export const organizationRouter = router({
       return {
         currentPeriodEnd: budget.currentPeriodEnd?.toISOString() ?? null,
         currentPeriodStart: budget.currentPeriodStart?.toISOString() ?? null,
+        grant: grantIdentity(
+          budget,
+          (await requireMemberInOrg(ctx.organizationModel, input.orgId, input.orgMemberId))
+            .membershipGeneration,
+        ),
         hasManagedKey: isSharedInferenceKey() || hasValidManagedKeyId(budget.openrouterKeyId),
         isActive: budget.isActive,
         nextRenewalAt: budget.nextRenewalAt?.toISOString() ?? null,
@@ -1178,19 +1085,6 @@ export const organizationRouter = router({
         targetType: 'organization',
         userAgent: ctx.userAgent,
       });
-
-      for (const member of result.membersToReclaim) {
-        await ctx.serverDB.insert(aicoKeyOutbox).values({
-          action: 'reclaim_member',
-          nextAttemptAt: new Date(),
-          openrouterKeyId: member.openrouterKeyId,
-          orgId: input.orgId,
-          orgMemberId: member.memberId,
-          payload: { createdByUserId: ctx.userId, reason: 'org_deleted' },
-          status: 'pending',
-          userId: member.userId,
-        });
-      }
 
       return {
         id: result.organization.id,

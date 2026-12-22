@@ -210,6 +210,34 @@
       "when": 1797422137981,
       "tag": "20261216115537_aico_unfunded_renewal_default",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1797856682671,
+      "tag": "20261221123802_org_archive_compatibility",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797857458482,
+      "tag": "20261221125058_org_usage_attribution",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797922731867,
+      "tag": "20261222065851_org_workspace",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797931383008,
+      "tag": "20261222092303_protect_archived_teams",
+      "breakpoints": true
     }
   ],
   "version": "6"

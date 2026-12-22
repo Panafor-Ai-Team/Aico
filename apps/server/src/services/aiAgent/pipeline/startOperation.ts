@@ -45,6 +45,7 @@ export interface StartOperationInput {
   acceptsMemberRuntimeEnd?: boolean;
   additionalContexts?: InternalExecAgentParams['additionalContexts'];
   aicoBilling?: InternalExecAgentParams['aicoBilling'];
+  aicoFreshTurn?: boolean;
   apiKeyId?: string;
   approvalClaim: ApprovalClaimState;
   approvalSourceOperationId?: string;
@@ -407,6 +408,7 @@ export const startOperation = async (
       modelRuntimeConfig: {
         ...modelCapabilities,
         ...(input.aicoBilling && { aicoBilling: input.aicoBilling }),
+        ...(input.aicoFreshTurn && { aicoFreshTurn: true }),
         model,
         provider,
       },

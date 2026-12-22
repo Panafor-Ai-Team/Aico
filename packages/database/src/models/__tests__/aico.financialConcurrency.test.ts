@@ -886,7 +886,7 @@ describe('Stage D: allocate', () => {
       expect(await orgModel.getMemberBudget(memberB.id)).toBeFalsy();
     });
 
-    it('a request that lost the race for its key gets the winner back, not an error', async () => {
+    it('a conflicting request that loses the race rolls back and an identical retry replays', async () => {
       const { memberA, org } = await setupOrgWithUsd(100);
       const first = await allocate(org.id, memberA.id, 10, 'stage-d-key-2');
       // The retry's pre-check missed (the winner committed after it looked), so
@@ -895,7 +895,10 @@ describe('Stage D: allocate', () => {
 
       // A different amount stands in for the racing request's own debit, so the
       // insert (and not the "same cap, nothing to do" shortcut) is what runs.
-      const second = await allocate(org.id, memberA.id, 12, 'stage-d-key-2');
+      await expect(allocate(org.id, memberA.id, 12, 'stage-d-key-2')).rejects.toThrow(
+        'IDEMPOTENCY_KEY_CONFLICT',
+      );
+      const second = await allocate(org.id, memberA.id, 10, 'stage-d-key-2');
 
       expect(second.transaction?.id).toBe(first.transaction?.id);
       expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(usd(90));

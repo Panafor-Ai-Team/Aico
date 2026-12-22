@@ -31,6 +31,8 @@ import List from './List';
 import { useAgentModal } from './ModalProvider';
 import { useAgentActionsDropdownMenu } from './useDropdownMenu';
 
+const AssignedSidebar = React.lazy(() => import('@/features/OrgAssistants/AssignedSidebar'));
+
 interface AgentProps {
   itemKey: string;
 }
@@ -103,6 +105,9 @@ const Agent = memo<AgentProps>(({ itemKey }) => {
       <AccordionPanel>
         <Suspense fallback={<SkeletonList rows={6} />}>
           <Flexbox gap={1} paddingBlock={1}>
+            <Suspense fallback={null}>
+              <AssignedSidebar />
+            </Suspense>
             <List />
           </Flexbox>
         </Suspense>

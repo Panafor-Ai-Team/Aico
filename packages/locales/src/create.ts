@@ -3,16 +3,19 @@ import LanguageDetector from 'i18next-browser-languagedetector';
 import resourcesToBackend from 'i18next-resources-to-backend';
 import { initReactI18next } from 'react-i18next';
 
+import aico from '@/../locales/fa-IR/aico.json';
 import chat from '@/../locales/fa-IR/chat.json';
 import common from '@/../locales/fa-IR/common.json';
 import error from '@/../locales/fa-IR/error.json';
 import home from '@/../locales/fa-IR/home.json';
+import frenchAico from '@/../locales/fr-FR/aico.json';
 import { DEFAULT_LANG } from '@/const/locale';
 import { getDebugConfig } from '@/envs/debug';
 // Sync load bundled fallback resources without Suspense on first render.
 // Use src/locales/default/*.ts as the runtime fallback source, then overlay
 // locales/fa-IR/*.json so Persian copy is available immediately on first render
 // without dropping newly added default keys.
+import defaultAico from '@/locales/default/aico';
 import defaultChat from '@/locales/default/chat';
 import defaultCommon from '@/locales/default/common';
 import defaultError from '@/locales/default/error';
@@ -38,6 +41,7 @@ const mergeNamespace = (
 });
 
 const createBundledResources = () => ({
+  aico: mergeNamespace(defaultAico, aico),
   chat: mergeNamespace(defaultChat, chat),
   common: mergeNamespace(defaultCommon, common),
   error: mergeNamespace(defaultError, error),
@@ -81,6 +85,11 @@ export const createI18nNext = (lang?: string) => {
               // Never seed another locale with Persian. The asynchronous reload
               // overlays the requested translations on these English defaults.
               [initialLang]: {
+                // Quota and archive controls must be readable before remote bundles finish.
+                aico:
+                  initialLang === 'fr-FR'
+                    ? mergeNamespace(defaultAico, frenchAico)
+                    : { ...defaultAico },
                 chat: { ...defaultChat },
                 common: { ...defaultCommon },
                 error: { ...defaultError },

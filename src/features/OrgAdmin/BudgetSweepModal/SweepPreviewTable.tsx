@@ -5,10 +5,9 @@ import { type FC } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
+import { type CreditUnit, formatCredit } from '@/features/OrgWorkspace/policy';
 
 import type { SweepPreview, SweepPreviewRow } from './types';
-
-const usd = (value: string | number | null | undefined) => `$${Number(value ?? 0).toFixed(2)}`;
 
 const periodLabelKey = (period: string) =>
   period === 'daily' || period === 'weekly' || period === 'monthly'
@@ -17,6 +16,7 @@ const periodLabelKey = (period: string) =>
 
 export interface SweepPreviewTableProps {
   preview: SweepPreview;
+  unit?: CreditUnit;
 }
 
 /**
@@ -24,8 +24,9 @@ export interface SweepPreviewTableProps {
  * Shared by the org-manager panel and the control plane so both show the
  * operator the same numbers before they commit.
  */
-export const SweepPreviewTable: FC<SweepPreviewTableProps> = ({ preview }) => {
-  const { t } = useTranslation('aico');
+export const SweepPreviewTable: FC<SweepPreviewTableProps> = ({ preview, unit = 'pi' }) => {
+  const { t, i18n } = useTranslation('aico');
+  const credit = (micro: string) => formatCredit(micro, i18n.language, unit);
 
   return (
     <Flexbox gap={12} width={'100%'}>
@@ -58,21 +59,21 @@ export const SweepPreviewTable: FC<SweepPreviewTableProps> = ({ preview }) => {
             },
             {
               align: 'end',
-              dataIndex: 'periodAmountUsd',
+              dataIndex: 'periodAmountMicroUsd',
               title: t('org.sweep.columns.limit'),
-              render: (value: string) => usd(value),
+              render: credit,
             },
             {
               align: 'end',
-              dataIndex: 'settledUsageUsd',
+              dataIndex: 'settledUsageMicroUsd',
               title: t('org.sweep.columns.used'),
-              render: (value: string) => usd(value),
+              render: credit,
             },
             {
               align: 'end',
-              dataIndex: 'reclaimUsd',
+              dataIndex: 'reclaimMicroUsd',
               title: t('org.sweep.columns.toReclaim'),
-              render: (value: string) => <Text strong>{usd(value)}</Text>,
+              render: (value: string) => <Text strong>{credit(value)}</Text>,
             },
             {
               dataIndex: 'estimateSource',
@@ -92,12 +93,13 @@ export const SweepPreviewTable: FC<SweepPreviewTableProps> = ({ preview }) => {
 
       <Flexbox gap={4}>
         <Text>
-          {t('org.sweep.totalToReclaim')}: <Text strong>{usd(preview.totalReclaimUsd)}</Text>
+          {t('org.sweep.totalToReclaim')}:{' '}
+          <Text strong>{credit(preview.totalReclaimMicroUsd)}</Text>
         </Text>
         <Text type="secondary">
           {t('org.sweep.balanceChange', {
-            after: usd(preview.projectedOrgBalanceUsd),
-            before: usd(preview.currentOrgBalanceUsd),
+            after: credit(preview.projectedOrgBalanceMicroUsd),
+            before: credit(preview.currentOrgBalanceMicroUsd),
           })}
         </Text>
       </Flexbox>

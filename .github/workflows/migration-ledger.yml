@@ -4,7 +4,7 @@ name: Migration Ledger
 # ParadeDB: fresh install vs upgrade of a today-shaped database must end at an identical
 # catalog with existing rows untouched, a skipped 0142 is picked up, a mid-batch failure
 # resumes, the previous image stays a no-op, drift is never re-run, and two concurrent
-# runners serialize. It also fails when Aico's migrations and aicoOrganization.ts describe
+# runners serialize. It also fails when Aico's migrations and schemas/aico describe
 # different schemas.
 #
 # Since the first upstream merge (M1) the tree itself carries upstream's journal, so the
@@ -68,7 +68,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=8192
 
-      - name: Check Aico migrations match aicoOrganization.ts
+      - name: Check Aico migrations match schemas/aico
         run: bunx tsx scripts/migrateServerDB/dualJournal/schemaDrift.ts
 
       - name: Check both drizzle-kit baselines are current

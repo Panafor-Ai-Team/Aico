@@ -43,6 +43,10 @@ export const resolveNavPanelKey = (
       return 'music';
     }
 
+    case 'org': {
+      return isWorkspaceRoute ? 'home' : 'org';
+    }
+
     case 'page': {
       return 'page';
     }

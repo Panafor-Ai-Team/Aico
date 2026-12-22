@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import useRenderBusinessVideoBatchItem from '@/business/client/hooks/useRenderBusinessVideoBatchItem';
 import { ModelIcon } from '@/components/LobeIcons';
+import { batchQuotaFailure } from '@/features/Conversation/Error/resolveOrgQuotaAction';
 import { openGenerationShareModal, useCanShareGeneration } from '@/features/GenerationShareModal';
 import { useEnabledVideoModels } from '@/hooks/useEnabledVideoModels';
 import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/GenerationInput';
@@ -257,6 +258,7 @@ export const VideoGenerationBatchItem = memo<VideoGenerationBatchItemProps>(
       return (
         <GenerationInvalidAPIKey
           provider={batch.provider}
+          quotaFailure={batchQuotaFailure(batch.generations, batch.provider)}
           onNavigate={() => {
             if (!activeTopicId) return;
             removeGenerationBatch(batch.id, activeTopicId);

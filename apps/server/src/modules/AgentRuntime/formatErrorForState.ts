@@ -13,6 +13,20 @@ import { formatPgError, pgErrorType, unwrapPgError } from './pgError';
 /** Add server-only database diagnostics before shared message normalization. */
 export const formatErrorForState = (error: unknown): ChatMessageError => {
   if (error instanceof Error) {
+    // Policy evidence is non-enumerable so logging the thrown exception
+    // cannot copy it. Materialize it only in the display error adapter.
+    if (
+      error.name === 'AicoManagedPolicyError' &&
+      '_responseBody' in error &&
+      error._responseBody
+    ) {
+      return normalizeChatMessageError({
+        ...error,
+        _responseBody: error._responseBody,
+        message: error.message,
+        provider: 'provider' in error ? error.provider : undefined,
+      });
+    }
     const pg = unwrapPgError(error);
     if (pg) {
       return {

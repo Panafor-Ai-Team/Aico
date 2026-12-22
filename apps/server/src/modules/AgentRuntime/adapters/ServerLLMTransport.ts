@@ -685,7 +685,7 @@ export class ServerLLMTransport implements LLMTransport {
     }
   }
 
-  private async createModelRuntime(provider: string, model: string) {
+  private async createModelRuntime(provider: string, model: string, turn = false) {
     const { serverDB, workspaceId } = this.ctx;
     const userId = this.ctx.userId!;
     if (!AicoManagedPolicy.isManagedProvider(provider)) {
@@ -694,6 +694,12 @@ export class ServerLLMTransport implements LLMTransport {
 
     return initModelRuntimeFromDB(serverDB, userId, provider, workspaceId, {
       billingContext: await this.getBillingContext(),
+      ...(turn &&
+        this.ctx.modelRuntimeConfig?.aicoBilling?.source === 'organization' &&
+        'aicoFreshTurn' in this.ctx.modelRuntimeConfig &&
+        this.ctx.modelRuntimeConfig.aicoFreshTurn === true && {
+          orgTurnId: this.ctx.operationId,
+        }),
       modelId: toLiveManagedModelId(model),
     });
   }
@@ -736,7 +742,7 @@ export class ServerLLMTransport implements LLMTransport {
     const key = `${provider}\u0000${model}`;
     let promise = this.modelRuntimePromises.get(key);
     if (!promise) {
-      promise = this.createModelRuntime(provider, model);
+      promise = this.createModelRuntime(provider, model, true);
       this.modelRuntimePromises.set(key, promise);
     }
     return promise;

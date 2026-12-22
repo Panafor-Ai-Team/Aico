@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
 import { AicoUsageLedgerModel } from '@/database/models/aicoUsageLedger';
 import { OrganizationModel } from '@/database/models/organization';
-import { users } from '@/database/schemas';
+import { aicoSecurityAuditLogs, users } from '@/database/schemas';
 import {
   aicoKeyOutbox,
   memberBudgets,
@@ -16,6 +16,13 @@ import {
   walletTransactions,
 } from '@/database/schemas/aicoOrganization';
 import { microUsdToDecimalString } from '@/database/utils/aicoMoney';
+import type * as AicoEnvironment from '@/envs/aico';
+import {
+  executeOrgBudgetSweep,
+  previewOrgBudgetSweep,
+} from '@/server/services/aico/orgBudgetSweep';
+import { reclaimOutbox } from '@/server/services/aico/renewal/recovery';
+import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 
 import { aicoBillingRouter } from '../aicoBilling';
 import { organizationRouter } from '../organization';
@@ -41,11 +48,41 @@ vi.mock('@/server/services/sms', () => ({
 
 const h = vi.hoisted(() => ({
   sendMail: vi.fn().mockResolvedValue(undefined),
+  archive: false,
+  workspace: false,
+  financialMutations: false,
+  paused: false,
+  assistants: false,
   authoritative: false,
   ensureMemberKey: vi.fn(),
   reclaimMemberKey: vi.fn(),
   shared: false,
 }));
+
+vi.mock('@/envs/aico', async (importOriginal) => {
+  const mod = await importOriginal<typeof AicoEnvironment>();
+  return {
+    ...mod,
+    aicoEnv: {
+      ...mod.aicoEnv,
+      get AICO_ORG_WORKSPACE() {
+        return h.workspace;
+      },
+      get AICO_ORG_FINANCIAL_MUTATIONS() {
+        return h.financialMutations;
+      },
+      get AICO_ORG_USAGE_ATTRIBUTION() {
+        return h.assistants;
+      },
+      get AICO_ORG_ASSISTANT_RUNS() {
+        return h.assistants;
+      },
+      get AICO_ORG_TEAM_ARCHIVE() {
+        return h.archive;
+      },
+    },
+  };
+});
 
 vi.mock('@/server/services/aico/ledger/config', () => ({
   isSharedInferenceKey: () => h.shared,
@@ -53,7 +90,7 @@ vi.mock('@/server/services/aico/ledger/config', () => ({
 
 vi.mock('@/server/services/aico/ledger/state', () => ({
   isLedgerAuthoritative: async () => h.authoritative,
-  isLedgerPaused: async () => false,
+  isLedgerPaused: async () => h.paused,
 }));
 
 vi.mock('@/server/services/openrouter/keyService', () => ({
@@ -68,6 +105,11 @@ const operatorId = 'ledger-org-router-operator';
 const usd = (n: number) => Math.round(n * 1_000_000);
 
 beforeEach(async () => {
+  h.archive = false;
+  h.workspace = false;
+  h.financialMutations = false;
+  h.paused = false;
+  h.assistants = false;
   h.authoritative = false;
   h.shared = false;
   h.ensureMemberKey.mockReset().mockResolvedValue({ created: false, keyId: null });
@@ -128,10 +170,140 @@ describe('organization router under the usage ledger', () => {
     const before = Number((await orgModel.getById(orgId))!.walletBalanceMicroUsd);
     const caller = organizationRouter.createCaller(createTestContext(ownerId));
 
-    await caller.revokeMemberBudget({ orgId, orgMemberId });
+    const { grant } = (await caller.getMemberBudget({ orgId, orgMemberId }))!;
+    const result = await caller.revokeMemberBudget({ orgId, orgMemberId, grant });
+    expect(result.reclaimedMicroUsd).toBe(String(usd(2.5)));
+    expect(result.reclaimedUsd).toBe(microUsdToDecimalString(usd(2.5)));
 
     const after = Number((await orgModel.getById(orgId))!.walletBalanceMicroUsd);
     expect(after - before).toBe(usd(2.5));
+    await orgModel.allocateMemberCredit({
+      orgId,
+      orgMemberId,
+      period: 'monthly',
+      periodAmountMicroUsd: usd(1),
+      createdByUserId: ownerId,
+    });
+    await expect(caller.revokeMemberBudget({ orgId, orgMemberId, grant })).resolves.toEqual(result);
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+    expect((await orgModel.getMemberBudgetForOrg({ orgId, orgMemberId }))?.isActive).toBe(true);
+    await expect(caller.revokeMemberBudget({ orgId, orgMemberId })).rejects.toThrow(
+      'REFRESH_GRANT_REQUIRED',
+    );
+  });
+
+  it('replays a manager receipt after removal without another provider call', async () => {
+    const { orgId, orgModel } = await seedBudget();
+    h.authoritative = true;
+    await seedUsers(testDB, [{ id: operatorId, email: 'member@example.invalid' }]);
+    const member = await orgModel.assignManager({ orgId, userId: operatorId, role: 'member' });
+    await testDB
+      .insert(memberBudgets)
+      .values({ orgId, orgMemberId: member.id, periodAmountMicroUsd: usd(1) });
+    const caller = organizationRouter.createCaller(createTestContext(ownerId));
+    const input = { orgId, orgMemberId: member.id };
+    const { grant } = (await caller.getMemberBudget(input))!;
+    const receipt = await caller.revokeMemberBudget({ ...input, grant });
+    await orgModel.removeMember({ orgId, memberId: member.id });
+    await orgModel.finalizeMemberRevocation(member.id, member.membershipGeneration);
+    await expect(caller.revokeMemberBudget({ ...input, grant })).resolves.toEqual(receipt);
+    await expect(caller.revokeMemberBudget({ ...input, grant: 'invalid' })).rejects.toThrow(
+      'MEMBER_NOT_FOUND',
+    );
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('fences spending before a freeze and can recover once after the manager leaves', async () => {
+    const { orgId, orgMemberId, orgModel } = await seedBudget();
+    await seedUsers(testDB, [{ email: 'departing@example.invalid', id: operatorId }]);
+    await orgModel.assignManager({ orgId, userId: operatorId, role: 'admin' });
+    const caller = organizationRouter.createCaller(createTestContext(operatorId));
+    const [grant] = await testDB
+      .update(memberBudgets)
+      .set({ openrouterKeyId: 'fixture-1' })
+      .where(eq(memberBudgets.orgMemberId, orgMemberId))
+      .returning();
+    h.reclaimMemberKey.mockImplementationOnce(async () => {
+      expect(await orgModel.getMemberBudgetForOrg({ orgId, orgMemberId })).toMatchObject({
+        isActive: false,
+        renewalStatus: 'reclaim_pending',
+      });
+      const [job] = await testDB.select().from(aicoKeyOutbox);
+      expect(job).toMatchObject({
+        orgId,
+        orgMemberId,
+        status: 'pending',
+        action: 'reclaim_member',
+        payload: {
+          createdByUserId: operatorId,
+          reason: 'direct_revoke',
+          expected: {
+            budgetId: grant.id,
+            grantRevision: grant.grantRevision + 1,
+            openrouterKeyId: 'fixture-1',
+          },
+        },
+      });
+      throw new Error('UNKNOWN_FREEZE_RESULT');
+    });
+    const roster = await caller.listMembers({ orgId });
+    await expect(
+      caller.revokeMemberBudget({
+        orgId,
+        orgMemberId,
+        grant: roster.members.find((m) => m.id === orgMemberId)?.grant,
+      }),
+    ).rejects.toThrow('UNKNOWN_FREEZE_RESULT');
+    expect((await orgModel.getById(orgId))!.walletBalanceMicroUsd).toBe(0);
+    const [row] = await testDB.select().from(aicoKeyOutbox);
+    expect(row.status).toBe('pending');
+    await expect(
+      orgModel.allocateMemberCredit({
+        orgId,
+        orgMemberId,
+        period: 'monthly',
+        periodAmountMicroUsd: usd(5),
+        createdByUserId: ownerId,
+      }),
+    ).rejects.toThrow('RECLAIM_PENDING');
+    const sweep = { db: testDB, orgId, actorUserId: ownerId, batchId: 'overlap' };
+    expect(
+      (await previewOrgBudgetSweep(sweep)).rows.find((r) => r.memberId === orgMemberId)?.skipReason,
+    ).toBe('reclaim-pending');
+    expect((await executeOrgBudgetSweep(sweep)).totalReclaimedMicroUsd).toBe(0);
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+    await expect(
+      orgModel.reclaimMemberRemainingCredit({
+        orgId,
+        orgMemberId,
+        remainingMicroUsd: 0,
+        useLedgerRemaining: true,
+      }),
+    ).rejects.toThrow('RECLAIM_PENDING');
+    await testDB.delete(users).where(eq(users.id, operatorId));
+    const replay = () =>
+      reclaimOutbox({
+        db: testDB,
+        orgModel,
+        row,
+        keyService: new AicoOpenRouterKeyService(testDB),
+      });
+    h.reclaimMemberKey.mockResolvedValueOnce(null);
+    await expect(replay()).rejects.toThrow('RECLAIM_MANUAL_REVIEW');
+    h.authoritative = true;
+    await replay();
+    await replay();
+    expect((await orgModel.getById(orgId))!.walletBalanceMicroUsd).toBe(usd(2.5));
+    expect(
+      await testDB.select().from(walletTransactions).where(eq(walletTransactions.orgId, orgId)),
+    ).toMatchObject([{ createdByUserId: null, amountMicroUsd: usd(2.5) }]);
+    const logs = await testDB
+      .select()
+      .from(aicoSecurityAuditLogs)
+      .where(eq(aicoSecurityAuditLogs.organizationId, orgId));
+    expect(logs.filter((l) => l.action === 'org.key.reclaim_member')).toMatchObject([
+      { source: 'job', actorUserId: null, metadata: { remainingMicroUsd: usd(2.5) } },
+    ]);
   });
 
   it('allocateMemberCredit reports a key-mint failure instead of throwing after commit', async () => {
@@ -459,4 +631,240 @@ it('rejects an empty bulk replacement without losing the existing grants', async
     code: 'BAD_REQUEST',
   });
   expect((await caller.listTeams({ orgId }))[0].modelIds.sort()).toEqual(modelIds);
+});
+
+it('only accepts explicit archive RPCs and preserves the default team', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ name: 'Acme', ownerUserId: ownerId });
+  const caller = organizationRouter.createCaller(createTestContext(ownerId));
+  expect(organizationRouter._def.procedures).not.toHaveProperty('deleteTeam');
+  const { id: teamId } = await caller.createTeam({ orgId, name: 'Engineering' });
+  const destinationTeamId = (await model.getDefaultTeam(orgId))!.id;
+  await expect(caller.archiveTeam({ orgId, teamId, destinationTeamId: '' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+  expect(await caller.listTeams({ orgId })).toHaveLength(2);
+  h.archive = false;
+  h.workspace = false;
+  await expect(caller.archiveTeam({ orgId, teamId, destinationTeamId })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+  expect((await caller.listTeams({ orgId })).every((t) => !t.canArchive)).toBe(true);
+  h.archive = true;
+  expect(await caller.archiveTeam({ orgId, teamId, destinationTeamId })).toMatchObject({
+    id: teamId,
+    archivedIntoTeamId: destinationTeamId,
+  });
+  expect(await caller.listTeams({ orgId })).toHaveLength(1);
+});
+
+it('scopes personal quota to the active actor, excluding future prepayments and authoritative holds', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ name: 'Org A', ownerUserId: ownerId });
+  const userId = 'self-member';
+  await seedUsers(testDB, [{ id: userId, email: 'self@example.org' }]);
+  const member = await model.assignManager({ orgId, userId, role: 'member' });
+  await testDB.insert(memberBudgets).values({
+    orgId,
+    orgMemberId: member.id,
+    periodAmountMicroUsd: 0,
+    reservedMicroUsd: 500,
+    pendingPeriodAmountMicroUsd: 100,
+    settledUsageMicroUsd: 100,
+    heldMicroUsd: 100,
+  });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const self = organizationRouter.createCaller(createTestContext(userId));
+  expect(await owner.getMyQuota({ orgId })).toMatchObject({ remainingPi: '0', status: null });
+  const forgedInput = { orgMemberId: member.id, orgId };
+  await expect(owner.getMyQuota(forgedInput)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  await expect(self.getMyQuota({ orgId: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(await self.getMyQuota({ orgId })).toMatchObject({
+    estimated: true,
+    percent: 75,
+    remainingMicroUsd: '300',
+    remainingPi: '6000',
+  });
+  h.authoritative = true;
+  const data = await self.getMyQuota({ orgId });
+  expect(data).toMatchObject({
+    estimated: false,
+    percent: 50,
+    remainingMicroUsd: '200',
+    remainingPi: '4000',
+  });
+  expect(Object.keys(data).sort()).toEqual([
+    'estimated',
+    'orgName',
+    'percent',
+    'remainingMicroUsd',
+    'remainingPi',
+    'renewal',
+    'status',
+    'teamName',
+    'updatedAt',
+  ]);
+  await model.setOrganizationStatus(orgId, 'suspended');
+  await expect(self.getMyQuota({ orgId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await model.setOrganizationStatus(orgId, 'active');
+  await model.removeMember({ orgId, memberId: member.id });
+  await expect(self.getMyQuota({ orgId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+it('scopes the organization picker and enforces delegated removal from a fresh assignment', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Roles' });
+  await seedUsers(
+    testDB,
+    ['lead', 'member', 'stranger'].map((id) => ({ id, email: id + '@example.com' })),
+  );
+  const lead = await model.assignManager({ orgId, role: 'member', userId: 'lead' });
+  const target = await model.assignManager({ orgId, role: 'member', userId: 'member' });
+  const teamId = (await model.getDefaultTeam(orgId))!.id;
+  const as = (id: string) => organizationRouter.createCaller(createTestContext(id));
+  const owner = as(ownerId);
+  const reviewer = as('lead');
+  expect(await reviewer.workspace({ orgId })).toBeNull();
+  const [mine] = await reviewer.getMine();
+  expect(mine).not.toHaveProperty('walletBalanceMicroUsd');
+  expect(mine).not.toHaveProperty('alertSettings');
+  h.workspace = true;
+  const removal = {
+    orgId,
+    memberId: target.id,
+    generation: target.membershipGeneration,
+    confirm: true,
+  } as const;
+  await expect(reviewer.removeWorkspaceMember(removal)).rejects.toThrow();
+  await expect(as('stranger').workspace({ orgId })).rejects.toThrow();
+  const assignment = { orgId, teamId, memberId: lead.id, generation: lead.membershipGeneration };
+  await owner.setTeamAdmin({ ...assignment, enabled: true });
+  expect((await reviewer.workspace({ orgId }))?.wallet).toBeNull();
+  await expect(reviewer.removeWorkspaceMember({ ...removal, memberId: lead.id })).rejects.toThrow();
+  await owner.setTeamAdmin({ ...assignment, enabled: false });
+  await expect(reviewer.removeWorkspaceMember(removal)).rejects.toThrow();
+  await owner.setTeamAdmin({ ...assignment, enabled: true });
+  expect((await reviewer.removeWorkspaceMember(removal)).status).toBe('left');
+  expect(await testDB.select().from(aicoKeyOutbox)).toHaveLength(0);
+});
+
+it('does not lower invite identity requirements on a feature rollback', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Verify' });
+  const email = 'unverified@example.com';
+  await testDB.insert(users).values({ id: 'unverified', email, emailVerified: false });
+  h.workspace = true;
+  const invite = await model.createInvite({
+    orgId,
+    role: 'admin',
+    invitedByUserId: ownerId,
+    identifierType: 'email',
+    identifierValue: email,
+  });
+  const caller = organizationRouter.createCaller(createTestContext('unverified'));
+  h.workspace = false;
+  await expect(caller.acceptInvite({ token: invite.token })).rejects.toThrow(
+    'INVITE_IDENTIFIER_MISMATCH',
+  );
+  expect((await model.getInviteByToken(invite.token))?.status).toBe('pending');
+  await testDB.update(users).set({ emailVerified: true }).where(eq(users.id, 'unverified'));
+  expect((await caller.acceptInvite({ token: invite.token })).member.role).toBe('admin');
+});
+
+it('keeps workspace access and assistant runs independent of financial mutations', async () => {
+  h.workspace = true;
+  h.authoritative = true;
+  h.assistants = true;
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Rollout' });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const edit = { orgId, memberIds: ['target'], amount: 100, period: 'weekly' as const };
+  const uuid = '450970f0-01cb-41b2-9709-9c684b8ea80e';
+  expect(await owner.workspace({ orgId })).toMatchObject({
+    fundingEnabled: false,
+    assistantsEnabled: true,
+  });
+  const disabled = { code: 'FORBIDDEN', message: 'FUNDING_DISABLED' };
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject(disabled);
+  await expect(
+    owner.decideQuota({ orgId, requestId: uuid, decision: 'approve' }),
+  ).rejects.toMatchObject(disabled);
+  await expect(owner.previewWorkspaceEdit(edit)).rejects.toMatchObject(disabled);
+  await expect(owner.applyWorkspaceEdit({ ...edit, preview: uuid })).rejects.toMatchObject(
+    disabled,
+  );
+  h.financialMutations = true;
+  h.paused = true;
+  expect(await owner.workspace({ orgId })).toMatchObject({
+    fundingEnabled: false,
+    assistantsEnabled: false,
+  });
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+  h.paused = false;
+  h.authoritative = false;
+  expect((await owner.workspace({ orgId }))?.fundingEnabled).toBe(false);
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+  h.authoritative = true;
+  expect((await owner.workspace({ orgId }))?.fundingEnabled).toBe(true);
+  await owner.requestQuota({ orgId });
+  expect((await owner.workspace({ orgId }))?.requests).toHaveLength(1);
+});
+
+it('blocks funded invite writes on rollback without consuming the promise or blocking plain invites', async () => {
+  h.workspace = true;
+  h.authoritative = true;
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Invites' });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const email = 'promised@example.org';
+  await testDB.insert(users).values([
+    { id: 'promised', email, emailVerified: true },
+    { id: 'plain', email: 'plain@example.org', emailVerified: true },
+  ]);
+  const invite = {
+    orgId,
+    email,
+    role: 'member',
+    promisedPeriod: 'monthly',
+    promisedAmountMicroUsd: 300,
+  } as const;
+  await expect(owner.inviteMember(invite)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  const plain = await owner.inviteMember({ orgId, email: 'plain@example.org', role: 'member' });
+  const recipient = organizationRouter.createCaller(createTestContext('plain'));
+  const plainToken = { token: plain.inviteUrl.split('/invite/').at(-1)! };
+  expect((await recipient.getInvitePreview(plainToken)).fundingPaused).toBe(false);
+  expect((await recipient.acceptInvite(plainToken)).orgId).toBe(orgId);
+  h.financialMutations = true;
+  const issued = await owner.inviteMember(invite);
+  const input = { token: issued.inviteUrl.split('/invite/').at(-1)! };
+  const promised = organizationRouter.createCaller(createTestContext('promised'));
+  expect((await promised.getInvitePreview(input)).fundingPaused).toBe(false);
+  h.financialMutations = false;
+  expect(await promised.getInvitePreview(input)).toMatchObject({
+    fundingPaused: true,
+    promisedAmountMicroUsd: 300,
+    promisedPeriod: 'monthly',
+  });
+  await expect(promised.acceptInvite(input)).rejects.toThrow('INVITE_DISABLED');
+  expect((await model.getInviteByToken(input.token))?.status).toBe('pending');
+  expect((await model.listMembers(orgId)).some((row) => row.userId === 'promised')).toBe(false);
+  h.financialMutations = true;
+  h.paused = true;
+  await expect(promised.acceptInvite(input)).rejects.toThrow('INVITE_DISABLED');
+  h.paused = false;
+  await model.addManualCredit({
+    amountMicroUsd: usd(5),
+    amountToman: 250_000,
+    createdByUserId: ownerId,
+    description: 'fund invite',
+    fxRateTomanPerUsd: 50_000,
+    orgId,
+    type: 'topup',
+  });
+  expect((await promised.acceptInvite(input)).funding).toBe('funded');
+  expect((await model.getById(orgId))?.walletBalanceMicroUsd).toBe(usd(5) - 300);
 });

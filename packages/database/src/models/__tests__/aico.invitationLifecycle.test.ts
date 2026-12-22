@@ -64,7 +64,7 @@ describe('Aico invitation security (Phase 2)', () => {
     ).rejects.toThrow('INVITE_EXPIRED');
   });
 
-  it('reused token after accept fails', async () => {
+  it('a different user cannot replay an accepted token', async () => {
     const org = await orgModel.createOrganization({ name: 'Reuse Org', ownerUserId: ownerId });
     const invite = await orgModel.createInvite({
       identifierType: 'email',
@@ -84,7 +84,7 @@ describe('Aico invitation security (Phase 2)', () => {
       orgModel.acceptInvite({
         email: 'inv-member@example.com',
         token: invite.token,
-        userId: memberId,
+        userId: strangerId,
       }),
     ).rejects.toThrow(/INVITE_NOT_PENDING|INVITE_/);
   });
@@ -291,9 +291,14 @@ describe('Aico organization lifecycle (Phase 2)', () => {
     const org = await orgModel.createOrganization({ name: 'Team Org', ownerUserId: ownerId });
     const teams = await orgModel.listTeams(org.id);
     const def = teams.find((t) => t.isDefault)!;
-    await expect(orgModel.deleteTeam({ orgId: org.id, teamId: def.id })).rejects.toThrow(
-      'CANNOT_DELETE_DEFAULT_TEAM',
-    );
+    await expect(
+      orgModel.deleteTeam({
+        orgId: org.id,
+        teamId: def.id,
+        destinationTeamId: def.id,
+        actorUserId: ownerId,
+      }),
+    ).rejects.toThrow('CANNOT_DELETE_DEFAULT_TEAM');
   });
 
   it('cannot demote last owner', async () => {

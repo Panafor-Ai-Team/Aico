@@ -5,6 +5,7 @@ import {
   OrganizationModel,
   type ReclaimBudgetSnapshot,
   reclaimSnapshotOf,
+  reclaimSnapshotsEqual,
 } from '@/database/models/organization';
 import { users } from '@/database/schemas';
 import {
@@ -44,7 +45,6 @@ import { isLedgerAuthoritative } from '@/server/services/aico/ledger/state';
 import { sendSecurityAlert } from '@/server/services/aico/securityAlert';
 import {
   CheapVibeCodeAmbiguousEditError,
-  CheapVibeCodeApiError,
   createManagedProviderClient,
   type ManagedKeyCredential,
   type ManagedKeyInfo,
@@ -52,7 +52,15 @@ import {
   OpenRouterManagedProviderClient,
 } from '@/server/services/managedProvider';
 
+import {
+  type EnsuredKey,
+  type KeyGrant,
+  type ReclaimEstimate,
+  reconcileKeyEffect,
+  type ReissueOutcome,
+} from './keyGrant';
 import type { OpenRouterKeyLimitReset, OpenRouterManagementClient } from './management';
+import { FROZEN_READ_NO_REMAINING, isFreezeReadFailure, isKeyGoneUpstream } from './reclaimErrors';
 
 const MISSING_PERIOD_COUNTER =
   'The gateway reported no period usage counter for this budget; usage held at the last settled value';
@@ -69,52 +77,8 @@ const MANAGED_KEY_LIMIT_UNKNOWN =
 const STALE_MANAGED_KEY =
   'Wallet carries a placeholder gateway key id; usage cannot be read and is held at the last settled value';
 
-const FROZEN_READ_NO_REMAINING =
-  'managed key freeze returned no remaining; cannot settle the period';
-
-/**
- * The gateway refused the read through the freeze or answered it without a
- * remaining figure — the only failures R1's reclaim settles from the last
- * synced usage. (With `AICO_FIX_SA_RECLAIM_GUARD` off, a refused freeze edit
- * itself also counts — see `isKeyGoneUpstream`.)
- * Directly from CheapVibeCode this is a 4xx `CheapVibeCodeApiError`; through the
- * control-plane proxy it is a 4xx carrying CVC's code, never the proxy's own
- * `unauthorized` (a misconfigured service token must fail, not estimate).
- */
-const isFreezeReadFailure = (error: unknown): boolean => {
-  if (error instanceof CheapVibeCodeAmbiguousEditError) return false;
-  if (error instanceof Error && error.message === FROZEN_READ_NO_REMAINING) return true;
-  if (error instanceof CheapVibeCodeApiError) return error.status >= 400 && error.status < 500;
-  const { gatewayCode, status } = (error ?? {}) as { gatewayCode?: unknown; status?: unknown };
-  return (
-    typeof status === 'number' &&
-    status >= 400 &&
-    status < 500 &&
-    typeof gatewayCode === 'string' &&
-    gatewayCode !== 'unauthorized'
-  );
-};
-
-/**
- * N2: the freeze edit failed because the key no longer exists upstream (a CVC
- * 404, directly or relayed by the control plane). Nothing can be spent on a key
- * that is gone, so reclaim may settle it as it would a frozen one.
- */
-const isKeyGoneUpstream = (error: unknown): boolean => {
-  if (error instanceof CheapVibeCodeApiError) return error.status === 404;
-  const { gatewayCode, status } = (error ?? {}) as { gatewayCode?: unknown; status?: unknown };
-  return status === 404 && typeof gatewayCode === 'string' && gatewayCode !== 'unauthorized';
-};
-
 /** What an estimated reclaim refunded, and from which figures. */
-export interface ReclaimEstimate {
-  capMicroUsd: number;
-  error: string;
-  lastSyncedAt: string | null;
-  pendingMicroUsd: number;
-  refundedMicroUsd: number;
-  settledUsageMicroUsd: number;
-}
+export type { EnsuredKey, ReclaimEstimate, ReissueOutcome } from './keyGrant';
 
 const locks = new Map<string, Promise<unknown>>();
 const runExclusive = <T>(key: string, fn: () => Promise<T>): Promise<T> => {
@@ -139,32 +103,6 @@ const managedErrorStatus = (error: unknown): number | null => {
   const match = /\b(?:API|proxy) (\d{3})\b/.exec(message);
   return match ? Number(match[1]) : null;
 };
-
-/** What ensuring a subject's key did. `unverified`: see {@link ReissueOutcome.unverified}. */
-export interface EnsuredKey {
-  created: boolean;
-  keyId: string | null;
-  unverified?: true;
-}
-
-/** What an admin key operation did to one subject — ids only, never secrets. */
-export interface ReissueOutcome {
-  keyId: string | null;
-  status:
-    | 'ambiguous'
-    | 'kept'
-    | 'migrated'
-    | 'no_key'
-    | 'reissued'
-    | 'resized'
-    | 'shared'
-    | 'unsupported';
-  /**
-   * The key could not be read or its edit's outcome is unknown, so the limit
-   * upstream is not known to match the wallet. The caller queues a retry.
-   */
-  unverified?: boolean;
-}
 
 /**
  * Provisions / updates OpenRouter keys for B2C wallets and B2B member budgets.
@@ -865,6 +803,7 @@ export class AicoOpenRouterKeyService {
    * The old key is left alive upstream so a rollback stays an env change.
    */
   private migrateMemberKeyToActiveProvider = async (params: {
+    original: KeyGrant;
     bp: number;
     budget: UsageMultiplierCheckpoint & {
       managedKeyProviderId?: string | null;
@@ -918,7 +857,8 @@ export class AicoOpenRouterKeyService {
 
     try {
       const encrypted = await this.encryptKey(created.key);
-      await this.orgModel.updateMemberOpenRouterKey({
+      const saved = await this.orgModel.updateMemberOpenRouterKey({
+        original: params.original,
         billedUsageBeforeBaselineMicroUsd: billedBeforeMicro,
         checkpointMultiplierBp: params.bp,
         ciphertext: encrypted,
@@ -928,6 +868,10 @@ export class AicoOpenRouterKeyService {
         orgMemberId: params.orgMemberId,
         usageBaselineMicroUsd: rotated.usageBaselineMicroUsd,
       });
+      if (!saved) {
+        await this.retireManagedKey({ apiKey: created.key, hash: created.hash });
+        return { created: false, keyId: null };
+      }
     } catch (error) {
       // OR-002: the key exists upstream and can spend; it must not outlive a
       // failed persist.
@@ -941,6 +885,7 @@ export class AicoOpenRouterKeyService {
 
   /** Freeze the old counter at its checkpoint rate. The new counter starts at zero. */
   private rotateMemberKeyIfUnderfunded = async (params: {
+    original: KeyGrant;
     bp: number;
     /** Mint a replacement even when the key still covers the cycle (reissue). */
     force?: boolean;
@@ -1005,16 +950,14 @@ export class AicoOpenRouterKeyService {
         billedUsageBeforeBaselineMicroUsd: rotated.billedUsageBeforeBaselineMicroUsd,
         checkpointMultiplierBp: params.bp,
         ciphertext: encrypted,
-        ...(aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
-          ? { expectedKeyId: params.budget.openrouterKeyId }
-          : {}),
+        original: params.original,
         keyId: created.hash,
         managedKeyLimitMicroUsd: nextLimitMicro,
         managedKeyProviderId: this.managed.providerId,
         orgMemberId: params.orgMemberId,
         usageBaselineMicroUsd: rotated.usageBaselineMicroUsd,
       });
-      if (!row && aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY) {
+      if (!row) {
         // C7: another instance rotated this key first.
         await this.retireManagedKey({ apiKey: created.key, hash: created.hash });
         const current = await this.orgModel.getMemberBudget(params.orgMemberId);
@@ -1325,6 +1268,7 @@ export class AicoOpenRouterKeyService {
       if (inactive) return { keyId: row.openrouterKeyId, status: 'kept' } as const;
 
       const { created, keyId } = await this.rotateMemberKeyIfUnderfunded({
+        original: row,
         bp: await this.billingModel.getUsageMultiplierBp(this.managed.providerId),
         budget: {
           billedUsageBeforeBaselineMicroUsd: row.billedUsageBeforeBaselineMicroUsd,
@@ -1390,7 +1334,10 @@ export class AicoOpenRouterKeyService {
    * Ensure member OpenRouter key matches funded period amount + limit_reset.
    * Never creates a key when reserved/period amount ≤ 0.
    */
-  ensureMemberKey = async (orgMemberId: string): Promise<EnsuredKey> => {
+  ensureMemberKey = async (
+    orgMemberId: string,
+    original?: { id: string; epoch: number; revision: number; generation: number; orgId: string },
+  ): Promise<EnsuredKey> => {
     if (isSharedInferenceKey()) return { created: false, keyId: null };
     return runExclusive(`member-key:${orgMemberId}`, async () => {
       const budget = await this.orgModel.getMemberBudget(orgMemberId);
@@ -1400,6 +1347,18 @@ export class AicoOpenRouterKeyService {
         this.orgModel.getById(budget.orgId),
         this.orgModel.getMemberInOrg({ orgId: budget.orgId, orgMemberId }),
       ]);
+      if (
+        original &&
+        (original.id !== budget.id ||
+          original.orgId !== budget.orgId ||
+          original.epoch !== budget.ledgerEpoch ||
+          original.revision !== budget.grantRevision ||
+          original.generation !== subjectMember?.membershipGeneration ||
+          subjectMember.status !== 'active' ||
+          !budget.isActive ||
+          budget.renewalStatus !== 'active')
+      )
+        return { created: false, keyId: null };
       // A suspended/deleted org or a member who is leaving keeps the key frozen,
       // whichever path asked (renewal retry, outbox backstop, reactivation).
       // A banned user's key stays frozen too (deactivateUser froze it).
@@ -1450,6 +1409,7 @@ export class AicoOpenRouterKeyService {
       ) {
         if (shouldDisable) return { created: false, keyId: null };
         return this.migrateMemberKeyToActiveProvider({
+          original: budget,
           bp,
           budget,
           cycleCapMicro,
@@ -1458,98 +1418,108 @@ export class AicoOpenRouterKeyService {
         });
       }
 
-      if (hasLiveKey && !this.managed.capabilities.updateLimit) {
-        const liveKey = {
-          managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
-          openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
-          openrouterKeyId: budget.openrouterKeyId as string,
-        };
-        await this.setFixedLimitKeyActive(liveKey, !shouldDisable);
-        if (shouldDisable) return { created: false, keyId: budget.openrouterKeyId };
-
-        // A continuous counter includes usage at the old rate. Freeze that spend
-        // before sizing the remaining allowance, only if the key and cycle still match.
-        let checkpoint: UsageMultiplierCheckpoint = budget;
-        if (
-          aicoEnv.AICO_CVC_RESIZE_IN_PLACE &&
-          this.managed.resizeKey &&
-          budget.checkpointMultiplierBp !== bp
-        ) {
-          const read = await this.readManagedKey(liveKey);
-          const synced = await this.syncMemberCheckpoint({
-            checkpoint,
-            expectedKeyId: liveKey.openrouterKeyId,
-            expectedLedgerEpoch: budget.ledgerEpoch,
-            nextBp: bp,
-            orgMemberId,
-            rawUsage: read?.rawUsedMicro ?? null,
-          });
-          if (synced.degraded)
-            return { created: false, keyId: liveKey.openrouterKeyId, unverified: true };
-          checkpoint = synced.checkpoint;
-        }
-        const outcome = await this.resizeFixedLimitKey(liveKey, {
-          active: true,
-          persistLimit: async (micro) => {
-            const [saved] = await this.db
-              .update(memberBudgets)
-              .set({ managedKeyLimitMicroUsd: micro })
-              .where(
-                and(
-                  eq(memberBudgets.id, budget.id),
-                  eq(memberBudgets.openrouterKeyId, liveKey.openrouterKeyId),
-                  eq(memberBudgets.ledgerEpoch, budget.ledgerEpoch),
-                ),
-              )
-              .returning({ id: memberBudgets.id });
-            return saved;
-          },
-          targetMicro: limitFor(checkpoint),
-        });
-        if (outcome !== 'unavailable') {
-          return {
-            created: false,
-            keyId: budget.openrouterKeyId,
-            ...(outcome === 'ambiguous' && aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
-              ? { unverified: true as const }
-              : {}),
-          };
-        }
-
-        const rotatedMember = await this.rotateMemberKeyIfUnderfunded({
-          bp,
-          budget: { ...checkpoint, ...liveKey },
-          cycleCapMicro,
-          orgMemberId,
-          shrinkOversized: true,
-        });
-        return aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
-          ? rotatedMember
-          : { created: rotatedMember.created, keyId: rotatedMember.keyId };
-      }
-
       const limitMicro = limitFor(budget);
       const limitUsd = microToOpenRouterLimitUsd(limitMicro);
-      if (hasLiveKey && this.managed.updateKey) {
-        try {
-          await this.managed.updateKey({
-            disabled: shouldDisable,
-            hash: budget.openrouterKeyId as string,
-            limitReset,
-            limitUsd: Math.max(limitUsd, 0),
-          });
-          return { created: false, keyId: budget.openrouterKeyId };
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          if (!/OpenRouter Management API (?:403|404)/.test(message)) throw error;
-          console.warn('[aico] member OpenRouter key update failed; recreating', message);
-          await this.retireStoredKey({
+      try {
+        if (hasLiveKey && !this.managed.capabilities.updateLimit) {
+          const liveKey = {
+            managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
             openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
             openrouterKeyId: budget.openrouterKeyId as string,
-          });
-        }
-      }
+          };
+          await this.setFixedLimitKeyActive(liveKey, !shouldDisable);
+          if (shouldDisable) return { created: false, keyId: budget.openrouterKeyId };
 
+          // A continuous counter includes usage at the old rate. Freeze that spend
+          // before sizing the remaining allowance, only if the key and cycle still match.
+          let checkpoint: UsageMultiplierCheckpoint = budget;
+          if (
+            aicoEnv.AICO_CVC_RESIZE_IN_PLACE &&
+            this.managed.resizeKey &&
+            budget.checkpointMultiplierBp !== bp
+          ) {
+            const read = await this.readManagedKey(liveKey);
+            const synced = await this.syncMemberCheckpoint({
+              checkpoint,
+              expectedKeyId: liveKey.openrouterKeyId,
+              expectedLedgerEpoch: budget.ledgerEpoch,
+              nextBp: bp,
+              orgMemberId,
+              rawUsage: read?.rawUsedMicro ?? null,
+            });
+            if (synced.degraded)
+              return { created: false, keyId: liveKey.openrouterKeyId, unverified: true };
+            checkpoint = synced.checkpoint;
+          }
+          const outcome = await this.resizeFixedLimitKey(liveKey, {
+            active: true,
+            persistLimit: async (micro) => {
+              const [saved] = await this.db
+                .update(memberBudgets)
+                .set({ managedKeyLimitMicroUsd: micro })
+                .where(
+                  and(
+                    eq(memberBudgets.id, budget.id),
+                    eq(memberBudgets.openrouterKeyId, liveKey.openrouterKeyId),
+                    eq(memberBudgets.ledgerEpoch, budget.ledgerEpoch),
+                    eq(memberBudgets.grantRevision, budget.grantRevision),
+                  ),
+                )
+                .returning({ id: memberBudgets.id });
+              return saved;
+            },
+            targetMicro: limitFor(checkpoint),
+          });
+          if (outcome !== 'unavailable') {
+            return {
+              created: false,
+              keyId: budget.openrouterKeyId,
+              ...(outcome === 'ambiguous' && aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
+                ? { unverified: true as const }
+                : {}),
+            };
+          }
+
+          const rotatedMember = await this.rotateMemberKeyIfUnderfunded({
+            original: budget,
+            bp,
+            budget: { ...checkpoint, ...liveKey },
+            cycleCapMicro,
+            orgMemberId,
+            shrinkOversized: true,
+          });
+          return aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
+            ? rotatedMember
+            : { created: rotatedMember.created, keyId: rotatedMember.keyId };
+        }
+
+        if (hasLiveKey && this.managed.updateKey) {
+          try {
+            await this.managed.updateKey({
+              disabled: shouldDisable,
+              hash: budget.openrouterKeyId as string,
+              limitReset,
+              limitUsd: Math.max(limitUsd, 0),
+            });
+            return { created: false, keyId: budget.openrouterKeyId };
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (!/OpenRouter Management API (?:403|404)/.test(message)) throw error;
+            console.warn('[aico] member OpenRouter key update failed; recreating', message);
+            await this.retireStoredKey({
+              openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
+              openrouterKeyId: budget.openrouterKeyId as string,
+            });
+          }
+        }
+      } finally {
+        if (hasLiveKey)
+          await reconcileKeyEffect(
+            this.db,
+            budget,
+            shouldDisable ? undefined : this.disableManagedKey,
+          );
+      }
       if (cycleCapMicro <= 0 || shouldDisable) {
         return { created: false, keyId: null };
       }
@@ -1584,9 +1554,7 @@ export class AicoOpenRouterKeyService {
           ...freshCheckpoint,
           checkpointMultiplierBp: bp,
           ciphertext: encrypted,
-          ...(aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY
-            ? { expectedKeyId: budget.openrouterKeyId ?? null }
-            : {}),
+          original: budget,
           keyId: created.hash,
           managedKeyLimitMicroUsd: this.managed.capabilities.readKeyBySecret
             ? mintLimitMicro
@@ -1594,7 +1562,7 @@ export class AicoOpenRouterKeyService {
           managedKeyProviderId: this.managed.providerId,
           orgMemberId,
         });
-        if (!row && aicoEnv.AICO_FIX_SC_KEY_FOLLOWS_MONEY) {
+        if (!row) {
           // C7: another instance minted for this budget first.
           await this.retireManagedKey({ apiKey: created.key, hash: created.hash });
           const current = await this.orgModel.getMemberBudget(orgMemberId);
@@ -1749,14 +1717,29 @@ export class AicoOpenRouterKeyService {
     return { created: true, keyId: created.hash };
   }
 
-  disableMemberKey = async (orgMemberId: string) => {
+  disableMemberKey = async (
+    orgMemberId: string,
+    original?: { id: string; epoch: number; revision: number; requiredStatus?: string },
+  ) => {
     const budget = await this.orgModel.getMemberBudget(orgMemberId);
+    if (
+      original &&
+      (budget?.id !== original.id ||
+        budget?.ledgerEpoch !== original.epoch ||
+        budget?.grantRevision !== original.revision ||
+        (original.requiredStatus && budget?.renewalStatus !== original.requiredStatus))
+    )
+      return null;
     if (!budget?.openrouterKeyId) return null;
-    return this.disableManagedKey(
-      budget.openrouterKeyId,
-      budget.managedKeyProviderId,
-      budget.openrouterKeyCiphertext,
-    );
+    try {
+      return await this.disableManagedKey(
+        budget.openrouterKeyId,
+        budget.managedKeyProviderId,
+        budget.openrouterKeyCiphertext,
+      );
+    } finally {
+      await reconcileKeyEffect(this.db, budget);
+    }
   };
 
   disableUserKey = async (userId: string) => {
@@ -1866,24 +1849,13 @@ export class AicoOpenRouterKeyService {
     return tally;
   };
 
-  /**
-   * Read-only half of {@link reclaimMemberKey}: what a reclaim *would* return,
-   * without disabling the key. Used by the org budget sweep preview, which must
-   * never leave a key disabled for a sweep the manager then cancels.
-   * Requires orgId so a foreign orgMemberId cannot read another tenant's key.
-   */
-  peekMemberRemaining = async (params: {
-    orgId: string;
-    orgMemberId: string;
-  }): Promise<{
-    /** `null` for a keyless budget under the authoritative ledger. */
-    keyId: string | null;
-    /** Gateway that minted the key, so a caller does not disable a foreign one. */
-    keyProviderId: string | null;
-    remainingMicroUsd: number;
-    usageMicroUsd: number;
-  } | null> => {
-    const budget = await this.orgModel.getMemberBudgetForOrg(params);
+  /** Tenant-scoped preview. The sweep must leave the key untouched until confirmation. */
+  peekMemberRemaining = async (params: { orgId: string; orgMemberId: string }) =>
+    this.peekBudget(await this.orgModel.getMemberBudgetForOrg(params));
+
+  private peekBudget = async (
+    budget: Awaited<ReturnType<OrganizationModel['getMemberBudgetForOrg']>>,
+  ) => {
     if (!budget) return null;
 
     // Under the ledger, spend is settled per call and open holds are committed,
@@ -2023,6 +1995,7 @@ export class AicoOpenRouterKeyService {
    * Requires orgId so a foreign orgMemberId cannot disable another tenant's key.
    */
   reclaimMemberKey = async (params: {
+    expected?: ReclaimBudgetSnapshot;
     orgId: string;
     orgMemberId: string;
   }): Promise<{
@@ -2037,134 +2010,146 @@ export class AicoOpenRouterKeyService {
     remainingMicroUsd: number;
     usageMicroUsd: number;
   } | null> => {
-    // R1 (2026-10): freeze first, then settle through the freeze. Removal has
-    // usually frozen the key already, and CheapVibeCode will not read a frozen
-    // key's balance — so peeking first failed every attempt and the member was
-    // never settled. Reading after the freeze also means spend that lands
-    // between the two calls is not credited back (FIN-031).
-    if (aicoEnv.AICO_FIX_R1_FROZEN_RECLAIM && !(await isLedgerAuthoritative(this.db))) {
-      const budget = await this.orgModel.getMemberBudgetForOrg(params);
-      if (!budget) return null;
-      if (!budget.openrouterKeyId) {
-        if (!hasRetiredCycleFunds(budget)) return null;
-        const { remainingMicroUsd, usageMicroUsd } = committedCycleFigures(budget);
-        return {
-          expected: reclaimSnapshotOf(budget),
-          remainingMicroUsd:
-            remainingMicroUsd + Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
-          usageMicroUsd,
-        };
-      }
-      const keyed = { ...budget, openrouterKeyId: budget.openrouterKeyId };
-      const expected = aicoEnv.AICO_FIX_SA_RECLAIM_GUARD ? reclaimSnapshotOf(budget) : undefined;
+    // Bind the hash, issuer and encrypted credential to one read, even across a provider await.
+    const budget = await this.orgModel.getMemberBudgetForOrg(params);
+    if (
+      params.expected &&
+      (!budget ||
+        budget.renewalStatus === 'settled' ||
+        !reclaimSnapshotsEqual(params.expected, reclaimSnapshotOf(budget)))
+    )
+      throw new Error('BUDGET_CHANGED_DURING_RECLAIM');
+    if (!budget) return null;
+    try {
+      // R1 (2026-10): freeze first, then settle through the freeze. Removal has
+      // usually frozen the key already, and CheapVibeCode will not read a frozen
+      // key's balance — so peeking first failed every attempt and the member was
+      // never settled. Reading after the freeze also means spend that lands
+      // between the two calls is not credited back (FIN-031).
+      if (aicoEnv.AICO_FIX_R1_FROZEN_RECLAIM && !(await isLedgerAuthoritative(this.db))) {
+        if (!budget.openrouterKeyId) {
+          if (!hasRetiredCycleFunds(budget)) return null;
+          const { remainingMicroUsd, usageMicroUsd } = committedCycleFigures(budget);
+          return {
+            expected: reclaimSnapshotOf(budget),
+            remainingMicroUsd:
+              remainingMicroUsd + Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
+            usageMicroUsd,
+          };
+        }
+        const keyed = { ...budget, openrouterKeyId: budget.openrouterKeyId };
+        const expected = aicoEnv.AICO_FIX_SA_RECLAIM_GUARD ? reclaimSnapshotOf(budget) : undefined;
 
-      const freeze = () =>
-        this.disableManagedKey(
-          budget.openrouterKeyId!,
-          budget.managedKeyProviderId ?? null,
-          this.managed.capabilities.readKeyBySecret ? budget.openrouterKeyCiphertext : undefined,
-        );
-      // N2: a refused freeze proves nothing about the key — it may still be
-      // live. Estimating then refunds money the member can go on spending, and
-      // settling drops the secret needed to freeze it later, so the refusal
-      // goes back to the outbox. Only a key gone upstream is settled anyway.
-      if (aicoEnv.AICO_FIX_SA_RECLAIM_GUARD) {
+        const freeze = () =>
+          this.disableManagedKey(
+            budget.openrouterKeyId!,
+            budget.managedKeyProviderId ?? null,
+            this.managed.capabilities.readKeyBySecret ? budget.openrouterKeyCiphertext : undefined,
+          );
+        // N2: a refused freeze proves nothing about the key — it may still be
+        // live. Estimating then refunds money the member can go on spending, and
+        // settling drops the secret needed to freeze it later, so the refusal
+        // goes back to the outbox. Only a key gone upstream is settled anyway.
+        if (aicoEnv.AICO_FIX_SA_RECLAIM_GUARD) {
+          try {
+            await freeze();
+          } catch (error) {
+            if (!isKeyGoneUpstream(error)) throw error;
+          }
+        }
+
+        let info: ManagedKeyInfo;
+        let readFailure: string | null = null;
         try {
-          await freeze();
-        } catch (error) {
-          if (!isKeyGoneUpstream(error)) throw error;
-        }
-      }
-
-      let info: ManagedKeyInfo;
-      let readFailure: string | null = null;
-      try {
-        if (!aicoEnv.AICO_FIX_SA_RECLAIM_GUARD) await freeze();
-        info = await this.readFrozenMemberKeyInfo({
-          managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
-          managedKeyProviderId: budget.managedKeyProviderId,
-          openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
-          openrouterKeyId: budget.openrouterKeyId,
-        });
-      } catch (error) {
-        // Only a gateway refusing the freeze edit or answering it without a
-        // remaining figure is settled from the last sync. Anything else (a
-        // timeout with an unknown outcome, a database error) stays a failure
-        // the outbox retries.
-        if (!isFreezeReadFailure(error)) throw error;
-        readFailure = error instanceof Error ? error.message : String(error);
-        if (!budget.lastSyncedAt) {
-          await sendSecurityAlert(this.db, {
-            dedupeKey: `reclaim.manual_settlement:${params.orgMemberId}`,
-            details: { error: readFailure, orgId: params.orgId, orgMemberId: params.orgMemberId },
-            severity: 'critical',
-            summary: `Reclaim of member ${params.orgMemberId} needs manual settlement: the key cannot be read and its usage was never synced`,
-            type: 'reclaim.manual_settlement_required',
+          if (!aicoEnv.AICO_FIX_SA_RECLAIM_GUARD) await freeze();
+          info = await this.readFrozenMemberKeyInfo({
+            managedKeyLimitMicroUsd: budget.managedKeyLimitMicroUsd,
+            managedKeyProviderId: budget.managedKeyProviderId,
+            openrouterKeyCiphertext: budget.openrouterKeyCiphertext,
+            openrouterKeyId: budget.openrouterKeyId,
           });
-          throw new Error('RECLAIM_USAGE_NEVER_SYNCED', { cause: error });
+        } catch (error) {
+          // Only a gateway refusing the freeze edit or answering it without a
+          // remaining figure is settled from the last sync. Anything else (a
+          // timeout with an unknown outcome, a database error) stays a failure
+          // the outbox retries.
+          if (!isFreezeReadFailure(error)) throw error;
+          readFailure = error instanceof Error ? error.message : String(error);
+          if (!budget.lastSyncedAt) {
+            await sendSecurityAlert(this.db, {
+              dedupeKey: `reclaim.manual_settlement:${params.orgMemberId}`,
+              details: { error: readFailure, orgId: params.orgId, orgMemberId: params.orgMemberId },
+              severity: 'critical',
+              summary: `Reclaim of member ${params.orgMemberId} needs manual settlement: the key cannot be read and its usage was never synced`,
+              type: 'reclaim.manual_settlement_required',
+            });
+            throw new Error('RECLAIM_USAGE_NEVER_SYNCED', { cause: error });
+          }
+          info = this.unreadableKeyInfo(budget.openrouterKeyId);
         }
-        info = this.unreadableKeyInfo(budget.openrouterKeyId);
-      }
 
-      const figures = await this.memberRemainingFromInfo(keyed, info, params);
-      if (readFailure === null) {
+        const figures = await this.memberRemainingFromInfo(keyed, info, params);
+        if (readFailure === null) {
+          return {
+            expected,
+            remainingMicroUsd: figures.remainingMicroUsd,
+            usageMicroUsd: figures.usageMicroUsd,
+          };
+        }
+
+        // Estimated from the last synced usage. Spend after that sync is refunded
+        // too; the chat path syncs after every managed request, so that is at most
+        // the last unsynced request(s).
+        const estimate = {
+          capMicroUsd: currentCycleLimitMicroUsd(budget),
+          error: readFailure,
+          lastSyncedAt: budget.lastSyncedAt?.toISOString() ?? null,
+          pendingMicroUsd: Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
+          refundedMicroUsd: figures.remainingMicroUsd,
+          settledUsageMicroUsd: Math.max(0, Number(budget.settledUsageMicroUsd ?? 0)),
+        };
+        await sendSecurityAlert(this.db, {
+          dedupeKey: `reclaim.estimated:${params.orgMemberId}`,
+          details: { ...estimate, orgId: params.orgId, orgMemberId: params.orgMemberId },
+          severity: 'warning',
+          summary: `Reclaim of member ${params.orgMemberId} was estimated from the last synced usage because the key could not be read`,
+          type: 'reclaim.estimated',
+        });
         return {
+          estimated: estimate,
           expected,
           remainingMicroUsd: figures.remainingMicroUsd,
           usageMicroUsd: figures.usageMicroUsd,
         };
       }
 
-      // Estimated from the last synced usage. Spend after that sync is refunded
-      // too; the chat path syncs after every managed request, so that is at most
-      // the last unsynced request(s).
-      const estimate = {
-        capMicroUsd: currentCycleLimitMicroUsd(budget),
-        error: readFailure,
-        lastSyncedAt: budget.lastSyncedAt?.toISOString() ?? null,
-        pendingMicroUsd: Math.max(0, Number(budget.pendingPeriodAmountMicroUsd ?? 0)),
-        refundedMicroUsd: figures.remainingMicroUsd,
-        settledUsageMicroUsd: Math.max(0, Number(budget.settledUsageMicroUsd ?? 0)),
-      };
-      await sendSecurityAlert(this.db, {
-        dedupeKey: `reclaim.estimated:${params.orgMemberId}`,
-        details: { ...estimate, orgId: params.orgId, orgMemberId: params.orgMemberId },
-        severity: 'warning',
-        summary: `Reclaim of member ${params.orgMemberId} was estimated from the last synced usage because the key could not be read`,
-        type: 'reclaim.estimated',
-      });
-      return {
-        estimated: estimate,
-        expected,
-        remainingMicroUsd: figures.remainingMicroUsd,
-        usageMicroUsd: figures.usageMicroUsd,
-      };
-    }
+      const peeked = await this.peekBudget(budget);
+      if (!peeked) return null;
 
-    const peeked = await this.peekMemberRemaining(params);
-    if (!peeked) return null;
-
-    if (peeked.keyId) {
-      // CheapVibeCode freezes a key by its secret, which the peek does not return.
-      const ciphertext = this.managed.capabilities.readKeyBySecret
-        ? (await this.orgModel.getMemberBudgetForOrg(params))?.openrouterKeyCiphertext
-        : undefined;
-      if (await isLedgerAuthoritative(this.db)) {
-        // The legacy key no longer carries traffic; failing to disable it must
-        // not block the refund the ledger has already computed.
-        await this.disableManagedKey(peeked.keyId, peeked.keyProviderId, ciphertext).catch(
-          (error) =>
-            console.warn('[aico] legacy member key disable failed during reclaim', {
-              message: error instanceof Error ? error.message : String(error),
-              orgMemberId: params.orgMemberId,
-            }),
-        );
-      } else {
-        await this.disableManagedKey(peeked.keyId, peeked.keyProviderId, ciphertext);
+      if (peeked.keyId) {
+        // CheapVibeCode freezes a key by its secret, which the peek does not return.
+        const ciphertext = this.managed.capabilities.readKeyBySecret
+          ? budget.openrouterKeyCiphertext
+          : undefined;
+        if (await isLedgerAuthoritative(this.db)) {
+          // The legacy key no longer carries traffic; failing to disable it must
+          // not block the refund the ledger has already computed.
+          await this.disableManagedKey(peeked.keyId, peeked.keyProviderId, ciphertext).catch(
+            (error) =>
+              console.warn('[aico] legacy member key disable failed during reclaim', {
+                message: error instanceof Error ? error.message : String(error),
+                orgMemberId: params.orgMemberId,
+              }),
+          );
+        } else {
+          await this.disableManagedKey(peeked.keyId, peeked.keyProviderId, ciphertext);
+        }
       }
-    }
 
-    return { remainingMicroUsd: peeked.remainingMicroUsd, usageMicroUsd: peeked.usageMicroUsd };
+      return { remainingMicroUsd: peeked.remainingMicroUsd, usageMicroUsd: peeked.usageMicroUsd };
+    } finally {
+      if (budget.openrouterKeyId) await reconcileKeyEffect(this.db, budget);
+    }
   };
 
   /**

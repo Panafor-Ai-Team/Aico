@@ -65,6 +65,33 @@ describe('NavPanel', () => {
     clearNavPanelRegistry();
   });
 
+  it('releases the panel width on a narrow organization page and restores it on resize', () => {
+    pathname = '/org/test/me';
+    const query = Object.assign(new EventTarget(), { matches: true });
+    vi.stubGlobal('matchMedia', (rule: string) =>
+      rule === '(max-width: 767px)' ? query : undefined,
+    );
+    try {
+      render(
+        <>
+          <NavPanelPortal navKey="org">
+            <div>Organization sidebar</div>
+          </NavPanelPortal>
+          <NavPanel />
+        </>,
+      );
+      expect(screen.queryByTestId('nav-panel')).not.toBeInTheDocument();
+
+      act(() => {
+        query.matches = false;
+        query.dispatchEvent(new Event('change'));
+      });
+      expect(screen.getByText('Organization sidebar')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it.each([false, true])(
     'ignores unrelated registrations with active content present: %s',
     (registered) => {

@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import useRenderBusinessBatchItem from '@/business/client/hooks/useRenderBusinessBatchItem';
 import { ModelIcon } from '@/components/LobeIcons';
+import { batchQuotaFailure } from '@/features/Conversation/Error/resolveOrgQuotaAction';
 import { useEnabledImageModels } from '@/hooks/useEnabledImageModels';
 import { GenerationInvalidAPIKey } from '@/routes/(main)/(create)/features/GenerationInput';
 import { useImageStore } from '@/store/image';
@@ -139,6 +140,7 @@ export const GenerationBatchItem = memo<GenerationBatchItemProps>(({ batch }) =>
     return (
       <GenerationInvalidAPIKey
         provider={batch.provider}
+        quotaFailure={batchQuotaFailure(batch.generations, batch.provider)}
         onNavigate={() => {
           if (!activeTopicId) return;
           removeGenerationBatch(batch.id, activeTopicId);
