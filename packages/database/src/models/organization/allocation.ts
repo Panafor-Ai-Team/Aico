@@ -205,6 +205,7 @@ export const allocate = async (
         .for('update')
         .limit(1);
       if (!member) throw new Error('MEMBER_NOT_FOUND');
+      if (existing?.renewalStatus === 'reclaim_pending') throw new Error('RECLAIM_PENDING');
       if (member.status !== 'active') {
         throw new Error('MEMBER_NOT_ACTIVE');
       }

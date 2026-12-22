@@ -18,6 +18,8 @@ export async function linkOrganizationTurn(db: LobeChatDatabase, turn: BoundTurn
   if (
     !aicoEnv.AICO_ORG_WORKSPACE ||
     !aicoEnv.AICO_ORG_USAGE_ATTRIBUTION ||
+    !aicoEnv.AICO_ORG_REPORTS_ENABLED ||
+    !aicoEnv.AICO_ORG_CLASSIFIER_MODEL_ENABLED ||
     !aicoEnv.AICO_ORG_CLASSIFIER_ENABLED
   )
     return;

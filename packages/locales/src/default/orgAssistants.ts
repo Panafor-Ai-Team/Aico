@@ -36,6 +36,21 @@ export default {
   quotaPending: 'View my request',
   remove: 'Revoke grant',
   removeConfirm: 'Remove this grant for {{target}}? Other grants may still allow access.',
+  reviewSource: 'Review reference text and edit',
+  revokeSource: 'Remove reference text',
+  revokeSourceConfirm:
+    'Erase this reference text now? Future replies will no longer use it. Members keep their existing messages.',
+  sourceApply: 'Use this text in the draft',
+  sourceConfirm:
+    'I reviewed this text and confirm the organization may share it with everyone assigned to this assistant.',
+  sourceError:
+    'Use a nonempty UTF-8 text or Markdown file of up to 8,000 characters. Remove binary data and control characters.',
+  sourceFormat:
+    'Import a UTF-8 .txt or .md file up to 8,000 characters. Only the reviewed text is saved. Links in the file are never opened.',
+  sourceImport: 'Import text from a file',
+  sourcePreview: 'Review the imported text',
+  sourceReplaceConfirm:
+    'Saving will erase the previous reference text. Members keep their existing messages. Continue?',
   sales: 'Sales',
   save: 'Save',
   search: 'Find an assistant',

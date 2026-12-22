@@ -1,4 +1,6 @@
 // @vitest-environment node
+import { createHash } from 'node:crypto';
+
 import { getTestDB } from '@lobechat/database/test-utils';
 import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -46,6 +48,7 @@ const flags = vi.hoisted(() => ({
   AICO_ORG_AI_MANAGER_DAILY_TOKENS: 500,
   AICO_ORG_AI_MANAGER_MAX_TOKENS: 100,
   AICO_ORG_USAGE_ATTRIBUTION: true,
+  AICO_ORG_CLASSIFIER_MODEL_ENABLED: true,
   AICO_ORG_WORKSPACE: true,
   AICO_ORG_REPORTS_ENABLED: true,
   AICO_ORG_CLASSIFIER_ENABLED: true,
@@ -424,7 +427,7 @@ it('disables org-wide alerts independently of a saved personal preference', asyn
   expect(await runReportingJobs(db)).toMatchObject({ delivered: 0 });
 });
 
-it('reads a 1,000-member roster without a query per member', async () => {
+it('reads a 1,000-member roster and recommendations across 50 teams with bounded queries', async () => {
   const ids = Array.from({ length: 1000 }, (_, i) => 'cohort-' + i);
   await seedUsers(
     db,
@@ -433,9 +436,32 @@ it('reads a 1,000-member roster without a query per member', async () => {
   await db
     .insert(organizationMembers)
     .values(ids.map((id) => ({ id, userId: id, status: 'active', orgId: 'org' })));
+  const added = Array.from({ length: 49 }, (_, i) => 'extra-' + i);
+  const teams = ['blue', ...added];
+  await db
+    .insert(organizationTeams)
+    .values(added.map((id) => ({ id, orgId: 'org', name: id, slug: id })));
+  await db.insert(organizationTeamAdmins).values(
+    added.map((teamId) => ({
+      orgId: 'org',
+      teamId,
+      orgMemberId: 'lead',
+      generation: 1,
+      appointedBy: 'owner',
+    })),
+  );
+  await db.insert(memberBudgets).values(
+    ids.map((orgMemberId) => ({
+      id: 'budget-' + orgMemberId,
+      orgId: 'org',
+      orgMemberId,
+      period: 'monthly',
+      periodAmountMicroUsd: 1000000,
+    })),
+  );
   await db
     .insert(organizationTeamMembers)
-    .values(ids.map((id) => ({ orgMemberId: id, teamId: 'blue' })));
+    .values(ids.map((id, i) => ({ orgMemberId: id, teamId: teams[i % teams.length] })));
   await db.transaction(async (tx) => {
     const reads = vi.spyOn(tx, 'select');
     const raw = vi.spyOn(tx, 'execute');
@@ -443,6 +469,13 @@ it('reads a 1,000-member roster without a query per member', async () => {
       const result = await readOrgReport(tx, 'lead', query);
       expect(result.report.roster.members).toBe(1003);
       expect(reads.mock.calls.length + raw.mock.calls.length).toBeLessThanOrEqual(10);
+      reads.mockClear();
+      raw.mockClear();
+      const firstPage = await readRecommendations(tx, result.access);
+      expect(firstPage.members).toHaveLength(50);
+      expect(firstPage.next).toBeTruthy();
+      expect(firstPage.teamAdvice).toBeNull();
+      expect(reads.mock.calls.length + raw.mock.calls.length).toBe(1);
     } finally {
       reads.mockRestore();
       raw.mockRestore();
@@ -636,4 +669,288 @@ it('combines idle and settled cycles only for charges in the same team and windo
     .set({ teamId: 'green' })
     .where(eq(orgUsageEvents.operationId, 'low'));
   expect(await assignmentDecision()).toBe('learning');
+});
+
+const turnKey = (id: string) => 'turn-v2:' + createHash('sha256').update(id).digest('hex');
+async function seedTeamCycles(toolLoop = false) {
+  const start = (month: number) => new Date(Date.UTC(2025, month, 1));
+  const roster = ['a', 'b', 'c'];
+  await db.update(organizationMembers).set({ joinedAt: start(0) });
+  await db.update(organizationTeamMembers).set({ createdAt: start(0) });
+  await db.insert(memberBudgets).values(
+    ['b', 'c'].map((orgMemberId) => ({
+      id: 'budget-' + orgMemberId,
+      orgId: 'org',
+      orgMemberId,
+      period: 'monthly',
+      periodAmountMicroUsd: 1000000,
+    })),
+  );
+  await db
+    .update(memberBudgets)
+    .set({ ledgerEpoch: 3, currentPeriodStart: start(4), currentPeriodEnd: start(5) });
+  await db.insert(memberBudgetCycles).values(
+    roster.flatMap((orgMemberId) =>
+      [0, 1, 2].map((epoch) => ({
+        orgId: 'org',
+        orgMemberId,
+        generation: 1,
+        budgetId: 'budget-' + orgMemberId,
+        epoch,
+        period: 'monthly',
+        startsAt: start(epoch + 1),
+        endsAt: start(epoch + 2),
+        closedAt: start(epoch + 2),
+        funded: 1000000,
+        spent: 1000000,
+        held: 0,
+        refund: 0,
+        prepaid: 0,
+        closeReason: 'renewal',
+        requestCount: 1,
+        revision: epoch,
+      })),
+    ),
+  );
+  const events = roster.flatMap((orgMemberId) =>
+    [0, 1, 2].flatMap((budgetEpoch) =>
+      (toolLoop && budgetEpoch === 0 && orgMemberId === 'c' ? [0] : [0, 1]).map((n) => {
+        const authorizedAt = new Date(start(budgetEpoch + 1).getTime() + 86400000 + n * 1000);
+        const id = [orgMemberId, budgetEpoch, n].join('-');
+        const scope = {
+          orgId: 'org',
+          orgMemberId,
+          memberGeneration: 1,
+          budgetId: 'budget-' + orgMemberId,
+          budgetEpoch,
+          teamId: 'blue',
+          authorizedAt,
+          reportingDate: authorizedAt.toISOString().slice(0, 10),
+          reportingTimeZoneVersion: 1,
+          autoSelected: false,
+        };
+        const cost = toolLoop && budgetEpoch === 0 && orgMemberId === 'c' ? 1000000 : 500000;
+        return {
+          id,
+          scope,
+          cost,
+          windowKey: turnKey(toolLoop && budgetEpoch === 0 ? orgMemberId : id),
+        };
+      }),
+    ),
+  );
+  await db.insert(usageHolds).values(
+    events.map(({ id, scope, cost }) => ({
+      ...scope,
+      id,
+      userId: scope.orgMemberId,
+      modelId: 'model',
+      billingSource: 'organization',
+      subjectType: 'budget',
+      operation: 'chat',
+      unit: 'billed',
+      mode: 'enforce',
+      multiplierBp: 10000,
+      totalTokens: 100000,
+      status: 'settled',
+      settleReason: 'usage',
+      chargedMicroUsd: cost,
+      expiresAt: new Date(),
+    })),
+  );
+  await db.insert(usageLogs).values(
+    events.map(({ id, scope, cost }) => ({
+      ...scope,
+      id,
+      holdId: id,
+      userId: scope.orgMemberId,
+      modelId: 'model',
+      totalTokens: 100000,
+      costMicroUsd: cost,
+      billingSource: 'organization',
+      settlementStatus: 'synchronized',
+    })),
+  );
+  await db.insert(orgUsageEvents).values(
+    events.map(({ id, scope }) => ({
+      ...scope,
+      operationId: 'hold:' + id,
+      holdId: id,
+      usageLogId: id,
+      mode: 'enforce',
+      operation: 'chat',
+      outcome: 'usage',
+      completedAt: new Date(scope.authorizedAt.getTime() + 100),
+    })),
+  );
+  await db.insert(orgUsageClassifications).values(
+    events.map(({ id, windowKey }) => ({
+      orgId: 'org',
+      operationId: 'hold:' + id,
+      source: 'model' as const,
+      version: 1,
+      windowKey,
+      category: 'general',
+      complexity: 'low',
+      confidenceBp: 9500,
+      workRelevance: 'work',
+    })),
+  );
+}
+
+const teamAdvice = (
+  options: { teamId?: string; memberId?: string } = { teamId: 'blue' },
+  cursor?: string,
+) =>
+  db.transaction(async (tx) =>
+    readRecommendations(
+      tx,
+      await authorizeReport(tx, 'owner', { orgId: 'org', ...options }),
+      cursor,
+    ),
+  );
+
+it('uses all three closed cycles for team advice and never associates sensitive reasons with individuals', async () => {
+  await seedTeamCycles();
+  const result = await teamAdvice();
+  expect(result).toMatchObject({ teamAdvice: 'reviewGeneral', version: 2 });
+  expect(result.members.map((m) => m.decision)).toEqual(['increase', 'increase', 'increase']);
+  expect((await teamAdvice({}, 'b')).teamAdvice).toBeNull();
+  expect((await teamAdvice({ teamId: 'blue' }, 'b')).teamAdvice).toBe('reviewGeneral');
+  expect((await teamAdvice({ teamId: 'blue', memberId: 'a' })).teamAdvice).toBeNull();
+  expect((await teamAdvice({ teamId: 'green' })).teamAdvice).toBeNull();
+  await db.update(orgUsageClassifications).set({ category: 'learning' });
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db.update(orgUsageClassifications).set({ category: 'translation' });
+  expect((await teamAdvice()).teamAdvice).toBe('optimizeManual');
+  await db.update(usageHolds).set({ totalTokens: 100001 });
+  await db.update(usageLogs).set({ totalTokens: 100001 });
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db.update(usageHolds).set({ totalTokens: 100000 });
+  await db.update(usageLogs).set({ totalTokens: 100000 });
+  await db
+    .update(orgUsageClassifications)
+    .set({ complexity: 'high' })
+    .where(eq(orgUsageClassifications.windowKey, turnKey('b-0-0')));
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db.update(orgUsageClassifications).set({ complexity: 'low' });
+  await db.update(orgUsageEvents).set({ autoSelected: true });
+  await db.update(usageHolds).set({ autoSelected: true });
+  await db.update(usageLogs).set({ autoSelected: true });
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+});
+
+it('suppresses a team signal for incomplete, unknown, small or changed cohorts', async () => {
+  await seedTeamCycles();
+  flags.AICO_ORG_CLASSIFIER_ENABLED = false;
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  flags.AICO_ORG_CLASSIFIER_ENABLED = true;
+  for (const patch of [
+    { category: 'finance_legal' },
+    { category: 'unknown' },
+    { source: 'assistant' as const },
+    { version: 2 },
+  ]) {
+    await db
+      .update(orgUsageClassifications)
+      .set(patch)
+      .where(eq(orgUsageClassifications.windowKey, turnKey('a-0-0')));
+    expect((await teamAdvice()).teamAdvice, JSON.stringify(patch)).toBeNull();
+    await db
+      .update(orgUsageClassifications)
+      .set({ version: 1, category: 'general', source: 'model' });
+  }
+  await db.insert(usageLogs).values({
+    id: 'orphan',
+    userId: 'a',
+    orgId: 'org',
+    orgMemberId: 'a',
+    budgetId: 'budget-a',
+    budgetEpoch: 1,
+    modelId: 'model',
+    billingSource: 'organization',
+  });
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db.delete(usageLogs).where(eq(usageLogs.id, 'orphan'));
+  await db
+    .update(organizationMembers)
+    .set({ joinedAt: null })
+    .where(eq(organizationMembers.id, 'c'));
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db
+    .update(organizationMembers)
+    .set({ joinedAt: new Date('2025-01-01') })
+    .where(eq(organizationMembers.id, 'c'));
+  expect((await teamAdvice()).teamAdvice).toBe('reviewGeneral');
+  await db.update(memberBudgetCycles).set({ held: 1 }).where(eq(memberBudgetCycles.epoch, 2));
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  await db.update(memberBudgetCycles).set({ held: 0 });
+  await db
+    .update(organizationTeamMembers)
+    .set({ teamId: 'green' })
+    .where(eq(organizationTeamMembers.orgMemberId, 'c'));
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+});
+
+it('withholds guidance when a team day includes an operation outside the recurring cohort', async () => {
+  await seedTeamCycles();
+  await db.insert(orgUsageEvents).values({
+    orgId: 'org',
+    teamId: 'blue',
+    orgMemberId: 'lead',
+    memberGeneration: 1,
+    operationId: 'unresolved',
+    budgetId: 'inactive',
+    budgetEpoch: 0,
+    authorizedAt: new Date('2025-02-02T00:00:00Z'),
+    reportingDate: '2025-02-02',
+    reportingTimeZoneVersion: 1,
+    mode: 'enforce',
+    operation: 'chat',
+  });
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+});
+
+it('withholds manager advice when historical labels change during an unrelated reporting period', async () => {
+  await seedTeamCycles();
+  const generate = vi.fn(async ({ citation }: { citation: string }) => {
+    await db.update(orgUsageClassifications).set({ category: 'unknown' });
+    return { citation, tool: 'recommendations', narrative: 'review', tokens: 10, microUsd: 2 };
+  });
+  await expect(
+    answerManager(db, 'owner', { ...query, teamId: 'blue' }, 'recommendations', undefined, {
+      approved: true,
+      billing: 'platform',
+      ceiling: { tokens: 100, microUsd: 10 },
+      generate,
+    }),
+  ).rejects.toMatchObject({ code: 'CONFLICT', message: 'REPORT_CHANGED' });
+  expect(generate).toHaveBeenCalledOnce();
+});
+
+it('counts five settled charges from three source turns as three independent samples', async () => {
+  await seedTeamCycles(true);
+  const day = { orgId: 'org', teamId: 'blue', from: '2025-02-02', to: '2025-02-02' };
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  expect(await report('owner', day)).toMatchObject({
+    requests: 5,
+    micro: '3000000',
+    breakdown: [],
+    withheld: 'small',
+  });
+  for (const member of ['a', 'b']) {
+    const id = member + '-0-1';
+    await db
+      .update(orgUsageClassifications)
+      .set({ windowKey: turnKey(id) })
+      .where(eq(orgUsageClassifications.operationId, 'hold:' + id));
+  }
+  expect((await teamAdvice()).teamAdvice).toBe('reviewGeneral');
+  expect(await report('owner', day)).toMatchObject({ requests: 5, withheld: null });
+  await db
+    .update(orgUsageClassifications)
+    .set({ windowKey: 'a'.repeat(64) })
+    .where(eq(orgUsageClassifications.operationId, 'hold:a-0-1'));
+  expect((await teamAdvice()).teamAdvice).toBeNull();
+  expect((await report('owner', day)).breakdown).toEqual([]);
 });

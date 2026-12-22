@@ -6,7 +6,7 @@
 
 export type SweepEstimateSource = 'openrouter' | 'wallet-only' | 'wallet-fallback';
 
-export type SweepSkipReason = 'no-budget' | 'already-settled';
+export type SweepSkipReason = 'no-budget' | 'already-settled' | 'reclaim-pending';
 
 export interface SweepPreviewRow {
   email: string | null;

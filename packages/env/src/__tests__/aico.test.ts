@@ -50,3 +50,31 @@ describe('AICO_ORG_FINANCIAL_MUTATIONS', () => {
     },
   );
 });
+
+describe('organization platform model clients', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+  it('keeps independent, optional deployment approvals for each feature', async () => {
+    const { getAicoConfig } = await import('../aico');
+    vi.stubEnv('AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN', 'a'.repeat(64));
+    vi.stubEnv('AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN', 'b'.repeat(64));
+    expect(getAicoConfig()).toMatchObject({
+      AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN: 'a'.repeat(64),
+      AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN: 'b'.repeat(64),
+    });
+  });
+
+  it.each([undefined, '', '0', 'true', '1'])(
+    'requires separate explicit opt-ins (%s)',
+    async (raw) => {
+      vi.stubEnv('AICO_ORG_AI_MANAGER_MODEL_ENABLED', raw);
+      vi.stubEnv('AICO_ORG_CLASSIFIER_MODEL_ENABLED', undefined);
+      vi.stubEnv('AICO_ORG_AI_MANAGER_ENABLED', '1');
+      vi.stubEnv('AICO_ORG_CLASSIFIER_ENABLED', '1');
+      const { getAicoConfig } = await import('../aico');
+      expect(getAicoConfig().AICO_ORG_AI_MANAGER_MODEL_ENABLED).toBe(raw === '1');
+      expect(getAicoConfig().AICO_ORG_CLASSIFIER_MODEL_ENABLED).toBe(false);
+    },
+  );
+});

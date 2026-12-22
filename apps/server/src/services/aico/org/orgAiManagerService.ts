@@ -11,12 +11,12 @@ import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 
 import {
-  disabledManagerAdapter,
   managerNarrative,
   type ManagerPlatformAdapter,
   managerReservation,
   managerTool,
 } from './managerQuestions';
+import { configuredManager } from './orgAiProvider';
 import { readRecommendations } from './orgRecommendations';
 import {
   authorizeReport,
@@ -247,8 +247,15 @@ async function recheckSelection(
   result: Selection,
 ) {
   const { access, report } = await readOrgReport(tx, userId, input);
+  // Closed cycles can change independently of the selected reporting window.
+  const recommendations =
+    result.tool === 'recommendations' ? await readRecommendations(tx, access) : null;
   await requireManagerAnswer(tx, access, result.answerId, input);
-  if (report.revision !== result.report.revision || report.canExport !== result.report.canExport)
+  if (
+    report.revision !== result.report.revision ||
+    report.canExport !== result.report.canExport ||
+    JSON.stringify(recommendations) !== JSON.stringify(result.recommendations)
+  )
     throw new TRPCError({ code: 'CONFLICT', message: 'REPORT_CHANGED' });
 }
 
@@ -258,7 +265,7 @@ export async function answerManager(
   input: ReportInput,
   tool: z.infer<typeof managerTool>,
   existing?: string,
-  adapter: ManagerPlatformAdapter = disabledManagerAdapter,
+  adapter: ManagerPlatformAdapter = configuredManager(),
 ) {
   const result = await db.transaction((tx) => askManager(tx, userId, input, tool, existing));
   if (!adapter.approved || adapter.billing !== 'platform') return { ...result, narrative: null };

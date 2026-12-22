@@ -22,3 +22,9 @@ export const resolveOrgLandingView = (
   if ((mine ?? []).some((o) => MANAGER_ROLES.has(o.myRole))) return 'manage';
   return 'create';
 };
+
+// An explicit route must never silently switch a financial action to another org.
+export const resolveSelectedOrg = (
+  mine: ReadonlyArray<Membership> | undefined,
+  requested?: string,
+) => requested || mine?.find((m) => MANAGER_ROLES.has(m.myRole))?.id || mine?.[0]?.id || '';

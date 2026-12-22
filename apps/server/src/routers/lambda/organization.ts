@@ -5,8 +5,7 @@ import { z } from 'zod';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
 import type { OrganizationModel } from '@/database/models/organization';
-import { reclaimSnapshotOf } from '@/database/models/organization';
-import { readWorkspaceScope } from '@/database/models/organization/governance';
+import { grantIdentity, readWorkspaceScope } from '@/database/models/organization/governance';
 import { aicoKeyOutbox, users } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import {
@@ -21,7 +20,6 @@ import { appEnv } from '@/envs/app';
 import { normalizeIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { router } from '@/libs/trpc/lambda';
 import { isSharedInferenceKey } from '@/server/services/aico/ledger/config';
-import { isLedgerAuthoritative } from '@/server/services/aico/ledger/state';
 import { assistantRunsEnabled } from '@/server/services/aico/org/assistantRuntime';
 import {
   executeOrgBudgetSweep,
@@ -41,6 +39,7 @@ import { assistantProcedures } from './organization/assistants';
 import { orgProcedure, requireOrgManager } from './organization/procedure';
 import { quotaFailureProcedures } from './organization/quotaFailure';
 import { reportingProcedures } from './organization/reporting';
+import { revokeBudget } from './organization/revoke';
 import { teamProcedures } from './organization/teams';
 import {
   removeAndDisable,
@@ -498,55 +497,28 @@ export const organizationRouter = router({
 
   /** Explicit credit reclaim without removing the member — e.g. pausing an active member's budget. */
   revokeMemberBudget: orgProcedure
-    .input(z.object({ orgId: z.string().min(1), orgMemberId: z.string().min(1) }))
+    .input(
+      z.object({
+        grant: z.string().max(256).nullish(),
+        orgId: z.string().min(1),
+        orgMemberId: z.string().min(1),
+      }),
+    )
     .mutation(async ({ ctx, input }) => {
       await requireOrgManager(ctx.organizationModel, ctx.userId, input.orgId);
       // TENANT-001: prove orgMemberId ∈ orgId before any OpenRouter disable.
       await requireMemberInOrg(ctx.organizationModel, input.orgId, input.orgMemberId);
 
-      const prior = await ctx.organizationModel.getMemberBudgetForOrg(input);
-      if (!prior || prior.renewalStatus === 'settled')
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'BUDGET_NOT_FOUND' });
-      const keyService = new AicoOpenRouterKeyService(ctx.serverDB);
-      const reclaimed = await keyService.reclaimMemberKey({
-        expected: reclaimSnapshotOf(prior),
-        orgId: input.orgId,
-        orgMemberId: input.orgMemberId,
-      });
-      if (!reclaimed) {
-        throw new TRPCError({ code: 'NOT_FOUND', message: 'No managed key to reclaim' });
-      }
-
-      const result = await ctx.organizationModel.reclaimMemberRemainingCredit({
-        createdByUserId: ctx.userId,
-        strictSnapshot: true,
-        expected: reclaimSnapshotOf(prior),
-        metadata: reclaimed.estimated ? { estimatedReclaim: reclaimed.estimated } : undefined,
-        orgId: input.orgId,
-        orgMemberId: input.orgMemberId,
-        remainingMicroUsd: reclaimed.remainingMicroUsd,
-        useLedgerRemaining: await isLedgerAuthoritative(ctx.serverDB),
-      });
-
-      await recordAicoSecurityEvent(ctx.serverDB, {
-        action: 'org.key.reclaim_member',
-        actorUserId: ctx.userId,
+      const result = await revokeBudget(ctx.serverDB, ctx.userId, input, {
         ipAddress: ctx.clientIp,
-        metadata: {
-          estimatedReclaim: reclaimed.estimated ?? null,
-          remainingMicroUsd: reclaimed.remainingMicroUsd,
-        },
-        organizationId: input.orgId,
-        targetId: input.orgMemberId,
-        targetType: 'organization_member',
         userAgent: ctx.userAgent,
       });
 
       return {
-        orgBalanceMicroUsd: String(result.organization.walletBalanceMicroUsd ?? 0),
-        orgBalanceUsd: microUsdToDecimalString(result.organization.walletBalanceMicroUsd ?? 0),
-        reclaimedMicroUsd: String(reclaimed.remainingMicroUsd),
-        reclaimedUsd: microUsdToDecimalString(reclaimed.remainingMicroUsd),
+        orgBalanceMicroUsd: String(result.balance),
+        orgBalanceUsd: microUsdToDecimalString(result.balance),
+        reclaimedMicroUsd: String(result.credited),
+        reclaimedUsd: microUsdToDecimalString(result.credited),
       };
     }),
 
@@ -964,6 +936,11 @@ export const organizationRouter = router({
       return {
         currentPeriodEnd: budget.currentPeriodEnd?.toISOString() ?? null,
         currentPeriodStart: budget.currentPeriodStart?.toISOString() ?? null,
+        grant: grantIdentity(
+          budget,
+          (await requireMemberInOrg(ctx.organizationModel, input.orgId, input.orgMemberId))
+            .membershipGeneration,
+        ),
         hasManagedKey: isSharedInferenceKey() || hasValidManagedKeyId(budget.openrouterKeyId),
         isActive: budget.isActive,
         nextRenewalAt: budget.nextRenewalAt?.toISOString() ?? null,

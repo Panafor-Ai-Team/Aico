@@ -147,16 +147,26 @@ declare global {
        * Ignored in production — see `createOpenRouterManagementClient`.
        */
       AICO_OPENROUTER_MOCK?: string;
+      AICO_ORG_AI_MANAGER_API_KEY?: string;
+      AICO_ORG_AI_MANAGER_APPROVAL_ID?: string;
+      AICO_ORG_AI_MANAGER_CREDENTIAL_REF?: string;
       AICO_ORG_AI_MANAGER_DAILY_MICRO_USD?: string;
       AICO_ORG_AI_MANAGER_DAILY_TOKENS?: string;
+      AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN?: string;
       AICO_ORG_AI_MANAGER_ENABLED?: string;
       AICO_ORG_AI_MANAGER_MAX_TOKENS?: string;
+      AICO_ORG_AI_MANAGER_MODEL_ENABLED?: string;
+      AICO_ORG_AI_MANAGER_PROVIDER_POLICY?: string;
       AICO_ORG_ASSISTANT_RUNS?: string;
+      AICO_ORG_CLASSIFIER_API_KEY?: string;
       AICO_ORG_CLASSIFIER_APPROVAL_ID?: string;
+      AICO_ORG_CLASSIFIER_CALIBRATION_PIN?: string;
       AICO_ORG_CLASSIFIER_CREDENTIAL_REF?: string;
       AICO_ORG_CLASSIFIER_DAILY_MICRO_USD?: string;
+      AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN?: string;
       AICO_ORG_CLASSIFIER_ENABLED?: string;
       AICO_ORG_CLASSIFIER_MODEL_ENABLED?: string;
+      AICO_ORG_CLASSIFIER_PROVIDER_POLICY?: string;
       /** Explicit opt-in for workspace quota changes and funded invitations. */
       AICO_ORG_FINANCIAL_MUTATIONS?: string;
       AICO_ORG_REPORTS_ENABLED?: string;
@@ -234,6 +244,12 @@ export const getAicoConfig = () => {
   return createEnv({
     server: {
       AICO_ALLOW_TRIAL: z.boolean().optional().default(false),
+      AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN: z.string().optional(),
+      AICO_ORG_AI_MANAGER_PROVIDER_POLICY: z.string().optional(),
+      AICO_ORG_AI_MANAGER_MODEL_ENABLED: z.boolean().default(false),
+      AICO_ORG_AI_MANAGER_CREDENTIAL_REF: z.string().optional(),
+      AICO_ORG_AI_MANAGER_APPROVAL_ID: z.string().optional(),
+      AICO_ORG_AI_MANAGER_API_KEY: z.string().optional(),
       AICO_ORG_AI_MANAGER_DAILY_MICRO_USD: z.coerce
         .number()
         .int()
@@ -254,7 +270,11 @@ export const getAicoConfig = () => {
         .max(Number.MAX_SAFE_INTEGER)
         .default(0),
       AICO_ORG_ASSISTANT_RUNS: z.boolean().default(false),
+      AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN: z.string().optional(),
+      AICO_ORG_CLASSIFIER_PROVIDER_POLICY: z.string().optional(),
+      AICO_ORG_CLASSIFIER_API_KEY: z.string().optional(),
       AICO_ORG_CLASSIFIER_APPROVAL_ID: z.string().trim().optional(),
+      AICO_ORG_CLASSIFIER_CALIBRATION_PIN: z.string().optional(),
       AICO_ORG_CLASSIFIER_CREDENTIAL_REF: z.string().trim().optional(),
       AICO_ORG_CLASSIFIER_DAILY_MICRO_USD: z.coerce
         .number()
@@ -318,12 +338,22 @@ export const getAicoConfig = () => {
     },
     runtimeEnv: {
       AICO_ALLOW_TRIAL: process.env.AICO_ALLOW_TRIAL === '1',
+      AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN: process.env.AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN,
+      AICO_ORG_AI_MANAGER_PROVIDER_POLICY: process.env.AICO_ORG_AI_MANAGER_PROVIDER_POLICY,
+      AICO_ORG_AI_MANAGER_MODEL_ENABLED: process.env.AICO_ORG_AI_MANAGER_MODEL_ENABLED === '1',
+      AICO_ORG_AI_MANAGER_CREDENTIAL_REF: process.env.AICO_ORG_AI_MANAGER_CREDENTIAL_REF,
+      AICO_ORG_AI_MANAGER_APPROVAL_ID: process.env.AICO_ORG_AI_MANAGER_APPROVAL_ID,
+      AICO_ORG_AI_MANAGER_API_KEY: process.env.AICO_ORG_AI_MANAGER_API_KEY,
       AICO_ORG_AI_MANAGER_DAILY_MICRO_USD: process.env.AICO_ORG_AI_MANAGER_DAILY_MICRO_USD,
       AICO_ORG_AI_MANAGER_DAILY_TOKENS: process.env.AICO_ORG_AI_MANAGER_DAILY_TOKENS,
       AICO_ORG_AI_MANAGER_ENABLED: process.env.AICO_ORG_AI_MANAGER_ENABLED === '1',
       AICO_ORG_AI_MANAGER_MAX_TOKENS: process.env.AICO_ORG_AI_MANAGER_MAX_TOKENS,
       AICO_ORG_ASSISTANT_RUNS: process.env.AICO_ORG_ASSISTANT_RUNS === '1',
+      AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN: process.env.AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN,
+      AICO_ORG_CLASSIFIER_PROVIDER_POLICY: process.env.AICO_ORG_CLASSIFIER_PROVIDER_POLICY,
+      AICO_ORG_CLASSIFIER_API_KEY: process.env.AICO_ORG_CLASSIFIER_API_KEY,
       AICO_ORG_CLASSIFIER_APPROVAL_ID: process.env.AICO_ORG_CLASSIFIER_APPROVAL_ID,
+      AICO_ORG_CLASSIFIER_CALIBRATION_PIN: process.env.AICO_ORG_CLASSIFIER_CALIBRATION_PIN,
       AICO_ORG_CLASSIFIER_CREDENTIAL_REF: process.env.AICO_ORG_CLASSIFIER_CREDENTIAL_REF,
       AICO_ORG_CLASSIFIER_DAILY_MICRO_USD: process.env.AICO_ORG_CLASSIFIER_DAILY_MICRO_USD,
       AICO_ORG_CLASSIFIER_ENABLED: process.env.AICO_ORG_CLASSIFIER_ENABLED === '1',

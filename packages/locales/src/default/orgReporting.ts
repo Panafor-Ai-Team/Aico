@@ -10,6 +10,11 @@ export default {
   'manager.narrative.period': 'These figures cover the selected dates and scope.',
   'manager.narrative.coverage': 'Check report coverage before comparing categories.',
   'manager.narrative.review': 'Review the source before changing a budget.',
+  'advice.team': 'Team guidance',
+  'advice.reviewGeneral':
+    'Recurring budgets were exhausted in all three cycles. General use accounted for at least half of spending each time. Review the team’s priorities before raising limits.',
+  'advice.optimizeManual':
+    'In each of the last three cycles, the team spent at least half its total on simple tasks in the same category using expensive models selected manually. Try Auto for these tasks and compare costs.',
   'advice.empty': 'No eligible recurring budgets in this scope.',
   'advice.increase': 'Review a possible increase',
   'advice.learning': 'Waiting for comparable cycles',

@@ -85,8 +85,7 @@ export interface ManagerPlatformAdapter {
   generate: (context: { tool: Tool; citation: string; signal: AbortSignal }) => Promise<unknown>;
 }
 
-// No provider client is installed. A provider would require separate review
-// and a server-side binding. A request cannot configure an adapter.
+// Default whenever a deployment approval or a platform budget is unavailable.
 export const disabledManagerAdapter: ManagerPlatformAdapter = {
   approved: false,
   billing: 'platform',

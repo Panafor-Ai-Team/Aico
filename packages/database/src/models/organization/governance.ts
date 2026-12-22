@@ -16,6 +16,13 @@ import {
 import type { LobeChatDatabase, Transaction } from '../../type';
 import { currentCycleLimitMicroUsd } from '../../utils/aicoMoney';
 
+export function grantIdentity(
+  b: Pick<MemberBudgetItem, 'id' | 'ledgerEpoch' | 'grantRevision'> | null,
+  generation: number,
+) {
+  return b ? [generation, b.id, b.ledgerEpoch, b.grantRevision].join(':') : null;
+}
+
 export async function readWorkspaceScope(tx: LobeChatDatabase, orgId: string, userId: string) {
   const [row] = await tx
     .select({
@@ -121,6 +128,35 @@ export async function notifyManagers(
       .onConflictDoNothing();
 }
 
+// Include revocations until the grant settles, even after roster access ends.
+const commitmentSql = sql`SUM(greatest(
+        CASE WHEN b.period_amount_micro_usd>0 THEN b.period_amount_micro_usd
+          ELSE greatest(0,b.reserved_micro_usd-coalesce(b.pending_period_amount_micro_usd,0)) END,
+        CASE WHEN b.pending_period_amount_micro_usd>0 THEN b.pending_period_amount_micro_usd
+          ELSE coalesce(b.renewal_amount_micro_usd,b.period_amount_micro_usd,0) END
+      ))`;
+
+export async function teamCommitments(tx: Transaction, orgId: string, teamIds: string[]) {
+  const totals = new Map<string, number>();
+  if (!teamIds.length) return totals;
+  const { rows } = await tx.execute<{ team_id: string; total: string }>(sql`
+    SELECT link.team_id, ${commitmentSql} AS total
+    FROM organization_team_members link
+    INNER JOIN organization_members m ON m.id=link.org_member_id AND m.org_id=${orgId}
+    INNER JOIN member_budgets b ON b.org_member_id=m.id AND b.org_id=m.org_id AND b.renewal_status <> 'settled'
+    WHERE link.team_id IN (${sql.join(
+      teamIds.map((id) => sql`${id}`),
+      sql`, `,
+    )})
+    GROUP BY link.team_id`);
+  for (const { team_id, total } of rows) {
+    const amount = Number(total);
+    if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('INVALID_TEAM_COMMITMENT');
+    totals.set(team_id, amount);
+  }
+  return totals;
+}
+
 // Evaluate the post-mutation state in the same transaction. An exception rolls back
 // all effects, including debits and outbox entries. Spent money never frees cap.
 // Reserve headroom for a larger replacement, without counting both periods.
@@ -136,12 +172,7 @@ export async function checkCapacity(tx: Transaction, orgId: string, teamId?: str
     WHERE l.org_id=${orgId} ${teamId ? sql`AND l.team_id=${teamId}` : sql``}
     GROUP BY l.team_id,l.seats,l.cap_micro_usd
     HAVING count(*) FILTER (WHERE m.status='active')>l.seats OR
-      SUM(greatest(
-        CASE WHEN b.period_amount_micro_usd>0 THEN b.period_amount_micro_usd
-          ELSE greatest(0,b.reserved_micro_usd-coalesce(b.pending_period_amount_micro_usd,0)) END,
-        CASE WHEN b.pending_period_amount_micro_usd>0 THEN b.pending_period_amount_micro_usd
-          ELSE coalesce(b.renewal_amount_micro_usd,b.period_amount_micro_usd,0) END
-      ))>l.cap_micro_usd
+      ${commitmentSql}>l.cap_micro_usd
     LIMIT 1`);
   if (result.rows[0]) throw new Error(result.rows[0].reason);
 }

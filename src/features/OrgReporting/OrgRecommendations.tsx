@@ -24,6 +24,12 @@ const Recommendations = (scope: Props) => {
   return (
     <Panel title={t('advice.title')}>
       <Text type="secondary">{t('advice.rule')}</Text>
+      {data.teamAdvice && (
+        <Flexbox gap={4}>
+          <Text strong>{t('advice.team')}</Text>
+          <Text>{t(`advice.${data.teamAdvice}`)}</Text>
+        </Flexbox>
+      )}
       {data.members.length === 0 && <Text role="status">{t('advice.empty')}</Text>}
       {data.members.map((member) => (
         <Flexbox

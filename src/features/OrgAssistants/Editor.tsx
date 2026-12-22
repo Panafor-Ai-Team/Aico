@@ -1,3 +1,4 @@
+import { validAssistantSource } from '@lobechat/utils/orgAssistantSource';
 import { Button, Flexbox, Input, Select, Text, TextArea } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -5,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Action } from '@/features/OrgWorkspace/Controls';
 import { lambdaClient } from '@/libs/trpc/client';
 
+import { Reference } from './Reference';
 import type { Assistant, LibraryProps, Settings, Template } from './types';
 
 // These are Persian starter prompts, independent of the editor's UI language.
@@ -41,22 +43,25 @@ const templates: Record<Template, [Settings['category'], string]> = {
 
 export const Editor = ({
   assistant,
+  source = '',
   library,
   orgId,
   refresh,
   close,
-}: LibraryProps & { assistant?: Assistant; close: () => void }) => {
+}: LibraryProps & { assistant?: Assistant; source?: string; close: () => void }) => {
   const { t } = useTranslation('orgAssistants');
-  const [draft, setDraft] = useState<Settings>(
-    () =>
-      (assistant?.settings as Settings) ?? {
-        name: '',
-        model: library.models[0] ?? '',
-        instructions: '',
-        source: '',
-        template: null,
-        category: 'general',
-      },
+  const [reviewing, setReviewing] = useState(false);
+  const [draft, setDraft] = useState<Settings>(() =>
+    assistant?.settings
+      ? ({ ...assistant.settings, source } as Settings)
+      : {
+          name: '',
+          model: library.models[0] ?? '',
+          instructions: '',
+          source: '',
+          template: null,
+          category: 'general',
+        },
   );
   const update = (patch: Partial<Settings>) => setDraft((prev) => ({ ...prev, ...patch }));
   const available = library.models.includes(draft.model);
@@ -105,21 +110,11 @@ export const Editor = ({
           onChange={(e) => update({ instructions: e.target.value })}
         />
       </label>
-      <label>
-        {t('source')}
-        <TextArea
-          dir="auto"
-          maxLength={8000}
-          rows={3}
-          value={draft.source}
-          onChange={(e) => update({ source: e.target.value })}
-        />
-      </label>
-      <Text type="secondary">{t('sourceHint')}</Text>
+      <Reference draft={draft} update={update} onBusy={setReviewing} />
       <Flexbox horizontal gap={8}>
         <Action
           primary
-          disabled={!available || !draft.name.trim() || !draft.instructions.trim()}
+          confirmation={source && source !== draft.source ? t('sourceReplaceConfirm') : undefined}
           refresh={refresh}
           action={() =>
             lambdaClient.organization.changeOrgAssistant.mutate(
@@ -133,6 +128,14 @@ export const Editor = ({
                   }
                 : { orgId, kind: 'create', settings: draft },
             )
+          }
+          disabled={
+            !available ||
+            !draft.name.trim() ||
+            !draft.instructions.trim() ||
+            reviewing ||
+            !validAssistantSource(draft.source) ||
+            Boolean(draft.source && (!draft.source.trim() || !draft.sourceApproved))
           }
           onSaved={close}
         >

@@ -1,3 +1,7 @@
+import {
+  MAX_ASSISTANT_SOURCE_LENGTH,
+  validAssistantSource,
+} from '@lobechat/utils/orgAssistantSource';
 import { TRPCError } from '@trpc/server';
 import { and, eq, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
@@ -6,6 +10,7 @@ import {
   assistantLibrary,
   changeAssistant,
   memberAssistantHistory,
+  readAssistantSource,
 } from '@/database/models/organization/assistantLibrary';
 import { listAssigned, ownAssistantHistory } from '@/database/models/organization/assistants';
 import { orgAssistantTurns } from '@/database/schemas/aico/assistants';
@@ -24,7 +29,8 @@ const settings = z
     name,
     model: identity,
     instructions: z.string().trim().min(1).max(8000),
-    source: z.string().trim().max(8000),
+    source: z.string().max(MAX_ASSISTANT_SOURCE_LENGTH).refine(validAssistantSource),
+    sourceApproved: z.boolean().optional(),
     category: z.enum([
       'general',
       'correspondence',
@@ -48,6 +54,7 @@ const change = z.discriminatedUnion('kind', [
   z.object({ orgId: identity, ...revision, kind: z.literal('edit'), settings }).strict(),
   z.object({ orgId: identity, ...revision, kind: z.literal('duplicate'), name }).strict(),
   z.object({ orgId: identity, ...revision, kind: z.literal('disable') }).strict(),
+  z.object({ orgId: identity, ...revision, kind: z.literal('revokeSource') }).strict(),
   z
     .object({
       orgId: identity,
@@ -91,6 +98,12 @@ export const assistantProcedures = {
     .input(z.object({ orgId: identity, memberId: identity }).strict())
     .query(({ ctx, input }) =>
       memberAssistantHistory(ctx.serverDB, ctx.userId, input.orgId, input.memberId),
+    ),
+  // A POST keeps the review out of HTTP and library query caches.
+  reviewOrgAssistantSource: workspace
+    .input(z.object({ orgId: identity, ...revision }).strict())
+    .mutation(({ ctx, input }) =>
+      ctx.serverDB.transaction((tx) => readAssistantSource(tx, ctx.userId, input)),
     ),
   changeOrgAssistant: workspace
     .input(change)

@@ -1,5 +1,5 @@
 import { isCvcModelId } from '@lobechat/business-const';
-import { and, desc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 
 import {
   orgAssistantAssignments as grants,
@@ -167,6 +167,27 @@ export async function ensureAssistantAuthorization(
     throw new Error('ASSISTANT_UNAVAILABLE');
 }
 
+// Internal only. Callers must already hold the assistant lock and have
+// verified the current editor or assignment for this exact version.
+export async function activeAssistantReference(
+  tx: Transaction,
+  config: typeof assistants.$inferSelect,
+) {
+  const [source] = await tx
+    .select({ content: sources.content })
+    .from(sources)
+    .where(
+      and(
+        eq(sources.orgId, config.orgId),
+        eq(sources.assistantId, config.id),
+        eq(sources.authorId, config.editorId),
+        lte(sources.version, config.version),
+        isNull(sources.revokedAt),
+      ),
+    );
+  return source?.content;
+}
+
 export async function beginAssistantTurn(
   tx: Transaction,
   userId: string,
@@ -197,16 +218,7 @@ export async function beginAssistantTurn(
     .onConflictDoNothing()
     .returning({ id: turns.id });
   if (!turn) throw new Error('ASSISTANT_REQUEST_USED');
-  const [source] = await tx
-    .select({ content: sources.content })
-    .from(sources)
-    .where(
-      and(
-        eq(sources.orgId, orgId),
-        eq(sources.assistantId, assistantId),
-        isNull(sources.revokedAt),
-      ),
-    );
+  const source = await activeAssistantReference(tx, config);
   const history = await tx
     .select({ prompt: turns.prompt, reply: turns.reply })
     .from(turns)
@@ -227,7 +239,7 @@ export async function beginAssistantTurn(
     turnId: turn.id,
     history: history.reverse(),
     instructions: config.instructions,
-    source: source?.content,
+    source,
     model: config.model,
     orgAssistant: {
       model: config.model,

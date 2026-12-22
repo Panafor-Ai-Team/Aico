@@ -6,6 +6,8 @@ const row = {
   assistants: 5,
   assistantUsers: 3,
   otherUsers: 0,
+  samples: 5,
+  otherSamples: 0,
   category: 'learning',
   day: '2026-01-01',
   estimated: '0',
@@ -23,6 +25,7 @@ it('suppresses the entire overlapping breakdown on either privacy boundary or an
   for (const change of [
     { people: 2 },
     { requests: 4 },
+    { samples: 4 },
     { category: null },
     { team: null },
     { day: today },

@@ -246,7 +246,7 @@ describe('organization workspace', () => {
     expect(await db.select().from(memberBudgets)).toHaveLength(0);
   });
   it('atomically revokes access and keeps the original generation and epoch on close', async () => {
-    const { orgId, member, target, allocate, appoint } = await setup();
+    const { orgId, member, teamId, target, allocate, appoint } = await setup();
     await appoint();
     const { budget } = await allocate(500);
     await requestQuota(db, 'a', { orgId, rate: 25 });
@@ -254,6 +254,9 @@ describe('organization workspace', () => {
       removeFromWorkspace(tx, actor, 'b', target),
     );
     await expect(workspace(orgId, 'a')).rejects.toThrow();
+    const committed = async () =>
+      (await workspace(orgId, owner)).teams.find((t) => t.id === teamId)?.committed;
+    expect(await committed()).toBe(500);
     expect((await db.select().from(aicoKeyOutbox))[0]).toMatchObject({
       action: 'reclaim_member',
       payload: { generation: target.generation, budgetId: budget.id },
@@ -270,6 +273,7 @@ describe('organization workspace', () => {
       refund: 500,
       generation: target.generation,
     });
+    expect(await committed()).toBe(0);
     expect(await model.finalizeMemberRevocation(target.memberId, target.generation + 1)).toBeNull();
     expect((await model.finalizeMemberRevocation(target.memberId, target.generation))?.status).toBe(
       'left',

@@ -19,10 +19,16 @@ import {
   usageHolds,
   usageLogs,
 } from '../../../schemas/aicoOrganization';
+import { users } from '../../../schemas/user';
 import { cleanupAicoTables, seedUsers } from '../../__tests__/aico.phase2.helpers';
 import { AicoUsageLedgerModel, type PlaceHoldParams } from '../../aicoUsageLedger';
 import { OrganizationModel } from '../../organization';
-import { type AssistantChange, assistantLibrary, changeAssistant } from '../assistantLibrary';
+import {
+  type AssistantChange,
+  assistantLibrary,
+  changeAssistant,
+  readAssistantSource,
+} from '../assistantLibrary';
 import {
   assignInvitedAssistants,
   beginAssistantTurn,
@@ -44,6 +50,7 @@ const settings = {
   model: 'example-model',
   instructions: 'Protected',
   source: 'Org reference',
+  sourceApproved: true,
   category: 'general',
   template: null,
 };
@@ -89,6 +96,161 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 describe('organization-owned assistants', () => {
+  it('keeps reference material out of the library and authorizes every editor review', async () => {
+    const library = await assistantLibrary(db, owner, orgId);
+    expect(JSON.stringify(library)).not.toContain(settings.source);
+    expect(library?.assistants[0].hasSource).toBe(true);
+    const read = (actor: string, version = 1, tenant = orgId) =>
+      db.transaction((tx) => readAssistantSource(tx, actor, { id, orgId: tenant, version }));
+    await expect(read(owner)).resolves.toBe(settings.source);
+    await org.assignManager({ userId: admin, orgId, role: 'admin' });
+    await expect(read(admin)).rejects.toThrow();
+    await expect(read(user)).rejects.toThrow();
+    await expect(read(foreign, 1, otherId)).rejects.toThrow();
+    await change({ orgId, id, kind: 'assign', version: 1, target: { scope: 'organization' } });
+    await expect(read(owner)).rejects.toThrow();
+    await expect(read(owner, 2)).resolves.toBe(settings.source);
+  });
+  it('retains the existing grant when only the name changes and replaces it on a reviewed content change', async () => {
+    const [source] = await db.select().from(orgAssistantSources);
+    await change({
+      orgId,
+      id,
+      kind: 'edit',
+      version: 1,
+      settings: { ...settings, name: 'Renamed' },
+    });
+    expect(await db.select().from(orgAssistantSources)).toEqual([source]);
+    await change({
+      orgId,
+      id,
+      kind: 'edit',
+      version: 2,
+      settings: { ...settings, source: 'New content' },
+    });
+    const rows = await db.select().from(orgAssistantSources);
+    expect(rows).toHaveLength(2);
+    expect(rows.find((r) => r.id === source.id)).toMatchObject({
+      content: null,
+      revokedAt: expect.any(Date),
+    });
+    expect(rows.find((r) => r.id !== source.id)).toMatchObject({
+      content: 'New content',
+      revokedAt: null,
+      version: 3,
+    });
+  });
+  it('rejects unreviewed changes and malformed content without replacing a live source', async () => {
+    for (const patch of [
+      { sourceApproved: false },
+      { source: 'bad\u0000bytes' },
+      { source: 'a'.repeat(8001) },
+    ]) {
+      await expect(
+        change({ orgId, id, kind: 'edit', version: 1, settings: { ...settings, ...patch } }),
+      ).rejects.toThrow('INVALID_ASSISTANT_SOURCE');
+    }
+    expect(await db.select().from(orgAssistantSources)).toMatchObject([
+      { content: settings.source, revokedAt: null },
+    ]);
+  });
+  it('revokes knowledge without the model, blocks stale replies, and preserves read-only conversation text', async () => {
+    await change({ orgId, id, kind: 'assign', version: 1, target: { scope: 'organization' } });
+    const answered = await run(2);
+    await db.transaction((tx) =>
+      finishAssistantTurn(
+        tx,
+        user,
+        answered.orgAssistant,
+        answered.turnId,
+        'prior answer',
+        'prior question',
+      ),
+    );
+    const inflight = await run(2);
+    const revoke = { kind: 'revokeSource', id, orgId, version: 2 } as const;
+    await expect(change(revoke, user)).rejects.toThrow();
+    await db
+      .update(openrouterModelCatalog)
+      .set({ enabled: false })
+      .where(eq(openrouterModelCatalog.id, settings.model));
+    await change(revoke);
+    await db
+      .update(openrouterModelCatalog)
+      .set({ enabled: true })
+      .where(eq(openrouterModelCatalog.id, settings.model));
+    await expect(change(revoke)).rejects.toThrow();
+    await expect(run(2)).rejects.toThrow();
+    await expect(
+      db.transaction((tx) =>
+        finishAssistantTurn(
+          tx,
+          user,
+          inflight.orgAssistant,
+          inflight.turnId,
+          'late answer',
+          'question',
+        ),
+      ),
+    ).rejects.toThrow();
+    expect(await db.select().from(orgAssistantSources)).toMatchObject([
+      { content: null, revokedAt: expect.any(Date) },
+    ]);
+    expect(await run(3)).toMatchObject({ source: undefined, history: [] });
+    expect(await ownAssistantHistory(db, user)).toMatchObject([{ reply: 'prior answer' }]);
+  });
+  it.each(['before', 'after'])(
+    'keeps the assistant and member history when the original creator account is deleted %s transfer',
+    async (when) => {
+      await org.assignManager({ userId: admin, orgId, role: 'admin' });
+      const ownerMember = await org.getMemberByUser({ orgId, userId: owner });
+      id = (await change({ kind: 'create', orgId, settings }, admin)).id;
+      await change(
+        { orgId, id, kind: 'assign', version: 1, target: { scope: 'organization' } },
+        admin,
+      );
+      const answered = await run(2);
+      await db.transaction((tx) =>
+        finishAssistantTurn(
+          tx,
+          user,
+          answered.orgAssistant,
+          answered.turnId,
+          'saved reply',
+          'prior',
+        ),
+      );
+      if (when === 'before') {
+        await db.delete(users).where(eq(users.id, admin));
+        // The approved text belongs to the organization. Losing its editor
+        // freezes edits but does not delete the resource or other users' chats.
+        expect((await run(2)).source).toBe(settings.source);
+        await expect(change({ orgId, id, kind: 'edit', version: 2, settings })).rejects.toThrow();
+        await expect(
+          db.transaction((tx) => readAssistantSource(tx, admin, { orgId, id, version: 2 })),
+        ).rejects.toThrow();
+      }
+      await change({
+        orgId,
+        id,
+        kind: 'transfer',
+        version: 2,
+        editorId: ownerMember!.id,
+        generation: ownerMember!.membershipGeneration,
+      });
+      if (when === 'after') await db.delete(users).where(eq(users.id, admin));
+      expect((await run(3)).source).toBeUndefined();
+      await change({
+        orgId,
+        id,
+        kind: 'edit',
+        version: 3,
+        settings: { ...settings, source: 'Newly approved text' },
+      });
+      expect(await run(4)).toMatchObject({ source: 'Newly approved text', history: [] });
+      expect(await ownAssistantHistory(db, user)).toMatchObject([{ reply: 'saved reply' }]);
+    },
+  );
   it('deduplicates overlaps, hides configuration and checks the final revocation at dispatch and completion', async () => {
     await expect(run(1)).rejects.toThrow();
     await change({ orgId, id, kind: 'assign', version: 1, target: { scope: 'organization' } });
@@ -246,7 +408,7 @@ describe('organization-owned assistants', () => {
     expect(
       (await assistantLibrary(db, admin, orgId))?.assistants.find((c) => c.id === original.id)
         ?.settings,
-    ).toEqual({ ...settings, source: '' });
+    ).toMatchObject({ name: settings.name, instructions: settings.instructions });
     expect(
       (
         await db
@@ -278,6 +440,34 @@ describe('organization-owned assistants', () => {
     await expect(
       change({ orgId, id, version: 2, kind: 'unassign', grantId: active.id }, user),
     ).rejects.toThrow();
+  });
+  it('denies team editors knowledge review and revocation when access expands beyond their scope', async () => {
+    await db
+      .insert(organizationTeamAdmins)
+      .values({ orgId, orgMemberId: memberId, generation: 1, appointedBy: owner, teamId });
+    const mine = await change({ orgId, kind: 'create', settings }, user);
+    const key = { orgId, id: mine.id };
+    const review = (version: number) =>
+      db.transaction((tx) => readAssistantSource(tx, user, { ...key, version }));
+    await expect(review(1)).resolves.toBe(settings.source);
+    await change({ ...key, kind: 'assign', target: { scope: 'organization' }, version: 1 });
+    await expect(review(2)).rejects.toThrow('ASSISTANT_UNAVAILABLE');
+    await expect(change({ ...key, kind: 'revokeSource', version: 2 }, user)).rejects.toThrow(
+      'ASSISTANT_UNAVAILABLE',
+    );
+    await change({ ...key, kind: 'revokeSource', version: 2 });
+    expect(
+      (
+        await db.transaction((tx) =>
+          beginAssistantTurn(tx, user, {
+            ...key,
+            version: 3,
+            requestId: randomUUID(),
+            prompt: 'Hi',
+          }),
+        )
+      ).source,
+    ).toBeUndefined();
   });
   it('revalidates invitation targets and invalidates runs after disablement', async () => {
     await expect(

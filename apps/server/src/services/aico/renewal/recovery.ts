@@ -54,7 +54,11 @@ export async function reclaimOutbox({
   const { orgId, orgMemberId, payload } = row;
   if (!orgId || !orgMemberId) throw new Error('ORG_MEMBER_ID_REQUIRED');
   const expected = parseReclaimSnapshot(payload?.expected);
-  if (payload?.expected !== undefined && !expected) throw new Error('INVALID_RECLAIM_JOB');
+  const direct = payload?.reason === 'direct_revoke';
+  const grant = typeof payload?.grant === 'string' ? payload.grant : undefined;
+  if (direct && (!grant || !expected?.budgetId)) throw new Error('INVALID_RECLAIM_JOB');
+  if ((direct || payload?.expected !== undefined) && !expected)
+    throw new Error('INVALID_RECLAIM_JOB');
   const { generation, budgetId, revision } = payload ?? {};
   const removal =
     typeof generation === 'number' && typeof budgetId === 'string' && typeof revision === 'number'
@@ -104,6 +108,10 @@ export async function reclaimOutbox({
       return;
     }
     if (!removal && current?.renewalStatus === 'settled') return;
+    if (!direct && current?.renewalStatus === 'reclaim_pending') {
+      if (removal) throw new Error('RECLAIM_PENDING');
+      return;
+    }
     if (
       !current ||
       !reclaimSnapshotsEqual(expected, reclaimSnapshotOf(current)) ||
@@ -132,6 +140,7 @@ export async function reclaimOutbox({
   const current = !expected
     ? await orgModel.getMemberBudgetForOrg({ orgId, orgMemberId })
     : undefined;
+  if (!direct && current?.renewalStatus === 'reclaim_pending') throw new Error('RECLAIM_PENDING');
   const pinned =
     expected ??
     (current && current.renewalStatus !== 'settled' ? reclaimSnapshotOf(current) : undefined);
@@ -151,11 +160,12 @@ export async function reclaimOutbox({
     ? null
     : await keyService.reclaimMemberKey({ expected: pinned, orgId, orgMemberId });
   const authoritative = await isLedgerAuthoritative(db);
-  if ((removal || sweep) && !keylessSweep && !authoritative && !reclaimed)
+  if (!reclaimed && (direct || ((removal || sweep) && !keylessSweep && !authoritative)))
     throw new Error('RECLAIM_MANUAL_REVIEW');
   await orgModel.reclaimMemberRemainingCredit({
     createdByUserId: typeof payload?.createdByUserId === 'string' ? payload.createdByUserId : null,
     expected: pinned,
+    direct: direct && grant ? { grant, source: 'job' } : undefined,
     strictSnapshot: true,
     removal,
     metadata: reclaimed?.estimated ? { estimatedReclaim: reclaimed.estimated } : undefined,

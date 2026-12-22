@@ -41,7 +41,7 @@ export type SweepEstimateSource =
   /** OpenRouter was unreachable; wallet-side estimate shown as a best effort. */
   | 'wallet-fallback';
 
-export type SweepSkipReason = 'no-budget' | 'already-settled';
+export type SweepSkipReason = 'no-budget' | 'already-settled' | 'reclaim-pending';
 
 export interface OrgBudgetSweepPreviewRow {
   email: string | null;
@@ -183,13 +183,14 @@ export const previewOrgBudgetSweep = async ({
       settledUsageMicroUsd: Number(budget.settledUsageMicroUsd ?? 0),
     };
 
-    // Already reclaimed: the CAS in reclaimMemberRemainingCredit would no-op.
-    if (budget.renewalStatus === 'settled') {
+    // A direct reclaim already owns the refund and its audit receipt.
+    if (budget.renewalStatus === 'settled' || budget.renewalStatus === 'reclaim_pending') {
       rows.push({
         ...shared,
         estimateSource: 'wallet-only',
         reclaimMicroUsd: 0,
-        skipReason: 'already-settled',
+        skipReason:
+          budget.renewalStatus === 'reclaim_pending' ? 'reclaim-pending' : 'already-settled',
       });
       continue;
     }
@@ -276,7 +277,11 @@ export const executeOrgBudgetSweep = async ({
       username: member.username,
     };
 
-    if (!budget || budget.renewalStatus === 'settled') {
+    if (
+      !budget ||
+      budget.renewalStatus === 'settled' ||
+      budget.renewalStatus === 'reclaim_pending'
+    ) {
       rows.push({ ...base, reclaimedMicroUsd: 0, status: 'skipped' });
       continue;
     }

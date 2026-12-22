@@ -20,6 +20,7 @@ import {
 import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import dayjs from 'dayjs';
 import { Building2Icon, DollarSignIcon, UsersIcon, WalletIcon } from 'lucide-react';
+import { nanoid } from 'nanoid';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -39,7 +40,10 @@ import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import { presentInviteLink } from '@/features/OrgAdmin/InviteLinkModal';
 import { MemberBudgetField, type MemberBudgetValues } from '@/features/OrgAdmin/MemberBudgetField';
-import { resolveOrgLandingView } from '@/features/OrgAdmin/resolveOrgLandingView';
+import {
+  resolveOrgLandingView,
+  resolveSelectedOrg,
+} from '@/features/OrgAdmin/resolveOrgLandingView';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
@@ -104,6 +108,7 @@ const periodLabelKey = (period: string | null | undefined) => {
 export const renewalStatusLabelKey = (status: string | null | undefined) => {
   switch (status) {
     case 'active':
+    case 'reclaim_pending':
     case 'renewal_pending':
     case 'renewal_failed':
     case 'disabled':
@@ -127,7 +132,6 @@ export const OrgAdminMembers = () => {
   const { t, ready } = useTranslation('aico');
   const navigate = useNavigate();
   const { orgId: orgIdParam } = useParams<{ orgId?: string }>();
-  const [selectedOrgId, setSelectedOrgId] = useState(orgIdParam || '');
   const [tab, setTab] = useState('overview');
   const [[rangeFrom, rangeTo], setRange] = useState(defaultRange);
   const [chartMemberId, setChartMemberId] = useState<string>('all');
@@ -146,6 +150,7 @@ export const OrgAdminMembers = () => {
     mutate: mutateMine,
   } = useClientDataSWR('aico-org-mine', () => lambdaClient.organization.getMine.query());
 
+  const selectedOrgId = resolveSelectedOrg(mine, orgIdParam);
   const manageable = (mine || []).filter((o) => o.myRole === 'owner' || o.myRole === 'admin');
   const currentOrg = manageable.find((o) => o.id === selectedOrgId);
   const isOwner = currentOrg?.myRole === 'owner';
@@ -157,16 +162,8 @@ export const OrgAdminMembers = () => {
   const memberOrg = view === 'member' ? mine?.find((o) => o.id === selectedOrgId) : undefined;
 
   useEffect(() => {
-    if (!selectedOrgId && manageable[0]?.id) {
-      setSelectedOrgId(manageable[0].id);
-      navigate(`/org/${manageable[0].id}/members`, { replace: true });
-    } else if (!selectedOrgId && mine?.[0]?.id) {
-      // Member of an org but manager of none (e.g. right after accepting an
-      // invite): land on the joined org instead of the creation form.
-      setSelectedOrgId(mine[0].id);
-      navigate(`/org/${mine[0].id}/members`, { replace: true });
-    }
-  }, [manageable, mine, navigate, selectedOrgId]);
+    if (!orgIdParam && selectedOrgId) navigate(`/org/${selectedOrgId}/members`, { replace: true });
+  }, [navigate, orgIdParam, selectedOrgId]);
 
   const {
     data: roster,
@@ -341,12 +338,7 @@ export const OrgAdminMembers = () => {
         toast.warning(t('org.tokenAmountStep'));
         return;
       }
-      if (!allocIdempotencyKeyRef.current) {
-        allocIdempotencyKeyRef.current =
-          typeof crypto !== 'undefined' && 'randomUUID' in crypto
-            ? crypto.randomUUID()
-            : `alloc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      }
+      allocIdempotencyKeyRef.current ??= nanoid();
       setBusy(true);
       try {
         const allocated = await lambdaClient.organization.allocateMemberCredit.mutate({
@@ -389,7 +381,6 @@ export const OrgAdminMembers = () => {
         const org = await lambdaClient.organization.convertToManagement.mutate(values);
         toast.success(t('org.upgradeSuccess', { code: org.publicCode }));
         await mutateMine();
-        setSelectedOrgId(org.id);
         navigate(`/org/${org.id}/members`);
       } catch (err) {
         toastAicoError(err, t, 'org.upgradeFailed', {
@@ -504,7 +495,6 @@ export const OrgAdminMembers = () => {
                 value: o.id,
               }))}
               onChange={(value) => {
-                setSelectedOrgId(value);
                 setDeleteConfirmName('');
                 navigate(`/org/${value}/members`);
               }}
@@ -899,6 +889,7 @@ export const OrgAdminMembers = () => {
                                     try {
                                       const result =
                                         await lambdaClient.organization.revokeMemberBudget.mutate({
+                                          grant: row.grant,
                                           orgId: selectedOrgId,
                                           orgMemberId: row.id,
                                         });

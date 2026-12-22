@@ -21,9 +21,11 @@ import { OrganizationModel, reclaimSnapshotOf } from '../organization';
 import {
   audit,
   cancelRequests,
+  grantIdentity,
   notifyManagers,
   readWorkspaceScope,
   requireManager,
+  teamCommitments,
   type WorkspaceScope,
 } from './governance';
 import { lockAdministration, lockOrganization } from './teamLifecycle';
@@ -263,6 +265,7 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
     )
     .orderBy(teams.name);
   const managed = actor.manager ? teamRows.map((r) => r.team.id) : actor.managedTeamIds;
+  const commitments = await teamCommitments(tx, orgId, managed);
   const assignments = await tx
     .select({ memberId: members.id, teamId: admins.teamId })
     .from(admins)
@@ -281,7 +284,21 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
       member: members,
       teamId: teams.id,
       name: sql<string>`coalesce(${users.fullName},${users.username},${members.id})`,
-      budget: budgets,
+      budget: {
+        id: budgets.id,
+        grantRevision: budgets.grantRevision,
+        ledgerEpoch: budgets.ledgerEpoch,
+        periodAmountMicroUsd: budgets.periodAmountMicroUsd,
+        reservedMicroUsd: budgets.reservedMicroUsd,
+        pendingPeriodAmountMicroUsd: budgets.pendingPeriodAmountMicroUsd,
+        renewalAmountMicroUsd: budgets.renewalAmountMicroUsd,
+        baseAmountMicroUsd: budgets.baseAmountMicroUsd,
+        temporaryMicroUsd: budgets.temporaryMicroUsd,
+        period: budgets.period,
+        settledUsageMicroUsd: budgets.settledUsageMicroUsd,
+        heldMicroUsd: budgets.heldMicroUsd,
+        nextRenewalAt: budgets.nextRenewalAt,
+      },
     })
     .from(members)
     .innerJoin(users, eq(users.id, members.userId))
@@ -306,12 +323,14 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
       ),
     )
     .orderBy(members.id);
+  const adminIds = new Set(assignments.map((a) => a.memberId));
   const visible = rows.map(({ member: m, teamId, name, budget: b }) => ({
     id: m.id,
     name,
     teamId,
     role: m.role,
     generation: m.membershipGeneration,
+    grant: actor.manager ? grantIdentity(b, m.membershipGeneration) : null,
     amount: b ? currentCycleLimitMicroUsd(b) : 0,
     next:
       b?.pendingPeriodAmountMicroUsd || b?.renewalAmountMicroUsd || b?.periodAmountMicroUsd || 0,
@@ -324,7 +343,7 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
     spent: actor.manager || actor.id === m.id ? (b?.settledUsageMicroUsd ?? 0) : null,
     held: actor.manager || actor.id === m.id ? (b?.heldMicroUsd ?? 0) : null,
     renewal: b?.nextRenewalAt?.toISOString() ?? null,
-    teamAdmin: assignments.some((a) => a.memberId === m.id),
+    teamAdmin: adminIds.has(m.id),
   }));
   const delegated = teamRows
     .filter((t) => t.limit?.delegate && t.limit.cap !== null && managed.includes(t.team.id))
@@ -474,11 +493,7 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
         adminIds: allowed
           ? assignments.filter((a) => a.teamId === t.id).map((a) => a.memberId)
           : [],
-        committed: allowed
-          ? visible
-              .filter((m) => m.teamId === t.id)
-              .reduce((sum, m) => sum + Math.max(m.amount, m.next), 0)
-          : 0,
+        committed: allowed ? (commitments.get(t.id) ?? 0) : 0,
       };
     }),
   };

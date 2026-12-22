@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
 import { AicoUsageLedgerModel } from '@/database/models/aicoUsageLedger';
 import { OrganizationModel } from '@/database/models/organization';
-import { users } from '@/database/schemas';
+import { aicoSecurityAuditLogs, users } from '@/database/schemas';
 import {
   aicoKeyOutbox,
   memberBudgets,
@@ -17,6 +17,12 @@ import {
 } from '@/database/schemas/aicoOrganization';
 import { microUsdToDecimalString } from '@/database/utils/aicoMoney';
 import type * as AicoEnvironment from '@/envs/aico';
+import {
+  executeOrgBudgetSweep,
+  previewOrgBudgetSweep,
+} from '@/server/services/aico/orgBudgetSweep';
+import { reclaimOutbox } from '@/server/services/aico/renewal/recovery';
+import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 
 import { aicoBillingRouter } from '../aicoBilling';
 import { organizationRouter } from '../organization';
@@ -164,10 +170,140 @@ describe('organization router under the usage ledger', () => {
     const before = Number((await orgModel.getById(orgId))!.walletBalanceMicroUsd);
     const caller = organizationRouter.createCaller(createTestContext(ownerId));
 
-    await caller.revokeMemberBudget({ orgId, orgMemberId });
+    const { grant } = (await caller.getMemberBudget({ orgId, orgMemberId }))!;
+    const result = await caller.revokeMemberBudget({ orgId, orgMemberId, grant });
+    expect(result.reclaimedMicroUsd).toBe(String(usd(2.5)));
+    expect(result.reclaimedUsd).toBe(microUsdToDecimalString(usd(2.5)));
 
     const after = Number((await orgModel.getById(orgId))!.walletBalanceMicroUsd);
     expect(after - before).toBe(usd(2.5));
+    await orgModel.allocateMemberCredit({
+      orgId,
+      orgMemberId,
+      period: 'monthly',
+      periodAmountMicroUsd: usd(1),
+      createdByUserId: ownerId,
+    });
+    await expect(caller.revokeMemberBudget({ orgId, orgMemberId, grant })).resolves.toEqual(result);
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+    expect((await orgModel.getMemberBudgetForOrg({ orgId, orgMemberId }))?.isActive).toBe(true);
+    await expect(caller.revokeMemberBudget({ orgId, orgMemberId })).rejects.toThrow(
+      'REFRESH_GRANT_REQUIRED',
+    );
+  });
+
+  it('replays a manager receipt after removal without another provider call', async () => {
+    const { orgId, orgModel } = await seedBudget();
+    h.authoritative = true;
+    await seedUsers(testDB, [{ id: operatorId, email: 'member@example.invalid' }]);
+    const member = await orgModel.assignManager({ orgId, userId: operatorId, role: 'member' });
+    await testDB
+      .insert(memberBudgets)
+      .values({ orgId, orgMemberId: member.id, periodAmountMicroUsd: usd(1) });
+    const caller = organizationRouter.createCaller(createTestContext(ownerId));
+    const input = { orgId, orgMemberId: member.id };
+    const { grant } = (await caller.getMemberBudget(input))!;
+    const receipt = await caller.revokeMemberBudget({ ...input, grant });
+    await orgModel.removeMember({ orgId, memberId: member.id });
+    await orgModel.finalizeMemberRevocation(member.id, member.membershipGeneration);
+    await expect(caller.revokeMemberBudget({ ...input, grant })).resolves.toEqual(receipt);
+    await expect(caller.revokeMemberBudget({ ...input, grant: 'invalid' })).rejects.toThrow(
+      'MEMBER_NOT_FOUND',
+    );
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+  });
+
+  it('fences spending before a freeze and can recover once after the manager leaves', async () => {
+    const { orgId, orgMemberId, orgModel } = await seedBudget();
+    await seedUsers(testDB, [{ email: 'departing@example.invalid', id: operatorId }]);
+    await orgModel.assignManager({ orgId, userId: operatorId, role: 'admin' });
+    const caller = organizationRouter.createCaller(createTestContext(operatorId));
+    const [grant] = await testDB
+      .update(memberBudgets)
+      .set({ openrouterKeyId: 'fixture-1' })
+      .where(eq(memberBudgets.orgMemberId, orgMemberId))
+      .returning();
+    h.reclaimMemberKey.mockImplementationOnce(async () => {
+      expect(await orgModel.getMemberBudgetForOrg({ orgId, orgMemberId })).toMatchObject({
+        isActive: false,
+        renewalStatus: 'reclaim_pending',
+      });
+      const [job] = await testDB.select().from(aicoKeyOutbox);
+      expect(job).toMatchObject({
+        orgId,
+        orgMemberId,
+        status: 'pending',
+        action: 'reclaim_member',
+        payload: {
+          createdByUserId: operatorId,
+          reason: 'direct_revoke',
+          expected: {
+            budgetId: grant.id,
+            grantRevision: grant.grantRevision + 1,
+            openrouterKeyId: 'fixture-1',
+          },
+        },
+      });
+      throw new Error('UNKNOWN_FREEZE_RESULT');
+    });
+    const roster = await caller.listMembers({ orgId });
+    await expect(
+      caller.revokeMemberBudget({
+        orgId,
+        orgMemberId,
+        grant: roster.members.find((m) => m.id === orgMemberId)?.grant,
+      }),
+    ).rejects.toThrow('UNKNOWN_FREEZE_RESULT');
+    expect((await orgModel.getById(orgId))!.walletBalanceMicroUsd).toBe(0);
+    const [row] = await testDB.select().from(aicoKeyOutbox);
+    expect(row.status).toBe('pending');
+    await expect(
+      orgModel.allocateMemberCredit({
+        orgId,
+        orgMemberId,
+        period: 'monthly',
+        periodAmountMicroUsd: usd(5),
+        createdByUserId: ownerId,
+      }),
+    ).rejects.toThrow('RECLAIM_PENDING');
+    const sweep = { db: testDB, orgId, actorUserId: ownerId, batchId: 'overlap' };
+    expect(
+      (await previewOrgBudgetSweep(sweep)).rows.find((r) => r.memberId === orgMemberId)?.skipReason,
+    ).toBe('reclaim-pending');
+    expect((await executeOrgBudgetSweep(sweep)).totalReclaimedMicroUsd).toBe(0);
+    expect(h.reclaimMemberKey).toHaveBeenCalledTimes(1);
+    await expect(
+      orgModel.reclaimMemberRemainingCredit({
+        orgId,
+        orgMemberId,
+        remainingMicroUsd: 0,
+        useLedgerRemaining: true,
+      }),
+    ).rejects.toThrow('RECLAIM_PENDING');
+    await testDB.delete(users).where(eq(users.id, operatorId));
+    const replay = () =>
+      reclaimOutbox({
+        db: testDB,
+        orgModel,
+        row,
+        keyService: new AicoOpenRouterKeyService(testDB),
+      });
+    h.reclaimMemberKey.mockResolvedValueOnce(null);
+    await expect(replay()).rejects.toThrow('RECLAIM_MANUAL_REVIEW');
+    h.authoritative = true;
+    await replay();
+    await replay();
+    expect((await orgModel.getById(orgId))!.walletBalanceMicroUsd).toBe(usd(2.5));
+    expect(
+      await testDB.select().from(walletTransactions).where(eq(walletTransactions.orgId, orgId)),
+    ).toMatchObject([{ createdByUserId: null, amountMicroUsd: usd(2.5) }]);
+    const logs = await testDB
+      .select()
+      .from(aicoSecurityAuditLogs)
+      .where(eq(aicoSecurityAuditLogs.organizationId, orgId));
+    expect(logs.filter((l) => l.action === 'org.key.reclaim_member')).toMatchObject([
+      { source: 'job', actorUserId: null, metadata: { remainingMicroUsd: usd(2.5) } },
+    ]);
   });
 
   it('allocateMemberCredit reports a key-mint failure instead of throwing after commit', async () => {

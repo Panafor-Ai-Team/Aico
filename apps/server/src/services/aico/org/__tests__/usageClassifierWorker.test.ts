@@ -19,8 +19,13 @@ import {
 import { messages } from '@/database/schemas/message';
 import { topics } from '@/database/schemas/topic';
 
+import { deploymentPin } from '../orgAiDeployment';
+import { calibrationPin, classifierInstruction } from '../usageClassifierService';
 import { type ApprovedClassifier, runClassifierWorker } from '../usageClassifierWorker';
 import { linkOrganizationTurn } from '../usageTurnLinks';
+
+const alert = vi.hoisted(() => vi.fn(async () => ({ sent: true })));
+vi.mock('../../securityAlert', () => ({ sendSecurityAlert: alert }));
 
 const flags = vi.hoisted(() => ({
   AICO_ORG_CLASSIFIER_MODEL_ENABLED: true,
@@ -145,6 +150,7 @@ beforeEach(async () => {
   await linkOrganizationTurn(db, turn);
 });
 afterEach(async () => {
+  flags.AICO_ORG_REPORTS_ENABLED = true;
   flags.AICO_ORG_CLASSIFIER_MODEL_ENABLED = true;
   flags.AICO_ORG_CLASSIFIER_DAILY_MICRO_USD = 100;
   await clean();
@@ -178,6 +184,22 @@ const jobs = () => db.select().from(orgClassifierJobs);
 const publications = () => db.select().from(orgUsageClassifications);
 const budget = () => db.select().from(orgClassifierBudgetDays);
 const advance = () => db.update(orgClassifierJobs).set({ dueAt: new Date(0) });
+
+it.each(['AICO_ORG_CLASSIFIER_MODEL_ENABLED', 'AICO_ORG_REPORTS_ENABLED'] as const)(
+  'does not retain a private turn pointer when %s is off',
+  async (key) => {
+    await db.delete(orgUsageTurnLinks);
+    flags[key] = false;
+    await linkOrganizationTurn(db, {
+      turnId: 'turn-example',
+      userId: 'a',
+      orgId: 'org',
+      orgMemberId: 'a',
+      holdId: 'held',
+    });
+    expect(await db.select().from(orgUsageTurnLinks)).toEqual([]);
+  },
+);
 
 it('does no work without approval, an isolated credential, funding and an enabled adapter', async () => {
   const predict = vi.fn(async () => valid);
@@ -225,12 +247,83 @@ it('publishes only labels once per sealed event, without identifiers in the payl
       category: 'learning',
       confidenceBp: 9500,
       source: 'model',
-      windowKey: expect.stringMatching(/^[0-9a-f]{64}$/),
+      windowKey: expect.stringMatching(/^turn-v2:[0-9a-f]{64}$/),
     },
   ]);
   expect(await budget()).toMatchObject([{ reserved: 40 }]);
   expect(await jobs()).toMatchObject([{ state: 'done', attempts: 1, leaseId: null }]);
   expect(JSON.stringify([await jobs(), await publications()])).not.toContain('never store');
+});
+
+async function addSecondHold(autoSelected = false) {
+  const [hold] = await db.select().from(usageHolds).where(eq(usageHolds.id, 'held'));
+  const [log] = await db.select().from(usageLogs).where(eq(usageLogs.id, 'paid'));
+  const [event] = await db
+    .select()
+    .from(orgUsageEvents)
+    .where(eq(orgUsageEvents.operationId, 'hold:held'));
+  const changes = { autoSelected, authorizedAt: new Date(hold.authorizedAt!.getTime() + 1) };
+  await db.insert(usageHolds).values({ ...hold, ...changes, id: 'retry' });
+  await db.insert(usageLogs).values({ ...log, ...changes, id: 'paid-again', holdId: 'retry' });
+  await db.insert(orgUsageEvents).values({
+    ...event,
+    ...changes,
+    operationId: 'hold:retry',
+    holdId: 'retry',
+    usageLogId: 'paid-again',
+  });
+  await linkOrganizationTurn(db, {
+    turnId: 'turn-example',
+    orgId: 'org',
+    orgMemberId: 'a',
+    userId: 'a',
+    holdId: 'retry',
+  });
+}
+
+it('publishes both charges but classifies and reserves only once per identical prompt in a run', async () => {
+  await addSecondHold();
+  flags.AICO_ORG_CLASSIFIER_DAILY_MICRO_USD = 40;
+  const predict = vi.fn(async () => valid);
+  expect(await runClassifierWorker(db, fixture(predict))).toMatchObject({ published: 2 });
+  expect(predict).toHaveBeenCalledOnce();
+  expect(await budget()).toMatchObject([{ reserved: 40 }]);
+  expect((await jobs()).map(({ state }) => state)).toEqual(['done', 'done']);
+  const results = await publications();
+  expect(results.map(({ operationId }) => operationId).sort()).toEqual(['hold:held', 'hold:retry']);
+  expect(results.every(({ category }) => category === valid.category)).toBe(true);
+  expect(new Set(results.map(({ windowKey }) => windowKey))).toHaveLength(1);
+});
+
+it('revalidates scope and does not reuse a result across routing changes', async () => {
+  await addSecondHold(true);
+  const predict = vi.fn(async () => valid);
+  expect(await runClassifierWorker(db, fixture(predict))).toMatchObject({ published: 2 });
+  expect(predict).toHaveBeenCalledTimes(2);
+  expect(await budget()).toMatchObject([{ reserved: 80 }]);
+  expect(new Set((await publications()).map(({ windowKey }) => windowKey))).toHaveLength(1);
+});
+
+it('does not reuse a previous result when a second hold loses settlement evidence', async () => {
+  await addSecondHold();
+  await db.insert(orgClassifierJobs).values([
+    { operationId: 'hold:held', version: 1, dueAt: new Date(0) },
+    { operationId: 'hold:retry', version: 1, dueAt: new Date(1000) },
+  ]);
+  const predict = vi.fn(async () => {
+    await db
+      .update(usageLogs)
+      .set({ settlementStatus: 'pending' })
+      .where(eq(usageLogs.id, 'paid-again'));
+    return valid;
+  });
+  expect(await runClassifierWorker(db, fixture(predict))).toMatchObject({ published: 1 });
+  expect(await publications()).toMatchObject([{ operationId: 'hold:held' }]);
+  expect(await jobs()).toContainEqual(
+    expect.objectContaining({ operationId: 'hold:retry', failure: 'input' }),
+  );
+  expect(predict).toHaveBeenCalledOnce();
+  expect(await budget()).toMatchObject([{ reserved: 40 }]);
 });
 
 it('retries invalid labels with backoff and keeps diagnostics and provider errors private', async () => {
@@ -335,6 +428,7 @@ it.each([
 
 it('alerts only on old backlog and skips jobs with a live lease', async () => {
   const predict = vi.fn(async () => valid);
+  alert.mockClear();
   await db.insert(orgClassifierJobs).values({
     operationId: 'hold:held',
     version: 1,
@@ -349,6 +443,14 @@ it('alerts only on old backlog and skips jobs with a live lease', async () => {
     backlog: 1,
     published: 0,
   });
+  expect(alert).toHaveBeenCalledOnce();
+  expect(alert).toHaveBeenCalledWith(
+    db,
+    expect.objectContaining({
+      type: 'org.classifier.backlog',
+      details: { backlog: 1, version: 1 },
+    }),
+  );
   expect(predict).not.toHaveBeenCalled();
   expect(await budget()).toEqual([]);
 });
@@ -395,3 +497,44 @@ it('aborts an unresponsive provider and reserves the attempt without publishing'
   expect(await publications()).toEqual([]);
   expect(await budget()).toMatchObject([{ reserved: 40 }]);
 }, 15000);
+
+it('reserves platform credit before configured transport and publishes only verified labels once', async () => {
+  const manifest = {
+    ...fixture().policy,
+    origin: 'https://regional.example.test',
+    calibrationId: 'a'.repeat(64),
+  };
+  const config = {
+    AICO_ORG_CLASSIFIER_API_KEY: crypto.randomUUID(),
+    AICO_ORG_CLASSIFIER_CALIBRATION_PIN: calibrationPin(manifest),
+    AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN: deploymentPin('classifier', manifest),
+    AICO_ORG_CLASSIFIER_PROVIDER_POLICY: JSON.stringify(manifest),
+  };
+  Object.assign(flags, config);
+  let beforeDispatch: unknown;
+  const transport = vi.fn(async (_url: string, _init: RequestInit) => {
+    beforeDispatch = await budget();
+    return Response.json({
+      model: manifest.model,
+      usage: { total_tokens: 100 },
+      choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(valid) } }],
+    });
+  });
+  vi.stubGlobal('fetch', transport);
+  try {
+    expect(await runClassifierWorker(db)).toMatchObject({ enabled: true, published: 1 });
+    expect(await runClassifierWorker(db)).toMatchObject({ enabled: true, published: 0 });
+    expect(transport).toHaveBeenCalledOnce();
+    expect(beforeDispatch).toMatchObject([{ reserved: 40 }]);
+    const body = JSON.parse(String(transport.mock.calls[0][1].body));
+    expect(body.messages).toEqual([
+      { role: 'system', content: classifierInstruction },
+      { role: 'user', content: 'never store this text' },
+    ]);
+    expect(await publications()).toMatchObject([{ source: 'model', category: 'learning' }]);
+    expect(JSON.stringify([await publications(), await jobs()])).not.toContain('never store');
+  } finally {
+    vi.unstubAllGlobals();
+    for (const key of Object.keys(config)) Reflect.deleteProperty(flags, key);
+  }
+});

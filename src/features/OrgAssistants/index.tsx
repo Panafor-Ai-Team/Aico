@@ -60,9 +60,22 @@ export default function OrgAssistants({ orgId, teamId }: { orgId: string; teamId
             }}
           />
         )}
-        {current && <Chat afterSend={refresh} assistant={current} key={current.id} />}
+        {current && (
+          <Chat
+            afterSend={refresh}
+            assistant={current}
+            key={JSON.stringify([actor, orgId, current.id])}
+          />
+        )}
       </Panel>
-      {library.data && <Library library={library.data} orgId={orgId} refresh={refresh} />}
+      {library.data && (
+        <Library
+          key={JSON.stringify([actor, orgId, teamId])}
+          library={library.data}
+          orgId={orgId}
+          refresh={refresh}
+        />
+      )}
     </>
   );
 }

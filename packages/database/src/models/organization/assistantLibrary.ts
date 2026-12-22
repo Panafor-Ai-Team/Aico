@@ -1,3 +1,4 @@
+import { validAssistantSource } from '@lobechat/utils/orgAssistantSource';
 import { and, desc, eq, inArray, isNull, or } from 'drizzle-orm';
 
 import {
@@ -11,7 +12,7 @@ import {
 } from '../../schemas/aicoOrganization';
 import { users } from '../../schemas/user';
 import type { LobeChatDatabase, Transaction } from '../../type';
-import { assistantModels } from './assistants';
+import { activeAssistantReference, assistantModels } from './assistants';
 import { audit, readWorkspaceScope, requireManager, type WorkspaceScope } from './governance';
 import { lockAdministration, lockOrganization } from './teamLifecycle';
 
@@ -23,6 +24,7 @@ type Target =
   | { scope: 'member'; memberId: string; generation: number };
 type Settings = Pick<Config, 'name' | 'instructions' | 'model' | 'category' | 'template'> & {
   source: string;
+  sourceApproved?: boolean;
 };
 type Revision = { id: string; version: number };
 export type AssistantChange = { orgId: string } & (
@@ -31,6 +33,7 @@ export type AssistantChange = { orgId: string } & (
       (
         | { kind: 'edit'; settings: Settings }
         | { kind: 'disable' }
+        | { kind: 'revokeSource' }
         | { kind: 'duplicate'; name: string }
         | { kind: 'transfer'; editorId: string; generation: number }
         | { kind: 'assign'; target: Target }
@@ -119,9 +122,12 @@ export async function assistantLibrary(
       targets.filter((g) => g.assistantId === c.id),
     ),
   );
-  const knowledge = editable.length
+  // A library response is cached on the client. Never put reference
+  // material in it, even for an editor. Read it only on explicit review.
+  const reviewable = actor.manager ? rows : editable;
+  const knowledge = reviewable.length
     ? await db
-        .select({ id: sources.assistantId, content: sources.content })
+        .select({ id: sources.assistantId })
         .from(sources)
         .where(
           and(
@@ -129,11 +135,12 @@ export async function assistantLibrary(
             isNull(sources.revokedAt),
             inArray(
               sources.assistantId,
-              editable.map((c) => c.id),
+              reviewable.map((c) => c.id),
             ),
           ),
         )
     : [];
+  const hasSource = new Set(knowledge.map((s) => s.id));
   return {
     manager: actor.manager,
     owner: actor.role === 'owner',
@@ -160,6 +167,7 @@ export async function assistantLibrary(
             generation: g.generation,
             canRevoke: actor.manager || sameEditor(actor, c),
           })),
+          hasSource: hasSource.has(c.id),
           settings: editable.includes(c)
             ? {
                 name: c.name,
@@ -167,13 +175,42 @@ export async function assistantLibrary(
                 model: c.model,
                 category: c.category,
                 template: c.template,
-                source: knowledge.find((s) => s.id === c.id)?.content ?? '',
               }
             : null,
         },
       ];
     }),
   };
+}
+
+export async function readAssistantSource(
+  tx: Transaction,
+  userId: string,
+  { orgId, id, version }: Revision & { orgId: string },
+) {
+  await lockAdministration(tx, orgId);
+  const actor = await readWorkspaceScope(tx, orgId, userId);
+  const [config] = await tx
+    .select()
+    .from(assistants)
+    .where(and(eq(assistants.orgId, orgId), eq(assistants.id, id), eq(assistants.version, version)))
+    .for('share');
+  if (!config || !sameEditor(actor, config)) throw new Error('ASSISTANT_UNAVAILABLE');
+  const live = await tx
+    .select()
+    .from(grants)
+    .where(and(liveGrants(orgId), eq(grants.assistantId, id)));
+  if (!mayEdit(actor, config, live)) throw new Error('ASSISTANT_UNAVAILABLE');
+  const content = await activeAssistantReference(tx, config);
+  if (!content) throw new Error('ASSISTANT_UNAVAILABLE');
+  return content;
+}
+
+function checkedSettings(settings: Settings) {
+  const { source, sourceApproved, ...values } = settings;
+  if (!validAssistantSource(source) || (source && (!source.trim() || sourceApproved !== true)))
+    throw new Error('INVALID_ASSISTANT_SOURCE');
+  return { values, source };
 }
 
 export async function memberAssistantHistory(
@@ -197,7 +234,7 @@ export async function memberAssistantHistory(
 }
 
 async function create(tx: Transaction, orgId: string, actor: WorkspaceScope, settings: Settings) {
-  const { source, ...values } = settings;
+  const { source, values } = checkedSettings(settings);
   if (!(await assistantModels(tx)).includes(values.model))
     throw new Error('ASSISTANT_MODEL_UNAVAILABLE');
   const [assistant] = await tx
@@ -219,6 +256,7 @@ async function create(tx: Transaction, orgId: string, actor: WorkspaceScope, set
       authorId: actor.id,
       content: source,
     });
+  if (source) await audit(tx, orgId, actor.id, 'assistant.source.grant', assistant.id);
   return assistant.id;
 }
 
@@ -306,8 +344,14 @@ export async function changeAssistant(tx: Transaction, userId: string, input: As
       if (!editable) throw new Error('ASSISTANT_UNAVAILABLE');
       if (!(await assistantModels(tx)).includes(input.settings.model))
         throw new Error('ASSISTANT_MODEL_UNAVAILABLE');
-      const { source: _source, ...values } = input.settings;
+      const { values } = checkedSettings(input.settings);
       Object.assign(patch, values);
+      break;
+    }
+    case 'revokeSource': {
+      // Removing knowledge must remain possible when the editor has left
+      // or the selected model has become unavailable.
+      if (!actor.manager && !editable) throw new Error('ASSISTANT_UNAVAILABLE');
       break;
     }
     case 'transfer': {
@@ -350,13 +394,19 @@ export async function changeAssistant(tx: Transaction, userId: string, input: As
       break;
     }
   }
-  if (kind === 'edit' || kind === 'disable' || kind === 'transfer') {
+  // Preserve grant provenance when an unrelated edit leaves the text intact.
+  const replaceSource =
+    kind === 'edit' && input.settings.source !== ((await activeAssistantReference(tx, c)) ?? '');
+  if (replaceSource || kind === 'disable' || kind === 'transfer' || kind === 'revokeSource') {
     // Transfer requires an explicit fresh grant by the new editor. Never
     // implicitly move a previous editor's knowledge or retain the removed text.
-    await tx
+    const revoked = await tx
       .update(sources)
       .set({ content: null, revokedAt: new Date() })
-      .where(and(eq(sources.orgId, orgId), eq(sources.assistantId, id), isNull(sources.revokedAt)));
+      .where(and(eq(sources.orgId, orgId), eq(sources.assistantId, id), isNull(sources.revokedAt)))
+      .returning({ id: sources.id });
+    if (revoked.length) await audit(tx, orgId, actor.id, 'assistant.source.revoke', id);
+    else if (kind === 'revokeSource') throw new Error('ASSISTANT_UNAVAILABLE');
     if (kind === 'edit' && input.settings.source) {
       await tx.insert(sources).values({
         orgId,
@@ -365,6 +415,7 @@ export async function changeAssistant(tx: Transaction, userId: string, input: As
         authorId: actor.id,
         content: input.settings.source,
       });
+      await audit(tx, orgId, actor.id, 'assistant.source.grant', id);
     }
   }
   await tx.update(assistants).set(patch).where(where);

@@ -286,6 +286,7 @@ export const MemberDetail = (props: DetailProps) => {
                 refresh={refresh}
                 action={() =>
                   lambdaClient.organization.revokeMemberBudget.mutate({
+                    grant: member.grant,
                     orgId,
                     orgMemberId: member.id,
                   })

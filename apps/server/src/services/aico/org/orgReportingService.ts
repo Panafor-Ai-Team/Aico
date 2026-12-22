@@ -24,6 +24,10 @@ export const reportScope = z
 export const reportInput = reportScope.extend({ from: z.string().date(), to: z.string().date() });
 export type ReportInput = z.infer<typeof reportInput>;
 export const classificationVersion = 1;
+// Old per-hold model keys cannot prove independent prompts. Keep their
+// charges in totals but withhold category detail and team suggestions.
+// Check width separately to avoid running a counted regex for each charge.
+export const classifiedTurnPattern = '^turn-v2:[0-9a-f]+$';
 
 export function reportingEnabled() {
   return (
@@ -119,9 +123,11 @@ interface Cell {
   estimated: string;
   estimates: number;
   micro: string;
+  otherSamples: number;
   otherUsers: number;
   people: number;
   requests: number;
+  samples: number;
   team: string | null;
   unresolved: number;
   zone: number;
@@ -166,7 +172,8 @@ export function summarizeCells(rows: Cell[], member: boolean, today: string, cla
     if (assistantRequests !== null) {
       if (
         (row.assistants > 0 && (row.assistants < 5 || row.assistantUsers < 3)) ||
-        (row.requests > row.assistants && (row.requests - row.assistants < 5 || row.otherUsers < 3))
+        (row.requests > row.assistants &&
+          (row.requests - row.assistants < 5 || row.otherSamples < 5 || row.otherUsers < 3))
       )
         assistantRequests = null;
       else assistantRequests += row.assistants;
@@ -176,7 +183,7 @@ export function summarizeCells(rows: Cell[], member: boolean, today: string, cla
       withheld ??= 'incomplete';
       continue;
     }
-    if (row.people < 3 || row.requests < 5) withheld ??= 'small';
+    if (row.people < 3 || row.requests < 5 || row.samples < 5) withheld ??= 'small';
     const cell = categories.get(parsed.data) ?? total();
     add(cell, row);
     categories.set(parsed.data, cell);
@@ -220,6 +227,8 @@ export async function readOrgReport(tx: Transaction, userId: string, input: Repo
   WITH scoped AS (
    SELECT e.reporting_date AS day,e.reporting_time_zone_version AS zone,e.team_id AS team,e.org_member_id,
     e.assistant_id,c.category,
+    CASE WHEN c.source='model' AND length(c.window_key)=72 AND c.window_key ~ ${classifiedTurnPattern} THEN c.window_key
+         WHEN c.source IN ('media','assistant') THEN 'operation:'||e.operation_id END AS sample,
     CASE WHEN l.settlement_status='synchronized' THEN l.cost_micro_usd END AS billed,
     CASE WHEN l.settlement_status='estimated' THEN l.cost_micro_usd END AS estimate
    FROM org_usage_events e
@@ -245,6 +254,9 @@ export async function readOrgReport(tx: Transaction, userId: string, input: Repo
   SELECT day::text AS day,team,category,zone,
     count(distinct org_member_id) FILTER (WHERE billed IS NOT NULL)::int AS people,
     count(billed)::int AS requests,
+    CASE WHEN count(billed) FILTER (WHERE sample IS NULL)>0 THEN 0
+         ELSE count(distinct sample) FILTER (WHERE billed IS NOT NULL)::int END AS samples,
+    count(distinct sample) FILTER (WHERE billed IS NOT NULL AND assistant_id IS NULL)::int AS "otherSamples",
     count(billed) FILTER (WHERE assistant_id IS NOT NULL)::int AS assistants,
     count(distinct org_member_id) FILTER (WHERE billed IS NOT NULL AND assistant_id IS NOT NULL)::int AS "assistantUsers",
     count(distinct org_member_id) FILTER (WHERE billed IS NOT NULL AND assistant_id IS NULL)::int AS "otherUsers",

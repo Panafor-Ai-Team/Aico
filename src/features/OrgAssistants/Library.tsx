@@ -17,7 +17,7 @@ const Manage = ({ assistant, ...props }: LibraryProps & { assistant: Assistant }
   const [choice, choose] = useState('');
   const [editorId, setEditor] = useState('');
   const [copy, setCopy] = useState('');
-  const [editing, edit] = useState(false);
+  const [editing, edit] = useState<string | null>(null);
   const { id, name, version, settings, grants } = assistant;
   const base = { orgId, id, version };
   const targets: { value: string; label: string; target: Target }[] = [];
@@ -63,13 +63,34 @@ const Manage = ({ assistant, ...props }: LibraryProps & { assistant: Assistant }
   const next = editors.find((m) => m.id === editorId);
   const change = lambdaClient.organization.changeOrgAssistant.mutate;
   if (assistant.status !== 'active') return <Text type="secondary">{t('disabled')}</Text>;
-  if (editing) return <Editor {...props} assistant={assistant} close={() => edit(false)} />;
+  if (editing !== null && settings)
+    return <Editor {...props} assistant={assistant} close={() => edit(null)} source={editing} />;
   return (
     <Flexbox gap={16}>
       {settings && (
         <Flexbox align="start">
-          <Button onClick={() => edit(true)}>{t('edit')}</Button>
+          {assistant.hasSource ? (
+            <Action
+              action={async () =>
+                edit(await lambdaClient.organization.reviewOrgAssistantSource.mutate(base))
+              }
+            >
+              {t('reviewSource')}
+            </Action>
+          ) : (
+            <Button onClick={() => edit('')}>{t('edit')}</Button>
+          )}
         </Flexbox>
+      )}
+      {assistant.hasSource && (library.manager || settings) && (
+        <Action
+          danger
+          action={() => change({ ...base, kind: 'revokeSource' })}
+          confirmation={t('revokeSourceConfirm')}
+          refresh={refresh}
+        >
+          {t('revokeSource')}
+        </Action>
       )}
       {grants.map((g) => {
         const item = targets.find(
@@ -207,7 +228,13 @@ export const Library = (props: LibraryProps) => {
               onChange={(v) => select(typeof v === 'string' ? v : '')}
             />
           )}
-          {row && <Manage {...props} assistant={row} key={row.id + '-' + row.version} />}
+          {row && (
+            <Manage
+              {...props}
+              assistant={row}
+              key={JSON.stringify([row.id, row.version, !!row.settings])}
+            />
+          )}
         </>
       )}
     </Panel>
