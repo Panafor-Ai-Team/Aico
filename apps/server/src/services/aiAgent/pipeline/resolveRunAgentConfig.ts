@@ -71,6 +71,8 @@ export interface ResolvedRunAgentConfig {
   conversationAgentId: string;
   /** Tri-state disabled plugin identifiers, captured before pinned-id collapse. */
   disabledPluginIds: string[];
+  /** Whether the stored agent row has a user-customized system prompt (D-040 guard). */
+  hasCustomSystemRole: boolean;
   isPublicWorkspaceAgent: boolean;
   memberDeviceOverride?: Pick<LobeAgentAgencyConfig, 'boundDeviceId' | 'executionTarget'>;
   /** Persistence-attribution agent id (Agent Signal marker aware). */
@@ -296,6 +298,10 @@ export const resolveRunAgentConfig = async (
     ...getPinnedPluginIds(row.plugins).filter(isOnDemandBuiltinTool),
   ];
 
+  // Capture whether the user customized the stored prompt before `Object.assign`
+  // overlays the runtime default (D-040 guard for inbox-only product skills).
+  const hasCustomSystemRole = Boolean(row.systemRole?.trim());
+
   // One mutable object from here on — later stages append to `systemRole` and
   // `createOperation` must see those writes.
   const agentConfig: AgentConfigWithId = Object.assign(row, resolved.agentConfig, {
@@ -385,6 +391,7 @@ export const resolveRunAgentConfig = async (
     canManageAgent,
     conversationAgentId,
     disabledPluginIds,
+    hasCustomSystemRole,
     isPublicWorkspaceAgent,
     memberDeviceOverride: overrides.device,
     persistAgentId,

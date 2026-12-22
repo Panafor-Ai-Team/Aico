@@ -1,7 +1,11 @@
-import { AgentBrowserIdentifier } from '@lobechat/builtin-skills/manifests';
+import {
+  AgentBrowserIdentifier,
+  PanayarPersonalizationIdentifier,
+} from '@lobechat/builtin-skills/manifests';
 import type { SkillMeta } from '@lobechat/context-engine';
 import { describe, expect, it } from 'vitest';
 
+import { getAgentScopedBuiltinSkillIds } from './builtinSkillGate';
 import { assembleSkillPool, isBuiltinSkillEnabled } from './skillPool';
 
 const skill = (identifier: string, name = identifier, extra: Partial<SkillMeta> = {}): SkillMeta =>
@@ -14,6 +18,100 @@ describe('isBuiltinSkillEnabled', () => {
     );
     expect(isBuiltinSkillEnabled(AgentBrowserIdentifier, { canExecuteOnDevice: true })).toBe(true);
     expect(isBuiltinSkillEnabled('artifacts', { canExecuteOnDevice: false })).toBe(true);
+  });
+
+  it('restricts panayar-personalization to default inbox agents only', () => {
+    // Allowed for default Panayar (inbox) on both web and desktop.
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: 'inbox',
+        canExecuteOnDevice: false,
+      }),
+    ).toBe(true);
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: 'inbox',
+        canExecuteOnDevice: true,
+        hasCustomSystemRole: false,
+      }),
+    ).toBe(true);
+
+    // Blocked in agent-agnostic contexts (global Skill Store / Settings), starter agents, and custom agents.
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, { canExecuteOnDevice: true }),
+    ).toBe(false);
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: 'translator',
+        canExecuteOnDevice: true,
+      }),
+    ).toBe(false);
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: 'writing-assistant',
+        canExecuteOnDevice: false,
+      }),
+    ).toBe(false);
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: null,
+        canExecuteOnDevice: false,
+      }),
+    ).toBe(false);
+
+    // Blocked when inbox has a user-customized system prompt (D-040 guard).
+    expect(
+      isBuiltinSkillEnabled(PanayarPersonalizationIdentifier, {
+        agentSlug: 'inbox',
+        canExecuteOnDevice: false,
+        hasCustomSystemRole: true,
+      }),
+    ).toBe(false);
+  });
+});
+
+describe('getAgentScopedBuiltinSkillIds', () => {
+  it('offers panayar-personalization only for default inbox in Agent Mode', () => {
+    expect(getAgentScopedBuiltinSkillIds({ agentSlug: 'inbox' })).toEqual([
+      PanayarPersonalizationIdentifier,
+    ]);
+    expect(
+      getAgentScopedBuiltinSkillIds({
+        agentSlug: 'inbox',
+        chatConfig: { enableAgentMode: true },
+        hasCustomSystemRole: false,
+      }),
+    ).toEqual([PanayarPersonalizationIdentifier]);
+
+    // Option 1: Agent Mode only — never offered in Chat Mode or manual-only mode.
+    expect(
+      getAgentScopedBuiltinSkillIds({
+        agentSlug: 'inbox',
+        chatConfig: { enableAgentMode: false },
+      }),
+    ).toEqual([]);
+    expect(
+      getAgentScopedBuiltinSkillIds({
+        agentSlug: 'inbox',
+        chatConfig: { toolMode: 'chat' },
+      }),
+    ).toEqual([]);
+    expect(
+      getAgentScopedBuiltinSkillIds({
+        agentSlug: 'inbox',
+        chatConfig: { skillActivateMode: 'manual' },
+      }),
+    ).toEqual([]);
+
+    // D-040 custom prompt guard & non-inbox agents.
+    expect(
+      getAgentScopedBuiltinSkillIds({
+        agentSlug: 'inbox',
+        hasCustomSystemRole: true,
+      }),
+    ).toEqual([]);
+    expect(getAgentScopedBuiltinSkillIds({ agentSlug: 'writing-assistant' })).toEqual([]);
+    expect(getAgentScopedBuiltinSkillIds({ agentSlug: undefined })).toEqual([]);
   });
 });
 
@@ -177,5 +275,49 @@ describe('assembleSkillPool', () => {
     );
     expect(pool.enabledPluginIds).toEqual(['pinned']);
     expect(pool.skills.map((s) => s.identifier)).toEqual(['pinned', 'listed']);
+  });
+
+  it('scopes panayar-personalization strictly to default inbox runs and blocks leakage to other agents', () => {
+    const sources = {
+      builtin: [skill(PanayarPersonalizationIdentifier), skill('artifacts')],
+    };
+
+    // Offered lazily (not pinned) for default inbox on web.
+    const inboxPool = assembleSkillPool(sources, {
+      agentSlug: 'inbox',
+      canExecuteOnDevice: false,
+      implicitBuiltinSkillIds: [PanayarPersonalizationIdentifier],
+    });
+    expect(inboxPool.skills.map((s) => s.identifier)).toEqual([PanayarPersonalizationIdentifier]);
+    expect(inboxPool.enabledPluginIds).toEqual([]);
+
+    // Blocked for starter assistants and custom agents even if explicitly listed.
+    for (const agentSlug of ['writing-assistant', 'translator', 'custom-agent', undefined]) {
+      const otherPool = assembleSkillPool(sources, {
+        agentSlug,
+        autoSkillIds: [PanayarPersonalizationIdentifier],
+        enabledPluginIds: [PanayarPersonalizationIdentifier],
+        implicitBuiltinSkillIds: [PanayarPersonalizationIdentifier],
+        turnSkillIds: [PanayarPersonalizationIdentifier],
+      });
+      expect(otherPool.skills).toEqual([]);
+    }
+
+    // Blocked for inbox with a customized system prompt (D-040 guard).
+    const customizedInboxPool = assembleSkillPool(sources, {
+      agentSlug: 'inbox',
+      autoSkillIds: [PanayarPersonalizationIdentifier],
+      hasCustomSystemRole: true,
+      implicitBuiltinSkillIds: [PanayarPersonalizationIdentifier],
+    });
+    expect(customizedInboxPool.skills).toEqual([]);
+
+    // Respects explicit disable on inbox.
+    const disabledInboxPool = assembleSkillPool(sources, {
+      agentSlug: 'inbox',
+      disabledIds: [PanayarPersonalizationIdentifier],
+      implicitBuiltinSkillIds: [PanayarPersonalizationIdentifier],
+    });
+    expect(disabledInboxPool.skills).toEqual([]);
   });
 });

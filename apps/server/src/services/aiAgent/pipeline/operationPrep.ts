@@ -196,6 +196,7 @@ export interface OperationPrepDeps {
 }
 
 export interface OperationPrepInput {
+  agentSlug?: string | null;
   botPlatformContext?: InternalExecAgentParams['botPlatformContext'];
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
@@ -208,6 +209,8 @@ export interface OperationPrepInput {
   /** Exact toolset requested by the caller (e.g. verify agent, goal supervisor). */
   exclusivePluginIds?: string[];
   globalMemoryEnabled: boolean;
+  /** Whether the stored agent row has a user-customized system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
   hasMentionedAgents: boolean;
   loadHistoryMessages: () => Promise<any[]>;
   mentionedAgents?: InternalExecAgentParams['mentionedAgents'];
@@ -882,10 +885,12 @@ export const prepareOperation = async (
     activeDeviceId,
     agentConfig,
     agentPlugins,
+    agentSlug: input.agentSlug,
     autoSkillIds: ctx.autoSkillIds,
     implicitBuiltinSkillIds: discovery.implicitBuiltinSkillIds,
     disabledPluginIds,
     executionPlan,
+    hasCustomSystemRole: input.hasCustomSystemRole,
     prompt,
     resolvedAgentId,
     selectedSkillIds: collectSelectedSkillIds(historyMessages, input.selectedSkillIds),

@@ -3,7 +3,11 @@ import { getUserDisabledToolIds } from '@lobechat/builtin-tools';
 import { isDesktop } from '@lobechat/const';
 import type { OperationSkillSet } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
-import { assembleSkillPool, type ResolvedAgentConfig } from '@lobechat/mecha';
+import {
+  assembleSkillPool,
+  getAgentScopedBuiltinSkillIds,
+  type ResolvedAgentConfig,
+} from '@lobechat/mecha';
 import { getAutoPluginIds, type UIChatMessage } from '@lobechat/types';
 import debug from 'debug';
 
@@ -34,6 +38,11 @@ export const resolveClientSkills = async (
    */
   autoSkillIds?: string[],
   implicitBuiltinSkillIds?: readonly string[],
+  /** Calling agent scope for agent-restricted builtin skills (e.g. inbox-only). */
+  agentContext?: {
+    agentSlug?: string | null;
+    hasCustomSystemRole?: boolean;
+  },
 ): Promise<OperationSkillSet> => {
   // The list is only fetched by mounted views (tool popover, side panel), so a
   // send right after a page load would otherwise see no DB skills. A failed
@@ -45,7 +54,13 @@ export const resolveClientSkills = async (
   }
 
   const toolState = getToolStoreState();
-  const builtinMetas = (await loadBuiltinSkills()).map(({ description, identifier, name }) => ({
+  const builtinMetas = (
+    await loadBuiltinSkills({
+      agentSlug: agentContext?.agentSlug,
+      canExecuteOnDevice: isDesktop,
+      hasCustomSystemRole: agentContext?.hasCustomSystemRole,
+    })
+  ).map(({ description, identifier, name }) => ({
     description,
     identifier,
     name,
@@ -62,8 +77,10 @@ export const resolveClientSkills = async (
   return assembleSkillPool(
     { builtin: builtinMetas, db: dbMetas },
     {
+      agentSlug: agentContext?.agentSlug,
       autoSkillIds,
       disabledIds,
+      hasCustomSystemRole: agentContext?.hasCustomSystemRole,
       implicitBuiltinSkillIds,
       // The desktop app is itself the execution device.
       canExecuteOnDevice: isDesktop,
@@ -107,6 +124,7 @@ export const resolveClientRunHasSkills = async ({
   const agentItem = agentId
     ? agentByIdSelectors.getAgentById(agentId)(getAgentStoreState())
     : undefined;
+  const hasCustomSystemRole = Boolean(agentItem?.systemRole?.trim());
 
   const { skills } = await resolveClientSkills(
     agentConfig.plugins ?? [],
@@ -117,7 +135,17 @@ export const resolveClientRunHasSkills = async ({
     chatConfig?.skillActivateMode,
     mentionsTopic(messages) ? [LobeHubIdentifier] : undefined,
     getAutoPluginIds(rawPlugins),
-    installedImplicitBuiltinSkillIds(getToolStoreState(), agentItem?.createdAt, chatConfig),
+    [
+      ...new Set([
+        ...installedImplicitBuiltinSkillIds(getToolStoreState(), agentItem?.createdAt, chatConfig),
+        ...getAgentScopedBuiltinSkillIds({
+          agentSlug: agentItem?.slug,
+          chatConfig,
+          hasCustomSystemRole,
+        }),
+      ]),
+    ],
+    { agentSlug: agentItem?.slug, hasCustomSystemRole },
   );
   if (skills.length > 0) return true;
 

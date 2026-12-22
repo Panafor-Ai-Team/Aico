@@ -184,6 +184,7 @@ export const runOperationInit = async (
         externalFileTypes: request.externalFileTypes,
         functionTools: request.functionTools,
         globalMemoryEnabled: request.globalMemoryEnabled,
+        hasCustomSystemRole: request.hasCustomSystemRole,
         hasMentionedAgents: request.hasMentionedAgents,
         isFixedDeviceTarget: request.isFixedDeviceTarget,
         requireDevice: request.requireDevice,
@@ -216,6 +217,7 @@ export const runOperationInit = async (
       },
       ctx,
       {
+        agentSlug: request.agentSlug,
         botPlatformContext: ctx.botPlatformContext,
         disabledPluginIds: ctx.disabledPluginIds,
         discovery,
@@ -224,6 +226,7 @@ export const runOperationInit = async (
         evalMemory: request.evalMemory,
         exclusivePluginIds: request.exclusivePluginIds,
         globalMemoryEnabled: request.globalMemoryEnabled,
+        hasCustomSystemRole: request.hasCustomSystemRole,
         hasMentionedAgents: request.hasMentionedAgents,
         loadHistoryMessages: deps.loadHistoryMessages,
         mentionedAgents: request.mentionedAgents,

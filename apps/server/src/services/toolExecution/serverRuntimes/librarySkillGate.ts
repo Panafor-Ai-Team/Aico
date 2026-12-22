@@ -75,7 +75,9 @@ export const resolveAgentSkillGates = async (
   >,
   settings?: SkillUserSettings | null,
 ): Promise<{
+  agentSlug?: string | null;
   disabledSkillIds: Set<string>;
+  hasCustomSystemRole?: boolean;
   isLibrarySkillEnabled?: (identifier: string) => boolean;
 }> => {
   if (!context.agentId || !context.serverDB || !context.userId) {
@@ -99,6 +101,7 @@ export const resolveAgentSkillGates = async (
     : legacyBuiltinSkillIds;
 
   return {
+    agentSlug: agentConfig?.slug,
     disabledSkillIds: new Set([
       ...getDisabledPluginIds(plugins),
       ...getLegacyDisabledBuiltinSkillIds(
@@ -106,6 +109,7 @@ export const resolveAgentSkillGates = async (
         getBuiltinOverrides(plugins),
       ),
     ]),
+    hasCustomSystemRole: Boolean(agentConfig?.systemRole?.trim()),
     isLibrarySkillEnabled: context.agentShareVisitor
       ? undefined
       : createLibrarySkillGate(plugins, context.runSkillIds),

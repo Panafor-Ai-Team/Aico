@@ -73,6 +73,8 @@ export interface AgentRunInitRequest {
   /** Response-API client function tools the caller injected. */
   functionTools?: Array<{ description?: string; name: string; parameters?: Record<string, any> }>;
   globalMemoryEnabled: boolean;
+  /** Whether the agent has a user-customized stored system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
   hasMentionedAgents: boolean;
   /** The caller pinned a device; the run must not silently execute elsewhere. */
   isFixedDeviceTarget: boolean;

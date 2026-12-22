@@ -66,10 +66,8 @@ export const resolveSkillActivationResources = async (
 ): Promise<ResolvedSkillActivationResources> => {
   // This runtime resolves skills fresh by name/id, so the agent's own
   // tri-state is enforced here too (see `resolveAgentSkillGates`).
-  const { disabledSkillIds, isLibrarySkillEnabled } = await resolveAgentSkillGates(
-    context,
-    options?.userSettings,
-  );
+  const { agentSlug, disabledSkillIds, hasCustomSystemRole, isLibrarySkillEnabled } =
+    await resolveAgentSkillGates(context, options?.userSettings);
 
   // The share's own opt-out, for the same reason: the creator named the
   // skills a visitor may load (`shareConfig.skillGrants`), and the
@@ -286,9 +284,11 @@ export const resolveSkillActivationResources = async (
 
   return {
     builtinSkills: [
-      // Match the device and opt-in gates of the operation's skill catalog.
+      // Match the device, agent-scope, and opt-in gates of the operation's skill catalog.
       ...filterBuiltinSkills(builtinSkills, {
+        agentSlug,
         canExecuteOnDevice: context.deviceCapable ?? !!activeDeviceId,
+        hasCustomSystemRole,
       }).filter((skill) => isLibrarySkillReachable(skill.identifier)),
       ...agentSkillBuiltins,
     ],
