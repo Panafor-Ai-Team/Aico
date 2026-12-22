@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Flexbox, Modal, Select, Text, toast } from '@lobehub/ui';
+import { Button, Flexbox, Modal, RadioGroup, Text, toast } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -20,7 +20,7 @@ interface Props {
 }
 
 export const ArchiveTeamButton = ({ onArchived, orgId, team, teams }: Props) => {
-  const { t } = useTranslation('aico');
+  const { t } = useTranslation(['aico', 'common']);
   const [open, setOpen] = useState(false);
   const [destination, select] = useState<string>();
   const [saving, setSaving] = useState(false);
@@ -63,6 +63,7 @@ export const ArchiveTeamButton = ({ onArchived, orgId, team, teams }: Props) => 
         {t('org.archive')}
       </Button>
       <Modal
+        cancelText={t('cancel', { ns: 'common' })}
         confirmLoading={saving}
         maskClosable={false}
         okButtonProps={{ disabled: !target || saving }}
@@ -74,12 +75,13 @@ export const ArchiveTeamButton = ({ onArchived, orgId, team, teams }: Props) => 
       >
         <Flexbox gap={12}>
           <Text>{t('org.archiveEffect')}</Text>
-          <Select
-            aria-label={t('org.archiveDestination')}
+          <RadioGroup
             disabled={saving}
+            horizontal={false}
+            label={t('org.archiveDestination')}
             options={choices.map(({ id, name }) => ({ label: name, value: id }))}
-            placeholder={t('org.archiveDestination')}
-            value={target?.id}
+            style={{ maxHeight: '32dvh', overflowY: 'auto', overflowWrap: 'anywhere' }}
+            value={target?.id ?? ''}
             onChange={select}
           />
         </Flexbox>
