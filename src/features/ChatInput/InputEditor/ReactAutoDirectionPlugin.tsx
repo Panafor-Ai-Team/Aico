@@ -52,7 +52,13 @@ const ReactAutoDirectionPlugin: FC = () => {
     };
     editor.on('documentChange', handleDocumentChange);
 
+    // Changing the UI language doesn't emit a Lexical edit. Recheck neutral
+    // paragraphs once the page has actually switched writing direction.
+    const directionObserver = new MutationObserver(handleDocumentChange);
+    directionObserver.observe(document.documentElement, { attributeFilter: ['dir'] });
+
     return () => {
+      directionObserver.disconnect();
       // `once` auto-removes after firing; `off` is a no-op if it never did.
       editor.off('initialized', attach);
       editor.off('documentChange', handleDocumentChange);

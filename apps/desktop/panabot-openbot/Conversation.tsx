@@ -11,6 +11,10 @@ import {
 import { ThreadHeader } from '@openbot/ui/features/conversation/threads/ThreadHeader';
 import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'solid-js';
 
+import {
+  MAX_ATTACHMENT_BYTES,
+  MAX_DRAFT_ATTACHMENTS,
+} from '../src/common/panabot/attachmentLimits';
 import type {
   PanabotAttachment,
   PanabotBot,
@@ -20,6 +24,7 @@ import type {
 import { DEFAULT_PANABOT_SKILLS, skillSlug } from '../src/common/panabot/defaultSkills';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
+import { createFileDrop } from './fileDrop';
 import { labelsFor } from './labels';
 import {
   agentProfile,
@@ -114,6 +119,12 @@ export function Conversation(props: {
   const [closedTabs, setClosedTabs] = createSignal(new Set<string>());
   const [preview, setPreview] = createSignal<{ dataUrl?: string; name: string; text: string }>();
   const [dictating, setDictating] = createSignal(false);
+  const [attaching, setAttaching] = createSignal(false);
+  const canAttach = () => !props.agent.archived && !props.switchingWallet && !attaching();
+  const fileDrop = createFileDrop(canAttach, attach);
+  const [attachmentNotice, setAttachmentNotice] = createSignal<
+    'attachmentLimit' | 'attachmentError'
+  >();
   const [remembering, setRemembering] = createSignal(false);
   const [memoryNotice, setMemoryNotice] = createSignal<MemoryNotice>();
   const [threadVisuals, setThreadVisuals] = createSignal<PanabotParityState['htmlVisuals']>([]);
@@ -215,6 +226,8 @@ export function Conversation(props: {
       setHistory([]);
       setMore(true);
       setPreview(undefined);
+      fileDrop.reset();
+      setAttachmentNotice(undefined);
       setMemoryNotice(undefined);
       setSideOpen(false);
       setSideInput('');
@@ -223,18 +236,40 @@ export function Conversation(props: {
     },
   );
 
-  async function attach() {
+  async function attach(batch: (File | undefined)[] = [undefined]) {
+    if (!canAttach()) return;
     const key = props.draftKey;
+    if (props.draft.files.length + batch.length > MAX_DRAFT_ATTACHMENTS) {
+      setAttachmentNotice('attachmentLimit');
+      return;
+    }
+    setAttachmentNotice(undefined);
+    setAttaching(true);
     try {
-      const file = await props.client.request<PanabotAttachment | null>({ type: 'attach' });
-      if (file)
-        props.updateDraft(key, (current) =>
-          current.files.length < 8 && !current.files.some(({ id }) => id === file.id)
-            ? { ...current, files: [...current.files, file] }
-            : current,
-        );
-    } catch {
-      props.error();
+      // Import one at a time so a batch never holds all its bytes in memory.
+      for (const source of batch) {
+        try {
+          if (source && source.size > MAX_ATTACHMENT_BYTES) throw new Error('PANABOT_FILE_SIZE');
+          const dropped = source
+            ? { bytes: new Uint8Array(await source.arrayBuffer()), name: source.name }
+            : undefined;
+          const file = await props.client.request<PanabotAttachment | null>({
+            dropped,
+            type: 'attach',
+          });
+          if (file)
+            props.updateDraft(key, (current) =>
+              current.files.length < MAX_DRAFT_ATTACHMENTS &&
+              !current.files.some(({ id }) => id === file.id)
+                ? { ...current, files: [...current.files, file] }
+                : current,
+            );
+        } catch {
+          if (key === props.draftKey) setAttachmentNotice('attachmentError');
+        }
+      }
+    } finally {
+      setAttaching(false);
     }
   }
 
@@ -242,7 +277,8 @@ export function Conversation(props: {
     const key = props.draftKey;
     const sent = props.draft;
     const prompt = text.trim();
-    if (!prompt || props.agent.archived || props.switchingWallet || remembering()) return false;
+    if (!prompt || !canAttach() || remembering()) return false;
+    setAttachmentNotice(undefined);
     setMemoryNotice(undefined);
     const remember = rememberCommand.exec(prompt);
     if (remember) {
@@ -402,7 +438,14 @@ export function Conversation(props: {
       data-agent-working={latest()?.status === 'running' ? '' : undefined}
       data-archived={props.agent.archived ? '' : undefined}
       data-empty-chat={!visibleRuns().length && !loading() && !historyFailed() ? '' : undefined}
+      onDragEnter={fileDrop.over}
+      onDragLeave={fileDrop.leave}
+      onDragOver={fileDrop.over}
+      onDrop={fileDrop.drop}
     >
+      <Show when={fileDrop.active()}>
+        <div class="panabot-drop-hint">{copy().dropFiles}</div>
+      </Show>
       <ConversationHeader
         agent={agent()}
         avatarMood={props.avatarMood}
@@ -568,6 +611,16 @@ export function Conversation(props: {
         }
         composerStatus={
           <>
+            <Show when={attaching() ? ('attaching' as const) : attachmentNotice()}>
+              {(notice) => (
+                <div
+                  class="composer-notice panabot-run-notice panabot-attachment-notice"
+                  role="status"
+                >
+                  {copy()[notice()]}
+                </div>
+              )}
+            </Show>
             <Show when={activeTool()}>
               {(tool) => (
                 <div class="panabot-tool-badge" dir="ltr" role="status">
@@ -695,12 +748,13 @@ export function Conversation(props: {
             text: text.slice(0, 32000),
           }))
         }
-        onRemoveAttachment={(file) =>
+        onRemoveAttachment={(file) => {
+          setAttachmentNotice(undefined);
           props.updateDraft(props.draftKey, (current) => ({
             ...current,
             files: current.files.filter(({ id }) => id !== file.id),
-          }))
-        }
+          }));
+        }}
         onStop={() => {
           const run = latest();
           if (run && isRunning(run)) command({ id: run.id, type: 'cancelRun' });

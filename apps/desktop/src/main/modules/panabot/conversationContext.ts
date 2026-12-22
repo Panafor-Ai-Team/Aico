@@ -1,6 +1,8 @@
 import type { DatabaseSync } from 'node:sqlite';
 
-import type { PanabotRun } from '~common/panabot/contracts';
+import { agentIdentityPrompt } from '@lobechat/prompts';
+
+import type { PanabotBot, PanabotRun } from '~common/panabot/contracts';
 import { readAssistantText } from '~common/panabot/responseText';
 
 import type { ModelMessage } from './managedModel';
@@ -111,6 +113,45 @@ function historicalPrompt(
         ],
   );
   return compactExcerpt([sanitize(prompt), ...clarifications].join('\n\n'), limit);
+}
+
+export function withAgentIdentity(instructions: string, name: string) {
+  const identity = agentIdentityPrompt({ name });
+  if (!identity) return instructions;
+
+  return [
+    instructions,
+    identity,
+    'Use this exact name whenever you introduce yourself, including in greetings. Keep its spelling in every language.',
+  ].join('\n\n');
+}
+
+export function sideQuestionMessages(
+  bot: PanabotBot,
+  history: PanabotRun[],
+  question: string,
+  sanitize: (text: string) => string,
+): ModelMessage[] {
+  const messages: ModelMessage[] = [
+    {
+      content: withAgentIdentity(
+        sanitize(
+          `${bot.instructions || 'Help the user concisely.'}\n\nThis is a side question. Answer directly using the prior conversation context without modifying tasks or calling tools.`,
+        ),
+        sanitize(bot.name),
+      ),
+      role: 'system',
+    },
+  ];
+  for (const item of history) {
+    if (item.status !== 'succeeded') continue;
+    messages.push(
+      { content: sanitize(item.prompt.slice(0, 1200)), role: 'user' },
+      { content: sanitize(item.result.slice(0, 1600)), role: 'assistant' },
+    );
+  }
+  messages.push({ content: sanitize(question.trim().slice(0, 4000)), role: 'user' });
+  return messages;
 }
 
 export function conversationMessages(

@@ -147,6 +147,11 @@ export interface PanabotRoutine {
   timezone: string;
 }
 
+export interface PanabotDroppedFile {
+  bytes: Uint8Array;
+  name: string;
+}
+
 export interface PanabotAttachment {
   createdAt: number;
   folder?: string;
@@ -546,7 +551,10 @@ export type PanabotParityAction =
   | { state: 'idle' | 'listening'; type: 'setLiveVoice' };
 
 export interface PanabotBridge {
-  attachFile: (params: { scope: PanabotScope }) => Promise<PanabotAttachment | null>;
+  attachFile: (params: {
+    dropped?: PanabotDroppedFile;
+    scope: PanabotScope;
+  }) => Promise<PanabotAttachment | null>;
   bootstrap: () => Promise<PanabotBootstrap>;
   computerStatus: (params: { scope: PanabotScope }) => Promise<{
     botId: string | null;

@@ -139,6 +139,43 @@ describe('ReactAutoDirectionPlugin', () => {
     }
   });
 
+  it('updates an open empty paragraph on locale switches and preserves an English draft', async () => {
+    const html = document.documentElement;
+    const previous = html.getAttribute('dir');
+    try {
+      html.dir = 'ltr';
+      const editor = createPersianEditor();
+      editor.update(
+        () => {
+          $getRoot()
+            .clear()
+            .append(
+              $createParagraphNode(),
+              $createParagraphNode().append($createTextNode('Hello')),
+            );
+        },
+        { discrete: true },
+      );
+      mockEditor.getLexicalEditor.mockReturnValue(editor);
+      render(<ReactAutoDirectionPlugin />);
+      await flushUpdates();
+
+      for (const direction of ['rtl', 'ltr']) {
+        html.dir = direction;
+        await flushUpdates();
+        const directions = editor.getEditorState().read(() =>
+          $getRoot()
+            .getChildren<ParagraphNode>()
+            .map((block) => block.getDirection()),
+        );
+        expect(directions).toEqual([direction, 'ltr']);
+      }
+    } finally {
+      if (previous === null) html.removeAttribute('dir');
+      else html.dir = previous;
+    }
+  });
+
   it('re-reconciles on programmatic content swaps', async () => {
     const lexicalEditor = createPersianEditor();
     mockEditor.getLexicalEditor.mockImplementation(() => lexicalEditor);

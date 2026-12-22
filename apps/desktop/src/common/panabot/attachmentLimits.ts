@@ -1,0 +1,2 @@
+export const MAX_ATTACHMENT_BYTES = 24 * 1024 * 1024;
+export const MAX_DRAFT_ATTACHMENTS = 8;

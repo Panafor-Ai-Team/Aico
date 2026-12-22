@@ -2,7 +2,6 @@ import { createStaticStyles, Flexbox } from '@lobehub/ui';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useUploadFiles } from '@/components/DragUploadZone';
 import { useHomeDailyBrief } from '@/hooks/useHomeDailyBrief';
 import { useInitAgentConfig } from '@/hooks/useInitAgentConfig';
 import { useAgentStore } from '@/store/agent';
@@ -13,7 +12,7 @@ import { useDensity } from '@/styles/density';
 
 import { HOME_NEW_MODELS_BANNER_ID, NewModelShortcuts } from '../NewModelShortcuts';
 import type { HomeMode } from '../types';
-import { HOME_INPUT_METRICS, HOME_UPLOAD_CONTEXT_KEY } from './constants';
+import { HOME_INPUT_METRICS } from './constants';
 import { EditorSlot } from './EditorSlot';
 import { stripMarkdownLinks } from './hintFormat';
 import { InputBannerQueue, InputBannerSegment } from './InputBanner';
@@ -61,21 +60,6 @@ const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: In
 
   const showInputBanners = isStatusInit;
 
-  // Get agent's model info for vision support check. Falls back to an empty
-  // id while the agent id resolves; the selectors return DEFAULT_MODEL /
-  // DEFAULT_PROVIDER for unknown ids.
-  const resolvedAgentId = agentId ?? '';
-  const model = useAgentStore((s) => agentByIdSelectors.getAgentModelById(resolvedAgentId)(s));
-  const provider = useAgentStore((s) =>
-    agentByIdSelectors.getAgentModelProviderById(resolvedAgentId)(s),
-  );
-  const { handleUploadFiles } = useUploadFiles({
-    agentId: resolvedAgentId,
-    contextKey: HOME_UPLOAD_CONTEXT_KEY,
-    model,
-    provider,
-  });
-
   // Daily-generated input hint paired with the fixed Home greeting.
   const { currentPair } = useHomeDailyBrief();
   const dailyHint = currentPair?.hint ? stripMarkdownLinks(currentPair.hint) : undefined;
@@ -104,7 +88,6 @@ const InputArea = ({ inputValue, onInputValueChange, showNewModelShortcuts }: In
         <InputDragUpload
           radius={HOME_INPUT_METRICS[density].radius}
           style={{ position: 'relative', zIndex: 1 }}
-          onUploadFiles={handleUploadFiles}
         >
           {editorSlot}
         </InputDragUpload>

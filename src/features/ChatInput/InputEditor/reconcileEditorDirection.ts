@@ -1,6 +1,6 @@
 import { $getRoot, $isElementNode, type LexicalEditor } from 'lexical';
 
-import { getTextDirectionFromFirstStrong } from '@/utils/textDirection';
+import { getTextDirectionFromFirstStrong, resolveAppDirection } from '@/utils/textDirection';
 
 export const AUTO_DIR_TAG = 'chat-input-auto-direction';
 
@@ -11,8 +11,7 @@ export const AUTO_DIR_TAG = 'chat-input-auto-direction';
  * fa-IR) and the first strong character visibly takes over from there.
  * Composer code runs client-side only.
  */
-export const getNeutralDirection = (): 'ltr' | 'rtl' =>
-  typeof document !== 'undefined' && document.dir === 'rtl' ? 'rtl' : 'ltr';
+export const getNeutralDirection = (): 'ltr' | 'rtl' => resolveAppDirection();
 
 const getBlockDirection = (text: string): 'ltr' | 'rtl' =>
   getTextDirectionFromFirstStrong(text) ?? getNeutralDirection();

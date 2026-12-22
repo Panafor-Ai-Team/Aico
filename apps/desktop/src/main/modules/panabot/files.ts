@@ -6,12 +6,17 @@ import nodePath from 'node:path';
 import { csvParseRows } from 'd3-dsv';
 import { unzipSync } from 'fflate';
 
-import type { PanabotArtifact, PanabotAttachment } from '~common/panabot/contracts';
+import { MAX_ATTACHMENT_BYTES } from '~common/panabot/attachmentLimits';
+import type {
+  PanabotArtifact,
+  PanabotAttachment,
+  PanabotDroppedFile,
+} from '~common/panabot/contracts';
 
 import { readId } from './validation';
 
 export const maximumBytes = 2 * 1024 * 1024;
-export const binaryLimit = 24 * 1024 * 1024;
+export const binaryLimit = MAX_ATTACHMENT_BYTES;
 
 export interface FileIdentity {
   dev: number;
@@ -236,8 +241,21 @@ export class PanabotFiles {
     const name = nodePath.basename(filePath);
     if (!attachmentExtensions.includes(nodePath.extname(name).toLowerCase().slice(1)))
       throw new Error('PANABOT_FILE_FORMAT');
+    const data = await readBytes(filePath, binaryType(name) ? binaryLimit : maximumBytes, expected);
+    return this.importAttachment(name, data, folder);
+  }
+
+  async importDropped({ bytes, name }: PanabotDroppedFile): Promise<PanabotAttachment> {
+    // A renderer supplies only file content. Never resolve a renderer-supplied path.
+    if (typeof name !== 'string' || !validOutputName(name, true) || !(bytes instanceof Uint8Array))
+      throw new Error('PANABOT_FILE_FORMAT');
+    if (bytes.byteLength > (binaryType(name) ? binaryLimit : maximumBytes))
+      throw new Error('PANABOT_FILE_SIZE');
+    return this.importAttachment(name, Buffer.from(bytes));
+  }
+
+  private async importAttachment(name: string, data: Buffer, folder?: string) {
     const mime = binaryType(name);
-    const data = await readBytes(filePath, mime ? binaryLimit : maximumBytes, expected);
     if (mime) verifyBinary(mime, data);
     else decodeText(data);
     return this.attachment(name, data, folder);

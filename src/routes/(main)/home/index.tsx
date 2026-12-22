@@ -6,6 +6,7 @@ import HomeContent from '@/features/Home';
 import { useHomeMinimalLayout } from '@/features/Home/CustomizeModal/useHomeCustomization';
 import HomeNavHeader from '@/features/Home/HomeNavHeader';
 import HomeViewTabs from '@/features/Home/HomeViewTabs';
+import { useHomeFileDrop } from '@/features/Home/InputArea/useHomeFileDrop';
 import { useHomeView } from '@/features/Home/useHomeView';
 import WideScreenContainer from '@/features/WideScreenContainer';
 import { useDensityTokens } from '@/styles/density';
@@ -19,6 +20,7 @@ const Home: FC = () => {
   const { isWorkspace, setView, view } = useHomeView();
   const density = useDensityTokens();
   const teamBoard = view === 'team';
+  const fileDrop = useHomeFileDrop(teamBoard);
 
   return (
     <>
@@ -37,7 +39,7 @@ const Home: FC = () => {
         // out while hidden, offset by its exit slide; in Compact density that offset
         // outruns the page padding, and a sideways swipe used to shift the whole page.
         // Clipping here keeps the rail's shadows and slide animation intact.
-        viewportProps={{ style: { overflowX: 'hidden' }, tabIndex: -1 }}
+        viewportProps={{ ...fileDrop, style: { overflowX: 'hidden' }, tabIndex: -1 }}
         contentProps={{
           style: {
             boxSizing: 'border-box',

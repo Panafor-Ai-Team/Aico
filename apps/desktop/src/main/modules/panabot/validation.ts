@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { MAX_DRAFT_ATTACHMENTS } from '~common/panabot/attachmentLimits';
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
 import {
   PORTRAIT_COLOR_PATTERN,
@@ -99,7 +100,7 @@ const command = z.discriminatedUnion('type', [
       botId: id,
       commandId: id,
       groupId: id.optional(),
-      attachmentIds: z.array(id).max(8).optional(),
+      attachmentIds: z.array(id).max(MAX_DRAFT_ATTACHMENTS).optional(),
       prompt,
       threadId: id.optional(),
       type: z.literal('startRun'),

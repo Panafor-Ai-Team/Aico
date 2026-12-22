@@ -103,7 +103,7 @@ export interface DragUploadZoneProps {
    */
   enabledFiles?: boolean;
   /**
-   * Whether dropping local files/folders should insert their filesystem paths
+   * Whether dropping folders and large non-media files should insert their paths
    * into the chat input instead of uploading them. Requires Electron (uses
    * webUtils to resolve paths). Unresolved items fall back to upload.
    */
@@ -154,7 +154,7 @@ const DragUploadZone = memo<DragUploadZoneProps>(
 
     // Show overlay when files are being dragged anywhere on the page
     const showOverlay = isDraggingGlobally && !disabled;
-    const isLocalPathReferenceOverlay = enableLocalPathReference && dragContentKind !== 'none';
+    const isLocalPathReferenceOverlay = enableLocalPathReference && dragContentKind === 'folders';
 
     // Local path reference mode has distinct copy and tone so users can tell it
     // will insert filesystem references rather than upload files.
@@ -188,12 +188,12 @@ const DragUploadZone = memo<DragUploadZoneProps>(
     }, [dragContentKind, enabledFiles, isLocalPathReferenceOverlay, t]);
 
     const overlayIcons = useMemo(() => {
-      if (isLocalPathReferenceOverlay && dragContentKind === 'mixed') {
+      if (dragContentKind === 'mixed') {
         return [FolderIcon, FileUpIcon, FileText];
       }
       if (overlayCopy.showFolderIcon) return [FolderIcon, FolderIcon, FolderIcon];
       return [FileImage, FileUpIcon, FileText];
-    }, [dragContentKind, isLocalPathReferenceOverlay, overlayCopy.showFolderIcon]);
+    }, [dragContentKind, overlayCopy.showFolderIcon]);
     const tone = isLocalPathReferenceOverlay ? LOCAL_PATH_TONE : DEFAULT_TONE;
 
     return (

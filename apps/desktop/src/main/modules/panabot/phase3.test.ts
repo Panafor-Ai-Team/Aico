@@ -22,6 +22,24 @@ afterEach(async () => {
 });
 
 describe('Phase 3: Multimodal files, scoped memory, HTML visuals, forms, tables, and dashboards', () => {
+  it('imports drops from bytes with the same size and format checks as selected files', async () => {
+    const files = new PanabotFiles(root);
+    const bytes = new TextEncoder().encode('Hello');
+    const text = await files.importDropped({ bytes, name: 'گزارش.txt' });
+    expect(await files.excerpt(text)).toContain('Hello');
+    const png = await files.importDropped({
+      bytes: Uint8Array.from([137, 80, 78, 71, 13, 10, 26, 10]),
+      name: 'photo.png',
+    });
+    expect((await files.mediaPart(png))?.mimeType).toBe('image/png');
+    for (const name of ['../test.txt', 'C:\\test.txt', 'fake.png', 'bad.exe']) {
+      await expect(files.importDropped({ bytes, name })).rejects.toThrow('PANABOT_FILE_FORMAT');
+    }
+    await expect(
+      files.importDropped({ bytes: new Uint8Array(2 * 1024 * 1024 + 1), name: 'large.txt' }),
+    ).rejects.toThrow('PANABOT_FILE_SIZE');
+  });
+
   it('imports ZIP, PNG, and rejects spoofed binary attachments, and creates binary artifacts', async () => {
     const files = new PanabotFiles(root);
     const pngPath = path.join(root, 'sample.png');

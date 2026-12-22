@@ -38,6 +38,8 @@ import {
   conversationMessages,
   conversationSummaryLimit,
   prepareCompaction,
+  sideQuestionMessages,
+  withAgentIdentity,
 } from './conversationContext';
 import { advancedCrmTools, isAdvancedCrmTool } from './crm/advancedCrm';
 import type { ComputerSession } from './device/computer';
@@ -818,6 +820,10 @@ export class PanabotRuntime {
               })),
             }),
           }));
+          // Keep the name out of saved checkpoints so resumed runs use the current name.
+          const system = outbound[0];
+          if (system?.role === 'system' && runBot)
+            system.content = withAgentIdentity(system.content, sanitize(runBot.name));
           if (turn === lastTurn) {
             outbound[0]!.content +=
               '\n\nTool execution has ended for this request. Give the final answer using the completed tool results. Explain anything you could not verify.';
@@ -1926,22 +1932,7 @@ export class PanabotRuntime {
           .history(botId, undefined, threadId ?? null)
           .runs.slice(0, 6)
           .reverse();
-        const sideMessages: ModelMessage[] = [
-          {
-            content: sanitize(
-              `${bot.instructions || 'Help the user concisely.'}\n\nThis is a side question. Answer directly using the prior conversation context without modifying tasks or calling tools.`,
-            ),
-            role: 'system',
-          },
-        ];
-        for (const item of history) {
-          if (item.status !== 'succeeded') continue;
-          sideMessages.push(
-            { content: sanitize(item.prompt.slice(0, 1200)), role: 'user' },
-            { content: sanitize(item.result.slice(0, 1600)), role: 'assistant' },
-          );
-        }
-        sideMessages.push({ content: sanitize(question.trim().slice(0, 4000)), role: 'user' });
+        const sideMessages = sideQuestionMessages(bot, history, question, sanitize);
         const sideSignal = AbortSignal.any([sideAbort.signal, AbortSignal.timeout(90_000)]);
         const resolvedSideModel = await resolveAvailablePanabotModel({
           bot,

@@ -238,6 +238,26 @@ body,
 }
 .panabot-conversation {
   --conversation-column-width: 52rem;
+
+  position: relative;
+}
+
+.panabot-drop-hint {
+  pointer-events: none;
+
+  position: absolute;
+  z-index: 20;
+  inset: 12px;
+
+  display: grid;
+  place-items: center;
+
+  border: 2px dashed var(--openbot-accent, currentColor);
+  border-radius: 16px;
+
+  font-weight: 600;
+
+  background: var(--openbot-bg-surface);
 }
 
 /*

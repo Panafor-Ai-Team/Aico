@@ -42,6 +42,7 @@ import type {
 } from '~common/panabot/contracts';
 
 import { ControllerModule, IpcMethod } from './index';
+import { pickAttachment } from './pickAttachment';
 import RemoteServerConfigCtr from './RemoteServerConfigCtr';
 
 function safeFailure(error: unknown): never {
@@ -1154,23 +1155,16 @@ export default class PanabotCtr extends ControllerModule implements PanabotBridg
   @IpcMethod()
   async attachFile(input: Parameters<PanabotBridge['attachFile']>[0]) {
     return this.withWorkspace(input?.scope, async ({ files, repo }, check) => {
-      const { attachmentExtensions, textExtensions } = await import('@/modules/panabot/files');
       check();
-      const selection = await dialog.showOpenDialog(
-        this.app.browserManager.getMainWindow().browserWindow,
-        {
-          filters: [
-            { extensions: attachmentExtensions, name: 'All Supported Files' },
-            { extensions: ['pdf', 'zip', ...textExtensions], name: 'Documents & Archives' },
-            { extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'], name: 'Images' },
-            { extensions: ['mp3', 'wav', 'ogg', 'm4a', 'mp4', 'webm'], name: 'Audio & Video' },
-          ],
-          properties: ['openFile'],
-        },
-      );
-      if (selection.canceled || !selection.filePaths[0]) return null;
-      check();
-      const file = await files.importSelected(selection.filePaths[0]);
+      const file =
+        input.dropped === undefined
+          ? await pickAttachment(
+              this.app.browserManager.getMainWindow().browserWindow,
+              files,
+              check,
+            )
+          : await files.importDropped(input.dropped);
+      if (!file) return null;
       try {
         check();
         repo.addAttachment(file);

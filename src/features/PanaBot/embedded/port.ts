@@ -5,6 +5,7 @@ import {
   type WorkspaceAction,
   type WorkspaceMessage,
 } from '../../../../apps/desktop/panabot-openbot/contract';
+import { MAX_ATTACHMENT_BYTES } from '../../../../apps/desktop/src/common/panabot/attachmentLimits';
 import type { PanabotParityAction } from '../../../../apps/desktop/src/common/panabot/contracts';
 import type { PanabotCommand } from '../bridge';
 
@@ -116,7 +117,15 @@ const resume = z
   .strict();
 const action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('command'), command: panabotCommandSchema }).strict(),
-  z.object({ type: z.literal('attach') }).strict(),
+  z.strictObject({
+    dropped: z
+      .strictObject({
+        bytes: z.instanceof(Uint8Array).refine((bytes) => bytes.byteLength <= MAX_ATTACHMENT_BYTES),
+        name: z.string().min(1).max(255),
+      })
+      .optional(),
+    type: z.literal('attach'),
+  }),
   z.object({ type: z.literal('backToPanaChat') }).strict(),
   z.object({ type: z.literal('dictate') }).strict(),
   z.object({ type: z.literal('openArtifact'), id }).strict(),

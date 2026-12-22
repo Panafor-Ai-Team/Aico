@@ -224,6 +224,59 @@ describe('PanaBot sudden-stop & run resilience', () => {
     return { organizationId, ownerKey: id!.ownerKey };
   }
 
+  it('uses the saved agent name for introductions and updates it after a rename, including side questions', async () => {
+    await makeRuntime();
+    const scope = await createScope();
+    const { bots } = await runtime.send(scope, {
+      commandId: randomUUID(),
+      instructions: '',
+      model: 'managed/primary',
+      name: 'Report writer',
+      type: 'saveBot',
+    });
+    const current = bots[0]!;
+    const botId = current.id;
+    const prompts: string[] = [];
+    chatHandler = ({ messages }) => {
+      prompts.push(messages[0]!.content);
+      return { body: frame('text', 'I am Pana') + frame('stop', 'stop') };
+    };
+    const ask = async (prompt: string) => {
+      const state = await runtime.send(scope, {
+        botId,
+        commandId: randomUUID(),
+        prompt,
+        type: 'startRun',
+      });
+      const id = state.runs[0]!.id;
+      await vi.waitFor(async () => {
+        const run = await runtime.withWorkspace(scope, ({ repo }) => repo.getRun(id));
+        expect(run?.status).toBe('succeeded');
+      });
+    };
+
+    await ask('سلام');
+    await runtime.send(scope, {
+      commandId: randomUUID(),
+      expectedRevision: current.revision,
+      id: botId,
+      instructions: 'Write concise reports.',
+      model: current.model,
+      name: 'باران & Co',
+      type: 'saveBot',
+    });
+    await ask('اسمت چیه؟');
+    await runtime.askSideQuestion(scope, botId, 'Who are you?');
+
+    expect(prompts).toHaveLength(3);
+    expect(prompts[0]).toContain('<name>Report writer</name>');
+    for (const prompt of prompts.slice(1)) {
+      expect(prompt).toContain('<name>باران &amp; Co</name>');
+      expect(prompt).not.toContain('Report writer');
+      expect(prompt).toContain('Write concise reports.');
+    }
+  });
+
   it('isolates recoverable tool exceptions (blocked browser URL, unknown tool, desktop action failure) instead of killing the run', async () => {
     await makeRuntime({
       computerCall: async () => {

@@ -100,24 +100,26 @@ describe('partitionDroppedItemsAsLocalPaths', () => {
     ]);
   });
 
-  it('routes top-level files to the local paths bucket with absolute paths', async () => {
-    const fileA = makeFile('a.txt');
-    const fileB = makeFile('b.txt');
-    const items = [
-      makeItem({ entry: { isDirectory: false, isFile: true }, file: fileA }),
-      makeItem({ entry: { isDirectory: false, isFile: true }, file: fileB }),
-    ];
+  it('uploads small files and large images while preserving large document references', async () => {
+    const small = makeFile('a.txt');
+    const photo = new File(['x'], 'photo.png', { type: 'image/png' });
+    const large = makeFile('export.csv');
+    for (const file of [photo, large])
+      Object.defineProperty(file, 'size', { value: 3 * 1024 * 1024 });
 
-    const result = await partitionDroppedItemsAsLocalPaths(items);
+    const result = await partitionDroppedItemsAsLocalPaths(
+      [small, photo, large].map((file) =>
+        makeItem({ entry: { isDirectory: false, isFile: true }, file }),
+      ),
+    );
 
-    expect(result.files).toEqual([]);
+    expect(result.files).toEqual([small, photo]);
     expect(result.localPaths).toEqual<DroppedLocalPath[]>([
-      { isDirectory: false, name: 'a.txt', path: '/abs/a.txt' },
-      { isDirectory: false, name: 'b.txt', path: '/abs/b.txt' },
+      { isDirectory: false, name: 'export.csv', path: '/abs/export.csv' },
     ]);
   });
 
-  it('preserves drop order across mixed local paths', async () => {
+  it('keeps folders as references when uploading files from the same drop', async () => {
     const folderFile = makeFile('docs');
     const file = makeFile('readme.md');
     const items = [
@@ -130,10 +132,9 @@ describe('partitionDroppedItemsAsLocalPaths', () => {
 
     const result = await partitionDroppedItemsAsLocalPaths(items);
 
-    expect(result.files).toEqual([]);
+    expect(result.files).toEqual([file]);
     expect(result.localPaths).toEqual<DroppedLocalPath[]>([
       { isDirectory: true, name: 'docs', path: '/abs/docs' },
-      { isDirectory: false, name: 'readme.md', path: '/abs/readme.md' },
     ]);
   });
 

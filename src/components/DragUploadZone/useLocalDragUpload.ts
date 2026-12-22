@@ -3,6 +3,8 @@ import { useCallback } from 'react';
 
 import { getElectronLocalFilePath } from '@/utils/electron/localFilePath';
 
+import { shouldReferenceLocalFile } from './localFileReference';
+
 const log = debug('lobe-client:drag-upload:local');
 
 export type DragContentKind = 'files' | 'folders' | 'mixed' | 'none';
@@ -122,12 +124,18 @@ export const partitionDroppedItemsAsLocalPaths = async (
   const files: File[] = [];
   const localPaths: DroppedLocalPath[] = [];
 
-  for (const item of items) {
-    if (item.kind !== 'file') continue;
-
-    const entry = safeGetEntry(item);
-    const topLevelFile = item.getAsFile();
-    const path = topLevelFile ? getElectronLocalFilePath(topLevelFile) : null;
+  // Read every drag item synchronously before Chromium clears the drag data store.
+  const dropped = items
+    .filter((item) => item.kind === 'file')
+    .map((item) => ({
+      entry: safeGetEntry(item),
+      topLevelFile: item.getAsFile(),
+    }));
+  for (const { entry, topLevelFile } of dropped) {
+    const path =
+      topLevelFile && (entry?.isDirectory || shouldReferenceLocalFile(topLevelFile))
+        ? getElectronLocalFilePath(topLevelFile)
+        : null;
 
     if (path) {
       localPaths.push({
@@ -161,7 +169,7 @@ export interface UseLocalDragUploadOptions {
    */
   disabled?: boolean;
   /**
-   * When true, top-level files and folders are routed to onLocalPaths instead of
+   * When true, large non-media files and folders are routed to onLocalPaths instead of
    * being uploaded. Requires Electron (uses webUtils.getPathForFile) to resolve
    * absolute filesystem paths.
    */
@@ -182,6 +190,7 @@ export interface UseLocalDragUploadResult {
    * Props to spread on the container element
    */
   getContainerProps: () => {
+    onDragEnter: (e: React.DragEvent) => void;
     onDragOver: (e: React.DragEvent) => void;
     onDrop: (e: React.DragEvent) => void;
   };
@@ -190,7 +199,7 @@ export interface UseLocalDragUploadResult {
 /**
  * Hook for handling local (container-scoped) drag and drop file uploads.
  *
- * This hook only handles dragOver (to allow drop) and drop events.
+ * Accept file drags on entry too. Desktop drags can end before the next dragover.
  * The global drag state is managed by DragUploadProvider.
  *
  * IMPORTANT: We intentionally do NOT call stopPropagation() to allow
@@ -208,7 +217,7 @@ export const useLocalDragUpload = (
       if (!e.dataTransfer?.types.includes('Files')) return;
 
       e.preventDefault();
-      // Do NOT call stopPropagation - let event bubble to Provider
+      e.dataTransfer.dropEffect = 'copy';
     },
     [disabled],
   );
@@ -216,15 +225,19 @@ export const useLocalDragUpload = (
   const handleDrop = useCallback(
     async (e: React.DragEvent) => {
       if (disabled) return;
-      if (!e.dataTransfer?.items || e.dataTransfer.items.length === 0) return;
-
-      const isFile = e.dataTransfer.types.includes('Files');
-      if (!isFile) return;
+      if (!e.dataTransfer?.types.includes('Files')) return;
+      // React also bubbles events from portaled dialogs and drawers outside this chat.
+      if (e.target instanceof Node && !e.currentTarget.contains(e.target)) return;
 
       e.preventDefault();
       // Do NOT call stopPropagation - let event bubble to Provider
 
-      const items = Array.from(e.dataTransfer.items);
+      const items = Array.from(e.dataTransfer.items ?? []);
+      if (!items.some((item) => item.kind === 'file')) {
+        const files = Array.from(e.dataTransfer.files);
+        if (files.length) await onUploadFiles(files);
+        return;
+      }
 
       if (enableLocalPathReference && onLocalPaths) {
         const { localPaths, files } = await partitionDroppedItemsAsLocalPaths(items);
@@ -252,6 +265,7 @@ export const useLocalDragUpload = (
 
   const getContainerProps = useCallback(
     () => ({
+      onDragEnter: handleDragOver,
       onDragOver: handleDragOver,
       onDrop: handleDrop,
     }),

@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { _electron as electron, expect } from '@playwright/test';
 
 import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
+import { verifyFileDrop, verifyFilePicker } from './panabot-drop-smoke.mjs';
 import { linuxComputerReply, verifyLinuxComputer } from './panabot-linux-computer-smoke.mjs';
 import {
   additionalName,
@@ -3393,14 +3394,8 @@ async function runChecks() {
   await navigateSection(guest, 'agents');
   await expect(composer(guest)).toHaveText(mainDraft);
 
-  await desktop.evaluate(({ dialog }, file) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
-  }, attachment);
-  await guest.getByRole('button', { name: 'Add to prompt', exact: true }).click();
-  await guest.getByRole('menuitem', { name: 'Attach files', exact: true }).click();
-  await expect(
-    guest.locator('.composer-attachment').getByText('quarters.csv', { exact: true }),
-  ).toBeVisible();
+  await verifyFileDrop(guest, composer(guest), mainDraft);
+  await verifyFilePicker(desktop, guest, attachment);
   walletState = 'stale';
   await submitPrompt(guest, mainPrompt);
   const firstRun = await terminalRun(page, scope, mainPrompt);

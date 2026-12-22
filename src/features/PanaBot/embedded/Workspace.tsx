@@ -434,7 +434,7 @@ export default function Workspace({
         return changed;
       }
       case 'attach': {
-        const attachment = await bridge.attachFile({ scope });
+        const attachment = await bridge.attachFile({ dropped: action.dropped, scope });
         if (attachment) await refresh();
         return attachment;
       }

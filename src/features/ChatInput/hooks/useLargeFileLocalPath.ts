@@ -6,27 +6,17 @@ import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type { DroppedLocalPath } from '@/components/DragUploadZone';
+import { shouldReferenceLocalFile } from '@/components/DragUploadZone/localFileReference';
 import { insertLocalPathTags } from '@/features/ChatInput/InputEditor/insertLocalFileTags';
 import { useLocalPathReference } from '@/features/Conversation/useLocalPathReference';
 import { getElectronLocalFilePath } from '@/utils/electron/localFilePath';
 
 import { useTopicId } from './useTopicId';
 
-/**
- * Non-media files above this size are referenced by local path instead of uploaded when the run
- * can read this machine's filesystem.
- *
- * Uploading parses the whole file into text that is inlined into the prompt; large spreadsheets,
- * CSV exports, and logs overflow the context window that way. Local tools can page, grep, or
- * script over the original file instead.
- */
-export const LOCAL_PATH_REFERENCE_MIN_FILE_SIZE = 1024 * 1024;
+export { LOCAL_PATH_REFERENCE_MIN_FILE_SIZE } from '@/components/DragUploadZone/localFileReference';
 
 /** Folder picks call the router once per file; show the notice at most once per burst. */
 const NOTICE_THROTTLE_MS = 3000;
-
-const isMediaFile = (file: File) =>
-  file.type.startsWith('image') || file.type.startsWith('video') || file.type.startsWith('audio');
 
 export interface PartitionedLargeLocalFiles {
   files: File[];
@@ -44,10 +34,7 @@ export const partitionLargeFilesAsLocalPaths = (
   const result: PartitionedLargeLocalFiles = { files: [], localPaths: [] };
 
   for (const file of files) {
-    const path =
-      !isMediaFile(file) && file.size > LOCAL_PATH_REFERENCE_MIN_FILE_SIZE
-        ? resolvePath(file)
-        : null;
+    const path = shouldReferenceLocalFile(file) ? resolvePath(file) : null;
     if (path) {
       result.localPaths.push({ isDirectory: false, name: file.name, path });
     } else {
@@ -62,11 +49,6 @@ export const partitionLargeFilesAsLocalPaths = (
  * Routes large picked/pasted files (including files inside a picked folder) to `<localFile>`
  * references in the given editor on desktop and returns the files that still need uploading.
  * Outside desktop local execution it returns the input unchanged.
- *
- * Only large non-media files are rerouted here, while drag-and-drop
- * (`partitionDroppedItemsAsLocalPaths` in `useLocalDragUpload`) intentionally references every
- * dropped file and folder: dragging from the file manager expresses "work on this local file",
- * whereas the picker and paste are the upload entry points and keep uploading anything that fits.
  */
 export const useLargeFileLocalPath = (agentId: string, editor: IEditor | undefined) => {
   const { t } = useTranslation('chat');

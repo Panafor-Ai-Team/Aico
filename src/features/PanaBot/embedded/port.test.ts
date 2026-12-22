@@ -59,6 +59,26 @@ it('binds only the precise embedded frame window and origin', async () => {
   expect(run).toHaveBeenCalledWith({ type: 'attach' });
 });
 
+it('accepts dropped file bytes, but never a filesystem path or a workspace override', async () => {
+  ready('app://panabot');
+  const dropped = { bytes: new Uint8Array([97, 98]), name: 'notes.txt' };
+  const attach = (id: number, file: unknown) =>
+    request({ action: { dropped: file, type: 'attach' }, id, type: 'request' });
+
+  await expect(attach(1, dropped)).resolves.toMatchObject({ result: { sequence: 4 } });
+  expect(run).toHaveBeenCalledWith({ dropped, type: 'attach' });
+  await expect(attach(2, { ...dropped, path: '/private' })).resolves.toMatchObject({
+    error: 'PANABOT_REQUEST',
+  });
+  await expect(attach(3, { ...dropped, scope: {} })).resolves.toMatchObject({
+    error: 'PANABOT_REQUEST',
+  });
+  await expect(attach(4, { ...dropped, bytes: 'fake' })).resolves.toMatchObject({
+    error: 'PANABOT_REQUEST',
+  });
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
 it('rejects extra scope, unknown actions, invalid command values and repeated request IDs before dispatch', async () => {
   ready('app://panabot');
   for (const [index, action] of [

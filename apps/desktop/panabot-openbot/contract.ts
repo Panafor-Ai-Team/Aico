@@ -1,6 +1,7 @@
 import type {
   PanabotAttachment,
   PanabotCommand,
+  PanabotDroppedFile,
   PanabotModel,
   PanabotParityAction,
   PanabotSnapshot,
@@ -50,7 +51,7 @@ export interface EmbeddedWorkspace {
 }
 
 export type WorkspaceAction =
-  | { type: 'attach' }
+  | { dropped?: PanabotDroppedFile; type: 'attach' }
   | { type: 'backToPanaChat' }
   | { type: 'dictate' }
   | { command: PanabotCommand; type: 'command' }

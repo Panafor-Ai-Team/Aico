@@ -1,4 +1,8 @@
 const en = {
+  attaching: 'Attaching files…',
+  attachmentError: 'Some files could not be attached. Check their format and size.',
+  attachmentLimit: 'You can attach up to 8 files per message.',
+  dropFiles: 'Drop files here to attach them',
   activeAgents: 'View active agents',
   agents: 'Agents',
   archivedChat: 'This agent is archived',
@@ -80,6 +84,10 @@ const en = {
   walletLastKnown: 'Last known balance',
 };
 const fa: typeof en = {
+  attaching: 'در حال پیوست کردن فایل‌ها…',
+  attachmentError: 'برخی فایل‌ها پیوست نشدند. قالب و حجم آن‌ها را بررسی کنید.',
+  attachmentLimit: 'به هر پیام می‌توانید حداکثر ۸ فایل پیوست کنید.',
+  dropFiles: 'برای پیوست کردن، فایل‌ها را اینجا رها کنید',
   activeAgents: 'دیدن ایجنت‌های فعال',
   agents: 'ایجنت‌ها',
   archivedChat: 'این ایجنت بایگانی شده است',
@@ -161,6 +169,10 @@ const fa: typeof en = {
   walletLastKnown: 'آخرین موجودی ثبت‌شده',
 };
 const fr: typeof en = {
+  attaching: 'Ajout des fichiers…',
+  attachmentError: 'Impossible de joindre certains fichiers. Vérifiez leur format et leur taille.',
+  attachmentLimit: 'Vous pouvez joindre jusqu’à 8 fichiers par message.',
+  dropFiles: 'Déposez les fichiers ici pour les joindre',
   activeAgents: 'Voir les agents actifs',
   agents: 'Agents',
   archivedChat: 'Cet agent est archivé',
