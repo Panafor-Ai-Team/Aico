@@ -19,7 +19,7 @@ import {
 } from '@lobehub/ui';
 import { Form, useForm, useWatch } from '@lobehub/ui/form';
 import dayjs from 'dayjs';
-import { Building2Icon, DollarSignIcon, UsersIcon, WalletIcon } from 'lucide-react';
+import { Building2Icon, UsersIcon, WalletIcon } from 'lucide-react';
 import { nanoid } from 'nanoid';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +34,7 @@ import {
   formatPiTokens,
   piTokensToBilledUsdString,
 } from '@/features/AicoBilling/piToken';
-import { PiAmount, PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { AICO_TABLE_SCROLL, aicoPanelStyles } from '@/features/AicoPanels';
 import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
@@ -45,6 +45,7 @@ import {
   resolveSelectedOrg,
 } from '@/features/OrgAdmin/resolveOrgLandingView';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
+import { formatCredit } from '@/features/OrgWorkspace/policy';
 import { buildPhoneVerifyRedirectUrl, isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -73,8 +74,6 @@ type InviteForm = {
   identifierValue: string;
   role: 'admin' | 'member';
 };
-
-const pi = (micro: number | string) => formatPiTokens(walletTokensFromMicroUsd(micro));
 
 const nextUtcBoundaryLocal = (period: 'daily' | 'weekly' | 'monthly' | undefined): string => {
   if (!period) return '—';
@@ -129,7 +128,8 @@ const defaultRange = (): [string, string] => {
 };
 
 export const OrgAdminMembers = () => {
-  const { t, ready } = useTranslation('aico');
+  const { t, ready, i18n } = useTranslation('aico');
+  const pi = (micro: number | string) => formatCredit(micro, i18n.language);
   const navigate = useNavigate();
   const { orgId: orgIdParam } = useParams<{ orgId?: string }>();
   const [tab, setTab] = useState('overview');
@@ -187,6 +187,9 @@ export const OrgAdminMembers = () => {
     currentOrg ? ['aico-org-dashboard', selectedOrgId] : null,
     () => lambdaClient.organization.getDashboard.query({ orgId: selectedOrgId }),
   );
+
+  const balance = wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd;
+  const balanceText = balance === undefined ? '—' : pi(balance);
 
   const { data: fx } = useClientDataSWR(currentOrg ? 'aico-fx' : null, () =>
     lambdaClient.aicoBilling.getFxRate.query(),
@@ -249,7 +252,7 @@ export const OrgAdminMembers = () => {
   const usageBars = useMemo(
     () =>
       (dashboard?.members || [])
-        .filter((m) => Number(m.periodAmountUsd) > 0 || Number(m.settledUsageUsd) > 0)
+        .filter((m) => Number(m.periodAmountMicroUsd) > 0 || Number(m.settledUsageMicroUsd) > 0)
         .map((m) => ({
           name: m.publicCode || m.userId.slice(0, 10),
           value: Number(walletTokensFromMicroUsd(m.settledUsageMicroUsd)),
@@ -525,7 +528,6 @@ export const OrgAdminMembers = () => {
         <StatisticCard
           title={t('org.stat.allocated')}
           statistic={{
-            prefix: <DollarSignIcon size={16} />,
             suffix: <PiTokenIcon size={20} />,
             value: formatPiAmount(walletTokensFromMicroUsd(dashboard?.allocatedMicroUsd)),
           }}
@@ -639,17 +641,17 @@ export const OrgAdminMembers = () => {
                     {
                       dataIndex: 'periodAmountMicroUsd',
                       title: t('org.columns.limit'),
-                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
+                      render: pi,
                     },
                     {
                       dataIndex: 'settledUsageMicroUsd',
                       title: t('org.columns.used'),
-                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
+                      render: pi,
                     },
                     {
                       dataIndex: 'remainingMicroUsd',
                       title: t('org.columns.remaining'),
-                      render: (v: string) => <PiAmount value={walletTokensFromMicroUsd(v)} />,
+                      render: pi,
                     },
                     {
                       dataIndex: 'nextRenewalAt',
@@ -798,7 +800,7 @@ export const OrgAdminMembers = () => {
                   );
                   if (!current?.period || !allocPeriod || current.period === allocPeriod)
                     return null;
-                  if (Number(current.periodAmountUsd) <= 0) return null;
+                  if (Number(current.periodAmountMicroUsd) <= 0) return null;
                   return (
                     <Text type="secondary">
                       {t('org.allocatePeriodChangeWarn', {
@@ -895,7 +897,7 @@ export const OrgAdminMembers = () => {
                                         });
                                       toast.success(
                                         t('org.reclaimSuccess', {
-                                          usd: Number(result.reclaimedUsd).toFixed(2),
+                                          amount: pi(result.reclaimedMicroUsd),
                                         }),
                                       );
                                       await refreshAll();
@@ -1102,13 +1104,7 @@ export const OrgAdminMembers = () => {
                 <Text strong>{t('org.walletTitle')}</Text>
               </Flexbox>
               <Text>
-                {t('org.walletPi')}:{' '}
-                <PiAmount
-                  style={{ fontWeight: 600 }}
-                  value={walletTokensFromMicroUsd(
-                    wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd,
-                  )}
-                />
+                {t('org.walletPi')}: <Text strong>{balanceText}</Text>
               </Text>
               <Flexbox horizontal align="center" gap={8}>
                 <Text strong>{t('org.onlineTopupTitle')}</Text>
@@ -1119,6 +1115,7 @@ export const OrgAdminMembers = () => {
               <Form form={topupForm} layout="vertical" variant="plain">
                 <FxTopupFields
                   disabled
+                  tokenRateOnly
                   form={topupForm}
                   fxRate={fx?.tomanPerUsd}
                   fxSource={fx?.source}
@@ -1189,7 +1186,7 @@ export const OrgAdminMembers = () => {
                       {
                         dataIndex: 'walletChangeMicroUsd',
                         title: t('wallet.columns.pi'),
-                        render: (v: string) => pi(v),
+                        render: pi,
                       },
                       {
                         dataIndex: 'description',
@@ -1213,15 +1210,9 @@ export const OrgAdminMembers = () => {
           <Flexbox className={styles.dangerCard} gap={12}>
             <Text strong>{t('org.danger.title')}</Text>
             <Text type="secondary">{t('org.danger.warning')}</Text>
-            {Number(wallet?.balanceMicroUsd ?? 0) !== 0 && (
+            {Number(balance ?? 0) !== 0 && (
               <Text>
-                {t('org.danger.balanceLost')}{' '}
-                <PiAmount
-                  style={{ fontWeight: 600 }}
-                  value={walletTokensFromMicroUsd(
-                    wallet?.balanceMicroUsd ?? dashboard?.balanceMicroUsd,
-                  )}
-                />
+                {t('org.danger.balanceLost')} <Text strong>{balanceText}</Text>
               </Text>
             )}
             <Text type="secondary">{t('org.danger.confirmLabel')}</Text>

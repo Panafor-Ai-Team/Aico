@@ -2,6 +2,8 @@
 
 Merging into canary starts deployment. Keep the PR in draft until the deployment owner records a compatible rollback image, a timed recovery rehearsal and approval of the policies below. The feature switches default off. Schema expansion, invitation verification, permission checks, archive protection, quota reads, grant revisions, renewal and recovery changes ship with the server even when the workspace is hidden.
 
+Managers and members use the existing π wallet unit. One ledger micro-USD equals 20 π. Amount entry accepts exact multiples of 20. Test Persian and Arabic digits, signed adjustments, invitation and approval previews, limits, report thresholds and export totals. Preserve existing balances and canonical settlement amounts. Check the input amount again when switching between old and updated clients. Toman stays on payment and invoice surfaces.
+
 ## Before migration
 
 1. Record the exact revision, deployed image digests, active provider, ledger mode and cutover state. Obtain decisions on money and team caps, delegated approvals, roles and seats, removal and late settlements, reporting privacy and retention, and assistant access. Keep a record of the approving owner, date and tests for each.

@@ -3,7 +3,7 @@ import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
 
 import { groupedNumberInputProps } from '@/features/AicoBilling/groupedNumberInput';
-import { formatPiTokens, piTokensToBilledUsdString } from '@/features/AicoBilling/piToken';
+import { piTokensToBilledUsdString } from '@/features/AicoBilling/piToken';
 
 export interface MemberBudgetValues {
   amountPi?: number;
@@ -17,9 +17,9 @@ interface MemberBudgetFieldProps {
 }
 
 export const MemberBudgetField = ({ form, readOnly }: MemberBudgetFieldProps) => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const tokens = useWatch(form, 'amountPi');
-  const usd = piTokensToBilledUsdString(Number(tokens));
+  const valid = piTokensToBilledUsdString(Number(tokens)) !== null;
 
   return (
     <Flexbox gap={4} style={{ minWidth: 140 }}>
@@ -32,11 +32,9 @@ export const MemberBudgetField = ({ form, readOnly }: MemberBudgetFieldProps) =>
           style={{ width: '100%' }}
         />
       </Form.Field>
-      <Text type={tokens != null && !usd ? 'danger' : 'secondary'}>
-        {usd ? (
-          <bdi dir="ltr">
-            {formatPiTokens(tokens)} ≈ {'$' + usd}
-          </bdi>
+      <Text type={tokens != null && !valid ? 'danger' : 'secondary'}>
+        {valid ? (
+          <bdi dir="ltr">{Number(tokens).toLocaleString(i18n.language)} π</bdi>
         ) : (
           t('org.tokenAmountStep')
         )}

@@ -4,10 +4,13 @@ import {
   actionError,
   canReviewQuota,
   canSelfApprove,
+  compactCredit,
   destinations,
+  formatCredit,
   invitePath,
   openRequest,
   parseAmount,
+  parseSeats,
   reportLink,
   requestMode,
   teamFilterProps,
@@ -94,20 +97,42 @@ describe('workspace requests', () => {
     },
   );
   it.each([
-    ['۰٫۰۰۰۰۰۱', 1],
-    ['١٥٫٢٥', 15250000],
-    ['0,005', 5000],
+    ['۲۰', 1],
+    ['٣٠٠٠', 150],
+    ['5000', 250],
     ['0', 0],
-    ['17.090001', 17090001],
-  ] as const)('uses exact microdollars for %s', (input, expected) => {
+    ['20000000', 1000000],
+    ['180143985094819820', Number.MAX_SAFE_INTEGER],
+  ] as const)('converts π to exact ledger units for %s', (input, expected) => {
     expect(parseAmount(input)).toBe(expected);
   });
-  it.each(['', '1e5', '-12', 'Infinity', '0.1234567', '1,000.00', '9007199254.740992'])(
-    'rejects unsafe inputs including %s',
-    (input) => {
-      expect(parseAmount(input)).toBeUndefined();
-    },
-  );
+  it('keeps seat counts independent of wallet units', () => {
+    expect(parseSeats('۳')).toBe(3);
+    expect(parseSeats('٣')).toBe(3);
+    expect(parseSeats('1.5')).toBeUndefined();
+    expect(parseSeats('0')).toBeUndefined();
+  });
+  it('renders exact signed credits without rounding or losing string precision', () => {
+    expect(formatCredit(-1, 'en-US')).toBe('-20 π');
+    expect(formatCredit('9007199254740993', 'en-US')).toBe('180,143,985,094,819,860 π');
+    expect(formatCredit(1, 'fa-IR')).toContain('۲۰');
+    expect(formatCredit(0, 'fr-FR')).toBe('0 π');
+  });
+  it.each([
+    '',
+    '1e5',
+    '-12',
+    'Infinity',
+    '1.25',
+    '۱٫۵',
+    '1,000.00',
+    '1,000',
+    '19',
+    '21',
+    '180143985094819840',
+  ])('rejects unsafe inputs including %s', (input) => {
+    expect(parseAmount(input)).toBeUndefined();
+  });
 });
 
 describe('quota requests and approvals', () => {
@@ -188,4 +213,13 @@ it('labels an empty team scope on the trigger and keeps the all-teams option ava
     ],
   });
   expect(teamFilterProps(teams, label, 'team-1').value).toBe('team-1');
+});
+
+it('truncates wallet summaries without rounding a balance up or losing precision on export', () => {
+  expect(compactCredit('49999', 'en-US')).toBe('999.98K π');
+  expect(compactCredit(-50000, 'en-US')).toBe('-1M π');
+  expect(compactCredit(1250000, 'fr-FR')).toBe('25M π');
+  expect(compactCredit(75000, 'fa-IR')).toContain('۱٫۵M');
+  expect(compactCredit('9007199254740993', 'en-US')).toBe('180143985094.81M π');
+  expect(formatCredit('49999', 'en-US')).toBe('999,980 π');
 });

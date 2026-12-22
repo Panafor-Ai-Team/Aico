@@ -82,6 +82,7 @@ interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
   fxRate?: number;
   fxSource?: string;
   onChargeFieldChange?: (field: FxTopupChargeField) => void;
+  tokenRateOnly?: boolean;
   tomanLabelKey?: string;
   tomanMin?: number;
   usdLabelKey?: string;
@@ -90,6 +91,7 @@ interface FxTopupFieldsProps<T extends FxTopupFormValues = FxTopupFormValues> {
 
 export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
   allowUsd = false,
+  tokenRateOnly = false,
   chargeField = 'toman',
   disabled = false,
   form,
@@ -111,7 +113,7 @@ export const FxTopupFields = <T extends FxTopupFormValues = FxTopupFormValues>({
     <>
       <div className={styles.fxBanner}>
         <span className={styles.fxRate}>
-          {t('wallet.fxHintPi', {
+          {t(tokenRateOnly ? 'org.fxHintPi' : 'wallet.fxHintPi', {
             pi: formatPiAmount(DEFAULT_PI_PER_USD),
             rate: fxRate?.toLocaleString() ?? '—',
           })}

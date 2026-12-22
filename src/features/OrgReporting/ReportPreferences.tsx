@@ -7,6 +7,7 @@ import { Action, AmountInput, Failure } from '@/features/OrgWorkspace/Controls';
 import { parseAmount } from '@/features/OrgWorkspace/policy';
 import { orgReportingService as service, type Schedule } from '@/services/orgReporting';
 
+import { balanceInput } from './credit';
 import { useFetchReport } from './useFetchReport';
 
 const ScheduleForm = ({
@@ -20,9 +21,7 @@ const ScheduleForm = ({
 }) => {
   const { t } = useTranslation('orgReporting');
   const [cadence, setCadence] = useState(schedule.cadence);
-  const [balance, setBalance] = useState(
-    schedule.threshold === null ? '' : String(schedule.threshold / 1_000_000),
-  );
+  const [balance, setBalance] = useState(() => balanceInput(schedule.threshold));
   const threshold = balance ? parseAmount(balance) : null;
   return (
     <Flexbox gap={12}>

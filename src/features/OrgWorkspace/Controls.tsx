@@ -18,8 +18,14 @@ import {
 } from '@/business/client/resolveAicoErrorMessage';
 import { aicoPanelStyles } from '@/features/AicoPanels';
 
-import { actionError, parseAmount } from './policy';
+import { actionError, compactCredit, formatCredit, parseAmount } from './policy';
 import type { Period } from './types';
+
+export const creditSummary = (micro: number | string, language: string) => (
+  <bdi dir="ltr" title={formatCredit(micro, language)}>
+    {compactCredit(micro, language)}
+  </bdi>
+);
 
 export const Panel = ({ title, children }: { children: ReactNode; title: ReactNode }) => (
   <Block className={aicoPanelStyles.section} variant="outlined">
@@ -67,12 +73,11 @@ export const AmountInput = ({
   return (
     <Flexbox gap={4}>
       <label>
-        {label ?? t('org.amountUsd')}
+        {label ?? t('org.amountPi')}
         <Input
           aria-invalid={invalid}
           dir="ltr"
-          inputMode="decimal"
-          maxLength={18}
+          inputMode="numeric"
           value={value}
           onChange={(event) => onChange(event.target.value)}
         />

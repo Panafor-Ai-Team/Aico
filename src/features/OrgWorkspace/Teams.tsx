@@ -1,3 +1,4 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { Flexbox, Input, Select, Switch, Table, Text } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,9 +12,17 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
+import {
+  Action,
+  AmountInput,
+  creditSummary,
+  Directory,
+  Failure,
+  Panel,
+  PeriodInput,
+} from './Controls';
 import { Members } from './Members';
-import { parseAmount, usd, workspacePath } from './policy';
+import { formatCredit, parseAmount, parseSeats, workspacePath } from './policy';
 import type { Period, Team, WorkspaceProps } from './types';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
@@ -29,13 +38,13 @@ const TeamSummary = ({ team, data }: TeamProps) => {
         {team.seats !== null && ' / ' + team.seats}
       </Text>
       <Text>
-        {t('org.stat.allocated')} · {usd(team.committed, i18n.language)}
+        {t('org.stat.allocated')} · {creditSummary(team.committed, i18n.language)}
       </Text>
       <Text>
         {t('workspace.capacity')} ·{' '}
         {team.cap === null
           ? t('workspace.unlimited')
-          : usd(team.cap - team.committed, i18n.language)}
+          : creditSummary(team.cap - team.committed, i18n.language)}
       </Text>
     </Flexbox>
   );
@@ -152,14 +161,16 @@ const TeamTable = ({
               key: 'allocated',
               title: t('org.stat.allocated'),
               sorter: (a, b) => a.committed - b.committed,
-              render: (_, team) => usd(team.committed, i18n.language),
+              render: (_, team) => creditSummary(team.committed, i18n.language),
             },
             {
               key: 'remaining',
               title: t('workspace.capacity'),
               sorter: (a, b) => remaining(a) - remaining(b),
               render: (_, team) =>
-                team.cap === null ? t('workspace.unlimited') : usd(remaining(team), i18n.language),
+                team.cap === null
+                  ? t('workspace.unlimited')
+                  : creditSummary(remaining(team), i18n.language),
             },
           ]}
         />
@@ -170,10 +181,10 @@ const TeamTable = ({
 
 const Limits = ({ team, orgId, refresh }: TeamProps) => {
   const { t } = useTranslation('aico');
-  const [raw, setRaw] = useState(team.cap === null ? '' : String(team.cap / 1_000_000));
+  const [raw, setRaw] = useState(team.cap === null ? '' : walletTokensFromMicroUsd(team.cap));
   const [seatValue, setSeats] = useState(String(team.seats ?? ''));
   const [defaultRaw, setDefault] = useState(
-    team.defaultAmount ? String(team.defaultAmount / 1_000_000) : '',
+    team.defaultAmount ? walletTokensFromMicroUsd(team.defaultAmount) : '',
   );
   const defaultAmount = defaultRaw ? parseAmount(defaultRaw) : null;
   const [defaultPeriod, setPeriod] = useState<Period>(
@@ -184,14 +195,12 @@ const Limits = ({ team, orgId, refresh }: TeamProps) => {
   const [teamType, setType] = useState(team.teamType ?? '');
   const [delegate, setDelegate] = useState(team.delegate);
   const cap = raw ? parseAmount(raw) : null;
-  const count = parseAmount(seatValue);
-  const seats = seatValue ? (count === undefined ? undefined : count / 1_000_000) : null;
+  const seats = seatValue ? parseSeats(seatValue) : null;
   const invalid =
     defaultAmount === undefined ||
     defaultAmount === 0 ||
     cap === undefined ||
     seats === undefined ||
-    (seats !== null && (!Number.isInteger(seats) || seats < 1)) ||
     (delegate && cap === null);
   return (
     <Panel title={t('workspace.limits')}>
@@ -402,7 +411,7 @@ const ReadOnlySettings = ({ team }: { team: Team }) => {
       )}
       <Text>
         {t('workspace.cap')} ·{' '}
-        {team.cap === null ? t('workspace.unlimited') : usd(team.cap, i18n.language)}
+        {team.cap === null ? t('workspace.unlimited') : formatCredit(team.cap, i18n.language)}
       </Text>
       {team.seats !== null && (
         <Text>
@@ -411,7 +420,7 @@ const ReadOnlySettings = ({ team }: { team: Team }) => {
       )}
       {team.defaultAmount !== null && period && (
         <Text>
-          {t('workspace.defaultBudget')} · {usd(team.defaultAmount, i18n.language)} ·{' '}
+          {t('workspace.defaultBudget')} · {formatCredit(team.defaultAmount, i18n.language)} ·{' '}
           {t(`org.period.${period}`)}
         </Text>
       )}

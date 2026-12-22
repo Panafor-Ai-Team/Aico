@@ -51,7 +51,7 @@
   "manager.source": "Ouvrir le rapport source",
   "manager.title": "Gestionnaire IA",
   "manager.unsupported": "Choisissez les dates ci-dessus et interrogez les dépenses, tendances, sujets, membres, assistants ou recommandations.",
-  "notice.balance": "Alerte sous ce solde en USD. Laissez vide pour désactiver.",
+  "notice.balance": "Recevoir une alerte si le solde en π passe sous ce seuil. Laissez vide pour désactiver.",
   "notice.hint": "Recevez un rappel dans votre boîte de réception à la fin de chaque période.",
   "notice.monthly": "Chaque mois",
   "notice.off": "Aucun rappel",
@@ -70,6 +70,7 @@
   "prompt.topics": "Quelles catégories de travail sont visibles ?",
   "prompt.trend": "Comment les frais ont-ils évolué chaque jour ?",
   "usage.assistants": "Requêtes avec les assistants de l’organisation · {{value}}",
+  "usage.billed": "Jetons facturés (π)",
   "usage.details": "Chiffres quotidiens",
   "usage.empty": "Aucune requête attribuée à l’organisation sur cette période.",
   "usage.estimated": "Estimations séparées · {{amount}} pour {{value}} requêtes",
@@ -82,6 +83,5 @@
   "usage.topics": "Catégories de travail et part des dépenses",
   "usage.trend": "Frais par date d’autorisation",
   "usage.unresolved": "Coût inconnu pour {{value}} tentatives",
-  "usage.usd": "Montant facturé en USD",
   "usage.xlsx": "Télécharger le fichier XLSX"
 }

@@ -51,7 +51,7 @@
   "manager.source": "打开来源报告",
   "manager.title": "AI 管理助手",
   "manager.unsupported": "请在上方选择日期并询问支出、趋势、主题、成员、助手或建议。",
-  "notice.balance": "余额低于此美元金额时提醒。留空即可关闭。",
+  "notice.balance": "当余额低于此阈值（π）时提醒。留空即可关闭。",
   "notice.hint": "报告期结束后在收件箱中接收提醒。",
   "notice.monthly": "每月",
   "notice.off": "不提醒",
@@ -70,6 +70,7 @@
   "prompt.topics": "可以查看哪些工作类别？",
   "prompt.trend": "每日费用如何变化？",
   "usage.assistants": "使用组织助手的请求 · {{value}}",
+  "usage.billed": "已计费代币（π）",
   "usage.details": "每日数据",
   "usage.empty": "此期间没有归属于组织的请求。",
   "usage.estimated": "单独估算 · {{value}} 次请求共 {{amount}}",
@@ -82,6 +83,5 @@
   "usage.topics": "工作类别及支出占比",
   "usage.trend": "按授权日期统计的每日费用",
   "usage.unresolved": "{{value}} 次尝试的费用未知",
-  "usage.usd": "已计费金额（美元）",
   "usage.xlsx": "下载 XLSX"
 }

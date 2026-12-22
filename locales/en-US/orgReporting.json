@@ -51,7 +51,7 @@
   "manager.source": "Open source report",
   "manager.title": "AI Manager",
   "manager.unsupported": "Choose the dates above and ask about spending, trends, topics, members, assistants or recommendations.",
-  "notice.balance": "Alert below this balance in USD. Leave blank to turn off.",
+  "notice.balance": "Low balance alert threshold (π). Leave blank to turn off.",
   "notice.hint": "Get an inbox reminder when a reporting period ends.",
   "notice.monthly": "Monthly",
   "notice.off": "No reminders",
@@ -70,6 +70,7 @@
   "prompt.topics": "Which work categories are visible?",
   "prompt.trend": "How did charges change daily?",
   "usage.assistants": "Requests using organization assistants · {{value}}",
+  "usage.billed": "Billed tokens (π)",
   "usage.details": "Daily figures",
   "usage.empty": "No attributed organization requests in this period.",
   "usage.estimated": "Separate estimates · {{amount}} for {{value}} requests",
@@ -82,6 +83,5 @@
   "usage.topics": "Work categories and share of spending",
   "usage.trend": "Daily charges by authorization date",
   "usage.unresolved": "Cost unavailable for {{value}} attempts",
-  "usage.usd": "Billed in USD",
   "usage.xlsx": "Download XLSX"
 }

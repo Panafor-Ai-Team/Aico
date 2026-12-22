@@ -4,7 +4,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
-import { PiAmount } from '@/features/AicoBilling/PiTokenIcon';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Directory, Panel, PeriodInput } from './Controls';
@@ -12,18 +11,18 @@ import { Inbox } from './Overview';
 import {
   canReviewQuota,
   canSelfApprove,
+  formatCredit,
   localDate,
   openRequest,
   parseAmount,
   requestMode,
-  usd,
   workspacePath,
 } from './policy';
 import type { Period, QuotaRequest, WorkspaceProps } from './types';
 
 const statuses = ['pending', 'approved', 'rejected', 'cancelled', 'expired', 'escalated'] as const;
 
-const RequestSummary = ({ request, personal }: { personal?: boolean; request: QuotaRequest }) => {
+const RequestSummary = ({ request }: { request: QuotaRequest }) => {
   const { t, i18n } = useTranslation('aico');
   const status = statuses.find((key) => key === request.status);
   const amount = request.approved ?? request.requested;
@@ -35,12 +34,7 @@ const RequestSummary = ({ request, personal }: { personal?: boolean; request: Qu
             ? t('workspace.initial')
             : t('workspace.increase', { rate: request.rate })}
         </Text>
-        {amount !== null &&
-          (personal ? (
-            <PiAmount value={walletTokensFromMicroUsd(amount)} />
-          ) : (
-            <Text>{usd(amount, i18n.language)}</Text>
-          ))}
+        {amount !== null && <Text>{formatCredit(amount, i18n.language)}</Text>}
         {status && <Text>{t(`workspace.status.${status}`)}</Text>}
       </Flexbox>
       {openRequest(request) && (
@@ -71,7 +65,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
     <Panel title={t('workspace.requests')}>
       {pending ? (
         <>
-          <RequestSummary personal request={pending} />
+          <RequestSummary request={pending} />
           <Action
             confirmation={t('workspace.withdrawHint')}
             disabled={!data.fundingEnabled}
@@ -130,7 +124,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
       {(!pending || history.length > 1) && (
         <Directory
           empty={t('workspace.noRequests')}
-          render={(request) => <RequestSummary personal request={request} />}
+          render={(request) => <RequestSummary request={request} />}
           rows={history.filter((row) => row !== pending)}
         />
       )}
@@ -167,7 +161,7 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const [raw, setRaw] = useState(
-    request.requested !== null ? String(request.requested / 1_000_000) : '',
+    request.requested !== null ? walletTokensFromMicroUsd(request.requested) : '',
   );
   const [period, setPeriod] = useState<Period>('monthly');
   const [permanent, setPermanent] = useState(false);
@@ -225,7 +219,7 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
           {team.name} · {t('workspace.capacity')} ·{' '}
           {team.cap === null
             ? t('workspace.unlimited')
-            : usd(team.cap - team.committed, i18n.language)}
+            : formatCredit(team.cap - team.committed, i18n.language)}
         </Text>
       )}
       {openRequest(request) &&
@@ -266,7 +260,7 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
                   refresh={refresh}
                   confirmation={t(self ? 'workspace.confirmSelf' : 'workspace.approveHint', {
                     name: member?.name,
-                    amount: usd(amount ?? 0, i18n.language),
+                    amount: formatCredit(amount ?? 0, i18n.language),
                   })}
                   disabled={
                     !amount ||

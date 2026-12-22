@@ -1,6 +1,5 @@
 'use client';
 
-import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { Button, Flexbox, Text, toast } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -9,8 +8,7 @@ import { useTranslation } from 'react-i18next';
 import { useNavigate, useParams } from 'react-router';
 
 import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
-import { PiAmount } from '@/features/AicoBilling/PiTokenIcon';
-import { localDate } from '@/features/OrgWorkspace/policy';
+import { formatCredit, localDate } from '@/features/OrgWorkspace/policy';
 import { refreshMembership } from '@/features/OrgWorkspace/refreshMembership';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -81,7 +79,7 @@ export const AcceptOrgInvite = () => {
           {!!data.promisedAmountMicroUsd && (
             <>
               <Flexbox horizontal align="center" gap={8}>
-                <PiAmount value={walletTokensFromMicroUsd(data.promisedAmountMicroUsd)} />
+                <Text>{formatCredit(data.promisedAmountMicroUsd, i18n.language)}</Text>
                 {period && <Text>{t(`org.period.${period}`)}</Text>}
               </Flexbox>
               <Text type="secondary">{t('workspace.promiseHint')}</Text>

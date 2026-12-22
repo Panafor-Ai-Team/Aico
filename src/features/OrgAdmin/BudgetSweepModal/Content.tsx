@@ -61,7 +61,6 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
     loadPreview()
       .then((next) => {
         if (!cancelled) setPreview(next);
@@ -91,7 +90,7 @@ export const BudgetSweepModalContent: FC<BudgetSweepModalContentProps> = ({
     }
   };
 
-  const nothingToReclaim = preview?.rows.every((row) => Number(row.reclaimUsd) === 0) ?? false;
+  const nothingToReclaim = preview?.rows.every((row) => row.reclaimMicroUsd === '0') ?? false;
 
   if (result) {
     return (

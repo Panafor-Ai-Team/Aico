@@ -1,8 +1,8 @@
+import { walletTokensFromMicroUsd } from '@lobechat/business-const';
 import { TRPCError } from '@trpc/server';
 
 import { audit } from '@/database/models/organization/governance';
 import type { LobeChatDatabase } from '@/database/type';
-import { microUsdToDecimalString as usd } from '@/database/utils/aicoMoney';
 
 import {
   denyReport,
@@ -30,22 +30,29 @@ function rows(report: OrgReportData) {
     ['Scope', scope.orgId, scope.teamIds.join(', ') || 'Organization', scope.memberId ?? ''],
     ['Authorization day', zone, 'Zone version', zoneVersion],
     ['Revision', revision],
-    ['Unit', 'USD', 'As of', report.asOf],
+    ['Unit', 'π', 'As of', report.asOf],
     ['Day', 'Settled requests', 'Billed', 'Unresolved', 'Estimates', 'Estimated cost'],
-    ['Total', requests, usd(micro), unresolved, estimates, usd(estimated)],
+    [
+      'Total',
+      requests,
+      walletTokensFromMicroUsd(micro),
+      unresolved,
+      estimates,
+      walletTokensFromMicroUsd(estimated),
+    ],
     ...report.daily.map((d) => [
       d.day,
       d.requests,
-      usd(d.micro),
+      walletTokensFromMicroUsd(d.micro),
       d.unresolved,
       d.estimates,
-      usd(d.estimated),
+      walletTokensFromMicroUsd(d.estimated),
     ]),
     ['Categories', report.withheld ?? ''],
     ...report.breakdown.map((c) => [
       c.category,
       c.requests,
-      usd(c.micro),
+      walletTokensFromMicroUsd(c.micro),
       c.spendPercent === null ? '' : c.spendPercent + '%',
     ]),
     ['Classified requests', report.coverage ?? 'Withheld'],
@@ -89,8 +96,26 @@ export async function renderReport(report: OrgReportData, format: 'pdf' | 'xlsx'
   rows(report).forEach((row, index) => {
     doc
       .font(index === 0 || index === 5 ? 'Helvetica-Bold' : 'Helvetica')
-      .fontSize(index === 0 ? 16 : 10)
-      .text(row.join('    |    '), { paragraphGap: 6 });
+      .fontSize(index === 0 ? 16 : 10);
+    if (row[0] === 'Unit' && row[1] === 'π') {
+      // PDFKit forces WinAnsi on standard fonts. Use Symbol's native encoding
+      // for π (code 0x70) and align with Helvetica's 718/1000 em ascender.
+      const symbol = doc.ref({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Symbol' });
+      symbol.end(undefined);
+      doc.page.fonts.WalletSymbol = symbol;
+      const prefix = 'Unit    |    ';
+      doc
+        .save()
+        .translate(doc.x + doc.widthOfString(prefix), doc.y + 7.18)
+        .scale(1, -1)
+        .addContent('BT /WalletSymbol 10 Tf (p) Tj ET')
+        .restore();
+      doc.text(prefix + '      Wallet tokens    |    ' + row.slice(2).join('    |    '), {
+        paragraphGap: 6,
+      });
+      return;
+    }
+    doc.text(row.join('    |    '), { paragraphGap: 6 });
   });
   doc.end();
   return output;

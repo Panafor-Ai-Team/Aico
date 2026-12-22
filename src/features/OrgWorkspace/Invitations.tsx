@@ -8,7 +8,7 @@ import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
-import { localDate, parseAmount, usd } from './policy';
+import { formatCredit, localDate, parseAmount } from './policy';
 import type { Period, WorkspaceProps } from './types';
 
 const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: string }) => {
@@ -168,7 +168,7 @@ export const Invitations = ({
             <Text>{t('invite.expires', { date: localDate(row.expiresAt, i18n.language) })}</Text>
             {!!row.promisedAmountMicroUsd && (
               <Text>
-                {t('workspace.promise')} · {usd(row.promisedAmountMicroUsd, i18n.language)}
+                {t('workspace.promise')} · {formatCredit(row.promisedAmountMicroUsd, i18n.language)}
               </Text>
             )}
             <Flexbox horizontal align="start" gap={12} wrap="wrap">

@@ -1,4 +1,4 @@
-import { Button, Flexbox, Input, Text } from '@lobehub/ui';
+import { Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -9,9 +9,10 @@ import { localDay, validRange } from '@/features/OrgReporting/dates';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Directory, Failure, Panel } from './Controls';
-import { localDate, usd } from './policy';
+import { Action, creditSummary, Directory, Failure, Panel } from './Controls';
+import { formatCredit, localDate } from './policy';
 import { Requests } from './Requests';
+import { statementRows } from './statement';
 import type { WorkspaceProps } from './types';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
@@ -22,7 +23,7 @@ const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
       <Panel title={t('org.walletTitle')}>
         {data.wallet !== null && (
           <Text strong fontSize={20}>
-            {usd(data.wallet, i18n.language)}
+            {creditSummary(data.wallet, i18n.language)}
           </Text>
         )}
         <Text type="secondary">{t('org.walletManualHint')}</Text>
@@ -106,9 +107,20 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
           {rows.length === 500 && <Text role="alert">{t('workspace.truncated')}</Text>}
           {rows.length > 0 && rows.length < 500 && (
             <Flexbox horizontal>
-              <Button
-                onClick={() => {
-                  const file = new Blob([JSON.stringify(rows, null, 2)], {
+              <Action
+                action={async () => {
+                  // A cached statement may outlive a manager assignment.
+                  const fresh = await lambdaClient.organization.getTransactionHistory.query({
+                    orgId,
+                    from,
+                    to,
+                    limit: 500,
+                  });
+                  if (fresh.length >= 500) {
+                    toast.warning(t('workspace.truncated'));
+                    return;
+                  }
+                  const file = new Blob([JSON.stringify(statementRows(fresh), null, 2)], {
                     type: 'application/json',
                   });
                   const url = URL.createObjectURL(file);
@@ -120,7 +132,7 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
                 }}
               >
                 {t('workspace.download')}
-              </Button>
+              </Action>
             </Flexbox>
           )}
           <Directory
@@ -133,7 +145,7 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
                   <Text>
                     {row.type} · {localDate(row.createdAt, i18n.language)}
                   </Text>
-                  <Text strong>{usd(Number(row.walletChangeMicroUsd), i18n.language)}</Text>
+                  <Text strong>{formatCredit(row.walletChangeMicroUsd, i18n.language)}</Text>
                 </Flexbox>
                 {row.description && <Text type="secondary">{row.description}</Text>}
               </Flexbox>

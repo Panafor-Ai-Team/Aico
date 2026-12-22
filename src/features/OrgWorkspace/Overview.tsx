@@ -5,7 +5,7 @@ import { Link, useSearchParams } from 'react-router';
 
 import { OrgReport } from '@/features/OrgReporting';
 
-import { Directory, Panel } from './Controls';
+import { creditSummary, Directory, Panel } from './Controls';
 import {
   destinations,
   invitePath,
@@ -13,7 +13,6 @@ import {
   openRequest,
   reportLink,
   teamFilterProps,
-  usd,
   workspacePath,
 } from './policy';
 import type { WorkspaceProps } from './types';
@@ -130,7 +129,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
       <Panel title={t('workspace.capacity')}>
         {data.manager && data.wallet !== null && (
           <Text strong>
-            {t('org.stat.unallocated')} · {usd(data.wallet, i18n.language)}
+            {t('org.stat.unallocated')} · {creditSummary(data.wallet, i18n.language)}
           </Text>
         )}
         <Directory
@@ -142,7 +141,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               <Text>
                 {team.cap === null
                   ? t('workspace.unlimited')
-                  : usd(team.cap - team.committed, i18n.language)}
+                  : creditSummary(team.cap - team.committed, i18n.language)}
               </Text>
             </Flexbox>
           )}

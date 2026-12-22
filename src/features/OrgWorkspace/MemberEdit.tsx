@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Panel, PeriodInput } from './Controls';
-import { canSelfApprove, localDate, parseAmount, usd } from './policy';
+import { canSelfApprove, formatCredit, localDate, parseAmount } from './policy';
 import type { Member, Period, WorkspaceProps } from './types';
 
 const api = lambdaClient.organization;
@@ -37,7 +37,7 @@ export const MemberEdit = ({
   const team = data.teams.find((item) => item.id === teamId);
   const target = move
     ? team?.name
-    : usd(amount ?? 0, i18n.language) + ' · ' + t(`org.period.${period}`);
+    : formatCredit(amount ?? 0, i18n.language) + ' · ' + t(`org.period.${period}`);
   return (
     <Panel title={t('workspace.edit', { count: selection.length })}>
       <Text>{selection.map((member) => member.name).join(', ')}</Text>
@@ -48,7 +48,7 @@ export const MemberEdit = ({
           </Text>
           {data.manager && preview.walletDelta !== null && (
             <Text>
-              {t('workspace.delta')} · {usd(preview.walletDelta, i18n.language)}
+              {t('workspace.delta')} · {formatCredit(preview.walletDelta, i18n.language)}
             </Text>
           )}
           <Text>{t('invite.expires', { date: localDate(preview.expiresAt, i18n.language) })}</Text>

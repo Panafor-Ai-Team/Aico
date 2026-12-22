@@ -6,7 +6,7 @@ import { Link, useNavigate } from 'react-router';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, Directory, Panel } from './Controls';
-import { invitePath, localDate, usd, workspacePath } from './policy';
+import { formatCredit, invitePath, localDate, workspacePath } from './policy';
 import { refreshMembership } from './refreshMembership';
 import type { WorkspaceProps } from './types';
 
@@ -103,7 +103,7 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
       <Text>{t('org.danger.warning')}</Text>
       {data.wallet !== null && (
         <Text>
-          {t('org.danger.balanceLost')} {usd(data.wallet, i18n.language)}
+          {t('org.danger.balanceLost')} {formatCredit(data.wallet, i18n.language)}
         </Text>
       )}
       <Input
