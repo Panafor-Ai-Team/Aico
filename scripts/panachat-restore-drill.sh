@@ -33,13 +33,22 @@ entries="$(tar -tzf "$RUSTFS" rustfs/ | awk '!/\/$/ {n++} END {print n+0}')"
 echo "==> $(date -Iseconds) restore drill: $(basename "$SQL")"
 docker run -d --name "$NAME" --network none -e POSTGRES_PASSWORD=drill "$IMAGE" >/dev/null
 # Only remove the isolated container we successfully created.
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+cleanup() { docker rm -fv "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
+# During initialization the image runs a temporary socket-only server. Wait
+# for the final server on the isolated container's own loopback interface.
+ready=0
 for _ in $(seq 90); do
-  docker exec "$NAME" pg_isready -U postgres -q 2>/dev/null && break
+  if docker exec "$NAME" pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null; then
+    ready=1
+    break
+  fi
   sleep 2
 done
-sleep 3
+if (( ! ready )); then
+  echo "Error: timed out waiting for PostgreSQL initialization" >&2
+  exit 1
+fi
 docker exec "$NAME" createdb -U postgres -T template0 drill
 
 gunzip -c "$SQL" | docker exec -i "$NAME" psql -q -U postgres -d drill -v ON_ERROR_STOP=1 >/dev/null
