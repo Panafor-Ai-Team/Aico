@@ -47,7 +47,20 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
-    environment:
+    environment: &panachat-app-environment
+      # Enable the approved workspace on both slots, including the HTTP cron handlers.
+      # An explicit 0 or empty setting stays off. Ledger authority is checked separately.
+      - 'AICO_ORG_WORKSPACE=${AICO_ORG_WORKSPACE-1}'
+      - 'AICO_ORG_TEAM_ARCHIVE=${AICO_ORG_TEAM_ARCHIVE-1}'
+      - 'AICO_ORG_USAGE_ATTRIBUTION=${AICO_ORG_USAGE_ATTRIBUTION-1}'
+      - 'AICO_ORG_FINANCIAL_MUTATIONS=${AICO_ORG_FINANCIAL_MUTATIONS-1}'
+      - 'AICO_ORG_REPORTS_ENABLED=${AICO_ORG_REPORTS_ENABLED-1}'
+      - 'AICO_ORG_ASSISTANT_RUNS=${AICO_ORG_ASSISTANT_RUNS-1}'
+      - 'AICO_ORG_CLASSIFIER_ENABLED=${AICO_ORG_CLASSIFIER_ENABLED-1}'
+      - 'AICO_ORG_AI_MANAGER_ENABLED=${AICO_ORG_AI_MANAGER_ENABLED-1}'
+      # Only local classification and deterministic AI Manager tools are approved.
+      - 'AICO_ORG_CLASSIFIER_MODEL_ENABLED=0'
+      - 'AICO_ORG_AI_MANAGER_MODEL_ENABLED=0'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${PANACHAT_DB_NAME}'
       # env_file can leak DATABASE_DRIVER=neon; Neon WS fails against compose Postgres.
       - 'DATABASE_DRIVER=node'
@@ -109,34 +122,7 @@ services:
         condition: service_healthy
       rustfs-init:
         condition: service_completed_successfully
-    environment:
-      - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${PANACHAT_DB_NAME}'
-      # env_file can leak DATABASE_DRIVER=neon; Neon WS fails against compose Postgres.
-      - 'DATABASE_DRIVER=node'
-      - 'INTERNAL_APP_URL=http://localhost:3210'
-      - 'S3_ENDPOINT=${S3_ENDPOINT}'
-      - 'S3_INTERNAL_ENDPOINT=${S3_INTERNAL_ENDPOINT:-http://rustfs:9000}'
-      - 'S3_BUCKET=${RUSTFS_LOBE_BUCKET}'
-      - 'S3_ENABLE_PATH_STYLE=1'
-      - 'S3_ACCESS_KEY=${RUSTFS_ACCESS_KEY}'
-      - 'S3_ACCESS_KEY_ID=${RUSTFS_ACCESS_KEY}'
-      - 'S3_SECRET_ACCESS_KEY=${RUSTFS_SECRET_KEY}'
-      - 'LLM_VISION_IMAGE_USE_BASE64=1'
-      - 'S3_SET_ACL=0'
-      - 'SEARXNG_URL=http://searxng:8080'
-      - 'REDIS_URL=redis://redis:6379'
-      - 'REDIS_PREFIX=${REDIS_PREFIX:-panachat}'
-      - 'REDIS_TLS=0'
-      - 'AICO_CONTROL_PLANE_URL=${AICO_CONTROL_PLANE_URL:-http://panachat-control-plane:3020}'
-      - 'OPENROUTER_MANAGEMENT_API_KEY='
-      # Same containment as OpenRouter: the CVC primary key is a management AND
-      # inference credential. It reaches the product container only as
-      # AICO_SHARED_INFERENCE_API_KEY when AICO_MANAGED_INFERENCE_KEY=shared
-      # (accepted risk, 2026-09-16), where the usage ledger meters every call.
-      # CHEAPVIBECODE_API_KEY stays blank so the unmetered env provider can
-      # never use it.
-      - 'CHEAPVIBECODE_MANAGEMENT_API_KEY='
-      - 'CHEAPVIBECODE_API_KEY='
+    environment: *panachat-app-environment
     env_file:
       - ${PANACHAT_APP_ENV_FILE:-../../.env}
       - ${PANACHAT_INFRA_ENV_FILE:-.env}
