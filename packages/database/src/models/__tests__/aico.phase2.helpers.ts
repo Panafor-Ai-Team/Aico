@@ -14,7 +14,6 @@ import {
   organizations,
   organizationTeamAdmins,
   organizationTeamMembers,
-  organizationTeams,
   orgAssistantAssignments,
   orgAssistants,
   orgAssistantSources,
@@ -76,9 +75,9 @@ export const cleanupAicoTables = async (db: LobeChatDatabase) => {
   await db.delete(memberBudgets);
   await db.delete(modelAccessRules);
   await db.delete(organizationTeamMembers);
-  await db.delete(organizationTeams);
   await db.delete(organizationInvites);
   await db.delete(organizationMembers);
+  // Let the parent FK cascade clean up both active and protected archived teams.
   await db.delete(organizations);
   await db.delete(userWallets);
   await db.delete(platformAdmins);
