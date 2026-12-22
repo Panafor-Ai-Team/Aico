@@ -100,7 +100,7 @@ export function Editor(props: {
   };
 
   return (
-    <WorkspaceDialog close={close} profileEditor={!!profile} title={props.title}>
+    <WorkspaceDialog close={close} profileEditor={!!props.models} title={props.title}>
       <form
         class="panabot-edit-form"
         ref={setForm}
@@ -144,7 +144,7 @@ export function Editor(props: {
                   <Textarea
                     maxlength={32000}
                     name="instructions"
-                    rows={5}
+                    rows={3}
                     value={profile?.instructions ?? ''}
                   />
                 </label>
@@ -182,7 +182,11 @@ export function Editor(props: {
                     </option>
                     <For each={models()}>
                       {(m) => (
-                        <option selected={m.id === initialFallback()} value={m.id}>
+                        <option
+                          selected={m.id === initialFallback()}
+                          title={m.label || m.id}
+                          value={m.id}
+                        >
                           {m.label || m.id}
                         </option>
                       )}

@@ -82,9 +82,9 @@ body,
   transition: grid-template-columns 160ms ease;
 }
 .panabot-embed:not([data-roster-open]):has(
-  > .window-rail[data-reveal-labels]:hover,
-  > .window-rail[data-reveal-labels] :focus-visible
-) {
+    > .window-rail[data-reveal-labels]:hover,
+    > .window-rail[data-reveal-labels] :focus-visible
+  ) {
   --server-rail-width: 176px;
 }
 .panabot-embed[data-roster-open] {
@@ -132,7 +132,9 @@ body,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.panabot-embed:not([data-roster-open]) .window-rail:is(:hover, :has(:focus-visible)) .window-rail-label {
+.panabot-embed:not([data-roster-open])
+  .window-rail:is(:hover, :has(:focus-visible))
+  .window-rail-label {
   visibility: visible;
   opacity: 1;
 }
@@ -282,10 +284,11 @@ body,
 }
 .panabot-edit-model .panabot-arc-picker[data-summary] {
   inline-size: 100%;
-  max-inline-size: 27.5rem;
+  max-inline-size: 100%;
 }
 .panabot-edit-model {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   gap: 8px;
 }
@@ -617,7 +620,9 @@ body,
   border-radius: 999px;
   background: var(--swatch);
   cursor: pointer;
-  transition: transform 120ms ease, border-color 120ms ease;
+  transition:
+    transform 120ms ease,
+    border-color 120ms ease;
 }
 .panabot-avatar-swatch:hover {
   transform: scale(1.1);
@@ -725,6 +730,8 @@ body,
   gap: 8px;
 }
 .panabot-profile-dialog {
+  inline-size: min(600px, 100%);
+  padding-inline: clamp(14px, 4vw, 25px);
   overflow: hidden;
 }
 .panabot-profile-dialog > .panabot-edit-form {
@@ -734,12 +741,19 @@ body,
   gap: 8px;
 }
 .panabot-profile-dialog .panabot-edit-fields {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   flex: 1 1 auto;
   min-block-size: 0;
   overflow: auto;
   margin-inline: -2px;
   padding-inline: 2px;
   padding-block-end: 4px;
+}
+@container (min-width: 510px) {
+  .panabot-avatar-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 .panabot-profile-dialog .panabot-actions {
   flex: none;
@@ -854,14 +868,16 @@ body,
     animation: panabot-portrait-warmup 2.6s ease-in-out infinite;
   }
 
-  .panabot-portrait-viewport:has(> canvas[data-avatar-playback='loading']) > .panabot-portrait-blink[data-ready] {
+  .panabot-portrait-viewport:has(> canvas[data-avatar-playback='loading'])
+    > .panabot-portrait-blink[data-ready] {
     display: block;
     animation: panabot-portrait-warmup-blink 2.6s ease-out infinite;
   }
 }
 
 @keyframes panabot-portrait-warmup {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateY(0) rotate(0);
   }
   35% {
@@ -1228,7 +1244,9 @@ body,
   color: var(--openbot-text-primary);
   font-size: 12px;
   font-weight: 500;
-  transition: border-color 160ms ease, background-color 160ms ease;
+  transition:
+    border-color 160ms ease,
+    background-color 160ms ease;
 }
 
 .panabot-group-chip[data-busy] {
@@ -1484,10 +1502,14 @@ body,
 }
 
 @keyframes panabot-portrait-warmup-blink {
-  0%, 38%, 49%, 100% {
+  0%,
+  38%,
+  49%,
+  100% {
     opacity: 0;
   }
-  43%, 45% {
+  43%,
+  45% {
     opacity: 1;
   }
 }

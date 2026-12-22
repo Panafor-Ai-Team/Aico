@@ -14,6 +14,13 @@ import { _electron as electron, expect } from '@playwright/test';
 
 import { computerReply, verifyComputer } from './panabot-computer-smoke.mjs';
 import { linuxComputerReply, verifyLinuxComputer } from './panabot-linux-computer-smoke.mjs';
+import {
+  additionalName,
+  expectReadableModel,
+  featuredName,
+  modelPickerSurface,
+  verifyAgentModelMenu,
+} from './panabot-model-picker-smoke.mjs';
 import { verifyNativePanels } from './panabot-native-smoke.mjs';
 import { threadMemoryReply, verifyThreadMemory } from './panabot-thread-memory-smoke.mjs';
 import {
@@ -504,8 +511,8 @@ const gateway = createServer(async (req, res) => {
           },
           settings: effortSettings,
         },
-        { displayName: 'Claude Fixture', id: 'claude-fixture' },
-        { displayName: 'GPT Fixture', id: 'gpt-fixture' },
+        { displayName: featuredName, id: 'claude-fixture', settings: effortSettings },
+        { displayName: additionalName, id: 'gpt-fixture' },
         { displayName: 'Gemini Fixture', id: 'google/gemini-fixture' },
         { displayName: 'Unassigned Fixture', id: 'unassigned-fixture' },
         { displayName: 'Private Model', id: 'managed/hidden', visible: false },
@@ -824,8 +831,6 @@ async function workspace(page) {
 const composer = (guest) =>
   guest.locator('.composer-editor-surface[contenteditable="true"]:visible');
 const messages = (guest) => guest.locator('section.conversation-scroll.agent-thread-scroll');
-const modelPickerSurface = (guest, page = 'main') =>
-  guest.locator(`[data-panabot-model-menu="${page}"]`);
 const workspaceToolbar = (guest) => guest.locator('header.panabot-workspace-toolbar');
 
 async function selectWorkspaceWallet(guest, walletName, keyboard = false) {
@@ -985,34 +990,7 @@ async function createBot(guest) {
   const form = guest.getByRole('dialog');
   await form.locator('input[name="name"]').fill(botName);
   await form.locator('textarea[name="instructions"]').fill(instructions);
-  const model = form.getByRole('button', { name: /^Model, GLM Flash, Default$/i });
-  await expect(model).toBeVisible();
-  await model.click();
-  const menu = modelPickerSurface(guest);
-  const additional = modelPickerSurface(guest, 'more');
-  await expect(menu).toBeVisible();
-  await expect(menu.getByRole('menuitemradio', { name: /^GLM Flash/i })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await expect(
-    menu.getByRole('menuitemradio', { name: /Legacy router|Private Model/ }),
-  ).toHaveCount(0);
-  await menu.getByRole('menuitem', { name: /Reasoning effort/ }).click();
-  await modelPickerSurface(guest, 'effort')
-    .getByRole('menuitemradio', { name: /^Medium/ })
-    .click();
-  const selectedModel = form.locator('.panabot-model-trigger');
-  await expect(selectedModel).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
-  const review = form.getByRole('region', { name: 'Selected model', exact: true });
-  await expect(review.getByText('Effort set to Medium', { exact: true })).toBeVisible();
-
-  await selectedModel.click();
-  await menu.getByRole('menuitem', { name: 'More models' }).press('ArrowRight');
-  const additionalModel = additional.getByRole('menuitemradio', { name: 'Gemini Fixture' });
-  await expect(additionalModel).toBeVisible();
-  await additionalModel.press('ArrowLeft');
-  await expect(additional).toBeHidden();
+  const { menu, review, selectedModel } = await verifyAgentModelMenu(guest, form);
   await menu.getByRole('menuitemradio', { name: /PanaChat Standard/ }).click();
   await expect(menu).toBeHidden();
   await expect(form.getByRole('button', { name: /Model, PanaChat Standard/ })).toBeVisible();
@@ -2201,7 +2179,12 @@ async function verifyRtlSubmenus(page, guest) {
     .getByRole('button', { name: 'تنظیمات ایجنت', exact: true })
     .click();
   const form = guest.getByRole('dialog');
-  await form.locator('.panabot-model-trigger').press('Space');
+  const formPicker = form.locator('.panabot-model-trigger');
+  await formPicker.press('Space');
+  await main.getByRole('menuitemradio', { name: featuredName }).click();
+  await expectReadableModel(formPicker, featuredName);
+  await expect(formPicker.locator('[data-model-effort]:visible')).toBeVisible();
+  await formPicker.press('Space');
   await effort.press('ArrowLeft');
   await expect(modelPickerSurface(guest, 'effort')).toHaveCount(0);
   await expect(medium).toBeVisible();
@@ -3317,6 +3300,7 @@ async function runChecks() {
   const pickerMenu = modelPickerSurface(guest);
   const savedModel = () => invoke(page, 'snapshot', { scope }).then(({ bots }) => bots[0]?.model);
   await expect(modelPicker).toHaveAccessibleName(/^Model, GLM Flash, Medium$/i);
+  await expect(modelPicker).toHaveAttribute('title', 'GLM Flash');
   assert.equal(await savedModel(), defaultModel);
   await modelPicker.press('ArrowDown');
   await expect(pickerMenu).toBeVisible();

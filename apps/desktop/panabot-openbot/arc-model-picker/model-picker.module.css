@@ -23,15 +23,11 @@
     align-items: center;
     gap: 20px;
     width: 100%;
-    max-width: 27.5rem;
     min-width: 0;
   }
 
   .single {
     display: contents;
-  }
-  .stage:has(> .split) {
-    max-width: 100%;
   }
   .split {
     display: grid;
@@ -50,6 +46,9 @@
     border: 0;
     border-radius: var(--radius-pill) 0 0 var(--radius-pill);
     background: transparent;
+  }
+  .single .trigger {
+    width: 100%;
   }
   .split .trigger:dir(rtl) {
     border-radius: 0 var(--radius-pill) var(--radius-pill) 0;
@@ -186,7 +185,7 @@
       background: var(--surface-muted);
     }
   }
-  .trigger[data-state="open"] {
+  .trigger[data-state='open'] {
     border-color: var(--border-strong);
     background: var(--surface-muted);
   }
@@ -198,8 +197,17 @@
     background: color-mix(in oklab, var(--surface), var(--border) 45%);
   }
   /* A pointer session draws no keyboard ring when focus returns to the pill; any key brings it back. */
-  .trigger[data-mod="pointer"]:focus-visible {
+  .trigger[data-mod='pointer']:focus-visible {
     outline: none !important;
+  }
+
+  .field {
+    display: inline-flex;
+    flex: 1;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    min-width: 0;
   }
 
   .triggerMark {
@@ -271,7 +279,7 @@
       transform var(--duration-spring) var(--ease-spring),
       color var(--duration-fast) var(--ease-standard);
   }
-  .trigger[data-state="open"] .chevron {
+  .trigger[data-state='open'] .chevron {
     transform: rotate(180deg);
   }
 
@@ -364,6 +372,7 @@
     min-height: 20px;
   }
   .change {
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: 6px;
@@ -410,7 +419,7 @@
     --menu-y: -5px;
     position: relative;
     z-index: 60;
-    width: 19rem;
+    width: max(26rem, var(--radix-dropdown-menu-trigger-width, 0px));
     max-width: var(--radix-dropdown-menu-content-available-width);
     border: 1px solid var(--border);
     border-radius: var(--radius-panel);
@@ -426,14 +435,14 @@
       opacity var(--duration-fast) var(--ease-enter),
       transform var(--duration-spring) var(--ease-spring);
   }
-  .menu[data-side="top"] {
+  .menu[data-side='top'] {
     --menu-y: 5px;
   }
-  .menu[data-side="left"] {
+  .menu[data-side='left'] {
     --menu-x: 5px;
     --menu-y: 0px;
   }
-  .menu[data-side="right"] {
+  .menu[data-side='right'] {
     --menu-x: -5px;
     --menu-y: 0px;
   }
@@ -441,7 +450,7 @@
     width: 16.5rem;
   }
   .moreMenu {
-    width: 17rem;
+    width: 26rem;
   }
   .walletMenu {
     width: 16.5rem;
@@ -461,7 +470,7 @@
     padding-block: 6px;
   }
   /* A close that interrupts the open reverses from where it is. The no-op keyframe times the exit. */
-  .menu[data-state="closed"] {
+  .menu[data-state='closed'] {
     opacity: 0;
     transform: translate(calc(var(--menu-x) * 0.5), calc(var(--menu-y) * 0.5)) scale(0.985);
     transition:
@@ -474,12 +483,12 @@
     pointer-events: none;
   }
   @starting-style {
-    .menu[data-state="open"] {
+    .menu[data-state='open'] {
       opacity: 0;
       transform: translate(var(--menu-x), var(--menu-y)) scale(0.97);
     }
-    .menu[data-state="open"] .item,
-    .menu[data-state="open"] .row {
+    .menu[data-state='open'] .item,
+    .menu[data-state='open'] .row {
       opacity: 0;
       transform: translate(calc(var(--menu-x) * 0.4), calc(var(--menu-y) * 0.4));
     }
@@ -606,7 +615,7 @@
   }
   .compact {
     gap: 10px;
-    min-height: 38px;
+    min-height: 52px;
   }
   .compactMark {
     width: 16px;
@@ -628,7 +637,7 @@
     padding: 0 10px;
     line-height: 1.4;
   }
-  .row[data-state="open"] {
+  .row[data-state='open'] {
     background: var(--surface-muted);
   }
   .rowIcon {
@@ -664,13 +673,12 @@
       transition: none;
     }
     .menu,
-    .menu[data-state="closed"] {
+    .menu[data-state='closed'] {
       transform: none;
       transition: opacity var(--duration-instant) linear;
     }
   }
-  .menu[dir="rtl"] :is(.rowChevron, .rowIcon:global(.lucide-chevron-left)) {
+  .menu[dir='rtl'] :is(.rowChevron, .rowIcon:global(.lucide-chevron-left)) {
     transform: scaleX(-1);
   }
-
 }

@@ -202,12 +202,14 @@ function TriggerMark({ mark, reduced }: { mark: string; reduced: boolean }) {
 /** The pill's label: a hidden measure sets the width, the visible layer crossfades on change. */
 function TriggerText({
   alignMixedText,
+  compact,
   id,
   name,
   label,
   reduced,
 }: {
   alignMixedText: boolean;
+  compact: boolean;
   id: string;
   name: string;
   label?: string;
@@ -251,7 +253,7 @@ function TriggerText({
       if (canvas) document.fonts.removeEventListener('loadingdone', update);
       style?.removeProperty(opticalOffset);
     };
-  }, [alignMixedText, label, name]);
+  }, [alignMixedText, compact, label, name]);
   const content = (
     <>
       <bdi className={styles.triggerName} data-model-name="" dir="auto">
@@ -264,6 +266,9 @@ function TriggerText({
       )}
     </>
   );
+  // Agent forms can use the entire field. Only the compact toolbar needs a measured width.
+  if (!compact) return <span className={styles.field}>{content}</span>;
+
   return (
     <motion.span
       animate={{ width }}
@@ -339,6 +344,7 @@ function FeaturedItem({
       className={styles.item}
       style={stagger(index)}
       textValue={model.name}
+      title={model.name}
       value={model.id}
       onSelect={onSelect}
     >
@@ -405,6 +411,7 @@ function CompactItem({
       className={cn(styles.item, styles.compact)}
       style={stagger(index)}
       textValue={model.name}
+      title={model.name}
       value={model.id}
       onSelect={onSelect}
     >
@@ -730,6 +737,7 @@ export function ModelPicker({
                 aria-label={pillLabel}
                 className={cn(styles.trigger, 'panabot-model-trigger')}
                 data-mod={mod}
+                title={model?.name}
                 type="button"
               >
                 <TriggerMark
@@ -738,6 +746,7 @@ export function ModelPicker({
                 />
                 <TriggerText
                   alignMixedText={!!wallet && layoutDirection === 'rtl'}
+                  compact={!!wallet}
                   id={model?.id ?? ''}
                   label={hasEffort ? effortLabel : undefined}
                   name={model?.name ?? placeholder}
