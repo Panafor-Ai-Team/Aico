@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-import { MAX_DRAFT_ATTACHMENTS } from '~common/panabot/attachmentLimits';
+import { MAX_DRAFT_ATTACHMENTS } from '~common/panabot/attachmentLimits.json';
 import type { PanabotCommand, PanabotScope } from '~common/panabot/contracts';
 import {
   PORTRAIT_COLOR_PATTERN,

@@ -10,6 +10,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useActiveWorkspaceId } from '@/business/client/hooks/useActiveWorkspaceId';
 import { useUploadFiles } from '@/components/DragUploadZone';
+import { useLocalDragUpload } from '@/components/DragUploadZone/useLocalDragUpload';
 import {
   type ActionKeys,
   ChatInputProvider,
@@ -196,6 +197,7 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
     model,
     provider,
   });
+  const { getContainerProps } = useLocalDragUpload({ onUploadFiles: handleUploadFiles });
 
   const submit: SendButtonHandler = async (params) => {
     // Auto could not start on the agent's own device: a device-only agent is
@@ -305,8 +307,8 @@ const ProjectComposer = memo<ProjectComposerProps>(({ detail, request }) => {
           </Flexbox>
         </Flexbox>
       </div>
-      <div {...stylex.props(styles.card)}>
-        <InputDragUpload radius={CONTAINER_RADIUS} onUploadFiles={handleUploadFiles}>
+      <div {...stylex.props(styles.card)} {...getContainerProps()}>
+        <InputDragUpload radius={CONTAINER_RADIUS}>
           <ChatInputProvider
             agentId={agentId}
             allowExpand={false}

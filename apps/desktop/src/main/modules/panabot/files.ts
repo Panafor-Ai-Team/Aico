@@ -6,7 +6,7 @@ import nodePath from 'node:path';
 import { csvParseRows } from 'd3-dsv';
 import { unzipSync } from 'fflate';
 
-import { MAX_ATTACHMENT_BYTES } from '~common/panabot/attachmentLimits';
+import { MAX_ATTACHMENT_BYTES } from '~common/panabot/attachmentLimits.json';
 import type {
   PanabotArtifact,
   PanabotAttachment,

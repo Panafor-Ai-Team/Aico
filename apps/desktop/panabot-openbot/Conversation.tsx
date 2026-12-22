@@ -14,7 +14,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, Show } from 'so
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_DRAFT_ATTACHMENTS,
-} from '../src/common/panabot/attachmentLimits';
+} from '../src/common/panabot/attachmentLimits.json';
 import type {
   PanabotAttachment,
   PanabotBot,

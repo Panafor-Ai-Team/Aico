@@ -5,7 +5,7 @@ import {
   type WorkspaceAction,
   type WorkspaceMessage,
 } from '../../../../apps/desktop/panabot-openbot/contract';
-import { MAX_ATTACHMENT_BYTES } from '../../../../apps/desktop/src/common/panabot/attachmentLimits';
+import { MAX_ATTACHMENT_BYTES } from '../../../../apps/desktop/src/common/panabot/attachmentLimits.json';
 import type { PanabotParityAction } from '../../../../apps/desktop/src/common/panabot/contracts';
 import type { PanabotCommand } from '../bridge';
 
