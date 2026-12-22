@@ -32,6 +32,7 @@ export interface OperationSkillSetInput {
   activeDeviceId: ToolDiscoveryResult['activeDeviceId'];
   agentConfig: ExecRunContext['agentConfig'];
   agentPlugins: ToolDiscoveryResult['agentPlugins'];
+  agentSlug?: string | null;
   /**
    * Library skills the agent set to `auto`. A library skill is opt-in per
    * agent, so one that is neither here nor pinned / selected is not listed.
@@ -40,6 +41,8 @@ export interface OperationSkillSetInput {
   /** Tri-state disabled plugin identifiers — excluded from the skill pool. */
   disabledPluginIds: string[];
   executionPlan: ToolDiscoveryResult['executionPlan'];
+  /** Whether the stored agent row has a user-customized system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
   implicitBuiltinSkillIds?: readonly string[];
   prompt: ExecRunContext['prompt'];
   resolvedAgentId: ExecRunContext['resolvedAgentId'];
@@ -98,9 +101,11 @@ export const buildOperationSkillSet = async (
     activeDeviceId,
     agentConfig,
     agentPlugins,
+    agentSlug,
     autoSkillIds,
     disabledPluginIds,
     executionPlan,
+    hasCustomSystemRole,
     prompt,
     resolvedAgentId,
     selectedSkillIds,
@@ -287,6 +292,7 @@ export const buildOperationSkillSet = async (
         project: projectMetas,
       },
       {
+        agentSlug: agentSlug ?? agentConfig.slug,
         // A library skill is opt-in per agent: the ones this agent set to
         // `auto` are listed, the ones it never turned on are not. A share's
         // skill grant is the creator opting the visitor in by name, so a
@@ -295,6 +301,7 @@ export const buildOperationSkillSet = async (
         implicitBuiltinSkillIds: input.implicitBuiltinSkillIds,
         canExecuteOnDevice: executionPlan ? isDeviceCapablePlan(executionPlan) : false,
         disabledIds: disabledPluginIds,
+        hasCustomSystemRole,
         // Selected skills join the enabled set so the resolver auto-activates
         // them; a share allowlist or a disabled entry still drops them above.
         enabledPluginIds: [

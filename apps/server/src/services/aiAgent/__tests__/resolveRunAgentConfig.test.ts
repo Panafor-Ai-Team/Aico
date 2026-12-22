@@ -360,4 +360,40 @@ describe('Codex Task model overrides', () => {
     /** @example The dispatch guard still sees an unconfigured binding. */
     expect(agentConfig.agencyConfig?.heterogeneousProvider?.apiConfig).toBeUndefined();
   });
+
+  it('reports hasCustomSystemRole from the stored inbox row before applying the default runtime prompt (D-040)', async () => {
+    const defaultInbox = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({
+            ...(builtinRow() as object),
+            id: 'agent-inbox-default',
+            slug: 'inbox',
+            systemRole: '   ',
+          }) as never,
+      },
+      { identifier: 'inbox', throwIfExecutionAborted: async () => {} },
+    );
+
+    expect(defaultInbox.agentSlug).toBe('inbox');
+    expect(defaultInbox.hasCustomSystemRole).toBe(false);
+
+    const customInbox = await resolveRunAgentConfig(
+      {
+        ...deps,
+        resolveAgentConfigOrThrow: async () =>
+          ({
+            ...(builtinRow() as object),
+            id: 'agent-inbox-custom',
+            slug: 'inbox',
+            systemRole: 'You are my private legal advisor.',
+          }) as never,
+      },
+      { identifier: 'inbox', throwIfExecutionAborted: async () => {} },
+    );
+
+    expect(customInbox.agentSlug).toBe('inbox');
+    expect(customInbox.hasCustomSystemRole).toBe(true);
+  });
 });

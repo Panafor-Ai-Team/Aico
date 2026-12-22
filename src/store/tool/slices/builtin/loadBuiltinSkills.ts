@@ -1,11 +1,11 @@
 import type { BuiltinSkill } from '@lobechat/types';
 
-import { filterBuiltinSkills } from '@/helpers/skillFilters';
+import { type BuiltinSkillFilterContext, filterBuiltinSkills } from '@/helpers/skillFilters';
 
 let loading: Promise<BuiltinSkill[]> | undefined;
 
-export const loadBuiltinSkills = async () => {
-  loading ??= import('@lobechat/builtin-skills').then((m) => filterBuiltinSkills(m.builtinSkills));
+const loadRawBuiltinSkills = async () => {
+  loading ??= import('@lobechat/builtin-skills').then((m) => m.builtinSkills);
   try {
     return await loading;
   } catch (error) {
@@ -14,5 +14,8 @@ export const loadBuiltinSkills = async () => {
   }
 };
 
-export const loadBuiltinSkill = async (identifier: string) =>
-  (await loadBuiltinSkills()).find((skill) => skill.identifier === identifier);
+export const loadBuiltinSkills = async (context?: BuiltinSkillFilterContext) =>
+  filterBuiltinSkills(await loadRawBuiltinSkills(), context);
+
+export const loadBuiltinSkill = async (identifier: string, context?: BuiltinSkillFilterContext) =>
+  (await loadBuiltinSkills(context)).find((skill) => skill.identifier === identifier);

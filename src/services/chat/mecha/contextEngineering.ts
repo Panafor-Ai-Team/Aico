@@ -12,7 +12,12 @@ import type {
   UserMemoryData,
 } from '@lobechat/context-engine';
 import { mentionsTopic } from '@lobechat/context-engine';
-import { type ContextSnapshot, gatherContextFacts, runContextEngineering } from '@lobechat/mecha';
+import {
+  type ContextSnapshot,
+  gatherContextFacts,
+  getAgentScopedBuiltinSkillIds,
+  runContextEngineering,
+} from '@lobechat/mecha';
 import { historySummaryPrompt } from '@lobechat/prompts';
 import {
   agentIdentityLabel,
@@ -339,6 +344,7 @@ export const contextEngineeringDetailed = async ({
   // Profile skill choices contribute discovery metadata only.
   let enabledSkills: OperationSkillSet['skills'] | undefined;
   if (plugins) {
+    const hasCustomSystemRole = Boolean(agentItem?.systemRole?.trim());
     // Manual mode narrows the pool itself, so an unselected skill is neither
     // listed nor resolvable by `activateSkill`.
     enabledSkills = (
@@ -356,12 +362,22 @@ export const contextEngineeringDetailed = async ({
         mentionsTopic(messages) ? [LobeHubIdentifier] : undefined,
         autoSkillIds,
         !shareVisitor && enableAgentMode !== false
-          ? installedImplicitBuiltinSkillIds(
-              getToolStoreState(),
-              agentItem?.createdAt,
-              respondingChatConfig,
-            )
+          ? [
+              ...new Set([
+                ...installedImplicitBuiltinSkillIds(
+                  getToolStoreState(),
+                  agentItem?.createdAt,
+                  respondingChatConfig,
+                ),
+                ...getAgentScopedBuiltinSkillIds({
+                  agentSlug: agentItem?.slug,
+                  chatConfig: respondingChatConfig,
+                  hasCustomSystemRole,
+                }),
+              ]),
+            ]
           : [],
+        { agentSlug: agentItem?.slug, hasCustomSystemRole },
       )
     ).skills;
   }

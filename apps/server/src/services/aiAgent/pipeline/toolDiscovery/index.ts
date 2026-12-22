@@ -25,6 +25,7 @@ import type {
 import {
   applyConnectorActivation,
   dropInvalidManifests,
+  getAgentScopedBuiltinSkillIds,
   getImplicitBuiltinSkillIds,
   hasConnectorActivator,
   initialToolSelection,
@@ -121,6 +122,7 @@ export const discoverTools = async (
   } = ctx;
   const {
     additionalPluginIds,
+    agentSlug,
     attachedFileIds,
     botContext,
     disableLocalSystem,
@@ -133,6 +135,7 @@ export const discoverTools = async (
     externalFileTypes: rawExternalFileTypes,
     functionTools,
     globalMemoryEnabled,
+    hasCustomSystemRole,
     hasMentionedAgents,
     loadHistoryMessages,
     localDeviceId,
@@ -942,7 +945,16 @@ export const discoverTools = async (
     credentialFactsPromise,
     implicitBuiltinSkillIds:
       !disableTools && !exclusivePluginIds && !isGoalTurn && !evalConnectorSnapshots && !shareGate
-        ? getImplicitBuiltinSkillIds(agentConfig.createdAt, agentConfig.chatConfig)
+        ? [
+            ...new Set([
+              ...getImplicitBuiltinSkillIds(agentConfig.createdAt, agentConfig.chatConfig),
+              ...getAgentScopedBuiltinSkillIds({
+                agentSlug: agentSlug ?? agentConfig.slug,
+                chatConfig: agentConfig.chatConfig,
+                hasCustomSystemRole,
+              }),
+            ]),
+          ]
         : [],
     hasEnabledKnowledgeBases,
     lobehubSkillManifests,

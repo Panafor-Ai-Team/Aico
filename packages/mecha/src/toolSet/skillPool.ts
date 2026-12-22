@@ -24,6 +24,8 @@ export interface SkillPoolSources {
 }
 
 export interface AssembleSkillPoolOptions {
+  /** Slug of the calling agent (e.g. `'inbox'`); gates agent-scoped builtin skills. */
+  agentSlug?: string | null;
   /** Builtin and library skills explicitly enabled for on-demand loading. */
   autoSkillIds?: readonly string[];
   /** Gates the device-only builtin skills. */
@@ -35,7 +37,9 @@ export interface AssembleSkillPoolOptions {
    * skill matching one is auto-activated and its content injected directly.
    */
   enabledPluginIds?: readonly string[];
-  /** Builtins implicitly offered by a legacy Auto profile. */
+  /** Whether the agent has a user-customized stored system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
+  /** Builtins implicitly offered by a legacy Auto profile or agent-scoped rule. */
   implicitBuiltinSkillIds?: readonly string[];
   /**
    * Identifiers a share configuration allows. `undefined` means the run is not
@@ -122,7 +126,9 @@ export const assembleSkillPool = (
   const engine = new SkillEngine({
     enableChecker: (skill) =>
       isBuiltinSkillEnabled(skill.identifier, {
+        agentSlug: options.agentSlug,
         canExecuteOnDevice: options.canExecuteOnDevice ?? false,
+        hasCustomSystemRole: options.hasCustomSystemRole,
       }),
     skills,
   });

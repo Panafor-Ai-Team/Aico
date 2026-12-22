@@ -21,7 +21,9 @@ export const shouldEnableBuiltinSkill = (
   context: BuiltinSkillFilterContext = DEFAULT_CONTEXT,
 ): boolean =>
   isBuiltinSkillEnabled(skillId, {
+    agentSlug: context.agentSlug,
     canExecuteOnDevice: context.canExecuteOnDevice ?? DEFAULT_CONTEXT.canExecuteOnDevice,
+    hasCustomSystemRole: context.hasCustomSystemRole,
   });
 
 export const filterBuiltinSkills = <T extends Pick<BuiltinSkill, 'identifier'>>(

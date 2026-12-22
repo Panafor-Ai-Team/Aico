@@ -2,6 +2,7 @@ import {
   AgentBrowserIdentifier,
   ArtifactsIdentifier,
   LobeHubIdentifier,
+  PanayarPersonalizationIdentifier,
 } from '@lobechat/builtin-skills/manifests';
 import { type LobeAgentChatConfig, resolveToolMode } from '@lobechat/types';
 
@@ -42,14 +43,42 @@ export const getImplicitBuiltinSkillIds = (
 /** Builtin skills that only work where the run can execute commands on a device. */
 const DEVICE_ONLY_BUILTIN_SKILLS = new Set<string>([AgentBrowserIdentifier]);
 
+/** Builtin skills restricted to the default Panayar (`inbox`) assistant (D-040). */
+const INBOX_ONLY_BUILTIN_SKILLS = new Set<string>([PanayarPersonalizationIdentifier]);
+
 export interface BuiltinSkillEnvironment {
+  /** Slug of the calling agent (e.g. `'inbox'`). Undefined in agent-agnostic UI surfaces. */
+  agentSlug?: string | null;
   /**
    * The run can execute commands on a device: the desktop app is itself that
    * device, a gateway run needs a device-capable execution plan. The
    * compile-time `isDesktop` constant is meaningless on the server.
    */
   canExecuteOnDevice: boolean;
+  /** Whether the agent has a user-customized stored system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
 }
+
+/**
+ * Builtin skills automatically offered (lazy-activatable, not pinned) to a
+ * specific built-in agent in Agent Mode without requiring legacy account age
+ * or manual library opt-in.
+ */
+export const getAgentScopedBuiltinSkillIds = ({
+  agentSlug,
+  chatConfig,
+  hasCustomSystemRole,
+}: {
+  agentSlug?: string | null;
+  chatConfig?: SkillDiscoveryChatConfig | null;
+  hasCustomSystemRole?: boolean;
+}): readonly string[] =>
+  agentSlug === 'inbox' &&
+  !hasCustomSystemRole &&
+  chatConfig?.skillActivateMode !== 'manual' &&
+  resolveToolMode(chatConfig) === 'agent'
+    ? [PanayarPersonalizationIdentifier]
+    : noImplicitSkills;
 
 /**
  * Whether a builtin skill may be listed and activated for this run.
@@ -63,5 +92,8 @@ export const isBuiltinSkillEnabled = (
   environment: BuiltinSkillEnvironment,
 ): boolean => {
   if (DEVICE_ONLY_BUILTIN_SKILLS.has(skillId)) return environment.canExecuteOnDevice;
+  if (INBOX_ONLY_BUILTIN_SKILLS.has(skillId)) {
+    return environment.agentSlug === 'inbox' && !environment.hasCustomSystemRole;
+  }
   return true;
 };

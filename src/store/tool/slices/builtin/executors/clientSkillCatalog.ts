@@ -1,7 +1,9 @@
 import { builtinSkills } from '@lobechat/builtin-skills';
 import { LobeHubIdentifier } from '@lobechat/builtin-skills/manifests';
 import type { SkillRuntimeService } from '@lobechat/builtin-tool-skills/executionRuntime';
+import { isDesktop } from '@lobechat/const';
 import { mentionsTopic } from '@lobechat/context-engine';
+import { getAgentScopedBuiltinSkillIds } from '@lobechat/mecha/builtinSkillGate';
 import {
   type BuiltinToolContext,
   getDisabledPluginIds,
@@ -25,11 +27,22 @@ export const clientSkillCatalog = (ctx: BuiltinToolContext) => {
   const profileAgentId = subAgentId ?? agentId;
   const profile = profileAgentId ? getAgentStoreState().agentMap[profileAgentId] : undefined;
   const plugins = profile?.plugins;
-  const implicitBuiltins = installedImplicitBuiltinSkillIds(
-    getToolStoreState(),
-    profile?.createdAt,
-    profile?.chatConfig,
-  );
+  const agentSlug = profile?.slug;
+  const hasCustomSystemRole = Boolean(profile?.systemRole?.trim());
+  const implicitBuiltins = [
+    ...new Set([
+      ...installedImplicitBuiltinSkillIds(
+        getToolStoreState(),
+        profile?.createdAt,
+        profile?.chatConfig,
+      ),
+      ...getAgentScopedBuiltinSkillIds({
+        agentSlug,
+        chatConfig: profile?.chatConfig,
+        hasCustomSystemRole,
+      }),
+    ]),
+  ];
   const messages = agentId
     ? (getChatStoreState().dbMessagesMap[
         messageMapKey({
@@ -69,7 +82,11 @@ export const clientSkillCatalog = (ctx: BuiltinToolContext) => {
   };
 
   return {
-    builtinSkills: filterBuiltinSkills(builtinSkills).filter(
+    builtinSkills: filterBuiltinSkills(builtinSkills, {
+      agentSlug,
+      canExecuteOnDevice: isDesktop,
+      hasCustomSystemRole,
+    }).filter(
       (skill) =>
         offered(skill.identifier) ||
         (!disabled.has(skill.identifier) && implicitBuiltins.includes(skill.identifier)),

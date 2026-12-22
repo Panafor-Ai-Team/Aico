@@ -64,6 +64,8 @@ export interface ToolDiscoveryInput {
   externalFileTypes?: string[];
   functionTools?: InternalExecAgentParams['functionTools'];
   globalMemoryEnabled: boolean;
+  /** Whether the stored agent row has a user-customized system prompt (D-040 guard). */
+  hasCustomSystemRole?: boolean;
   hasMentionedAgents: boolean;
   isFixedDeviceTarget: boolean;
   /** Shared lazy history loader — also consumed by the caller after discovery. */
