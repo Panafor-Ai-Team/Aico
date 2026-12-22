@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetOpenRouterManagementClientForTests,
   createOpenRouterManagementClient,
+  RemoteOpenRouterManagementClient,
 } from './management';
 
 vi.mock('@/envs/aico', () => ({
@@ -38,4 +39,21 @@ describe('MockOpenRouterManagementClient', () => {
     await client.deleteKey(created.hash);
     await expect(client.getKey(created.hash)).rejects.toThrow(/not found/);
   });
+});
+
+it('bounds key reads and freezes within the sweep retry window', async () => {
+  const fetchMock = vi.fn(
+    async (_url: unknown, _init: RequestInit) => new Response(null, { status: 503 }),
+  );
+  vi.stubGlobal('fetch', fetchMock);
+  try {
+    const client = new RemoteOpenRouterManagementClient('https://example.invalid', '');
+    await expect(client.getKey('member')).rejects.toThrow('503');
+    await expect(client.updateKey({ hash: 'member', disabled: true })).rejects.toThrow('503');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    for (const [, request] of fetchMock.mock.calls)
+      expect(request.signal).toBeInstanceOf(AbortSignal);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

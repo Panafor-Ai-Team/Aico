@@ -36,6 +36,13 @@ describe('quota recovery for a verified failed operation', () => {
       'none',
     );
   });
+  it('does not treat withheld amounts as proof of available or exhausted funds', () => {
+    for (const hidden of [{ held: null }, { spent: null }]) {
+      expect(
+        resolveOrgQuotaAction(quotaFailure, verified, { ...current, ...hidden, pending: true }),
+      ).toBe('none');
+    }
+  });
   it('offers initial allocation only for verified missing or zero quota', () => {
     const missing = { ...quotaFailure, code: 'MEMBER_BUDGET_NOT_ALLOCATED' as const };
     const empty = { ...current, amount: 0, spent: 0 };

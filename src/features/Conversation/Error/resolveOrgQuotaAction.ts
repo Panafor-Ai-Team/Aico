@@ -45,11 +45,11 @@ type Verification = {
 type Snapshot = {
   amount: number;
   generation: number;
-  held: number;
+  held: number | null;
   memberId: string;
   orgId: string;
   pending: boolean;
-  spent: number;
+  spent: number | null;
 };
 
 export function resolveOrgQuotaAction(
@@ -61,6 +61,8 @@ export function resolveOrgQuotaAction(
     !failure ||
     !verified ||
     !current ||
+    current.spent === null ||
+    current.held === null ||
     verified.source !== 'organization' ||
     verified.code !== failure.code ||
     verified.memberId !== current.memberId ||

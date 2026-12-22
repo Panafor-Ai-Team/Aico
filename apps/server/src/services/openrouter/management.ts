@@ -31,12 +31,18 @@ export interface OpenRouterManagementClient {
   }) => Promise<OpenRouterKeyInfo>;
 }
 
+// Bound reads and updates well inside the five-minute reclaim retry delay.
+// Do not introduce ambiguous creation retries for non-idempotent POSTs.
+const managementSignal = (init: RequestInit) =>
+  init.method === 'GET' || init.method === 'PATCH' ? AbortSignal.timeout(30_000) : init.signal;
+
 class HttpOpenRouterManagementClient implements OpenRouterManagementClient {
   constructor(private readonly apiKey: string) {}
 
   private async request<T>(path: string, init: RequestInit & { method: string }): Promise<T> {
     const res = await fetch(`${BASE_URL}${path}`, {
       ...init,
+      signal: managementSignal(init),
       headers: {
         'Authorization': `Bearer ${this.apiKey}`,
         'Content-Type': 'application/json',
@@ -112,6 +118,7 @@ export class RemoteOpenRouterManagementClient implements OpenRouterManagementCli
   private async request<T>(path: string, init: RequestInit & { method: string }): Promise<T> {
     const res = await fetch(this.url(path), {
       ...init,
+      signal: managementSignal(init),
       headers: {
         'Authorization': `Bearer ${this.serviceToken}`,
         'Content-Type': 'application/json',
