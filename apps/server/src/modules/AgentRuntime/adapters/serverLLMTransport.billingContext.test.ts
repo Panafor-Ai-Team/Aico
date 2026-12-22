@@ -157,3 +157,20 @@ it('reuses the payer frozen at enqueue even if wallet preference changed', async
   expect(mocks.initModelRuntimeFromDB.mock.calls[0][4].billingContext).toEqual(aicoBilling);
   expect(mocks.getUserWallet).not.toHaveBeenCalled();
 });
+
+it('passes the server operation only for an organization-funded chat attempt', async () => {
+  const ctx = {
+    ...makeCtx(),
+    modelRuntimeConfig: {
+      aicoBilling: { source: 'organization', organizationId: 'org' },
+      aicoFreshTurn: true,
+    },
+  };
+  const transport = new ServerLLMTransport(ctx);
+  await runAttempt(transport);
+  expect(mocks.initModelRuntimeFromDB.mock.calls[0][4].orgTurnId).toBe(ctx.operationId);
+  await transport
+    .stream({ messages: [], model: 'model', provider: 'openrouter' })
+    .catch(() => undefined);
+  expect(mocks.initModelRuntimeFromDB.mock.calls[1][4].orgTurnId).toBeUndefined();
+});

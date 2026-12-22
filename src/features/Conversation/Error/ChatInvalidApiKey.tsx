@@ -17,6 +17,7 @@ import { dataSelectors, useConversationStore } from '../store';
 import BaseErrorForm from './BaseErrorForm';
 import { isAicoManagedProviderMode } from './isAicoManagedProviderMode';
 import ManagedKeyError from './ManagedKeyError';
+import { readQuotaFailure } from './resolveOrgQuotaAction';
 
 interface ChatInvalidAPIKeyProps {
   id: string;
@@ -39,6 +40,7 @@ const ChatInvalidAPIKey = memo<ChatInvalidAPIKeyProps>(({ id, provider }) => {
     const reason = provider && !isAicoManagedRuntimeProvider(provider) ? 'wrongProvider' : 'funds';
     return (
       <ManagedKeyError
+        quotaFailure={readQuotaFailure(messageError?.body, provider)}
         reason={reason}
         serverErrorCode={serverErrorCode || undefined}
         onNavigate={() => deleteMessage(id)}

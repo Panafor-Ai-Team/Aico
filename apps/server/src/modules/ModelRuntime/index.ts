@@ -40,6 +40,7 @@ import { DEFAULT_MODEL_PROVIDER_LIST } from 'model-bank/modelProviders';
 import { getBusinessModelRuntimeHooks } from '@/business/server/model-runtime';
 import { AicoBillingModel } from '@/database/models/aicoBilling';
 import { AiProviderModel } from '@/database/models/aiProvider';
+import type { OrgAssistantContext } from '@/database/models/organization/assistants';
 import { type LobeChatDatabase } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 import { getLLMConfig } from '@/envs/llm';
@@ -582,11 +583,18 @@ export const initModelRuntimeFromDB = async (
   userId: string,
   provider: string,
   workspaceId?: string,
-  options?: { billingContext?: unknown; modelId?: string },
+  options?: {
+    billingContext?: unknown;
+    modelId?: string;
+    orgAssistant?: OrgAssistantContext;
+    orgTurnId?: string;
+    videoTaskId?: string;
+  },
 ): Promise<ModelRuntime> => {
   const managed = AicoManagedPolicy.isManagedProvider(provider);
   const runtimeLookupProvider = AicoManagedPolicy.resolveRuntimeProvider(provider);
 
+  if (options?.orgAssistant && !managed) throw new Error('ASSISTANT_UNAVAILABLE');
   // 1. Get user's provider configuration from database
   const aiProviderModel = new AiProviderModel(db, userId, workspaceId);
 
@@ -659,7 +667,14 @@ export const initModelRuntimeFromDB = async (
     // endpoint saved on this provider only applies to user-owned credentials.
     keyVaults = { apiKey: authorized.apiKey };
     try {
-      billingHooks = createManagedBillingHooks({ authorized, db, gate: ledgerGate });
+      billingHooks = createManagedBillingHooks({
+        authorized,
+        db,
+        gate: ledgerGate,
+        orgAssistant: options.orgAssistant,
+        orgTurnId: options.orgTurnId,
+        videoTaskId: options.videoTaskId,
+      });
     } catch (error) {
       await releaseUnstartedTrialRequest(db, userId, trialRequestReserved);
       throw error;

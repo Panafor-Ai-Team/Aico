@@ -1,8 +1,9 @@
 'use client';
 
 import { getLocalizedBrandingName } from '@lobechat/business-const';
+import type { OrgQuotaFailure } from '@lobechat/types';
 import { Button, Flexbox } from '@lobehub/ui';
-import { memo } from 'react';
+import { lazy, memo, Suspense } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { ProductLogo } from '@/components/Branding/ProductLogo';
@@ -15,8 +16,11 @@ import {
   shouldShowManagedKeyTrialActions,
 } from './resolveManagedKeyErrorDescription';
 
+const OrgQuotaAction = lazy(() => import('./OrgQuotaAction'));
+
 interface ManagedKeyErrorProps {
   onNavigate?: () => void;
+  quotaFailure?: OrgQuotaFailure;
   /**
    * `funds` — wallet / managed-key provisioning (default).
    * `wrongProvider` — agent is on a BYOK provider (openai/google/…) while Aico
@@ -28,7 +32,7 @@ interface ManagedKeyErrorProps {
 }
 
 const ManagedKeyError = memo<ManagedKeyErrorProps>(
-  ({ onNavigate, reason = 'funds', serverErrorCode }) => {
+  ({ onNavigate, reason = 'funds', serverErrorCode, quotaFailure }) => {
     const { t, i18n } = useTranslation('aico');
     const brandName = getLocalizedBrandingName(i18n.language);
     const navigate = useWorkspaceAwareNavigate();
@@ -80,7 +84,12 @@ const ManagedKeyError = memo<ManagedKeyErrorProps>(
             <Button type={'primary'} onClick={goWallet}>
               {t('billing.fundsBlocked.goWallet')}
             </Button>
-            {showTrialActions ? (
+            {quotaFailure && quotaFailure.code === serverErrorCode && (
+              <Suspense fallback={null}>
+                <OrgQuotaAction failure={quotaFailure} />
+              </Suspense>
+            )}
+            {!quotaFailure && showTrialActions ? (
               <Button onClick={goWallet}>{t('billing.fundsBlocked.startTrial')}</Button>
             ) : null}
           </Flexbox>

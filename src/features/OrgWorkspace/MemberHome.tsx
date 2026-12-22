@@ -2,6 +2,7 @@
 
 import { Block, Button, Flexbox, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
 
@@ -16,7 +17,13 @@ import { userProfileSelectors } from '@/store/user/selectors';
 
 const styles = stylex.create({ meter: { width: '100%', height: 12 } });
 
-export default function MemberHome() {
+export default function MemberHome({
+  children,
+  onRefresh,
+}: {
+  children?: (status: string | null | undefined) => ReactNode;
+  onRefresh?: () => Promise<void>;
+}) {
   const container = useAicoPanelContainerProps(720);
   const { orgId } = useParams<{ orgId: string }>();
   const actor = useUserStore(userProfileSelectors.userId);
@@ -50,7 +57,10 @@ export default function MemberHome() {
               <Text strong fontSize={20}>
                 {t('org.myQuota')}
               </Text>
-              <Button loading={isValidating} onClick={() => void mutate().catch(() => undefined)}>
+              <Button
+                loading={isValidating}
+                onClick={() => void Promise.all([mutate(), onRefresh?.()]).catch(() => undefined)}
+              >
                 {t('org.quotaRefresh')}
               </Button>
             </Flexbox>
@@ -112,6 +122,7 @@ export default function MemberHome() {
             )}
           </Flexbox>
         </Block>
+        {data && !error && children?.(status)}
       </Flexbox>
     </SettingContainer>
   );

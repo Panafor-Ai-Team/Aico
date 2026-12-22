@@ -3,9 +3,11 @@ import { and, asc, eq, gt, inArray, lt, lte, sql } from 'drizzle-orm';
 import {
   aicoLedgerState,
   type AicoLedgerStateItem,
+  memberBudgetCycles,
   memberBudgets,
   type NewAicoLedgerState,
   organizations,
+  orgGrantEvents,
   orgUsageEvents,
   type UsageHoldItem,
   usageHolds,
@@ -20,6 +22,7 @@ import {
   currentCycleLimitMicroUsd,
   cycleRemainingMicroUsd,
 } from '../utils/aicoMoney';
+import type { OrgAssistantContext } from './organization/assistants';
 import {
   readAuthorization,
   recordAuthorization,
@@ -90,10 +93,12 @@ export interface PlaceHoldParams {
   /** Platform multiplier in force at hold time. */
   multiplierBp: number;
   operation: HoldOperation;
+  orgAssistant?: OrgAssistantContext;
   pricedModelId: string | null;
   requestedModelId?: string;
   subject: HoldSubject;
   ttlSeconds: number;
+  videoTaskId?: string;
 }
 
 export interface SettleTokens {
@@ -256,7 +261,15 @@ export class AicoUsageLedgerModel {
           wouldRefuse: params.wouldRefuse,
         })
         .returning({ id: usageHolds.id });
-      if (snapshot) await recordAuthorization(tx, hold.id, params.subject, snapshot, 'shadow');
+      if (snapshot)
+        await recordAuthorization(
+          tx,
+          hold.id,
+          params.subject,
+          snapshot,
+          'shadow',
+          params.videoTaskId,
+        );
       return hold.id;
     });
   };
@@ -577,6 +590,34 @@ export class AicoUsageLedgerModel {
           closedHoldPoolMicroUsd: sql`GREATEST(0, ${memberBudgets.closedHoldPoolMicroUsd} - ${release})`,
         })
         .where(eq(memberBudgets.id, hold.budgetId));
+    }
+    if (hold.budgetId && hold.budgetEpoch !== null && hold.orgMemberId) {
+      const [cycle] = await tx
+        .select({ generation: memberBudgetCycles.generation })
+        .from(memberBudgetCycles)
+        .where(
+          and(
+            eq(memberBudgetCycles.orgId, budget.orgId),
+            eq(memberBudgetCycles.orgMemberId, hold.orgMemberId),
+            eq(memberBudgetCycles.budgetId, hold.budgetId),
+            eq(memberBudgetCycles.epoch, hold.budgetEpoch),
+          ),
+        );
+      if (cycle)
+        await tx
+          .insert(orgGrantEvents)
+          .values({
+            orgId: budget.orgId,
+            orgMemberId: hold.orgMemberId,
+            generation: cycle.generation,
+            budgetId: hold.budgetId,
+            epoch: hold.budgetEpoch,
+            sourceId: hold.id,
+            kind: 'late-charge',
+            amount: Math.min(chargedBilled, holdBilled),
+            teamId: hold.teamId,
+          })
+          .onConflictDoNothing();
     }
     if (credit <= 0) return result;
 

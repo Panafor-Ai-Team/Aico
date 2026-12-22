@@ -13,6 +13,7 @@ import type { ManagedExecutionContext } from '../managedPolicy';
 export function createProviderUsageHooks(
   db: LobeChatDatabase,
   context: ManagedExecutionContext,
+  videoTaskId?: string,
 ): ModelRuntimeHooks | undefined {
   if (context.billing.source !== 'organization') return;
   const { orgId, orgMemberId, budgetId, userId, modelId: requestedModelId } = context;
@@ -21,7 +22,8 @@ export function createProviderUsageHooks(
   const subject = { orgId, orgMemberId, budgetId, userId, type: 'budget' } as const;
   const pending = new WeakMap<object, string>();
   const begin = async (operation: HoldOperation, payload: { model: string }) => {
-    const operationId = crypto.randomUUID();
+    const operationId =
+      operation === 'video' && videoTaskId ? 'video:' + videoTaskId : crypto.randomUUID();
     await db.transaction(async (tx) => {
       const snapshot = await readAuthorization(tx, {
         subject,

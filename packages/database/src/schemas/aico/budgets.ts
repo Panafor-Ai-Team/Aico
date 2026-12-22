@@ -35,6 +35,10 @@ export const memberBudgets = pgTable(
     orgMemberId: text('org_member_id')
       .references(() => organizationMembers.id, { onDelete: 'cascade' })
       .notNull(),
+    // Null on legacy rows until the base is known. A renewal override is not a base.
+    baseAmountMicroUsd: bigint('base_amount_micro_usd', { mode: 'number' }),
+    temporaryMicroUsd: bigint('temporary_micro_usd', { mode: 'number' }),
+    grantRevision: integer('grant_revision').default(0).notNull(),
     /** Funded current cycle amount. Also the default renewal unless overridden. */
     periodAmountMicroUsd: bigint('period_amount_micro_usd', { mode: 'number' }).notNull(),
     /** Unfunded renewal default after a one-cycle adjustment. Pending funds take priority. */

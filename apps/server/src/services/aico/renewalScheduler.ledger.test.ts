@@ -319,3 +319,64 @@ describe('renewals under the usage ledger', () => {
     });
   });
 });
+
+it('finishes an interrupted removal only with its own close receipt and skips stale work after rejoin', async () => {
+  ledger.authoritative = true;
+  const { org } = await setupDueBudget({ nextRenewalAt: new Date(Date.now() + 86400000) });
+  const { withActor, removeFromWorkspace } =
+    await import('@/database/models/organization/workspace');
+  await seedUsers(db, [{ email: 'recover@example.com', id: 'recover' }]);
+  const orgId = org.id;
+  const member = await orgModel.assignManager({ orgId, role: 'member', userId: 'recover' });
+  const orgMemberId = member.id;
+  const allocate = () =>
+    orgModel.allocateMemberCredit({
+      orgId,
+      orgMemberId,
+      period: 'daily',
+      periodAmountMicroUsd: usd(1),
+      createdByUserId: ownerId,
+    });
+  await allocate();
+  await withActor(db, orgId, ownerId, [member.id], (tx, actor) =>
+    removeFromWorkspace(tx, actor, ownerId, {
+      orgId,
+      memberId: orgMemberId,
+      generation: member.membershipGeneration,
+    }),
+  );
+  const [job] = await db.select().from(aicoKeyOutbox);
+  await orgModel.reclaimMemberRemainingCredit({
+    orgId,
+    orgMemberId,
+    remainingMicroUsd: 0,
+    useLedgerRemaining: true,
+    createdByUserId: ownerId,
+  });
+  const keyService = { reclaimMemberKey: vi.fn() } as unknown as AicoOpenRouterKeyService;
+  await processKeyOutbox(db, { keyService });
+  expect((await orgModel.getMemberInOrg({ orgId, orgMemberId }))?.status).toBe('left');
+  await orgModel.assignManager({ orgId, role: 'member', userId: 'recover' });
+  const { budget } = await allocate();
+  await db.update(aicoKeyOutbox).set({ status: 'pending' }).where(eq(aicoKeyOutbox.id, job.id));
+  await processKeyOutbox(db, { keyService });
+  expect(keyService.reclaimMemberKey).not.toHaveBeenCalled();
+  expect((await orgModel.getMemberBudget(orgMemberId))?.ledgerEpoch).toBe(budget.ledgerEpoch);
+  expect((await orgModel.getById(orgId))?.walletBalanceMicroUsd).toBe(usd(14));
+});
+
+it('rolls back the entire renewal if a replacement exceeds the continuing team cap', async () => {
+  ledger.authoritative = true;
+  ledger.shared = true;
+  const { org, member } = await setupDueBudget({ renewalAmountMicroUsd: usd(8) });
+  const { orgTeamLimits, memberBudgetCycles } = await import('@/database/schemas/aicoOrganization');
+  const team = await orgModel.getDefaultTeam(org.id);
+  await db.insert(orgTeamLimits).values({ orgId: org.id, teamId: team!.id, cap: usd(6) });
+  const [result] = await processDueRenewals(db, {
+    keyService: new AicoOpenRouterKeyService(db, unreachableProvider()),
+  });
+  expect(result.status).not.toBe('funded');
+  expect((await orgModel.getMemberBudget(member.id))?.renewalStatus).toBe('renewal_failed');
+  expect((await orgModel.getById(org.id))?.walletBalanceMicroUsd).toBe(usd(15));
+  expect(await db.select().from(memberBudgetCycles)).toHaveLength(0);
+});

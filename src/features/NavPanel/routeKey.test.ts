@@ -6,6 +6,9 @@ describe('resolveNavPanelKey', () => {
   it.each([
     ['/', null, 'home'],
     ['/lobe-team', 'lobe-team', 'home'],
+    ['/org', null, 'org'],
+    ['/org/acme/teams/design', null, 'org'],
+    ['/work/org/acme/me', 'work', 'home'],
     ['/tasks', null, 'home'],
     ['/lobe-team/task/task-1', 'lobe-team', 'home'],
     ['/agent/agent-1', null, 'agent'],

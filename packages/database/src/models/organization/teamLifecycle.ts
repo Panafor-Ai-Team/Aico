@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 
 import {
   aicoSecurityAuditLogs,
+  memberBudgets,
   organizationInvites,
   organizationMembers,
   organizations,
@@ -9,6 +10,7 @@ import {
   organizationTeams,
 } from '../../schemas/aicoOrganization';
 import type { Transaction } from '../../type';
+import { audit, cancelRequests, checkCapacity, retireTeam } from './governance';
 
 export const lockAdministration = async (tx: Transaction, orgId: string) => {
   if (!orgId) throw new Error('ORG_NOT_FOUND');
@@ -27,7 +29,12 @@ export const lockOrganization = async (tx: Transaction, orgId: string) => {
   if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
 };
 
-export const lockJoiningTeam = async (tx: Transaction, orgId: string, teamId?: string | null) => {
+export const lockJoiningTeam = async (
+  tx: Transaction,
+  orgId: string,
+  teamId?: string | null,
+  joiningUserId?: string,
+) => {
   await lockAdministration(tx, orgId);
   const [team] = await tx
     .select()
@@ -41,6 +48,29 @@ export const lockJoiningTeam = async (tx: Transaction, orgId: string, teamId?: s
     )
     .for('update');
   if (!team) throw new Error(teamId ? 'TEAM_NOT_FOUND' : 'DEFAULT_TEAM_MISSING');
+  if (joiningUserId)
+    await tx
+      .select({ id: memberBudgets.id })
+      .from(memberBudgets)
+      .where(
+        and(
+          eq(memberBudgets.orgId, orgId),
+          inArray(
+            memberBudgets.orgMemberId,
+            tx
+              .select({ id: organizationMembers.id })
+              .from(organizationMembers)
+              .where(
+                and(
+                  eq(organizationMembers.orgId, orgId),
+                  eq(organizationMembers.userId, joiningUserId),
+                ),
+              ),
+          ),
+        ),
+      )
+      .orderBy(memberBudgets.id)
+      .for('update');
   await lockOrganization(tx, orgId);
   return team.id;
 };
@@ -49,8 +79,21 @@ export const assignTeamLink = async (tx: Transaction, orgMemberId: string, teamI
   const [link] = await tx
     .insert(organizationTeamMembers)
     .values({ orgMemberId, teamId })
-    .onConflictDoUpdate({ target: organizationTeamMembers.orgMemberId, set: { teamId } })
+    .onConflictDoUpdate({
+      target: organizationTeamMembers.orgMemberId,
+      set: {
+        teamId,
+        createdAt: sql`CASE WHEN ${organizationTeamMembers.teamId} IS DISTINCT FROM ${teamId}
+        THEN clock_timestamp() ELSE ${organizationTeamMembers.createdAt} END`,
+      },
+    })
     .returning();
+  const [team] = await tx
+    .select({ orgId: organizationTeams.orgId })
+    .from(organizationTeams)
+    .where(and(eq(organizationTeams.id, teamId), isNull(organizationTeams.archivedAt)));
+  if (!team) throw new Error('TEAM_NOT_FOUND');
+  await checkCapacity(tx, team.orgId, teamId);
   return link;
 };
 
@@ -126,7 +169,7 @@ export const archiveTeam = async (tx: Transaction, input: ArchiveInput) => {
   if (moving.length) {
     const moved = await tx
       .update(organizationTeamMembers)
-      .set({ teamId: destinationTeamId })
+      .set({ teamId: destinationTeamId, createdAt: sql`clock_timestamp()` })
       .where(
         and(
           eq(organizationTeamMembers.teamId, teamId),
@@ -173,6 +216,14 @@ export const archiveTeam = async (tx: Transaction, input: ArchiveInput) => {
     targetId: teamId,
     metadata: { destinationTeamId, movedMembers: moving.length },
   });
+  await retireTeam(
+    tx,
+    orgId,
+    teamId,
+    moving.map((m) => m.orgMemberId),
+  );
+  await checkCapacity(tx, orgId, destinationTeamId);
+  await audit(tx, orgId, actor.id, 'archive', teamId, teamId);
   return archived;
 };
 
@@ -220,6 +271,12 @@ export const moveTeamMember = async (
     )
   ) {
     throw new Error('ORG_MANAGER_REQUIRED');
+  }
+  const actor = members.find((m) => m.userId === actorUserId);
+  if (!actor) throw new Error('ORG_MANAGER_REQUIRED');
+  if (current?.teamId !== teamId) {
+    await cancelRequests(tx, orgId, [orgMemberId]);
+    await audit(tx, orgId, actor.id, 'move', orgMemberId, teamId);
   }
   return assignTeamLink(tx, orgMemberId, teamId);
 };

@@ -1,27 +1,11 @@
 import { createHash } from 'node:crypto';
 
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNotNull,
-  isNull,
-  lt,
-  lte,
-  ne,
-  notInArray,
-  or,
-  sql,
-} from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
-import {
-  OrganizationModel,
-  parseReclaimSnapshot,
-  reclaimSnapshotOf,
-  reclaimSnapshotsEqual,
-} from '@/database/models/organization';
+import { OrganizationModel } from '@/database/models/organization';
+import { checkCapacity, closeCycle } from '@/database/models/organization/governance';
+import { lockAdministration } from '@/database/models/organization/teamLifecycle';
 import {
   aicoKeyOutbox,
   aicoRenewalBatches,
@@ -43,6 +27,15 @@ import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyServic
 
 import { isLedgerAuthoritative, isLedgerPaused } from './ledger/state';
 import { computePeriodWindow } from './periodBoundaries';
+import {
+  failGrants,
+  freezeDueBudgets,
+  lockRenewalGrants,
+  reclaimOutbox,
+  retryFailedGrant,
+  syncOutbox,
+  syncVerifiedKey,
+} from './renewal/recovery';
 import { sendSecurityAlert } from './securityAlert';
 
 /** Outbox retry schedule: 1m, 2m, 4m … capped at 6h, then parked as `failed`. */
@@ -87,10 +80,12 @@ export interface OrgRenewalResult {
 }
 
 interface DueBudget {
+  budgetEpoch: number;
   budgetId: string;
   currentPeriod: BudgetPeriod;
   /** Active-cycle cap (OR limit source) — never includes pending hold. */
   currentPeriodAmountMicroUsd: number;
+  generation: number;
   keyId: string | null;
   memberId: string;
   nextPeriod: BudgetPeriod;
@@ -102,6 +97,7 @@ interface DueBudget {
    * Renewal must not charge this again (AICO-140 prepaid-once).
    */
   prepaidMicroUsd: number;
+  revision: number;
 }
 
 const backoffMs = (attempts: number): number =>
@@ -152,9 +148,8 @@ export const processDueRenewals = async (
         lte(memberBudgets.nextRenewalAt, now),
         // R1: a member who is leaving or has left is reclaimed, never renewed —
         // renewing them re-debits the org every cycle for someone who is gone.
-        aicoEnv.AICO_FIX_R1_FROZEN_RECLAIM
-          ? notInArray(organizationMembers.status, ['left', 'revocation_pending'])
-          : undefined,
+        eq(organizationMembers.status, 'active'),
+        eq(memberBudgets.orgId, organizationMembers.orgId),
         or(
           eq(memberBudgets.isActive, true),
           // Allow retry after insufficient-balance / settlement failure.
@@ -168,6 +163,9 @@ export const processDueRenewals = async (
     const prepaidMicroUsd = Number(row.budget.pendingPeriodAmountMicroUsd ?? 0);
     const nextPeriod = (row.budget.pendingPeriod ?? row.budget.period) as BudgetPeriod;
     const due: DueBudget = {
+      generation: row.member.membershipGeneration,
+      budgetEpoch: row.budget.ledgerEpoch,
+      revision: row.budget.grantRevision,
       budgetId: row.budget.id,
       currentPeriod: row.budget.period as BudgetPeriod,
       currentPeriodAmountMicroUsd: Number(row.budget.periodAmountMicroUsd ?? 0),
@@ -227,7 +225,14 @@ export const retryRenewalKeySync = async (
   keyService: AicoOpenRouterKeyService,
 ): Promise<{ failed: number; synced: number }> => {
   const stuck = await db
-    .select({ id: memberBudgets.id, orgMemberId: memberBudgets.orgMemberId })
+    .select({
+      id: memberBudgets.id,
+      generation: organizationMembers.membershipGeneration,
+      epoch: memberBudgets.ledgerEpoch,
+      orgId: memberBudgets.orgId,
+      orgMemberId: memberBudgets.orgMemberId,
+      revision: memberBudgets.grantRevision,
+    })
     .from(memberBudgets)
     .innerJoin(organizationMembers, eq(organizationMembers.id, memberBudgets.orgMemberId))
     .innerJoin(organizations, eq(organizations.id, organizationMembers.orgId))
@@ -246,30 +251,11 @@ export const retryRenewalKeySync = async (
 
   let failed = 0;
   let synced = 0;
-  for (const budget of stuck) {
-    // `ensureMemberKey` leaves a failed renewal's key alone, so re-open first.
-    const [claimed] = await db
-      .update(memberBudgets)
-      .set({ renewalStatus: 'active' })
-      .where(
-        and(
-          eq(memberBudgets.id, budget.id),
-          eq(memberBudgets.isActive, true),
-          eq(memberBudgets.renewalStatus, 'renewal_failed'),
-        ),
-      )
-      .returning({ id: memberBudgets.id });
-    if (!claimed) continue;
-
+  for (const { orgMemberId, ...grant } of stuck) {
     try {
-      await keyService.ensureMemberKey(budget.orgMemberId);
-      synced += 1;
+      if (await retryFailedGrant(db, keyService, orgMemberId, grant)) synced += 1;
     } catch (error) {
-      console.error('[aico] renewal key sync retry failed', budget.orgMemberId, error);
-      await db
-        .update(memberBudgets)
-        .set({ renewalStatus: 'renewal_failed' })
-        .where(eq(memberBudgets.id, budget.id));
+      console.error('[aico] renewal key sync retry failed', orgMemberId, error);
       failed += 1;
     }
   }
@@ -459,28 +445,33 @@ const renewOrg = async (params: {
     for (const row of rows) alreadyFailed.add(row.id);
   }
 
-  // Deny chat + disable OR keys while the boundary settles.
-  await db
-    .update(memberBudgets)
-    .set({ isActive: true, renewalStatus: 'renewal_pending' })
-    .where(
-      and(
-        inArray(memberBudgets.id, budgetIds),
-        // R5: only budgets still in the state the due query selected. A revoke
-        // that settled one since must not be pulled back into renewal — the
-        // funding transaction then sees it is not pending and abandons the
-        // batch, and `failBatch` leaves it settled.
-        aicoEnv.AICO_FIX_R5_RENEWAL_LOCK
-          ? or(eq(memberBudgets.isActive, true), eq(memberBudgets.renewalStatus, 'renewal_failed'))
-          : undefined,
-      ),
-    );
+  // Revalidate the exact generations, revisions, epochs and due times before
+  // freezing keys. A newer cycle must never be disabled by a delayed batch.
+  const frozen = await freezeDueBudgets(db, orgId, budgets);
+  if (!frozen) {
+    await db
+      .update(aicoRenewalBatches)
+      .set({ status: 'failed', error: 'STALE_RENEWAL' })
+      .where(
+        and(
+          eq(aicoRenewalBatches.id, batch.id),
+          eq(aicoRenewalBatches.status, 'pending'),
+          eq(aicoRenewalBatches.updatedAt, lease),
+        ),
+      );
+    return skippedResult();
+  }
 
   await Promise.all(
     budgets.map(async (b) => {
       if (alreadyFailed.has(b.budgetId)) return;
       try {
-        await keyService.disableMemberKey(b.memberId);
+        await keyService.disableMemberKey(b.memberId, {
+          id: b.budgetId,
+          epoch: b.budgetEpoch,
+          revision: b.revision,
+          requiredStatus: 'renewal_pending',
+        });
       } catch (error) {
         console.warn('[aico] disableMemberKey at renewal start failed', b.memberId, error);
       }
@@ -541,65 +532,11 @@ const renewOrg = async (params: {
         }).catch(() => undefined);
       }
 
-      const failed = await db
-        .update(memberBudgets)
-        .set({ isActive: false, renewalStatus: 'renewal_failed' })
-        .where(
-          and(
-            inArray(memberBudgets.id, budgetIds),
-            // R5: a budget revoked or re-allocated mid-renewal is no longer ours to
-            // fail — marking it `renewal_failed` would pull a settled budget back
-            // into the next renewal.
-            aicoEnv.AICO_FIX_R5_RENEWAL_LOCK
-              ? eq(memberBudgets.renewalStatus, 'renewal_pending')
-              : undefined,
-          ),
-        )
-        .returning({ id: memberBudgets.id });
-      // R9 / R11: queue a disable only for budgets this run actually failed and
-      // that were not already frozen by an earlier failed run.
-      const toDisable = new Set(failed.map((row) => row.id));
-      for (const id of alreadyFailed) toDisable.delete(id);
-      const disableRows = budgets.filter((b) => toDisable.has(b.budgetId));
-      if (disableRows.length > 0) {
-        await db.insert(aicoKeyOutbox).values(
-          disableRows.map((b) => ({
-            action: 'disable_member_key',
-            nextAttemptAt: now,
-            orgId,
-            orgMemberId: b.memberId,
-            payload: { batchKey, reason: error },
-            status: 'pending',
-          })),
-        );
-      }
+      await failGrants(db, orgId, budgets, batchKey, error, now, alreadyFailed);
       return failResult(shortfallMicroUsd);
     }
 
-    await db
-      .update(memberBudgets)
-      .set({ isActive: false, renewalStatus: 'renewal_failed' })
-      .where(
-        and(
-          inArray(memberBudgets.id, budgetIds),
-          // R5: a budget revoked or re-allocated mid-renewal is no longer ours to
-          // fail — marking it `renewal_failed` would pull a settled budget back
-          // into the next renewal.
-          aicoEnv.AICO_FIX_R5_RENEWAL_LOCK
-            ? eq(memberBudgets.renewalStatus, 'renewal_pending')
-            : undefined,
-        ),
-      );
-    await db.insert(aicoKeyOutbox).values(
-      budgets.map((b) => ({
-        action: 'disable_member_key',
-        nextAttemptAt: now,
-        orgId,
-        orgMemberId: b.memberId,
-        payload: { batchKey, reason: error },
-        status: 'pending',
-      })),
-    );
+    await failGrants(db, orgId, budgets, batchKey, error, now, alreadyFailed);
     await db
       .update(aicoRenewalBatches)
       .set({ error, shortfallMicroUsd, status: 'failed' })
@@ -703,6 +640,7 @@ const renewOrg = async (params: {
   // 2. Refund confirmed-unused credit, then CAS-debit only the unfunded next-cap slice.
   try {
     await db.transaction(async (tx) => {
+      await lockAdministration(tx, orgId);
       // The funding transaction starts by marking the batch funded under this
       // worker's lease. A worker whose batch was taken over finds no row and
       // moves nothing; the row stays locked until commit, so the takeover
@@ -722,40 +660,7 @@ const renewOrg = async (params: {
         if (!owned) throw new Error('BATCH_CLAIM_LOST');
       }
 
-      // R5 (2026-10): refunds were computed from rows read before this
-      // transaction. A revoke, reclaim or re-allocation that committed since
-      // would be refunded a second time and its budget re-activated below, so
-      // lock every budget (budgets before the org row, the order the
-      // allocate and reclaim paths use) and abandon the batch if any changed.
-      // The next run re-reads them.
-      // Under the ledger the lock is not optional: an open hold may settle at any
-      // moment, and the refund must be the one the locked rows give.
-      let lockedById = new Map<string, typeof memberBudgets.$inferSelect>();
-      if (aicoEnv.AICO_FIX_R5_RENEWAL_LOCK || ledgerAuthoritative) {
-        const locked = await tx
-          .select()
-          .from(memberBudgets)
-          .where(inArray(memberBudgets.id, budgetIds))
-          .for('update');
-        lockedById = new Map(locked.map((row) => [row.id, row]));
-        if (aicoEnv.AICO_FIX_R5_RENEWAL_LOCK) {
-          const read = new Map(budgets.map((b) => [b.budgetId, b]));
-          const unchanged = locked.filter((row) => {
-            const b = read.get(row.id);
-            return (
-              b !== undefined &&
-              row.renewalStatus === 'renewal_pending' &&
-              Number(row.periodAmountMicroUsd ?? 0) === b.currentPeriodAmountMicroUsd &&
-              Number(row.pendingPeriodAmountMicroUsd ?? 0) === b.prepaidMicroUsd &&
-              nextCycleAmount(row) === b.nextPeriodAmountMicroUsd &&
-              (row.pendingPeriod ?? row.period) === b.nextPeriod
-            );
-          });
-          if (unchanged.length !== budgetIds.length) {
-            throw new Error('BUDGETS_CHANGED_DURING_RENEWAL');
-          }
-        }
-      }
+      const lockedById = await lockRenewalGrants(tx, orgId, budgets);
 
       // Ledger close: what each budget still has open is counted as used, and
       // the part of it the cycle could still have spent is parked in the budget's
@@ -800,6 +705,27 @@ const renewOrg = async (params: {
       if (aicoEnv.AICO_FIX_S2_RENEWAL_BATCH && orgBefore.status !== 'active') {
         throw new Error('ORG_NOT_ACTIVE');
       }
+      const recipients = await tx
+        .select({
+          id: organizationMembers.id,
+          generation: organizationMembers.membershipGeneration,
+        })
+        .from(organizationMembers)
+        .where(
+          and(
+            eq(organizationMembers.orgId, orgId),
+            eq(organizationMembers.status, 'active'),
+            inArray(
+              organizationMembers.id,
+              budgets.map((b) => b.memberId),
+            ),
+          ),
+        )
+        .orderBy(organizationMembers.id)
+        .for('update');
+      const recipientGeneration = new Map(recipients.map((m) => [m.id, m.generation]));
+      if (budgets.some((b) => recipientGeneration.get(b.memberId) !== b.generation))
+        throw new Error('BUDGETS_CHANGED_DURING_RENEWAL');
       let runningBalanceMicroUsd = Number(orgBefore.walletBalanceMicroUsd ?? 0);
 
       if (refundedMicroUsd > 0) {
@@ -859,6 +785,16 @@ const renewOrg = async (params: {
 
       let attributed = runningBalanceMicroUsd + grossRequiredMicroUsd;
       for (const b of budgets) {
+        const original = lockedById.get(b.budgetId);
+        if (!original || original.orgMemberId !== b.memberId)
+          throw new Error('BUDGETS_CHANGED_DURING_RENEWAL');
+        await closeCycle(
+          tx,
+          original,
+          'renewal',
+          refunds.get(b.memberId) ?? 0,
+          withheldByBudget.get(b.budgetId) ?? 0,
+        );
         const window = computePeriodWindow(b.nextPeriod, now);
         await tx
           .update(memberBudgets)
@@ -871,6 +807,9 @@ const renewOrg = async (params: {
             pendingPeriod: null,
             pendingPeriodAmountMicroUsd: null,
             period: b.nextPeriod,
+            baseAmountMicroUsd: b.nextPeriodAmountMicroUsd,
+            temporaryMicroUsd: 0,
+            grantRevision: sql`${memberBudgets.grantRevision}+1`,
             periodAmountMicroUsd: b.nextPeriodAmountMicroUsd,
             renewalAmountMicroUsd: null,
             refundedMicroUsd: sql`${memberBudgets.refundedMicroUsd} + ${refunds.get(b.memberId) ?? 0}`,
@@ -924,6 +863,7 @@ const renewOrg = async (params: {
         })
         .where(eq(aicoRenewalBatches.id, batch.id));
 
+      await checkCapacity(tx, orgId);
       // R10: a backstop for step 3. If the process dies between this commit and
       // the key sync, the member is paid up but their key is still frozen, and
       // nothing else revisits them. The row is an idempotent `ensureMemberKey`.
@@ -934,7 +874,13 @@ const renewOrg = async (params: {
             nextAttemptAt: new Date(now.getTime() + KEY_SYNC_BACKSTOP_MS),
             orgId,
             orgMemberId: b.memberId,
-            payload: { batchKey },
+            payload: {
+              batchKey,
+              generation: b.generation,
+              budgetId: b.budgetId,
+              epoch: b.budgetEpoch + 1,
+              revision: b.revision + 1,
+            },
             status: 'pending',
           })),
         );
@@ -975,21 +921,16 @@ const renewOrg = async (params: {
   // 3. Push the new limit + limit_reset to OpenRouter (re-enables funded keys).
   for (const b of budgets) {
     try {
-      await keyService.ensureMemberKey(b.memberId);
+      await syncVerifiedKey(keyService, b.memberId, {
+        orgId,
+        id: b.budgetId,
+        generation: b.generation,
+        epoch: b.budgetEpoch + 1,
+        revision: b.revision + 1,
+      });
     } catch (error) {
       console.error('[aico] renewal key sync failed', b.memberId, error);
-      await db
-        .update(memberBudgets)
-        .set({ renewalStatus: 'renewal_failed' })
-        .where(eq(memberBudgets.id, b.budgetId));
-      await db.insert(aicoKeyOutbox).values({
-        action: 'disable_member_key',
-        nextAttemptAt: now,
-        orgId,
-        orgMemberId: b.memberId,
-        payload: { batchKey, reason: 'KEY_SYNC_FAILED' },
-        status: 'pending',
-      });
+      await failGrants(db, orgId, [b], batchKey, 'KEY_SYNC_FAILED', now, new Set(), true);
     }
   }
 
@@ -1146,7 +1087,7 @@ const runOutboxAction = async (params: {
   orgModel: OrganizationModel;
   row: typeof aicoKeyOutbox.$inferSelect;
 }): Promise<'done' | 'deferred' | 'unsupported'> => {
-  const { db, keyService, orgModel, row } = params;
+  const { keyService, orgModel, row } = params;
 
   switch (row.action) {
     case 'disable_member_key': {
@@ -1158,16 +1099,33 @@ const runOutboxAction = async (params: {
         const budget = await orgModel.getMemberBudget(row.orgMemberId);
         if (budget?.isActive && budget.renewalStatus === 'active') return 'done';
       }
-      await keyService.disableMemberKey(row.orgMemberId);
+      if (row.payload?.budgetId) {
+        const { budgetId, epoch, revision, generation } = row.payload;
+        if (
+          !row.orgId ||
+          typeof budgetId !== 'string' ||
+          typeof epoch !== 'number' ||
+          typeof revision !== 'number' ||
+          typeof generation !== 'number'
+        )
+          throw new Error('INVALID_DISABLE_JOB');
+        const member = await orgModel.getMemberInOrg({
+          orgId: row.orgId,
+          orgMemberId: row.orgMemberId,
+        });
+        if (member?.membershipGeneration !== generation) return 'done';
+        await keyService.disableMemberKey(row.orgMemberId, {
+          id: budgetId,
+          epoch,
+          revision,
+          requiredStatus: 'renewal_failed',
+        });
+      } else await keyService.disableMemberKey(row.orgMemberId);
       return 'done';
     }
 
-    /** Backstop for a renewal that funded the cycle (R10): idempotent. */
     case 'sync_member_key': {
-      if (!row.orgMemberId) throw new Error('ORG_MEMBER_ID_REQUIRED');
-      const ensured = await keyService.ensureMemberKey(row.orgMemberId);
-      // N7 / R8: the key was not read or its edit's outcome is unknown — retry.
-      if (ensured?.unverified) throw new Error('KEY_SYNC_UNVERIFIED');
+      await syncOutbox(params);
       return 'done';
     }
 
@@ -1212,37 +1170,7 @@ const runOutboxAction = async (params: {
     }
 
     case 'reclaim_member': {
-      if (!row.orgMemberId || !row.orgId) throw new Error('ORG_MEMBER_ID_REQUIRED');
-      // A sweep that deferred its reclaim recorded the budget it saw. If the
-      // budget has been re-allocated, renewed or settled since, the job is
-      // stale and would reclaim a newer allocation.
-      const sweepExpected = parseReclaimSnapshot(row.payload?.expected);
-      if (sweepExpected) {
-        const current = await orgModel.getMemberBudgetForOrg({
-          orgId: row.orgId,
-          orgMemberId: row.orgMemberId,
-        });
-        if (!current || !reclaimSnapshotsEqual(sweepExpected, reclaimSnapshotOf(current))) {
-          console.warn('[aico] sweep reclaim superseded by a later change', row.orgMemberId);
-          return 'done';
-        }
-      }
-      const reclaimed = await keyService.reclaimMemberKey({
-        orgId: row.orgId,
-        orgMemberId: row.orgMemberId,
-      });
-      const createdByUserId =
-        typeof row.payload?.createdByUserId === 'string' ? row.payload.createdByUserId : null;
-      await orgModel.reclaimMemberRemainingCredit({
-        createdByUserId,
-        expected: reclaimed?.expected,
-        metadata: reclaimed?.estimated ? { estimatedReclaim: reclaimed.estimated } : undefined,
-        orgId: row.orgId,
-        orgMemberId: row.orgMemberId,
-        remainingMicroUsd: reclaimed?.remainingMicroUsd ?? 0,
-        useLedgerRemaining: await isLedgerAuthoritative(db),
-      });
-      await orgModel.finalizeMemberRevocation(row.orgMemberId);
+      await reclaimOutbox(params);
       return 'done';
     }
 

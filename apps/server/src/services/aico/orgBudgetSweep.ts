@@ -1,7 +1,7 @@
 import {
   OrganizationModel,
-  type ReclaimBudgetSnapshot,
   reclaimSnapshotOf,
+  reclaimSnapshotsEqual,
 } from '@/database/models/organization';
 import { aicoKeyOutbox } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -281,16 +281,21 @@ export const executeOrgBudgetSweep = async ({
 
     let remainingMicroUsd = walletSideRemainingMicroUsd(budget);
     let reclaimMetadata: Record<string, unknown> | undefined;
-    let reclaimExpected: ReclaimBudgetSnapshot | undefined;
+    const reclaimExpected = reclaimSnapshotOf(budget);
 
     if (hasValidManagedKeyId(budget.openrouterKeyId)) {
       try {
-        const reclaimed = await keys.reclaimMemberKey({ orgId, orgMemberId: member.id });
+        const reclaimed = await keys.reclaimMemberKey({
+          expected: reclaimExpected,
+          orgId,
+          orgMemberId: member.id,
+        });
         // `null` means the key vanished between load and call — the wallet-side
         // figure is then the only truth available, so fall through with it.
         if (reclaimed) remainingMicroUsd = reclaimed.remainingMicroUsd;
         if (reclaimed?.estimated) reclaimMetadata = { estimatedReclaim: reclaimed.estimated };
-        reclaimExpected = reclaimed?.expected;
+        if (reclaimed?.expected && !reclaimSnapshotsEqual(reclaimExpected, reclaimed.expected))
+          throw new Error('BUDGET_CHANGED_DURING_RECLAIM');
       } catch (error) {
         // Never guess an amount against a key we could not read or disable:
         // hand the whole reclaim to the durable outbox, which retries with
@@ -326,6 +331,7 @@ export const executeOrgBudgetSweep = async ({
       const result = await model.reclaimMemberRemainingCredit({
         createdByUserId: actorUserId ?? null,
         description: `Sweep ${batchId}: reclaim remaining credit from member ${member.id}`,
+        strictSnapshot: true,
         expected: reclaimExpected,
         metadata: reclaimMetadata,
         orgId,

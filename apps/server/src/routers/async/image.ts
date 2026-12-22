@@ -23,6 +23,7 @@ import { asyncAuthedProcedure, asyncRouter as router } from '@/libs/trpc/async';
 import { initModelRuntimeFromDB } from '@/server/modules/ModelRuntime';
 import { parseAicoBillingContext } from '@/server/services/aico/billingContext';
 import { toManagedGenerationModelId } from '@/server/services/aico/generationBilling';
+import { AicoManagedPolicyError } from '@/server/services/aico/managedPolicy';
 import { resolveManagedPricingContext } from '@/server/services/aico/usageMultiplier';
 import { GenerationService } from '@/server/services/generation';
 import { withEditableReferences } from '@/server/services/generation/referenceImage';
@@ -399,8 +400,11 @@ export const imageRouter = router({
           providerContentPolicyMessage,
         });
 
+        const taskError = new AsyncTaskError(errorType, errorMessage);
+        if (error instanceof AicoManagedPolicyError && error.quotaFailure)
+          taskError.body.quotaFailure = error.quotaFailure;
         await asyncTaskModel.update(taskId, {
-          error: new AsyncTaskError(errorType, errorMessage),
+          error: taskError,
           status: AsyncTaskStatus.Error,
         });
 

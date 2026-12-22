@@ -34,3 +34,19 @@ describe('AICO_LLM_START_TIMEOUT_SECONDS', () => {
     expect(await read('two minutes')).toBe(60);
   });
 });
+
+describe('AICO_ORG_FINANCIAL_MUTATIONS', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it.each([undefined, '', '0', 'true', '1'])(
+    'requires explicit 1 even when workspace is enabled (%s)',
+    async (value) => {
+      vi.stubEnv('AICO_ORG_WORKSPACE', '1');
+      vi.stubEnv('AICO_ORG_FINANCIAL_MUTATIONS', value);
+      const { getAicoConfig } = await import('../aico');
+      expect(getAicoConfig().AICO_ORG_FINANCIAL_MUTATIONS).toBe(value === '1');
+    },
+  );
+});

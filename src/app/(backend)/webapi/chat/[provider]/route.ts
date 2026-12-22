@@ -333,10 +333,12 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
       // bank) still stream a usage.cost. Best-effort: lookup failure falls back
       // to today's static-bank behavior.
       const pricingStartedAt = Date.now();
-      const managedPricing = await getManagedChatPricingForPayload(serverDB, data).catch((error) => {
-        console.warn('[aico] managed chat pricing lookup failed', error?.message);
-        return undefined;
-      });
+      const managedPricing = await getManagedChatPricingForPayload(serverDB, data).catch(
+        (error) => {
+          console.warn('[aico] managed chat pricing lookup failed', error?.message);
+          return undefined;
+        },
+      );
       const pricingMs = Date.now() - pricingStartedAt;
       const chatCallStartedAt = Date.now();
       const managedPricingContext = await resolveManagedPricingContext(serverDB);
@@ -412,6 +414,7 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
     if (e instanceof AicoManagedPolicyError) {
       return createErrorResponse(e.errorType as any, {
         error: e.code || e.message,
+        ...(e.quotaFailure && { quotaFailure: e.quotaFailure }),
         provider: publicProvider,
       });
     }

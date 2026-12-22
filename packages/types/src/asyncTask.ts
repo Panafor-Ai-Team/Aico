@@ -102,11 +102,18 @@ export interface AsyncTaskStructuredErrorItem {
   stage?: string;
 }
 
+export interface OrgQuotaFailure {
+  code: 'MEMBER_BUDGET_NOT_ALLOCATED' | 'MEMBER_BUDGET_UNFUNDED';
+  nonce: string;
+  proof: string;
+}
+
 export interface AsyncTaskErrorBody {
   detail: string;
   extractErrors?: AsyncTaskStructuredErrorItem[];
   persistErrors?: AsyncTaskStructuredErrorItem[];
   progressErrors?: AsyncTaskStructuredErrorItem[];
+  quotaFailure?: OrgQuotaFailure;
   retrievalErrors?: AsyncTaskStructuredErrorItem[];
   /** Earliest retry time for this failure, as an ISO timestamp. */
   retryAt?: string;

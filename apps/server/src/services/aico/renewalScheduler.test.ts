@@ -263,7 +263,13 @@ describe('processDueRenewals (AICO-140)', () => {
 
     // The cycle is already paid: no boundary is due and the org is not charged again.
     expect(results).toEqual([]);
-    expect(healthy.ensureMemberKey).toHaveBeenCalledWith(member.id);
+    expect(healthy.ensureMemberKey).toHaveBeenCalledWith(
+      member.id,
+      expect.objectContaining({
+        orgId: org.id,
+        generation: member.membershipGeneration,
+      }),
+    );
     budget = await orgModel.getMemberBudget(member.id);
     expect(budget).toMatchObject({ isActive: true, renewalStatus: 'active' });
     expect(Number((await orgModel.getById(org.id))?.walletBalanceMicroUsd)).toBe(paidBalance);

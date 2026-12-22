@@ -147,10 +147,24 @@ declare global {
        * Ignored in production — see `createOpenRouterManagementClient`.
        */
       AICO_OPENROUTER_MOCK?: string;
+      AICO_ORG_AI_MANAGER_DAILY_MICRO_USD?: string;
+      AICO_ORG_AI_MANAGER_DAILY_TOKENS?: string;
+      AICO_ORG_AI_MANAGER_ENABLED?: string;
+      AICO_ORG_AI_MANAGER_MAX_TOKENS?: string;
+      AICO_ORG_ASSISTANT_RUNS?: string;
+      AICO_ORG_CLASSIFIER_APPROVAL_ID?: string;
+      AICO_ORG_CLASSIFIER_CREDENTIAL_REF?: string;
+      AICO_ORG_CLASSIFIER_DAILY_MICRO_USD?: string;
+      AICO_ORG_CLASSIFIER_ENABLED?: string;
+      AICO_ORG_CLASSIFIER_MODEL_ENABLED?: string;
+      /** Explicit opt-in for workspace quota changes and funded invitations. */
+      AICO_ORG_FINANCIAL_MUTATIONS?: string;
+      AICO_ORG_REPORTS_ENABLED?: string;
       /** Set after all old servers and workers have been drained. */
       AICO_ORG_TEAM_ARCHIVE?: string;
       /** Enable attribution only after every legacy team writer has drained. */
       AICO_ORG_USAGE_ATTRIBUTION?: string;
+      AICO_ORG_WORKSPACE?: string;
       /**
        * Reconcile's wallet and org ledger checks look at transactions from this
        * instant on; older rows are summarised, not re-checked. For history that
@@ -220,8 +234,41 @@ export const getAicoConfig = () => {
   return createEnv({
     server: {
       AICO_ALLOW_TRIAL: z.boolean().optional().default(false),
+      AICO_ORG_AI_MANAGER_DAILY_MICRO_USD: z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .max(Number.MAX_SAFE_INTEGER)
+        .default(0),
+      AICO_ORG_AI_MANAGER_DAILY_TOKENS: z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .max(Number.MAX_SAFE_INTEGER)
+        .default(0),
+      AICO_ORG_AI_MANAGER_ENABLED: z.boolean().default(false),
+      AICO_ORG_AI_MANAGER_MAX_TOKENS: z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .max(Number.MAX_SAFE_INTEGER)
+        .default(0),
+      AICO_ORG_ASSISTANT_RUNS: z.boolean().default(false),
+      AICO_ORG_CLASSIFIER_APPROVAL_ID: z.string().trim().optional(),
+      AICO_ORG_CLASSIFIER_CREDENTIAL_REF: z.string().trim().optional(),
+      AICO_ORG_CLASSIFIER_DAILY_MICRO_USD: z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .max(Number.MAX_SAFE_INTEGER)
+        .default(0),
+      AICO_ORG_CLASSIFIER_ENABLED: z.boolean().default(false),
+      AICO_ORG_CLASSIFIER_MODEL_ENABLED: z.boolean().default(false),
+      AICO_ORG_FINANCIAL_MUTATIONS: z.boolean().default(false),
+      AICO_ORG_REPORTS_ENABLED: z.boolean().default(false),
       AICO_ORG_TEAM_ARCHIVE: z.boolean().default(false),
       AICO_ORG_USAGE_ATTRIBUTION: z.boolean().default(false),
+      AICO_ORG_WORKSPACE: z.boolean().default(false),
       AICO_BILLING_LEDGER_MODE: z.enum(['off', 'shadow', 'enforce']).default('off'),
       AICO_CONTROL_PLANE_SERVICE_TOKEN: z.string().optional(),
       AICO_CONTROL_PLANE_URL: z.string().url().optional(),
@@ -271,8 +318,21 @@ export const getAicoConfig = () => {
     },
     runtimeEnv: {
       AICO_ALLOW_TRIAL: process.env.AICO_ALLOW_TRIAL === '1',
+      AICO_ORG_AI_MANAGER_DAILY_MICRO_USD: process.env.AICO_ORG_AI_MANAGER_DAILY_MICRO_USD,
+      AICO_ORG_AI_MANAGER_DAILY_TOKENS: process.env.AICO_ORG_AI_MANAGER_DAILY_TOKENS,
+      AICO_ORG_AI_MANAGER_ENABLED: process.env.AICO_ORG_AI_MANAGER_ENABLED === '1',
+      AICO_ORG_AI_MANAGER_MAX_TOKENS: process.env.AICO_ORG_AI_MANAGER_MAX_TOKENS,
+      AICO_ORG_ASSISTANT_RUNS: process.env.AICO_ORG_ASSISTANT_RUNS === '1',
+      AICO_ORG_CLASSIFIER_APPROVAL_ID: process.env.AICO_ORG_CLASSIFIER_APPROVAL_ID,
+      AICO_ORG_CLASSIFIER_CREDENTIAL_REF: process.env.AICO_ORG_CLASSIFIER_CREDENTIAL_REF,
+      AICO_ORG_CLASSIFIER_DAILY_MICRO_USD: process.env.AICO_ORG_CLASSIFIER_DAILY_MICRO_USD,
+      AICO_ORG_CLASSIFIER_ENABLED: process.env.AICO_ORG_CLASSIFIER_ENABLED === '1',
+      AICO_ORG_CLASSIFIER_MODEL_ENABLED: process.env.AICO_ORG_CLASSIFIER_MODEL_ENABLED === '1',
+      AICO_ORG_FINANCIAL_MUTATIONS: process.env.AICO_ORG_FINANCIAL_MUTATIONS === '1',
+      AICO_ORG_REPORTS_ENABLED: process.env.AICO_ORG_REPORTS_ENABLED === '1',
       AICO_ORG_TEAM_ARCHIVE: process.env.AICO_ORG_TEAM_ARCHIVE === '1',
       AICO_ORG_USAGE_ATTRIBUTION: process.env.AICO_ORG_USAGE_ATTRIBUTION === '1',
+      AICO_ORG_WORKSPACE: process.env.AICO_ORG_WORKSPACE === '1',
       AICO_BILLING_LEDGER_MODE: process.env.AICO_BILLING_LEDGER_MODE || 'off',
       AICO_CONTROL_PLANE_SERVICE_TOKEN: process.env.AICO_CONTROL_PLANE_SERVICE_TOKEN,
       AICO_CONTROL_PLANE_URL: process.env.AICO_CONTROL_PLANE_URL,

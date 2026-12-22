@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { getTestDB } from '../../../core/getTestDB';
-import { organizationMembers } from '../../../schemas/aicoOrganization';
+import { organizationInvites, organizationMembers } from '../../../schemas/aicoOrganization';
 import { cleanupAicoTables, seedUsers } from '../../__tests__/aico.phase2.helpers';
 import { OrganizationModel } from '../../organization';
 
@@ -85,17 +85,15 @@ describe('team invitation lifecycle', () => {
   });
 });
 
-it('admits one concurrent claim and serializes a team move with archive', async () => {
+it('replays concurrent claims and serializes a team move with archive', async () => {
   const { id: orgId } = await model.createOrganization({ name: 'A', ownerUserId: owner });
   const { token } = await model.createInvite({ ...inviteData, orgId });
-  const claims = await Promise.allSettled(
+  const claims = await Promise.all(
     Array.from({ length: 8 }, () => model.acceptInvite({ userId, email, token })),
   );
-  const accepted = claims.filter((result) => result.status === 'fulfilled');
-  expect(accepted).toHaveLength(1);
-  for (const result of claims)
-    if (result.status === 'rejected') expect(result.reason.message).toBe('INVITE_NOT_PENDING');
-  const { member } = accepted[0].value;
+  const { member } = claims[0];
+  expect(claims).toEqual(Array.from({ length: 8 }, () => claims[0]));
+  expect(await model.listMembers(orgId)).toHaveLength(2);
   const { id: teamId } = await model.createTeam({ orgId, name: 'Moved' });
   const destinationTeamId = (await model.getDefaultTeam(orgId))!.id;
   const input = { orgId, actorUserId: owner, teamId };
@@ -106,4 +104,54 @@ it('admits one concurrent claim and serializes a team move with archive', async 
   expect(archive.status).toBe('fulfilled');
   if (move.status === 'rejected') expect(move.reason.message).toBe('TEAM_NOT_FOUND');
   expect((await model.getMemberTeam(member.id))?.id).toBe(destinationTeamId);
+});
+
+it.each(['funded', 'unfunded'] as const)(
+  'persists the %s result without granting credit twice',
+  async (funding) => {
+    const { id: orgId } = await model.createOrganization({ name: 'A', ownerUserId: owner });
+    if (funding === 'funded')
+      await model.addManualCredit({ orgId, amountToman: 500, amountMicroUsd: 1000 });
+    const { token } = await model.createInvite({
+      ...inviteData,
+      orgId,
+      promisedAmountMicroUsd: 100,
+      promisedPeriod: 'daily',
+    });
+    const input = { userId, email, token, fundingEnabled: true };
+    const claims = await Promise.all(Array.from({ length: 4 }, () => model.acceptInvite(input)));
+    expect(claims[0].funding).toBe(funding);
+    expect(claims).toEqual(Array.from({ length: 4 }, () => claims[0]));
+    expect(await model.acceptInvite({ ...input, fundingEnabled: false })).toEqual(claims[0]);
+    expect((await model.getById(orgId))?.walletBalanceMicroUsd).toBe(
+      funding === 'funded' ? 900 : 0,
+    );
+  },
+);
+
+it('rejects replay after the original membership generation ends', async () => {
+  const { id: orgId } = await model.createOrganization({ name: 'A', ownerUserId: owner });
+  const { token } = await model.createInvite({ ...inviteData, orgId });
+  const { member } = await model.acceptInvite({ email, userId, token });
+  await db
+    .update(organizationMembers)
+    .set({ status: 'left' })
+    .where(eq(organizationMembers.id, member.id));
+  await expect(model.acceptInvite({ email, userId, token })).rejects.toThrow('INVITE_NOT_PENDING');
+
+  const next = await model.createInvite({ ...inviteData, orgId });
+  const rejoined = await model.acceptInvite({ email, userId, token: next.token });
+  expect(rejoined.member.membershipGeneration).toBe(member.membershipGeneration + 1);
+  await expect(model.acceptInvite({ email, userId, token })).rejects.toThrow('INVITE_NOT_PENDING');
+});
+
+it('rejects replay for legacy acceptances without a recorded generation', async () => {
+  const { id: orgId } = await model.createOrganization({ name: 'A', ownerUserId: owner });
+  const { id, token } = await model.createInvite({ ...inviteData, orgId });
+  await model.acceptInvite({ email, userId, token });
+  await db
+    .update(organizationInvites)
+    .set({ acceptedMembershipGeneration: null })
+    .where(eq(organizationInvites.id, id));
+  await expect(model.acceptInvite({ email, userId, token })).rejects.toThrow('INVITE_NOT_PENDING');
 });

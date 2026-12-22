@@ -54,6 +54,25 @@ describe('mobile router parity with the desktop main area', () => {
     }
   });
 
+  it.each([
+    'overview',
+    'ai-manager',
+    'teams',
+    'teams/:teamId',
+    'members/:memberId',
+    'assistants',
+    'finance',
+    'settings',
+    'members',
+  ])('resolves only personal organization routes for %s', (segment) => {
+    const url = '/org/demo/' + segment.replace(/:[a-z]+/i, 'record');
+    for (const routes of [mainAreaMetaRoutes, mobileRoutes]) {
+      expect(resolvedPattern(routes, url)).toBe('org/:orgId/' + segment);
+      expect(resolvedPattern(routes, '/acme' + url)).not.toContain('org/:orgId/');
+      expect(resolvedPattern(routes, '/invite/sample')).toBe('invite/:token');
+    }
+  });
+
   it('covers a meaningful slice of the desktop tree', () => {
     expect(desktopUrls.length).toBeGreaterThan(150);
   });

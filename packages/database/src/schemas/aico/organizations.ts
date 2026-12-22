@@ -107,6 +107,14 @@ export const organizationInvites = pgTable(
     orgId: text('org_id')
       .references(() => organizations.id, { onDelete: 'cascade' })
       .notNull(),
+    assistantIds: text('assistant_ids').array(),
+    inviterGeneration: integer('inviter_generation'),
+    acceptedAt: timestamptz('accepted_at'),
+    acceptedFunding: text('accepted_funding', { enum: ['funded', 'unfunded'] }),
+    acceptedMembershipGeneration: integer('accepted_membership_generation'),
+    acceptedByUserId: text('accepted_by_user_id'),
+    promisedAmountMicroUsd: bigint('promised_amount_micro_usd', { mode: 'number' }),
+    promisedPeriod: text('promised_period'),
     targetTeamId: text('target_team_id'),
     /** phone | email | public_code — at least one identifier binding required at accept time */
     identifierType: text('identifier_type').notNull(),

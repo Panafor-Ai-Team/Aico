@@ -1,10 +1,13 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
 import type { ChatStreamPayload } from '@lobechat/model-runtime';
+import { AsyncTaskStatus, AsyncTaskType } from '@lobechat/types';
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
 import { OrganizationModel } from '@/database/models/organization';
+import { asyncTasks } from '@/database/schemas';
 import {
   memberBudgets,
   orgUsageEvents,
@@ -12,6 +15,7 @@ import {
   usageLogs,
 } from '@/database/schemas/aicoOrganization';
 
+import { reconcileVideoOutcomes } from '../../org/videoOutcomes';
 import { createProviderUsageHooks } from '../providerUsageHooks';
 
 const db = await getTestDB();
@@ -33,13 +37,21 @@ it('only logs the organization attempt, with no fake charge, personal links or d
   expect(
     createProviderUsageHooks(db, { ...base, billing: { source: 'personal' } }),
   ).toBeUndefined();
-  const hooks = createProviderUsageHooks(db, {
-    ...base,
-    billing: { source: 'organization', organizationId: orgId },
-    budgetId: budget.id,
-    orgMemberId: member.id,
-    orgId,
-  })!;
+  const [task] = await db
+    .insert(asyncTasks)
+    .values({ type: AsyncTaskType.VideoGeneration, userId, status: AsyncTaskStatus.Processing })
+    .returning();
+  const hooks = createProviderUsageHooks(
+    db,
+    {
+      ...base,
+      billing: { source: 'organization', organizationId: orgId },
+      budgetId: budget.id,
+      orgMemberId: member.id,
+      orgId,
+    },
+    task.id,
+  )!;
   const payload = {
     messages: [{ role: 'user', content: 'sensitive content' }],
     model: 'test',
@@ -69,6 +81,25 @@ it('only logs the organization attempt, with no fake charge, personal links or d
   const submission = (await db.select().from(orgUsageEvents)).find((e) => e.operation === 'video');
   expect(submission).toMatchObject({ completedAt: null, outcome: 'submitted' });
   expect(JSON.stringify(submission)).not.toContain('private');
+  await reconcileVideoOutcomes(db);
+  await db
+    .update(asyncTasks)
+    .set({ status: AsyncTaskStatus.Success })
+    .where(eq(asyncTasks.id, task.id));
+  await reconcileVideoOutcomes(db);
+  await db
+    .update(asyncTasks)
+    .set({ status: AsyncTaskStatus.Error })
+    .where(eq(asyncTasks.id, task.id));
+  await reconcileVideoOutcomes(db);
+  expect(
+    (
+      await db
+        .select()
+        .from(orgUsageEvents)
+        .where(eq(orgUsageEvents.operationId, 'video:' + task.id))
+    )[0],
+  ).toMatchObject({ outcome: 'completed', orgId, completedAt: expect.any(Date), usageLogId: null });
   expect(await db.select().from(usageHolds)).toEqual([]);
   expect(await db.select().from(usageLogs)).toEqual([]);
   expect(await db.select().from(memberBudgets)).toEqual([budget]);

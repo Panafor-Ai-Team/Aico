@@ -27,12 +27,13 @@ export async function readAuthorization(
   tx: Transaction,
   params: Pick<
     PlaceHoldParams,
-    'subject' | 'modelId' | 'requestedModelId' | 'billingSource' | 'operation'
+    'subject' | 'modelId' | 'requestedModelId' | 'billingSource' | 'operation' | 'orgAssistant'
   >,
 ) {
   const { subject } = params;
   if (subject.type === 'wallet') {
-    if (params.billingSource !== 'personal') throw new Error('INVALID_BILLING_SUBJECT');
+    if (params.orgAssistant || params.billingSource !== 'personal')
+      throw new Error('INVALID_BILLING_SUBJECT');
     return null;
   }
   if (params.billingSource !== 'organization') throw new Error('INVALID_BILLING_SUBJECT');
@@ -80,9 +81,30 @@ export async function readAuthorization(
       ),
     );
   if (!row) throw new Error('INVALID_BILLING_SUBJECT');
+  const assistant = params.orgAssistant;
+  if (assistant) {
+    if (
+      params.operation !== 'chat' ||
+      (params.requestedModelId ?? params.modelId) !== assistant.model ||
+      params.modelId !== assistant.model ||
+      assistant.memberId !== subject.orgMemberId ||
+      assistant.orgId !== subject.orgId ||
+      assistant.generation !== row.memberGeneration
+    )
+      throw new Error('ASSISTANT_UNAVAILABLE');
+    const { ensureAssistantAuthorization } = await import('./assistants');
+    await ensureAssistantAuthorization(tx, subject.userId, assistant);
+  }
   const authorizedAt = new Date(row.at);
   const requestedModelId = params.requestedModelId ?? params.modelId;
   return {
+    ...(assistant
+      ? {
+          assistantId: assistant.id,
+          assistantVersion: assistant.version,
+          workCategory: assistant.category,
+        }
+      : {}),
     authorizedAt,
     operation: params.operation,
     requestedModelId,
@@ -103,10 +125,12 @@ export async function recordAuthorization(
   subject: HoldSubject,
   snapshot: NonNullable<Awaited<ReturnType<typeof readAuthorization>>>,
   mode: 'shadow' | 'enforce',
+  videoTaskId?: string,
 ) {
   if (subject.type !== 'budget') throw new Error('INVALID_BILLING_SUBJECT');
   await tx.insert(orgUsageEvents).values({
-    operationId: 'hold:' + holdId,
+    operationId:
+      videoTaskId && snapshot.operation === 'video' ? 'video:' + videoTaskId : 'hold:' + holdId,
     holdId,
     mode,
     orgId: subject.orgId,

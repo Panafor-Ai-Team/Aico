@@ -9,6 +9,7 @@ import {
   NavSideBarSkeleton,
 } from './components/SideBarSkeleton';
 import { NAV_PANEL_RIGHT_DRAWER_ID } from './constants';
+import { useOrgDrawer } from './orgDrawer';
 import { getNavPanelRegistrySnapshot, subscribeNavPanelRegistry } from './registry';
 import { useActiveNavKey } from './useActiveNavKey';
 
@@ -18,6 +19,7 @@ const NavPanelFallback = memo<{ navKey: string }>(({ navKey }) => (
 
 const NavPanel = memo(() => {
   const activeNavKey = useActiveNavKey();
+  const drawer = useOrgDrawer(activeNavKey);
   const getActiveContent = () => getNavPanelRegistrySnapshot().get(activeNavKey);
   const registeredContent = useSyncExternalStore(
     subscribeNavPanelRegistry,
@@ -36,7 +38,7 @@ const NavPanel = memo(() => {
 
   return (
     <>
-      <NavPanelDraggable activeContent={activeContent} homeContent={homeContent} />
+      {!drawer && <NavPanelDraggable activeContent={activeContent} homeContent={homeContent} />}
       <div
         id={NAV_PANEL_RIGHT_DRAWER_ID}
         style={{

@@ -24,6 +24,7 @@ import { isManagedKeyCapacityError } from '@/server/services/managedProvider/che
 
 import { type AicoBillingContext, parseAicoBillingContext } from './billingContext';
 import type { LedgerGate } from './ledger/gate';
+import { issueQuotaFailure, type QuotaSubject } from './org/quotaFailure';
 
 /** Optional repair hook — chat path may lazy-provision a missing managed key. */
 export type AicoManagedKeyRepair = {
@@ -40,11 +41,29 @@ export class AicoManagedPolicyError extends Error {
   errorType: ErrorType;
   code: string;
 
-  constructor(code: string, errorType: ErrorType = ChatErrorType.InvalidUserKey) {
+  // Keep the opaque failure reference out of error logging and general JSON
+  // serialization. Only the task and chat error adapters persist it.
+  #failure?: ReturnType<typeof issueQuotaFailure>;
+  get quotaFailure() {
+    return this.#failure;
+  }
+  get provider() {
+    return this.#failure ? MANAGED_PROVIDER_ID : undefined;
+  }
+  get _responseBody() {
+    return this.#failure ? { error: this.code, quotaFailure: this.#failure } : undefined;
+  }
+
+  constructor(
+    code: string,
+    errorType: ErrorType = ChatErrorType.InvalidUserKey,
+    subject?: QuotaSubject,
+  ) {
     super(code);
     this.name = 'AicoManagedPolicyError';
     this.code = code;
     this.errorType = errorType;
+    if (subject && aicoEnv.AICO_ORG_WORKSPACE) this.#failure = issueQuotaFailure(subject, code);
   }
 }
 
@@ -66,6 +85,7 @@ export interface ManagedExecutionContext {
   apiKey: string;
   billing: AicoBillingContext;
   budgetId?: string;
+  memberGeneration?: number;
   modelId?: string;
   orgId?: string;
   orgMemberId?: string;
@@ -291,9 +311,19 @@ export class AicoManagedPolicy {
       throw new AicoManagedPolicyError('ORG_MEMBERSHIP_REQUIRED', ChatErrorType.Forbidden);
     }
 
+    const subject = {
+      userId: params.userId,
+      orgId: org.id,
+      memberId: me.id,
+      generation: me.membershipGeneration,
+    };
     let budget = await this.orgModel.getMemberBudget(me.id);
     if (!budget) {
-      throw new AicoManagedPolicyError('MEMBER_BUDGET_NOT_ALLOCATED', ChatErrorType.InvalidUserKey);
+      throw new AicoManagedPolicyError(
+        'MEMBER_BUDGET_NOT_ALLOCATED',
+        ChatErrorType.InvalidUserKey,
+        subject,
+      );
     }
     // Before `isActive`: a failed renewal also deactivates the budget, and
     // reporting that as "inactive" hides the fixable cause.
@@ -308,7 +338,11 @@ export class AicoManagedPolicy {
     }
     const held = authoritative ? Math.max(0, Number(budget.heldMicroUsd ?? 0)) : 0;
     if (cycleRemainingMicroUsd(budget) - held <= 0) {
-      throw new AicoManagedPolicyError('MEMBER_BUDGET_UNFUNDED', ChatErrorType.InvalidUserKey);
+      throw new AicoManagedPolicyError(
+        'MEMBER_BUDGET_UNFUNDED',
+        ChatErrorType.InvalidUserKey,
+        subject,
+      );
     }
 
     const budgetKeyUsable = (row: typeof budget) =>
@@ -346,6 +380,7 @@ export class AicoManagedPolicy {
       modelId: params.modelId,
       orgId: org.id,
       orgMemberId: me.id,
+      memberGeneration: me.membershipGeneration,
       userId: params.userId,
     };
   };

@@ -1,0 +1,209 @@
+import { Flexbox, Input, Select, Text } from '@lobehub/ui';
+import { useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { presentInviteLink } from '@/features/OrgAdmin/InviteLinkModal';
+import { isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
+import { useClientDataSWR } from '@/libs/swr';
+import { lambdaClient } from '@/libs/trpc/client';
+
+import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
+import { localDate, parseAmount, usd } from './policy';
+import type { Period, WorkspaceProps } from './types';
+
+const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: string }) => {
+  const { t } = useTranslation('aico');
+  const [identifierType, setType] = useState<'email' | 'phone'>('email');
+  const [identifier, setIdentifier] = useState('');
+  const [role, setRole] = useState<'admin' | 'member'>('member');
+  const teams = data.teams.filter((row) => data.manager || data.managedTeamIds.includes(row.id));
+  const [team, setTeam] = useState(
+    teamId ?? teams.find((row) => row.isDefault)?.id ?? teams[0]?.id,
+  );
+  const [raw, setRaw] = useState('');
+  const [period, setPeriod] = useState<Period>('monthly');
+  const [assigned, setAssigned] = useState<string[]>([]);
+  const library = useClientDataSWR(
+    data.manager && data.assistantsEnabled
+      ? ['org-invite-library', orgId, data.id, data.generation]
+      : null,
+    () => lambdaClient.organization.listOrgAssistantLibrary.query({ orgId }),
+    { keepPreviousData: false },
+  );
+  const assistants = library.data?.assistants.filter((row) => row.status === 'active') ?? [];
+  const amount = raw ? parseAmount(raw) : 0;
+  const phone = identifierType === 'phone';
+  const valid = phone
+    ? isValidIranianPhoneNumber(identifier.trim())
+    : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim());
+  return (
+    <Panel title={t('org.invite.title')}>
+      <Select
+        label={t('org.invite.type')}
+        value={identifierType}
+        options={[
+          { label: t('org.invite.email'), value: 'email' },
+          { label: t('org.invite.phone'), value: 'phone' },
+        ]}
+        onChange={setType}
+      />
+      <Input
+        aria-label={t('org.invite.value')}
+        dir="ltr"
+        maxLength={200}
+        placeholder={t(phone ? 'org.invite.phonePlaceholder' : 'org.invite.emailPlaceholder')}
+        type={phone ? 'tel' : 'email'}
+        value={identifier}
+        onChange={(event) => setIdentifier(event.target.value)}
+      />
+      {identifier && !valid && (
+        <Text role="alert" type="danger">
+          {t(phone ? 'org.invite.invalidPhone' : 'workspace.invalidEmail')}
+        </Text>
+      )}
+      {data.manager && (
+        <Select
+          label={t('org.invite.role')}
+          value={role}
+          options={[
+            { label: t('org.role.member'), value: 'member' },
+            { label: t('org.role.admin'), value: 'admin' },
+          ]}
+          onChange={setRole}
+        />
+      )}
+      <Select
+        showSearch
+        label={t('org.team')}
+        options={teams.map((row) => ({ label: row.name, value: row.id }))}
+        value={team}
+        onChange={setTeam}
+      />
+      {data.manager && data.fundingEnabled && (
+        <>
+          <AmountInput label={t('workspace.promise')} value={raw} onChange={setRaw} />
+          {!!amount && <PeriodInput value={period} onChange={setPeriod} />}
+          <Text type="secondary">{t('workspace.promiseHint')}</Text>
+        </>
+      )}
+      {data.manager && data.assistantsEnabled && (
+        <>
+          {library.error ? (
+            <Failure retry={library.mutate} />
+          ) : (
+            assistants.length > 0 && (
+              <Select
+                showSearch
+                label={t('workspace.assistants')}
+                mode="multiple"
+                value={assigned}
+                options={assistants.map((row) => ({
+                  label: row.name,
+                  value: row.id,
+                  disabled: assigned.length >= 20 && !assigned.includes(row.id),
+                }))}
+                onChange={(value) => setAssigned(value ?? [])}
+              />
+            )
+          )}
+        </>
+      )}
+      <Action
+        primary
+        refresh={refresh}
+        action={async () => {
+          const result = await lambdaClient.organization.inviteMember.mutate({
+            identifierType,
+            identifierValue: identifier.trim(),
+            orgId,
+            role,
+            targetTeamId: team,
+            promisedAmountMicroUsd: amount || undefined,
+            promisedPeriod: amount ? period : undefined,
+            assistantIds: assigned.length ? assigned : undefined,
+          });
+          presentInviteLink(result.inviteUrl);
+          setIdentifier('');
+          setAssigned([]);
+          setRole('member');
+          setRaw('');
+        }}
+        disabled={
+          !valid ||
+          !teams.some((row) => row.id === team) ||
+          amount === undefined ||
+          assigned.some((id) => !assistants.some((row) => row.id === id))
+        }
+      >
+        {t('org.invite.submit')}
+      </Action>
+    </Panel>
+  );
+};
+
+export const Invitations = ({
+  tab,
+  ...props
+}: WorkspaceProps & { tab: string; teamId?: string }) => {
+  const { t, i18n } = useTranslation('aico');
+  const { orgId, data } = props;
+  const roster = useClientDataSWR(
+    tab === 'pending' ? ['org-pending', orgId, data.id, data.generation] : null,
+    () => lambdaClient.organization.listMembers.query({ orgId }),
+    { keepPreviousData: false, focusThrottleInterval: 0 },
+  );
+  if (tab === 'invite') return <Invite {...props} />;
+  if (roster.error) return <Failure retry={roster.mutate} />;
+  if (!roster.data) return <Text>{t('org.loading')}</Text>;
+  return (
+    <Panel title={t('org.pendingInvites')}>
+      <Directory
+        empty={t('workspace.noInvites')}
+        search={(row) => [row.identifierValue, row.teamName].join(' ')}
+        render={(row) => (
+          <Flexbox gap={8}>
+            <Text strong>
+              <bdi>{row.identifierValue}</bdi> · {row.teamName ?? t('org.unspecifiedTeam')}
+            </Text>
+            <Text>{t('invite.expires', { date: localDate(row.expiresAt, i18n.language) })}</Text>
+            {!!row.promisedAmountMicroUsd && (
+              <Text>
+                {t('workspace.promise')} · {usd(row.promisedAmountMicroUsd, i18n.language)}
+              </Text>
+            )}
+            <Flexbox horizontal align="start" gap={12} wrap="wrap">
+              <Action
+                action={async () =>
+                  presentInviteLink(
+                    (
+                      await lambdaClient.organization.getInviteLink.query({
+                        inviteId: row.id,
+                        orgId,
+                      })
+                    ).inviteUrl,
+                  )
+                }
+              >
+                {t('org.invite.showLink')}
+              </Action>
+              <Action
+                danger
+                confirmation={t('workspace.revokeInvite', { name: row.identifierValue })}
+                refresh={roster.mutate}
+                success={t('org.invite.revoked')}
+                action={() =>
+                  lambdaClient.organization.revokeInvite.mutate({ inviteId: row.id, orgId })
+                }
+              >
+                {t('org.revoke')}
+              </Action>
+            </Flexbox>
+          </Flexbox>
+        )}
+        rows={roster.data.invites.filter(
+          (row) => !props.teamId || row.targetTeamId === props.teamId,
+        )}
+      />
+    </Panel>
+  );
+};

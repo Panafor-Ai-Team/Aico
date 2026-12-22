@@ -4,12 +4,13 @@ import { getTestDB } from '@lobechat/database/test-utils';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
-import { OrganizationModel } from '@/database/models/organization';
-import { memberBudgets, userWallets } from '@/database/schemas/aicoOrganization';
+import { OrganizationModel, reclaimSnapshotOf } from '@/database/models/organization';
+import { memberBudgets, organizations, userWallets } from '@/database/schemas/aicoOrganization';
 import { billedUsageFromCapacity } from '@/database/utils/aicoMoney';
 import { KeyVaultsGateKeeper } from '@/server/modules/KeyVaultsEncrypt';
 import type { ManagedProviderClient } from '@/server/services/managedProvider';
 
+import { reconcileKeyEffect } from './keyGrant';
 import { AicoOpenRouterKeyService } from './keyService';
 
 vi.hoisted(() => {
@@ -183,6 +184,91 @@ describe('AicoOpenRouterKeyService under the authoritative ledger', () => {
       remainingMicroUsd: 550_000,
       usageMicroUsd: 500_000,
     });
+    expect(provider.updateKey).not.toHaveBeenCalled();
+    expect(provider.getKey).not.toHaveBeenCalled();
+  });
+
+  it('queues the current revision if a delayed freeze overtakes a same-key grant', async () => {
+    provider.capabilities.updateLimit = true;
+    provider.capabilities.readKeyBySecret = false;
+    const params = await seedBudget({
+      openrouterKeyId: 'cvc_m',
+      managedKeyProviderId: 'cheapvibecode',
+      grantRevision: 2,
+    });
+    const budget = await new OrganizationModel(db).getMemberBudgetForOrg(params);
+    provider.updateKey.mockImplementationOnce(async () => {
+      await db.update(memberBudgets).set({ grantRevision: 3 });
+    });
+    await keys.reclaimMemberKey({ ...params, expected: reclaimSnapshotOf(budget!) });
+    expect(provider.updateKey).toHaveBeenCalledOnce();
+    expect(await db.query.aicoKeyOutbox.findMany()).toMatchObject([
+      {
+        ...params,
+        action: 'sync_member_key',
+        payload: { budgetId: budget!.id, revision: 3, generation: 1 },
+      },
+    ]);
+  });
+
+  it('repairs a reactivation that overtakes the final freeze', async () => {
+    const params = await seedBudget({ openrouterKeyId: 'cvc_m' });
+    const original = (await new OrganizationModel(db).getMemberBudgetForOrg(params))!;
+    await db.update(organizations).set({ status: 'suspended' });
+    const freeze = vi.fn(async () => {
+      await db.update(organizations).set({ status: 'active' });
+    });
+    await reconcileKeyEffect(db, original, freeze);
+    expect(freeze).toHaveBeenCalledOnce();
+    expect(await db.query.aicoKeyOutbox.findMany()).toMatchObject([
+      {
+        ...params,
+        action: 'sync_member_key',
+        payload: { budgetId: original.id, revision: original.grantRevision },
+      },
+    ]);
+  });
+
+  it('does not publish a mint completed after the organization was deleted', async () => {
+    const params = await seedBudget({ reservedMicroUsd: 1000000 });
+    const model = new OrganizationModel(db);
+    const original = (await model.getMemberBudgetForOrg(params))!;
+    await model.softDeleteOrganization({
+      orgId: params.orgId,
+      confirmName: 'Ledger Keys Org',
+      createdByUserId: userId,
+    });
+    const saved = await model.updateMemberOpenRouterKey({
+      original,
+      orgMemberId: params.orgMemberId,
+      keyId: 'late',
+      ciphertext: 'test',
+    });
+    expect(saved).toBeUndefined();
+    expect((await model.getMemberBudgetForOrg(params))?.openrouterKeyId).toBeNull();
+    expect(await db.query.aicoKeyOutbox.findMany()).toMatchObject([
+      {
+        ...params,
+        action: 'reclaim_member',
+        payload: { reason: 'org_deleted', expected: { openrouterKeyId: null } },
+      },
+    ]);
+  });
+
+  it('rejects a stale reclaim before touching the replacement credential', async () => {
+    const params = await seedBudget({ openrouterKeyId: 'new-key', grantRevision: 3 });
+    const budget = await new OrganizationModel(db).getMemberBudgetForOrg(params);
+    const snapshot = reclaimSnapshotOf(budget!);
+    for (const stale of [
+      { grantRevision: 2 },
+      { openrouterKeyId: 'old-key' },
+      { budgetId: 'other' },
+      { issuer: 'other' },
+    ]) {
+      await expect(
+        keys.reclaimMemberKey({ ...params, expected: { ...snapshot, ...stale } }),
+      ).rejects.toThrow('BUDGET_CHANGED_DURING_RECLAIM');
+    }
     expect(provider.updateKey).not.toHaveBeenCalled();
     expect(provider.getKey).not.toHaveBeenCalled();
   });

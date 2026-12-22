@@ -43,6 +43,10 @@ vi.mock('@/server/services/sms', () => ({
 const h = vi.hoisted(() => ({
   sendMail: vi.fn().mockResolvedValue(undefined),
   archive: false,
+  workspace: false,
+  financialMutations: false,
+  paused: false,
+  assistants: false,
   authoritative: false,
   ensureMemberKey: vi.fn(),
   reclaimMemberKey: vi.fn(),
@@ -55,6 +59,18 @@ vi.mock('@/envs/aico', async (importOriginal) => {
     ...mod,
     aicoEnv: {
       ...mod.aicoEnv,
+      get AICO_ORG_WORKSPACE() {
+        return h.workspace;
+      },
+      get AICO_ORG_FINANCIAL_MUTATIONS() {
+        return h.financialMutations;
+      },
+      get AICO_ORG_USAGE_ATTRIBUTION() {
+        return h.assistants;
+      },
+      get AICO_ORG_ASSISTANT_RUNS() {
+        return h.assistants;
+      },
       get AICO_ORG_TEAM_ARCHIVE() {
         return h.archive;
       },
@@ -68,7 +84,7 @@ vi.mock('@/server/services/aico/ledger/config', () => ({
 
 vi.mock('@/server/services/aico/ledger/state', () => ({
   isLedgerAuthoritative: async () => h.authoritative,
-  isLedgerPaused: async () => false,
+  isLedgerPaused: async () => h.paused,
 }));
 
 vi.mock('@/server/services/openrouter/keyService', () => ({
@@ -84,6 +100,10 @@ const usd = (n: number) => Math.round(n * 1_000_000);
 
 beforeEach(async () => {
   h.archive = false;
+  h.workspace = false;
+  h.financialMutations = false;
+  h.paused = false;
+  h.assistants = false;
   h.authoritative = false;
   h.shared = false;
   h.ensureMemberKey.mockReset().mockResolvedValue({ created: false, keyId: null });
@@ -489,6 +509,7 @@ it('only accepts explicit archive RPCs and preserves the default team', async ()
   });
   expect(await caller.listTeams({ orgId })).toHaveLength(2);
   h.archive = false;
+  h.workspace = false;
   await expect(caller.archiveTeam({ orgId, teamId, destinationTeamId })).rejects.toMatchObject({
     code: 'FORBIDDEN',
   });
@@ -545,4 +566,162 @@ it('scopes personal quota to the active actor, excluding future prepayments and 
   await model.setOrganizationStatus(orgId, 'active');
   await model.removeMember({ orgId, memberId: member.id });
   await expect(self.getMyQuota({ orgId })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+it('scopes the organization picker and enforces delegated removal from a fresh assignment', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Roles' });
+  await seedUsers(
+    testDB,
+    ['lead', 'member', 'stranger'].map((id) => ({ id, email: id + '@example.com' })),
+  );
+  const lead = await model.assignManager({ orgId, role: 'member', userId: 'lead' });
+  const target = await model.assignManager({ orgId, role: 'member', userId: 'member' });
+  const teamId = (await model.getDefaultTeam(orgId))!.id;
+  const as = (id: string) => organizationRouter.createCaller(createTestContext(id));
+  const owner = as(ownerId);
+  const reviewer = as('lead');
+  expect(await reviewer.workspace({ orgId })).toBeNull();
+  const [mine] = await reviewer.getMine();
+  expect(mine).not.toHaveProperty('walletBalanceMicroUsd');
+  expect(mine).not.toHaveProperty('alertSettings');
+  h.workspace = true;
+  const removal = {
+    orgId,
+    memberId: target.id,
+    generation: target.membershipGeneration,
+    confirm: true,
+  } as const;
+  await expect(reviewer.removeWorkspaceMember(removal)).rejects.toThrow();
+  await expect(as('stranger').workspace({ orgId })).rejects.toThrow();
+  const assignment = { orgId, teamId, memberId: lead.id, generation: lead.membershipGeneration };
+  await owner.setTeamAdmin({ ...assignment, enabled: true });
+  expect((await reviewer.workspace({ orgId }))?.wallet).toBeNull();
+  await expect(reviewer.removeWorkspaceMember({ ...removal, memberId: lead.id })).rejects.toThrow();
+  await owner.setTeamAdmin({ ...assignment, enabled: false });
+  await expect(reviewer.removeWorkspaceMember(removal)).rejects.toThrow();
+  await owner.setTeamAdmin({ ...assignment, enabled: true });
+  expect((await reviewer.removeWorkspaceMember(removal)).status).toBe('left');
+  expect(await testDB.select().from(aicoKeyOutbox)).toHaveLength(0);
+});
+
+it('does not lower invite identity requirements on a feature rollback', async () => {
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Verify' });
+  const email = 'unverified@example.com';
+  await testDB.insert(users).values({ id: 'unverified', email, emailVerified: false });
+  h.workspace = true;
+  const invite = await model.createInvite({
+    orgId,
+    role: 'admin',
+    invitedByUserId: ownerId,
+    identifierType: 'email',
+    identifierValue: email,
+  });
+  const caller = organizationRouter.createCaller(createTestContext('unverified'));
+  h.workspace = false;
+  await expect(caller.acceptInvite({ token: invite.token })).rejects.toThrow(
+    'INVITE_IDENTIFIER_MISMATCH',
+  );
+  expect((await model.getInviteByToken(invite.token))?.status).toBe('pending');
+  await testDB.update(users).set({ emailVerified: true }).where(eq(users.id, 'unverified'));
+  expect((await caller.acceptInvite({ token: invite.token })).member.role).toBe('admin');
+});
+
+it('keeps workspace access and assistant runs independent of financial mutations', async () => {
+  h.workspace = true;
+  h.authoritative = true;
+  h.assistants = true;
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Rollout' });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const edit = { orgId, memberIds: ['target'], amount: 100, period: 'weekly' as const };
+  const uuid = '450970f0-01cb-41b2-9709-9c684b8ea80e';
+  expect(await owner.workspace({ orgId })).toMatchObject({
+    fundingEnabled: false,
+    assistantsEnabled: true,
+  });
+  const disabled = { code: 'FORBIDDEN', message: 'FUNDING_DISABLED' };
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject(disabled);
+  await expect(
+    owner.decideQuota({ orgId, requestId: uuid, decision: 'approve' }),
+  ).rejects.toMatchObject(disabled);
+  await expect(owner.previewWorkspaceEdit(edit)).rejects.toMatchObject(disabled);
+  await expect(owner.applyWorkspaceEdit({ ...edit, preview: uuid })).rejects.toMatchObject(
+    disabled,
+  );
+  h.financialMutations = true;
+  h.paused = true;
+  expect(await owner.workspace({ orgId })).toMatchObject({
+    fundingEnabled: false,
+    assistantsEnabled: false,
+  });
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+  h.paused = false;
+  h.authoritative = false;
+  expect((await owner.workspace({ orgId }))?.fundingEnabled).toBe(false);
+  await expect(owner.requestQuota({ orgId })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+  h.authoritative = true;
+  expect((await owner.workspace({ orgId }))?.fundingEnabled).toBe(true);
+  await owner.requestQuota({ orgId });
+  expect((await owner.workspace({ orgId }))?.requests).toHaveLength(1);
+});
+
+it('blocks funded invite writes on rollback without consuming the promise or blocking plain invites', async () => {
+  h.workspace = true;
+  h.authoritative = true;
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Invites' });
+  const owner = organizationRouter.createCaller(createTestContext(ownerId));
+  const email = 'promised@example.org';
+  await testDB.insert(users).values([
+    { id: 'promised', email, emailVerified: true },
+    { id: 'plain', email: 'plain@example.org', emailVerified: true },
+  ]);
+  const invite = {
+    orgId,
+    email,
+    role: 'member',
+    promisedPeriod: 'monthly',
+    promisedAmountMicroUsd: 300,
+  } as const;
+  await expect(owner.inviteMember(invite)).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  const plain = await owner.inviteMember({ orgId, email: 'plain@example.org', role: 'member' });
+  const recipient = organizationRouter.createCaller(createTestContext('plain'));
+  const plainToken = { token: plain.inviteUrl.split('/invite/').at(-1)! };
+  expect((await recipient.getInvitePreview(plainToken)).fundingPaused).toBe(false);
+  expect((await recipient.acceptInvite(plainToken)).orgId).toBe(orgId);
+  h.financialMutations = true;
+  const issued = await owner.inviteMember(invite);
+  const input = { token: issued.inviteUrl.split('/invite/').at(-1)! };
+  const promised = organizationRouter.createCaller(createTestContext('promised'));
+  expect((await promised.getInvitePreview(input)).fundingPaused).toBe(false);
+  h.financialMutations = false;
+  expect(await promised.getInvitePreview(input)).toMatchObject({
+    fundingPaused: true,
+    promisedAmountMicroUsd: 300,
+    promisedPeriod: 'monthly',
+  });
+  await expect(promised.acceptInvite(input)).rejects.toThrow('INVITE_DISABLED');
+  expect((await model.getInviteByToken(input.token))?.status).toBe('pending');
+  expect((await model.listMembers(orgId)).some((row) => row.userId === 'promised')).toBe(false);
+  h.financialMutations = true;
+  h.paused = true;
+  await expect(promised.acceptInvite(input)).rejects.toThrow('INVITE_DISABLED');
+  h.paused = false;
+  await model.addManualCredit({
+    amountMicroUsd: usd(5),
+    amountToman: 250_000,
+    createdByUserId: ownerId,
+    description: 'fund invite',
+    fxRateTomanPerUsd: 50_000,
+    orgId,
+    type: 'topup',
+  });
+  expect((await promised.acceptInvite(input)).funding).toBe('funded');
+  expect((await model.getById(orgId))?.walletBalanceMicroUsd).toBe(usd(5) - 300);
 });

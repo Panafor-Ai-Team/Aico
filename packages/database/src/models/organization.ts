@@ -2,6 +2,7 @@ import { DEFAULT_MODEL } from '@lobechat/business-const';
 import { and, count, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import {
+  aicoKeyOutbox,
   aicoRenewalBatches,
   aicoUserPublicIds,
   type MemberBudgetItem,
@@ -28,9 +29,6 @@ import {
   type BudgetPeriod,
   currentCycleLimitMicroUsd,
   cycleRemainingMicroUsd,
-  isBudgetPeriod,
-  isProductBudgetPeriod,
-  periodToOpenRouterLimitReset,
   renewalDebit,
 } from '../utils/aicoMoney';
 import { randomSlug } from '../utils/idGenerator';
@@ -40,7 +38,10 @@ import {
   upgradeTeamDefaults,
 } from '../utils/teamModelDefaults';
 import { measuredCostSql } from './aicoUsageLedger';
-import { claimInvite } from './organization/invitations';
+import { allocate, DAY_MS, isUniqueConstraintViolation } from './organization/allocation';
+import { validateInvitedAssistants } from './organization/assistants';
+import { closeCycle } from './organization/governance';
+import { claimInvite, readAcceptedInvite, requireInviter } from './organization/invitations';
 import {
   type ArchiveInput,
   archiveTeam,
@@ -58,6 +59,9 @@ export type InviteIdentifierType = 'email' | 'phone' | 'public_user_id';
 
 /** The member budget a reclaim figure was read against (N4). */
 export interface ReclaimBudgetSnapshot {
+  budgetId?: string;
+  grantRevision?: number;
+  issuer?: string | null;
   ledgerEpoch: number;
   openrouterKeyId: string | null;
   pendingPeriodAmountMicroUsd: number;
@@ -65,6 +69,9 @@ export interface ReclaimBudgetSnapshot {
 }
 
 type ReclaimBudgetFields = {
+  id?: string;
+  grantRevision?: number;
+  managedKeyProviderId?: string | null;
   ledgerEpoch?: number | null;
   openrouterKeyId?: string | null;
   pendingPeriodAmountMicroUsd?: number | null;
@@ -73,6 +80,9 @@ type ReclaimBudgetFields = {
 
 /** The reclaim-relevant view of a member budget (N4). */
 export const reclaimSnapshotOf = (budget: ReclaimBudgetFields): ReclaimBudgetSnapshot => ({
+  budgetId: budget.id,
+  grantRevision: budget.grantRevision,
+  issuer: budget.managedKeyProviderId ?? null,
   ledgerEpoch: Number(budget.ledgerEpoch ?? 0),
   openrouterKeyId: budget.openrouterKeyId ?? null,
   pendingPeriodAmountMicroUsd: Number(budget.pendingPeriodAmountMicroUsd ?? 0),
@@ -91,7 +101,18 @@ export const parseReclaimSnapshot = (value: unknown): ReclaimBudgetSnapshot | un
   ) {
     return undefined;
   }
+  const identity =
+    typeof v.budgetId === 'string' &&
+    v.budgetId.length &&
+    typeof v.grantRevision === 'number' &&
+    Number.isSafeInteger(v.grantRevision) &&
+    v.grantRevision >= 0 &&
+    (v.issuer === null || typeof v.issuer === 'string')
+      ? { budgetId: v.budgetId, grantRevision: v.grantRevision, issuer: v.issuer }
+      : undefined;
+  if (!identity && ('budgetId' in v || 'grantRevision' in v || 'issuer' in v)) return undefined;
   return {
+    ...identity,
     ledgerEpoch: v.ledgerEpoch,
     openrouterKeyId: v.openrouterKeyId,
     pendingPeriodAmountMicroUsd: v.pendingPeriodAmountMicroUsd,
@@ -100,6 +121,10 @@ export const parseReclaimSnapshot = (value: unknown): ReclaimBudgetSnapshot | un
 };
 
 export const reclaimSnapshotsEqual = (a: ReclaimBudgetSnapshot, b: ReclaimBudgetSnapshot) =>
+  // Pre-expansion sweeps predate grant revisions. Only untouched rows qualify.
+  (a.budgetId === undefined
+    ? (b.grantRevision ?? 0) === 0
+    : a.budgetId === b.budgetId && a.grantRevision === b.grantRevision && a.issuer === b.issuer) &&
   a.ledgerEpoch === b.ledgerEpoch &&
   a.openrouterKeyId === b.openrouterKeyId &&
   a.periodAmountMicroUsd === b.periodAmountMicroUsd &&
@@ -151,80 +176,6 @@ export const seedDefaultTeamModels = async (
       })),
     )
     .returning();
-};
-
-/**
- * Postgres unique_violation. Drizzle wraps driver errors in a `Failed query:`
- * Error and hangs the original off `cause`, so the code is not always on the
- * error we are handed.
- */
-const isUniqueConstraintViolation = (error: unknown): boolean => {
-  let current = error;
-  for (let depth = 0; current && typeof current === 'object' && depth < 5; depth += 1) {
-    if ((current as { code?: string }).code === '23505') return true;
-    current = (current as { cause?: unknown }).cause;
-  }
-  return false;
-};
-
-/**
- * UTC period-window computation — intentionally duplicated (not imported)
- * from `apps/server/src/services/aico/periodBoundaries.ts`: the database
- * package cannot depend on app-level server code. Keep this in lockstep with
- * that file. OpenRouter resets periodic key limits at midnight UTC
- * (weeks = Monday 00:00 UTC → Sunday) — never Iran-local midnight.
- */
-const HOUR_MS = 60 * 60 * 1000;
-const DAY_MS = 24 * HOUR_MS;
-
-const startOfUtcDay = (d: Date): Date =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 0, 0, 0, 0));
-
-const startOfUtcWeekMonday = (d: Date): Date => {
-  const day = startOfUtcDay(d);
-  const mondayOffset = (day.getUTCDay() + 6) % 7;
-  return new Date(day.getTime() - mondayOffset * DAY_MS);
-};
-
-const startOfUtcMonth = (d: Date): Date =>
-  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1, 0, 0, 0, 0));
-
-interface PeriodWindow {
-  end: Date;
-  nextRenewalAt: Date;
-  start: Date;
-}
-
-const computePeriodWindow = (period: BudgetPeriod, now = new Date()): PeriodWindow => {
-  switch (period) {
-    case 'daily': {
-      const start = startOfUtcDay(now);
-      const end = new Date(start.getTime() + DAY_MS);
-      return { end, nextRenewalAt: end, start };
-    }
-    case 'weekly': {
-      const start = startOfUtcWeekMonday(now);
-      const end = new Date(start.getTime() + 7 * DAY_MS);
-      return { end, nextRenewalAt: end, start };
-    }
-    case 'monthly': {
-      const start = startOfUtcMonth(now);
-      const end = new Date(
-        Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1, 0, 0, 0, 0),
-      );
-      return { end, nextRenewalAt: end, start };
-    }
-    case 'total': {
-      // No automatic reset — treat as open-ended until manually settled/revoked.
-      const start = now;
-      const end = new Date(Date.UTC(9999, 0, 1, 0, 0, 0, 0));
-      return { end, nextRenewalAt: end, start };
-    }
-    default: {
-      const _exhaustive: never = period;
-      throw new Error(`UNKNOWN_PERIOD:${_exhaustive}`);
-    }
-  }
 };
 
 export class OrganizationModel {
@@ -295,6 +246,8 @@ export class OrganizationModel {
           .insert(organizations)
           .values({
             name: params.name.trim(),
+            reportingTimeZone: 'Asia/Tehran',
+            reportingTimeZoneVersion: 1,
             ownerUserId: params.ownerUserId,
             slug,
           } satisfies NewOrganization)
@@ -452,8 +405,8 @@ export class OrganizationModel {
    *
    * Side effects inside the transaction: revoke pending invites, mark all
    * active/revocation_pending members as `left`, zero the wallet, suffix the
-   * slug, set `status: 'deleted'`. Caller should disable OpenRouter keys /
-   * enqueue reclaim.
+   * slug, set `status: 'deleted'`. Enqueue reclaim here so a failed provider
+   * disable or a process crash cannot lose the recovery work.
    */
   softDeleteOrganization = async (params: {
     confirmName: string;
@@ -469,6 +422,7 @@ export class OrganizationModel {
     organization: OrganizationItem;
   }> => {
     return this.db.transaction(async (tx) => {
+      await lockAdministration(tx, params.orgId);
       // D1: lock the org row. The balance read here is forfeited and then set
       // to 0; unlocked, a credit committed in between was zeroed with no ledger
       // row, and two deletes could both pass the status check.
@@ -480,6 +434,8 @@ export class OrganizationModel {
         .for('update');
       if (!org) throw new Error('ORG_NOT_FOUND');
       if (org.status === 'deleted') throw new Error('ORG_ALREADY_DELETED');
+      if (params.createdByUserId && org.ownerUserId !== params.createdByUserId)
+        throw new Error('OWNER_REQUIRED');
       if (org.name !== params.confirmName) throw new Error('ORG_NAME_MISMATCH');
 
       const pendingBatch = await tx.query.aicoRenewalBatches.findFirst({
@@ -503,7 +459,10 @@ export class OrganizationModel {
       const memberIds = members.map((m) => m.id);
       if (memberIds.length > 0) {
         const budgets = await tx.query.memberBudgets.findMany({
-          where: inArray(memberBudgets.orgMemberId, memberIds),
+          where: and(
+            eq(memberBudgets.orgId, params.orgId),
+            inArray(memberBudgets.orgMemberId, memberIds),
+          ),
         });
         if (budgets.some((b) => b.renewalStatus === 'renewal_pending')) {
           throw new Error('ORG_HAS_PENDING_RENEWAL');
@@ -566,12 +525,29 @@ export class OrganizationModel {
       }> = [];
       if (memberIds.length > 0) {
         const budgets = await tx.query.memberBudgets.findMany({
-          where: inArray(memberBudgets.orgMemberId, memberIds),
+          where: and(
+            eq(memberBudgets.orgId, params.orgId),
+            inArray(memberBudgets.orgMemberId, memberIds),
+          ),
         });
         const budgetByMember = new Map(budgets.map((b) => [b.orgMemberId, b]));
         for (const m of members) {
           const budget = budgetByMember.get(m.id);
           if (budget?.openrouterKeyId || Number(budget?.reservedMicroUsd ?? 0) > 0) {
+            if (!budget) throw new Error('BUDGET_NOT_FOUND');
+            await tx.insert(aicoKeyOutbox).values({
+              action: 'reclaim_member',
+              orgId: params.orgId,
+              orgMemberId: m.id,
+              nextAttemptAt: new Date(),
+              openrouterKeyId: budget.openrouterKeyId,
+              payload: {
+                createdByUserId: params.createdByUserId ?? null,
+                reason: 'org_deleted',
+                expected: reclaimSnapshotOf(budget),
+              },
+              userId: m.userId,
+            });
             membersToReclaim.push({
               memberId: m.id,
               openrouterKeyId: budget?.openrouterKeyId ?? null,
@@ -967,7 +943,7 @@ export class OrganizationModel {
    * reclaimed the remaining credit. Only transitions out of `revocation_pending`,
    * so a retried outbox entry can never resurrect or re-close a membership.
    */
-  finalizeMemberRevocation = async (orgMemberId: string) => {
+  finalizeMemberRevocation = async (orgMemberId: string, generation?: number) => {
     const [row] = await this.db
       .update(organizationMembers)
       .set({ leftAt: new Date(), status: 'left' })
@@ -975,6 +951,9 @@ export class OrganizationModel {
         and(
           eq(organizationMembers.id, orgMemberId),
           eq(organizationMembers.status, 'revocation_pending'),
+          generation !== undefined
+            ? eq(organizationMembers.membershipGeneration, generation)
+            : undefined,
         ),
       )
       .returning();
@@ -989,6 +968,9 @@ export class OrganizationModel {
     invitedByUserId: string;
     orgId: string;
     role: OrgInviteRole;
+    promisedAmountMicroUsd?: number;
+    promisedPeriod?: 'daily' | 'weekly' | 'monthly';
+    assistantIds?: string[];
     targetTeamId?: string;
   }): Promise<OrganizationInviteItem> => {
     const value =
@@ -997,7 +979,7 @@ export class OrganizationModel {
         : params.identifierValue.trim();
 
     return this.db.transaction(async (tx) => {
-      await lockJoiningTeam(tx, params.orgId, params.targetTeamId);
+      const teamId = await lockJoiningTeam(tx, params.orgId, params.targetTeamId);
       const [inviter] = await tx
         .select()
         .from(organizationMembers)
@@ -1008,8 +990,21 @@ export class OrganizationModel {
           ),
         )
         .for('update');
-      if (!inviter || inviter.status !== 'active' || !['owner', 'admin'].includes(inviter.role))
-        throw new Error('INVITER_NO_LONGER_AUTHORIZED');
+      if (!inviter) throw new Error('INVITER_NO_LONGER_AUTHORIZED');
+      await requireInviter(tx, params, teamId);
+      await validateInvitedAssistants(
+        tx,
+        params.orgId,
+        params.invitedByUserId,
+        params.assistantIds,
+      );
+      if (
+        (params.promisedPeriod === undefined) !== (params.promisedAmountMicroUsd === undefined) ||
+        (params.promisedAmountMicroUsd !== undefined &&
+          (!Number.isSafeInteger(params.promisedAmountMicroUsd) ||
+            params.promisedAmountMicroUsd <= 0))
+      )
+        throw new Error('INVALID_AMOUNT');
       const [invite] = await tx
         .insert(organizationInvites)
         .values({
@@ -1020,6 +1015,10 @@ export class OrganizationModel {
           orgId: params.orgId,
           role: params.role,
           targetTeamId: params.targetTeamId,
+          inviterGeneration: inviter.membershipGeneration,
+          promisedAmountMicroUsd: params.promisedAmountMicroUsd,
+          promisedPeriod: params.promisedPeriod,
+          assistantIds: params.assistantIds,
         })
         .returning();
       return invite;
@@ -1078,55 +1077,77 @@ export class OrganizationModel {
     publicUserId?: string | null;
     token: string;
     userId: string;
-  }): Promise<{ orgId: string; member: OrganizationMemberItem }> => {
+    fundingEnabled?: boolean;
+    assistantsEnabled?: boolean;
+  }): Promise<{
+    orgId: string;
+    member: OrganizationMemberItem;
+    funding?: 'funded' | 'unfunded';
+  }> => {
     const invite = await this.getInviteByToken(params.token);
     if (!invite) throw new Error('INVITE_NOT_FOUND');
+    if (invite.status === 'accepted')
+      return readAcceptedInvite(this.db, params.token, params.userId, invite.id);
     if (invite.status !== 'pending') throw new Error('INVITE_NOT_PENDING');
-    if (invite.expiresAt.getTime() < Date.now()) {
-      await this.db
-        .update(organizationInvites)
-        .set({ status: 'expired' })
-        .where(
-          and(
-            eq(organizationInvites.id, invite.id),
-            eq(organizationInvites.status, 'pending'),
-            sql`${organizationInvites.expiresAt} <= clock_timestamp()`,
-          ),
-        );
-      throw new Error('INVITE_EXPIRED');
-    }
-
-    const org = await this.getById(invite.orgId);
-    if (!org) throw new Error('ORG_NOT_FOUND');
-    if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
-
-    let identifier: string | null | undefined;
-    if (invite.identifierType === 'email') {
-      identifier = params.email?.trim().toLowerCase();
-    } else if (invite.identifierType === 'phone') {
-      identifier = params.phone?.trim();
-    } else if (invite.identifierType === 'public_user_id') {
-      identifier = params.publicUserId?.trim() ?? (await this.ensureUserPublicCode(params.userId));
-    } else {
-      throw new Error('INVITE_IDENTIFIER_MISMATCH');
-    }
-
-    if (!identifier || identifier !== invite.identifierValue) {
-      throw new Error('INVITE_IDENTIFIER_MISMATCH');
-    }
-
-    const activeElsewhere = await this.db.query.organizationMembers.findFirst({
-      where: and(
-        eq(organizationMembers.userId, params.userId),
-        eq(organizationMembers.status, 'active'),
-        ne(organizationMembers.orgId, invite.orgId),
-      ),
-    });
-    if (activeElsewhere) throw new Error('USER_ALREADY_IN_ORGANIZATION');
 
     try {
-      return await this.db.transaction((tx) => claimInvite(tx, invite, identifier, params));
+      if (
+        (invite.promisedAmountMicroUsd && params.fundingEnabled !== true) ||
+        (invite.assistantIds?.length && params.assistantsEnabled === false)
+      )
+        throw new Error('INVITE_DISABLED');
+      if (invite.expiresAt.getTime() < Date.now()) {
+        await this.db
+          .update(organizationInvites)
+          .set({ status: 'expired' })
+          .where(
+            and(
+              eq(organizationInvites.id, invite.id),
+              eq(organizationInvites.status, 'pending'),
+              sql`${organizationInvites.expiresAt} <= clock_timestamp()`,
+            ),
+          );
+        throw new Error('INVITE_EXPIRED');
+      }
+
+      const org = await this.getById(invite.orgId);
+      if (!org) throw new Error('ORG_NOT_FOUND');
+      if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
+
+      let identifier: string | null | undefined;
+      if (invite.identifierType === 'email') {
+        identifier = params.email?.trim().toLowerCase();
+      } else if (invite.identifierType === 'phone') {
+        identifier = params.phone?.trim();
+      } else if (invite.identifierType === 'public_user_id') {
+        identifier =
+          params.publicUserId?.trim() ?? (await this.ensureUserPublicCode(params.userId));
+      } else {
+        throw new Error('INVITE_IDENTIFIER_MISMATCH');
+      }
+
+      if (!identifier || identifier !== invite.identifierValue) {
+        throw new Error('INVITE_IDENTIFIER_MISMATCH');
+      }
+
+      const activeElsewhere = await this.db.query.organizationMembers.findFirst({
+        where: and(
+          eq(organizationMembers.userId, params.userId),
+          eq(organizationMembers.status, 'active'),
+          ne(organizationMembers.orgId, invite.orgId),
+        ),
+      });
+      if (activeElsewhere) throw new Error('USER_ALREADY_IN_ORGANIZATION');
+
+      return await this.db.transaction((tx) =>
+        claimInvite(tx, invite, identifier, params, new OrganizationModel(tx)),
+      );
     } catch (error) {
+      // A request can read pending before a concurrent claim commits. Re-read only
+      // after a failure to avoid repeating any claim side effects.
+      const accepted = await this.getInviteByToken(params.token);
+      if (accepted?.status === 'accepted' && accepted.id === invite.id)
+        return readAcceptedInvite(this.db, params.token, params.userId, invite.id);
       if (isUniqueConstraintViolation(error)) {
         throw new Error('USER_ALREADY_IN_ORGANIZATION', { cause: error });
       }
@@ -1364,379 +1385,8 @@ export class OrganizationModel {
     });
   };
 
-  /**
-   * Sets (or creates) a member's period budget cap from the org wallet.
-   * Does not call OpenRouter — caller provisions/updates the key.
-   *
-   * Product rules (AICO-140):
-   * - New allocates must use daily|weekly|monthly (`total` is legacy-only).
-   * - Same period → **set/replace** the recurring cap (debit/credit delta only).
-   * - Mid-period decrease clamps to max(requested, settledUsage).
-   * - Different period → queue via pending*; prepaid once (renewal must not re-debit).
-   *
-   * Money-safety: wallet moves use compare-and-swap so concurrent writers cannot
-   * overspend the org wallet.
-   */
-  allocateMemberCredit = async (params: {
-    createdByUserId: string;
-    /** Optional client idempotency key — unique in wallet_transactions.gateway_ref_id (FIN-003). */
-    idempotencyKey?: string;
-    orgId: string;
-    orgMemberId: string;
-    period: BudgetPeriod;
-    periodAmountMicroUsd: number;
-  }) => {
-    if (!isBudgetPeriod(params.period)) throw new Error('INVALID_PERIOD');
-    if (!isProductBudgetPeriod(params.period)) throw new Error('PERIOD_NOT_ALLOWED');
-    if (!Number.isInteger(params.periodAmountMicroUsd) || params.periodAmountMicroUsd <= 0) {
-      throw new Error('AMOUNT_MUST_BE_POSITIVE_INTEGER_MICRO_USD');
-    }
-    if (params.periodAmountMicroUsd > Number.MAX_SAFE_INTEGER) {
-      throw new Error('AMOUNT_TOO_LARGE');
-    }
-
-    // The transaction already committed under this key (a retry, or the winner
-    // of a race): return what it produced. A key belongs to one member of one
-    // org — reusing it for another is a client bug, never a replay.
-    const replay = async () => {
-      if (!params.idempotencyKey) return null;
-      const existingTx = await this.db.query.walletTransactions.findFirst({
-        where: eq(walletTransactions.gatewayRefId, params.idempotencyKey),
-      });
-      if (!existingTx) return null;
-      if (
-        existingTx.type !== 'allocate' ||
-        existingTx.orgId !== params.orgId ||
-        existingTx.orgMemberId !== params.orgMemberId
-      ) {
-        throw new Error('IDEMPOTENCY_KEY_CONFLICT');
-      }
-      const organization = await this.getById(params.orgId);
-      if (!organization) throw new Error('ORG_NOT_FOUND');
-      const budget = await this.getMemberBudgetForOrg({
-        orgId: params.orgId,
-        orgMemberId: params.orgMemberId,
-      });
-      if (!budget) throw new Error('BUDGET_NOT_FOUND');
-      return { budget, organization, transaction: existingTx };
-    };
-
-    const replayed = await replay();
-    if (replayed) return replayed;
-
-    const apply = () =>
-      this.db.transaction(async (tx) => {
-        await lockAdministration(tx, params.orgId);
-        // Usage settlement also locks the budget before the organization. Read
-        // eligibility after any wait and keep it stable through the wallet write.
-        const [existing] = await tx
-          .select()
-          .from(memberBudgets)
-          .where(
-            and(
-              eq(memberBudgets.orgMemberId, params.orgMemberId),
-              eq(memberBudgets.orgId, params.orgId),
-            ),
-          )
-          .for('update')
-          .limit(1);
-        const [org] = await tx
-          .select({ status: organizations.status })
-          .from(organizations)
-          .where(eq(organizations.id, params.orgId))
-          .for('update')
-          .limit(1);
-        if (!org) throw new Error('ORG_NOT_FOUND');
-        if (org.status !== 'active') throw new Error('ORG_NOT_ACTIVE');
-
-        const [member] = await tx
-          .select({ status: organizationMembers.status, userId: organizationMembers.userId })
-          .from(organizationMembers)
-          .where(
-            and(
-              eq(organizationMembers.id, params.orgMemberId),
-              eq(organizationMembers.orgId, params.orgId),
-            ),
-          )
-          .for('update')
-          .limit(1);
-        if (!member) throw new Error('MEMBER_NOT_FOUND');
-        if (member.status === 'left' || member.status === 'revocation_pending') {
-          throw new Error('MEMBER_NOT_ACTIVE');
-        }
-
-        const window = computePeriodWindow(params.period);
-        const openrouterLimitReset = periodToOpenRouterLimitReset(params.period);
-
-        let budget: MemberBudgetItem;
-        /** Net wallet debit (>0) or credit via negative tracked separately for ledger. */
-        let walletDebitMicroUsd = 0;
-        let walletCreditMicroUsd = 0;
-
-        const applyWalletDebit = async (amount: number) => {
-          if (amount <= 0) return;
-          const [updatedOrg] = await tx
-            .update(organizations)
-            .set({
-              walletBalanceMicroUsd: sql`${organizations.walletBalanceMicroUsd} - ${amount}`,
-            })
-            .where(
-              and(
-                eq(organizations.id, params.orgId),
-                sql`${organizations.walletBalanceMicroUsd} >= ${amount}`,
-              ),
-            )
-            .returning();
-          if (!updatedOrg) throw new Error('INSUFFICIENT_ORG_BALANCE');
-          walletDebitMicroUsd += amount;
-        };
-
-        const applyWalletCredit = async (amount: number) => {
-          if (amount <= 0) return;
-          await tx
-            .update(organizations)
-            .set({
-              walletBalanceMicroUsd: sql`${organizations.walletBalanceMicroUsd} + ${amount}`,
-            })
-            .where(eq(organizations.id, params.orgId));
-          walletCreditMicroUsd += amount;
-        };
-
-        if (!existing) {
-          await applyWalletDebit(params.periodAmountMicroUsd);
-          [budget] = await tx
-            .insert(memberBudgets)
-            .values({
-              currentPeriodEnd: window.end,
-              currentPeriodStart: window.start,
-              nextRenewalAt: window.nextRenewalAt,
-              openrouterLimitReset,
-              orgId: params.orgId,
-              orgMemberId: params.orgMemberId,
-              period: params.period,
-              periodAmountMicroUsd: params.periodAmountMicroUsd,
-              renewalAmountMicroUsd: null,
-              renewalStatus: 'active',
-              reservedMicroUsd: params.periodAmountMicroUsd,
-            })
-            .returning();
-        } else if (existing.renewalStatus === 'settled') {
-          // R7 (2026-10): a revoke or reclaim settled this budget and refunded what
-          // the closed cycle left. Re-allocating starts a clean cycle: the closed
-          // cycle's usage, checkpoint and holds stay with it (holds placed then
-          // carry the old epoch, so their settle cannot charge this cycle), and
-          // the stale window would otherwise collide with a funded renewal batch.
-          // Carrying the old usage forward debited the org for it a second time
-          // and could leave the member with no spendable headroom at all.
-          const previousPending = Number(existing.pendingPeriodAmountMicroUsd ?? 0);
-          if (previousPending > 0) {
-            await applyWalletCredit(previousPending);
-          }
-          const previousCap = Math.max(0, Number(existing.periodAmountMicroUsd ?? 0));
-          const delta = params.periodAmountMicroUsd - previousCap;
-          if (delta > 0) {
-            await applyWalletDebit(delta);
-          } else if (delta < 0) {
-            await applyWalletCredit(-delta);
-          }
-
-          [budget] = await tx
-            .update(memberBudgets)
-            .set({
-              billedUsageBeforeBaselineMicroUsd: 0,
-              currentPeriodEnd: window.end,
-              currentPeriodStart: window.start,
-              heldMicroUsd: 0,
-              isActive: true,
-              ledgerEpoch: sql`${memberBudgets.ledgerEpoch} + 1`,
-              nextRenewalAt: window.nextRenewalAt,
-              openHolds: 0,
-              openrouterLimitReset,
-              pendingPeriod: null,
-              pendingPeriodAmountMicroUsd: null,
-              period: params.period,
-              periodAmountMicroUsd: params.periodAmountMicroUsd,
-              renewalAmountMicroUsd: null,
-              renewalStatus: 'active',
-              reservedMicroUsd: params.periodAmountMicroUsd,
-              settledUsageMicroUsd: 0,
-              usageBaselineMicroUsd: 0,
-            })
-            .where(eq(memberBudgets.id, existing.id))
-            .returning();
-        } else if (existing.period === params.period) {
-          // Same period: set/replace cap. Clear any queued period change first.
-          const previousPending = Number(existing.pendingPeriodAmountMicroUsd ?? 0);
-          if (previousPending > 0) {
-            await applyWalletCredit(previousPending);
-          }
-
-          const oldCap = Number(existing.periodAmountMicroUsd ?? 0);
-          // Open ledger holds count as consumed: they may still be spent.
-          const consumed =
-            Math.max(0, Number(existing.settledUsageMicroUsd ?? 0)) +
-            Math.max(0, Number(existing.heldMicroUsd ?? 0));
-          // Decrease cannot go below already-consumed spend this cycle — but
-          // the floored cap must not become next cycle's amount either.
-          // Carry the requested amount as the renewal amount so the next
-          // cycle funds what the manager asked for, not what was already
-          // spent this cycle (QA M04).
-          const effectiveCap = Math.max(params.periodAmountMicroUsd, consumed);
-          const delta = effectiveCap - oldCap;
-
-          if (delta > 0) {
-            await applyWalletDebit(delta);
-          } else if (delta < 0) {
-            await applyWalletCredit(-delta);
-          }
-
-          [budget] = await tx
-            .update(memberBudgets)
-            .set({
-              currentPeriodEnd: existing.currentPeriodEnd ?? window.end,
-              currentPeriodStart: existing.currentPeriodStart ?? window.start,
-              isActive: true,
-              nextRenewalAt: existing.nextRenewalAt ?? window.nextRenewalAt,
-              openrouterLimitReset,
-              pendingPeriod: null,
-              pendingPeriodAmountMicroUsd: null,
-              periodAmountMicroUsd: effectiveCap,
-              renewalAmountMicroUsd:
-                params.periodAmountMicroUsd < effectiveCap ? params.periodAmountMicroUsd : null,
-              renewalStatus: 'active',
-              // reserved = current cap only once pending is cleared
-              reservedMicroUsd: effectiveCap,
-            })
-            .where(eq(memberBudgets.id, existing.id))
-            .returning();
-        } else if (existing.period === 'total' && isProductBudgetPeriod(params.period)) {
-          // Legacy total → product period: apply immediately (renewal never selects total).
-          const previousPending = Number(existing.pendingPeriodAmountMicroUsd ?? 0);
-          if (previousPending > 0) {
-            await applyWalletCredit(previousPending);
-          }
-
-          const oldCap = Number(existing.periodAmountMicroUsd ?? 0);
-          const consumed =
-            Math.max(0, Number(existing.settledUsageMicroUsd ?? 0)) +
-            Math.max(0, Number(existing.heldMicroUsd ?? 0));
-          const effectiveCap = Math.max(params.periodAmountMicroUsd, consumed);
-          const delta = effectiveCap - oldCap;
-
-          if (delta > 0) {
-            await applyWalletDebit(delta);
-          } else if (delta < 0) {
-            await applyWalletCredit(-delta);
-          }
-
-          [budget] = await tx
-            .update(memberBudgets)
-            .set({
-              currentPeriodEnd: window.end,
-              currentPeriodStart: window.start,
-              isActive: true,
-              nextRenewalAt: window.nextRenewalAt,
-              openrouterLimitReset,
-              pendingPeriod: null,
-              pendingPeriodAmountMicroUsd: null,
-              period: params.period,
-              periodAmountMicroUsd: effectiveCap,
-              // Same QA M04 carry-over guard as the same-period branch above.
-              renewalAmountMicroUsd:
-                params.periodAmountMicroUsd < effectiveCap ? params.periodAmountMicroUsd : null,
-              renewalStatus: 'active',
-              reservedMicroUsd: effectiveCap,
-            })
-            .where(eq(memberBudgets.id, existing.id))
-            .returning();
-        } else {
-          // Different product period: queue pending (prepaid once). Active cycle unchanged.
-          const previousPending = Number(existing.pendingPeriodAmountMicroUsd ?? 0);
-          if (previousPending > 0) {
-            await applyWalletCredit(previousPending);
-          }
-          await applyWalletDebit(params.periodAmountMicroUsd);
-
-          const currentCap = Number(existing.periodAmountMicroUsd ?? 0);
-          [budget] = await tx
-            .update(memberBudgets)
-            .set({
-              isActive: true,
-              pendingPeriod: params.period,
-              pendingPeriodAmountMicroUsd: params.periodAmountMicroUsd,
-              renewalAmountMicroUsd: null,
-              // reserved = current cycle + pending next-period hold (FIN-001: OR uses periodAmount only)
-              reservedMicroUsd: currentCap + params.periodAmountMicroUsd,
-              renewalStatus: 'active',
-            })
-            .where(eq(memberBudgets.id, existing.id))
-            .returning();
-        }
-
-        const [freshOrg] = await tx
-          .select()
-          .from(organizations)
-          .where(eq(organizations.id, params.orgId))
-          .limit(1);
-        if (!freshOrg) throw new Error('ORG_NOT_FOUND');
-
-        const balanceAfterMicroUsd = Number(freshOrg.walletBalanceMicroUsd ?? 0);
-        const netDebit = walletDebitMicroUsd - walletCreditMicroUsd;
-        const balanceBeforeMicroUsd = balanceAfterMicroUsd + netDebit;
-        const ledgerAmount = Math.abs(netDebit);
-
-        // Idempotent re-set of the same cap with no pending clear — no ledger row.
-        if (ledgerAmount === 0) {
-          return { budget, organization: freshOrg, transaction: null };
-        }
-
-        const [txRow] = await tx
-          .insert(walletTransactions)
-          .values({
-            amountMicroUsd: ledgerAmount,
-            amountToman: 0,
-            balanceAfterMicroUsd,
-            balanceBeforeMicroUsd,
-            createdByUserId: params.createdByUserId,
-            description:
-              netDebit < 0
-                ? `Reduce period budget for member ${params.orgMemberId}`
-                : `Set period budget for member ${params.orgMemberId}`,
-            gatewayRefId: params.idempotencyKey ?? null,
-            // QA M05/M06: the receipt must say what was asked for vs what was
-            // actually applied (floored cap / queued pending), not just the
-            // net wallet delta.
-            metadata: {
-              effectivePeriodAmountMicroUsd: budget.periodAmountMicroUsd,
-              pendingPeriod: budget.pendingPeriod ?? null,
-              pendingPeriodAmountMicroUsd: budget.pendingPeriodAmountMicroUsd ?? null,
-              requestedPeriod: params.period,
-              requestedPeriodAmountMicroUsd: params.periodAmountMicroUsd,
-            },
-            orgId: params.orgId,
-            orgMemberId: params.orgMemberId,
-            type: 'allocate',
-            userId: member.userId,
-          })
-          .returning();
-
-        return { budget, organization: freshOrg, transaction: txRow };
-      });
-
-    if (!params.idempotencyKey) return apply();
-    try {
-      return await apply();
-    } catch (error) {
-      // A concurrent request with the same key committed first (its insert met
-      // the unique `gateway_ref_id`, which also rolled this transaction back).
-      // The caller asked for exactly that allocation: hand back the winner's,
-      // rather than an error the client would retry into confusion (D2).
-      if (!isUniqueConstraintViolation(error)) throw error;
-      const winner = await replay();
-      if (!winner) throw error;
-      return winner;
-    }
-  };
+  allocateMemberCredit = (params: Parameters<typeof allocate>[2]) =>
+    allocate(this.db, this, params);
 
   /**
    * Reclaims a member's remaining reserved credit back to the org wallet on
@@ -1766,6 +1416,8 @@ export class OrganizationModel {
      * refund a cycle twice or drop an allocation. The caller retries.
      */
     expected?: ReclaimBudgetSnapshot;
+    removal?: { generation: number; budgetId: string; revision: number };
+    strictSnapshot?: boolean;
     /**
      * Stamped on the ledger row. The key service sets it when the refund was
      * estimated from the last synced usage because the key could not be read.
@@ -1787,6 +1439,7 @@ export class OrganizationModel {
         : 0;
 
     return this.db.transaction(async (tx) => {
+      await lockAdministration(tx, params.orgId);
       const member = await tx.query.organizationMembers.findFirst({
         where: and(
           eq(organizationMembers.id, params.orgMemberId),
@@ -1821,17 +1474,21 @@ export class OrganizationModel {
         withheldForOpenHolds = Math.min(held, Math.max(0, cycle - settledUsage));
       }
 
-      const { expected } = params;
+      const { expected, removal } = params;
+      if (
+        removal &&
+        (member.membershipGeneration !== removal.generation ||
+          member.status !== 'revocation_pending' ||
+          existingBudget?.id !== removal.budgetId ||
+          existingBudget.grantRevision !== removal.revision)
+      )
+        throw new Error('BUDGET_CHANGED_DURING_RECLAIM');
       if (
         expected &&
-        !params.useLedgerRemaining &&
-        existingBudget &&
-        existingBudget.renewalStatus !== 'settled' &&
-        (Number(existingBudget.ledgerEpoch ?? 0) !== expected.ledgerEpoch ||
-          (existingBudget.openrouterKeyId ?? null) !== expected.openrouterKeyId ||
-          Number(existingBudget.periodAmountMicroUsd ?? 0) !== expected.periodAmountMicroUsd ||
-          Number(existingBudget.pendingPeriodAmountMicroUsd ?? 0) !==
-            expected.pendingPeriodAmountMicroUsd)
+        (!params.useLedgerRemaining || params.strictSnapshot || removal) &&
+        (!existingBudget ||
+          (existingBudget.renewalStatus !== 'settled' &&
+            !reclaimSnapshotsEqual(expected, reclaimSnapshotOf(existingBudget))))
       ) {
         throw new Error('BUDGET_CHANGED_DURING_RECLAIM');
       }
@@ -1879,6 +1536,7 @@ export class OrganizationModel {
           if (!organization) throw new Error('ORG_NOT_FOUND');
           return { budget: existingBudget, organization, transaction: null };
         }
+        await closeCycle(tx, existingBudget, 'reclaim', remaining, withheldForOpenHolds);
         budget = casBudget;
       }
 
@@ -1981,45 +1639,82 @@ export class OrganizationModel {
     usageBaselineMicroUsd?: number;
     /** C7: as on `updateUserOpenRouterKey` — lands only if the budget still holds this key. */
     expectedKeyId?: string | null;
-  }) => {
-    const existing = await this.getMemberBudget(params.orgMemberId);
-    if (!existing) throw new Error('BUDGET_NOT_FOUND');
-
-    const [row] = await this.db
-      .update(memberBudgets)
-      .set({
-        checkpointMultiplierBp: params.checkpointMultiplierBp,
-        openrouterKeyCiphertext: params.ciphertext,
-        openrouterKeyId: params.keyId,
-        ...('managedKeyLimitMicroUsd' in params
-          ? { managedKeyLimitMicroUsd: params.managedKeyLimitMicroUsd ?? null }
-          : {}),
-        ...(params.managedKeyProviderId
-          ? { managedKeyProviderId: params.managedKeyProviderId }
-          : {}),
-        ...(params.billedUsageBeforeBaselineMicroUsd == null
-          ? {}
-          : {
-              billedUsageBeforeBaselineMicroUsd: Math.max(
-                0,
-                Math.trunc(params.billedUsageBeforeBaselineMicroUsd),
-              ),
-            }),
-        ...(params.usageBaselineMicroUsd == null
-          ? {}
-          : { usageBaselineMicroUsd: Math.max(0, Math.trunc(params.usageBaselineMicroUsd)) }),
-      })
-      .where(
-        and(
-          eq(memberBudgets.id, existing.id),
-          params.expectedKeyId === undefined
-            ? undefined
-            : sql`${memberBudgets.openrouterKeyId} IS NOT DISTINCT FROM ${params.expectedKeyId}`,
-        ),
-      )
-      .returning();
-    return row;
-  };
+    original?: Pick<
+      MemberBudgetItem,
+      'id' | 'orgId' | 'ledgerEpoch' | 'grantRevision' | 'openrouterKeyId'
+    >;
+  }) =>
+    this.db.transaction(async (tx) => {
+      // A provider may return after a transfer, removal, deletion or renewal.
+      // Serialize only publication, never the external mint.
+      const { original } = params;
+      if (original) await lockAdministration(tx, original.orgId);
+      const existing = await tx.query.memberBudgets.findFirst({
+        where: eq(memberBudgets.orgMemberId, params.orgMemberId),
+      });
+      if (!existing) throw new Error('BUDGET_NOT_FOUND');
+      if (original) {
+        if (existing.id !== original.id || existing.orgId !== original.orgId) return undefined;
+        const [eligible] = await tx
+          .select({ id: organizationMembers.id })
+          .from(organizationMembers)
+          .innerJoin(organizations, eq(organizations.id, organizationMembers.orgId))
+          .innerJoin(users, eq(users.id, organizationMembers.userId))
+          .where(
+            and(
+              eq(organizationMembers.orgId, original.orgId),
+              eq(organizationMembers.id, params.orgMemberId),
+              eq(organizationMembers.status, 'active'),
+              eq(organizations.status, 'active'),
+              sql`${users.banned} IS NOT TRUE`,
+            ),
+          );
+        if (!eligible) return undefined;
+      }
+      const [row] = await tx
+        .update(memberBudgets)
+        .set({
+          checkpointMultiplierBp: params.checkpointMultiplierBp,
+          openrouterKeyCiphertext: params.ciphertext,
+          openrouterKeyId: params.keyId,
+          ...('managedKeyLimitMicroUsd' in params
+            ? { managedKeyLimitMicroUsd: params.managedKeyLimitMicroUsd ?? null }
+            : {}),
+          ...(params.managedKeyProviderId
+            ? { managedKeyProviderId: params.managedKeyProviderId }
+            : {}),
+          ...(params.billedUsageBeforeBaselineMicroUsd == null
+            ? {}
+            : {
+                billedUsageBeforeBaselineMicroUsd: Math.max(
+                  0,
+                  Math.trunc(params.billedUsageBeforeBaselineMicroUsd),
+                ),
+              }),
+          ...(params.usageBaselineMicroUsd == null
+            ? {}
+            : { usageBaselineMicroUsd: Math.max(0, Math.trunc(params.usageBaselineMicroUsd)) }),
+        })
+        .where(
+          and(
+            eq(memberBudgets.id, existing.id),
+            original
+              ? and(
+                  eq(memberBudgets.isActive, true),
+                  eq(memberBudgets.renewalStatus, 'active'),
+                  eq(memberBudgets.ledgerEpoch, original.ledgerEpoch),
+                  eq(memberBudgets.grantRevision, original.grantRevision),
+                  sql`${memberBudgets.openrouterKeyId} IS NOT DISTINCT FROM ${original.openrouterKeyId}`,
+                )
+              : undefined,
+            params.expectedKeyId === undefined
+              ? undefined
+              : sql`${memberBudgets.openrouterKeyId} IS NOT DISTINCT FROM ${params.expectedKeyId}`,
+          ),
+        )
+        .returning();
+      return row;
+    });
 
   syncMemberBudgetUsage = async (params: {
     orgMemberId: string;

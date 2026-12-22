@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 // Offline preparation only. The caller must supply a sealed, ordered stream from
 // verified turn links, never a topic transcript or client-supplied message IDs.
-const category = z.enum([
+export const classificationCategory = z.enum([
   'correspondence',
   'sales_support',
   'marketing',
@@ -19,6 +19,7 @@ const category = z.enum([
   'general',
   'unknown',
 ]);
+const category = classificationCategory;
 const score = z.number().finite().min(0).max(1);
 const prediction = z
   .object({

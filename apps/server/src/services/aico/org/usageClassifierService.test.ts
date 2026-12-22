@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { ClassifierInput } from './usageClassifierService';
 import {
+  classificationCategory,
   evaluateClassifications,
   prepareClassificationWindows,
   validateClassification,
@@ -157,4 +158,39 @@ describe('offline organization classification', () => {
     }
     expect(validateClassification(prediction, NaN)).toBeNull();
   });
+});
+
+// This checks the scorer on synthetic predictions, not a provider's quality.
+it('measures all 13 labels by language, including missing and below-cutoff predictions', () => {
+  const locales = ['fa-IR', 'en-US', 'fr-FR'] as const;
+  const cases = locales.flatMap((locale) =>
+    classificationCategory.options.flatMap((expected) => {
+      const prediction = {
+        category: expected,
+        complexity: 'medium',
+        workRelevance: 'work',
+        confidence: 0.8,
+      };
+      return [
+        { locale, expected, prediction },
+        { locale, expected, prediction: { ...prediction, confidence: 0.79 } },
+        { locale, expected, prediction: null },
+      ];
+    }),
+  );
+  const results = evaluateClassifications(cases, 0.8);
+  for (const locale of locales) {
+    const { counts, classified, missing, metrics, abstention } = results[locale];
+    expect(classified).toBe(26);
+    expect(missing).toBe(13);
+    expect(abstention).toBeCloseTo(14 / 26);
+    for (const code of classificationCategory.options) {
+      if (code === 'unknown') {
+        expect(metrics[code]).toEqual({ precision: 2 / 14, recall: 1 });
+      } else {
+        expect(metrics[code]).toEqual({ precision: 1, recall: 0.5 });
+        expect(counts[code].unknown).toBe(1);
+      }
+    }
+  }
 });

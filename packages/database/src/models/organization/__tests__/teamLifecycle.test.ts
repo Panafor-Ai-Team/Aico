@@ -39,7 +39,20 @@ describe('archive organization teams', () => {
       teamId: destination.id,
       modelIds: ['destination-only'],
     });
+    const link = eq(organizationTeamMembers.orgMemberId, member.id);
+    const resetTime = () =>
+      db
+        .update(organizationTeamMembers)
+        .set({ createdAt: new Date(0) })
+        .where(link);
+    const assignedAt = async () =>
+      (await db.query.organizationTeamMembers.findFirst({ where: link }))!.createdAt;
+    await resetTime();
     await model.assignMemberToTeam({ actorUserId: owner, ...target, orgMemberId: member.id });
+    expect(await assignedAt()).not.toEqual(new Date(0));
+    await resetTime();
+    await model.assignMemberToTeam({ actorUserId: owner, ...target, orgMemberId: member.id });
+    expect(await assignedAt()).toEqual(new Date(0));
     await model.addManualCredit({ orgId, amountToman: 500, amountMicroUsd: 1000 });
     await model.allocateMemberCredit({
       orgId,
@@ -62,6 +75,7 @@ describe('archive organization teams', () => {
     expect(await model.getTeamModelAccess(source.id)).toEqual([]);
     expect((await model.listTeams(orgId)).map((r) => r.id)).not.toContain(source.id);
     expect((await model.getMemberTeam(member.id))?.id).toBe(destination.id);
+    expect(await assignedAt()).not.toEqual(new Date(0));
     expect(await model.getAllowedModelsForMember(member.id)).toEqual(['destination-only']);
     expect(await model.getMemberBudget(member.id)).toEqual(before);
     expect((await model.getById(orgId))?.walletBalanceMicroUsd).toBe(900);
