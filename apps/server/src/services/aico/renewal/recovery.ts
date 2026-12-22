@@ -15,7 +15,7 @@ import {
   organizationMembers,
 } from '@/database/schemas';
 import type { LobeChatDatabase, Transaction } from '@/database/type';
-import { nextCycleAmount } from '@/database/utils/aicoMoney';
+import { hasValidManagedKeyId, nextCycleAmount } from '@/database/utils/aicoMoney';
 import { reconcileKeyEffect } from '@/server/services/openrouter/keyGrant';
 import type { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 
@@ -145,9 +145,14 @@ export async function reclaimOutbox({
     if (member?.status !== 'revocation_pending' || member.membershipGeneration !== legacyGeneration)
       return;
   }
-  const reclaimed = await keyService.reclaimMemberKey({ expected: pinned, orgId, orgMemberId });
+  const sweep = typeof payload?.batchId === 'string' && !!expected;
+  const keylessSweep = sweep && !hasValidManagedKeyId(pinned.openrouterKeyId);
+  const reclaimed = keylessSweep
+    ? null
+    : await keyService.reclaimMemberKey({ expected: pinned, orgId, orgMemberId });
   const authoritative = await isLedgerAuthoritative(db);
-  if (removal && !authoritative && !reclaimed) throw new Error('RECLAIM_MANUAL_REVIEW');
+  if ((removal || sweep) && !keylessSweep && !authoritative && !reclaimed)
+    throw new Error('RECLAIM_MANUAL_REVIEW');
   await orgModel.reclaimMemberRemainingCredit({
     createdByUserId: typeof payload?.createdByUserId === 'string' ? payload.createdByUserId : null,
     expected: pinned,
@@ -157,7 +162,7 @@ export async function reclaimOutbox({
     orgId,
     orgMemberId,
     remainingMicroUsd: reclaimed?.remainingMicroUsd ?? 0,
-    useLedgerRemaining: authoritative,
+    useLedgerRemaining: authoritative || keylessSweep,
   });
   if (removal) await orgModel.finalizeMemberRevocation(orgMemberId, removal.generation);
   else if (legacyGeneration !== undefined)

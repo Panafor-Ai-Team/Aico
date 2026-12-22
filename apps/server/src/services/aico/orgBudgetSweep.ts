@@ -1,3 +1,5 @@
+import { and, eq } from 'drizzle-orm';
+
 import {
   OrganizationModel,
   reclaimSnapshotOf,
@@ -283,51 +285,40 @@ export const executeOrgBudgetSweep = async ({
     let reclaimMetadata: Record<string, unknown> | undefined;
     const reclaimExpected = reclaimSnapshotOf(budget);
 
-    if (hasValidManagedKeyId(budget.openrouterKeyId)) {
-      try {
+    // Record the confirmed sweep before the first external effect. A crash
+    // after freezing a key must leave enough evidence to finish or repair it.
+    const keyed = hasValidManagedKeyId(budget.openrouterKeyId);
+    const [job] = await db
+      .insert(aicoKeyOutbox)
+      .values({
+        action: 'reclaim_member',
+        nextAttemptAt: new Date(Date.now() + 5 * 60_000),
+        openrouterKeyId: budget.openrouterKeyId,
+        orgId,
+        orgMemberId: member.id,
+        payload: { batchId, createdByUserId: actorUserId ?? null, expected: reclaimExpected },
+        status: 'pending',
+        userId: member.userId,
+      })
+      .returning({ id: aicoKeyOutbox.id });
+    const untouched = and(
+      eq(aicoKeyOutbox.id, job.id),
+      eq(aicoKeyOutbox.status, 'pending'),
+      eq(aicoKeyOutbox.attempts, 0),
+    );
+    try {
+      if (keyed) {
         const reclaimed = await keys.reclaimMemberKey({
           expected: reclaimExpected,
           orgId,
           orgMemberId: member.id,
         });
-        // `null` means the key vanished between load and call — the wallet-side
-        // figure is then the only truth available, so fall through with it.
+        if (!reclaimed && !useLedgerRemaining) throw new Error('RECLAIM_MANUAL_REVIEW');
         if (reclaimed) remainingMicroUsd = reclaimed.remainingMicroUsd;
         if (reclaimed?.estimated) reclaimMetadata = { estimatedReclaim: reclaimed.estimated };
         if (reclaimed?.expected && !reclaimSnapshotsEqual(reclaimExpected, reclaimed.expected))
           throw new Error('BUDGET_CHANGED_DURING_RECLAIM');
-      } catch (error) {
-        // Never guess an amount against a key we could not read or disable:
-        // hand the whole reclaim to the durable outbox, which retries with
-        // backoff and alerts on exhaustion.
-        const message = error instanceof Error ? error.message : String(error);
-        console.warn(
-          '[aico] sweep: reclaimMemberKey failed; deferring to outbox',
-          member.id,
-          error,
-        );
-        await db.insert(aicoKeyOutbox).values({
-          action: 'reclaim_member',
-          nextAttemptAt: new Date(),
-          openrouterKeyId: budget.openrouterKeyId,
-          orgId,
-          orgMemberId: member.id,
-          payload: {
-            batchId,
-            createdByUserId: actorUserId ?? null,
-            // The budget as this sweep saw it: the retry must not reclaim an
-            // allocation made after it.
-            expected: reclaimSnapshotOf(budget),
-          },
-          status: 'pending',
-          userId: member.userId,
-        });
-        rows.push({ ...base, error: message, reclaimedMicroUsd: 0, status: 'deferred' });
-        continue;
       }
-    }
-
-    try {
       const result = await model.reclaimMemberRemainingCredit({
         createdByUserId: actorUserId ?? null,
         description: `Sweep ${batchId}: reclaim remaining credit from member ${member.id}`,
@@ -337,7 +328,7 @@ export const executeOrgBudgetSweep = async ({
         orgId,
         orgMemberId: member.id,
         remainingMicroUsd,
-        useLedgerRemaining,
+        useLedgerRemaining: useLedgerRemaining || !keyed,
       });
       // A null transaction means the CAS lost — another sweep already settled it.
       // Report the ledger's own figure rather than what we asked for: the model
@@ -350,31 +341,14 @@ export const executeOrgBudgetSweep = async ({
         status: result.transaction ? 'reclaimed' : 'skipped',
       });
     } catch (error) {
-      // The key may already be disabled at this point, so the credit is owed but
-      // unrecorded. Hand it to the outbox rather than leaving it stranded — the
-      // retry re-reads the (still readable) key and settles the wallet side.
-      const message = error instanceof Error ? error.message : String(error);
-      console.error(
-        '[aico] sweep: reclaimMemberRemainingCredit failed; deferring',
-        member.id,
-        error,
-      );
-      await db.insert(aicoKeyOutbox).values({
-        action: 'reclaim_member',
-        nextAttemptAt: new Date(),
-        openrouterKeyId: budget.openrouterKeyId,
-        orgId,
-        orgMemberId: member.id,
-        payload: {
-          batchId,
-          createdByUserId: actorUserId ?? null,
-          expected: reclaimSnapshotOf(budget),
-        },
-        status: 'pending',
-        userId: member.userId,
-      });
+      const message = error instanceof Error ? error.message : 'RECLAIM_MANUAL_REVIEW';
+      await db.update(aicoKeyOutbox).set({ nextAttemptAt: new Date() }).where(untouched);
       rows.push({ ...base, error: message, reclaimedMicroUsd: 0, status: 'deferred' });
+      continue;
     }
+    // If acknowledgement fails, replay sees the settled grant and cannot
+    // refund it again. Never overwrite a worker that already took the job.
+    await db.update(aicoKeyOutbox).set({ status: 'succeeded' }).where(untouched);
   }
 
   const fresh = await model.getById(orgId);
