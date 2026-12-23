@@ -236,6 +236,12 @@ jobs:
           echo "preview wallet: $TOKENS tokens = $MICRO µUSD for $PREVIEW_EMAIL"
           echo "WALLET_MICRO_USD=$MICRO" >> "$GITHUB_ENV"
 
+          # Seed a throwaway preview organization owned by the preview account so
+          # /org opens immediately with teams, members, budgets, and a pending request.
+          compose exec -T postgresql psql -U postgres -d lobechat -q -v ON_ERROR_STOP=1 \
+            -v preview_email="$PREVIEW_EMAIL" \
+            < "$GITHUB_WORKSPACE/scripts/preview/org-seed.sql"
+
       - name: Seed the managed model and preview skill catalogs
         run: |
           set -euo pipefail
