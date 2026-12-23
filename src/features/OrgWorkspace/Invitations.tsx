@@ -8,12 +8,13 @@ import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
-import { creditUnit, formatCredit, localDate, parseAmount } from './policy';
+import { formatCredit, localDate, parseAmount } from './policy';
 import type { Period, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 
 const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: string }) => {
-  const unit = creditUnit(data.role);
-  const { t } = useTranslation('aico');
+  const { unit } = useOrgDisplayUnit();
+  const { t, i18n } = useTranslation('aico');
   const [identifierType, setType] = useState<'email' | 'phone'>('email');
   const [identifier, setIdentifier] = useState('');
   const [role, setRole] = useState<'admin' | 'member'>('member');
@@ -134,6 +135,14 @@ const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: st
           setRole('member');
           setRaw('');
         }}
+        confirmation={
+          amount
+            ? t('workspace.applyHint', {
+                count: 1,
+                target: `${formatCredit(amount, i18n.language, unit)} · ${t(`org.period.${period}`)}`,
+              })
+            : undefined
+        }
         disabled={
           !valid ||
           !teams.some((row) => row.id === team) ||
@@ -153,13 +162,13 @@ export const Invitations = ({
 }: WorkspaceProps & { tab: string; teamId?: string }) => {
   const { t, i18n } = useTranslation('aico');
   const { orgId, data } = props;
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const roster = useClientDataSWR(
     tab === 'pending' ? ['org-pending', orgId, data.id, data.generation] : null,
     () => lambdaClient.organization.listMembers.query({ orgId }),
     { keepPreviousData: false, focusThrottleInterval: 0 },
   );
-  if (tab === 'invite') return <Invite {...props} />;
+  if (tab === 'invite') return <Invite key={unit} {...props} />;
   if (roster.error) return <Failure retry={roster.mutate} />;
   if (!roster.data) return <Text>{t('org.loading')}</Text>;
   return (

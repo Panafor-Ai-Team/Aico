@@ -5,8 +5,9 @@ import { useTranslation } from 'react-i18next';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Panel, PeriodInput } from './Controls';
-import { canSelfApprove, creditUnit, formatCredit, localDate, parseAmount } from './policy';
+import { canSelfApprove, formatCredit, localDate, parseAmount } from './policy';
 import type { Member, Period, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 
 const api = lambdaClient.organization;
 type Preview = Awaited<ReturnType<typeof api.previewWorkspaceEdit.mutate>>;
@@ -18,7 +19,7 @@ export const MemberEdit = ({
   selection,
   onApplied,
 }: WorkspaceProps & { onApplied?: () => void; selection: Member[] }) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const [teamId, setTeam] = useState<string>();
   const [move, setMove] = useState(false);

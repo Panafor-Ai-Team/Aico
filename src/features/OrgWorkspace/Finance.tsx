@@ -1,4 +1,4 @@
-import { Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
+import { Alert, Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
 import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
@@ -9,23 +9,22 @@ import { localDay, validRange } from '@/features/OrgReporting/dates';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, creditSummary, Directory, Failure, Panel } from './Controls';
-import { creditUnit, formatCredit, localDate } from './policy';
+import { Action, Directory, DualCredit, Failure, Panel } from './Controls';
+import { formatCredit, localDate } from './policy';
 import { Requests } from './Requests';
 import { statementRows } from './statement';
 import type { WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
 const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
-  const unit = creditUnit(data.role);
-  const { t, i18n } = useTranslation('aico');
+  const { unit } = useOrgDisplayUnit();
+  const { t } = useTranslation('aico');
   return (
     <>
       <Panel title={t('org.walletTitle')}>
         {data.wallet !== null && (
-          <Text strong fontSize={20}>
-            {creditSummary(data.wallet, i18n.language, unit)}
-          </Text>
+          <DualCredit strong fontSize={24} micro={data.wallet} unit={unit} />
         )}
         <Text type="secondary">{t('org.walletManualHint')}</Text>
       </Panel>
@@ -59,7 +58,7 @@ const Wallet = ({ data, orgName, orgId, refresh }: WorkspaceProps) => {
 };
 
 const Statement = ({ data, orgId }: WorkspaceProps) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const [params, setParams] = useSearchParams();
   const from = params.get('from') || dayjs().subtract(29, 'day').format('YYYY-MM-DD');
@@ -176,6 +175,7 @@ export const Finance = ({ teamId, ...props }: WorkspaceProps & { teamId?: string
   return (
     <>
       <WorkspaceTabs activeKey={active} items={items} onChange={setTab} />
+      <Alert title={t('workspace.rateNote')} type="info" variant="outlined" />
       {active === 'requests' && <Requests {...props} teamId={teamId} />}
       {active === 'wallet' && <Wallet {...props} />}
       {active === 'recommendations' && <OrgRecommendations orgId={orgId} teamId={teamId} />}

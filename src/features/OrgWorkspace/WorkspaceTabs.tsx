@@ -2,7 +2,7 @@ import { Tabs } from '@lobehub/ui';
 import { useSearchParams } from 'react-router';
 
 export const useWorkspaceTab = (
-  name: 'membersTab' | 'teamTab' | 'financeTab',
+  name: 'membersTab' | 'teamTab' | 'financeTab' | 'settingsTab',
   fallback: string,
 ) => {
   const [params, setParams] = useSearchParams();

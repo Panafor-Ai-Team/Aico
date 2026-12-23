@@ -15,8 +15,18 @@ export interface Access {
   reportingEnabled: boolean;
 }
 
+export const isWorkspaceManager = (access: Pick<Access, 'managedTeamIds' | 'manager'>) =>
+  access.manager || access.managedTeamIds.length > 0;
+
+/** All managers (Owner, Org Admin, Team Admin) default to USD; regular members stay strictly π. */
+export const defaultWorkspaceUnit = (
+  access: Pick<Access, 'managedTeamIds' | 'manager'>,
+): CreditUnit => (isWorkspaceManager(access) ? 'usd' : 'pi');
+
+export const companionUnit = (unit: CreditUnit): CreditUnit => (unit === 'usd' ? 'pi' : 'usd');
+
 export const destinations = (access: Access) => {
-  const management = access.manager || access.managedTeamIds.length > 0;
+  const management = isWorkspaceManager(access);
   return {
     'overview': management,
     'ai-manager': management && access.reportingEnabled && access.aiManagerEnabled,

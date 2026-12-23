@@ -368,7 +368,9 @@ export async function changeAssistant(tx: Transaction, userId: string, input: As
       break;
     }
     case 'disable': {
-      requireManager(actor);
+      // §3.1: Org managers can disable any org assistant; team admins can disable
+      // only assistants they currently edit whose grants remain inside their managed teams.
+      if (!actor.manager && !editable) throw new Error('ASSISTANT_UNAVAILABLE');
       patch.status = 'disabled';
       await tx
         .update(grants)

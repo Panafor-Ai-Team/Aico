@@ -1,18 +1,20 @@
-import { Checkbox, Flexbox, Text } from '@lobehub/ui';
+import { Checkbox, Flexbox, Input, Table, Tag, Text } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 
 import { OrgReport } from '@/features/OrgReporting';
+import { useIsMobile } from '@/hooks/useIsMobile';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, creditSummary, Directory, Failure, Panel } from './Controls';
+import { Action, BudgetBar, Directory, Failure, KpiCard, KpiGrid, Panel } from './Controls';
 import { Invitations } from './Invitations';
 import { MemberEdit } from './MemberEdit';
-import { creditUnit, formatCredit, localDate, workspacePath } from './policy';
+import { companionUnit, formatCredit, localDate, workspacePath } from './policy';
 import { Requests } from './Requests';
 import type { Member, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
 const roleKey = (role: string) =>
@@ -23,9 +25,11 @@ type MembersProps = WorkspaceProps & { teamId?: string };
 const ActiveMembers = ({ teamId, ...props }: MembersProps) => {
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
+  const mobile = useIsMobile();
   const { data, orgId } = props;
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const [selected, setSelected] = useState<string[]>([]);
+  const [query, setQuery] = useState('');
   const members = data.members.filter(
     (row) =>
       (!teamId || row.teamId === teamId) &&
@@ -33,66 +37,166 @@ const ActiveMembers = ({ teamId, ...props }: MembersProps) => {
   );
   const selection = members.filter((row) => selected.includes(row.id));
   const teamNames = new Map(data.teams.map((team) => [team.id, team.name]));
+  const filtered = members.filter((member) => {
+    const q = query.trim().toLowerCase();
+    if (!q) return true;
+    return [member.name, member.teamId && teamNames.get(member.teamId), t(roleKey(member.role))]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(q);
+  });
+
+  const toggleSelect = (memberId: string, checked: boolean) =>
+    setSelected((previous) =>
+      checked ? [...previous, memberId] : previous.filter((id) => id !== memberId),
+    );
+
   return (
     <>
       {data.manager && data.fundingEnabled && selection.length > 0 && (
         <MemberEdit
-          key={selection.map((row) => row.id + '-' + row.generation).join(',')}
+          key={`${selection.map((row) => row.id + '-' + row.generation).join(',')}:${unit}`}
           {...props}
           selection={selection}
           onApplied={() => setSelected([])}
         />
       )}
       {data.manager && !data.fundingEnabled && <Text>{t('workspace.paused')}</Text>}
-      <Panel title={t('org.membersTitle') + ' · ' + members.length}>
-        <Directory
-          empty={t('workspace.emptyMembers')}
-          rows={members}
-          render={(member) => (
-            <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
-              <Flexbox horizontal align="center" gap={12}>
-                {data.manager && data.fundingEnabled && (
-                  <Checkbox
-                    aria-label={member.name}
-                    checked={selected.includes(member.id)}
-                    disabled={selected.length >= 100 && !selected.includes(member.id)}
-                    onChange={(checked) =>
-                      setSelected((previous) =>
-                        checked
-                          ? [...previous, member.id]
-                          : previous.filter((id) => id !== member.id),
-                      )
-                    }
-                  />
-                )}
-                <Flexbox gap={4} style={{ minWidth: 0 }}>
+      <Panel
+        title={t('org.membersTitle') + ' · ' + members.length.toLocaleString(i18n.language)}
+        extra={
+          !mobile ? (
+            <Input
+              aria-label={t('workspace.search')}
+              placeholder={t('workspace.search')}
+              style={{ width: 220 }}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          ) : undefined
+        }
+      >
+        {mobile ? (
+          <Directory
+            empty={t('workspace.emptyMembers')}
+            rows={members}
+            render={(member) => (
+              <Flexbox gap={8}>
+                <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
+                  <Flexbox horizontal align="center" gap={10}>
+                    {data.manager && data.fundingEnabled && (
+                      <Checkbox
+                        aria-label={member.name}
+                        checked={selected.includes(member.id)}
+                        disabled={selected.length >= 100 && !selected.includes(member.id)}
+                        onChange={(checked) => toggleSelect(member.id, Boolean(checked))}
+                      />
+                    )}
+                    <Flexbox gap={2} style={{ minWidth: 0 }}>
+                      <Link to={workspacePath(orgId, 'members', search, member.id)}>
+                        {member.name}
+                      </Link>
+                      <Text fontSize={12} type="secondary">
+                        {t(roleKey(member.role))} ·{' '}
+                        {(member.teamId && teamNames.get(member.teamId)) ||
+                          t('org.unspecifiedTeam')}
+                      </Text>
+                    </Flexbox>
+                  </Flexbox>
+                </Flexbox>
+                <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
+              </Flexbox>
+            )}
+            search={(member) =>
+              [
+                member.name,
+                member.teamId && teamNames.get(member.teamId),
+                t(roleKey(member.role)),
+              ].join(' ')
+            }
+          />
+        ) : filtered.length === 0 ? (
+          <Text role="status" type="secondary">
+            {members.length ? t('workspace.noMatches') : t('workspace.emptyMembers')}
+          </Text>
+        ) : (
+          <Table<Member>
+            dataSource={filtered}
+            pagination={{ hideOnSinglePage: true, pageSize: 12, showSizeChanger: false }}
+            rowKey="id"
+            scroll={{ x: 760 }}
+            size="small"
+            columns={[
+              ...(data.manager && data.fundingEnabled
+                ? [
+                    {
+                      key: 'select',
+                      title: '',
+                      width: 44,
+                      render: (_: unknown, member: Member) => (
+                        <Checkbox
+                          aria-label={member.name}
+                          checked={selected.includes(member.id)}
+                          disabled={selected.length >= 100 && !selected.includes(member.id)}
+                          onChange={(checked) => toggleSelect(member.id, Boolean(checked))}
+                        />
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: 'member',
+                title: t('org.member'),
+                sorter: (a, b) => a.name.localeCompare(b.name),
+                render: (_, member) => (
                   <Link to={workspacePath(orgId, 'members', search, member.id)}>{member.name}</Link>
+                ),
+              },
+              {
+                key: 'team',
+                title: t('org.team'),
+                render: (_, member) => (
                   <Text type="secondary">
-                    {t(roleKey(member.role))} ·{' '}
                     {(member.teamId && teamNames.get(member.teamId)) || t('org.unspecifiedTeam')}
                   </Text>
-                </Flexbox>
-              </Flexbox>
-              {member.spent === null ? (
-                <Text>
-                  {t('org.stat.allocated')} · {creditSummary(member.amount, i18n.language, unit)}
-                </Text>
-              ) : (
-                <Text>
-                  {t('org.columns.used')} · {creditSummary(member.spent, i18n.language, unit)} /{' '}
-                  {creditSummary(member.amount, i18n.language, unit)}
-                </Text>
-              )}
-            </Flexbox>
-          )}
-          search={(member) =>
-            [
-              member.name,
-              member.teamId && teamNames.get(member.teamId),
-              t(roleKey(member.role)),
-            ].join(' ')
-          }
-        />
+                ),
+              },
+              {
+                key: 'role',
+                title: t('org.columns.role'),
+                render: (_, member) => (
+                  <Flexbox horizontal gap={4} wrap="wrap">
+                    <Tag size="small">{t(roleKey(member.role))}</Tag>
+                    {member.teamAdmin && (
+                      <Tag color="blue" size="small">
+                        {t('workspace.role.teamAdmin')}
+                      </Tag>
+                    )}
+                  </Flexbox>
+                ),
+              },
+              {
+                key: 'budget',
+                title: t('org.columns.limit'),
+                sorter: (a, b) => a.amount - b.amount,
+                width: 220,
+                render: (_, member) => (
+                  <BudgetBar showCompanion limit={member.amount} unit={unit} used={member.spent} />
+                ),
+              },
+              {
+                key: 'renewal',
+                title: t('workspace.renewal'),
+                render: (_, member) => (
+                  <Text fontSize={12} type="secondary">
+                    {member.renewal ? localDate(member.renewal, i18n.language) : '—'}
+                  </Text>
+                ),
+              },
+            ]}
+          />
+        )}
       </Panel>
     </>
   );
@@ -156,7 +260,8 @@ const AssistantHistory = ({ data, orgId, member }: DetailProps) => {
 
 export const MemberDetail = (props: DetailProps) => {
   const { data, member, orgId, refresh } = props;
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
+  const altUnit = companionUnit(unit);
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const navigate = useNavigate();
@@ -172,31 +277,51 @@ export const MemberDetail = (props: DetailProps) => {
   return (
     <>
       <Link to={membersPath}>{t('org.tabs.members')}</Link>
-      <Panel title={member.name}>
+      <Panel
+        title={member.name}
+        extra={
+          <Flexbox horizontal gap={6} wrap="wrap">
+            <Tag>{t(roleKey(member.role))}</Tag>
+            {member.teamAdmin && <Tag color="blue">{t('workspace.role.teamAdmin')}</Tag>}
+          </Flexbox>
+        }
+      >
         <Text>
-          {t(roleKey(member.role))} ·{' '}
+          {t('org.team')} ·{' '}
           {team ? (
             <Link to={workspacePath(orgId, 'teams', search, team.id)}>{team.name}</Link>
           ) : (
             t('org.unspecifiedTeam')
           )}
         </Text>
-        <Flexbox horizontal gap={16} wrap="wrap">
-          <Text strong>
-            {period ? t(`org.period.${period}`) : t('org.columns.limit')} ·{' '}
-            {formatCredit(member.amount, i18n.language, unit)}
-          </Text>
+        <KpiGrid>
+          <KpiCard
+            label={period ? t(`org.period.${period}`) : t('org.columns.limit')}
+            sub={formatCredit(member.amount, i18n.language, altUnit)}
+            value={formatCredit(member.amount, i18n.language, unit)}
+          />
           {member.spent !== null && (
-            <Text>
-              {t('org.columns.used')} · {formatCredit(member.spent, i18n.language, unit)}
-            </Text>
+            <KpiCard
+              label={t('org.columns.used')}
+              sub={formatCredit(member.spent, i18n.language, altUnit)}
+              value={formatCredit(member.spent, i18n.language, unit)}
+            />
+          )}
+          {member.spent !== null && (
+            <KpiCard
+              label={t('workspace.remaining')}
+              sub={formatCredit(Math.max(0, member.amount - member.spent), i18n.language, altUnit)}
+              value={formatCredit(Math.max(0, member.amount - member.spent), i18n.language, unit)}
+            />
           )}
           {member.held !== null && (
-            <Text>
-              {t('workspace.held')} · {formatCredit(member.held, i18n.language, unit)}
-            </Text>
+            <KpiCard
+              label={t('workspace.held')}
+              sub={formatCredit(member.held, i18n.language, altUnit)}
+              value={formatCredit(member.held, i18n.language, unit)}
+            />
           )}
-        </Flexbox>
+        </KpiGrid>
         {member.base !== null && (
           <Flexbox horizontal gap={12} wrap="wrap">
             <Text>
@@ -216,7 +341,8 @@ export const MemberDetail = (props: DetailProps) => {
           <Text>{t('org.quotaRenewal', { time: localDate(member.renewal, i18n.language) })}</Text>
         )}
       </Panel>
-      {data.role === 'owner' && member.id !== data.id && member.role !== 'owner' && (
+      {/* §3.1: Both Owner and Org Admin can promote/demote Org Admins (never Owner or self). */}
+      {data.manager && member.id !== data.id && member.role !== 'owner' && (
         <Panel title={t('org.columns.role')}>
           <Action
             refresh={refresh}
@@ -240,10 +366,10 @@ export const MemberDetail = (props: DetailProps) => {
         </Panel>
       )}
       {data.manager && data.fundingEnabled && (
-        <MemberEdit key={member.generation} {...props} selection={[member]} />
+        <MemberEdit key={`${member.generation}:${unit}`} {...props} selection={[member]} />
       )}
       {data.reportingEnabled && (
-        <OrgReport memberId={member.id} orgId={orgId} zone={data.zone ?? undefined} />
+        <OrgReport memberId={member.id} orgId={orgId} unit={unit} zone={data.zone ?? undefined} />
       )}
       <Panel title={t('workspace.requests')}>
         <Requests {...props} memberId={member.id} />

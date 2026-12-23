@@ -868,3 +868,85 @@ it('blocks funded invite writes on rollback without consuming the promise or blo
   expect((await promised.acceptInvite(input)).funding).toBe('funded');
   expect((await model.getById(orgId))?.walletBalanceMicroUsd).toBe(usd(5) - 300);
 });
+
+it('allows org admins to appoint and demote other org admins while protecting owner and self (§3.1)', async () => {
+  h.workspace = true;
+  const model = new OrganizationModel(testDB);
+  const { id: orgId } = await model.createOrganization({ ownerUserId: ownerId, name: 'Roles' });
+  const defaultTeam = (await model.getDefaultTeam(orgId))!;
+  await seedUsers(testDB, [
+    { id: 'org-admin-1', email: 'org-admin-1@example.org' },
+    { id: 'team-lead-1', email: 'team-lead-1@example.org' },
+  ]);
+  const orgAdmin = await model.assignManager({ userId: 'org-admin-1', orgId, role: 'admin' });
+  const teamLead = await model.assignManager({ userId: 'team-lead-1', orgId, role: 'member' });
+  const ownerRow = (await model.listMembers(orgId)).find((m) => m.userId === ownerId)!;
+
+  const ownerCaller = organizationRouter.createCaller(createTestContext(ownerId));
+  const adminCaller = organizationRouter.createCaller(createTestContext('org-admin-1'));
+  const teamLeadCaller = organizationRouter.createCaller(createTestContext('team-lead-1'));
+
+  await ownerCaller.setTeamAdmin({
+    orgId,
+    teamId: defaultTeam.id,
+    memberId: teamLead.id,
+    generation: teamLead.membershipGeneration,
+    enabled: true,
+  });
+
+  // Team admin cannot appoint org admins
+  await expect(
+    teamLeadCaller.setWorkspaceRole({
+      orgId,
+      memberId: orgAdmin.id,
+      generation: orgAdmin.membershipGeneration,
+      role: 'member',
+      confirm: true,
+    }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  // Org admin cannot demote owner or self
+  await expect(
+    adminCaller.setWorkspaceRole({
+      orgId,
+      memberId: ownerRow.id,
+      generation: ownerRow.membershipGeneration,
+      role: 'member',
+      confirm: true,
+    }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  await expect(
+    adminCaller.setWorkspaceRole({
+      orgId,
+      memberId: orgAdmin.id,
+      generation: orgAdmin.membershipGeneration,
+      role: 'member',
+      confirm: true,
+    }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  // Org admin promotes team lead to org admin (clears redundant team-admin assignment)
+  await adminCaller.setWorkspaceRole({
+    orgId,
+    memberId: teamLead.id,
+    generation: teamLead.membershipGeneration,
+    role: 'admin',
+    confirm: true,
+  });
+  const afterPromote = await adminCaller.workspace({ orgId });
+  expect(afterPromote?.members.find((m) => m.id === teamLead.id)?.role).toBe('admin');
+  expect(afterPromote?.teams.find((t) => t.id === defaultTeam.id)?.adminIds).not.toContain(
+    teamLead.id,
+  );
+
+  // Org admin demotes the other org admin back to member
+  await adminCaller.setWorkspaceRole({
+    orgId,
+    memberId: teamLead.id,
+    generation: teamLead.membershipGeneration,
+    role: 'member',
+    confirm: true,
+  });
+  const afterDemote = await adminCaller.workspace({ orgId });
+  expect(afterDemote?.members.find((m) => m.id === teamLead.id)?.role).toBe('member');
+});

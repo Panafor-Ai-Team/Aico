@@ -5,10 +5,13 @@ import {
   Flexbox,
   Input,
   Pagination,
+  Progress,
   Select,
   Text,
   toast,
 } from '@lobehub/ui';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import * as stylex from '@stylexjs/stylex';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -18,8 +21,34 @@ import {
 } from '@/business/client/resolveAicoErrorMessage';
 import { aicoPanelStyles } from '@/features/AicoPanels';
 
-import { actionError, compactCredit, type CreditUnit, formatCredit, parseAmount } from './policy';
+import {
+  actionError,
+  compactCredit,
+  companionUnit,
+  type CreditUnit,
+  formatCredit,
+  parseAmount,
+} from './policy';
 import type { Period } from './types';
+
+const styles = stylex.create({
+  kpi: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    minWidth: 0,
+    padding: 16,
+  },
+  kpiGrid: {
+    display: 'grid',
+    gap: 12,
+    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
+  },
+  mutedValue: {
+    color: cssVar.colorTextTertiary,
+    fontSize: 12,
+  },
+});
 
 export const creditSummary = (micro: number | string, language: string, unit: CreditUnit) => (
   <bdi dir="ltr" title={formatCredit(micro, language, unit)}>
@@ -27,12 +56,137 @@ export const creditSummary = (micro: number | string, language: string, unit: Cr
   </bdi>
 );
 
-export const Panel = ({ title, children }: { children: ReactNode; title: ReactNode }) => (
+export const DualCredit = ({
+  micro,
+  unit,
+  showCompanion = true,
+  strong,
+  fontSize,
+}: {
+  fontSize?: number;
+  micro: number | string;
+  showCompanion?: boolean;
+  strong?: boolean;
+  unit: CreditUnit;
+}) => {
+  const { i18n } = useTranslation('aico');
+  const alt = companionUnit(unit);
+  return (
+    <Flexbox gap={2} style={{ minWidth: 0 }}>
+      <Text fontSize={fontSize} strong={strong}>
+        {creditSummary(micro, i18n.language, unit)}
+      </Text>
+      {showCompanion && (
+        <span {...stylex.props(styles.mutedValue)}>{creditSummary(micro, i18n.language, alt)}</span>
+      )}
+    </Flexbox>
+  );
+};
+
+export const KpiGrid = ({ children }: { children: ReactNode }) => (
+  <div {...stylex.props(styles.kpiGrid)}>{children}</div>
+);
+
+export const KpiCard = ({
+  label,
+  value,
+  sub,
+  footer,
+}: {
+  footer?: ReactNode;
+  label: ReactNode;
+  sub?: ReactNode;
+  value: ReactNode;
+}) => (
+  <Block {...stylex.props(styles.kpi)} variant="outlined">
+    <Text fontSize={12} type="secondary">
+      {label}
+    </Text>
+    <Text strong fontSize={22} style={{ lineHeight: 1.25 }}>
+      {value}
+    </Text>
+    {sub && <span {...stylex.props(styles.mutedValue)}>{sub}</span>}
+    {footer && (
+      <Flexbox style={{ marginTop: 'auto', paddingTop: 4 }} width="100%">
+        {footer}
+      </Flexbox>
+    )}
+  </Block>
+);
+
+export const BudgetBar = ({
+  limit,
+  used,
+  unit,
+  showCompanion = false,
+}: {
+  limit: number;
+  showCompanion?: boolean;
+  unit: CreditUnit;
+  used: number | null;
+}) => {
+  const { t, i18n } = useTranslation('aico');
+  const pct = limit > 0 && used !== null ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  const strokeColor =
+    pct >= 90 ? cssVar.colorWarning : pct > 0 ? cssVar.colorInfo : cssVar.colorFillSecondary;
+  return (
+    <Flexbox gap={4} style={{ minWidth: 140 }}>
+      <Flexbox horizontal align="baseline" gap={8} justify="space-between" wrap="wrap">
+        <Text strong fontSize={13}>
+          {used === null
+            ? creditSummary(limit, i18n.language, unit)
+            : `${compactCredit(used, i18n.language, unit)} / ${compactCredit(limit, i18n.language, unit)}`}
+        </Text>
+        {used !== null && limit > 0 && (
+          <Text fontSize={11} type="secondary">
+            {(pct / 100).toLocaleString(i18n.language, { style: 'percent' })}
+          </Text>
+        )}
+      </Flexbox>
+      {limit > 0 && used !== null && (
+        <Progress
+          aria-label={t('org.columns.used')}
+          percent={pct}
+          showInfo={false}
+          size="small"
+          strokeColor={strokeColor}
+        />
+      )}
+      {showCompanion && limit > 0 && (
+        <span {...stylex.props(styles.mutedValue)}>
+          {creditSummary(limit, i18n.language, companionUnit(unit))}
+        </span>
+      )}
+    </Flexbox>
+  );
+};
+
+export const Panel = ({
+  title,
+  description,
+  extra,
+  children,
+}: {
+  children: ReactNode;
+  description?: ReactNode;
+  extra?: ReactNode;
+  title: ReactNode;
+}) => (
   <Block className={aicoPanelStyles.section} variant="outlined">
     <Flexbox gap={12} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-      <Text strong as="h2" fontSize={16} style={{ margin: 0 }}>
-        {title}
-      </Text>
+      <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
+        <Flexbox gap={2} style={{ minWidth: 0 }}>
+          <Text strong as="h2" fontSize={16} style={{ margin: 0 }}>
+            {title}
+          </Text>
+          {description && (
+            <Text fontSize={12} type="secondary">
+              {description}
+            </Text>
+          )}
+        </Flexbox>
+        {extra}
+      </Flexbox>
       {children}
     </Flexbox>
   </Block>

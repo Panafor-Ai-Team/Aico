@@ -190,7 +190,7 @@ const Manage = ({ assistant, ...props }: LibraryProps & { assistant: Assistant }
           </Flexbox>
         </details>
       )}
-      {library.manager && (
+      {(library.manager || settings) && (
         <Action
           danger
           action={() => change({ ...base, kind: 'disable' })}

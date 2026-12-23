@@ -1,5 +1,5 @@
 import { TRPCError } from '@trpc/server';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import { OrganizationModel } from '@/database/models/organization';
@@ -15,7 +15,7 @@ import {
   transferOwner,
   withActor,
 } from '@/database/models/organization/workspace';
-import { organizations } from '@/database/schemas';
+import { organizations, organizationTeamAdmins } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 import { isLedgerAuthoritative, isLedgerPaused } from '@/server/services/aico/ledger/state';
@@ -163,11 +163,26 @@ export const workspaceProcedures = {
     .input(confirmed.extend({ role: z.enum(['admin', 'member']) }))
     .mutation(({ ctx, input }) =>
       withActor(ctx.serverDB, input.orgId, ctx.userId, [input.memberId], async (tx, actor) => {
-        if (actor.role !== 'owner' || actor.id === input.memberId)
+        if (!actor.manager || actor.id === input.memberId)
           throw new TRPCError({ code: 'FORBIDDEN' });
         const target = await targetScope(tx, input);
         if (target.role === 'owner') throw new TRPCError({ code: 'FORBIDDEN' });
+        if (target.role === input.role) return;
         await new OrganizationModel(tx).updateMemberRole(input);
+        // Clear any live team-admin rows when promoting to or demoting from org admin
+        // so neither role transition leaves residual delegated privileges.
+        if (input.role === 'admin' || target.role === 'admin') {
+          await tx
+            .update(organizationTeamAdmins)
+            .set({ revokedAt: new Date() })
+            .where(
+              and(
+                eq(organizationTeamAdmins.orgId, input.orgId),
+                eq(organizationTeamAdmins.orgMemberId, target.id),
+                isNull(organizationTeamAdmins.revokedAt),
+              ),
+            );
+        }
         await audit(tx, input.orgId, actor.id, 'role.' + input.role, target.id);
       }),
     ),

@@ -1,18 +1,17 @@
-import { Flexbox, Input, Select, Switch, Text } from '@lobehub/ui';
+import { Flexbox, Input, Select, Switch, Tag, Text } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, AmountInput, Directory, Panel, PeriodInput } from './Controls';
+import { Action, AmountInput, BudgetBar, Directory, Panel, PeriodInput } from './Controls';
 import { Inbox } from './Overview';
 import {
   amountInput,
   canReviewQuota,
   canSelfApprove,
   type CreditUnit,
-  creditUnit,
   formatCredit,
   localDate,
   openRequest,
@@ -21,8 +20,16 @@ import {
   workspacePath,
 } from './policy';
 import type { Period, QuotaRequest, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 
 const statuses = ['pending', 'approved', 'rejected', 'cancelled', 'expired', 'escalated'] as const;
+
+const statusColor = (status: string) => {
+  if (status === 'approved') return 'green';
+  if (status === 'rejected') return 'red';
+  if (status === 'pending' || status === 'escalated') return 'gold';
+  return undefined;
+};
 
 const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('aico');
@@ -37,7 +44,11 @@ const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: Credit
             : t('workspace.increase', { rate: request.rate })}
         </Text>
         {amount !== null && <Text>{formatCredit(amount, i18n.language, unit)}</Text>}
-        {status && <Text>{t(`workspace.status.${status}`)}</Text>}
+        {status && (
+          <Tag color={statusColor(status)} size="small">
+            {t(`workspace.status.${status}`)}
+          </Tag>
+        )}
       </Flexbox>
       {openRequest(request) && (
         <Text type="secondary">
@@ -55,7 +66,7 @@ type RequestProps = Pick<WorkspaceProps, 'data' | 'orgId' | 'refresh'> & {
 };
 
 export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const [rate, setRate] = useState<25 | 50 | 100>(25);
   const [reason, setReason] = useState('');
@@ -159,9 +170,12 @@ export const PersonalRequests = (props: RequestProps) => {
   );
 };
 
-const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest }) => {
+const Review = ({
+  request,
+  unit,
+  ...props
+}: WorkspaceProps & { request: QuotaRequest; unit: CreditUnit }) => {
   const { data, orgId, refresh } = props;
-  const unit = creditUnit(data.role);
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const [raw, setRaw] = useState(
@@ -209,6 +223,16 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
     });
   return (
     <Panel
+      extra={
+        team ? (
+          <Tag size="small">
+            {team.name} ·{' '}
+            {team.cap === null
+              ? t('workspace.unlimited')
+              : formatCredit(team.cap - team.committed, i18n.language, unit)}
+          </Tag>
+        ) : undefined
+      }
       title={
         member ? (
           <Link to={workspacePath(orgId, 'members', search, member.id)}>{member.name}</Link>
@@ -218,13 +242,8 @@ const Review = ({ request, ...props }: WorkspaceProps & { request: QuotaRequest 
       }
     >
       <RequestSummary request={request} unit={unit} />
-      {team && (
-        <Text type="secondary">
-          {team.name} · {t('workspace.capacity')} ·{' '}
-          {team.cap === null
-            ? t('workspace.unlimited')
-            : formatCredit(team.cap - team.committed, i18n.language, unit)}
-        </Text>
+      {member && member.amount > 0 && (
+        <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
       )}
       {openRequest(request) &&
         (!data.fundingEnabled ? (
@@ -315,6 +334,7 @@ export const Requests = ({
   ...props
 }: WorkspaceProps & { memberId?: string; teamId?: string }) => {
   const { t } = useTranslation('aico');
+  const { unit } = useOrgDisplayUnit();
   const { data } = props;
   const rows = data.requests.filter(
     (row) =>
@@ -325,9 +345,11 @@ export const Requests = ({
   return (
     <Directory
       empty={t('workspace.noRequests')}
-      render={(request) => <Review {...props} request={request} />}
       rows={[...rows].sort((a, b) => Number(openRequest(b)) - Number(openRequest(a)))}
       search={(row) => data.members.find((item) => item.id === row.orgMemberId)?.name ?? ''}
+      render={(request) => (
+        <Review key={`${request.id}:${unit}`} {...props} request={request} unit={unit} />
+      )}
     />
   );
 };

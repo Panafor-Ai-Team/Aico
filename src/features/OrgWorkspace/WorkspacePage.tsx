@@ -23,11 +23,18 @@ import { Failure } from './Controls';
 import MemberHome from './MemberHome';
 import { MemberDetail, Members } from './Members';
 import { Overview } from './Overview';
-import { creditUnit, destinations, type Section, workspacePath } from './policy';
+import {
+  creditUnit,
+  destinations,
+  isWorkspaceManager,
+  type Section,
+  workspacePath,
+} from './policy';
 import { PersonalRequests } from './Requests';
 import { Sidebar, titleKey } from './Sidebar';
 import { Teams, TeamWorkspace } from './Teams';
 import type { WorkspaceProps } from './types';
+import { OrgUnitProvider, UnitSwitcher, useOrgDisplayUnit } from './unit';
 
 const Assistants = lazy(() => import('@/features/OrgAssistants'));
 const AiManager = lazy(() =>
@@ -40,6 +47,7 @@ const loading = <SkeletonBar height={64} width={240} />;
 
 const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) => {
   const { data, orgId } = props;
+  const { unit } = useOrgDisplayUnit();
   const { search } = useLocation();
   const { teamId, memberId } = useParams();
   const { t } = useTranslation('aico');
@@ -86,7 +94,7 @@ const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) =>
       return <Assistants orgId={orgId} teamId={scope} />;
     }
     case 'ai-manager': {
-      return <AiManager orgId={orgId} teamId={scope} zone={data.zone ?? undefined} />;
+      return <AiManager orgId={orgId} teamId={scope} unit={unit} zone={data.zone ?? undefined} />;
     }
     case 'finance': {
       return <Finance {...props} teamId={scope} />;
@@ -95,8 +103,9 @@ const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) =>
       return <Settings {...props} />;
     }
     case 'me': {
+      // Plain members never see USD; managers use their selected display unit.
       return (
-        <MemberHome unit={creditUnit(data.role)} onRefresh={props.refresh}>
+        <MemberHome unit={isWorkspaceManager(data) ? unit : 'pi'} onRefresh={props.refresh}>
           {(status) => <PersonalRequests {...props} status={status} />}
         </MemberHome>
       );
@@ -110,8 +119,9 @@ export const WorkspacePage = () => {
   const { orgId: requested } = useParams();
   const { pathname, search } = useLocation();
   const { t, ready } = useTranslation('aico');
-  const container = useAicoPanelContainerProps(1040);
+  const container = useAicoPanelContainerProps(1120);
   const mine = useOrganizationMemberships(true);
+  const activeOrgs = mine.data?.filter((item) => item.status === 'active') ?? [];
   const org = requested ? mine.data?.find((item) => item.id === requested) : mine.data?.[0];
   const orgId = org?.id ?? '';
   const workspace = useClientDataSWR(
@@ -129,45 +139,63 @@ export const WorkspacePage = () => {
   };
   const data = workspace.data;
   const section = pathname.split('/')[3] as Section | undefined;
+  const canToggleUnit = Boolean(data && isWorkspaceManager(data));
+  const unitStorageKey = `org-display-unit:${orgId}:${data?.id ?? actor ?? 'anon'}`;
+
   const shell = (children: ReactNode, enabled = false, embedded = false) => (
-    <Flexbox flex={1} height="100%" style={{ minWidth: 0, minHeight: 0 }}>
-      <Sidebar
-        data={(enabled && data) || undefined}
-        orgId={orgId}
-        orgName={org?.name}
-        search={search}
-        section={section}
-      />
-      <NavHeader
-        showTogglePanelButton={!drawer}
-        left={
-          <>
-            {drawer && <MobileHeaderNav />}
-            <Text strong>{t(section && enabled ? titleKey(section) : 'org.title')}</Text>
-          </>
-        }
-        right={
-          enabled && section !== 'me' ? (
-            <Button
-              loading={workspace.isValidating}
-              type="text"
-              onClick={() => void refresh().catch(() => undefined)}
-            >
-              {t('workspace.refresh')}
-            </Button>
-          ) : undefined
-        }
-      />
-      {embedded ? (
-        children
-      ) : (
-        <SettingContainer key={pathname} {...container}>
-          <Flexbox gap={20} style={{ overflowWrap: 'anywhere' }}>
-            {children}
-          </Flexbox>
-        </SettingContainer>
-      )}
-    </Flexbox>
+    <OrgUnitProvider
+      canToggle={enabled && canToggleUnit}
+      key={unitStorageKey}
+      storageKey={unitStorageKey}
+    >
+      <Flexbox flex={1} height="100%" style={{ minWidth: 0, minHeight: 0 }}>
+        <Sidebar
+          data={(enabled && data) || undefined}
+          orgId={orgId}
+          orgName={org?.name}
+          orgs={activeOrgs.map((item) => ({ id: item.id, name: item.name }))}
+          search={search}
+          section={section}
+        />
+        <NavHeader
+          showTogglePanelButton={!drawer}
+          left={
+            <>
+              {drawer && <MobileHeaderNav />}
+              <Text strong>
+                {t(section && enabled ? titleKey(section, data?.manager ?? true) : 'org.title')}
+              </Text>
+            </>
+          }
+          right={
+            enabled ? (
+              <Flexbox horizontal align="center" gap={8}>
+                <UnitSwitcher />
+                {section !== 'me' && (
+                  <Button
+                    loading={workspace.isValidating}
+                    size="small"
+                    type="text"
+                    onClick={() => void refresh().catch(() => undefined)}
+                  >
+                    {t('workspace.refresh')}
+                  </Button>
+                )}
+              </Flexbox>
+            ) : undefined
+          }
+        />
+        {embedded ? (
+          children
+        ) : (
+          <SettingContainer key={pathname} {...container}>
+            <Flexbox gap={20} style={{ overflowWrap: 'anywhere' }}>
+              {children}
+            </Flexbox>
+          </SettingContainer>
+        )}
+      </Flexbox>
+    </OrgUnitProvider>
   );
   if (!ready) return loading;
   if (mine.error) return shell(<Failure retry={mine.mutate} />);

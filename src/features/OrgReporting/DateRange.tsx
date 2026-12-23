@@ -3,14 +3,15 @@ import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { type CreditUnit } from '@/features/OrgWorkspace/policy';
 import { type ReportQuery, type ReportScope } from '@/services/orgReporting';
 
 import { localDay, reportPreset, validRange } from './dates';
 
-export type ReportProps = ReportScope & { zone?: string | null };
+export type ReportProps = ReportScope & { unit?: CreditUnit; zone?: string | null };
 
 export const DateRange = ({
-  scope: { zone, ...scope },
+  scope: { unit: _unit, zone, ...scope },
   children,
 }: {
   scope: ReportProps;

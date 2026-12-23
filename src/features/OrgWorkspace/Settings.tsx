@@ -1,4 +1,5 @@
-import { Flexbox, Input, Select, Switch, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Input, Select, Switch, Table, Tag, Text } from '@lobehub/ui';
+import { CheckIcon, MinusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -6,9 +7,11 @@ import { Link, useNavigate } from 'react-router';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, Directory, Panel } from './Controls';
-import { creditUnit, formatCredit, invitePath, localDate, workspacePath } from './policy';
+import { formatCredit, invitePath, localDate, workspacePath } from './policy';
 import { refreshMembership } from './refreshMembership';
 import type { WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
+import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
 const General = ({ data, orgId, orgName, refresh }: WorkspaceProps) => {
   const { t } = useTranslation('aico');
@@ -62,7 +65,7 @@ const General = ({ data, orgId, orgName, refresh }: WorkspaceProps) => {
 };
 
 const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const [name, setName] = useState('');
   const [id, setId] = useState<string>();
   const { t, i18n } = useTranslation('aico');
@@ -131,9 +134,261 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
   );
 };
 
+interface MatrixRow {
+  key: string;
+  labelKey: string;
+  member: boolean;
+  orgAdmin: boolean;
+  owner: boolean;
+  teamAdmin: boolean;
+}
+
+const ROLE_MATRIX: MatrixRow[] = [
+  {
+    key: 'wallet',
+    labelKey: 'workspace.matrix.wallet',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: false,
+    member: false,
+  },
+  {
+    key: 'allTeams',
+    labelKey: 'workspace.matrix.allTeams',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: false,
+    member: false,
+  },
+  {
+    key: 'ownTeam',
+    labelKey: 'workspace.matrix.ownTeam',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: true,
+    member: false,
+  },
+  {
+    key: 'moveTeam',
+    labelKey: 'workspace.matrix.moveTeam',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: false,
+    member: false,
+  },
+  {
+    key: 'roles',
+    labelKey: 'workspace.matrix.roles',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: false,
+    member: false,
+  },
+  {
+    key: 'assistants',
+    labelKey: 'workspace.matrix.assistants',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: true,
+    member: false,
+  },
+  {
+    key: 'settings',
+    labelKey: 'workspace.matrix.settings',
+    owner: true,
+    orgAdmin: true,
+    teamAdmin: false,
+    member: false,
+  },
+  {
+    key: 'ownership',
+    labelKey: 'workspace.matrix.ownership',
+    owner: true,
+    orgAdmin: false,
+    teamAdmin: false,
+    member: false,
+  },
+];
+
+const RolesTab = ({ data, orgId, refresh }: WorkspaceProps) => {
+  const { t } = useTranslation('aico');
+  const [promoteId, setPromoteId] = useState<string>();
+  const orgAdmins = data.members.filter((m) => m.role === 'owner' || m.role === 'admin');
+  const promotable = data.members.filter((m) => m.role === 'member' && m.id !== data.id);
+  const candidate = promotable.find((m) => m.id === promoteId);
+  const teamAdmins = data.members.filter((m) =>
+    data.teams.some((team) => team.adminIds.includes(m.id)),
+  );
+  const mark = (allowed: boolean) =>
+    allowed ? <Icon icon={CheckIcon} size={15} /> : <Icon icon={MinusIcon} size={14} />;
+
+  return (
+    <>
+      <Panel description={t('workspace.orgAdminsHint')} title={t('workspace.orgAdminsTitle')}>
+        <Directory
+          empty={t('workspace.noAdmins')}
+          rows={orgAdmins}
+          render={(member) => (
+            <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
+              <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                <Link to={workspacePath(orgId, 'members', '', member.id)}>{member.name}</Link>
+                <Tag size="small">
+                  {t(member.role === 'owner' ? 'workspace.owner' : 'org.role.admin')}
+                </Tag>
+              </Flexbox>
+              {/* §3.1: Both Owner & Org Admin can demote Org Admins, never Owner or self. */}
+              {data.manager && member.role === 'admin' && member.id !== data.id && (
+                <Action
+                  danger
+                  confirmation={t('workspace.demoteHint', { name: member.name })}
+                  refresh={refresh}
+                  success={t('workspace.saved')}
+                  action={() =>
+                    lambdaClient.organization.setWorkspaceRole.mutate({
+                      orgId,
+                      memberId: member.id,
+                      generation: member.generation,
+                      role: 'member',
+                      confirm: true,
+                    })
+                  }
+                >
+                  {t('workspace.demote')}
+                </Action>
+              )}
+            </Flexbox>
+          )}
+        />
+        {data.manager && promotable.length > 0 && (
+          <Flexbox horizontal align="end" gap={8} wrap="wrap">
+            <Flexbox flex={1} style={{ minWidth: 200 }}>
+              <Select
+                showSearch
+                label={t('workspace.promote')}
+                options={promotable.map((m) => ({ label: m.name, value: m.id }))}
+                value={candidate?.id ?? null}
+                onChange={setPromoteId}
+              />
+            </Flexbox>
+            {candidate && (
+              <Action
+                primary
+                confirmation={t('workspace.promoteHint', { name: candidate.name })}
+                refresh={refresh}
+                success={t('workspace.saved')}
+                action={() =>
+                  lambdaClient.organization.setWorkspaceRole.mutate({
+                    orgId,
+                    memberId: candidate.id,
+                    generation: candidate.generation,
+                    role: 'admin',
+                    confirm: true,
+                  })
+                }
+                onSaved={() => setPromoteId(undefined)}
+              >
+                {t('workspace.promote')}
+              </Action>
+            )}
+          </Flexbox>
+        )}
+      </Panel>
+
+      <Panel
+        description={t('workspace.adminsHint')}
+        title={t('workspace.admins')}
+        extra={
+          <Flexbox horizontal gap={12}>
+            <Link to={workspacePath(orgId, 'teams', '')}>{t('org.tabs.teams')}</Link>
+            <Link to={invitePath(orgId, '')}>{t('org.invite.title')}</Link>
+          </Flexbox>
+        }
+      >
+        <Directory
+          empty={t('workspace.noAdmins')}
+          rows={teamAdmins}
+          search={(member) => member.name}
+          render={(member) => (
+            <Flexbox horizontal align="center" gap={10} justify="space-between" wrap="wrap">
+              <Link to={workspacePath(orgId, 'members', '', member.id)}>{member.name}</Link>
+              <Flexbox horizontal gap={6} wrap="wrap">
+                {data.teams
+                  .filter((team) => team.adminIds.includes(member.id))
+                  .map((team) => (
+                    <Link key={team.id} to={workspacePath(orgId, 'teams', '', team.id)}>
+                      <Tag color="blue" size="small">
+                        {team.name}
+                      </Tag>
+                    </Link>
+                  ))}
+              </Flexbox>
+            </Flexbox>
+          )}
+        />
+      </Panel>
+
+      <Panel title={t('workspace.matrix.title')}>
+        <Table<MatrixRow>
+          dataSource={ROLE_MATRIX}
+          pagination={false}
+          rowKey="key"
+          scroll={{ x: 520 }}
+          size="small"
+          columns={[
+            {
+              key: 'capability',
+              title: '',
+              render: (_, row) => <Text>{t(row.labelKey as 'workspace.roles')}</Text>,
+            },
+            {
+              align: 'center',
+              key: 'owner',
+              title: t('workspace.owner'),
+              render: (_, row) => mark(row.owner),
+            },
+            {
+              align: 'center',
+              key: 'orgAdmin',
+              title: t('org.role.admin'),
+              render: (_, row) => mark(row.orgAdmin),
+            },
+            {
+              align: 'center',
+              key: 'teamAdmin',
+              title: t('workspace.role.teamAdmin'),
+              render: (_, row) => mark(row.teamAdmin),
+            },
+            {
+              align: 'center',
+              key: 'member',
+              title: t('org.role.member'),
+              render: (_, row) => mark(row.member),
+            },
+          ]}
+        />
+      </Panel>
+    </>
+  );
+};
+
+type AuditGroup = 'all' | 'roles' | 'budgets' | 'requests' | 'members' | 'settings';
+
+const groupOfAction = (action: string): Exclude<AuditGroup, 'all'> => {
+  if (['appoint', 'revoke', 'role.admin', 'role.member', 'transfer'].includes(action))
+    return 'roles';
+  if (['grant', 'self-grant', 'limits'].includes(action)) return 'budgets';
+  if (['request', 'approved', 'rejected', 'cancelled', 'escalated'].includes(action))
+    return 'requests';
+  if (['accept', 'remove'].includes(action)) return 'members';
+  return 'settings';
+};
+
 export const Settings = (props: WorkspaceProps) => {
   const { t, i18n } = useTranslation('aico');
   const { data, orgId } = props;
+  const [tab, setTab] = useWorkspaceTab('settingsTab', 'general');
+  const [auditGroup, setAuditGroup] = useState<AuditGroup>('all');
+
   const actions = {
     'accept': 'invite.accepted',
     'appoint': 'workspace.appoint',
@@ -160,65 +415,74 @@ export const Settings = (props: WorkspaceProps) => {
       row.name,
     ]),
   );
+
+  const tabs = [
+    { key: 'general', label: t('workspace.settingsTab.general') },
+    { key: 'roles', label: t('workspace.roles') },
+    { key: 'audit', label: t('workspace.activity') },
+  ];
+  const active = tabs.some((item) => item.key === tab) ? tab : 'general';
+  const filteredAudit =
+    auditGroup === 'all'
+      ? data.audit
+      : data.audit.filter((event) => groupOfAction(event.action) === auditGroup);
+
   return (
     <>
-      <General {...props} />
-      <Panel title={t('workspace.roles')}>
-        <Directory
-          empty={t('workspace.noAdmins')}
-          search={(member) => member.name}
-          render={(member) => (
-            <Flexbox horizontal align="center" gap={12} wrap="wrap">
-              <Link to={workspacePath(orgId, 'members', '', member.id)}>{member.name}</Link>
-              {member.role !== 'member' && (
-                <Text>{t(member.role === 'owner' ? 'workspace.owner' : 'org.role.admin')}</Text>
-              )}
-              {data.teams
-                .filter((team) => team.adminIds.includes(member.id))
-                .map((team) => (
-                  <Link key={team.id} to={workspacePath(orgId, 'teams', '', team.id)}>
-                    {team.name}
-                  </Link>
-                ))}
-            </Flexbox>
-          )}
-          rows={data.members.filter(
-            (member) =>
-              member.role !== 'member' ||
-              data.teams.some((team) => team.adminIds.includes(member.id)),
-          )}
-        />
-        <Link to={workspacePath(orgId, 'teams', '')}>{t('workspace.admins')}</Link>
-        <Link to={invitePath(orgId, '')}>{t('org.invite.title')}</Link>
-      </Panel>
-      <Panel title={t('workspace.activity')}>
-        <Directory
-          empty={t('workspace.emptyInbox')}
-          rows={data.audit}
-          render={(event) => (
-            <Flexbox gap={4}>
-              <Text strong>
-                {eventName(event.action)} · {localDate(event.createdAt, i18n.language)}
-              </Text>
-              <Text type="secondary">
-                {names.get(event.actorId) ?? event.actorId} ·{' '}
-                {names.get(event.targetId) ?? event.targetId}
-              </Text>
-            </Flexbox>
-          )}
-          search={(event) =>
-            [
-              eventName(event.action),
-              event.action,
-              event.actorId,
-              event.targetId,
-              names.get(event.actorId),
-              names.get(event.targetId),
-            ].join(' ')
-          }
-        />
-      </Panel>
-      {data.role === 'owner' && <OwnerActions {...props} />}
+      <WorkspaceTabs activeKey={active} items={tabs} onChange={setTab} />
+      {active === 'general' && (
+        <>
+          <General {...props} />
+          {data.role === 'owner' && <OwnerActions {...props} />}
+        </>
+      )}
+      {active === 'roles' && <RolesTab {...props} />}
+      {active === 'audit' && (
+        <Panel title={t('workspace.activity')}>
+          <Flexbox horizontal gap={6} wrap="wrap">
+            {(['all', 'roles', 'budgets', 'requests', 'members', 'settings'] as const).map(
+              (group) => (
+                <Button
+                  key={group}
+                  size="small"
+                  type={auditGroup === group ? 'primary' : 'default'}
+                  onClick={() => setAuditGroup(group)}
+                >
+                  {t(`workspace.auditGroup.${group}`)}
+                </Button>
+              ),
+            )}
+          </Flexbox>
+          <Directory
+            empty={t('workspace.emptyInbox')}
+            rows={filteredAudit}
+            render={(event) => (
+              <Flexbox gap={4}>
+                <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
+                  <Text strong>{eventName(event.action)}</Text>
+                  <Text fontSize={12} type="secondary">
+                    {localDate(event.createdAt, i18n.language)}
+                  </Text>
+                </Flexbox>
+                <Text type="secondary">
+                  {names.get(event.actorId) ?? event.actorId} ·{' '}
+                  {names.get(event.targetId) ?? event.targetId}
+                </Text>
+              </Flexbox>
+            )}
+            search={(event) =>
+              [
+                eventName(event.action),
+                event.action,
+                event.actorId,
+                event.targetId,
+                names.get(event.actorId),
+                names.get(event.targetId),
+              ].join(' ')
+            }
+          />
+        </Panel>
+      )}
     </>
   );
 };

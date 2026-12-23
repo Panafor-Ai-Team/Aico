@@ -6,7 +6,7 @@ import { Link, useLocation, useNavigate } from 'react-router';
 import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import OrgAssistants from '@/features/OrgAssistants';
-import { OrgReport } from '@/features/OrgReporting';
+import { OrgRecommendations, OrgReport } from '@/features/OrgReporting';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
@@ -16,45 +16,60 @@ import {
   AmountInput,
   creditSummary,
   Directory,
+  DualCredit,
   Failure,
+  KpiCard,
+  KpiGrid,
   Panel,
   PeriodInput,
 } from './Controls';
 import { Members } from './Members';
 import {
   amountInput,
+  companionUnit,
   type CreditUnit,
-  creditUnit,
   formatCredit,
   parseAmount,
   parseSeats,
   workspacePath,
 } from './policy';
 import type { Period, Team, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
 
 type TeamProps = WorkspaceProps & { team: Team };
 
 const TeamSummary = ({ team, data }: TeamProps) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
+  const altUnit = companionUnit(unit);
   const { t, i18n } = useTranslation('aico');
   const count = data.members.filter((row) => row.teamId === team.id).length;
   return (
-    <Flexbox horizontal gap={16} wrap="wrap">
-      <Text>
-        {t('org.stat.members')} · {count}
-        {team.seats !== null && ' / ' + team.seats}
-      </Text>
-      <Text>
-        {t('org.stat.allocated')} · {creditSummary(team.committed, i18n.language, unit)}
-      </Text>
-      <Text>
-        {t('workspace.capacity')} ·{' '}
-        {team.cap === null
-          ? t('workspace.unlimited')
-          : creditSummary(team.cap - team.committed, i18n.language, unit)}
-      </Text>
-    </Flexbox>
+    <KpiGrid>
+      <KpiCard
+        label={t('org.stat.members')}
+        sub={team.seats !== null ? `/ ${team.seats.toLocaleString(i18n.language)}` : undefined}
+        value={count.toLocaleString(i18n.language)}
+      />
+      <KpiCard
+        label={t('org.stat.allocated')}
+        sub={creditSummary(team.committed, i18n.language, altUnit)}
+        value={creditSummary(team.committed, i18n.language, unit)}
+      />
+      <KpiCard
+        label={t('workspace.capacity')}
+        sub={
+          team.cap === null
+            ? undefined
+            : creditSummary(team.cap - team.committed, i18n.language, altUnit)
+        }
+        value={
+          team.cap === null
+            ? t('workspace.unlimited')
+            : creditSummary(team.cap - team.committed, i18n.language, unit)
+        }
+      />
+    </KpiGrid>
   );
 };
 
@@ -118,7 +133,7 @@ const TeamTable = ({
   orgId,
   teams,
 }: Pick<WorkspaceProps, 'data' | 'orgId'> & { teams: Team[] }) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
   const [query, setQuery] = useState('');
@@ -161,8 +176,8 @@ const TeamTable = ({
               sorter: (a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0),
               render: (_, team) => (
                 <Text>
-                  {count.get(team.id) ?? 0}
-                  {team.seats !== null && ' / ' + team.seats}
+                  {(count.get(team.id) ?? 0).toLocaleString(i18n.language)}
+                  {team.seats !== null && ' / ' + team.seats.toLocaleString(i18n.language)}
                 </Text>
               ),
             },
@@ -170,16 +185,18 @@ const TeamTable = ({
               key: 'allocated',
               title: t('org.stat.allocated'),
               sorter: (a, b) => a.committed - b.committed,
-              render: (_, team) => creditSummary(team.committed, i18n.language, unit),
+              render: (_, team) => <DualCredit micro={team.committed} unit={unit} />,
             },
             {
               key: 'remaining',
               title: t('workspace.capacity'),
               sorter: (a, b) => remaining(a) - remaining(b),
               render: (_, team) =>
-                team.cap === null
-                  ? t('workspace.unlimited')
-                  : creditSummary(remaining(team), i18n.language, unit),
+                team.cap === null ? (
+                  t('workspace.unlimited')
+                ) : (
+                  <DualCredit micro={remaining(team)} unit={unit} />
+                ),
             },
           ]}
         />
@@ -188,8 +205,8 @@ const TeamTable = ({
   );
 };
 
-const Limits = ({ data, team, orgId, refresh }: TeamProps) => {
-  const unit = creditUnit(data.role);
+const Limits = ({ team, orgId, refresh }: TeamProps) => {
+  const { unit } = useOrgDisplayUnit();
   const { t } = useTranslation('aico');
   const [raw, setRaw] = useState(team.cap === null ? '' : amountInput(team.cap, unit));
   const [seatValue, setSeats] = useState(String(team.seats ?? ''));
@@ -342,6 +359,7 @@ const Appointments = ({ team, orgId, data, refresh }: TeamProps) => {
 
 const TeamSettings = (props: TeamProps) => {
   const { data, team, orgId, refresh } = props;
+  const { unit } = useOrgDisplayUnit();
   const { t } = useTranslation('aico');
   const navigate = useNavigate();
   const models = useClientDataSWR(
@@ -352,7 +370,7 @@ const TeamSettings = (props: TeamProps) => {
   const current = models.data?.find((row) => row.id === team.id);
   return (
     <>
-      <Limits key={team.revision} {...props} />
+      <Limits key={`${team.revision}:${unit}`} {...props} />
       <Appointments {...props} />
       <Panel title={t('org.columns.models')}>
         {models.error ? (
@@ -363,7 +381,7 @@ const TeamSettings = (props: TeamProps) => {
               orgId={orgId}
               readOnly={false}
               teams={[current]}
-              unit={creditUnit(data.role)}
+              unit={unit}
               onSaved={() => models.mutate()}
             />
             {current.canArchive && (
@@ -388,6 +406,7 @@ const TeamSettings = (props: TeamProps) => {
 
 export const TeamWorkspace = (props: TeamProps) => {
   const { data, orgId, team } = props;
+  const { unit } = useOrgDisplayUnit();
   const { t } = useTranslation('aico');
   const { search } = useLocation();
   const [tab, setTab] = useWorkspaceTab('teamTab', data.reportingEnabled ? 'report' : 'members');
@@ -408,16 +427,15 @@ export const TeamWorkspace = (props: TeamProps) => {
       </Panel>
       <WorkspaceTabs activeKey={active} items={tabs} onChange={setTab} />
       {active === 'report' && (
-        <OrgReport orgId={orgId} teamId={team.id} zone={data.zone ?? undefined} />
+        <>
+          <OrgReport orgId={orgId} teamId={team.id} unit={unit} zone={data.zone ?? undefined} />
+          <OrgRecommendations orgId={orgId} teamId={team.id} />
+        </>
       )}
       {active === 'members' && <Members {...props} teamId={team.id} />}
       {active === 'assistants' && <OrgAssistants orgId={orgId} teamId={team.id} />}
       {active === 'settings' &&
-        (data.manager ? (
-          <TeamSettings {...props} />
-        ) : (
-          <ReadOnlySettings team={team} unit={creditUnit(data.role)} />
-        ))}
+        (data.manager ? <TeamSettings {...props} /> : <ReadOnlySettings team={team} unit={unit} />)}
     </>
   );
 };
