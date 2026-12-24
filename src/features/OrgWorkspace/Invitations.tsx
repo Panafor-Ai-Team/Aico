@@ -1,4 +1,6 @@
-import { Flexbox, Input, Select, Text } from '@lobehub/ui';
+import { Empty, Flexbox, Input, SearchBar, Select, Table, Text } from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
+import { MailOpenIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -7,7 +9,15 @@ import { isValidIranianPhoneNumber } from '@/libs/better-auth/phone';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
+import {
+  Action,
+  AmountInput,
+  DualCredit,
+  Failure,
+  Panel,
+  PeriodInput,
+  PersonAvatar,
+} from './Controls';
 import { formatCredit, localDate, parseAmount } from './policy';
 import { orgStyles } from './styles';
 import type { Period, WorkspaceProps } from './types';
@@ -173,6 +183,7 @@ export const Invitations = ({
   const { t, i18n } = useTranslation('aico');
   const { orgId, data } = props;
   const { unit } = useOrgDisplayUnit();
+  const [query, setQuery] = useState('');
   const roster = useClientDataSWR(
     tab === 'pending' ? ['org-pending', orgId, data.id, data.generation] : null,
     () => lambdaClient.organization.listMembers.query({ orgId }),
@@ -180,57 +191,123 @@ export const Invitations = ({
   );
   if (tab === 'invite') return <Invite key={unit} {...props} />;
   if (roster.error) return <Failure retry={roster.mutate} />;
-  if (!roster.data) return <Text>{t('org.loading')}</Text>;
+  if (!roster.data) return <Text type="secondary">{t('org.loading')}</Text>;
+  const scoped = roster.data.invites.filter(
+    (row) => !props.teamId || row.targetTeamId === props.teamId,
+  );
+  const text = query.trim().toLowerCase();
+  const filtered = scoped.filter(
+    (row) => !text || `${row.identifierValue} ${row.teamName ?? ''}`.toLowerCase().includes(text),
+  );
   return (
-    <Panel title={t('org.pendingInvites')}>
-      <Directory
-        empty={t('workspace.noInvites')}
-        search={(row) => [row.identifierValue, row.teamName].join(' ')}
-        render={(row) => (
-          <Flexbox gap={8}>
-            <Text strong>
-              <bdi>{row.identifierValue}</bdi> · {row.teamName ?? t('org.unspecifiedTeam')}
-            </Text>
-            <Text>{t('invite.expires', { date: localDate(row.expiresAt, i18n.language) })}</Text>
-            {!!row.promisedAmountMicroUsd && (
-              <Text>
-                {t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise')} ·{' '}
-                {formatCredit(row.promisedAmountMicroUsd, i18n.language, unit)}
-              </Text>
-            )}
-            <Flexbox horizontal align="start" gap={12} wrap="wrap">
-              <Action
-                action={async () =>
-                  presentInviteLink(
-                    (
-                      await lambdaClient.organization.getInviteLink.query({
-                        inviteId: row.id,
-                        orgId,
-                      })
-                    ).inviteUrl,
-                  )
-                }
-              >
-                {t('org.invite.showLink')}
-              </Action>
-              <Action
-                danger
-                confirmation={t('workspace.revokeInvite', { name: row.identifierValue })}
-                refresh={roster.mutate}
-                success={t('org.invite.revoked')}
-                action={() =>
-                  lambdaClient.organization.revokeInvite.mutate({ inviteId: row.id, orgId })
-                }
-              >
-                {t('org.revoke')}
-              </Action>
-            </Flexbox>
-          </Flexbox>
-        )}
-        rows={roster.data.invites.filter(
-          (row) => !props.teamId || row.targetTeamId === props.teamId,
-        )}
-      />
-    </Panel>
+    <Flexbox gap={12}>
+      {scoped.length > 0 && (
+        <div className={orgStyles.searchField}>
+          <SearchBar
+            allowClear
+            aria-label={t('workspace.search')}
+            placeholder={t('workspace.search')}
+            value={query}
+            onInputChange={setQuery}
+          />
+        </div>
+      )}
+      <Surface bleed className={orgStyles.surface}>
+        <Table
+          className={orgStyles.table}
+          dataSource={filtered}
+          pagination={{ hideOnSinglePage: true, pageSize: 10, showSizeChanger: false }}
+          rowKey="id"
+          scroll={{ x: 760 }}
+          size="small"
+          columns={[
+            {
+              key: 'contact',
+              title: t('org.invite.value'),
+              render: (_, row) => (
+                <span style={{ alignItems: 'center', display: 'inline-flex', gap: 10 }}>
+                  <PersonAvatar name={row.identifierValue} size={28} />
+                  <bdi dir="ltr" style={{ fontWeight: 500 }}>
+                    {row.identifierValue}
+                  </bdi>
+                </span>
+              ),
+            },
+            {
+              key: 'team',
+              title: t('org.team'),
+              render: (_, row) => (
+                <Text type="secondary">{row.teamName ?? t('org.unspecifiedTeam')}</Text>
+              ),
+            },
+            {
+              key: 'budget',
+              title: t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise'),
+              render: (_, row) =>
+                row.promisedAmountMicroUsd ? (
+                  <DualCredit micro={row.promisedAmountMicroUsd} unit={unit} />
+                ) : (
+                  <Text type="secondary">{t('workspace.noBudget')}</Text>
+                ),
+            },
+            {
+              key: 'expires',
+              title: t('wallet.columns.date'),
+              width: 170,
+              render: (_, row) => (
+                <Text fontSize={12} type="secondary">
+                  {t('invite.expires', { date: localDate(row.expiresAt, i18n.language) })}
+                </Text>
+              ),
+            },
+            {
+              align: 'end',
+              key: 'actions',
+              title: t('org.columns.actions'),
+              width: 220,
+              render: (_, row) => (
+                <Flexbox horizontal align="center" gap={8} justify="end" wrap="wrap">
+                  <Action
+                    size="small"
+                    action={async () =>
+                      presentInviteLink(
+                        (
+                          await lambdaClient.organization.getInviteLink.query({
+                            inviteId: row.id,
+                            orgId,
+                          })
+                        ).inviteUrl,
+                      )
+                    }
+                  >
+                    {t('org.invite.showLink')}
+                  </Action>
+                  <Action
+                    danger
+                    confirmation={t('workspace.revokeInvite', { name: row.identifierValue })}
+                    refresh={roster.mutate}
+                    size="small"
+                    success={t('org.invite.revoked')}
+                    action={() =>
+                      lambdaClient.organization.revokeInvite.mutate({ inviteId: row.id, orgId })
+                    }
+                  >
+                    {t('org.revoke')}
+                  </Action>
+                </Flexbox>
+              ),
+            },
+          ]}
+          locale={{
+            emptyText: (
+              <Empty
+                icon={MailOpenIcon}
+                title={query ? t('workspace.noMatches') : t('workspace.noInvites')}
+              />
+            ),
+          }}
+        />
+      </Surface>
+    </Flexbox>
   );
 };

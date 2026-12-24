@@ -33,6 +33,31 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
     width: 190px;
     max-width: 100%;
   `,
+  dividedList: css`
+    display: flex;
+    flex-direction: column;
+
+    & > * + * {
+      border-top: 1px solid ${cssVar.colorBorderSecondary};
+    }
+  `,
+  dividedRow: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    align-items: center;
+    justify-content: space-between;
+
+    padding-block: 10px;
+  `,
+  factGrid: css`
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  `,
+  factSpanFull: css`
+    grid-column: 1 / -1;
+  `,
   form: css`
     display: flex;
     flex-direction: column;
@@ -136,6 +161,11 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
       grid-template-columns: repeat(4, minmax(0, 1fr));
     }
   `,
+  kpiGridAuto: css`
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 12px;
+  `,
   kpiLabel: css`
     font-size: 13px;
     font-weight: 500;
@@ -172,6 +202,48 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
   mediumField: css`
     width: 100%;
     max-width: 360px;
+  `,
+  previewList: css`
+    display: flex;
+    flex-direction: column;
+
+    margin: 0;
+    padding-inline: 12px;
+
+    font-size: 13px;
+
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: 8px;
+
+    & > div + div {
+      border-top: 1px solid ${cssVar.colorBorderSecondary};
+    }
+  `,
+  previewRow: css`
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+    align-items: center;
+    justify-content: space-between;
+
+    padding-block: 8px;
+  `,
+  quote: css`
+    margin: 0;
+    font-size: 13px;
+    line-height: 1.65;
+    color: ${cssVar.colorTextSecondary};
+  `,
+  rateBar: css`
+    display: flex;
+    gap: 8px;
+    align-items: center;
+
+    padding-block: 8px;
+    padding-inline: 12px;
+
+    background: ${cssVar.colorFillTertiary};
+    border-radius: 8px;
   `,
   rtlIcon: css`
     &:dir(rtl) svg {
@@ -236,6 +308,16 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
 
     &::-webkit-scrollbar {
       display: none;
+    }
+  `,
+  twoColGrid: css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: stretch;
+
+    @media (min-width: 960px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
   `,
 }));

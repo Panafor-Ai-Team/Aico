@@ -5,7 +5,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { createElement } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AmountInput, Directory } from './Controls';
+import { AmountInput, BudgetBar, Directory } from './Controls';
 import { orgStyles } from './styles';
 
 vi.mock('react-i18next', () => ({
@@ -16,7 +16,7 @@ vi.mock('react-i18next', () => ({
 }));
 
 describe('OrgWorkspace Controls layout and RTL input alignment', () => {
-  it('connects AmountInput label and applies RTL right-alignment to its LTR input', () => {
+  it('connects AmountInput label, applies RTL alignment, and displays live companion credit', () => {
     const onChange = vi.fn();
     render(
       createElement(AmountInput, {
@@ -30,6 +30,19 @@ describe('OrgWorkspace Controls layout and RTL input alignment', () => {
     const input = screen.getByLabelText('مبلغ تأییدشده');
     expect(input).toHaveAttribute('dir', 'ltr');
     expect(input.closest(`.${orgStyles.ltrInput.split(' ')[0]}`)).not.toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('۳۰۰M');
+  });
+
+  it('shows noBudget text when BudgetBar limit is zero', () => {
+    render(
+      createElement(BudgetBar, {
+        limit: 0,
+        unit: 'usd',
+        used: 0,
+      }),
+    );
+
+    expect(screen.getByText('workspace.noBudget')).toBeInTheDocument();
   });
 
   it('constrains Directory search input inside searchField and filters matching rows', () => {
@@ -53,14 +66,24 @@ describe('OrgWorkspace Controls layout and RTL input alignment', () => {
     expect(screen.queryByText('علی رضایی')).not.toBeInTheDocument();
   });
 
-  it('defines bounded form widths and RTL right-alignment for LTR inputs and placeholders', () => {
-    const source = readFileSync(path.resolve(import.meta.dirname, 'styles.ts'), 'utf8');
+  it('defines bounded form widths, RTL input alignment, and TextArea for reason fields', () => {
+    const stylesSource = readFileSync(path.resolve(import.meta.dirname, 'styles.ts'), 'utf8');
+    const requestsSource = readFileSync(path.resolve(import.meta.dirname, 'Requests.tsx'), 'utf8');
+    const memberEditSource = readFileSync(
+      path.resolve(import.meta.dirname, 'MemberEdit.tsx'),
+      'utf8',
+    );
 
-    expect(source).toContain('&:dir(rtl) input');
-    expect(source).toContain('&:dir(rtl) input::placeholder');
-    expect(source).toContain('text-align: right;');
-    expect(source).toContain('max-width: 320px;');
-    expect(source).toContain('max-width: 560px;');
-    expect(source).toContain('width: fit-content;');
+    expect(stylesSource).toContain('&:dir(rtl) input');
+    expect(stylesSource).toContain('&:dir(rtl) input::placeholder');
+    expect(stylesSource).toContain('text-align: right;');
+    expect(stylesSource).toContain('max-width: 320px;');
+    expect(stylesSource).toContain('max-width: 560px;');
+    expect(stylesSource).toContain('width: fit-content;');
+
+    expect(requestsSource).toContain('<TextArea');
+    expect(requestsSource).not.toContain('<Input');
+    expect(memberEditSource).toContain('<TextArea');
+    expect(memberEditSource).not.toContain('<Input');
   });
 });

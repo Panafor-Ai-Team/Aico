@@ -1,11 +1,36 @@
-import { Flexbox, Input, Select, Switch, Tag, Text } from '@lobehub/ui';
+import {
+  Block,
+  Empty,
+  Flexbox,
+  Icon,
+  SearchBar,
+  Segmented,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  Text,
+  TextArea,
+} from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { InboxIcon, ShieldCheckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation } from 'react-router';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, AmountInput, BudgetBar, Directory, Panel, PeriodInput } from './Controls';
+import {
+  Action,
+  AmountInput,
+  BudgetBar,
+  creditSummary,
+  DualCredit,
+  Panel,
+  PeriodInput,
+  Person,
+} from './Controls';
 import {
   amountInput,
   canReviewQuota,
@@ -31,21 +56,34 @@ const statusColor = (status: string) => {
   return undefined;
 };
 
+const RequestSize = ({ request, unit }: { request: QuotaRequest; unit: CreditUnit }) => {
+  const { t, i18n } = useTranslation('aico');
+  const amount = request.approved ?? request.requested;
+  return (
+    <Flexbox horizontal align="baseline" gap={8} wrap="wrap">
+      <Text strong fontSize={14}>
+        {request.kind === 'initial'
+          ? t('workspace.initial')
+          : t('workspace.increase', {
+              rate: request.rate?.toLocaleString(i18n.language) ?? '',
+            })}
+      </Text>
+      {amount !== null && (
+        <Text fontSize={13} type="secondary">
+          {creditSummary(amount, i18n.language, unit, 13)}
+        </Text>
+      )}
+    </Flexbox>
+  );
+};
+
 const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('aico');
   const status = statuses.find((key) => key === request.status);
-  const amount = request.approved ?? request.requested;
   return (
-    <Flexbox gap={4}>
+    <Flexbox gap={6}>
       <Flexbox horizontal align="center" gap={8} wrap="wrap">
-        <Text strong>
-          {request.kind === 'initial'
-            ? t('workspace.initial')
-            : t('workspace.increase', {
-                rate: request.rate?.toLocaleString(i18n.language) ?? '',
-              })}
-        </Text>
-        {amount !== null && <Text>{formatCredit(amount, i18n.language, unit)}</Text>}
+        <RequestSize request={request} unit={unit} />
         {status && (
           <Tag color={statusColor(status)} size="small">
             {t(`workspace.status.${status}`)}
@@ -53,12 +91,20 @@ const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: Credit
         )}
       </Flexbox>
       {openRequest(request) && (
-        <Text type="secondary">
+        <Text fontSize={12} type="secondary">
           {t('invite.expires', { date: localDate(request.expiresAt, i18n.language) })}
         </Text>
       )}
-      {request.reason && <Text dir="auto">{request.reason}</Text>}
-      {request.decisionReason && <Text dir="auto">{request.decisionReason}</Text>}
+      {request.reason && (
+        <p className={orgStyles.quote} dir="auto">
+          «{request.reason}»
+        </p>
+      )}
+      {request.decisionReason && (
+        <Text dir="auto" fontSize={12} type="secondary">
+          {request.decisionReason}
+        </Text>
+      )}
     </Flexbox>
   );
 };
@@ -75,12 +121,13 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
   const own = data.members.find((row) => row.id === data.id);
   const history = data.requests.filter((row) => row.orgMemberId === data.id);
   const pending = history.find((row) => openRequest(row));
+  const past = history.filter((row) => row !== pending);
   const mode = requestMode(own, status);
   const initial = mode === 'initial';
   return (
     <Panel title={t('workspace.requests')}>
       {pending ? (
-        <>
+        <Block gap={12} padding={14} variant="outlined">
           <RequestSummary request={pending} unit={unit} />
           <Action
             confirmation={t('workspace.withdrawHint')}
@@ -96,7 +143,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
           >
             {t('workspace.withdraw')}
           </Action>
-        </>
+        </Block>
       ) : !data.fundingEnabled ? (
         <Text>{t('workspace.paused')}</Text>
       ) : mode === 'review' ? (
@@ -116,8 +163,9 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
               />
             </div>
           )}
-          <Input
-            aria-label={t('workspace.reason')}
+          <TextArea
+            autoSize={{ maxRows: 5, minRows: 2 }}
+            label={t('workspace.reason')}
             maxLength={500}
             placeholder={t('workspace.reason')}
             value={reason}
@@ -139,12 +187,14 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
           </Action>
         </div>
       )}
-      {(!pending || history.length > 1) && (
-        <Directory
-          empty={t('workspace.noRequests')}
-          render={(request) => <RequestSummary request={request} unit={unit} />}
-          rows={history.filter((row) => row !== pending)}
-        />
+      {past.length > 0 && (
+        <div className={orgStyles.dividedList}>
+          {past.map((request) => (
+            <div className={orgStyles.dividedRow} key={request.id}>
+              <RequestSummary request={request} unit={unit} />
+            </div>
+          ))}
+        </div>
       )}
     </Panel>
   );
@@ -160,12 +210,24 @@ export const PersonalRequests = (props: RequestProps) => {
         <Link to={workspacePath(orgId, 'assistants', '')}>{t('workspace.assistants')}</Link>
       )}
       <Panel title={t('workspace.privacy')}>
-        <Text>{t('workspace.privacyHint')}</Text>
-        {data.notice && (
-          <Text type="secondary">
-            {t('workspace.noticeVersion')} · {data.notice}
-          </Text>
-        )}
+        <Block padding={14} variant="filled">
+          <Flexbox horizontal align="start" gap={10}>
+            <Icon
+              color={cssVar.colorSuccess}
+              icon={ShieldCheckIcon}
+              size={18}
+              style={{ flex: 'none', marginTop: 2 }}
+            />
+            <Flexbox gap={4} style={{ minWidth: 0 }}>
+              <Text fontSize={13}>{t('workspace.privacyHint')}</Text>
+              {data.notice && (
+                <Text fontSize={12} type="secondary">
+                  {t('workspace.noticeVersion')} · {data.notice}
+                </Text>
+              )}
+            </Flexbox>
+          </Flexbox>
+        </Block>
       </Panel>
     </>
   );
@@ -187,6 +249,7 @@ const Review = ({
   const [reason, setReason] = useState('');
   const member = data.members.find((row) => row.id === request.orgMemberId);
   const team = data.teams.find((row) => row.id === request.teamId);
+  const status = statuses.find((key) => key === request.status);
   const self = request.orgMemberId === data.id;
   const amount = parseAmount(raw, unit);
   const initial = request.kind === 'initial';
@@ -222,33 +285,70 @@ const Review = ({
           }
         : {}),
     });
+  const teamCapLeft = team && team.cap !== null ? team.cap - team.committed : null;
   return (
-    <Panel
-      extra={
-        team ? (
-          <Tag size="small">
-            {team.name} ·{' '}
-            {team.cap === null
-              ? t('workspace.unlimited')
-              : formatCredit(team.cap - team.committed, i18n.language, unit)}
-          </Tag>
-        ) : undefined
-      }
-      title={
-        member ? (
-          <Link to={workspacePath(orgId, 'members', search, member.id)}>{member.name}</Link>
-        ) : (
-          t('org.member')
-        )
-      }
-    >
-      <RequestSummary request={request} unit={unit} />
-      {member && member.amount > 0 && (
-        <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
+    <Block gap={14} padding={16} variant="outlined">
+      <Flexbox horizontal align="start" gap={12} justify="space-between" wrap="wrap">
+        <Person
+          name={member?.name ?? t('org.member')}
+          note={team?.name}
+          size={32}
+          to={member ? workspacePath(orgId, 'members', search, member.id) : undefined}
+        />
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          <RequestSize request={request} unit={unit} />
+          {status && (
+            <Tag color={statusColor(status)} size="small">
+              {t(`workspace.status.${status}`)}
+            </Tag>
+          )}
+        </Flexbox>
+      </Flexbox>
+
+      {request.reason && (
+        <p className={orgStyles.quote} dir="auto">
+          «{request.reason}»
+        </p>
       )}
+      {request.decisionReason && (
+        <Text dir="auto" fontSize={12} type="secondary">
+          {request.decisionReason}
+        </Text>
+      )}
+
+      <Flexbox horizontal align="center" gap={16} justify="space-between" wrap="wrap">
+        {member && (
+          <div style={{ flex: '1 1 220px', maxWidth: 280 }}>
+            <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
+          </div>
+        )}
+        <Flexbox horizontal align="center" gap={6} wrap="wrap">
+          {team && (
+            <Tag
+              size="small"
+              color={
+                teamCapLeft !== null &&
+                request.requested !== null &&
+                teamCapLeft < request.requested
+                  ? 'gold'
+                  : undefined
+              }
+            >
+              {team.name} ·{' '}
+              {teamCapLeft === null
+                ? t('workspace.unlimited')
+                : formatCredit(teamCapLeft, i18n.language, unit)}
+            </Tag>
+          )}
+          <Tag size="small" variant="borderless">
+            {t('invite.expires', { date: localDate(request.expiresAt, i18n.language) })}
+          </Tag>
+        </Flexbox>
+      </Flexbox>
+
       {openRequest(request) &&
         (!data.fundingEnabled ? (
-          <Text>{t('workspace.paused')}</Text>
+          <Text type="secondary">{t('workspace.paused')}</Text>
         ) : (
           <div className={orgStyles.form}>
             {canReview && (
@@ -267,16 +367,14 @@ const Review = ({
                   </div>
                 ) : (
                   <>
-                    <div className={orgStyles.compactField}>
-                      <AmountInput
-                        unit={unit}
-                        value={raw}
-                        label={t(
-                          unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
-                        )}
-                        onChange={setRaw}
-                      />
-                    </div>
+                    <AmountInput
+                      unit={unit}
+                      value={raw}
+                      label={t(
+                        unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
+                      )}
+                      onChange={setRaw}
+                    />
                     {data.manager && (
                       <div className={orgStyles.switchInline}>
                         <Switch
@@ -288,16 +386,15 @@ const Review = ({
                     )}
                   </>
                 )}
+                <TextArea
+                  autoSize={{ maxRows: 5, minRows: 2 }}
+                  label={self ? t('workspace.selfReason') : t('workspace.reason')}
+                  maxLength={500}
+                  placeholder={self ? t('workspace.selfReason') : t('workspace.reason')}
+                  value={reason}
+                  onChange={(event) => setReason(event.target.value)}
+                />
               </>
-            )}
-            {canReview && (
-              <Input
-                aria-label={t('workspace.reason')}
-                maxLength={500}
-                placeholder={self ? t('workspace.selfReason') : t('workspace.reason')}
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
             )}
             <Flexbox horizontal align="center" gap={8} wrap="wrap">
               {canReview && (
@@ -341,7 +438,7 @@ const Review = ({
             </Flexbox>
           </div>
         ))}
-    </Panel>
+    </Block>
   );
 };
 
@@ -350,23 +447,184 @@ export const Requests = ({
   memberId,
   ...props
 }: WorkspaceProps & { memberId?: string; teamId?: string }) => {
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const { unit } = useOrgDisplayUnit();
-  const { data } = props;
+  const { search } = useLocation();
+  const { data, orgId } = props;
+  const [view, setView] = useState<'open' | 'history'>('open');
+  const [query, setQuery] = useState('');
+
+  const memberById = new Map(data.members.map((item) => [item.id, item]));
+  const teamById = new Map(data.teams.map((item) => [item.id, item]));
+
   const rows = data.requests.filter(
     (row) =>
       (data.manager || row.orgMemberId !== data.id) &&
       (!teamId || row.teamId === teamId) &&
       (!memberId || row.orgMemberId === memberId),
   );
+  const text = query.trim().toLowerCase();
+  const matches = (row: QuotaRequest) => {
+    if (!text) return true;
+    const member = memberById.get(row.orgMemberId);
+    const team = teamById.get(row.teamId);
+    return [member?.name, team?.name, row.reason, row.decisionReason]
+      .filter(Boolean)
+      .join(' ')
+      .toLowerCase()
+      .includes(text);
+  };
+  const open = rows.filter((row) => openRequest(row));
+  const history = rows.filter((row) => !openRequest(row));
+  const openFiltered = open.filter(matches);
+  const historyFiltered = history.filter(matches);
+
   return (
-    <Directory
-      empty={t('workspace.noRequests')}
-      rows={[...rows].sort((a, b) => Number(openRequest(b)) - Number(openRequest(a)))}
-      search={(row) => data.members.find((item) => item.id === row.orgMemberId)?.name ?? ''}
-      render={(request) => (
-        <Review key={`${request.id}:${unit}`} {...props} request={request} unit={unit} />
+    <Flexbox gap={12}>
+      <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
+        <Segmented<'open' | 'history'>
+          value={view}
+          options={[
+            {
+              label: `${t('workspace.open')} ${open.length.toLocaleString(i18n.language)}`,
+              value: 'open',
+            },
+            {
+              label: `${t('workspace.history')} ${history.length.toLocaleString(i18n.language)}`,
+              value: 'history',
+            },
+          ]}
+          onChange={setView}
+        />
+        {!memberId && rows.length > 0 && (
+          <div className={orgStyles.searchField}>
+            <SearchBar
+              allowClear
+              aria-label={t('workspace.search')}
+              placeholder={t('workspace.search')}
+              value={query}
+              onInputChange={setQuery}
+            />
+          </div>
+        )}
+      </Flexbox>
+
+      {view === 'history' ? (
+        <Surface bleed className={orgStyles.surface}>
+          <Table<QuotaRequest>
+            className={orgStyles.table}
+            dataSource={historyFiltered}
+            pagination={{ hideOnSinglePage: true, pageSize: 10, showSizeChanger: false }}
+            rowKey="id"
+            scroll={{ x: memberId ? 560 : 760 }}
+            size="small"
+            columns={[
+              ...(!memberId
+                ? [
+                    {
+                      key: 'member',
+                      title: t('org.member'),
+                      width: 200,
+                      render: (_: unknown, row: QuotaRequest) => {
+                        const member = memberById.get(row.orgMemberId);
+                        const team = teamById.get(row.teamId);
+                        return (
+                          <Person
+                            name={member?.name ?? t('org.member')}
+                            note={team?.name}
+                            to={
+                              member
+                                ? workspacePath(orgId, 'members', search, member.id)
+                                : undefined
+                            }
+                          />
+                        );
+                      },
+                    },
+                  ]
+                : []),
+              {
+                key: 'request',
+                title: t('workspace.requests'),
+                width: 260,
+                render: (_, row) => {
+                  const amount = row.approved ?? row.requested;
+                  return (
+                    <Flexbox gap={2}>
+                      <Flexbox horizontal align="baseline" gap={6} wrap="wrap">
+                        <Text strong fontSize={13}>
+                          {row.kind === 'initial'
+                            ? t('workspace.initial')
+                            : t('workspace.increase', {
+                                rate: row.rate?.toLocaleString(i18n.language) ?? '',
+                              })}
+                        </Text>
+                        {amount !== null && <DualCredit micro={amount} unit={unit} />}
+                      </Flexbox>
+                      {row.reason && (
+                        <Text dir="auto" fontSize={12} type="secondary">
+                          {row.reason}
+                        </Text>
+                      )}
+                    </Flexbox>
+                  );
+                },
+              },
+              {
+                key: 'result',
+                title: t('workspace.result'),
+                width: 220,
+                render: (_, row) => {
+                  const status = statuses.find((key) => key === row.status);
+                  return (
+                    <Flexbox align="start" gap={4}>
+                      {status && (
+                        <Tag color={statusColor(status)} size="small">
+                          {t(`workspace.status.${status}`)}
+                        </Tag>
+                      )}
+                      {row.decisionReason && (
+                        <Text dir="auto" fontSize={12} type="secondary">
+                          {row.decisionReason}
+                        </Text>
+                      )}
+                    </Flexbox>
+                  );
+                },
+              },
+              {
+                key: 'date',
+                title: t('wallet.columns.date'),
+                width: 150,
+                render: (_, row) => (
+                  <Text fontSize={12} type="secondary">
+                    {localDate(row.expiresAt, i18n.language)}
+                  </Text>
+                ),
+              },
+            ]}
+            locale={{
+              emptyText: (
+                <Empty
+                  icon={InboxIcon}
+                  title={query ? t('workspace.noMatches') : t('workspace.noRequests')}
+                />
+              ),
+            }}
+          />
+        </Surface>
+      ) : openFiltered.length > 0 ? (
+        <Flexbox gap={12}>
+          {openFiltered.map((request) => (
+            <Review key={`${request.id}:${unit}`} {...props} request={request} unit={unit} />
+          ))}
+        </Flexbox>
+      ) : (
+        <Empty
+          icon={InboxIcon}
+          title={query ? t('workspace.noMatches') : t('workspace.noRequests')}
+        />
       )}
-    />
+    </Flexbox>
   );
 };

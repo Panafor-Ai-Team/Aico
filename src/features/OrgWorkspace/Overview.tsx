@@ -6,6 +6,7 @@ import {
   Icon,
   Input,
   List,
+  SearchBar,
   Select,
   Table,
   Tag,
@@ -28,16 +29,21 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
-import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { OrgReport } from '@/features/OrgReporting';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
-import { BudgetBar, creditSummary, Directory, DualCredit, Panel } from './Controls';
 import {
-  compactPiNumber,
-  companionUnit,
+  BudgetBar,
+  CompanionCredit,
+  creditSummary,
+  Directory,
+  DualCredit,
+  Panel,
+  Person,
+  PersonAvatar,
+} from './Controls';
+import {
   destinations,
-  formatCredit,
   invitePath,
   localDate,
   openRequest,
@@ -51,7 +57,6 @@ import { useOrgDisplayUnit } from './unit';
 export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: string }) => {
   const { data, orgId, orgName } = props;
   const { unit } = useOrgDisplayUnit();
-  const altUnit = companionUnit(unit);
   const { t, i18n } = useTranslation('aico');
   const navigate = useNavigate();
   const mobile = useIsMobile();
@@ -189,20 +194,9 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     { label: t('workspace.askAi.q3'), tool: 'topics' },
   ];
 
-  const renderCompanionCredit = (micro: number | string) => {
-    if (altUnit === 'pi') {
-      return (
-        <span
-          style={{ alignItems: 'center', display: 'inline-flex', gap: 5 }}
-          title={formatCredit(micro, i18n.language, 'pi')}
-        >
-          <PiTokenIcon size={13} style={{ color: cssVar.colorWarning }} />
-          <bdi dir="ltr">{compactPiNumber(micro, i18n.language)}</bdi>
-        </span>
-      );
-    }
-    return creditSummary(micro, i18n.language, altUnit, 13);
-  };
+  const renderCompanionCredit = (micro: number | string) => (
+    <CompanionCredit micro={micro} unit={unit} />
+  );
 
   const kpiCards: {
     companion?: ReactNode;
@@ -353,62 +347,72 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         </Surface>
       )}
 
-      {destinations(data)['ai-manager'] && (
-        <Block gap={12} padding={16} variant="outlined">
-          <Flexbox horizontal align="baseline" gap={12} wrap="wrap">
-            <span className={orgStyles.h2}>{t('workspace.askAiTitle')}</span>
-            <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
-          </Flexbox>
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              openAi({ prompt: aiPrompt });
-            }}
-          >
-            <Flexbox horizontal gap={8} wrap="wrap">
-              <Flexbox flex={1} style={{ minWidth: 200 }}>
-                <Input
-                  aria-label={t('workspace.askAiTitle')}
-                  placeholder={t('workspace.askAiPlaceholder')}
-                  prefix={<Icon icon={SparklesIcon} size={16} />}
-                  value={aiPrompt}
-                  onChange={(event) => setAiPrompt(event.target.value)}
+      <div className={destinations(data)['ai-manager'] ? orgStyles.twoColGrid : undefined}>
+        {destinations(data)['ai-manager'] && (
+          <Block gap={12} padding={16} variant="outlined">
+            <Flexbox gap={2}>
+              <span className={orgStyles.h2}>{t('workspace.askAiTitle')}</span>
+              <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
+            </Flexbox>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                openAi({ prompt: aiPrompt });
+              }}
+            >
+              <Flexbox horizontal gap={8}>
+                <Flexbox flex={1} style={{ minWidth: 0 }}>
+                  <Input
+                    aria-label={t('workspace.askAiTitle')}
+                    placeholder={t('workspace.askAiPlaceholder')}
+                    prefix={<Icon icon={SparklesIcon} size={16} />}
+                    value={aiPrompt}
+                    onChange={(event) => setAiPrompt(event.target.value)}
+                  />
+                </Flexbox>
+                <Button
+                  aria-label={t('workspace.ai')}
+                  disabled={!aiPrompt.trim()}
+                  htmlType="submit"
+                  icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={15} />}
+                  type="primary"
                 />
               </Flexbox>
-              <Button
-                htmlType="submit"
-                icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={15} />}
-                type="primary"
-              >
-                {t('workspace.ai')}
-              </Button>
+            </form>
+            <Flexbox horizontal gap={8} wrap="wrap">
+              {aiQuickPrompts.map((item) => (
+                <Button
+                  key={item.tool}
+                  size="small"
+                  variant="secondary"
+                  onClick={() => openAi({ tool: item.tool })}
+                >
+                  {item.label}
+                </Button>
+              ))}
             </Flexbox>
-          </form>
-          <Flexbox horizontal gap={8} wrap="wrap">
-            {aiQuickPrompts.map((item) => (
-              <Button key={item.tool} size="small" onClick={() => openAi({ tool: item.tool })}>
-                {item.label}
-              </Button>
-            ))}
-          </Flexbox>
-        </Block>
-      )}
-
-      <Surface title={<span className={orgStyles.h2}>{t('workspace.attention.title')}</span>}>
-        {attentionItems.length > 0 ? (
-          <List
-            items={attentionItems.map((item) => ({
-              extra: <Icon icon={ChevronIcon} size={15} />,
-              href: item.to,
-              icon: item.icon,
-              key: item.label,
-              label: item.label,
-            }))}
-          />
-        ) : (
-          <Empty icon={CheckCircle2Icon} title={t('workspace.attention.allClear')} />
+          </Block>
         )}
-      </Surface>
+
+        <Surface
+          className={orgStyles.surface}
+          title={<span className={orgStyles.h2}>{t('workspace.attention.title')}</span>}
+        >
+          {attentionItems.length > 0 ? (
+            <List
+              items={attentionItems.map((item) => ({
+                extra: <Icon icon={ChevronIcon} size={15} />,
+                href: item.to,
+                icon: item.icon,
+                key: item.label,
+                label: item.label,
+              }))}
+            />
+          ) : (
+            <Empty icon={CheckCircle2Icon} title={t('workspace.attention.allClear')} />
+          )}
+        </Surface>
+      </div>
 
       {data.reportingEnabled && (
         <OrgReport orgId={orgId} teamId={teamId} unit={unit} zone={data.zone ?? undefined} />
@@ -420,13 +424,15 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         title={t('workspace.limitsTableTitle')}
         extra={
           <Flexbox horizontal align="center" gap={8} wrap="wrap">
-            <Input
-              aria-label={t('workspace.search')}
-              placeholder={t('workspace.search')}
-              style={{ width: 200 }}
-              value={memberQuery}
-              onChange={(event) => setMemberQuery(event.target.value)}
-            />
+            <div style={{ width: 220 }}>
+              <SearchBar
+                allowClear
+                aria-label={t('workspace.search')}
+                placeholder={t('workspace.search')}
+                value={memberQuery}
+                onInputChange={setMemberQuery}
+              />
+            </div>
             <Link to={link('members')}>
               <Button icon={<Icon icon={UsersIcon} size={14} />} size="small">
                 {t('org.tabs.members')}
@@ -442,8 +448,11 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               rows={filteredLimits}
               render={(member: Member) => (
                 <Flexbox gap={6}>
-                  <Flexbox horizontal align="center" justify="space-between">
-                    <Link to={link('members', member.id)}>{member.name}</Link>
+                  <Flexbox horizontal align="center" gap={8} justify="space-between">
+                    <Flexbox horizontal align="center" gap={8} style={{ minWidth: 0 }}>
+                      <PersonAvatar name={member.name} size={26} />
+                      <Link to={link('members', member.id)}>{member.name}</Link>
+                    </Flexbox>
                     <Tag size="small">
                       {(member.teamId && teamNames.get(member.teamId)) || t('org.unspecifiedTeam')}
                     </Tag>
@@ -466,7 +475,9 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
                 key: 'member',
                 title: t('org.member'),
                 sorter: (a, b) => a.name.localeCompare(b.name),
-                render: (_, member) => <Link to={link('members', member.id)}>{member.name}</Link>,
+                render: (_, member) => (
+                  <Person name={member.name} to={link('members', member.id)} />
+                ),
               },
               {
                 key: 'team',
@@ -516,24 +527,77 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
                 ),
               },
             ]}
+            locale={{
+              emptyText: (
+                <Empty
+                  icon={UsersIcon}
+                  title={memberQuery ? t('workspace.noMatches') : t('workspace.emptyMembers')}
+                />
+              ),
+            }}
+            onRow={(member) => ({
+              onClick: () => navigate(link('members', member.id)),
+              style: { cursor: 'pointer' },
+            })}
           />
         )}
       </Panel>
 
-      <Panel title={t('workspace.capacity')}>
-        <Directory
-          empty={t('org.teamsHint')}
-          rows={scopedTeams}
-          render={(team) => (
-            <Flexbox horizontal gap={8} justify="space-between" wrap="wrap">
-              <Link to={link('teams', team.id)}>{team.name}</Link>
-              <Text>
-                {team.cap === null
-                  ? t('workspace.unlimited')
-                  : creditSummary(team.cap - team.committed, i18n.language, unit)}
-              </Text>
-            </Flexbox>
-          )}
+      <Panel bleed title={t('workspace.capacity')}>
+        <Table
+          className={orgStyles.table}
+          dataSource={scopedTeams}
+          locale={{ emptyText: <Empty icon={UsersIcon} title={t('org.teamsHint')} /> }}
+          pagination={{ hideOnSinglePage: true, pageSize: 8, showSizeChanger: false }}
+          rowKey="id"
+          scroll={{ x: 560 }}
+          size="small"
+          columns={[
+            {
+              key: 'team',
+              title: t('org.teamName'),
+              render: (_, team) => (
+                <Flexbox gap={0}>
+                  <Link
+                    style={{ color: 'inherit', fontWeight: 500 }}
+                    to={link('teams', team.id)}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {team.name}
+                  </Link>
+                  {team.teamType && (
+                    <Text fontSize={12} type="secondary">
+                      {team.teamType}
+                    </Text>
+                  )}
+                </Flexbox>
+              ),
+            },
+            {
+              key: 'allocated',
+              title: t('org.stat.allocated'),
+              render: (_, team) =>
+                team.cap === null ? (
+                  <DualCredit micro={team.committed} unit={unit} />
+                ) : (
+                  <BudgetBar limit={team.cap} unit={unit} used={team.committed} />
+                ),
+            },
+            {
+              key: 'remaining',
+              title: t('workspace.capacity'),
+              render: (_, team) =>
+                team.cap === null ? (
+                  <Text type="secondary">{t('workspace.unlimited')}</Text>
+                ) : (
+                  <DualCredit micro={Math.max(0, team.cap - team.committed)} unit={unit} />
+                ),
+            },
+          ]}
+          onRow={(team) => ({
+            onClick: () => navigate(link('teams', team.id)),
+            style: { cursor: 'pointer' },
+          })}
         />
       </Panel>
     </>

@@ -16,6 +16,7 @@ import * as stylex from '@stylexjs/stylex';
 import { SearchIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router';
 
 import {
   extractErrorCodeCandidate,
@@ -36,9 +37,42 @@ import { orgStyles } from './styles';
 import type { Period } from './types';
 
 const styles = stylex.create({
-  mutedValue: {
+  amountWrap: {
+    flexGrow: '1',
+    flexShrink: '1',
+    flexBasis: '160px',
+    maxWidth: 240,
+    minWidth: 140,
+  },
+  companionReadout: {
+    alignItems: 'center',
     color: cssVar.colorTextTertiary,
+    display: 'inline-flex',
     fontSize: 12,
+    gap: 4,
+    paddingBottom: 7,
+    whiteSpace: 'nowrap',
+  },
+  mutedValue: {
+    alignItems: 'center',
+    color: cssVar.colorTextTertiary,
+    display: 'inline-flex',
+    fontSize: 12,
+    gap: 4,
+    whiteSpace: 'nowrap',
+  },
+  person: {
+    alignItems: 'center',
+    display: 'inline-flex',
+    gap: 10,
+    maxWidth: '100%',
+    minWidth: 0,
+    textAlign: 'start',
+  },
+  personMeta: {
+    display: 'flex',
+    flexDirection: 'column',
+    minWidth: 0,
   },
 });
 
@@ -64,11 +98,63 @@ export const PersonAvatar = ({ name, size = 28 }: { name: string; size?: number 
   </span>
 );
 
+export const Person = ({
+  name,
+  note,
+  size = 28,
+  to,
+}: {
+  name: string;
+  note?: ReactNode;
+  size?: number;
+  to?: string;
+}) => (
+  <span {...stylex.props(styles.person)}>
+    <PersonAvatar name={name} size={size} />
+    <span {...stylex.props(styles.personMeta)}>
+      {to ? (
+        <Link
+          style={{ color: 'inherit', fontWeight: 500 }}
+          to={to}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {name}
+        </Link>
+      ) : (
+        <Text ellipsis strong fontSize={13}>
+          {name}
+        </Text>
+      )}
+      {note && (
+        <Text ellipsis fontSize={12} type="secondary">
+          {note}
+        </Text>
+      )}
+    </span>
+  </span>
+);
+
+export const PreviewRows = ({
+  rows,
+}: {
+  rows: { key: string; label: ReactNode; value: ReactNode }[];
+}) => (
+  <dl className={orgStyles.previewList}>
+    {rows.map((row) => (
+      <div className={orgStyles.previewRow} key={row.key}>
+        <dt style={{ color: cssVar.colorTextSecondary }}>{row.label}</dt>
+        <dd style={{ margin: 0 }}>{row.value}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
 export const creditSummary = (
   micro: number | string,
   language: string,
   unit: CreditUnit,
   iconSize = 14,
+  iconColor?: string,
 ) => {
   if (unit === 'pi') {
     return (
@@ -78,17 +164,28 @@ export const creditSummary = (
           alignItems: 'center',
           display: 'inline-flex',
           gap: 4,
+          whiteSpace: 'nowrap',
         }}
       >
         <bdi dir="ltr">{compactPiNumber(micro, language)}</bdi>
-        <PiTokenIcon size={iconSize} />
+        <PiTokenIcon size={iconSize} style={iconColor ? { color: iconColor } : undefined} />
       </span>
     );
   }
   return (
-    <bdi dir="ltr" title={formatCredit(micro, language, unit)}>
+    <bdi dir="ltr" style={{ whiteSpace: 'nowrap' }} title={formatCredit(micro, language, unit)}>
       {compactCredit(micro, language, unit)}
     </bdi>
+  );
+};
+
+export const CompanionCredit = ({ micro, unit }: { micro: number | string; unit: CreditUnit }) => {
+  const { i18n } = useTranslation('aico');
+  const alt = companionUnit(unit);
+  return (
+    <span {...stylex.props(styles.mutedValue)}>
+      {creditSummary(micro, i18n.language, alt, 12, alt === 'pi' ? cssVar.colorWarning : undefined)}
+    </span>
   );
 };
 
@@ -106,17 +203,18 @@ export const DualCredit = ({
   unit: CreditUnit;
 }) => {
   const { i18n } = useTranslation('aico');
-  const alt = companionUnit(unit);
   return (
     <Flexbox gap={2} style={{ minWidth: 0 }}>
       <Text fontSize={fontSize} strong={strong}>
-        {creditSummary(micro, i18n.language, unit, fontSize && fontSize >= 20 ? 18 : 14)}
+        {creditSummary(
+          micro,
+          i18n.language,
+          unit,
+          fontSize && fontSize >= 20 ? 18 : 14,
+          unit === 'pi' ? cssVar.colorWarning : undefined,
+        )}
       </Text>
-      {showCompanion && (
-        <span {...stylex.props(styles.mutedValue)}>
-          {creditSummary(micro, i18n.language, alt, 12)}
-        </span>
-      )}
+      {showCompanion && <CompanionCredit micro={micro} unit={unit} />}
     </Flexbox>
   );
 };
@@ -133,30 +231,43 @@ export const BudgetBar = ({
   used: number | null;
 }) => {
   const { t, i18n } = useTranslation('aico');
-  const pct = limit > 0 && used !== null ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+  if (limit <= 0) {
+    return (
+      <Text fontSize={13} type="secondary">
+        {t('workspace.noBudget')}
+      </Text>
+    );
+  }
+  const ratio = used !== null ? used / limit : 0;
+  const pct = used !== null ? Math.min(100, Math.round(ratio * 100)) : 0;
   const strokeColor =
-    pct >= 90 ? cssVar.colorWarning : pct > 0 ? cssVar.colorInfo : cssVar.colorFillSecondary;
+    ratio >= 1 ? cssVar.colorError : ratio >= 0.9 ? cssVar.colorWarning : '#0091eb';
   return (
-    <Flexbox gap={4} style={{ minWidth: 140 }}>
+    <Flexbox gap={4} style={{ minWidth: 148 }}>
       <Flexbox horizontal align="baseline" gap={8} justify="space-between" wrap="wrap">
-        <Text strong fontSize={13}>
+        <span style={{ alignItems: 'center', display: 'inline-flex', fontSize: 13, gap: 4 }}>
           {used === null ? (
-            creditSummary(limit, i18n.language, unit, 13)
-          ) : (
-            <span style={{ alignItems: 'center', display: 'inline-flex', gap: 4 }}>
-              {creditSummary(used, i18n.language, unit, 13)}
-              <span>/</span>
+            <Text strong fontSize={13}>
               {creditSummary(limit, i18n.language, unit, 13)}
-            </span>
+            </Text>
+          ) : (
+            <>
+              <Text strong fontSize={13}>
+                {creditSummary(used, i18n.language, unit, 13)}
+              </Text>
+              <Text fontSize={12} type="secondary">
+                / {creditSummary(limit, i18n.language, unit, 12)}
+              </Text>
+            </>
           )}
-        </Text>
-        {used !== null && limit > 0 && (
-          <Text fontSize={11} type="secondary">
+        </span>
+        {used !== null && (
+          <Text fontSize={12} type="secondary">
             {(pct / 100).toLocaleString(i18n.language, { style: 'percent' })}
           </Text>
         )}
       </Flexbox>
-      {limit > 0 && used !== null && (
+      {used !== null && (
         <Progress
           aria-label={t('org.columns.used')}
           percent={pct}
@@ -165,11 +276,7 @@ export const BudgetBar = ({
           strokeColor={strokeColor}
         />
       )}
-      {showCompanion && limit > 0 && (
-        <span {...stylex.props(styles.mutedValue)}>
-          {creditSummary(limit, i18n.language, companionUnit(unit))}
-        </span>
-      )}
+      {showCompanion && <CompanionCredit micro={used !== null ? used : limit} unit={unit} />}
     </Flexbox>
   );
 };
@@ -239,24 +346,41 @@ export const AmountInput = ({
   onChange: (value: string) => void;
 }) => {
   const { t, i18n } = useTranslation('aico');
-  const invalid = value !== '' && parseAmount(value, unit) === undefined;
+  const parsed = value !== '' ? parseAmount(value, unit) : undefined;
+  const invalid = value !== '' && parsed === undefined;
+  const alt = companionUnit(unit);
   return (
     <Flexbox gap={4} style={{ minWidth: 0 }}>
-      <Input
-        aria-invalid={invalid}
-        className={orgStyles.ltrInput}
-        dir="ltr"
-        inputMode={unit === 'usd' ? 'decimal' : 'numeric'}
-        label={label ?? t(unit === 'usd' ? 'org.amountUsd' : 'org.amountPi')}
-        value={value}
-        onChange={({ target }) =>
-          onChange(
-            unit === 'usd' && i18n.language.startsWith('fr')
-              ? target.value.replace(',', '.')
-              : target.value,
-          )
-        }
-      />
+      <Flexbox horizontal align="end" gap={10} wrap="wrap">
+        <div {...stylex.props(styles.amountWrap)}>
+          <Input
+            aria-invalid={invalid}
+            className={orgStyles.ltrInput}
+            dir="ltr"
+            inputMode={unit === 'usd' ? 'decimal' : 'numeric'}
+            label={label ?? t(unit === 'usd' ? 'org.amountUsd' : 'org.amountPi')}
+            value={value}
+            onChange={({ target }) =>
+              onChange(
+                unit === 'usd' && i18n.language.startsWith('fr')
+                  ? target.value.replace(',', '.')
+                  : target.value,
+              )
+            }
+          />
+        </div>
+        {parsed !== undefined && parsed > 0 && (
+          <span role="status" {...stylex.props(styles.companionReadout)}>
+            {creditSummary(
+              parsed,
+              i18n.language,
+              alt,
+              12,
+              alt === 'pi' ? cssVar.colorWarning : undefined,
+            )}
+          </span>
+        )}
+      </Flexbox>
       {invalid && (
         <Text role="alert" type="danger">
           {t(unit === 'usd' ? 'workspace.invalidAmountUsd' : 'workspace.invalidAmount')}
