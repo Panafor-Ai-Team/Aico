@@ -22,6 +22,7 @@ import { isMobileSurface } from '@/utils/mobileSurface';
 import { Failure } from './Controls';
 import MemberHome from './MemberHome';
 import { MemberDetail, Members } from './Members';
+import { NotificationBell } from './Notifications';
 import { Overview } from './Overview';
 import {
   creditUnit,
@@ -31,6 +32,7 @@ import {
   workspacePath,
 } from './policy';
 import { PersonalRequests } from './Requests';
+import { OrgSeenProvider } from './seen';
 import { Sidebar, titleKey } from './Sidebar';
 import { Teams, TeamWorkspace } from './Teams';
 import type { WorkspaceProps } from './types';
@@ -150,6 +152,7 @@ export const WorkspacePage = () => {
   const section = pathname.split('/')[3] as Section | undefined;
   const canToggleUnit = Boolean(data && isWorkspaceManager(data));
   const unitStorageKey = `org-display-unit:${orgId}:${data?.id ?? actor ?? 'anon'}`;
+  const seenStorageScope = `${orgId}:${data?.id ?? actor ?? 'anon'}`;
 
   const shell = (children: ReactNode, enabled = false, embedded = false) => (
     <OrgUnitProvider
@@ -157,53 +160,60 @@ export const WorkspacePage = () => {
       key={unitStorageKey}
       storageKey={unitStorageKey}
     >
-      <Flexbox flex={1} height="100%" style={{ minWidth: 0, minHeight: 0 }}>
-        <Sidebar
-          data={(enabled && data) || undefined}
-          orgId={orgId}
-          orgName={org?.name}
-          orgs={activeOrgs.map((item) => ({ id: item.id, name: item.name }))}
-          search={search}
-          section={section}
-        />
-        <NavHeader
-          showTogglePanelButton={!drawer}
-          left={
-            <>
-              {drawer && <MobileHeaderNav />}
-              <Text strong>
-                {t(section && enabled ? titleKey(section, data?.manager ?? true) : 'org.title')}
-              </Text>
-            </>
-          }
-          right={
-            enabled ? (
-              <Flexbox horizontal align="center" gap={8}>
-                <UnitSwitcher />
-                {section !== 'me' && (
-                  <Button
-                    loading={workspace.isValidating}
-                    size="small"
-                    type="text"
-                    onClick={() => void refresh().catch(() => undefined)}
-                  >
-                    {t('workspace.refresh')}
-                  </Button>
-                )}
+      <OrgSeenProvider
+        data={(enabled && data) || undefined}
+        key={seenStorageScope}
+        storageScope={seenStorageScope}
+      >
+        <Flexbox flex={1} height="100%" style={{ minWidth: 0, minHeight: 0 }}>
+          <Sidebar
+            data={(enabled && data) || undefined}
+            orgId={orgId}
+            orgName={org?.name}
+            orgs={activeOrgs.map((item) => ({ id: item.id, name: item.name }))}
+            search={search}
+            section={section}
+          />
+          <NavHeader
+            showTogglePanelButton={!drawer}
+            left={
+              <>
+                {drawer && <MobileHeaderNav />}
+                <Text strong>
+                  {t(section && enabled ? titleKey(section, data?.manager ?? true) : 'org.title')}
+                </Text>
+              </>
+            }
+            right={
+              enabled ? (
+                <Flexbox horizontal align="center" gap={8}>
+                  {data && <NotificationBell data={data} orgId={orgId} search={search} />}
+                  <UnitSwitcher />
+                  {section !== 'me' && (
+                    <Button
+                      loading={workspace.isValidating}
+                      size="small"
+                      type="text"
+                      onClick={() => void refresh().catch(() => undefined)}
+                    >
+                      {t('workspace.refresh')}
+                    </Button>
+                  )}
+                </Flexbox>
+              ) : undefined
+            }
+          />
+          {embedded ? (
+            children
+          ) : (
+            <SettingContainer key={pathname} {...container}>
+              <Flexbox gap={20} style={{ minWidth: 0, overflowWrap: 'anywhere' }} width="100%">
+                {children}
               </Flexbox>
-            ) : undefined
-          }
-        />
-        {embedded ? (
-          children
-        ) : (
-          <SettingContainer key={pathname} {...container}>
-            <Flexbox gap={20} style={{ minWidth: 0, overflowWrap: 'anywhere' }} width="100%">
-              {children}
-            </Flexbox>
-          </SettingContainer>
-        )}
-      </Flexbox>
+            </SettingContainer>
+          )}
+        </Flexbox>
+      </OrgSeenProvider>
     </OrgUnitProvider>
   );
   if (!ready) return loading;

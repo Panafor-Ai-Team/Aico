@@ -67,7 +67,7 @@ beforeEach(async () => {
 afterEach(cleanup);
 
 describe('default organization assistants & onboarding progress', () => {
-  it('seeds 4 Persian default assistants org-wide and marks setup complete once manager configures an assistant', async () => {
+  it('seeds 4 Persian default assistants org-wide and marks assistant setup complete when active assistants exist', async () => {
     await seedUsers(db, [{ email: 'default-owner@example.com', id: owner }]);
     const created = await org.createOrganization({ name: 'Pars Org', ownerUserId: owner });
 
@@ -82,8 +82,8 @@ describe('default organization assistants & onboarding progress', () => {
       ),
     ).toBe(true);
 
-    // Built-in defaults must not count as manager setup yet.
-    const before = await db.transaction((tx) =>
+    // Seeded active default assistants count as configured so setup completes automatically.
+    const seeded = await db.transaction((tx) =>
       readWorkspace(tx, created.id, owner, {
         ai: true,
         assistants: true,
@@ -91,9 +91,25 @@ describe('default organization assistants & onboarding progress', () => {
         reporting: true,
       }),
     );
-    expect(before.hasConfiguredAssistant).toBe(false);
+    expect(seeded.hasConfiguredAssistant).toBe(true);
 
-    // Configuring or creating an assistant completes the assistant setup step.
+    // When an organization has no active assistants, setup remains incomplete until one is added.
+    await db
+      .update(orgAssistants)
+      .set({ status: 'disabled' })
+      .where(eq(orgAssistants.orgId, created.id));
+
+    const withoutActive = await db.transaction((tx) =>
+      readWorkspace(tx, created.id, owner, {
+        ai: true,
+        assistants: true,
+        funding: true,
+        reporting: true,
+      }),
+    );
+    expect(withoutActive.hasConfiguredAssistant).toBe(false);
+
+    // Creating a new active assistant completes the assistant setup step again.
     await db.transaction((tx) =>
       changeAssistant(tx, owner, {
         kind: 'create',
@@ -143,7 +159,7 @@ describe('default organization assistants & onboarding progress', () => {
     );
     expect(ws.members).toHaveLength(6);
     expect(ws.teams).toHaveLength(2);
-    expect(ws.hasConfiguredAssistant).toBe(false);
+    expect(ws.hasConfiguredAssistant).toBe(true);
 
     const library = await db.transaction((tx) =>
       assistantLibrary(tx, 'usr_prev_owner', 'org_preview_demo'),

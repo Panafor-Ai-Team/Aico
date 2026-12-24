@@ -129,6 +129,9 @@ export default {
   'workspace.joinFunded': 'You joined the organization and received your quota.',
   'workspace.joinUnfunded':
     'You joined the organization without a quota. A manager has been notified.',
+  'workspace.kpi.activeMembers': '{{count}} active this cycle',
+  'workspace.kpi.fundedMembers': '{{count}} with active budget',
+  'workspace.kpi.ofCycleBudget': '{{percent}} of cycle budget',
   'workspace.limits': 'Team limits',
   'workspace.limitsConfirm': 'Update the allocation and approval rules for {{name}}?',
   'workspace.limitsHint':

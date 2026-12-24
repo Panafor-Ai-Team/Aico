@@ -11,9 +11,8 @@ import {
   Tag,
   Text,
 } from '@lobehub/ui';
-import { type MetricItem, MetricStrip, Surface } from '@lobehub/ui/dashboard';
+import { Surface } from '@lobehub/ui/dashboard';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import * as stylex from '@stylexjs/stylex';
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
@@ -29,70 +28,25 @@ import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { OrgReport } from '@/features/OrgReporting';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
 import { BudgetBar, creditSummary, Directory, DualCredit, Panel } from './Controls';
 import {
+  compactPiNumber,
   companionUnit,
   destinations,
+  formatCredit,
   invitePath,
   localDate,
   openRequest,
-  reportLink,
   teamFilterProps,
   workspacePath,
 } from './policy';
 import { orgStyles } from './styles';
 import type { Member, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
-
-const styles = stylex.create({
-  bottomGrid: {
-    display: 'grid',
-    gap: 16,
-    gridTemplateColumns: {
-      '@media (min-width: 960px)': 'repeat(2, minmax(0, 1fr))',
-      'default': 'minmax(0, 1fr)',
-    },
-  },
-});
-
-const noticeKinds = [
-  'request',
-  'approved',
-  'cancelled',
-  'rejected',
-  'escalated',
-  'unfunded',
-  'removed',
-  'assigned',
-  'reportWeekly',
-  'reportMonthly',
-  'reportBalance',
-] as const;
-
-export const Inbox = ({ data, orgId }: Pick<WorkspaceProps, 'data' | 'orgId'>) => {
-  const { t, i18n } = useTranslation('aico');
-  return (
-    <Directory
-      empty={t('workspace.emptyInbox')}
-      rows={data.notices}
-      render={(notice) => {
-        const kind = noticeKinds.find((key) => notice.kind === key);
-        const target =
-          data.manager && data.reportingEnabled && reportLink(orgId, notice.kind, notice.reportEnd);
-        const label = kind ? t(`workspace.notice.${kind}`) : t('workspace.activity');
-        return (
-          <Flexbox horizontal gap={8} justify="space-between" wrap="wrap">
-            {target ? <Link to={target}>{label}</Link> : <Text>{label}</Text>}
-            <Text type="secondary">{localDate(notice.createdAt, i18n.language)}</Text>
-          </Flexbox>
-        );
-      }}
-    />
-  );
-};
 
 export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: string }) => {
   const { data, orgId, orgName } = props;
@@ -147,6 +101,8 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     (row) => row.amount > 0 && row.spent !== null && row.spent / row.amount >= 0.9,
   );
   const noBudgetMembers = scopedMembers.filter((row) => row.amount === 0);
+  const fundedMembersCount = scopedMembers.filter((row) => row.amount > 0).length;
+  const activeMembersCount = scopedMembers.filter((row) => (row.spent ?? 0) > 0).length;
 
   const link = (
     section: 'finance' | 'ai-manager' | 'teams' | 'members' | 'assistants',
@@ -164,8 +120,8 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     navigate(clean ? `${base}${sep}q=${encodeURIComponent(clean)}` : base);
   };
 
-  // Setup checklist: automatically reflects existing members & teams; remains open
-  // until the manager configures or creates an org assistant beyond the 4 defaults.
+  // Setup checklist reflects existing members, teams, and active assistants (including
+  // seeded default assistants) and closes automatically once every step is complete.
   const setupSteps = [
     {
       done: data.members.length > 1,
@@ -233,68 +189,85 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     { label: t('workspace.askAi.q3'), tool: 'topics' },
   ];
 
-  const figure = (value: ReactNode, note?: ReactNode) => (
-    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
-      <span className={orgStyles.kpi}>{value}</span>
-      {note && <span className={orgStyles.hint}>{note}</span>}
-    </span>
-  );
+  const renderCompanionCredit = (micro: number | string) => {
+    if (altUnit === 'pi') {
+      return (
+        <span
+          style={{ alignItems: 'center', display: 'inline-flex', gap: 5 }}
+          title={formatCredit(micro, i18n.language, 'pi')}
+        >
+          <PiTokenIcon size={13} style={{ color: cssVar.colorWarning }} />
+          <bdi dir="ltr">{compactPiNumber(micro, i18n.language)}</bdi>
+        </span>
+      );
+    }
+    return creditSummary(micro, i18n.language, altUnit, 13);
+  };
 
-  const usedHint =
-    usedMicro === null
-      ? undefined
-      : allocatedMicro > 0
-        ? `${usedRatio.toLocaleString(i18n.language, { style: 'percent' })} · ${creditSummary(
-            usedMicro,
-            i18n.language,
-            altUnit,
-            12,
-          )}`
-        : creditSummary(usedMicro, i18n.language, altUnit, 12);
-
-  const kpis: MetricItem[] = [
+  const kpiCards: {
+    companion?: ReactNode;
+    key: string;
+    label: string;
+    meta?: ReactNode;
+    value: ReactNode;
+  }[] = [
     data.manager && data.wallet !== null
       ? {
+          companion: renderCompanionCredit(data.wallet),
+          key: 'unallocated',
           label: t('org.stat.unallocated'),
-          value: figure(
-            creditSummary(data.wallet, i18n.language, unit, 16),
-            creditSummary(data.wallet, i18n.language, altUnit, 12),
-          ),
+          meta: t('org.walletTitle'),
+          value: creditSummary(data.wallet, i18n.language, unit, 22),
         }
       : {
+          companion:
+            teamCapRemaining === null ? undefined : renderCompanionCredit(teamCapRemaining),
+          key: 'capacity',
           label: t('workspace.capacity'),
-          value: figure(
+          meta: t('workspace.teamsCount', { count: scopedTeams.length }),
+          value:
             teamCapRemaining === null
               ? t('workspace.unlimited')
-              : creditSummary(teamCapRemaining, i18n.language, unit, 16),
-            teamCapRemaining === null
-              ? undefined
-              : creditSummary(teamCapRemaining, i18n.language, altUnit, 12),
-          ),
+              : creditSummary(teamCapRemaining, i18n.language, unit, 22),
         },
     {
+      companion: renderCompanionCredit(allocatedMicro),
+      key: 'allocated',
       label: t('org.stat.allocated'),
-      value: figure(
-        creditSummary(allocatedMicro, i18n.language, unit, 16),
-        creditSummary(allocatedMicro, i18n.language, altUnit, 12),
-      ),
+      meta: t('workspace.kpi.fundedMembers', {
+        count: fundedMembersCount.toLocaleString(i18n.language),
+      }),
+      value: creditSummary(allocatedMicro, i18n.language, unit, 22),
     },
     {
+      companion: usedMicro === null ? undefined : renderCompanionCredit(usedMicro),
+      key: 'used',
       label: t('org.stat.used'),
-      value:
-        usedMicro === null
-          ? '—'
-          : figure(creditSummary(usedMicro, i18n.language, unit, 16), usedHint),
+      meta:
+        usedMicro !== null && allocatedMicro > 0
+          ? t('workspace.kpi.ofCycleBudget', {
+              percent: usedRatio.toLocaleString(i18n.language, { style: 'percent' }),
+            })
+          : undefined,
+      value: usedMicro === null ? '—' : creditSummary(usedMicro, i18n.language, unit, 22),
     },
     {
+      companion: hasAllSpend
+        ? t('workspace.kpi.activeMembers', {
+            count: activeMembersCount.toLocaleString(i18n.language),
+          })
+        : t('workspace.kpi.fundedMembers', {
+            count: fundedMembersCount.toLocaleString(i18n.language),
+          }),
+      key: 'members',
       label: t('org.stat.members'),
-      value: figure(scopedMembers.length.toLocaleString(i18n.language), undefined),
-      hint: (
-        <span className={orgStyles.hint}>
+      meta: (
+        <>
           {t('workspace.teamsCount', { count: scopedTeams.length })} ·{' '}
           <Link to={link('members')}>{t('org.tabs.members')}</Link>
-        </span>
+        </>
       ),
+      value: scopedMembers.length.toLocaleString(i18n.language),
     },
   ];
 
@@ -322,7 +295,16 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         )}
       </Flexbox>
 
-      <MetricStrip items={kpis} variant="split" />
+      <div className={orgStyles.kpiGrid}>
+        {kpiCards.map((card) => (
+          <div className={orgStyles.kpiCard} key={card.key}>
+            <span className={orgStyles.kpiLabel}>{card.label}</span>
+            <span className={orgStyles.kpiValue}>{card.value}</span>
+            {card.companion && <span className={orgStyles.kpiCompanion}>{card.companion}</span>}
+            {card.meta && <span className={orgStyles.kpiMeta}>{card.meta}</span>}
+          </div>
+        ))}
+      </div>
 
       {showSetup && (
         <Surface
@@ -538,29 +520,22 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         )}
       </Panel>
 
-      <div {...stylex.props(styles.bottomGrid)}>
-        <Panel title={t('workspace.capacity')}>
-          <Directory
-            empty={t('org.teamsHint')}
-            rows={scopedTeams}
-            render={(team) => (
-              <Flexbox horizontal gap={8} justify="space-between" wrap="wrap">
-                <Link to={link('teams', team.id)}>{team.name}</Link>
-                <Text>
-                  {team.cap === null
-                    ? t('workspace.unlimited')
-                    : creditSummary(team.cap - team.committed, i18n.language, unit)}
-                </Text>
-              </Flexbox>
-            )}
-          />
-        </Panel>
-
-        <Panel title={t('workspace.inbox')}>
-          <Link to={link('finance')}>{t('workspace.pending', { count: pending.length })}</Link>
-          <Inbox data={data} orgId={orgId} />
-        </Panel>
-      </div>
+      <Panel title={t('workspace.capacity')}>
+        <Directory
+          empty={t('org.teamsHint')}
+          rows={scopedTeams}
+          render={(team) => (
+            <Flexbox horizontal gap={8} justify="space-between" wrap="wrap">
+              <Link to={link('teams', team.id)}>{team.name}</Link>
+              <Text>
+                {team.cap === null
+                  ? t('workspace.unlimited')
+                  : creditSummary(team.cap - team.committed, i18n.language, unit)}
+              </Text>
+            </Flexbox>
+          )}
+        />
+      </Panel>
     </>
   );
 };

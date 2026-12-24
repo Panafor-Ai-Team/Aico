@@ -22,13 +22,8 @@ import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
 import SideBarLayout from '@/features/NavPanel/SideBarLayout';
 import { isMobileSurface } from '@/utils/mobileSurface';
 
-import {
-  destinations,
-  isWorkspaceManager,
-  openRequest,
-  type Section,
-  workspacePath,
-} from './policy';
+import { destinations, isWorkspaceManager, type Section, workspacePath } from './policy';
+import { useOrgSeen } from './seen';
 import type { Workspace } from './types';
 
 const styles = stylex.create({
@@ -84,6 +79,15 @@ const styles = stylex.create({
   meta: {
     color: cssVar.colorTextTertiary,
     fontSize: 11,
+  },
+  orgId: {
+    color: cssVar.colorTextTertiary,
+    fontFamily: cssVar.fontFamilyCode,
+    fontSize: 11,
+    minWidth: 0,
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
 });
 
@@ -143,11 +147,7 @@ export const Sidebar = ({
     data && !data.manager && data.managedTeamIds.length === 1
       ? data.teams.find((team) => team.id === data.managedTeamIds[0])
       : undefined;
-  const openCount = data
-    ? data.requests.filter(
-        (row) => (data.manager || row.orgMemberId !== data.id) && openRequest(row),
-      ).length
-    : 0;
+  const { unseenRequestCount } = useOrgSeen();
   const visibleMembersCount = data
     ? data.members.filter(
         (row) => data.manager || (row.teamId && data.managedTeamIds.includes(row.teamId)),
@@ -178,12 +178,28 @@ export const Sidebar = ({
                     </Text>
                   </Flexbox>
                 )}
-                <Flexbox horizontal align="center" gap={6} wrap="wrap">
-                  {data && <Tag size="small">{t(viewerRoleKey(data))}</Tag>}
+                <Flexbox
+                  horizontal
+                  align="center"
+                  gap={8}
+                  justify="space-between"
+                  style={{ minWidth: 0 }}
+                >
+                  {data && (
+                    <Tag size="small" style={{ flexShrink: 0 }}>
+                      {t(viewerRoleKey(data))}
+                    </Tag>
+                  )}
                   {orgId && (
-                    <Flexbox horizontal align="center" gap={2}>
-                      <span {...stylex.props(styles.meta)}>
-                        <bdi dir="ltr">{orgId.slice(0, 12)}</bdi>
+                    <Flexbox
+                      horizontal
+                      align="center"
+                      dir="ltr"
+                      gap={2}
+                      style={{ marginInlineStart: 'auto', minWidth: 0 }}
+                    >
+                      <span title={orgId} {...stylex.props(styles.orgId)}>
+                        {orgId}
                       </span>
                       <CopyButton content={orgId} size="small" />
                     </Flexbox>
@@ -217,8 +233,8 @@ export const Sidebar = ({
                       >
                         <Icon icon={NavIcon} size={16} />
                         <span {...stylex.props(styles.label)}>{label}</span>
-                        {key === 'finance' && openCount > 0 && (
-                          <Badge count={openCount} size="small" />
+                        {key === 'finance' && unseenRequestCount > 0 && (
+                          <Badge count={unseenRequestCount} size="small" />
                         )}
                         {key === 'members' && visibleMembersCount > 0 && (
                           <span {...stylex.props(styles.meta)}>

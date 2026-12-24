@@ -101,6 +101,59 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
     font-weight: 700 !important;
     line-height: 1.3 !important;
   `,
+  kpiCard: css`
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+
+    min-width: 0;
+    padding: 18px 20px;
+
+    background: ${cssVar.colorBgContainer};
+    border: 1px solid ${cssVar.colorBorderSecondary};
+    border-radius: 12px;
+  `,
+  kpiCompanion: css`
+    display: flex;
+    gap: 4px;
+    align-items: center;
+
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.5;
+    color: ${cssVar.colorTextSecondary};
+  `,
+  kpiGrid: css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+
+    @media (min-width: 560px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    @media (min-width: 960px) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  `,
+  kpiLabel: css`
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 1.4;
+    color: ${cssVar.colorTextSecondary};
+  `,
+  kpiMeta: css`
+    font-size: 12px;
+    line-height: 1.5;
+    color: ${cssVar.colorTextTertiary};
+  `,
+  kpiValue: css`
+    font-size: 26px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.25;
+    color: ${cssVar.colorText};
+  `,
   ltrIcon: css`
     &:dir(ltr) svg {
       transform: scaleX(-1);

@@ -74,8 +74,8 @@ export const DEFAULT_ORG_ASSISTANTS: readonly DefaultOrgAssistantSpec[] = [
 
 /**
  * Seeds the 4 default Persian organization assistants and assigns them organization-wide
- * when the model catalog has an active chat model. Deliberately does not write an
- * `assistant.*` audit row so onboarding can distinguish built-in defaults from manager setup.
+ * when the model catalog has an active chat model. Active assistants satisfy the
+ * organization assistant setup step automatically.
  */
 export async function seedDefaultOrgAssistants(
   tx: Transaction,

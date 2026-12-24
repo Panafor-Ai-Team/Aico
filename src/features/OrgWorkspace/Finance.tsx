@@ -1,5 +1,6 @@
-import { Alert, Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
+import { Alert, Badge, Button, Flexbox, Input, Text, toast } from '@lobehub/ui';
 import dayjs from 'dayjs';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
@@ -13,6 +14,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { Action, Directory, DualCredit, Failure, Panel } from './Controls';
 import { formatCredit, localDate } from './policy';
 import { Requests } from './Requests';
+import { useOrgSeen } from './seen';
 import { statementRows } from './statement';
 import { orgStyles } from './styles';
 import type { WorkspaceProps } from './types';
@@ -172,16 +174,29 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
 export const Finance = ({ teamId, ...props }: WorkspaceProps & { teamId?: string }) => {
   const { data, orgId } = props;
   const { t } = useTranslation('aico');
+  const { markRequestsSeen, unseenRequestCount } = useOrgSeen();
   const [tab, setTab] = useWorkspaceTab('financeTab', 'requests');
+  const requestsLabel =
+    unseenRequestCount > 0 ? (
+      <Flexbox horizontal align="center" gap={6}>
+        <span>{t('workspace.requests')}</span>
+        <Badge count={unseenRequestCount} size="small" />
+      </Flexbox>
+    ) : (
+      t('workspace.requests')
+    );
   const items = [
     ...(data.manager ? [{ key: 'wallet', label: t('org.tabs.wallet') }] : []),
-    { key: 'requests', label: t('workspace.requests') },
+    { key: 'requests', label: requestsLabel },
     ...(data.reportingEnabled
       ? [{ key: 'recommendations', label: t('workspace.recommendations') }]
       : []),
     ...(data.manager ? [{ key: 'statement', label: t('org.txTitle') }] : []),
   ];
   const active = items.some((row) => row.key === tab) ? tab : 'requests';
+  useEffect(() => {
+    if (active === 'requests' && unseenRequestCount > 0) markRequestsSeen();
+  }, [active, markRequestsSeen, unseenRequestCount]);
   return (
     <>
       <WorkspaceTabs activeKey={active} items={items} onChange={setTab} />

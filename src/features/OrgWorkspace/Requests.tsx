@@ -6,7 +6,6 @@ import { Link, useLocation } from 'react-router';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, BudgetBar, Directory, Panel, PeriodInput } from './Controls';
-import { Inbox } from './Overview';
 import {
   amountInput,
   canReviewQuota,
@@ -160,9 +159,6 @@ export const PersonalRequests = (props: RequestProps) => {
       {data.assistantsEnabled && (
         <Link to={workspacePath(orgId, 'assistants', '')}>{t('workspace.assistants')}</Link>
       )}
-      <Panel title={t('workspace.inbox')}>
-        <Inbox data={data} orgId={orgId} />
-      </Panel>
       <Panel title={t('workspace.privacy')}>
         <Text>{t('workspace.privacyHint')}</Text>
         {data.notice && (

@@ -1,4 +1,5 @@
 import { Tabs } from '@lobehub/ui';
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
 import { orgStyles } from './styles';
@@ -25,7 +26,7 @@ export const WorkspaceTabs = ({
   onChange,
 }: {
   activeKey: string;
-  items: { key: string; label: string }[];
+  items: { key: string; label: ReactNode }[];
   onChange: (tab: string) => void;
 }) => (
   <div className={orgStyles.tabsBar}>

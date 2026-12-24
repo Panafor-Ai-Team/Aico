@@ -9,6 +9,7 @@ import {
   organizationTeamAdmins as admins,
   organizationTeamMembers as links,
   organizationTeams as teams,
+  orgAssistants,
   orgAuditLogs,
   orgBudgetRequests as requests,
   orgNotices,
@@ -407,11 +408,11 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
         .orderBy(desc(orgAuditLogs.createdAt))
         .limit(100)
     : [];
-  const [assistantAction] = actor.manager
+  const [activeAssistant] = actor.manager
     ? await tx
-        .select({ id: orgAuditLogs.id })
-        .from(orgAuditLogs)
-        .where(and(eq(orgAuditLogs.orgId, orgId), sql`${orgAuditLogs.action} LIKE 'assistant.%'`))
+        .select({ id: orgAssistants.id })
+        .from(orgAssistants)
+        .where(and(eq(orgAssistants.orgId, orgId), eq(orgAssistants.status, 'active')))
         .limit(1)
     : [];
   const closed = actor.manager
@@ -434,7 +435,7 @@ export async function readWorkspace(tx: Transaction, orgId: string, userId: stri
   const settings = actor.manager ? org.alertSettings : null;
   return {
     ...actor,
-    hasConfiguredAssistant: Boolean(assistantAction),
+    hasConfiguredAssistant: Boolean(activeAssistant),
     wallet: actor.manager ? org.walletBalanceMicroUsd : null,
     zone: org.reportingTimeZone,
     notice: org.privacyNoticeVersion,

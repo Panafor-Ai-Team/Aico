@@ -3,13 +3,13 @@
 ## Active Handoff — 2026-12-24 (`PANACHAT-295`)
 
 - **Active Task & Sub-step:** `PANACHAT-295` (PR #1021 — Organization Workspace UI redesign) — `In Progress` (PR preview QA).
-- **Baseline:** Branch `feat/panachat-295-org-ui-redesign` (base `canary`), updated after `b19d2ef4be`.
+- **Baseline:** Branch `feat/panachat-295-org-ui-redesign` (base `canary`), updated after `23b006752e`.
 - **Done vs. Verified:**
-  - Constrained stretched forms, search inputs, date fields, selects, and `Switch` controls across `OrgWorkspace`, `OrgReporting`, `OrgAssistants`, and `OrgAdmin/MemberBudgetField` using shared `orgStyles` (`form`, `formGrid`, `compactField`, `mediumField`, `dateField`, `searchField`, `switchInline`, `switchGroup`, `ltrInput`).
-  - Added RTL right-alignment for `dir="ltr"` inputs and their placeholders (`ltrInput`), switched `AmountInput`, `seats`, date fields, and assistant editor inputs to native `Input`/`TextArea` `label` props, localized quota increase `rate` digits, and aligned `Review` action links (`align="center"`).
-  - Verified locally: `bun run check` (`17 files · lint clean · tests 8 passed`), `bun run check --type` (`types clean`), and `bunx vitest run src/features/OrgWorkspace src/features/OrgReporting src/features/OrgAssistants src/features/OrgAdmin/MemberBudgetField.test.ts` (`10 files · 77 tests passed`, including new `Controls.test.ts`).
-- **Gotchas / Traps:** Keep `direction: ltr; text-align: right;` on `&:dir(rtl) input::placeholder` for LTR-formatted placeholders like `"۰۹۱۲…"` and `"name@example.com"` — setting `direction: rtl` on `::placeholder` flips `"۰۹۱۲…"` into `"…۰۹۱۲"`. New tests in `OrgWorkspace` should use `.test.ts` (not `.test.tsx`) to satisfy repo testing guidelines.
-- **Exact Next Step:** Review the updated PR #1021 Cloudflare preview across Finance, Teams, Invitations, Settings, and Assistants in `fa-IR` RTL and `en-US` LTR.
+  - Constrained stretched forms, search inputs, date fields, selects, and `Switch` controls across `OrgWorkspace`, `OrgReporting`, `OrgAssistants`, and `OrgAdmin/MemberBudgetField`, and fixed RTL right-alignment for `dir="ltr"` inputs and placeholders.
+  - Added Finance badge visibility on the `requests` tab and clear-on-open seen tracking (`OrgSeenProvider` in `seen.tsx`), full left-aligned LTR Org ID display in `Sidebar.tsx`, top-header `NotificationBell` Popover (`Notifications.tsx`, replacing the inline bottom Inbox panels in `Overview.tsx` and `Requests.tsx`), redesigned 4-card Overview KPI grid matching the reference design (and fixed the `[object Object]` template-literal bug on the Used KPI hint), and updated `readWorkspace` (`packages/database/src/models/organization/workspace.ts`) so seeded active `org_assistants` mark `hasConfiguredAssistant` complete and auto-close the setup checklist.
+  - Verified locally: `bun run check` (`18 files · lint clean · tests 5 passed`), `bun run check --type` (`types clean`), `packages/database` `defaultAssistants.test.ts` (`2/2 passed`), `packages/locales` `persianCoverage.test.ts` (`6/6 passed`), and `OrgWorkspace` / `OrgReporting` / `OrgAssistants` unit tests (including `Controls.test.ts` and `seen.test.ts`).
+- **Gotchas / Traps:** Keep `direction: ltr; text-align: right;` on `&:dir(rtl) input::placeholder` for LTR-formatted placeholders like `"۰۹۱۲…"` and `"name@example.com"`. `readWorkspace` now treats any active `org_assistants` row as satisfying assistant setup (updated `defaultAssistants.test.ts` accordingly).
+- **Exact Next Step:** Verify the updated PR #1021 Cloudflare preview across Finance badge/clear flow, Sidebar Org ID, Header Notification Bell Popover, Overview 4 KPI cards, and auto-closed setup checklist.
 
 ## ادامهٔ کار — 2026-12-22
 
