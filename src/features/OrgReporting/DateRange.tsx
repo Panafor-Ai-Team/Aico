@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { type CreditUnit } from '@/features/OrgWorkspace/policy';
+import { orgStyles } from '@/features/OrgWorkspace/styles';
 import { type ReportQuery, type ReportScope } from '@/services/orgReporting';
 
 import { localDay, reportPreset, validRange } from './dates';
@@ -87,25 +88,27 @@ export const DateRange = ({
         )}
       </Flexbox>
       {(showCustom || !matchesPreset) && (
-        <Flexbox horizontal align="center" gap={12} wrap="wrap">
-          <label>
-            {t('date.from')}
+        <Flexbox horizontal align="end" gap={12} wrap="wrap">
+          <div className={orgStyles.dateField}>
             <Input
+              className={orgStyles.ltrInput}
               dir="ltr"
+              label={t('date.from')}
               type="date"
               value={from}
               onChange={(e) => select(e.target.value, to)}
             />
-          </label>
-          <label>
-            {t('date.to')}
+          </div>
+          <div className={orgStyles.dateField}>
             <Input
+              className={orgStyles.ltrInput}
               dir="ltr"
+              label={t('date.to')}
               type="date"
               value={to}
               onChange={(e) => select(from, e.target.value)}
             />
-          </label>
+          </div>
         </Flexbox>
       )}
       {valid ? (

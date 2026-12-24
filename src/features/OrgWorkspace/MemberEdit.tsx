@@ -6,6 +6,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Panel, PeriodInput } from './Controls';
 import { canSelfApprove, formatCredit, localDate, parseAmount } from './policy';
+import { orgStyles } from './styles';
 import type { Member, Period, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 
@@ -44,7 +45,7 @@ export const MemberEdit = ({
     <Panel title={t('workspace.edit', { count: selection.length })}>
       <Text>{selection.map((member) => member.name).join(', ')}</Text>
       {preview ? (
-        <>
+        <div className={orgStyles.form}>
           <Text strong>
             {move ? t('org.assignTeam') : t('org.allocateSubmit')} · {target}
           </Text>
@@ -63,7 +64,7 @@ export const MemberEdit = ({
               onChange={(event) => setReason(event.target.value)}
             />
           )}
-          <Flexbox horizontal align="start" gap={12} wrap="wrap">
+          <Flexbox horizontal align="center" gap={12} wrap="wrap">
             <Action
               primary
               disabled={self && !reason.trim()}
@@ -92,9 +93,9 @@ export const MemberEdit = ({
             </Action>
             <Button onClick={() => setQuote(undefined)}>{t('org.sweep.cancel')}</Button>
           </Flexbox>
-        </>
+        </div>
       ) : (
-        <>
+        <div className={orgStyles.formGrid}>
           <Select
             label={t('org.columns.actions')}
             value={move ? 'move' : 'budget'}
@@ -118,19 +119,21 @@ export const MemberEdit = ({
               <PeriodInput value={period} onChange={setPeriod} />
             </>
           )}
-          {self && !canSelfApprove(data.role, data.members) ? (
-            <Text type="secondary">{t('workspace.otherManager')}</Text>
-          ) : (
-            <Action
-              disabled={move ? !team : !amount}
-              action={async () =>
-                setQuote({ key, preview: await api.previewWorkspaceEdit.mutate(input) })
-              }
-            >
-              {t('workspace.preview')}
-            </Action>
-          )}
-        </>
+          <div className={orgStyles.formSpanFull}>
+            {self && !canSelfApprove(data.role, data.members) ? (
+              <Text type="secondary">{t('workspace.otherManager')}</Text>
+            ) : (
+              <Action
+                disabled={move ? !team : !amount}
+                action={async () =>
+                  setQuote({ key, preview: await api.previewWorkspaceEdit.mutate(input) })
+                }
+              >
+                {t('workspace.preview')}
+              </Action>
+            )}
+          </div>
+        </div>
       )}
     </Panel>
   );

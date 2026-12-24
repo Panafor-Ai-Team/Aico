@@ -306,17 +306,19 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
           <span className={orgStyles.hint}>{t('workspace.overviewSubtitle')}</span>
         </Flexbox>
         {teams.length > 1 && (
-          <Select
-            showSearch
-            label={t('org.team')}
-            {...teamFilterProps(teams, t('workspace.allTeams'), teamId)}
-            onChange={(value) => {
-              const next = new URLSearchParams(params);
-              if (value) next.set('teamId', value);
-              else next.delete('teamId');
-              setParams(next);
-            }}
-          />
+          <div className={orgStyles.compactField}>
+            <Select
+              showSearch
+              label={t('org.team')}
+              {...teamFilterProps(teams, t('workspace.allTeams'), teamId)}
+              onChange={(value) => {
+                const next = new URLSearchParams(params);
+                if (value) next.set('teamId', value);
+                else next.delete('teamId');
+                setParams(next);
+              }}
+            />
+          </div>
         )}
       </Flexbox>
 

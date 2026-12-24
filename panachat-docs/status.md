@@ -1,5 +1,16 @@
 # وضعیت پاناچت
 
+## Active Handoff — 2026-12-24 (`PANACHAT-295`)
+
+- **Active Task & Sub-step:** `PANACHAT-295` (PR #1021 — Organization Workspace UI redesign) — `In Progress` (PR preview QA).
+- **Baseline:** Branch `feat/panachat-295-org-ui-redesign` (base `canary`), updated after `b19d2ef4be`.
+- **Done vs. Verified:**
+  - Constrained stretched forms, search inputs, date fields, selects, and `Switch` controls across `OrgWorkspace`, `OrgReporting`, `OrgAssistants`, and `OrgAdmin/MemberBudgetField` using shared `orgStyles` (`form`, `formGrid`, `compactField`, `mediumField`, `dateField`, `searchField`, `switchInline`, `switchGroup`, `ltrInput`).
+  - Added RTL right-alignment for `dir="ltr"` inputs and their placeholders (`ltrInput`), switched `AmountInput`, `seats`, date fields, and assistant editor inputs to native `Input`/`TextArea` `label` props, localized quota increase `rate` digits, and aligned `Review` action links (`align="center"`).
+  - Verified locally: `bun run check` (`17 files · lint clean · tests 8 passed`), `bun run check --type` (`types clean`), and `bunx vitest run src/features/OrgWorkspace src/features/OrgReporting src/features/OrgAssistants src/features/OrgAdmin/MemberBudgetField.test.ts` (`10 files · 77 tests passed`, including new `Controls.test.ts`).
+- **Gotchas / Traps:** Keep `direction: ltr; text-align: right;` on `&:dir(rtl) input::placeholder` for LTR-formatted placeholders like `"۰۹۱۲…"` and `"name@example.com"` — setting `direction: rtl` on `::placeholder` flips `"۰۹۱۲…"` into `"…۰۹۱۲"`. New tests in `OrgWorkspace` should use `.test.ts` (not `.test.tsx`) to satisfy repo testing guidelines.
+- **Exact Next Step:** Review the updated PR #1021 Cloudflare preview across Finance, Teams, Invitations, Settings, and Assistants in `fa-IR` RTL and `en-US` LTR.
+
 ## ادامهٔ کار — 2026-12-22
 
 - **پانایار و آنبوردینگ** — تصمیم [D-008](decisions.md#d-008--راهنمایی-کاربر-تا-اولین-خروجی-با-پانایار) ثبت شد. PANACHAT-304 و PANACHAT-307 در جریان‌اند و PANACHAT-311 در Testing است. در بازبینی بعدی، اتصال به آخرین مرحلهٔ آنبوردینگ و رسیدن کاربر آزمایشی به اولین خروجی با پرامپت قابل کپی را طبق PANACHAT-310 بررسی کنید.
@@ -30,17 +41,18 @@ D-003 approved. PANACHAT-122 covers the payment screen and receipt submission. P
 
 بازسازی اولیهٔ مستندات مربوط به جلسهٔ PANA-8 در شاخهٔ canary، نسخهٔ محلی 223948b58e. هنگام بررسی، origin/canary در 94f38a61f2 بود. فایل‌های جدید در panachat-docs شامل PRD، تصمیم‌ها، وضعیت و راهنمای نگهداری هستند. پیش از تغییر کد، وضعیت شاخه را به‌روز بررسی کنید.
 
-| شناسهٔ محلی | مرجع پلین | وضعیت و شرط پایان |
-| --- | --- | --- |
-| T-001 | PANACHAT-265 | در صف؛ تطبیق مصرف و جلوگیری از کسر تکراری همراه KEN-3 |
-| T-002 | PANACHAT-264 | در صف؛ مقایسهٔ هزینه و انتخاب روش تأمین برای هر سرویس |
-| T-003 | PANACHAT-266 | بررسی محصول؛ فقط ارزیابی با دادهٔ ساختگی، بدون خواندن چت واقعی |
+| شناسهٔ محلی | مرجع پلین    | وضعیت و شرط پایان                                             |
+| ---------- | ------------ | ------------------------------------------------------------- |
+| T-001      | PANACHAT-265 | در صف؛ تطبیق مصرف و جلوگیری از کسر تکراری همراه KEN-3         |
+| T-002      | PANACHAT-264 | در صف؛ مقایسهٔ هزینه و انتخاب روش تأمین برای هر سرویس          |
+| T-003      | PANACHAT-266 | بررسی محصول؛ فقط ارزیابی با دادهٔ ساختگی، بدون خواندن چت واقعی |
 
-گام بعدی برای T-001 تعیین مسئول اجرای سقف‌های سازمانی است. مستندات قبلی، از جمله docs/aico/SHARED_KEY_LEDGER_RUNBOOK.md، مدل محلی را شرح می‌دهند. آن‌ها را مدرک تکمیل مهاجرت تلقی نکنید.
+گام بعدی برای T-001 تعیین مسئول اجرای سقف‌های سازمانی است. مستندات قبلی، از جمله docs/aico/SHARED\_KEY\_LEDGER\_RUNBOOK.md، مدل محلی را شرح می‌دهند. آن‌ها را مدرک تکمیل مهاجرت تلقی نکنید.
 
 ## تاریخچه
 
 ### 2026-12-12 — PANA-8
+
 - ثبت تصمیم‌های D-001 و D-002 و تهیهٔ پیش‌نویس محدود به جلسه.
 - بررسی اسناد بودجه، مسیر ledger و تسک‌های پلین. کد محصول تغییر نکرد و تست اجرایی انجام نشد.
 - تأیید پیش‌نویس و تطبیق با مستندات سایر اعضا باقی است.

@@ -71,18 +71,20 @@ export default function OrgAssistants({ orgId, teamId }: { orgId: string; teamId
       {(!enabled || (selected && !current)) && <Text role="alert">{t('unavailable')}</Text>}
       {!assigned.length && enabled && !selected && <Text type="secondary">{t('none')}</Text>}
       {assigned.length > 0 && (
-        <Select
-          showSearch
-          label={t('assigned')}
-          value={current?.id}
-          options={assigned.map((assistant) => ({
-            label: assistant.name,
-            value: assistant.id,
-          }))}
-          onChange={(value) => {
-            if (typeof value === 'string') setSelected(value);
-          }}
-        />
+        <div className={orgStyles.mediumField}>
+          <Select
+            showSearch
+            label={t('assigned')}
+            value={current?.id}
+            options={assigned.map((assistant) => ({
+              label: assistant.name,
+              value: assistant.id,
+            }))}
+            onChange={(value) => {
+              if (typeof value === 'string') setSelected(value);
+            }}
+          />
+        </div>
       )}
       {current && (
         <Chat

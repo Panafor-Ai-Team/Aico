@@ -352,31 +352,27 @@ const ManagerHeader = ({
         )}
       </Flexbox>
       {(range.showCustom || !matchesPreset) && (
-        <Flexbox
-          horizontal
-          align="center"
-          gap={12}
-          wrap="wrap"
-          {...stylex.props(styles.customDates)}
-        >
-          <label>
-            {t('date.from')}
+        <Flexbox horizontal align="end" gap={12} wrap="wrap" {...stylex.props(styles.customDates)}>
+          <div className={orgStyles.dateField}>
             <Input
+              className={orgStyles.ltrInput}
               dir="ltr"
+              label={t('date.from')}
               type="date"
               value={range.from}
               onChange={(event) => range.select(event.target.value, range.to)}
             />
-          </label>
-          <label>
-            {t('date.to')}
+          </div>
+          <div className={orgStyles.dateField}>
             <Input
+              className={orgStyles.ltrInput}
               dir="ltr"
+              label={t('date.to')}
               type="date"
               value={range.to}
               onChange={(event) => range.select(range.from, event.target.value)}
             />
-          </label>
+          </div>
         </Flexbox>
       )}
     </>

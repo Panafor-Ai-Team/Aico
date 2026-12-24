@@ -17,6 +17,10 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
     color: inherit;
     text-decoration: none;
   `,
+  compactField: css`
+    width: 100%;
+    max-width: 260px;
+  `,
   dangerCard: css`
     border-color: ${cssVar.colorErrorBorder} !important;
 
@@ -24,6 +28,34 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
   `,
   dangerTitle: css`
     color: ${cssVar.colorError} !important;
+  `,
+  dateField: css`
+    width: 190px;
+    max-width: 100%;
+  `,
+  form: css`
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+
+    width: 100%;
+    max-width: 560px;
+  `,
+  formGrid: css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    align-items: start;
+
+    width: 100%;
+    max-width: 640px;
+
+    @media (min-width: 640px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  `,
+  formSpanFull: css`
+    grid-column: 1 / -1;
   `,
   h1: css`
     margin: 0;
@@ -74,10 +106,28 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
       transform: scaleX(-1);
     }
   `,
+  ltrInput: css`
+    &:dir(rtl) input {
+      text-align: right;
+    }
+
+    &:dir(rtl) input::placeholder {
+      direction: ltr;
+      text-align: right;
+    }
+  `,
+  mediumField: css`
+    width: 100%;
+    max-width: 360px;
+  `,
   rtlIcon: css`
     &:dir(rtl) svg {
       transform: scaleX(-1);
     }
+  `,
+  searchField: css`
+    width: 100%;
+    max-width: 320px;
   `,
   stepBadge: css`
     display: inline-flex;
@@ -96,6 +146,18 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
   surface: css`
     min-width: 0;
     overflow-wrap: anywhere;
+  `,
+  switchGroup: css`
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+
+    width: 100%;
+    max-width: 440px;
+  `,
+  switchInline: css`
+    width: fit-content;
+    max-width: 100%;
   `,
   table: css`
     thead th {

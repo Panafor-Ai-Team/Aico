@@ -9,6 +9,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 
 import { Action, AmountInput, Directory, Failure, Panel, PeriodInput } from './Controls';
 import { formatCredit, localDate, parseAmount } from './policy';
+import { orgStyles } from './styles';
 import type { Period, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 
@@ -40,118 +41,127 @@ const Invite = ({ data, orgId, teamId, refresh }: WorkspaceProps & { teamId?: st
     : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier.trim());
   return (
     <Panel title={t('org.invite.title')}>
-      <Select
-        label={t('org.invite.type')}
-        value={identifierType}
-        options={[
-          { label: t('org.invite.email'), value: 'email' },
-          { label: t('org.invite.phone'), value: 'phone' },
-        ]}
-        onChange={setType}
-      />
-      <Input
-        aria-label={t('org.invite.value')}
-        dir="ltr"
-        maxLength={200}
-        placeholder={t(phone ? 'org.invite.phonePlaceholder' : 'org.invite.emailPlaceholder')}
-        type={phone ? 'tel' : 'email'}
-        value={identifier}
-        onChange={(event) => setIdentifier(event.target.value)}
-      />
-      {identifier && !valid && (
-        <Text role="alert" type="danger">
-          {t(phone ? 'org.invite.invalidPhone' : 'workspace.invalidEmail')}
-        </Text>
-      )}
-      {data.manager && (
+      <div className={orgStyles.formGrid}>
         <Select
-          label={t('org.invite.role')}
-          value={role}
+          label={t('org.invite.type')}
+          value={identifierType}
           options={[
-            { label: t('org.role.member'), value: 'member' },
-            { label: t('org.role.admin'), value: 'admin' },
+            { label: t('org.invite.email'), value: 'email' },
+            { label: t('org.invite.phone'), value: 'phone' },
           ]}
-          onChange={setRole}
+          onChange={setType}
         />
-      )}
-      <Select
-        showSearch
-        label={t('org.team')}
-        options={teams.map((row) => ({ label: row.name, value: row.id }))}
-        value={team}
-        onChange={setTeam}
-      />
-      {data.manager && data.fundingEnabled && (
-        <>
-          <AmountInput
-            label={t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise')}
-            unit={unit}
-            value={raw}
-            onChange={setRaw}
+        <Flexbox gap={4} style={{ minWidth: 0 }}>
+          <Input
+            className={orgStyles.ltrInput}
+            dir="ltr"
+            label={t(phone ? 'org.invite.phone' : 'org.invite.email')}
+            maxLength={200}
+            placeholder={t(phone ? 'org.invite.phonePlaceholder' : 'org.invite.emailPlaceholder')}
+            type={phone ? 'tel' : 'email'}
+            value={identifier}
+            onChange={(event) => setIdentifier(event.target.value)}
           />
-          {!!amount && <PeriodInput value={period} onChange={setPeriod} />}
-          <Text type="secondary">{t('workspace.promiseHint')}</Text>
-        </>
-      )}
-      {data.manager && data.assistantsEnabled && (
-        <>
-          {library.error ? (
-            <Failure retry={library.mutate} />
-          ) : (
-            assistants.length > 0 && (
-              <Select
-                showSearch
-                label={t('workspace.assistants')}
-                mode="multiple"
-                value={assigned}
-                options={assistants.map((row) => ({
-                  label: row.name,
-                  value: row.id,
-                  disabled: assigned.length >= 20 && !assigned.includes(row.id),
-                }))}
-                onChange={(value) => setAssigned(value ?? [])}
-              />
-            )
+          {identifier && !valid && (
+            <Text role="alert" type="danger">
+              {t(phone ? 'org.invite.invalidPhone' : 'workspace.invalidEmail')}
+            </Text>
           )}
-        </>
-      )}
-      <Action
-        primary
-        refresh={refresh}
-        action={async () => {
-          const result = await lambdaClient.organization.inviteMember.mutate({
-            identifierType,
-            identifierValue: identifier.trim(),
-            orgId,
-            role,
-            targetTeamId: team,
-            promisedAmountMicroUsd: amount || undefined,
-            promisedPeriod: amount ? period : undefined,
-            assistantIds: assigned.length ? assigned : undefined,
-          });
-          presentInviteLink(result.inviteUrl);
-          setIdentifier('');
-          setAssigned([]);
-          setRole('member');
-          setRaw('');
-        }}
-        confirmation={
-          amount
-            ? t('workspace.applyHint', {
-                count: 1,
-                target: `${formatCredit(amount, i18n.language, unit)} · ${t(`org.period.${period}`)}`,
-              })
-            : undefined
-        }
-        disabled={
-          !valid ||
-          !teams.some((row) => row.id === team) ||
-          amount === undefined ||
-          assigned.some((id) => !assistants.some((row) => row.id === id))
-        }
-      >
-        {t('org.invite.submit')}
-      </Action>
+        </Flexbox>
+        {data.manager && (
+          <Select
+            label={t('org.invite.role')}
+            value={role}
+            options={[
+              { label: t('org.role.member'), value: 'member' },
+              { label: t('org.role.admin'), value: 'admin' },
+            ]}
+            onChange={setRole}
+          />
+        )}
+        <Select
+          showSearch
+          label={t('org.team')}
+          options={teams.map((row) => ({ label: row.name, value: row.id }))}
+          value={team}
+          onChange={setTeam}
+        />
+        {data.manager && data.fundingEnabled && (
+          <>
+            <AmountInput
+              label={t(unit === 'usd' ? 'workspace.promiseUsd' : 'workspace.promise')}
+              unit={unit}
+              value={raw}
+              onChange={setRaw}
+            />
+            {!!amount && <PeriodInput value={period} onChange={setPeriod} />}
+            <div className={orgStyles.formSpanFull}>
+              <Text type="secondary">{t('workspace.promiseHint')}</Text>
+            </div>
+          </>
+        )}
+        {data.manager && data.assistantsEnabled && (
+          <div className={orgStyles.formSpanFull}>
+            {library.error ? (
+              <Failure retry={library.mutate} />
+            ) : (
+              assistants.length > 0 && (
+                <Select
+                  showSearch
+                  label={t('workspace.assistants')}
+                  mode="multiple"
+                  value={assigned}
+                  options={assistants.map((row) => ({
+                    label: row.name,
+                    value: row.id,
+                    disabled: assigned.length >= 20 && !assigned.includes(row.id),
+                  }))}
+                  onChange={(value) => setAssigned(value ?? [])}
+                />
+              )
+            )}
+          </div>
+        )}
+        <div className={orgStyles.formSpanFull}>
+          <Action
+            primary
+            refresh={refresh}
+            action={async () => {
+              const result = await lambdaClient.organization.inviteMember.mutate({
+                identifierType,
+                identifierValue: identifier.trim(),
+                orgId,
+                role,
+                targetTeamId: team,
+                promisedAmountMicroUsd: amount || undefined,
+                promisedPeriod: amount ? period : undefined,
+                assistantIds: assigned.length ? assigned : undefined,
+              });
+              presentInviteLink(result.inviteUrl);
+              setIdentifier('');
+              setAssigned([]);
+              setRole('member');
+              setRaw('');
+            }}
+            confirmation={
+              amount
+                ? t('workspace.applyHint', {
+                    count: 1,
+                    target: `${formatCredit(amount, i18n.language, unit)} · ${t(`org.period.${period}`)}`,
+                  })
+                : undefined
+            }
+            disabled={
+              !valid ||
+              !teams.some((row) => row.id === team) ||
+              amount === undefined ||
+              assigned.some((id) => !assistants.some((row) => row.id === id))
+            }
+          >
+            {t('org.invite.submit')}
+          </Action>
+        </div>
+      </div>
     </Panel>
   );
 };

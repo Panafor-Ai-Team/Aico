@@ -19,6 +19,7 @@ import {
   requestMode,
   workspacePath,
 } from './policy';
+import { orgStyles } from './styles';
 import type { Period, QuotaRequest, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 
@@ -41,7 +42,9 @@ const RequestSummary = ({ request, unit }: { request: QuotaRequest; unit: Credit
         <Text strong>
           {request.kind === 'initial'
             ? t('workspace.initial')
-            : t('workspace.increase', { rate: request.rate })}
+            : t('workspace.increase', {
+                rate: request.rate?.toLocaleString(i18n.language) ?? '',
+              })}
         </Text>
         {amount !== null && <Text>{formatCredit(amount, i18n.language, unit)}</Text>}
         {status && (
@@ -100,17 +103,19 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
       ) : mode === 'review' ? (
         <Text>{t('workspace.review')}</Text>
       ) : (
-        <>
+        <div className={orgStyles.form}>
           {!initial && (
-            <Select
-              label={t('workspace.step')}
-              value={rate}
-              options={[25, 50, 100].map((value) => ({
-                label: (value / 100).toLocaleString(i18n.language, { style: 'percent' }),
-                value,
-              }))}
-              onChange={setRate}
-            />
+            <div className={orgStyles.compactField}>
+              <Select
+                label={t('workspace.step')}
+                value={rate}
+                options={[25, 50, 100].map((value) => ({
+                  label: (value / 100).toLocaleString(i18n.language, { style: 'percent' }),
+                  value,
+                }))}
+                onChange={setRate}
+              />
+            </div>
           )}
           <Input
             aria-label={t('workspace.reason')}
@@ -133,7 +138,7 @@ export const QuotaRequestPanel = ({ data, orgId, refresh, status }: RequestProps
           >
             {initial ? t('workspace.initial') : t('workspace.requestMore')}
           </Action>
-        </>
+        </div>
       )}
       {(!pending || history.length > 1) && (
         <Directory
@@ -249,27 +254,43 @@ const Review = ({
         (!data.fundingEnabled ? (
           <Text>{t('workspace.paused')}</Text>
         ) : (
-          <>
+          <div className={orgStyles.form}>
             {canReview && (
               <>
-                <AmountInput
-                  unit={unit}
-                  value={raw}
-                  label={t(
-                    unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
-                  )}
-                  onChange={setRaw}
-                />
                 {initial ? (
-                  <PeriodInput value={period} onChange={setPeriod} />
-                ) : (
-                  data.manager && (
-                    <Switch
-                      checked={permanent}
-                      label={t('workspace.permanent')}
-                      onChange={setPermanent}
+                  <div className={orgStyles.formGrid}>
+                    <AmountInput
+                      unit={unit}
+                      value={raw}
+                      label={t(
+                        unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
+                      )}
+                      onChange={setRaw}
                     />
-                  )
+                    <PeriodInput value={period} onChange={setPeriod} />
+                  </div>
+                ) : (
+                  <>
+                    <div className={orgStyles.compactField}>
+                      <AmountInput
+                        unit={unit}
+                        value={raw}
+                        label={t(
+                          unit === 'usd' ? 'workspace.approveAmountUsd' : 'workspace.approveAmount',
+                        )}
+                        onChange={setRaw}
+                      />
+                    </div>
+                    {data.manager && (
+                      <div className={orgStyles.switchInline}>
+                        <Switch
+                          checked={permanent}
+                          label={t('workspace.permanent')}
+                          onChange={setPermanent}
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
               </>
             )}
@@ -282,7 +303,7 @@ const Review = ({
                 onChange={(event) => setReason(event.target.value)}
               />
             )}
-            <Flexbox horizontal align="start" gap={8} wrap="wrap">
+            <Flexbox horizontal align="center" gap={8} wrap="wrap">
               {canReview && (
                 <Action
                   primary
@@ -322,7 +343,7 @@ const Review = ({
                 </Link>
               )}
             </Flexbox>
-          </>
+          </div>
         ))}
     </Panel>
   );

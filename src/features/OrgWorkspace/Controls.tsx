@@ -2,6 +2,7 @@ import {
   Button,
   confirmModal,
   Flexbox,
+  Icon,
   Input,
   Pagination,
   Progress,
@@ -12,6 +13,7 @@ import {
 import { Surface } from '@lobehub/ui/dashboard';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
+import { SearchIcon } from 'lucide-react';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -239,23 +241,22 @@ export const AmountInput = ({
   const { t, i18n } = useTranslation('aico');
   const invalid = value !== '' && parseAmount(value, unit) === undefined;
   return (
-    <Flexbox gap={4}>
-      <label>
-        {label ?? t(unit === 'usd' ? 'org.amountUsd' : 'org.amountPi')}
-        <Input
-          aria-invalid={invalid}
-          dir="ltr"
-          inputMode={unit === 'usd' ? 'decimal' : 'numeric'}
-          value={value}
-          onChange={({ target }) =>
-            onChange(
-              unit === 'usd' && i18n.language.startsWith('fr')
-                ? target.value.replace(',', '.')
-                : target.value,
-            )
-          }
-        />
-      </label>
+    <Flexbox gap={4} style={{ minWidth: 0 }}>
+      <Input
+        aria-invalid={invalid}
+        className={orgStyles.ltrInput}
+        dir="ltr"
+        inputMode={unit === 'usd' ? 'decimal' : 'numeric'}
+        label={label ?? t(unit === 'usd' ? 'org.amountUsd' : 'org.amountPi')}
+        value={value}
+        onChange={({ target }) =>
+          onChange(
+            unit === 'usd' && i18n.language.startsWith('fr')
+              ? target.value.replace(',', '.')
+              : target.value,
+          )
+        }
+      />
       {invalid && (
         <Text role="alert" type="danger">
           {t(unit === 'usd' ? 'workspace.invalidAmountUsd' : 'workspace.invalidAmount')}
@@ -380,15 +381,23 @@ export function Directory<T extends { id: string }>({
   return (
     <Flexbox gap={12}>
       {search && (
-        <Input
-          aria-label={t('workspace.search')}
-          placeholder={t('workspace.search')}
-          value={query}
-          onChange={(event) => {
-            setPage(1);
-            setQuery(event.target.value);
-          }}
-        />
+        <div className={orgStyles.searchField}>
+          <Input
+            allowClear
+            aria-label={t('workspace.search')}
+            placeholder={t('workspace.search')}
+            prefix={<Icon icon={SearchIcon} size={15} />}
+            value={query}
+            onChange={(event) => {
+              setPage(1);
+              setQuery(event.target.value);
+            }}
+            onClear={() => {
+              setPage(1);
+              setQuery('');
+            }}
+          />
+        </div>
       )}
       {matches.slice((current - 1) * size, current * size).map((row) => (
         <Flexbox gap={8} key={row.id} paddingBlock={8}>

@@ -14,6 +14,7 @@ import { Action, Directory, DualCredit, Failure, Panel } from './Controls';
 import { formatCredit, localDate } from './policy';
 import { Requests } from './Requests';
 import { statementRows } from './statement';
+import { orgStyles } from './styles';
 import type { WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
@@ -81,18 +82,26 @@ const Statement = ({ data, orgId }: WorkspaceProps) => {
     <Panel title={t('org.txTitle')}>
       <Text>{t('org.txHint')}</Text>
       <Flexbox horizontal align="end" gap={12} wrap="wrap">
-        <Input
-          label={t('workspace.from')}
-          type="date"
-          value={from}
-          onChange={(event) => update('from', event.target.value)}
-        />
-        <Input
-          label={t('workspace.to')}
-          type="date"
-          value={to}
-          onChange={(event) => update('to', event.target.value)}
-        />
+        <div className={orgStyles.dateField}>
+          <Input
+            className={orgStyles.ltrInput}
+            dir="ltr"
+            label={t('workspace.from')}
+            type="date"
+            value={from}
+            onChange={(event) => update('from', event.target.value)}
+          />
+        </div>
+        <div className={orgStyles.dateField}>
+          <Input
+            className={orgStyles.ltrInput}
+            dir="ltr"
+            label={t('workspace.to')}
+            type="date"
+            value={to}
+            onChange={(event) => update('to', event.target.value)}
+          />
+        </div>
       </Flexbox>
       {valid && (
         <Text type="secondary">

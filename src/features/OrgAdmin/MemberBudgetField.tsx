@@ -3,6 +3,7 @@ import { Form, type FormInstance, useWatch } from '@lobehub/ui/form';
 import { useTranslation } from 'react-i18next';
 
 import { type CreditUnit, formatCredit, parseAmount } from '@/features/OrgWorkspace/policy';
+import { orgStyles } from '@/features/OrgWorkspace/styles';
 
 export interface MemberBudgetValues {
   amountPi?: string;
@@ -43,6 +44,7 @@ export const MemberBudgetField = ({ form, readOnly, unit }: MemberBudgetFieldPro
         style={{ marginBottom: 0 }}
       >
         <Input
+          className={orgStyles.ltrInput}
           dir="ltr"
           disabled={readOnly}
           inputMode={unit === 'usd' ? 'decimal' : 'numeric'}

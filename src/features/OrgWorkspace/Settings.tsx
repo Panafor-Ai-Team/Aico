@@ -22,29 +22,33 @@ const General = ({ data, orgId, orgName, refresh }: WorkspaceProps) => {
   const zones = Array.from(new Set([zone, 'UTC', ...Intl.supportedValuesOf('timeZone')]));
   return (
     <Panel title={orgName}>
-      <Select
-        showSearch
-        label={t('workspace.zone')}
-        options={zones.map((value) => ({ label: value, value }))}
-        value={zone}
-        onChange={setZone}
-      />
-      <Input
-        label={t('workspace.noticeVersion')}
-        maxLength={80}
-        value={notice}
-        onChange={(event) => setNotice(event.target.value)}
-      />
+      <div className={orgStyles.formGrid}>
+        <Select
+          showSearch
+          label={t('workspace.zone')}
+          options={zones.map((value) => ({ label: value, value }))}
+          value={zone}
+          onChange={setZone}
+        />
+        <Input
+          label={t('workspace.noticeVersion')}
+          maxLength={80}
+          value={notice}
+          onChange={(event) => setNotice(event.target.value)}
+        />
+      </div>
       <Text>{t('workspace.privacyHint')}</Text>
       <Text type="secondary">{t('workspace.alertHint')}</Text>
-      {(['weekly', 'monthly', 'balance'] as const).map((key) => (
-        <Switch
-          checked={alerts[key]}
-          key={key}
-          label={t(`workspace.alert.${key}`)}
-          onChange={(value) => setAlerts({ ...alerts, [key]: value })}
-        />
-      ))}
+      <div className={orgStyles.switchGroup}>
+        {(['weekly', 'monthly', 'balance'] as const).map((key) => (
+          <Switch
+            checked={alerts[key]}
+            key={key}
+            label={t(`workspace.alert.${key}`)}
+            onChange={(value) => setAlerts({ ...alerts, [key]: value })}
+          />
+        ))}
+      </div>
       <Action
         primary
         disabled={!notice.trim()}
@@ -79,14 +83,16 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
       title={<span className={orgStyles.dangerTitle}>{t('org.danger.title')}</span>}
     >
       {candidates.length > 0 && (
-        <>
-          <Select
-            showSearch
-            label={t('workspace.transfer')}
-            options={candidates.map((member) => ({ label: member.name, value: member.id }))}
-            value={id}
-            onChange={setId}
-          />
+        <Flexbox horizontal align="end" gap={8} wrap="wrap">
+          <div className={orgStyles.mediumField}>
+            <Select
+              showSearch
+              label={t('workspace.transfer')}
+              options={candidates.map((member) => ({ label: member.name, value: member.id }))}
+              value={id}
+              onChange={setId}
+            />
+          </div>
           {target && (
             <Action
               danger
@@ -105,7 +111,7 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
               {t('workspace.transfer')}
             </Action>
           )}
-        </>
+        </Flexbox>
       )}
       <Text strong>{t('org.danger.delete')}</Text>
       <Text>{t('org.danger.warning')}</Text>
@@ -114,12 +120,14 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
           {t('org.danger.balanceLost')} {formatCredit(data.wallet, i18n.language, unit)}
         </Text>
       )}
-      <Input
-        label={t('org.danger.confirmLabel')}
-        placeholder={orgName}
-        value={name}
-        onChange={(event) => setName(event.target.value)}
-      />
+      <div className={orgStyles.mediumField}>
+        <Input
+          label={t('org.danger.confirmLabel')}
+          placeholder={orgName}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
       <Action
         danger
         confirmation={t('org.danger.warning')}
@@ -265,7 +273,7 @@ const RolesTab = ({ data, orgId, refresh }: WorkspaceProps) => {
         />
         {data.manager && promotable.length > 0 && (
           <Flexbox horizontal align="end" gap={8} wrap="wrap">
-            <Flexbox flex={1} style={{ minWidth: 200 }}>
+            <div className={orgStyles.mediumField}>
               <Select
                 showSearch
                 label={t('workspace.promote')}
@@ -273,7 +281,7 @@ const RolesTab = ({ data, orgId, refresh }: WorkspaceProps) => {
                 value={candidate?.id ?? null}
                 onChange={setPromoteId}
               />
-            </Flexbox>
+            </div>
             {candidate && (
               <Action
                 primary

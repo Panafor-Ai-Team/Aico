@@ -90,14 +90,12 @@ export const Editor = ({
           }}
         />
       )}
-      <label>
-        {t('name')}
-        <Input
-          maxLength={100}
-          value={draft.name}
-          onChange={(e) => update({ name: e.target.value })}
-        />
-      </label>
+      <Input
+        label={t('name')}
+        maxLength={100}
+        value={draft.name}
+        onChange={(e) => update({ name: e.target.value })}
+      />
       <Select
         showSearch
         label={t('model')}
@@ -108,15 +106,13 @@ export const Editor = ({
         }}
       />
       {!available && <Text role="alert">{t('noModels')}</Text>}
-      <label>
-        {t('instructions')}
-        <TextArea
-          maxLength={8000}
-          rows={5}
-          value={draft.instructions}
-          onChange={(e) => update({ instructions: e.target.value })}
-        />
-      </label>
+      <TextArea
+        label={t('instructions')}
+        maxLength={8000}
+        rows={5}
+        value={draft.instructions}
+        onChange={(e) => update({ instructions: e.target.value })}
+      />
       <Reference draft={draft} update={update} onBusy={setReviewing} />
       <Flexbox horizontal gap={8}>
         <Action

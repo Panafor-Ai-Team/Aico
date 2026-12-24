@@ -190,7 +190,7 @@ export const Teams = (props: WorkspaceProps) => {
   const createPanel = creating && data.manager && (
     <Panel title={t('org.teamCreate')}>
       <Flexbox horizontal align="center" gap={8} wrap="wrap">
-        <Flexbox flex={1} style={{ minWidth: 140 }}>
+        <div className={orgStyles.searchField}>
           <Input
             aria-label={t('org.teamName')}
             maxLength={80}
@@ -198,18 +198,17 @@ export const Teams = (props: WorkspaceProps) => {
             value={name}
             onChange={(event) => setName(event.target.value)}
           />
-        </Flexbox>
+        </div>
         <Action
           primary
           action={() => lambdaClient.organization.createTeam.mutate({ orgId, name: name.trim() })}
           disabled={!name.trim()}
           refresh={refresh}
-          size="large"
           onSaved={closeCreate}
         >
           {t('org.teamCreate')}
         </Action>
-        <Button size="large" variant="text" onClick={closeCreate}>
+        <Button variant="text" onClick={closeCreate}>
           {t('org.sweep.cancel')}
         </Button>
       </Flexbox>
@@ -233,8 +232,8 @@ export const Teams = (props: WorkspaceProps) => {
     );
   return (
     <>
-      <Flexbox horizontal align="center" gap={8} wrap="wrap">
-        <Flexbox flex={1} style={{ minWidth: 200 }}>
+      <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
+        <div className={orgStyles.searchField}>
           <SearchBar
             allowClear
             aria-label={t('workspace.search')}
@@ -242,30 +241,32 @@ export const Teams = (props: WorkspaceProps) => {
             value={query}
             onInputChange={setQuery}
           />
-        </Flexbox>
-        <div aria-label={t('workspace.view')} role="group">
-          <Segmented<'cards' | 'table'>
-            value={view}
-            options={[
-              {
-                icon: <Icon icon={LayoutGridIcon} />,
-                label: t('workspace.view.cards'),
-                value: 'cards',
-              },
-              {
-                icon: <Icon icon={Rows3Icon} />,
-                label: t('workspace.view.table'),
-                value: 'table',
-              },
-            ]}
-            onChange={setView}
-          />
         </div>
-        {data.manager && !creating && (
-          <Button icon={PlusIcon} variant="primary" onClick={() => setCreating(true)}>
-            {t('org.teamCreate')}
-          </Button>
-        )}
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          <div aria-label={t('workspace.view')} role="group">
+            <Segmented<'cards' | 'table'>
+              value={view}
+              options={[
+                {
+                  icon: <Icon icon={LayoutGridIcon} />,
+                  label: t('workspace.view.cards'),
+                  value: 'cards',
+                },
+                {
+                  icon: <Icon icon={Rows3Icon} />,
+                  label: t('workspace.view.table'),
+                  value: 'table',
+                },
+              ]}
+              onChange={setView}
+            />
+          </div>
+          {data.manager && !creating && (
+            <Button icon={PlusIcon} variant="primary" onClick={() => setCreating(true)}>
+              {t('org.teamCreate')}
+            </Button>
+          )}
+        </Flexbox>
       </Flexbox>
       {createPanel}
       {rows.length === 0 ? (
@@ -403,59 +404,70 @@ const Limits = ({ team, orgId, refresh }: TeamProps) => {
   return (
     <Panel title={t('workspace.limits')}>
       <Text type="secondary">{t('workspace.limitsHint')}</Text>
-      <AmountInput
-        label={t(unit === 'usd' ? 'workspace.capUsd' : 'workspace.cap')}
-        unit={unit}
-        value={raw}
-        onChange={setRaw}
-      />
-      <label>
-        {t('workspace.seats')}
+      <div className={orgStyles.formGrid}>
+        <AmountInput
+          label={t(unit === 'usd' ? 'workspace.capUsd' : 'workspace.cap')}
+          unit={unit}
+          value={raw}
+          onChange={setRaw}
+        />
         <Input
+          className={orgStyles.ltrInput}
           dir="ltr"
           inputMode="numeric"
+          label={t('workspace.seats')}
           maxLength={8}
           value={seatValue}
           onChange={(event) => setSeats(event.target.value)}
         />
-      </label>
-      <Input
-        label={t('workspace.teamType')}
-        maxLength={40}
-        value={teamType}
-        onChange={(event) => setType(event.target.value)}
-      />
-      <AmountInput
-        label={t(unit === 'usd' ? 'workspace.defaultBudgetUsd' : 'workspace.defaultBudget')}
-        unit={unit}
-        value={defaultRaw}
-        onChange={setDefault}
-      />
-      {!!defaultAmount && <PeriodInput value={defaultPeriod} onChange={setPeriod} />}
-      <Switch checked={delegate} label={t('workspace.delegate')} onChange={setDelegate} />
-      {invalid && <Text role="alert">{t('workspace.invalidLimits')}</Text>}
-      <Action
-        primary
-        confirmation={t('workspace.limitsConfirm', { name: team.name })}
-        disabled={invalid}
-        refresh={refresh}
-        success={t('workspace.saved')}
-        action={() =>
-          lambdaClient.organization.setTeamLimits.mutate({
-            orgId,
-            teamId: team.id,
-            cap: cap ?? null,
-            seats: seats ?? null,
-            delegate,
-            revision: team.revision,
-            defaultAmount: defaultAmount ?? null,
-            defaultPeriod: defaultAmount ? defaultPeriod : null,
-            teamType: teamType.trim() || null,
-          })
-        }
-      >
-        {t('workspace.saveLimits')}
-      </Action>
+        <Input
+          label={t('workspace.teamType')}
+          maxLength={40}
+          value={teamType}
+          onChange={(event) => setType(event.target.value)}
+        />
+        <AmountInput
+          label={t(unit === 'usd' ? 'workspace.defaultBudgetUsd' : 'workspace.defaultBudget')}
+          unit={unit}
+          value={defaultRaw}
+          onChange={setDefault}
+        />
+        {!!defaultAmount && <PeriodInput value={defaultPeriod} onChange={setPeriod} />}
+        <div className={orgStyles.formSpanFull}>
+          <div className={orgStyles.switchInline}>
+            <Switch checked={delegate} label={t('workspace.delegate')} onChange={setDelegate} />
+          </div>
+        </div>
+        {invalid && (
+          <div className={orgStyles.formSpanFull}>
+            <Text role="alert">{t('workspace.invalidLimits')}</Text>
+          </div>
+        )}
+        <div className={orgStyles.formSpanFull}>
+          <Action
+            primary
+            confirmation={t('workspace.limitsConfirm', { name: team.name })}
+            disabled={invalid}
+            refresh={refresh}
+            success={t('workspace.saved')}
+            action={() =>
+              lambdaClient.organization.setTeamLimits.mutate({
+                orgId,
+                teamId: team.id,
+                cap: cap ?? null,
+                seats: seats ?? null,
+                delegate,
+                revision: team.revision,
+                defaultAmount: defaultAmount ?? null,
+                defaultPeriod: defaultAmount ? defaultPeriod : null,
+                teamType: teamType.trim() || null,
+              })
+            }
+          >
+            {t('workspace.saveLimits')}
+          </Action>
+        </div>
+      </div>
     </Panel>
   );
 };
@@ -496,14 +508,16 @@ const Appointments = ({ team, orgId, data, refresh }: TeamProps) => {
         )}
       />
       {eligible.length > 0 && (
-        <>
-          <Select
-            showSearch
-            label={t('org.member')}
-            options={eligible.map((row) => ({ label: row.name, value: row.id }))}
-            value={member?.id ?? null}
-            onChange={setMemberId}
-          />
+        <Flexbox horizontal align="end" gap={8} wrap="wrap">
+          <div className={orgStyles.mediumField}>
+            <Select
+              showSearch
+              label={t('org.member')}
+              options={eligible.map((row) => ({ label: row.name, value: row.id }))}
+              value={member?.id ?? null}
+              onChange={setMemberId}
+            />
+          </div>
           {member && (
             <Action
               confirmation={t('workspace.appointHint', { name: member.name, team: team.name })}
@@ -522,7 +536,7 @@ const Appointments = ({ team, orgId, data, refresh }: TeamProps) => {
               {t('workspace.appoint')}
             </Action>
           )}
-        </>
+        </Flexbox>
       )}
     </Panel>
   );
@@ -680,7 +694,9 @@ const ReadOnlySettings = ({ team, unit }: { team: Team; unit: CreditUnit }) => {
           {formatCredit(team.defaultAmount, i18n.language, unit)} · {t(`org.period.${period}`)}
         </Text>
       )}
-      <Switch disabled checked={team.delegate} label={t('workspace.delegate')} />
+      <div className={orgStyles.switchInline}>
+        <Switch disabled checked={team.delegate} label={t('workspace.delegate')} />
+      </div>
     </Panel>
   );
 };

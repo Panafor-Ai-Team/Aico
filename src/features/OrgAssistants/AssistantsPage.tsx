@@ -142,9 +142,15 @@ export const AssistantsPage = ({
         ]}
         onChange={(key) => setTab(key === 'templates' ? 'templates' : 'list')}
       />
-      <Flexbox horizontal align="center" gap={8} justify="flex-end" wrap="wrap">
+      <Flexbox
+        horizontal
+        align="center"
+        gap={8}
+        justify={tab === 'list' && assistants.length > 0 ? 'space-between' : 'flex-end'}
+        wrap="wrap"
+      >
         {tab === 'list' && assistants.length > 0 && (
-          <Flexbox flex={1} style={{ minWidth: 200 }}>
+          <div className={orgStyles.searchField}>
             <SearchBar
               allowClear
               aria-label={t('search')}
@@ -152,7 +158,7 @@ export const AssistantsPage = ({
               value={query}
               onInputChange={setQuery}
             />
-          </Flexbox>
+          </div>
         )}
         <Button icon={PlusIcon} variant="primary" onClick={() => setDrawer({ kind: 'create' })}>
           {t('create')}
