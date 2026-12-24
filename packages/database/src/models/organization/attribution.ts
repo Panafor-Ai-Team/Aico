@@ -97,6 +97,8 @@ export async function readAuthorization(
   }
   const authorizedAt = new Date(row.at);
   const requestedModelId = params.requestedModelId ?? params.modelId;
+  const reportingZone = row.zone || 'Asia/Tehran';
+  const reportingTimeZoneVersion = row.version ?? 1;
   return {
     ...(assistant
       ? {
@@ -114,8 +116,8 @@ export async function readAuthorization(
     teamName: row.teamName,
     memberGeneration: row.memberGeneration,
     budgetEpoch: row.budgetEpoch,
-    reportingDate: row.version ? localDay(authorizedAt, row.zone) : null,
-    reportingTimeZoneVersion: row.version,
+    reportingDate: localDay(authorizedAt, reportingZone),
+    reportingTimeZoneVersion,
   };
 }
 

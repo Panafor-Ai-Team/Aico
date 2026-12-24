@@ -105,6 +105,28 @@ describe('organization upgrade inventory', () => {
     ]);
   });
 
+  it('backfills default reporting_time_zone and version for pre-existing organizations', async () => {
+    const rows = (
+      await db.query(
+        'SELECT id, reporting_time_zone, reporting_time_zone_version, wallet_balance_micro_usd::text AS balance FROM organizations ORDER BY id',
+      )
+    ).rows;
+    expect(rows).toEqual([
+      {
+        balance: '9007199254740993',
+        id: 'a',
+        reporting_time_zone: 'Asia/Tehran',
+        reporting_time_zone_version: 1,
+      },
+      {
+        balance: '5',
+        id: 'b',
+        reporting_time_zone: 'Asia/Tehran',
+        reporting_time_zone_version: 1,
+      },
+    ]);
+  });
+
   it('rolls back a failed inventory instead of returning a partial report', async () => {
     const calls: string[] = [];
     await expect(
