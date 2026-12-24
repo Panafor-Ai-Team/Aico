@@ -8,7 +8,7 @@ import {
   SparklesIcon,
   Trash2Icon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
@@ -124,7 +124,37 @@ const ManagerSession = ({
   }>();
   const [busy, setBusy] = useState<ManagerTool | 'question'>();
   const [failure, setFailure] = useState<'unsupported' | 'failed' | 'limit'>();
+  const autoToolRan = useRef(false);
   const { data, error, revalidate } = useFetchReport('history', service.history, scope);
+
+  // Auto-run an allowlisted starter tool when navigated from Overview's quick suggestions.
+  const initialTool = searchParams.get('tool');
+  useEffect(() => {
+    if (autoToolRan.current || !data || !initialTool) return;
+    if (!tools.includes(initialTool as ManagerTool)) return;
+    autoToolRan.current = true;
+    const tool = initialTool as ManagerTool;
+    let active = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!active) return;
+      setBusy(tool);
+      setFailure(undefined);
+      try {
+        const result = await service.ask({ query, tool });
+        await revalidate();
+        if (active) setSelected({ id: result.answerId, narrative: result.narrative });
+      } catch {
+        if (active) setFailure('failed');
+      } finally {
+        if (active) setBusy(undefined);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [data, initialTool, query, revalidate]);
+
   if (error) return <Failure retry={revalidate} />;
   if (!data) return <SkeletonBar height={80} width={240} />;
 
@@ -355,7 +385,7 @@ const ManagerSession = ({
               htmlType="submit"
               icon={<Icon icon={SendHorizontalIcon} size={15} />}
               loading={busy === 'question'}
-              type="primary"
+              type="default"
             >
               {t('manager.ask')}
             </Button>

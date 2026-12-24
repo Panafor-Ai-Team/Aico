@@ -1,16 +1,34 @@
 import { BarChart } from '@lobehub/charts';
-import { Button, Flexbox, Progress, Text } from '@lobehub/ui';
+import { Button, Flexbox, Icon, Progress, Table, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import {
+  BarChart3Icon,
+  BriefcaseIcon,
+  Code2Icon,
+  FileTextIcon,
+  GraduationCapIcon,
+  HelpCircleIcon,
+  LanguagesIcon,
+  MailIcon,
+  MegaphoneIcon,
+  PaletteIcon,
+  ScaleIcon,
+  SparklesIcon,
+  UsersIcon,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { SkeletonBar } from '@/components/Skeleton';
-import { Action, Directory, Failure, Panel } from '@/features/OrgWorkspace/Controls';
+import { aicoPanelStyles } from '@/features/AicoPanels';
 import {
-  compactCredit,
-  type CreditUnit,
-  formatCredit,
-  localDate,
-} from '@/features/OrgWorkspace/policy';
+  Action,
+  creditSummary,
+  Directory,
+  DualCredit,
+  Failure,
+  Panel,
+} from '@/features/OrgWorkspace/Controls';
+import { compactCredit, type CreditUnit, localDate } from '@/features/OrgWorkspace/policy';
 import {
   type ManagerTool,
   orgReportingService as service,
@@ -24,80 +42,162 @@ import { localDay } from './dates';
 import { ReportPreferences } from './ReportPreferences';
 import { useFetchReport } from './useFetchReport';
 
+const CATEGORY_ICON: Record<string, typeof BriefcaseIcon> = {
+  correspondence: MailIcon,
+  data_analysis: BarChart3Icon,
+  finance_legal: ScaleIcon,
+  general: SparklesIcon,
+  hr: UsersIcon,
+  learning: GraduationCapIcon,
+  marketing: MegaphoneIcon,
+  media: PaletteIcon,
+  programming_it: Code2Icon,
+  sales_support: BriefcaseIcon,
+  strategy_operations: FileTextIcon,
+  translation: LanguagesIcon,
+  unknown: HelpCircleIcon,
+};
+
 const Trend = ({ report, unit }: { report: ReportResult; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('orgReporting');
   const label = t(unit === 'usd' ? 'usage.billedUsd' : 'usage.billed');
-  const points = trendPoints(report.daily, label, i18n.language);
+  const isFa = i18n.language.startsWith('fa');
+  // Use a stable ASCII series key (`spend`) so Recharts CSS variables and
+  // tooltip lookups never break on Persian text or parentheses.
+  const rawPoints = trendPoints(report.daily, 'spend', i18n.language);
+  const points = rawPoints ? (isFa ? [...rawPoints].reverse() : rawPoints) : null;
+
   return (
-    <>
-      <Text strong>{t('usage.trend')}</Text>
-      {/* The chart anchors Y ticks by their right edge. An inherited RTL
-          direction pushes the labels outside the SVG. Keep localized digits. */}
-      {points && (
-        <div dir="ltr">
+    <Flexbox gap={12}>
+      <Text strong fontSize={15}>
+        {t('usage.trend')}
+      </Text>
+      {points && points.length > 0 && (
+        <div dir="ltr" style={{ minHeight: 224, width: '100%' }}>
           <BarChart
             allowDecimals={false}
-            categories={[label]}
+            categories={['spend']}
+            colors={['#0091eb']}
+            customCategories={{ spend: label }}
             data={points}
-            height={196}
+            height={220}
             index="date"
             showLegend={false}
             startEndOnly={points.length > 10}
-            valueFormatter={(value) => compactCredit(value, i18n.language, unit)}
-            yAxisWidth={unit === 'pi' ? 88 : 60}
+            yAxisWidth={unit === 'pi' ? 92 : 64}
+            valueFormatter={(value) =>
+              compactCredit(Math.round(Number(value)), i18n.language, unit)
+            }
           />
         </div>
       )}
       <details open={!points || undefined}>
-        <summary>{t('usage.details')}</summary>
+        <summary style={{ color: cssVar.colorTextSecondary, cursor: 'pointer', fontSize: 13 }}>
+          {t('usage.details')}
+        </summary>
         <Directory
           empty={t('usage.empty')}
           rows={report.daily.map((row) => ({ ...row, id: row.day }))}
           render={(row) => (
-            <Flexbox horizontal gap={12} justify="space-between" wrap="wrap">
+            <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
               <Text>{localDay(row.day, i18n.language)}</Text>
-              <Text>{t('usage.requests', { value: row.requests })}</Text>
-              <Text strong>{formatCredit(row.micro, i18n.language, unit)}</Text>
+              <Text fontSize={12} type="secondary">
+                {t('usage.requests', { value: row.requests.toLocaleString(i18n.language) })}
+              </Text>
+              <Text strong>{creditSummary(row.micro, i18n.language, unit)}</Text>
             </Flexbox>
           )}
         />
       </details>
-    </>
+    </Flexbox>
   );
 };
 
+type BreakdownRow = ReportResult['breakdown'][number];
+
 const Topics = ({ report, unit }: { report: ReportResult; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('orgReporting');
+  const { t: tAico } = useTranslation('aico');
+  const sorted = [...report.breakdown].sort((a, b) =>
+    BigInt(b.micro) > BigInt(a.micro) ? 1 : BigInt(b.micro) < BigInt(a.micro) ? -1 : 0,
+  );
+
   return (
-    <Flexbox gap={8}>
-      <Text strong>{t('usage.topics')}</Text>
-      {report.withheld && <Text type="secondary">{t(`privacy.${report.withheld}`)}</Text>}
-      {report.breakdown.map((item) => (
-        <Flexbox gap={4} key={item.category}>
-          <Flexbox horizontal gap={12} justify="space-between" wrap="wrap">
-            <Text>{t(`category.${item.category}`)}</Text>
-            <Flexbox horizontal align="center" gap={12} wrap="wrap">
-              <Text fontSize={12} type="secondary">
-                {t('usage.requests', { value: item.requests })}
-              </Text>
-              <Text strong>
-                {compactCredit(item.micro, i18n.language, unit)}
-                {item.spendPercent !== null &&
-                  ' · ' + item.spendPercent.toLocaleString(i18n.language) + '%'}
-              </Text>
-            </Flexbox>
-          </Flexbox>
-          {item.spendPercent !== null && (
-            <Progress
-              aria-label={t(`category.${item.category}`)}
-              percent={Math.min(100, item.spendPercent)}
-              showInfo={false}
-              size="small"
-              strokeColor={cssVar.colorInfo}
-            />
-          )}
-        </Flexbox>
-      ))}
+    <Flexbox gap={10}>
+      <Text strong fontSize={15}>
+        {t('usage.topics')}
+      </Text>
+      {report.withheld && (
+        <Text fontSize={13} type="secondary">
+          {t(`privacy.${report.withheld}`)}
+        </Text>
+      )}
+      {sorted.length > 0 && (
+        <div className={aicoPanelStyles.tableScroll}>
+          <Table<BreakdownRow>
+            dataSource={sorted}
+            pagination={false}
+            rowKey="category"
+            scroll={{ x: 560 }}
+            size="small"
+            columns={[
+              {
+                key: 'category',
+                title: tAico('workspace.workCategoryCol'),
+                render: (_, item) => {
+                  const CatIcon = CATEGORY_ICON[item.category] ?? SparklesIcon;
+                  return (
+                    <Flexbox horizontal align="center" gap={8}>
+                      <Icon icon={CatIcon} size={15} />
+                      <Text strong>{t(`category.${item.category}`)}</Text>
+                    </Flexbox>
+                  );
+                },
+              },
+              {
+                key: 'spend',
+                title: tAico('org.columns.used'),
+                render: (_, item) => <DualCredit micro={item.micro} unit={unit} />,
+              },
+              {
+                key: 'share',
+                title: tAico('workspace.shareOfSpend'),
+                width: 190,
+                render: (_, item) =>
+                  item.spendPercent === null ? (
+                    <Text type="secondary">—</Text>
+                  ) : (
+                    <Flexbox horizontal align="center" gap={8}>
+                      <Flexbox flex={1}>
+                        <Progress
+                          aria-label={t(`category.${item.category}`)}
+                          percent={Math.min(100, item.spendPercent)}
+                          showInfo={false}
+                          size="small"
+                          strokeColor="#0091eb"
+                        />
+                      </Flexbox>
+                      <Text strong fontSize={12} style={{ minWidth: 40 }}>
+                        {(item.spendPercent / 100).toLocaleString(i18n.language, {
+                          maximumFractionDigits: 1,
+                          style: 'percent',
+                        })}
+                      </Text>
+                    </Flexbox>
+                  ),
+              },
+              {
+                align: 'end',
+                key: 'requests',
+                title: tAico('workspace.requestsCount'),
+                render: (_, item) => (
+                  <Text type="secondary">{item.requests.toLocaleString(i18n.language)}</Text>
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
     </Flexbox>
   );
 };
@@ -126,29 +226,33 @@ export const ReportView = ({
   if (!r) return <SkeletonBar height={80} width={220} />;
   const displayUnit = unit ?? r.displayUnit;
   const empty = !r.daily.length;
-  const money = (micro: string) => formatCredit(micro, i18n.language, displayUnit);
   return (
-    <>
+    <Flexbox gap={16}>
       {citation && citation !== r.revision && <Text role="status">{t('manager.changed')}</Text>}
       {!empty && (
-        <Flexbox horizontal align="center" gap={16} wrap="wrap">
+        <Flexbox horizontal align="center" gap={20} wrap="wrap">
           <Flexbox gap={4}>
-            <Text type="secondary">
+            <Text fontSize={12} type="secondary">
               {t(displayUnit === 'usd' ? 'usage.billedUsd' : 'usage.billed')}
             </Text>
-            <Text strong fontSize={24}>
-              {money(r.micro)}
-            </Text>
+            <DualCredit strong fontSize={22} micro={r.micro} unit={displayUnit} />
           </Flexbox>
           <Text>{t('usage.requests', { value: r.requests.toLocaleString(i18n.language) })}</Text>
           {r.unresolved > 0 && <Text>{t('usage.unresolved', { value: r.unresolved })}</Text>}
           {r.estimates > 0 && (
-            <Text>{t('usage.estimated', { amount: money(r.estimated), value: r.estimates })}</Text>
+            <Text>
+              {t('usage.estimated', {
+                amount: compactCredit(r.estimated, i18n.language, displayUnit),
+                value: r.estimates,
+              })}
+            </Text>
           )}
         </Flexbox>
       )}
       {(!tool || tool === 'members') && !query.memberId && (
-        <Text>{t('usage.roster', r.roster)}</Text>
+        <Text fontSize={13} type="secondary">
+          {t('usage.roster', r.roster)}
+        </Text>
       )}
       {empty && (
         <Text role="status" type="secondary">
@@ -158,21 +262,21 @@ export const ReportView = ({
       {!empty && (!tool || tool === 'trend') && <Trend report={r} unit={displayUnit} />}
       {!empty && (!tool || tool === 'topics') && <Topics report={r} unit={displayUnit} />}
       {!empty && (!tool || tool === 'assistants') && (
-        <Text type="secondary">
+        <Text fontSize={13} type="secondary">
           {r.assistantRequests === null
             ? t('privacy.assistants')
             : t('usage.assistants', { value: r.assistantRequests })}
         </Text>
       )}
       <Flexbox horizontal align="center" gap={12} wrap="wrap">
-        <Text type="secondary">
+        <Text fontSize={12} type="secondary">
           {t('usage.source', {
             time: localDate(r.asOf, i18n.language),
             version: r.zoneVersions.join(', ') || r.zoneVersion,
           })}{' '}
           · <bdi>{r.revision.slice(0, 12)}</bdi>
         </Text>
-        <Button loading={isValidating} type="text" onClick={() => void revalidate()}>
+        <Button loading={isValidating} size="small" type="text" onClick={() => void revalidate()}>
           {t('usage.refresh')}
         </Button>
         {r.canExport &&
@@ -186,7 +290,7 @@ export const ReportView = ({
       {r.canExport && !tool && !query.teamId && !query.memberId && (
         <ReportPreferences orgId={query.orgId} unit={displayUnit} />
       )}
-    </>
+    </Flexbox>
   );
 };
 

@@ -189,7 +189,7 @@ export const WorkspacePage = () => {
           children
         ) : (
           <SettingContainer key={pathname} {...container}>
-            <Flexbox gap={20} style={{ overflowWrap: 'anywhere' }}>
+            <Flexbox gap={20} style={{ minWidth: 0, overflowWrap: 'anywhere' }} width="100%">
               {children}
             </Flexbox>
           </SettingContainer>

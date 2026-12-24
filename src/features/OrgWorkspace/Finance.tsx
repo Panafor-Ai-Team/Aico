@@ -3,6 +3,7 @@ import dayjs from 'dayjs';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { createBudgetSweepModal } from '@/features/OrgAdmin/BudgetSweepModal';
 import { OrgRecommendations } from '@/features/OrgReporting';
 import { localDay, validRange } from '@/features/OrgReporting/dates';
@@ -175,7 +176,12 @@ export const Finance = ({ teamId, ...props }: WorkspaceProps & { teamId?: string
   return (
     <>
       <WorkspaceTabs activeKey={active} items={items} onChange={setTab} />
-      <Alert title={t('workspace.rateNote')} type="info" variant="outlined" />
+      <Alert
+        icon={<PiTokenIcon size={16} />}
+        title={t('workspace.rateNote')}
+        type="info"
+        variant="outlined"
+      />
       {active === 'requests' && <Requests {...props} teamId={teamId} />}
       {active === 'wallet' && <Wallet {...props} />}
       {active === 'recommendations' && <OrgRecommendations orgId={orgId} teamId={teamId} />}

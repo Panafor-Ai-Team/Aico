@@ -19,11 +19,13 @@ import {
   extractErrorCodeCandidate,
   resolveAicoErrorMessage,
 } from '@/business/client/resolveAicoErrorMessage';
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { aicoPanelStyles } from '@/features/AicoPanels';
 
 import {
   actionError,
   compactCredit,
+  compactPiNumber,
   companionUnit,
   type CreditUnit,
   formatCredit,
@@ -50,11 +52,33 @@ const styles = stylex.create({
   },
 });
 
-export const creditSummary = (micro: number | string, language: string, unit: CreditUnit) => (
-  <bdi dir="ltr" title={formatCredit(micro, language, unit)}>
-    {compactCredit(micro, language, unit)}
-  </bdi>
-);
+export const creditSummary = (
+  micro: number | string,
+  language: string,
+  unit: CreditUnit,
+  iconSize = 14,
+) => {
+  if (unit === 'pi') {
+    return (
+      <span
+        title={formatCredit(micro, language, unit)}
+        style={{
+          alignItems: 'center',
+          display: 'inline-flex',
+          gap: 4,
+        }}
+      >
+        <bdi dir="ltr">{compactPiNumber(micro, language)}</bdi>
+        <PiTokenIcon size={iconSize} />
+      </span>
+    );
+  }
+  return (
+    <bdi dir="ltr" title={formatCredit(micro, language, unit)}>
+      {compactCredit(micro, language, unit)}
+    </bdi>
+  );
+};
 
 export const DualCredit = ({
   micro,
@@ -74,10 +98,12 @@ export const DualCredit = ({
   return (
     <Flexbox gap={2} style={{ minWidth: 0 }}>
       <Text fontSize={fontSize} strong={strong}>
-        {creditSummary(micro, i18n.language, unit)}
+        {creditSummary(micro, i18n.language, unit, fontSize && fontSize >= 20 ? 18 : 14)}
       </Text>
       {showCompanion && (
-        <span {...stylex.props(styles.mutedValue)}>{creditSummary(micro, i18n.language, alt)}</span>
+        <span {...stylex.props(styles.mutedValue)}>
+          {creditSummary(micro, i18n.language, alt, 12)}
+        </span>
       )}
     </Flexbox>
   );
@@ -133,9 +159,15 @@ export const BudgetBar = ({
     <Flexbox gap={4} style={{ minWidth: 140 }}>
       <Flexbox horizontal align="baseline" gap={8} justify="space-between" wrap="wrap">
         <Text strong fontSize={13}>
-          {used === null
-            ? creditSummary(limit, i18n.language, unit)
-            : `${compactCredit(used, i18n.language, unit)} / ${compactCredit(limit, i18n.language, unit)}`}
+          {used === null ? (
+            creditSummary(limit, i18n.language, unit, 13)
+          ) : (
+            <span style={{ alignItems: 'center', display: 'inline-flex', gap: 4 }}>
+              {creditSummary(used, i18n.language, unit, 13)}
+              <span>/</span>
+              {creditSummary(limit, i18n.language, unit, 13)}
+            </span>
+          )}
         </Text>
         {used !== null && limit > 0 && (
           <Text fontSize={11} type="secondary">

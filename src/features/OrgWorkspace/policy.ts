@@ -123,14 +123,12 @@ export const formatCredit = (micro: number | string, language: string, unit: Cre
   return /^(fa|ar)(-|$)/i.test(language) ? '\u2066' + text + '\u2069' : text;
 };
 
-// D-034 truncates compact wallet summaries to two decimals. Keep the
-// integer part in BigInt even when formatting very large collective balances.
-export const compactCredit = (micro: number | string, language: string, unit: CreditUnit) => {
+/** Compact π numeric magnitude without the trailing symbol, for pairing with `<PiTokenIcon />`. */
+export const compactPiNumber = (micro: number | string, language: string) => {
   if (typeof micro === 'number' ? !Number.isSafeInteger(micro) : !/^-?\d+$/.test(micro)) return '—';
-  if (unit === 'usd') return formatCredit(micro, language, unit);
   const tokens = BigInt(walletTokensFromMicroUsd(micro));
   const absolute = tokens < 0n ? -tokens : tokens;
-  if (absolute < 1000n) return formatCredit(micro, language, unit);
+  if (absolute < 1000n) return tokens.toLocaleString(language);
   const millions = absolute >= 1_000_000n;
   const hundredths = tokens / (millions ? 10_000n : 10n);
   const whole = (hundredths / 100n).toLocaleString(language, { useGrouping: false });
@@ -140,7 +138,15 @@ export const compactCredit = (micro: number | string, language: string, unit: Cr
     .filter((p) => p.type === 'decimal' || p.type === 'fraction')
     .map((p) => p.value)
     .join('');
-  const text = whole + fraction + (millions ? 'M' : 'K') + ' π';
+  return whole + fraction + (millions ? 'M' : 'K');
+};
+
+// D-034 truncates compact wallet summaries to two decimals. Keep the
+// integer part in BigInt even when formatting very large collective balances.
+export const compactCredit = (micro: number | string, language: string, unit: CreditUnit) => {
+  if (typeof micro === 'number' ? !Number.isSafeInteger(micro) : !/^-?\d+$/.test(micro)) return '—';
+  if (unit === 'usd') return formatCredit(micro, language, unit);
+  const text = compactPiNumber(micro, language) + ' π';
   return /^(fa|ar)(-|$)/i.test(language) ? '\u2066' + text + '\u2069' : text;
 };
 
