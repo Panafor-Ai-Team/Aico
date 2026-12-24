@@ -385,7 +385,6 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               <Flexbox flex={1} style={{ minWidth: 200 }}>
                 <Input
                   aria-label={t('workspace.askAiTitle')}
-                  dir="auto"
                   placeholder={t('workspace.askAiPlaceholder')}
                   prefix={<Icon icon={SparklesIcon} size={16} />}
                   value={aiPrompt}
@@ -394,7 +393,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               </Flexbox>
               <Button
                 htmlType="submit"
-                icon={<Icon icon={SendHorizontalIcon} size={15} />}
+                icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={15} />}
                 type="primary"
               >
                 {t('workspace.ai')}

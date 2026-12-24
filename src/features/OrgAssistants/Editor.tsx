@@ -84,7 +84,6 @@ export const Editor = ({
       <label>
         {t('name')}
         <Input
-          dir="auto"
           maxLength={100}
           value={draft.name}
           onChange={(e) => update({ name: e.target.value })}
@@ -103,7 +102,6 @@ export const Editor = ({
       <label>
         {t('instructions')}
         <TextArea
-          dir="auto"
           maxLength={8000}
           rows={5}
           value={draft.instructions}

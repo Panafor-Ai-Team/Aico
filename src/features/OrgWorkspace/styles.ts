@@ -3,6 +3,20 @@ import { createStaticStyles } from '@lobehub/ui';
 
 /** Visual language shared by the organization workspace pages. */
 export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
+  cardGrid: css`
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+
+    @media (min-width: 960px) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  `,
+  cardLink: css`
+    display: block;
+    color: inherit;
+    text-decoration: none;
+  `,
   dangerCard: css`
     border-color: ${cssVar.colorErrorBorder} !important;
 
@@ -29,6 +43,20 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
     font-weight: 600;
     line-height: 1.5;
   `,
+  iconBox: css`
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+
+    width: 36px;
+    height: 36px;
+
+    color: ${cssVar.colorTextSecondary};
+
+    background: ${cssVar.colorFillSecondary};
+    border-radius: 8px;
+  `,
   hint: css`
     margin: 0;
     font-size: 12px;
@@ -40,6 +68,16 @@ export const orgStyles = createStaticStyles(({ css, cssVar }) => ({
     font-size: 21px !important;
     font-weight: 700 !important;
     line-height: 1.3 !important;
+  `,
+  ltrIcon: css`
+    &:dir(ltr) svg {
+      transform: scaleX(-1);
+    }
+  `,
+  rtlIcon: css`
+    &:dir(rtl) svg {
+      transform: scaleX(-1);
+    }
   `,
   stepBadge: css`
     display: inline-flex;

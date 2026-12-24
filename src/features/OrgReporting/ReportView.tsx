@@ -1,25 +1,12 @@
 import { BarChart } from '@lobehub/charts';
 import { Button, Flexbox, Icon, Progress, Table, Text } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
-import {
-  BarChart3Icon,
-  BriefcaseIcon,
-  Code2Icon,
-  FileTextIcon,
-  GraduationCapIcon,
-  HelpCircleIcon,
-  LanguagesIcon,
-  MailIcon,
-  MegaphoneIcon,
-  PaletteIcon,
-  ScaleIcon,
-  SparklesIcon,
-  UsersIcon,
-} from 'lucide-react';
+import { SparklesIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 import { SkeletonBar } from '@/components/Skeleton';
 import { aicoPanelStyles } from '@/features/AicoPanels';
+import { CATEGORY_ICON } from '@/features/OrgWorkspace/categoryIcons';
 import {
   Action,
   creditSummary,
@@ -41,22 +28,6 @@ import { DateRange, type ReportProps } from './DateRange';
 import { localDay } from './dates';
 import { ReportPreferences } from './ReportPreferences';
 import { useFetchReport } from './useFetchReport';
-
-const CATEGORY_ICON: Record<string, typeof BriefcaseIcon> = {
-  correspondence: MailIcon,
-  data_analysis: BarChart3Icon,
-  finance_legal: ScaleIcon,
-  general: SparklesIcon,
-  hr: UsersIcon,
-  learning: GraduationCapIcon,
-  marketing: MegaphoneIcon,
-  media: PaletteIcon,
-  programming_it: Code2Icon,
-  sales_support: BriefcaseIcon,
-  strategy_operations: FileTextIcon,
-  translation: LanguagesIcon,
-  unknown: HelpCircleIcon,
-};
 
 const Trend = ({ report, unit }: { report: ReportResult; unit: CreditUnit }) => {
   const { t, i18n } = useTranslation('orgReporting');

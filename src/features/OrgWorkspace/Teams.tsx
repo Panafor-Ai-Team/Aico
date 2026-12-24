@@ -1,5 +1,29 @@
-import { Flexbox, Input, Select, Switch, Table, Text } from '@lobehub/ui';
-import { MetricStrip } from '@lobehub/ui/dashboard';
+import {
+  Block,
+  Button,
+  Empty,
+  Flexbox,
+  Icon,
+  Input,
+  SearchBar,
+  Segmented,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  Text,
+} from '@lobehub/ui';
+import { MetricStrip, Surface } from '@lobehub/ui/dashboard';
+import {
+  ArrowRightIcon,
+  LayoutGridIcon,
+  PlusIcon,
+  Rows3Icon,
+  SearchXIcon,
+  SparklesIcon,
+  UserPlusIcon,
+  UsersRoundIcon,
+} from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -8,26 +32,29 @@ import { ArchiveTeamButton } from '@/features/OrgAdmin/ArchiveTeamButton';
 import { TeamModelsForm } from '@/features/OrgAdmin/TeamModelsForm';
 import OrgAssistants from '@/features/OrgAssistants';
 import { OrgRecommendations, OrgReport } from '@/features/OrgReporting';
-import { useIsMobile } from '@/hooks/useIsMobile';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
 import {
   Action,
   AmountInput,
+  BudgetBar,
   creditSummary,
   Directory,
   DualCredit,
   Failure,
   Panel,
   PeriodInput,
+  PersonAvatar,
 } from './Controls';
 import { Members } from './Members';
 import {
   amountInput,
   companionUnit,
   type CreditUnit,
+  destinations,
   formatCredit,
+  invitePath,
   parseAmount,
   parseSeats,
   workspacePath,
@@ -83,56 +110,174 @@ const TeamSummary = ({ team, data }: TeamProps) => {
   );
 };
 
+const localizedList = (values: string[], language: string) =>
+  values.join(language.startsWith('fa') ? '، ' : ', ');
+
+const TeamCard = ({
+  data,
+  orgId,
+  team,
+}: Pick<WorkspaceProps, 'data' | 'orgId'> & { team: Team }) => {
+  const { unit } = useOrgDisplayUnit();
+  const { t, i18n } = useTranslation('aico');
+  const { search } = useLocation();
+  const names = new Map(data.members.map((row) => [row.id, row.name]));
+  const admins = team.adminIds.flatMap((id) => {
+    const name = names.get(id);
+    return name ? [{ id, name }] : [];
+  });
+  const count = data.members.filter((row) => row.teamId === team.id).length;
+  return (
+    <Link className={orgStyles.cardLink} to={workspacePath(orgId, 'teams', search, team.id)}>
+      <Block clickable gap={12} padding={16} style={{ height: '100%' }} variant="outlined">
+        <Flexbox horizontal align="start" gap={8} justify="space-between">
+          <Text strong as="h2" className={orgStyles.h2}>
+            {team.name}
+          </Text>
+          {team.teamType && <Tag size="small">{team.teamType}</Tag>}
+        </Flexbox>
+        {admins.length ? (
+          <Flexbox horizontal align="center" gap={12} wrap="wrap">
+            {admins.map((admin) => (
+              <span key={admin.id} style={{ alignItems: 'center', display: 'inline-flex', gap: 6 }}>
+                <PersonAvatar name={admin.name} size={20} />
+                <Text fontSize={13}>{admin.name}</Text>
+              </span>
+            ))}
+          </Flexbox>
+        ) : (
+          <Text className={orgStyles.hint}>{t('workspace.noAdmins')}</Text>
+        )}
+        <Flexbox gap={4}>
+          <Text className={orgStyles.hint}>{t('org.stat.allocated')}</Text>
+          {team.cap === null ? (
+            <Flexbox gap={2}>
+              <DualCredit micro={team.committed} unit={unit} />
+              <Text className={orgStyles.hint}>{t('workspace.unlimited')}</Text>
+            </Flexbox>
+          ) : (
+            <BudgetBar limit={team.cap} unit={unit} used={team.committed} />
+          )}
+        </Flexbox>
+        <Flexbox gap={2}>
+          <Text className={orgStyles.hint}>{t('org.stat.members')}</Text>
+          <Text fontSize={13}>
+            {count.toLocaleString(i18n.language)}
+            {team.seats !== null && ' / ' + team.seats.toLocaleString(i18n.language)}
+          </Text>
+        </Flexbox>
+      </Block>
+    </Link>
+  );
+};
+
 export const Teams = (props: WorkspaceProps) => {
   const { data, orgId, refresh } = props;
   const { t } = useTranslation('aico');
-  const { search } = useLocation();
-  const mobile = useIsMobile();
   const [name, setName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState('');
+  const [view, setView] = useState<'cards' | 'table'>('cards');
   const teams = data.teams.filter((row) => data.manager || data.managedTeamIds.includes(row.id));
+  const text = query.trim().toLowerCase();
+  const rows = teams.filter((team) =>
+    `${team.name} ${team.slug} ${team.teamType ?? ''}`.toLowerCase().includes(text),
+  );
+  const closeCreate = () => {
+    setCreating(false);
+    setName('');
+  };
+  const createPanel = creating && data.manager && (
+    <Panel title={t('org.teamCreate')}>
+      <Flexbox horizontal align="center" gap={8} wrap="wrap">
+        <Flexbox flex={1} style={{ minWidth: 140 }}>
+          <Input
+            aria-label={t('org.teamName')}
+            maxLength={80}
+            placeholder={t('org.teamName')}
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Flexbox>
+        <Action
+          primary
+          action={() => lambdaClient.organization.createTeam.mutate({ orgId, name: name.trim() })}
+          disabled={!name.trim()}
+          refresh={refresh}
+          size="large"
+          onSaved={closeCreate}
+        >
+          {t('org.teamCreate')}
+        </Action>
+        <Button size="large" variant="text" onClick={closeCreate}>
+          {t('org.sweep.cancel')}
+        </Button>
+      </Flexbox>
+    </Panel>
+  );
+  if (!teams.length)
+    return (
+      <>
+        {createPanel}
+        <Empty
+          description={t('org.teamsHint')}
+          icon={UsersRoundIcon}
+          title={t('workspace.noTeams')}
+          action={
+            data.manager && !creating
+              ? { label: t('org.teamCreate'), onClick: () => setCreating(true) }
+              : undefined
+          }
+        />
+      </>
+    );
   return (
     <>
-      {data.manager && (
-        <Panel title={t('org.teamCreate')}>
-          <Flexbox horizontal align="start" gap={8} wrap="wrap">
-            <Flexbox flex={1} style={{ minWidth: 140 }}>
-              <Input
-                aria-label={t('org.teamName')}
-                maxLength={80}
-                placeholder={t('org.teamName')}
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </Flexbox>
-            <Action
-              primary
-              disabled={!name.trim()}
-              refresh={refresh}
-              action={() =>
-                lambdaClient.organization.createTeam.mutate({ orgId, name: name.trim() })
-              }
-              onSaved={() => setName('')}
-            >
-              {t('org.teamCreate')}
-            </Action>
-          </Flexbox>
-        </Panel>
-      )}
-      {mobile || teams.length < 2 ? (
-        <Directory
-          empty={t('org.teamsHint')}
-          rows={teams}
-          search={(team) => team.name + ' ' + team.slug}
-          render={(team) => (
-            <Panel
-              title={<Link to={workspacePath(orgId, 'teams', search, team.id)}>{team.name}</Link>}
-            >
-              <TeamSummary {...props} team={team} />
-            </Panel>
-          )}
-        />
+      <Flexbox horizontal align="center" gap={8} wrap="wrap">
+        <Flexbox flex={1} style={{ minWidth: 200 }}>
+          <SearchBar
+            allowClear
+            aria-label={t('workspace.search')}
+            placeholder={t('workspace.search')}
+            value={query}
+            onInputChange={setQuery}
+          />
+        </Flexbox>
+        <div aria-label={t('workspace.view')} role="group">
+          <Segmented<'cards' | 'table'>
+            value={view}
+            options={[
+              {
+                icon: <Icon icon={LayoutGridIcon} />,
+                label: t('workspace.view.cards'),
+                value: 'cards',
+              },
+              {
+                icon: <Icon icon={Rows3Icon} />,
+                label: t('workspace.view.table'),
+                value: 'table',
+              },
+            ]}
+            onChange={setView}
+          />
+        </div>
+        {data.manager && !creating && (
+          <Button icon={PlusIcon} variant="primary" onClick={() => setCreating(true)}>
+            {t('org.teamCreate')}
+          </Button>
+        )}
+      </Flexbox>
+      {createPanel}
+      {rows.length === 0 ? (
+        <Empty icon={SearchXIcon} title={t('workspace.noMatches')} />
+      ) : view === 'cards' ? (
+        <div className={orgStyles.cardGrid}>
+          {rows.map((team) => (
+            <TeamCard data={data} key={team.id} orgId={orgId} team={team} />
+          ))}
+        </div>
       ) : (
-        <TeamTable data={data} orgId={orgId} teams={teams} />
+        <TeamTable data={data} orgId={orgId} teams={rows} />
       )}
     </>
   );
@@ -146,81 +291,88 @@ const TeamTable = ({
   const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
-  const [query, setQuery] = useState('');
+  const names = new Map(data.members.map((row) => [row.id, row.name]));
   const count = new Map<string, number>();
   for (const member of data.members) {
     if (member.teamId) count.set(member.teamId, (count.get(member.teamId) ?? 0) + 1);
   }
-  const filtered = teams.filter((team) =>
-    (team.name + ' ' + team.slug).toLowerCase().includes(query.trim().toLowerCase()),
-  );
   const remaining = (team: Team) => (team.cap === null ? Infinity : team.cap - team.committed);
   return (
-    <Panel
-      bleed
-      title={t('org.tabs.teams')}
-      extra={
-        <Input
-          aria-label={t('workspace.search')}
-          placeholder={t('workspace.search')}
-          style={{ width: 220 }}
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-        />
-      }
-    >
-      {filtered.length === 0 ? (
-        <Text role="status" style={{ padding: 16 }}>
-          {t('workspace.noMatches')}
-        </Text>
-      ) : (
-        <Table
-          className={orgStyles.table}
-          dataSource={filtered}
-          pagination={{ pageSize: 12, showSizeChanger: false }}
-          rowKey="id"
-          scroll={{ x: 600 }}
-          columns={[
-            {
-              key: 'name',
-              title: t('org.teamName'),
-              sorter: (a, b) => a.name.localeCompare(b.name),
-              render: (_, team) => (
+    <Surface bleed className={orgStyles.surface}>
+      <Table
+        className={orgStyles.table}
+        dataSource={teams}
+        pagination={{ pageSize: 12, showSizeChanger: false }}
+        rowKey="id"
+        scroll={{ x: 800 }}
+        columns={[
+          {
+            key: 'name',
+            title: t('org.teamName'),
+            sorter: (a, b) => a.name.localeCompare(b.name),
+            render: (_, team) => (
+              <Flexbox gap={0}>
                 <Link to={workspacePath(orgId, 'teams', search, team.id)}>{team.name}</Link>
-              ),
-            },
-            {
-              key: 'seats',
-              title: t('org.stat.members'),
-              sorter: (a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0),
-              render: (_, team) => (
-                <Text>
-                  {(count.get(team.id) ?? 0).toLocaleString(i18n.language)}
-                  {team.seats !== null && ' / ' + team.seats.toLocaleString(i18n.language)}
+                {team.teamType && (
+                  <Text fontSize={12} type="secondary">
+                    {team.teamType}
+                  </Text>
+                )}
+              </Flexbox>
+            ),
+          },
+          {
+            key: 'admins',
+            title: t('workspace.admins'),
+            render: (_, team) => {
+              const admins = team.adminIds
+                .map((id) => names.get(id))
+                .filter((name): name is string => Boolean(name));
+              return admins.length ? (
+                <Text fontSize={13}>{localizedList(admins, i18n.language)}</Text>
+              ) : (
+                <Text fontSize={13} type="secondary">
+                  {t('workspace.noAdmins')}
                 </Text>
+              );
+            },
+          },
+          {
+            key: 'seats',
+            title: t('org.stat.members'),
+            sorter: (a, b) => (count.get(a.id) ?? 0) - (count.get(b.id) ?? 0),
+            render: (_, team) => (
+              <Text>
+                {(count.get(team.id) ?? 0).toLocaleString(i18n.language)}
+                {team.seats !== null && ' / ' + team.seats.toLocaleString(i18n.language)}
+              </Text>
+            ),
+          },
+          {
+            key: 'allocated',
+            title: t('org.stat.allocated'),
+            sorter: (a, b) => a.committed - b.committed,
+            render: (_, team) =>
+              team.cap === null ? (
+                <DualCredit micro={team.committed} unit={unit} />
+              ) : (
+                <BudgetBar limit={team.cap} unit={unit} used={team.committed} />
               ),
-            },
-            {
-              key: 'allocated',
-              title: t('org.stat.allocated'),
-              sorter: (a, b) => a.committed - b.committed,
-              render: (_, team) => <DualCredit micro={team.committed} unit={unit} />,
-            },
-            {
-              key: 'remaining',
-              title: t('workspace.capacity'),
-              sorter: (a, b) => remaining(a) - remaining(b),
-              render: (_, team) =>
-                team.cap === null ? (
-                  t('workspace.unlimited')
-                ) : (
-                  <DualCredit micro={remaining(team)} unit={unit} />
-                ),
-            },
-          ]}
-        />
-      )}
-    </Panel>
+          },
+          {
+            key: 'remaining',
+            title: t('workspace.capacity'),
+            sorter: (a, b) => remaining(a) - remaining(b),
+            render: (_, team) =>
+              team.cap === null ? (
+                t('workspace.unlimited')
+              ) : (
+                <DualCredit micro={remaining(team)} unit={unit} />
+              ),
+          },
+        ]}
+      />
+    </Surface>
   );
 };
 
@@ -426,8 +578,16 @@ const TeamSettings = (props: TeamProps) => {
 export const TeamWorkspace = (props: TeamProps) => {
   const { data, orgId, team } = props;
   const { unit } = useOrgDisplayUnit();
-  const { t } = useTranslation('aico');
+  const { t, i18n } = useTranslation('aico');
   const { search } = useLocation();
+  const teamMembers = data.members.filter((row) => row.teamId === team.id);
+  const admins = team.adminIds
+    .map((id) => data.members.find((row) => row.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+  const scopeParams = new URLSearchParams(search);
+  scopeParams.set('teamId', team.id);
+  const askBase = workspacePath(orgId, 'ai-manager', scopeParams.toString());
+  const askPath = `${askBase}${askBase.includes('?') ? '&' : '?'}tool=summary`;
   const [tab, setTab] = useWorkspaceTab('teamTab', data.reportingEnabled ? 'report' : 'members');
   const tabs = [
     ...(data.reportingEnabled ? [{ key: 'report', label: t('org.tabs.overview') }] : []),
@@ -436,14 +596,47 @@ export const TeamWorkspace = (props: TeamProps) => {
     { key: 'settings', label: t('org.tabs.settings') },
   ];
   const active = tabs.some((row) => row.key === tab) ? tab : 'members';
+  const back = data.manager || data.managedTeamIds.length > 1;
   return (
     <>
-      {(data.manager || data.managedTeamIds.length > 1) && (
-        <Link to={workspacePath(orgId, 'teams', search)}>{t('org.tabs.teams')}</Link>
+      {back && (
+        <div>
+          <Link to={workspacePath(orgId, 'teams', search)}>
+            <Button
+              icon={<Icon className={orgStyles.ltrIcon} icon={ArrowRightIcon} size={14} />}
+              size="small"
+              variant="ghost"
+            >
+              {t('org.tabs.teams')}
+            </Button>
+          </Link>
+        </div>
       )}
-      <Text strong as="h2" className={orgStyles.h2}>
-        {team.name}
-      </Text>
+      <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          <Text strong as="h2" className={orgStyles.h2}>
+            {team.name}
+          </Text>
+          {team.teamType && <Tag size="small">{team.teamType}</Tag>}
+          <Text className={orgStyles.hint}>
+            {admins.length
+              ? admins.join(i18n.language.startsWith('fa') ? '، ' : ', ')
+              : t('workspace.noAdmins')}
+            {' · '}
+            {t('workspace.membersCount', { count: teamMembers.length })}
+          </Text>
+        </Flexbox>
+        <Flexbox horizontal align="center" gap={8} wrap="wrap">
+          {destinations(data)['ai-manager'] && (
+            <Link to={askPath}>
+              <Button icon={SparklesIcon}>{t('workspace.analyze')}</Button>
+            </Link>
+          )}
+          <Link to={invitePath(orgId, scopeParams.toString())}>
+            <Button icon={UserPlusIcon}>{t('org.invite.title')}</Button>
+          </Link>
+        </Flexbox>
+      </Flexbox>
       <TeamSummary {...props} />
       <WorkspaceTabs activeKey={active} items={tabs} onChange={setTab} />
       {active === 'report' && (

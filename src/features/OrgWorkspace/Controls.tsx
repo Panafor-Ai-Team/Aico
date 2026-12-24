@@ -40,6 +40,28 @@ const styles = stylex.create({
   },
 });
 
+export const PersonAvatar = ({ name, size = 28 }: { name: string; size?: number }) => (
+  <span
+    aria-hidden
+    style={{
+      alignItems: 'center',
+      backgroundColor: cssVar.colorFillSecondary,
+      borderRadius: '50%',
+      color: cssVar.colorTextSecondary,
+      display: 'inline-flex',
+      flex: 'none',
+      fontSize: Math.round(size * 0.42),
+      fontWeight: 500,
+      height: size,
+      justifyContent: 'center',
+      lineHeight: 1,
+      width: size,
+    }}
+  >
+    {[...name.trim()][0]?.toUpperCase() ?? '?'}
+  </span>
+);
+
 export const creditSummary = (
   micro: number | string,
   language: string,
@@ -252,6 +274,7 @@ interface ActionProps {
   onSaved?: () => void;
   primary?: boolean;
   refresh?: () => Promise<unknown>;
+  size?: 'small' | 'middle' | 'large';
   success?: string;
 }
 
@@ -264,6 +287,7 @@ export const Action = ({
   onSaved,
   primary,
   refresh,
+  size,
   success,
 }: ActionProps) => {
   const { t } = useTranslation('aico');
@@ -299,6 +323,7 @@ export const Action = ({
         danger={danger}
         disabled={disabled || busy}
         loading={busy}
+        size={size}
         type={primary ? 'primary' : 'default'}
         onClick={() => {
           if (!confirmation) return void run();

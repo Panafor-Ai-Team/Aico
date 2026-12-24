@@ -448,6 +448,28 @@ describe('organization-owned assistants', () => {
       change({ orgId, id, version: 2, kind: 'unassign', grantId: active.id }, user),
     ).rejects.toThrow();
   });
+  it('shows organization-wide assistants in team libraries without edit or revoke controls', async () => {
+    await db
+      .insert(organizationTeamAdmins)
+      .values({ orgId, orgMemberId: memberId, generation: 1, appointedBy: owner, teamId });
+    await change({ orgId, id, version: 1, kind: 'assign', target: { scope: 'organization' } });
+
+    for (const scope of [teamId, undefined]) {
+      const row = (await assistantLibrary(db, user, orgId, scope))?.assistants.find(
+        (a) => a.id === id,
+      );
+      expect(row).toMatchObject({
+        category: 'general',
+        settings: null,
+        grants: [{ canRevoke: false, scope: 'organization' }],
+      });
+    }
+
+    const [grant] = await db.select().from(orgAssistantAssignments);
+    await expect(
+      change({ orgId, id, version: 2, kind: 'unassign', grantId: grant.id }, user),
+    ).rejects.toThrow();
+  });
   it('denies team editors knowledge review, revocation, and disablement when access expands beyond their scope', async () => {
     await db
       .insert(organizationTeamAdmins)

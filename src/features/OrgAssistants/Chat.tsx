@@ -94,7 +94,6 @@ export function Chat({
           <Text type="secondary">{t('billing', { model: assistant.model })}</Text>
           <TextArea
             aria-label={t('prompt')}
-            dir="auto"
             disabled={sending}
             maxLength={4000}
             placeholder={t('prompt')}

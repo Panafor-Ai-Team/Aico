@@ -1,4 +1,5 @@
 export default {
+  active: 'Active',
   assign: 'Grant access',
   assignConfirm:
     'Grant {{target}} access to {{name}} and its reference text? Team model permissions still apply.',
@@ -28,6 +29,7 @@ export default {
   name: 'Name',
   newer: 'Newer messages',
   noModels: 'No chat model is enabled. Ask an administrator to enable one.',
+  noResult: 'No assistants match this search.',
   none: 'No assistants are available for your team yet.',
   older: 'Older messages',
   prompt: 'Message',

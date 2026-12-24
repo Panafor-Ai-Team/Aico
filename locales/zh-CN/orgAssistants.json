@@ -1,4 +1,5 @@
 {
+  "active": "启用",
   "assign": "授予访问权限",
   "assignConfirm": "允许{{target}}使用{{name}}及其参考文本？团队模型权限仍然生效",
   "assigned": "分配给我的助手",
@@ -26,6 +27,7 @@
   "name": "名称",
   "newer": "更新的消息",
   "noModels": "没有启用的对话模型，请联系管理员",
+  "noResult": "没有匹配此搜索的助手。",
   "none": "你的团队暂无可用助手",
   "older": "更早的消息",
   "prompt": "消息",

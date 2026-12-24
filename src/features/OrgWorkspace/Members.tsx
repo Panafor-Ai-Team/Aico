@@ -1,5 +1,6 @@
-import { Checkbox, Flexbox, Input, Table, Tag, Text } from '@lobehub/ui';
+import { Alert, Button, Checkbox, Flexbox, Icon, Input, Table, Tag, Text } from '@lobehub/ui';
 import { type MetricItem, MetricStrip } from '@lobehub/ui/dashboard';
+import { ArrowRightIcon, ShieldCheckIcon, SparklesIcon } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
@@ -9,10 +10,10 @@ import { useIsMobile } from '@/hooks/useIsMobile';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, BudgetBar, Directory, Failure, Panel } from './Controls';
+import { Action, BudgetBar, Directory, Failure, Panel, PersonAvatar } from './Controls';
 import { Invitations } from './Invitations';
 import { MemberEdit } from './MemberEdit';
-import { companionUnit, formatCredit, localDate, workspacePath } from './policy';
+import { companionUnit, destinations, formatCredit, localDate, workspacePath } from './policy';
 import { Requests } from './Requests';
 import { orgStyles } from './styles';
 import type { Member, WorkspaceProps } from './types';
@@ -282,6 +283,11 @@ export const MemberDetail = (props: DetailProps) => {
     member.role !== 'owner' &&
     (data.manager || (member.role === 'member' && !member.teamAdmin));
   const membersPath = workspacePath(orgId, 'members', search);
+  const askParams = new URLSearchParams(search);
+  askParams.delete('teamId');
+  if (member.teamId) askParams.set('teamId', member.teamId);
+  const askBase = workspacePath(orgId, 'ai-manager', askParams.toString());
+  const askPath = `${askBase}${askBase.includes('?') ? '&' : '?'}tool=summary`;
   const detailItems: MetricItem[] = [
     {
       hint: formatCredit(member.amount, i18n.language, altUnit),
@@ -328,14 +334,41 @@ export const MemberDetail = (props: DetailProps) => {
   ];
   return (
     <>
-      <Link to={membersPath}>{t('org.tabs.members')}</Link>
+      <div>
+        <Link to={membersPath}>
+          <Button
+            icon={<Icon className={orgStyles.ltrIcon} icon={ArrowRightIcon} size={14} />}
+            size="small"
+            variant="ghost"
+          >
+            {t('org.tabs.members')}
+          </Button>
+        </Link>
+      </div>
       <Panel
-        title={member.name}
         extra={
-          <Flexbox horizontal gap={6} wrap="wrap">
-            <Tag>{t(roleKey(member.role))}</Tag>
-            {member.teamAdmin && <Tag color="blue">{t('workspace.role.teamAdmin')}</Tag>}
+          <Flexbox horizontal align="center" gap={6} wrap="wrap">
+            <Tag size="small">{team?.name ?? t('org.unspecifiedTeam')}</Tag>
+            <Tag size="small">{t(roleKey(member.role))}</Tag>
+            {member.teamAdmin && (
+              <Tag color="blue" size="small">
+                {t('workspace.role.teamAdmin')}
+              </Tag>
+            )}
+            {destinations(data)['ai-manager'] && (
+              <Link to={askPath}>
+                <Button icon={SparklesIcon} size="small" variant="primary">
+                  {t('workspace.analyze')}
+                </Button>
+              </Link>
+            )}
           </Flexbox>
+        }
+        title={
+          <span style={{ alignItems: 'center', display: 'inline-flex', gap: 12 }}>
+            <PersonAvatar name={member.name} size={48} />
+            <span>{member.name}</span>
+          </span>
         }
       >
         <Text>
@@ -366,6 +399,12 @@ export const MemberDetail = (props: DetailProps) => {
           <Text>{t('org.quotaRenewal', { time: localDate(member.renewal, i18n.language) })}</Text>
         )}
       </Panel>
+      <Alert
+        description={t('workspace.privacyHint')}
+        icon={ShieldCheckIcon}
+        title={t('workspace.privacy')}
+        type="secondary"
+      />
       {/* §3.1: Both Owner and Org Admin can promote/demote Org Admins (never Owner or self). */}
       {data.manager && member.id !== data.id && member.role !== 'owner' && (
         <Panel title={t('org.columns.role')}>

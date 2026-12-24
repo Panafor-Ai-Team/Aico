@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import i18next from 'i18next';
-import { act, createElement } from 'react';
+import { act, createElement, type ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { expect, it, vi } from 'vitest';
 
@@ -11,7 +11,14 @@ import MemberHome from './MemberHome';
 
 vi.unmock('react-i18next');
 
-vi.mock('react-router', () => ({ useParams: () => ({ orgId: 'org-id' }) }));
+vi.mock('react-router', async () => {
+  const { createElement } = await import('react');
+  return {
+    Link: ({ children, to }: { children?: ReactNode; to: string }) =>
+      createElement('a', { href: to }, children),
+    useParams: () => ({ orgId: 'org-id' }),
+  };
+});
 vi.mock('@/features/Setting/SettingContainer', () => ({
   default: ({ children }: { children: unknown }) => children,
 }));
@@ -23,17 +30,43 @@ vi.mock('@/store/user', () => ({ useUserStore: () => 'user' }));
 vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: {} }));
 vi.mock('@/libs/trpc/client', () => ({ lambdaClient: {} }));
 vi.mock('@/libs/swr', () => ({
-  useClientDataSWR: () => ({
-    data: {
-      orgName: 'Quota org',
-      teamName: 'Studio',
-      status: 'active',
-      percent: 50,
-      remainingPi: '20000020',
-      remainingMicroUsd: '1000001',
-      estimated: true,
-    },
-  }),
+  useClientDataSWR: (key: unknown) => {
+    const state = {
+      error: undefined,
+      isLoading: false,
+      isValidating: false,
+      mutate: async () => undefined,
+    };
+    if (Array.isArray(key) && key[0] === 'org-home-assistants')
+      return {
+        ...state,
+        data: {
+          assigned: [
+            {
+              id: 'assistant-1',
+              model: 'gpt-4o-mini',
+              name: 'Sales writer',
+              orgId: 'org-id',
+              version: 1,
+            },
+          ],
+          enabled: true,
+          hasHistory: false,
+        },
+      };
+    return {
+      ...state,
+      data: {
+        orgName: 'Quota org',
+        teamName: 'Studio',
+        status: 'active',
+        percent: 50,
+        remainingPi: '20000020',
+        remainingMicroUsd: '1000001',
+        estimated: true,
+      },
+    };
+  },
 }));
 
 it.each([
@@ -75,6 +108,9 @@ it.each([
   });
   expect(await screen.findByText(messages['org.myQuota'])).toBeTruthy();
   expect(container.textContent).toContain('Studio');
+  expect(screen.getByRole('link', { name: /Sales writer/ }).getAttribute('href')).toBe(
+    '/org/org-id/assistants?assistantId=assistant-1',
+  );
   expect(container.textContent).not.toContain('org.quota');
   expect(screen.getByAltText('π')).toBeTruthy();
   expect(container.textContent).not.toContain('$');

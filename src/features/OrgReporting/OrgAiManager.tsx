@@ -763,7 +763,6 @@ const ManagerSession = ({
               <TextArea
                 aria-label={t('manager.question')}
                 autoSize={{ maxRows: 5, minRows: 1 }}
-                dir="auto"
                 disabled={Boolean(busy)}
                 maxLength={400}
                 placeholder={t('manager.input')}
@@ -781,8 +780,9 @@ const ManagerSession = ({
               aria-label={t('manager.send')}
               disabled={Boolean(busy) || question.trim().length < 2}
               htmlType="submit"
-              icon={<Icon icon={SendHorizontalIcon} size={15} />}
+              icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={16} />}
               loading={busy === 'question'}
+              size="large"
               type="primary"
             />
           </Flexbox>
