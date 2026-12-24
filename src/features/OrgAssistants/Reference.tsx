@@ -48,7 +48,6 @@ export function Reference({ draft, onBusy, update }: ReferenceProps) {
         {t('source')}
         <TextArea
           aria-invalid={invalid}
-          dir="auto"
           disabled={busy || !!preview}
           maxLength={MAX_ASSISTANT_SOURCE_LENGTH}
           rows={4}

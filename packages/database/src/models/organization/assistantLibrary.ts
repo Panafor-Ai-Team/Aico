@@ -94,8 +94,12 @@ export async function assistantLibrary(
         .orderBy(users.fullName)
     : [];
   const targets = await db.select().from(grants).where(liveGrants(orgId));
-  const managedIds = targets
-    .filter((g) => g.teamId && actor.managedTeamIds.includes(g.teamId))
+  // Organization-wide grants belong to every team's context; team grants only
+  // to teams this actor administers.
+  const scopedIds = targets
+    .filter(
+      (g) => g.scope === 'organization' || (g.teamId && actor.managedTeamIds.includes(g.teamId)),
+    )
     .map((g) => g.assistantId);
   const rows = await db
     .select()
@@ -110,7 +114,7 @@ export async function assistantLibrary(
                 eq(assistants.editorId, actor.id),
                 eq(assistants.editorGeneration, actor.generation),
               ),
-              inArray(assistants.id, managedIds),
+              inArray(assistants.id, [...new Set(scopedIds)]),
             ),
       ),
     )
@@ -149,7 +153,11 @@ export async function assistantLibrary(
     teams: teamOptions.filter((t) => !teamId || teamId === t.id),
     assistants: rows.flatMap((c) => {
       const live = targets.filter((g) => g.assistantId === c.id);
-      const visible = live.filter((g) => manages(actor, g) && (!teamId || teamId === g.teamId));
+      const visible = live.filter(
+        (g) =>
+          (!teamId || g.scope === 'organization' || teamId === g.teamId) &&
+          (g.scope === 'organization' || manages(actor, g)),
+      );
       if (teamId && !visible.length && !editable.includes(c)) return [];
       return [
         {
@@ -157,6 +165,7 @@ export async function assistantLibrary(
           name: c.name,
           version: c.version,
           status: c.status,
+          category: c.category,
           editorId: actor.manager ? c.editorId : null,
           editorGeneration: actor.manager ? c.editorGeneration : null,
           grants: visible.map((g) => ({
@@ -165,7 +174,10 @@ export async function assistantLibrary(
             teamId: g.teamId,
             memberId: g.memberId,
             generation: g.generation,
-            canRevoke: actor.manager || sameEditor(actor, c),
+            canRevoke:
+              manages(actor, g) &&
+              (actor.manager || sameEditor(actor, c)) &&
+              (!teamId || g.scope !== 'organization'),
           })),
           hasSource: hasSource.has(c.id),
           settings: editable.includes(c)
@@ -368,7 +380,9 @@ export async function changeAssistant(tx: Transaction, userId: string, input: As
       break;
     }
     case 'disable': {
-      requireManager(actor);
+      // §3.1: Org managers can disable any org assistant; team admins can disable
+      // only assistants they currently edit whose grants remain inside their managed teams.
+      if (!actor.manager && !editable) throw new Error('ASSISTANT_UNAVAILABLE');
       patch.status = 'disabled';
       await tx
         .update(grants)

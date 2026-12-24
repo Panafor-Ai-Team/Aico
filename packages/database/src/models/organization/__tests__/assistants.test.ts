@@ -418,7 +418,7 @@ describe('organization-owned assistants', () => {
       )[0].content,
     ).toBeNull();
   });
-  it('limits team editors to their own grants and denies global disablement', async () => {
+  it('limits team editors to their own grants and lets them disable only their own in-scope assistants', async () => {
     const another = await org.createTeam({ orgId, name: 'Elsewhere' });
     await db
       .insert(organizationTeamAdmins)
@@ -428,10 +428,17 @@ describe('organization-owned assistants', () => {
     await expect(
       change({ ...revision, kind: 'assign', target: { scope: 'team', teamId: another.id } }, user),
     ).rejects.toThrow();
-    await expect(change({ ...revision, kind: 'disable' }, user)).rejects.toThrow();
+    // §3.1: Team admin cannot disable another person's assistant.
+    await expect(change({ orgId, id, version: 1, kind: 'disable' }, user)).rejects.toThrow();
     await change({ ...revision, kind: 'assign', target: { scope: 'team', teamId } }, user);
     const [grant] = await db.select().from(orgAssistantAssignments);
     await change({ ...revision, kind: 'unassign', version: 2, grantId: grant.id }, user);
+    // §3.1: Team admin can disable an assistant they created while it stays in scope.
+    await change({ ...revision, version: 3, kind: 'disable' }, user);
+    const disabledRow = (await assistantLibrary(db, user, orgId))?.assistants.find(
+      (c) => c.id === mine.id,
+    );
+    expect(disabledRow?.status).toBe('disabled');
     await change({ orgId, id, version: 1, kind: 'assign', target: { scope: 'team', teamId } });
     const [active] = await db
       .select()
@@ -441,7 +448,29 @@ describe('organization-owned assistants', () => {
       change({ orgId, id, version: 2, kind: 'unassign', grantId: active.id }, user),
     ).rejects.toThrow();
   });
-  it('denies team editors knowledge review and revocation when access expands beyond their scope', async () => {
+  it('shows organization-wide assistants in team libraries without edit or revoke controls', async () => {
+    await db
+      .insert(organizationTeamAdmins)
+      .values({ orgId, orgMemberId: memberId, generation: 1, appointedBy: owner, teamId });
+    await change({ orgId, id, version: 1, kind: 'assign', target: { scope: 'organization' } });
+
+    for (const scope of [teamId, undefined]) {
+      const row = (await assistantLibrary(db, user, orgId, scope))?.assistants.find(
+        (a) => a.id === id,
+      );
+      expect(row).toMatchObject({
+        category: 'general',
+        settings: null,
+        grants: [{ canRevoke: false, scope: 'organization' }],
+      });
+    }
+
+    const [grant] = await db.select().from(orgAssistantAssignments);
+    await expect(
+      change({ orgId, id, version: 2, kind: 'unassign', grantId: grant.id }, user),
+    ).rejects.toThrow();
+  });
+  it('denies team editors knowledge review, revocation, and disablement when access expands beyond their scope', async () => {
     await db
       .insert(organizationTeamAdmins)
       .values({ orgId, orgMemberId: memberId, generation: 1, appointedBy: owner, teamId });
@@ -453,6 +482,9 @@ describe('organization-owned assistants', () => {
     await change({ ...key, kind: 'assign', target: { scope: 'organization' }, version: 1 });
     await expect(review(2)).rejects.toThrow('ASSISTANT_UNAVAILABLE');
     await expect(change({ ...key, kind: 'revokeSource', version: 2 }, user)).rejects.toThrow(
+      'ASSISTANT_UNAVAILABLE',
+    );
+    await expect(change({ ...key, kind: 'disable', version: 2 }, user)).rejects.toThrow(
       'ASSISTANT_UNAVAILABLE',
     );
     await change({ ...key, kind: 'revokeSource', version: 2 });

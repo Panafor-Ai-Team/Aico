@@ -6,10 +6,13 @@ import {
   canReviewQuota,
   canSelfApprove,
   compactCredit,
+  companionUnit,
   creditUnit,
+  defaultWorkspaceUnit,
   destinations,
   formatCredit,
   invitePath,
+  isWorkspaceManager,
   openRequest,
   parseAmount,
   parseSeats,
@@ -82,6 +85,16 @@ describe('workspace access', () => {
     expect(canSelfApprove('owner', roster)).toBe(true);
     expect(canSelfApprove('member', roster)).toBe(false);
     expect(canSelfApprove('owner', [...roster, { role: 'admin' }])).toBe(false);
+  });
+  it('defaults all managers (including team admins) to USD and keeps regular members on π', () => {
+    expect(isWorkspaceManager(member)).toBe(false);
+    expect(defaultWorkspaceUnit(member)).toBe('pi');
+    expect(isWorkspaceManager({ ...member, managedTeamIds: ['t'] })).toBe(true);
+    expect(defaultWorkspaceUnit({ ...member, managedTeamIds: ['t'] })).toBe('usd');
+    expect(isWorkspaceManager({ ...member, manager: true })).toBe(true);
+    expect(defaultWorkspaceUnit({ ...member, manager: true })).toBe('usd');
+    expect(companionUnit('usd')).toBe('pi');
+    expect(companionUnit('pi')).toBe('usd');
   });
 });
 

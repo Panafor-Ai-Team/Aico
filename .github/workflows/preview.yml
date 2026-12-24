@@ -236,7 +236,7 @@ jobs:
           echo "preview wallet: $TOKENS tokens = $MICRO µUSD for $PREVIEW_EMAIL"
           echo "WALLET_MICRO_USD=$MICRO" >> "$GITHUB_ENV"
 
-      - name: Seed the managed model and preview skill catalogs
+      - name: Seed the managed model, preview skill, and preview org catalogs
         run: |
           set -euo pipefail
           cd "$COMPOSE_DIR"
@@ -254,6 +254,16 @@ jobs:
             -f docker-compose.panachat.yml exec -T postgresql \
             psql -U postgres -d lobechat -q -v ON_ERROR_STOP=1 \
             < "$RUNNER_TEMP/skill-catalog.sql"
+
+          # Seed a throwaway preview organization owned by the preview account after
+          # model-catalog.sql loads so the 4 default Persian assistants bind to a live
+          # chat model and closed-day usage/work-category reports render immediately.
+          docker compose -p panachat-preview \
+            --env-file "$INFRA_ENV_FILE" --env-file "$APP_ENV_FILE" \
+            -f docker-compose.panachat.yml exec -T postgresql \
+            psql -U postgres -d lobechat -q -v ON_ERROR_STOP=1 \
+            -v preview_email="$PREVIEW_EMAIL" \
+            < "$GITHUB_WORKSPACE/scripts/preview/org-seed.sql"
 
       - name: Comment the preview URL
         continue-on-error: true

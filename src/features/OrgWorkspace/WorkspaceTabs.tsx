@@ -1,8 +1,11 @@
 import { Tabs } from '@lobehub/ui';
+import type { ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 
+import { orgStyles } from './styles';
+
 export const useWorkspaceTab = (
-  name: 'membersTab' | 'teamTab' | 'financeTab',
+  name: 'membersTab' | 'teamTab' | 'financeTab' | 'settingsTab',
   fallback: string,
 ) => {
   const [params, setParams] = useSearchParams();
@@ -23,14 +26,15 @@ export const WorkspaceTabs = ({
   onChange,
 }: {
   activeKey: string;
-  items: { key: string; label: string }[];
+  items: { key: string; label: ReactNode }[];
   onChange: (tab: string) => void;
 }) => (
-  <div style={{ overflowX: 'auto', minWidth: 0 }}>
+  <div className={orgStyles.tabsBar}>
     <Tabs
       activeKey={activeKey}
       items={items}
       style={{ minWidth: 'max-content' }}
+      variant="square"
       onChange={onChange}
     />
   </div>

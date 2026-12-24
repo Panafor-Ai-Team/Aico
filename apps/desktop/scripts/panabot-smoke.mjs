@@ -1169,10 +1169,11 @@ async function verifySplitPicker(
 }
 
 async function expectWalletAmount(wallet, amount, { locale = 'en-US', fits = true } = {}) {
+  const displayed = amount + ' π';
   const figure = wallet.locator('[data-wallet-balance]');
   const digits = figure.locator('span');
-  await expect(digits).toHaveText(amount);
-  await expect(figure).toHaveAttribute('title', amount);
+  await expect(digits).toHaveText(displayed);
+  await expect(figure).toHaveAttribute('title', displayed);
   await expect(figure).toHaveAttribute('dir', 'ltr');
   await expect
     .poll(async () => (await wallet.getAttribute('aria-description'))?.startsWith(amount + ' π'))
@@ -1206,15 +1207,10 @@ async function expectWalletAmount(wallet, amount, { locale = 'en-US', fits = tru
         digits.evaluate((node) => node.clientWidth > 0 && node.scrollWidth <= node.clientWidth + 1),
       )
       .toBe(true);
-  const token = wallet.locator('img[src="./assets/pi-token.webp"]');
-  await expect(token).toBeVisible();
-  await expect
-    .poll(() => token.evaluate((image) => image.complete && image.naturalWidth > 0))
-    .toBe(true);
   const name = wallet.locator('[data-wallet-name]');
   await expect(name).toBeVisible();
-  const [label, icon] = await Promise.all([name.boundingBox(), token.boundingBox()]);
-  assert(Math.abs(label.y + label.height / 2 - icon.y - icon.height / 2) < 5);
+  const [label, balance] = await Promise.all([name.boundingBox(), figure.boundingBox()]);
+  assert(Math.abs(label.y + label.height / 2 - balance.y - balance.height / 2) < 5);
 }
 
 async function verifyWalletBalanceEdges(page, guest) {

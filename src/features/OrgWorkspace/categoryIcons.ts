@@ -1,0 +1,31 @@
+import {
+  BarChart3Icon,
+  BriefcaseIcon,
+  Code2Icon,
+  FileTextIcon,
+  GraduationCapIcon,
+  HelpCircleIcon,
+  LanguagesIcon,
+  MailIcon,
+  MegaphoneIcon,
+  PaletteIcon,
+  ScaleIcon,
+  SparklesIcon,
+  UsersIcon,
+} from 'lucide-react';
+
+export const CATEGORY_ICON: Record<string, typeof BriefcaseIcon> = {
+  correspondence: MailIcon,
+  data_analysis: BarChart3Icon,
+  finance_legal: ScaleIcon,
+  general: SparklesIcon,
+  hr: UsersIcon,
+  learning: GraduationCapIcon,
+  marketing: MegaphoneIcon,
+  media: PaletteIcon,
+  programming_it: Code2Icon,
+  sales_support: BriefcaseIcon,
+  strategy_operations: FileTextIcon,
+  translation: LanguagesIcon,
+  unknown: HelpCircleIcon,
+};

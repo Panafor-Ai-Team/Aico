@@ -1,12 +1,14 @@
-import { Button, Flexbox, Input, Select, Text } from '@lobehub/ui';
+import { Button, Flexbox, Select, Tag, Text, TextArea } from '@lobehub/ui';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { lambdaClient } from '@/libs/trpc/client';
 
-import { Action, AmountInput, Panel, PeriodInput } from './Controls';
-import { canSelfApprove, creditUnit, formatCredit, localDate, parseAmount } from './policy';
+import { Action, AmountInput, Panel, PeriodInput, PersonAvatar, PreviewRows } from './Controls';
+import { canSelfApprove, formatCredit, localDate, parseAmount } from './policy';
+import { orgStyles } from './styles';
 import type { Member, Period, WorkspaceProps } from './types';
+import { useOrgDisplayUnit } from './unit';
 
 const api = lambdaClient.organization;
 type Preview = Awaited<ReturnType<typeof api.previewWorkspaceEdit.mutate>>;
@@ -18,7 +20,7 @@ export const MemberEdit = ({
   selection,
   onApplied,
 }: WorkspaceProps & { onApplied?: () => void; selection: Member[] }) => {
-  const unit = creditUnit(data.role);
+  const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const [teamId, setTeam] = useState<string>();
   const [move, setMove] = useState(false);
@@ -41,28 +43,58 @@ export const MemberEdit = ({
     : formatCredit(amount ?? 0, i18n.language, unit) + ' · ' + t(`org.period.${period}`);
   return (
     <Panel title={t('workspace.edit', { count: selection.length })}>
-      <Text>{selection.map((member) => member.name).join(', ')}</Text>
+      <Flexbox horizontal align="center" gap={6} wrap="wrap">
+        {selection.map((member) => (
+          <Tag key={member.id} size="small">
+            <span style={{ alignItems: 'center', display: 'inline-flex', gap: 5 }}>
+              <PersonAvatar name={member.name} size={16} />
+              <span>{member.name}</span>
+            </span>
+          </Tag>
+        ))}
+      </Flexbox>
       {preview ? (
-        <>
-          <Text strong>
-            {move ? t('org.assignTeam') : t('org.allocateSubmit')} · {target}
-          </Text>
-          {data.manager && preview.walletDelta !== null && (
-            <Text>
-              {t('workspace.delta')} · {formatCredit(preview.walletDelta, i18n.language, unit)}
-            </Text>
-          )}
-          <Text>{t('invite.expires', { date: localDate(preview.expiresAt, i18n.language) })}</Text>
+        <div className={orgStyles.form}>
+          <PreviewRows
+            rows={[
+              {
+                key: 'action',
+                label: move ? t('org.assignTeam') : t('org.allocateSubmit'),
+                value: <Text strong>{target}</Text>,
+              },
+              ...(data.manager && preview.walletDelta !== null
+                ? [
+                    {
+                      key: 'delta',
+                      label: t('workspace.delta'),
+                      value: (
+                        <Text strong>{formatCredit(preview.walletDelta, i18n.language, unit)}</Text>
+                      ),
+                    },
+                  ]
+                : []),
+              {
+                key: 'expires',
+                label: t('wallet.columns.date'),
+                value: (
+                  <Text fontSize={12} type="secondary">
+                    {t('invite.expires', { date: localDate(preview.expiresAt, i18n.language) })}
+                  </Text>
+                ),
+              },
+            ]}
+          />
           {self && (
-            <Input
-              aria-label={t('workspace.selfReason')}
+            <TextArea
+              autoSize={{ maxRows: 5, minRows: 2 }}
+              label={t('workspace.selfReason')}
               maxLength={500}
               placeholder={t('workspace.selfReason')}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
             />
           )}
-          <Flexbox horizontal align="start" gap={12} wrap="wrap">
+          <Flexbox horizontal align="center" gap={12} wrap="wrap">
             <Action
               primary
               disabled={self && !reason.trim()}
@@ -91,9 +123,9 @@ export const MemberEdit = ({
             </Action>
             <Button onClick={() => setQuote(undefined)}>{t('org.sweep.cancel')}</Button>
           </Flexbox>
-        </>
+        </div>
       ) : (
-        <>
+        <div className={orgStyles.formGrid}>
           <Select
             label={t('org.columns.actions')}
             value={move ? 'move' : 'budget'}
@@ -117,19 +149,21 @@ export const MemberEdit = ({
               <PeriodInput value={period} onChange={setPeriod} />
             </>
           )}
-          {self && !canSelfApprove(data.role, data.members) ? (
-            <Text type="secondary">{t('workspace.otherManager')}</Text>
-          ) : (
-            <Action
-              disabled={move ? !team : !amount}
-              action={async () =>
-                setQuote({ key, preview: await api.previewWorkspaceEdit.mutate(input) })
-              }
-            >
-              {t('workspace.preview')}
-            </Action>
-          )}
-        </>
+          <div className={orgStyles.formSpanFull}>
+            {self && !canSelfApprove(data.role, data.members) ? (
+              <Text type="secondary">{t('workspace.otherManager')}</Text>
+            ) : (
+              <Action
+                disabled={move ? !team : !amount}
+                action={async () =>
+                  setQuote({ key, preview: await api.previewWorkspaceEdit.mutate(input) })
+                }
+              >
+                {t('workspace.preview')}
+              </Action>
+            )}
+          </div>
+        </div>
       )}
     </Panel>
   );

@@ -1,10 +1,12 @@
 'use client';
 
-import { Block, Button, Flexbox, Text } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
+import { Block, Button, Flexbox, Icon, Progress, Text } from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
+import { BotIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useParams } from 'react-router';
+import { Link, useParams } from 'react-router';
 
 import { SkeletonBar } from '@/components/Skeleton';
 import { PiAmount } from '@/features/AicoBilling/PiTokenIcon';
@@ -15,9 +17,9 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
+import { PersonAvatar } from './Controls';
 import { type CreditUnit, formatCredit } from './policy';
-
-const styles = stylex.create({ meter: { width: '100%', height: 12 } });
+import { orgStyles } from './styles';
 
 export default function MemberHome({
   children,
@@ -31,6 +33,7 @@ export default function MemberHome({
   const container = useAicoPanelContainerProps(720);
   const { orgId } = useParams<{ orgId: string }>();
   const actor = useUserStore(userProfileSelectors.userId);
+  const displayName = useUserStore(userProfileSelectors.displayUserName);
   const { t, i18n, ready } = useTranslation('aico');
   const { data, error, isLoading, isValidating, mutate } = useClientDataSWR(
     orgId && actor ? ['org-self-quota', orgId, actor] : null,
@@ -39,6 +42,15 @@ export default function MemberHome({
       keepPreviousData: false,
       refreshInterval: 60000,
       revalidateOnFocus: true,
+      focusThrottleInterval: 0,
+      shouldRetryOnError: false,
+    },
+  );
+  const { data: assigned } = useClientDataSWR(
+    orgId && actor ? ['org-home-assistants', orgId, actor] : null,
+    () => lambdaClient.organization.listMyAssignedAssistants.query({ orgId: orgId! }),
+    {
+      keepPreviousData: false,
       focusThrottleInterval: 0,
       shouldRetryOnError: false,
     },
@@ -52,22 +64,35 @@ export default function MemberHome({
   const date = (value: string) =>
     new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' });
   const status = data?.status;
+  const helloName = displayName.trim().split(/\s+/)[0] || displayName;
   return (
     <SettingContainer {...container}>
       <Flexbox className={aicoPanelStyles.page} gap={16}>
-        <Block className={aicoPanelStyles.section} variant="outlined">
+        <Flexbox horizontal align="center" gap={12}>
+          <PersonAvatar name={displayName} size={40} />
+          <Flexbox gap={2} style={{ minWidth: 0 }}>
+            <Text strong as="h2" className={orgStyles.h2}>
+              {t('workspace.hello', { name: helloName })}
+            </Text>
+            {data?.teamName && (
+              <Text className={orgStyles.hint}>{t('org.quotaTeam', { team: data.teamName })}</Text>
+            )}
+          </Flexbox>
+        </Flexbox>
+        <Surface
+          title={<span className={orgStyles.h2}>{t('org.myQuota')}</span>}
+          extra={
+            <Button
+              loading={isValidating}
+              size="small"
+              type="text"
+              onClick={() => void Promise.all([mutate(), onRefresh?.()]).catch(() => undefined)}
+            >
+              {t('org.quotaRefresh')}
+            </Button>
+          }
+        >
           <Flexbox aria-busy={isValidating} gap={16}>
-            <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
-              <Text strong fontSize={20}>
-                {t('org.myQuota')}
-              </Text>
-              <Button
-                loading={isValidating}
-                onClick={() => void Promise.all([mutate(), onRefresh?.()]).catch(() => undefined)}
-              >
-                {t('org.quotaRefresh')}
-              </Button>
-            </Flexbox>
             {error || !orgId ? (
               <Text role="alert">{t('org.quotaFailed')}</Text>
             ) : isLoading || !data ? (
@@ -93,11 +118,12 @@ export default function MemberHome({
                           }),
                         })}
                       </Text>
-                      <progress
+                      <Progress
                         aria-label={t('org.myQuota')}
-                        {...stylex.props(styles.meter)}
-                        max={100}
-                        value={data.percent}
+                        percent={data.percent}
+                        showInfo={false}
+                        strokeColor={cssVar.colorInfo}
+                        variant="inset"
                       />
                       {unit === 'usd' ? (
                         <bdi dir="ltr">
@@ -132,7 +158,39 @@ export default function MemberHome({
               </>
             )}
           </Flexbox>
-        </Block>
+        </Surface>
+        {orgId && assigned?.enabled && assigned.assigned.length > 0 && (
+          <Surface title={<span className={orgStyles.h2}>{t('workspace.assistants')}</span>}>
+            <div className={orgStyles.cardGrid}>
+              {assigned.assigned.map((assistant) => (
+                <Link
+                  className={orgStyles.cardLink}
+                  key={assistant.id}
+                  to={
+                    '/org/' +
+                    encodeURIComponent(orgId) +
+                    '/assistants?assistantId=' +
+                    encodeURIComponent(assistant.id)
+                  }
+                >
+                  <Block gap={8} padding={14} variant="outlined">
+                    <Flexbox horizontal align="center" gap={10}>
+                      <span aria-hidden className={orgStyles.iconBox}>
+                        <Icon icon={BotIcon} size={18} />
+                      </span>
+                      <Flexbox gap={2} style={{ minWidth: 0 }}>
+                        <Text strong>{assistant.name}</Text>
+                        <Text fontSize={12} type="secondary">
+                          {assistant.model}
+                        </Text>
+                      </Flexbox>
+                    </Flexbox>
+                  </Block>
+                </Link>
+              ))}
+            </div>
+          </Surface>
+        )}
         {data && !error && children?.(status)}
       </Flexbox>
     </SettingContainer>

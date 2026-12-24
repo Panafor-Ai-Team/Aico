@@ -33,3 +33,30 @@ export const statementRows = (rows: Entry[], unit: CreditUnit) =>
           walletChangePi: walletTokensFromMicroUsd(row.walletChangeMicroUsd),
         }),
   }));
+
+const escapeCsvCell = (value: string) =>
+  /[",\n\r]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+
+/** RFC-4180 UTF-8 CSV with BOM so spreadsheet apps open Persian text cleanly. */
+export const statementCsv = (rows: Entry[], unit: CreditUnit) => {
+  const amountCol = unit === 'usd' ? 'amountUsd' : 'amountPi';
+  const changeCol = unit === 'usd' ? 'walletChangeUsd' : 'walletChangePi';
+  const header = ['id', 'createdAt', 'type', 'description', 'orgMemberId', amountCol, changeCol];
+  const lines = [
+    header,
+    ...rows.map((row) => [
+      row.id,
+      row.createdAt,
+      row.type,
+      row.description ?? '',
+      row.orgMemberId ?? '',
+      unit === 'usd'
+        ? usdFromMicroUsd(row.amountMicroUsd)
+        : walletTokensFromMicroUsd(row.amountMicroUsd),
+      unit === 'usd'
+        ? usdFromMicroUsd(row.walletChangeMicroUsd)
+        : walletTokensFromMicroUsd(row.walletChangeMicroUsd),
+    ]),
+  ];
+  return `\uFEFF${lines.map((line) => line.map(escapeCsvCell).join(',')).join('\r\n')}`;
+};

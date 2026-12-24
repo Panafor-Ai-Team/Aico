@@ -1,18 +1,20 @@
 'use client';
 
-import { Select, Text } from '@lobehub/ui';
+import { Button, Icon, Select, Text } from '@lobehub/ui';
+import { ArrowLeftIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useSearchParams } from 'react-router';
 
 import { SkeletonBar } from '@/components/Skeleton';
 import { Failure, Panel } from '@/features/OrgWorkspace/Controls';
+import { orgStyles } from '@/features/OrgWorkspace/styles';
 import { useClientDataSWR } from '@/libs/swr';
 import { lambdaClient } from '@/libs/trpc/client';
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
+import { AssistantsPage } from './AssistantsPage';
 import { Chat } from './Chat';
-import { Library } from './Library';
 
 export default function OrgAssistants({ orgId, teamId }: { orgId: string; teamId?: string }) {
   const actor = useUserStore(userProfileSelectors.userId);
@@ -40,42 +42,70 @@ export default function OrgAssistants({ orgId, teamId }: { orgId: string; teamId
   if (!ready || !mine.data || library.data === undefined)
     return <SkeletonBar height={64} width={240} />;
   const { assigned, enabled } = mine.data;
-  const current = assigned.find((a) => a.id === selected);
-  return (
-    <>
-      <Panel title={t('assigned')}>
-        {(!enabled || (selected && !current)) && <Text role="alert">{t('unavailable')}</Text>}
-        {!assigned.length && enabled && !selected && <Text type="secondary">{t('none')}</Text>}
-        {assigned.length > 0 && (
+  const current = assigned.find((assistant) => assistant.id === selected);
+  const setSelected = (id: string) => {
+    const next = new URLSearchParams(params);
+    next.set('assistantId', id);
+    setParams(next);
+  };
+  const clearSelected = () => {
+    const next = new URLSearchParams(params);
+    next.delete('assistantId');
+    setParams(next);
+  };
+  const chatPanel = (
+    <Panel
+      title={t('assigned')}
+      extra={
+        selected ? (
+          <Button
+            icon={<Icon className={orgStyles.rtlIcon} icon={ArrowLeftIcon} size={14} />}
+            size="small"
+            onClick={clearSelected}
+          >
+            {t('back')}
+          </Button>
+        ) : undefined
+      }
+    >
+      {(!enabled || (selected && !current)) && <Text role="alert">{t('unavailable')}</Text>}
+      {!assigned.length && enabled && !selected && <Text type="secondary">{t('none')}</Text>}
+      {assigned.length > 0 && (
+        <div className={orgStyles.mediumField}>
           <Select
             showSearch
-            label={t('search')}
-            options={assigned.map((a) => ({ label: a.name, value: a.id }))}
+            label={t('assigned')}
             value={current?.id}
-            onChange={(v) => {
-              if (typeof v !== 'string') return;
-              const next = new URLSearchParams(params);
-              next.set('assistantId', v);
-              setParams(next);
+            options={assigned.map((assistant) => ({
+              label: assistant.name,
+              value: assistant.id,
+            }))}
+            onChange={(value) => {
+              if (typeof value === 'string') setSelected(value);
             }}
           />
-        )}
-        {current && (
-          <Chat
-            afterSend={refresh}
-            assistant={current}
-            key={JSON.stringify([actor, orgId, current.id])}
-          />
-        )}
-      </Panel>
-      {library.data && (
-        <Library
-          key={JSON.stringify([actor, orgId, teamId])}
-          library={library.data}
-          orgId={orgId}
-          refresh={refresh}
+        </div>
+      )}
+      {current && (
+        <Chat
+          afterSend={refresh}
+          assistant={current}
+          key={JSON.stringify([actor, orgId, current.id])}
         />
       )}
-    </>
+    </Panel>
+  );
+
+  if (!library.data || selected) return chatPanel;
+  return (
+    <Panel title={t('library')}>
+      <AssistantsPage
+        assignedIds={assigned.map((assistant) => assistant.id)}
+        library={library.data}
+        orgId={orgId}
+        refresh={refresh}
+        onChat={(assistant) => setSelected(assistant.id)}
+      />
+    </Panel>
   );
 }

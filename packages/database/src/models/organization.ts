@@ -35,6 +35,7 @@ import {
 import { measuredCostSql } from './aicoUsageLedger';
 import { allocate, DAY_MS, isUniqueConstraintViolation } from './organization/allocation';
 import { validateInvitedAssistants } from './organization/assistants';
+import { seedDefaultOrgAssistants } from './organization/defaultAssistants';
 import { grantIdentity } from './organization/governance';
 import { claimInvite, readAcceptedInvite, requireInviter } from './organization/invitations';
 import { reclaimCredit, reclaimSnapshotOf } from './organization/reclaim';
@@ -210,6 +211,7 @@ export class OrganizationModel {
         });
 
         await seedDefaultTeamModels(tx, { orgId: org.id, teamId: defaultTeam.id });
+        await seedDefaultOrgAssistants(tx, { orgId: org.id, ownerMemberId: ownerMember.id });
 
         return org;
       });

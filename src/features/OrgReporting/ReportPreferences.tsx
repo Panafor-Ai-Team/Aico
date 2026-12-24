@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { SkeletonBar } from '@/components/Skeleton';
 import { Action, AmountInput, Failure } from '@/features/OrgWorkspace/Controls';
 import { type CreditUnit, parseAmount } from '@/features/OrgWorkspace/policy';
+import { orgStyles } from '@/features/OrgWorkspace/styles';
 import { orgReportingService as service, type Schedule } from '@/services/orgReporting';
 
 import { balanceInput } from './credit';
@@ -40,12 +41,14 @@ const ScheduleForm = ({
           </Button>
         ))}
       </Flexbox>
-      <AmountInput
-        label={t(unit === 'usd' ? 'notice.balanceUsd' : 'notice.balance')}
-        unit={unit}
-        value={balance}
-        onChange={setBalance}
-      />
+      <div className={orgStyles.compactField}>
+        <AmountInput
+          label={t(unit === 'usd' ? 'notice.balanceUsd' : 'notice.balance')}
+          unit={unit}
+          value={balance}
+          onChange={setBalance}
+        />
+      </div>
       <Action
         action={() => service.saveSchedule({ orgId, cadence, threshold: threshold ?? null })}
         disabled={threshold === undefined || threshold === 0}

@@ -34,3 +34,17 @@ export function validRange(from: string, to: string) {
     valid(from) && valid(to) && from <= to && Date.parse(to) - Date.parse(from) < 366 * 86400000
   );
 }
+
+export function relativeTime(value: Date | number | string, language: string, now = Date.now()) {
+  const time = typeof value === 'number' ? value : new Date(value).getTime();
+  if (!Number.isFinite(time)) return '';
+  const seconds = Math.round((time - now) / 1000);
+  const abs = Math.abs(seconds);
+  const format = new Intl.RelativeTimeFormat(language, { numeric: 'auto' });
+  if (abs < 60) return format.format(0, 'minute');
+  if (abs < 3600) return format.format(Math.round(seconds / 60), 'minute');
+  if (abs < 86400) return format.format(Math.round(seconds / 3600), 'hour');
+  if (abs < 2592000) return format.format(Math.round(seconds / 86400), 'day');
+  if (abs < 31536000) return format.format(Math.round(seconds / 2592000), 'month');
+  return format.format(Math.round(seconds / 31536000), 'year');
+}
