@@ -23,8 +23,8 @@ export const organizations = pgTable(
     publicCode: text('public_code')
       .$defaultFn(() => generatePublicCode('ORG'))
       .notNull(),
-    reportingTimeZone: text('reporting_time_zone'),
-    reportingTimeZoneVersion: integer('reporting_time_zone_version'),
+    reportingTimeZone: text('reporting_time_zone').default('Asia/Tehran'),
+    reportingTimeZoneVersion: integer('reporting_time_zone_version').default(1),
     privacyNoticeVersion: text('privacy_notice_version'),
     alertSettings: jsonb('alert_settings').$type<Record<string, boolean>>(),
     ownerUserId: text('owner_user_id')

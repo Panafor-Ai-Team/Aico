@@ -75,14 +75,13 @@ const General = ({ data, orgId, orgName, refresh }: WorkspaceProps) => {
       </div>
       <Action
         primary
-        disabled={!notice.trim()}
         refresh={refresh}
         success={t('workspace.saved')}
         action={() =>
           lambdaClient.organization.updateWorkspaceSettings.mutate({
             orgId,
             zone,
-            notice: notice.trim(),
+            notice: notice.trim() || null,
             alerts,
           })
         }

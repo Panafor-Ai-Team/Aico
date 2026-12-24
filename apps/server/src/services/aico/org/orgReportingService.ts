@@ -100,8 +100,9 @@ export async function authorizeReport(
     })
     .from(organizations)
     .where(and(eq(organizations.id, orgId), eq(organizations.status, 'active')));
-  if (!org?.zone || !org.version)
-    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'ORG_ZONE_REQUIRED' });
+  if (!org) denyReport();
+  const zone = org.zone || 'Asia/Tehran';
+  const version = org.version ?? 1;
   return {
     actor,
     orgId,
@@ -109,8 +110,8 @@ export async function authorizeReport(
     memberId: memberId ?? null,
     memberGeneration,
     organizationWide: teamIds.length === 0,
-    zone: org.zone,
-    zoneVersion: org.version,
+    zone,
+    zoneVersion: version,
   };
 }
 export type ReportAccess = Awaited<ReturnType<typeof authorizeReport>>;

@@ -1008,3 +1008,25 @@ it('counts five settled charges from three source turns as three independent sam
   expect((await teamAdvice()).teamAdvice).toBeNull();
   expect((await report('owner', day)).breakdown).toEqual([]);
 });
+
+it('defaults reporting zone for active legacy organizations with null zone columns', async () => {
+  await db
+    .update(organizations)
+    .set({ reportingTimeZone: null, reportingTimeZoneVersion: null })
+    .where(eq(organizations.id, 'org'));
+
+  const result = await report('owner', query);
+  expect(result).toMatchObject({ zone: 'Asia/Tehran', zoneVersion: 1 });
+
+  const advice = await db.transaction(async (tx) =>
+    readRecommendations(tx, await authorizeReport(tx, 'owner', { orgId: 'org' })),
+  );
+  expect(advice.members).toMatchObject([
+    { decision: 'learning', memberId: 'a', period: 'monthly', teamId: 'blue' },
+  ]);
+
+  const history = await db.transaction(async (tx) =>
+    readManagerHistory(tx, await authorizeReport(tx, 'owner', { orgId: 'org' })),
+  );
+  expect(history).toEqual([]);
+});

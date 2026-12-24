@@ -224,7 +224,7 @@ export const workspaceProcedures = {
               return false;
             }
           }),
-        notice: z.string().trim().min(1).max(80),
+        notice: z.string().trim().max(80).nullable().optional(),
         alerts: z.object({ balance: z.boolean(), weekly: z.boolean(), monthly: z.boolean() }),
       }),
     )
@@ -238,7 +238,7 @@ export const workspaceProcedures = {
             reportingTimeZoneVersion: sql`CASE WHEN ${organizations.reportingTimeZone} IS DISTINCT FROM ${input.zone}
        THEN coalesce(${organizations.reportingTimeZoneVersion},0)+1 ELSE coalesce(${organizations.reportingTimeZoneVersion},1) END`,
             alertSettings: input.alerts,
-            privacyNoticeVersion: input.notice,
+            privacyNoticeVersion: input.notice || null,
           })
           .where(eq(organizations.id, input.orgId));
         await audit(tx, input.orgId, actor.id, 'settings', input.orgId);

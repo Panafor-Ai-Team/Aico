@@ -562,6 +562,23 @@ it.each(['shadow', 'enforce'])(
   },
 );
 
+it('falls back to Asia/Tehran version 1 attribution when an active org has null reporting zone columns', async () => {
+  const { budget, subject } = await seedBudget();
+  await serverDB
+    .update(organizations)
+    .set({ reportingTimeZone: null, reportingTimeZoneVersion: null })
+    .where(eq(organizations.id, budget.orgId));
+
+  const id = await placeOk(
+    holdParams({ billingSource: 'organization', captureAttribution: true, subject }),
+  );
+  const hold = await getHold(id);
+  expect(hold.reportingTimeZoneVersion).toBe(1);
+  expect(hold.reportingDate).toBe(
+    new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tehran' }).format(hold.authorizedAt!),
+  );
+});
+
 it('rolls back a reservation when the actor and budget disagree and excludes personal calls', async () => {
   const { subject, budget } = await seedBudget();
   await expect(
