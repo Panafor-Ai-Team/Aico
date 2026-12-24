@@ -251,20 +251,16 @@ export const Sidebar = ({
               )}
             </nav>
 
-            <Flexbox gap={6} {...stylex.props(styles.footer)}>
-              <Link {...stylex.props(styles.link)} to="/wallet">
-                <Icon icon={WalletIcon} size={15} />
-                <span {...stylex.props(styles.label)}>{t('wallet.title')}</span>
-              </Link>
-              {isManager && (
+            {isManager && (
+              <Flexbox gap={6} {...stylex.props(styles.footer)}>
                 <Flexbox horizontal align="center" gap={6} paddingInline={12}>
                   <span {...stylex.props(styles.meta)}>
                     <bdi dir="ltr">$1</bdi> ={' '}
                     <bdi dir="ltr">{(20).toLocaleString(i18n.language)}M π</bdi>
                   </span>
                 </Flexbox>
-              )}
-            </Flexbox>
+              </Flexbox>
+            )}
           </div>
         }
         header={
