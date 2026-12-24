@@ -16,7 +16,6 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
 
-import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 import { NavPanelPortal } from '@/features/NavPanel/NavPanelPortal';
 import { useOrgDrawer } from '@/features/NavPanel/orgDrawer';
 import SideBarHeaderLayout from '@/features/NavPanel/SideBarHeaderLayout';
@@ -243,10 +242,9 @@ export const Sidebar = ({
               </Link>
               {isManager && (
                 <Flexbox horizontal align="center" gap={6} paddingInline={12}>
-                  <PiTokenIcon size={13} />
                   <span {...stylex.props(styles.meta)}>
                     <bdi dir="ltr">$1</bdi> ={' '}
-                    <bdi dir="ltr">{(20).toLocaleString(i18n.language)}M</bdi>
+                    <bdi dir="ltr">{(20).toLocaleString(i18n.language)}M π</bdi>
                   </span>
                 </Flexbox>
               )}

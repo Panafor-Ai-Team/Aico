@@ -112,10 +112,10 @@ it.each([
     '/org/org-id/assistants?assistantId=assistant-1',
   );
   expect(container.textContent).not.toContain('org.quota');
-  expect(screen.getByAltText('π')).toBeTruthy();
+  expect(container.textContent).toContain('π');
   expect(container.textContent).not.toContain('$');
   rerender(view('usd'));
-  expect(screen.queryByAltText('π')).toBeNull();
+  expect(container.textContent).not.toContain('π');
   expect(container.textContent).toContain('≈ ');
   expect(container.textContent).toContain(
     new Intl.NumberFormat(lng, {

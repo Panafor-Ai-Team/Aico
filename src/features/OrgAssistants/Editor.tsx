@@ -10,7 +10,7 @@ import { Reference } from './Reference';
 import type { Assistant, LibraryProps, Settings, Template } from './types';
 
 // Persian starter prompts adapted from msitarzewski/agency-agents, independent of UI language.
-const templates: Record<Template, [Settings['category'], string]> = {
+export const ASSISTANT_TEMPLATES: Record<Template, [Settings['category'], string]> = {
   sales: [
     'sales_support',
     'شما «نویسندهٔ پیشنهاد فروش» سازمان هستید؛ متخصص تدوین پیشنهادهای تجاری و پاسخ به RFP با روایت متقاعدکننده و ساختارمند.\nوظیفهٔ اصلی شما تبدیل نیازهای مشتری به پیشنهادی شفاف در سه پرده است:\n۱) درک دقیق مسئله و دغدغهٔ مشتری با زبان خود او و بیان هزینهٔ اقدام‌نکردن.\n۲) ارائهٔ راه‌حل گام‌به‌گام و متصل به ۳ تا ۵ مزیت کلیدی قابل اثبات.\n۳) ترسیم وضعیت مطلوب پس از اجرا، شاخص‌های موفقیت، زمان‌بندی و گام بعدی مشخص.\nقیمت، تخفیف یا تعهدی را که تأیید نشده است وعده ندهید.',
@@ -43,26 +43,32 @@ const templates: Record<Template, [Settings['category'], string]> = {
 
 export const Editor = ({
   assistant,
+  initialTemplate,
   source = '',
   library,
   orgId,
   refresh,
   close,
-}: LibraryProps & { assistant?: Assistant; source?: string; close: () => void }) => {
+}: LibraryProps & {
+  assistant?: Assistant;
+  initialTemplate?: Template;
+  source?: string;
+  close: () => void;
+}) => {
   const { t } = useTranslation('orgAssistants');
   const [reviewing, setReviewing] = useState(false);
-  const [draft, setDraft] = useState<Settings>(() =>
-    assistant?.settings
-      ? ({ ...assistant.settings, source } as Settings)
-      : {
-          name: '',
-          model: library.models[0] ?? '',
-          instructions: '',
-          source: '',
-          template: null,
-          category: 'general',
-        },
-  );
+  const [draft, setDraft] = useState<Settings>(() => {
+    if (assistant?.settings) return { ...assistant.settings, source } as Settings;
+    const preset = initialTemplate ? ASSISTANT_TEMPLATES[initialTemplate] : undefined;
+    return {
+      name: preset && initialTemplate ? t(initialTemplate) : '',
+      model: library.models[0] ?? '',
+      instructions: preset ? preset[1] : '',
+      source: '',
+      template: initialTemplate ?? null,
+      category: preset ? preset[0] : 'general',
+    };
+  });
   const update = (patch: Partial<Settings>) => setDraft((prev) => ({ ...prev, ...patch }));
   const available = library.models.includes(draft.model);
   return (
@@ -70,13 +76,16 @@ export const Editor = ({
       {!assistant && (
         <Select
           label={t('template')}
-          options={Object.keys(templates).map((key) => ({ label: t(key as Template), value: key }))}
           placeholder={t('blank')}
           value={draft.template}
+          options={Object.keys(ASSISTANT_TEMPLATES).map((key) => ({
+            label: t(key as Template),
+            value: key,
+          }))}
           onChange={(value) => {
-            if (typeof value !== 'string' || !(value in templates)) return;
+            if (typeof value !== 'string' || !(value in ASSISTANT_TEMPLATES)) return;
             const template = value as Template;
-            const [category, instructions] = templates[template];
+            const [category, instructions] = ASSISTANT_TEMPLATES[template];
             update({ category, instructions, name: t(template), template });
           }}
         />

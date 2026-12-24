@@ -14,3 +14,8 @@ export interface LibraryProps {
   orgId: string;
   refresh: () => Promise<unknown>;
 }
+
+export const memberLabel = (member: Library['members'][number]) =>
+  member.name || member.username || member.id;
+
+export type AssistantAction = 'chat' | 'edit' | 'access' | 'duplicate' | 'transfer' | 'disable';

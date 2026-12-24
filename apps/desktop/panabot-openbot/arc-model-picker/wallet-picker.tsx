@@ -23,12 +23,10 @@ type Balance = NonNullable<WorkspaceWallet['balance']>;
 const amountLabel = ({ amount, unit }: Balance) => (unit === 'usd' ? amount : amount + ' π');
 
 function WalletAmount({ balance }: { balance: Balance }) {
+  const label = amountLabel(balance);
   return (
-    <bdi data-wallet-balance className={styles.walletAmount} dir="ltr" title={amountLabel(balance)}>
-      <span>{balance.amount}</span>
-      {balance.unit === 'pi' && (
-        <img alt="" draggable={false} height={14} src="./assets/pi-token.webp" width={14} />
-      )}
+    <bdi data-wallet-balance className={styles.walletAmount} dir="ltr" title={label}>
+      <span>{label}</span>
     </bdi>
   );
 }
