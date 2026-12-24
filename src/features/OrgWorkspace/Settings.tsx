@@ -9,6 +9,7 @@ import { lambdaClient } from '@/libs/trpc/client';
 import { Action, Directory, Panel } from './Controls';
 import { formatCredit, invitePath, localDate, workspacePath } from './policy';
 import { refreshMembership } from './refreshMembership';
+import { orgStyles } from './styles';
 import type { WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
@@ -73,7 +74,10 @@ const OwnerActions = ({ orgName, orgId, refresh, data }: WorkspaceProps) => {
   const candidates = data.members.filter((member) => member.id !== data.id);
   const target = candidates.find((member) => member.id === id);
   return (
-    <Panel title={t('org.danger.title')}>
+    <Panel
+      className={orgStyles.dangerCard}
+      title={<span className={orgStyles.dangerTitle}>{t('org.danger.title')}</span>}
+    >
       {candidates.length > 0 && (
         <>
           <Select
@@ -329,6 +333,7 @@ const RolesTab = ({ data, orgId, refresh }: WorkspaceProps) => {
 
       <Panel title={t('workspace.matrix.title')}>
         <Table<MatrixRow>
+          className={orgStyles.table}
           dataSource={ROLE_MATRIX}
           pagination={false}
           rowKey="key"

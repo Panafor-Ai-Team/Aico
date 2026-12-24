@@ -1,97 +1,193 @@
-import { Block, Button, Flexbox, Icon, Input, Tag, Text } from '@lobehub/ui';
+import {
+  ActionIcon,
+  Block,
+  Button,
+  confirmModal,
+  Drawer,
+  DropdownMenu,
+  Flexbox,
+  Icon,
+  Input,
+  List,
+  Skeleton,
+  Tag,
+  Text,
+  TextArea,
+  Tooltip,
+} from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
-  ArrowUpRightIcon,
+  CalendarDaysIcon,
+  ChevronDownIcon,
+  LockIcon,
+  MessagesSquareIcon,
   PlusIcon,
+  QuoteIcon,
   SendHorizontalIcon,
   SparklesIcon,
   Trash2Icon,
+  XIcon,
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router';
 
+import { toastAicoError } from '@/business/client/resolveAicoErrorMessage';
 import { SkeletonBar } from '@/components/Skeleton';
-import { Action, Failure, Panel } from '@/features/OrgWorkspace/Controls';
+import { Failure } from '@/features/OrgWorkspace/Controls';
 import { type CreditUnit, workspacePath } from '@/features/OrgWorkspace/policy';
+import { orgStyles } from '@/features/OrgWorkspace/styles';
 import {
   type ManagerTool,
   orgReportingService as service,
   type ReportQuery,
+  type ReportScope,
 } from '@/services/orgReporting';
 
-import { DateRange, type ReportProps } from './DateRange';
-import { localDay } from './dates';
+import { type ReportProps, type ReportRange, useReportRange } from './DateRange';
+import { localDay, relativeTime } from './dates';
 import { OrgRecommendations } from './OrgRecommendations';
 import { ReportView } from './ReportView';
 import { useFetchReport } from './useFetchReport';
 
 const styles = stylex.create({
   shell: {
-    display: 'grid',
-    gap: 16,
-    gridTemplateColumns: {
-      '@media (min-width: 900px)': '240px minmax(0, 1fr)',
-      'default': 'minmax(0, 1fr)',
+    display: 'flex',
+    gap: 12,
+    height: 'max(520px, calc(100dvh - 240px))',
+    minWidth: 0,
+  },
+  aside: {
+    display: {
+      '@media (min-width: 768px)': 'flex',
+      'default': 'none',
     },
+    flexDirection: 'column',
+    flexShrink: 0,
+    gap: 8,
+    overflowY: 'auto',
+    width: 216,
   },
-  sidebar: {
+  panel: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    minWidth: 0,
+    overflow: 'hidden',
+  },
+  header: {
+    borderBottomColor: cssVar.colorBorderSecondary,
+    borderBottomStyle: 'solid',
+    borderBottomWidth: 1,
+    paddingBlock: 8,
+    paddingInline: 12,
+  },
+  historyButton: {
+    display: {
+      '@media (min-width: 768px)': 'none',
+      'default': 'inline-flex',
+    },
+    marginInlineStart: 'auto',
+  },
+  customDates: {
+    borderBottomColor: cssVar.colorBorderSecondary,
+    borderBottomStyle: 'solid',
+    borderBottomWidth: 1,
+    paddingBlock: 8,
+    paddingInline: 12,
+  },
+  scroller: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: 24,
+    minHeight: 0,
+    overflowY: 'auto',
+    padding: 16,
+  },
+  historyPanel: {
     display: 'flex',
     flexDirection: 'column',
     gap: 8,
+    minHeight: 0,
+  },
+  message: {
+    alignItems: 'flex-start',
+    display: 'flex',
+    gap: 12,
     minWidth: 0,
   },
-  threadRow: {
+  avatar: {
     alignItems: 'center',
-    borderRadius: cssVar.borderRadius,
-    display: 'flex',
-    gap: 6,
-    paddingBlock: 6,
-    paddingInline: 8,
-    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
-  },
-  threadActive: {
     backgroundColor: cssVar.colorFillSecondary,
+    borderRadius: 9999,
+    display: 'inline-flex',
+    flexShrink: 0,
+    height: 28,
+    justifyContent: 'center',
+    marginBlockStart: 2,
+    width: 28,
   },
-  threadButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 0,
-    color: cssVar.colorText,
-    cursor: 'pointer',
-    flexGrow: 1,
-    minWidth: 0,
-    padding: 0,
-    textAlign: 'start',
-  },
-  startersGrid: {
-    display: 'grid',
-    gap: 8,
-    gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
-  },
-  starterCard: {
+  welcomeAvatar: {
     alignItems: 'center',
-    backgroundColor: cssVar.colorFillTertiary,
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    color: cssVar.colorText,
-    cursor: 'pointer',
-    display: 'flex',
-    gap: 8,
-    justifyContent: 'space-between',
-    paddingBlock: 12,
-    paddingInline: 14,
-    textAlign: 'start',
+    backgroundColor: cssVar.colorFillSecondary,
+    borderRadius: 9999,
+    display: 'inline-flex',
+    height: 44,
+    justifyContent: 'center',
+    width: 44,
   },
-  pane: {
+  body: {
+    display: 'flex',
+    flex: '1',
+    flexDirection: 'column',
+    gap: 12,
+    minWidth: 0,
+  },
+  userRow: {
+    display: 'flex',
+    justifyContent: 'flex-end',
+  },
+  userBubble: {
+    maxWidth: '85%',
+    paddingBlock: 8,
+    paddingInline: 14,
+  },
+  welcome: {
+    alignItems: 'center',
     display: 'flex',
     flexDirection: 'column',
     gap: 16,
-    minHeight: 420,
+    marginBlock: 'auto',
+    marginInline: 'auto',
+    maxWidth: 520,
+    paddingBlock: 24,
+    textAlign: 'center',
+  },
+  welcomeText: {
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 4,
+  },
+  prompts: {
+    display: 'flex',
+    flexWrap: 'wrap',
+    gap: 8,
+    justifyContent: 'center',
+  },
+  composer: {
+    borderTopColor: cssVar.colorBorderSecondary,
+    borderTopStyle: 'solid',
+    borderTopWidth: 1,
+    display: 'flex',
+    flexDirection: 'column',
+    gap: 6,
+    padding: 12,
+  },
+  inputWrap: {
+    flex: '1',
     minWidth: 0,
-    padding: 16,
   },
 });
 
@@ -103,28 +199,297 @@ const tools: ManagerTool[] = [
   'members',
   'recommendations',
 ];
-type Answer = Awaited<ReturnType<typeof service.history>>[number];
+
+type HistoryItem = Awaited<ReturnType<typeof service.history>>[number];
+type ManagerProps = ReportProps & {
+  orgWide?: boolean;
+  teams?: { id: string; name: string }[];
+};
+
+const switchTeam = (
+  params: URLSearchParams,
+  setParams: ReturnType<typeof useSearchParams>[1],
+  teamId?: string,
+) => {
+  const next = new URLSearchParams(params);
+  if (teamId) next.set('teamId', teamId);
+  else next.delete('teamId');
+  next.delete('tool');
+  setParams(next);
+};
+
+const ContextPill = ({
+  orgWide,
+  teamId,
+  teams,
+}: {
+  orgWide: boolean;
+  teamId?: string;
+  teams: { id: string; name: string }[];
+}) => {
+  const { t } = useTranslation('orgReporting');
+  const [params, setParams] = useSearchParams();
+  const team = teamId ? teams.find((item) => item.id === teamId) : undefined;
+  const label = team
+    ? t('manager.context.team', { team: team.name })
+    : orgWide
+      ? t('manager.context.org')
+      : teams.length === 1
+        ? t('manager.context.team', { team: teams[0].name })
+        : t('manager.context.allTeams');
+  const changeTeam = (next?: string) => switchTeam(params, setParams, next);
+
+  if (!orgWide)
+    return (
+      <Tooltip title={t('manager.context.locked')}>
+        <Tag icon={<Icon icon={LockIcon} size={12} />} shape="round" size="large">
+          {label}
+        </Tag>
+      </Tooltip>
+    );
+
+  return (
+    <Flexbox horizontal align="center" gap={4}>
+      <DropdownMenu
+        placement="bottomLeft"
+        items={[
+          { key: 'org', label: t('manager.context.org'), onClick: () => changeTeam() },
+          { type: 'divider' },
+          ...teams.map((item) => ({
+            key: item.id,
+            label: item.name,
+            onClick: () => changeTeam(item.id),
+          })),
+        ]}
+      >
+        <Button
+          icon={<Icon icon={ChevronDownIcon} size={14} />}
+          iconPosition="end"
+          shape="round"
+          size="small"
+          variant="secondary"
+        >
+          {label}
+        </Button>
+      </DropdownMenu>
+      {teamId && (
+        <ActionIcon
+          icon={XIcon}
+          size="small"
+          title={t('manager.context.reset')}
+          onClick={() => changeTeam()}
+        />
+      )}
+    </Flexbox>
+  );
+};
+
+const RangeMenu = ({ range }: { range: ReportRange }) => {
+  const { i18n, t } = useTranslation('orgReporting');
+  return (
+    <DropdownMenu
+      placement="bottomLeft"
+      items={[
+        ...range.presets.map((preset) => ({
+          key: preset.preset,
+          label: t(`date.${preset.preset}`),
+          onClick: () => {
+            range.setShowCustom(false);
+            range.select(preset.from, preset.to);
+          },
+        })),
+        { type: 'divider' },
+        {
+          key: 'custom',
+          label: t('manager.customRange'),
+          onClick: () => range.setShowCustom(true),
+        },
+      ]}
+    >
+      <Button
+        icon={<Icon icon={CalendarDaysIcon} size={14} />}
+        size="small"
+        title={t('manager.range')}
+        variant="secondary"
+      >
+        {localDay(range.from, i18n.language)} – {localDay(range.to, i18n.language)}
+      </Button>
+    </DropdownMenu>
+  );
+};
+
+const ManagerHeader = ({
+  onHistory,
+  orgWide,
+  range,
+  teamId,
+  teams,
+}: {
+  onHistory?: () => void;
+  orgWide: boolean;
+  range: ReportRange;
+  teamId?: string;
+  teams: { id: string; name: string }[];
+}) => {
+  const { t } = useTranslation('orgReporting');
+  const matchesPreset = range.matchesPreset;
+  return (
+    <>
+      <Flexbox horizontal align="center" gap={8} wrap="wrap" {...stylex.props(styles.header)}>
+        <ContextPill orgWide={orgWide} teamId={teamId} teams={teams} />
+        <RangeMenu range={range} />
+        {onHistory && (
+          <span {...stylex.props(styles.historyButton)}>
+            <Button
+              icon={<Icon icon={MessagesSquareIcon} size={15} />}
+              size="small"
+              variant="ghost"
+              onClick={onHistory}
+            >
+              {t('manager.history')}
+            </Button>
+          </span>
+        )}
+      </Flexbox>
+      {(range.showCustom || !matchesPreset) && (
+        <Flexbox
+          horizontal
+          align="center"
+          gap={12}
+          wrap="wrap"
+          {...stylex.props(styles.customDates)}
+        >
+          <label>
+            {t('date.from')}
+            <Input
+              dir="ltr"
+              type="date"
+              value={range.from}
+              onChange={(event) => range.select(event.target.value, range.to)}
+            />
+          </label>
+          <label>
+            {t('date.to')}
+            <Input
+              dir="ltr"
+              type="date"
+              value={range.to}
+              onChange={(event) => range.select(range.from, event.target.value)}
+            />
+          </label>
+        </Flexbox>
+      )}
+    </>
+  );
+};
+
+const HistoryPanel = ({
+  activeId,
+  busy,
+  data,
+  error,
+  onDelete,
+  onNew,
+  onPick,
+  onRetry,
+}: {
+  activeId?: string;
+  busy: boolean;
+  data?: HistoryItem[];
+  error: boolean;
+  onDelete: (item: HistoryItem) => void;
+  onNew: () => void;
+  onPick: (item: HistoryItem) => void;
+  onRetry: () => Promise<unknown>;
+}) => {
+  const { i18n, t } = useTranslation('orgReporting');
+  return (
+    <div {...stylex.props(styles.historyPanel)}>
+      <Button block disabled={busy} icon={<Icon icon={PlusIcon} size={15} />} onClick={onNew}>
+        {t('manager.new')}
+      </Button>
+      <span className={orgStyles.hint} style={{ paddingInline: 8, paddingTop: 8 }}>
+        {t('manager.history')}
+      </span>
+      {error ? (
+        <Failure retry={onRetry} />
+      ) : !data ? (
+        <SkeletonBar height={40} width={180} />
+      ) : data.length === 0 ? (
+        <p className={orgStyles.hint} style={{ paddingInline: 8 }}>
+          {t('manager.empty')}
+        </p>
+      ) : (
+        <List
+          compact
+          selectable
+          activeKey={activeId ?? null}
+          items={data.map((item) => ({
+            actions: (
+              <ActionIcon
+                icon={Trash2Icon}
+                size="small"
+                title={t('manager.delete')}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onDelete(item);
+                }}
+              />
+            ),
+            description: relativeTime(item.createdAt, i18n.language),
+            key: item.id,
+            label: t(`prompt.${item.tool}`),
+          }))}
+          onClick={({ key }) => {
+            if (busy) return;
+            const item = data.find((row) => row.id === key);
+            if (item) onPick(item);
+          }}
+        />
+      )}
+    </div>
+  );
+};
 
 const ManagerSession = ({
-  query,
-  select,
+  orgId,
+  orgWide,
+  range,
+  teamId,
+  teams,
   unit,
 }: {
-  query: ReportQuery;
-  select: (from: string, to: string) => void;
+  orgId: string;
+  orgWide: boolean;
+  range: ReportRange;
+  teamId?: string;
+  teams: { id: string; name: string }[];
   unit?: CreditUnit;
 }) => {
-  const { t, i18n } = useTranslation('orgReporting');
+  const { t } = useTranslation('orgReporting');
+  const { t: tAico } = useTranslation('aico');
   const [searchParams] = useSearchParams();
-  const { from, to, ...scope } = query;
+  const { from, to } = range;
+  const query = useMemo<ReportQuery>(
+    () => (teamId ? { from, orgId, teamId, to } : { from, orgId, to }),
+    [from, orgId, teamId, to],
+  );
+  const scope = useMemo<ReportScope>(
+    () => (teamId ? { orgId, teamId } : { orgId }),
+    [orgId, teamId],
+  );
   const [question, setQuestion] = useState(() => (searchParams.get('q') ?? '').slice(0, 400));
   const [selected, setSelected] = useState<{
     id: string;
     narrative?: Awaited<ReturnType<typeof service.ask>>['narrative'];
+    question?: string;
   }>();
+  const [asked, setAsked] = useState<string>();
   const [busy, setBusy] = useState<ManagerTool | 'question'>();
   const [failure, setFailure] = useState<'unsupported' | 'failed' | 'limit'>();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const autoToolRan = useRef(false);
+  const scroller = useRef<HTMLDivElement>(null);
   const { data, error, revalidate } = useFetchReport('history', service.history, scope);
 
   // Auto-run an allowlisted starter tool when navigated from Overview's quick suggestions.
@@ -134,55 +499,63 @@ const ManagerSession = ({
     if (!tools.includes(initialTool as ManagerTool)) return;
     autoToolRan.current = true;
     const tool = initialTool as ManagerTool;
-    let active = true;
+    let alive = true;
     void (async () => {
-      await Promise.resolve();
-      if (!active) return;
+      const prompt = t(`prompt.${tool}`);
       setBusy(tool);
       setFailure(undefined);
+      setSelected(undefined);
+      setAsked(prompt);
       try {
         const result = await service.ask({ query, tool });
         await revalidate();
-        if (active) setSelected({ id: result.answerId, narrative: result.narrative });
+        if (alive)
+          setSelected({ id: result.answerId, narrative: result.narrative, question: prompt });
       } catch {
-        if (active) setFailure('failed');
+        if (alive) setFailure('failed');
       } finally {
-        if (active) setBusy(undefined);
+        if (alive) setBusy(undefined);
       }
     })();
     return () => {
-      active = false;
+      alive = false;
     };
-  }, [data, initialTool, query, revalidate]);
-
-  if (error) return <Failure retry={revalidate} />;
-  if (!data) return <SkeletonBar height={80} width={240} />;
+  }, [data, initialTool, query, revalidate, t]);
 
   // A tool result is only renderable while its thread is still in the
   // server-authorized history for these exact filters. Reread on every open.
-  const active = data.find(
+  const active = data?.find(
     (item) => item.id === selected?.id && item.from === from && item.to === to,
   );
+
+  useEffect(() => {
+    if (scroller.current) scroller.current.scrollTop = 0;
+  }, [active?.id, busy]);
+
   const ask = async (tool?: ManagerTool) => {
     if (busy) return;
+    const text = tool ? t(`prompt.${tool}`) : question.trim();
+    if (!tool && text.length < 2) return;
     setBusy(tool ?? 'question');
     setFailure(undefined);
+    setSelected(undefined);
+    setAsked(text);
     try {
       const result = await service.ask({
-        ...(tool ? { tool } : { question: question.trim() }),
+        ...(tool ? { tool } : { question: text }),
         query,
         threadId: active?.threadId,
       });
       await revalidate();
-      setSelected({ id: result.answerId, narrative: result.narrative });
+      setSelected({ id: result.answerId, narrative: result.narrative, question: text });
       if (!tool) setQuestion('');
-    } catch (error) {
+    } catch (cause) {
       setSelected(undefined);
-      const cause = error as { message?: string; data?: { code?: string } };
+      const error = cause as { message?: string; data?: { code?: string } };
       setFailure(
-        cause?.message === 'MANAGER_QUESTION_UNSUPPORTED'
+        error?.message === 'MANAGER_QUESTION_UNSUPPORTED'
           ? 'unsupported'
-          : cause?.data?.code === 'TOO_MANY_REQUESTS'
+          : error?.data?.code === 'TOO_MANY_REQUESTS'
             ? 'limit'
             : 'failed',
       );
@@ -190,227 +563,284 @@ const ManagerSession = ({
       setBusy(undefined);
     }
   };
-  const open = (answer: Answer) => {
+
+  const newChat = () => {
+    if (busy) return;
+    setSelected(undefined);
+    setAsked(undefined);
     setFailure(undefined);
-    setSelected({ id: answer.id });
-    select(answer.from, answer.to);
   };
-  const params = new URLSearchParams({ from, to });
-  if (scope.teamId) params.set('teamId', scope.teamId);
-  const source = workspacePath(
-    query.orgId,
-    active?.tool === 'recommendations' ? 'finance' : 'overview',
-    params.toString(),
+
+  const open = (item: HistoryItem) => {
+    if (busy) return;
+    setFailure(undefined);
+    setAsked(undefined);
+    setSelected({ id: item.id });
+    if (item.from !== from || item.to !== to) range.select(item.from, item.to);
+  };
+
+  const remove = (item: HistoryItem) => {
+    confirmModal({
+      cancelText: tAico('org.sweep.cancel'),
+      content: t('manager.confirm'),
+      okText: t('manager.delete'),
+      onOk: async () => {
+        try {
+          await service.forget({ ...scope, threadId: item.threadId });
+          if (active?.threadId === item.threadId) {
+            setSelected(undefined);
+            setAsked(undefined);
+          }
+          await revalidate();
+        } catch (cause) {
+          toastAicoError(cause, tAico, 'workspace.saveFailed');
+        }
+      },
+      title: t('manager.delete'),
+    });
+  };
+
+  const renderHistory = (close?: () => void) => (
+    <HistoryPanel
+      activeId={active?.id}
+      busy={Boolean(busy)}
+      data={data}
+      error={Boolean(error)}
+      onDelete={remove}
+      onRetry={revalidate}
+      onNew={() => {
+        newChat();
+        close?.();
+      }}
+      onPick={(item) => {
+        open(item);
+        close?.();
+      }}
+    />
   );
-  const primaryTools = tools.slice(0, 4);
-  const extraTools = tools.slice(4);
+
+  const sourceParams = active
+    ? new URLSearchParams({
+        from: active.from,
+        to: active.to,
+        ...(scope.teamId ? { teamId: scope.teamId } : {}),
+      })
+    : undefined;
+  const source =
+    active && sourceParams
+      ? workspacePath(
+          orgId,
+          active.tool === 'recommendations' ? 'finance' : 'overview',
+          sourceParams.toString(),
+        )
+      : '';
+  const sourceTo =
+    active?.tool === 'recommendations' && source ? `${source}&financeTab=recommendations` : source;
+
+  const questionText = selected?.question ?? asked;
+  const bubble = questionText ? (
+    <div {...stylex.props(styles.userRow)}>
+      <Block variant="filled" {...stylex.props(styles.userBubble)}>
+        <Text dir="auto">{questionText}</Text>
+      </Block>
+    </div>
+  ) : null;
+
+  const avatar = (
+    <span aria-hidden {...stylex.props(styles.avatar)}>
+      <Icon icon={SparklesIcon} size={15} />
+    </span>
+  );
 
   return (
     <div {...stylex.props(styles.shell)}>
-      <aside {...stylex.props(styles.sidebar)}>
-        <Button
-          block
-          icon={<Icon icon={PlusIcon} size={15} />}
-          onClick={() => {
-            setSelected(undefined);
-            setFailure(undefined);
-          }}
-        >
-          {t('manager.new')}
-        </Button>
-        <Text fontSize={12} style={{ paddingInline: 4, paddingTop: 4 }} type="secondary">
-          {t('manager.history')}
-        </Text>
-        {data.length === 0 ? (
-          <Text fontSize={12} style={{ paddingInline: 4 }} type="secondary">
-            {t('manager.empty')}
-          </Text>
-        ) : (
-          <Flexbox gap={4}>
-            {data.map((item) => {
-              const isCurrent = active?.id === item.id;
-              return (
-                <div
-                  key={item.id}
-                  {...stylex.props(styles.threadRow, isCurrent && styles.threadActive)}
-                >
-                  <button
-                    disabled={!!busy}
-                    type="button"
-                    {...stylex.props(styles.threadButton)}
-                    onClick={() => open(item)}
-                  >
-                    <Flexbox gap={2} style={{ minWidth: 0 }}>
-                      <Text ellipsis fontSize={13} strong={isCurrent}>
-                        {t(`prompt.${item.tool}`)}
-                      </Text>
-                      <Text fontSize={11} type="secondary">
-                        {localDay(item.from, i18n.language)} – {localDay(item.to, i18n.language)}
-                      </Text>
-                    </Flexbox>
-                  </button>
-                  <Action
-                    action={() => service.forget({ ...scope, threadId: item.threadId })}
-                    confirmation={t('manager.confirm')}
-                    refresh={revalidate}
-                  >
-                    {t('manager.delete')}
-                  </Action>
+      <aside {...stylex.props(styles.aside)}>{renderHistory()}</aside>
+
+      <Block variant="outlined" {...stylex.props(styles.panel)}>
+        <ManagerHeader
+          orgWide={orgWide}
+          range={range}
+          teamId={teamId}
+          teams={teams}
+          onHistory={() => setHistoryOpen(true)}
+        />
+
+        <div {...stylex.props(styles.scroller)} ref={scroller}>
+          {error ? (
+            <Failure retry={revalidate} />
+          ) : !data ? (
+            <SkeletonBar height={80} width={240} />
+          ) : active ? (
+            <>
+              {bubble}
+              <div {...stylex.props(styles.message)}>
+                {avatar}
+                <div {...stylex.props(styles.body)}>
+                  <Text strong fontSize={16}>
+                    {t(`prompt.${active.tool}`)}
+                  </Text>
+                  {selected?.narrative && (
+                    <Text>{t(`manager.narrative.${selected.narrative}`)}</Text>
+                  )}
+                  {active.tool === 'recommendations' ? (
+                    <OrgRecommendations {...scope} answerId={active.id} />
+                  ) : (
+                    <ReportView
+                      answerId={active.id}
+                      citation={active.revision}
+                      query={query}
+                      tool={active.tool}
+                      unit={unit}
+                    />
+                  )}
+                  <Flexbox horizontal align="center" gap={8} wrap="wrap">
+                    <Tag icon={<Icon icon={QuoteIcon} size={12} />} size="small">
+                      {t('manager.cite', { revision: active.revision.slice(0, 12) })}
+                    </Tag>
+                    <Link to={sourceTo}>{t('manager.source')}</Link>
+                  </Flexbox>
                 </div>
-              );
-            })}
-          </Flexbox>
-        )}
-      </aside>
-
-      <Block {...stylex.props(styles.pane)} variant="outlined">
-        <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
-          <Tag>
-            {t('manager.period', {
-              from: localDay(from, i18n.language),
-              to: localDay(to, i18n.language),
-            })}
-          </Tag>
-          {active && (
-            <Button
-              icon={<Icon icon={Trash2Icon} size={14} />}
-              size="small"
-              type="text"
-              onClick={() => setSelected(undefined)}
-            >
-              {t('manager.new')}
-            </Button>
-          )}
-        </Flexbox>
-
-        {failure && (
-          <Text role="alert" type="danger">
-            {t(`manager.${failure}`)}
-          </Text>
-        )}
-
-        {active ? (
-          <Flexbox gap={12} style={{ flex: 1 }}>
-            <Flexbox horizontal align="center" gap={8}>
-              <Icon icon={SparklesIcon} size={16} />
-              <Text strong fontSize={16}>
-                {t(`prompt.${active.tool}`)}
-              </Text>
-            </Flexbox>
-            {selected?.narrative && <Text>{t(`manager.narrative.${selected.narrative}`)}</Text>}
-            {active.tool === 'recommendations' ? (
-              <OrgRecommendations {...scope} answerId={active.id} />
-            ) : (
-              <ReportView
-                answerId={active.id}
-                citation={active.revision}
-                query={query}
-                tool={active.tool}
-                unit={unit}
-              />
-            )}
-            <Flexbox horizontal gap={12} wrap="wrap">
-              <Link
-                to={
-                  active.tool === 'recommendations'
-                    ? source + '&financeTab=recommendations'
-                    : source
-                }
-              >
-                {t('manager.source')}
-              </Link>
-            </Flexbox>
-          </Flexbox>
-        ) : (
-          <Flexbox gap={16} justify="center" style={{ flex: 1, paddingBlock: 16 }}>
-            <Flexbox align="center" gap={6}>
-              <Icon icon={SparklesIcon} size={22} />
-              <Text strong fontSize={16}>
-                {t('manager.title')}
-              </Text>
-              <Text fontSize={13} type="secondary">
-                {t('manager.hint')}
-              </Text>
-            </Flexbox>
-            <div {...stylex.props(styles.startersGrid)}>
-              {primaryTools.map((tool) => (
-                <button
-                  disabled={!!busy}
-                  key={tool}
-                  type="button"
-                  {...stylex.props(styles.starterCard)}
-                  onClick={() => void ask(tool)}
-                >
-                  <span>{t(`prompt.${tool}`)}</span>
-                  <Icon icon={ArrowUpRightIcon} size={14} />
-                </button>
-              ))}
+              </div>
+            </>
+          ) : busy ? (
+            <>
+              {bubble}
+              <div aria-busy {...stylex.props(styles.message)}>
+                {avatar}
+                <div {...stylex.props(styles.body)}>
+                  <span className={orgStyles.hint}>{t('manager.thinking')}</span>
+                  <Skeleton lines={3} type="text" />
+                </div>
+              </div>
+            </>
+          ) : failure ? (
+            <>
+              {bubble}
+              <div {...stylex.props(styles.message)}>
+                {avatar}
+                <div {...stylex.props(styles.body)}>
+                  <Text role="alert" type="danger">
+                    {t(`manager.${failure}`)}
+                  </Text>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div {...stylex.props(styles.welcome)}>
+              <span aria-hidden {...stylex.props(styles.welcomeAvatar)}>
+                <Icon icon={SparklesIcon} size={20} />
+              </span>
+              <div {...stylex.props(styles.welcomeText)}>
+                <h2 className={orgStyles.h2}>{t('manager.welcome')}</h2>
+                <p className={orgStyles.hint}>{t('manager.hint')}</p>
+              </div>
+              <div {...stylex.props(styles.prompts)}>
+                {tools.map((tool) => (
+                  <Button
+                    disabled={Boolean(busy)}
+                    key={tool}
+                    size="small"
+                    variant="secondary"
+                    onClick={() => void ask(tool)}
+                  >
+                    {t(`prompt.${tool}`)}
+                  </Button>
+                ))}
+              </div>
             </div>
-            <Flexbox horizontal gap={8} justify="center" wrap="wrap">
-              {extraTools.map((tool) => (
-                <Button
-                  disabled={!!busy}
-                  key={tool}
-                  loading={tool === busy}
-                  size="small"
-                  onClick={() => void ask(tool)}
-                >
-                  {t(`prompt.${tool}`)}
-                </Button>
-              ))}
-            </Flexbox>
-          </Flexbox>
-        )}
+          )}
+        </div>
 
         <form
+          {...stylex.props(styles.composer)}
           onSubmit={(event) => {
             event.preventDefault();
             if (question.trim().length >= 2) void ask();
           }}
         >
-          <Flexbox horizontal align="end" gap={8} wrap="wrap">
-            <Flexbox flex={1} style={{ minWidth: 200 }}>
-              <Input
+          <Flexbox horizontal align="end" gap={8}>
+            <div {...stylex.props(styles.inputWrap)}>
+              <TextArea
                 aria-label={t('manager.question')}
+                autoSize={{ maxRows: 5, minRows: 1 }}
                 dir="auto"
-                disabled={!!busy}
+                disabled={Boolean(busy)}
                 maxLength={400}
-                placeholder={t('manager.placeholder')}
+                placeholder={t('manager.input')}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                    event.preventDefault();
+                    if (!busy && question.trim().length >= 2) void ask();
+                  }
+                }}
               />
-            </Flexbox>
+            </div>
             <Button
-              disabled={!!busy || question.trim().length < 2}
+              aria-label={t('manager.send')}
+              disabled={Boolean(busy) || question.trim().length < 2}
               htmlType="submit"
               icon={<Icon icon={SendHorizontalIcon} size={15} />}
               loading={busy === 'question'}
-              type="default"
-            >
-              {t('manager.ask')}
-            </Button>
+              type="primary"
+            />
           </Flexbox>
+          <p className={orgStyles.hint}>{t('manager.readOnly')}</p>
         </form>
       </Block>
+
+      <Drawer
+        height="70%"
+        open={historyOpen}
+        placement="bottom"
+        title={t('manager.history')}
+        onClose={() => setHistoryOpen(false)}
+      >
+        {renderHistory(() => setHistoryOpen(false))}
+      </Drawer>
     </div>
   );
 };
 
-export const OrgAiManager = (scope: ReportProps) => {
-  const { t, ready } = useTranslation('orgReporting');
-  if (!ready) return <SkeletonBar height={80} width={220} />;
+const ManagerWorkspace = ({
+  orgId,
+  orgWide = false,
+  teamId,
+  teams = [],
+  unit,
+  zone,
+}: ManagerProps) => {
+  const { t } = useTranslation('orgReporting');
+  const range = useReportRange(zone);
+  if (!range.valid)
+    return (
+      <div {...stylex.props(styles.shell)}>
+        <Block variant="outlined" {...stylex.props(styles.panel)}>
+          <ManagerHeader orgWide={orgWide} range={range} teamId={teamId} teams={teams} />
+          <div {...stylex.props(styles.scroller)}>
+            <Text role="alert" type="danger">
+              {t('date.invalid')}
+            </Text>
+          </div>
+        </Block>
+      </div>
+    );
   return (
-    <Panel description={t('manager.hint')} title={t('manager.title')}>
-      <DateRange scope={scope}>
-        {(query, select) => (
-          <ManagerSession
-            key={JSON.stringify({ orgId: scope.orgId, teamId: scope.teamId })}
-            query={query}
-            select={select}
-            unit={scope.unit}
-          />
-        )}
-      </DateRange>
-    </Panel>
+    <ManagerSession
+      key={JSON.stringify({ orgId, teamId })}
+      orgId={orgId}
+      orgWide={orgWide}
+      range={range}
+      teamId={teamId}
+      teams={teams}
+      unit={unit}
+    />
   );
+};
+
+export const OrgAiManager = (scope: ManagerProps) => {
+  const { ready } = useTranslation('orgReporting');
+  if (!ready) return <SkeletonBar height={80} width={220} />;
+  return <ManagerWorkspace {...scope} />;
 };

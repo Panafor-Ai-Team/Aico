@@ -1,5 +1,4 @@
 import {
-  Block,
   Button,
   confirmModal,
   Flexbox,
@@ -10,6 +9,7 @@ import {
   Text,
   toast,
 } from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import { type ReactNode, useRef, useState } from 'react';
@@ -20,7 +20,6 @@ import {
   resolveAicoErrorMessage,
 } from '@/business/client/resolveAicoErrorMessage';
 import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
-import { aicoPanelStyles } from '@/features/AicoPanels';
 
 import {
   actionError,
@@ -31,21 +30,10 @@ import {
   formatCredit,
   parseAmount,
 } from './policy';
+import { orgStyles } from './styles';
 import type { Period } from './types';
 
 const styles = stylex.create({
-  kpi: {
-    display: 'flex',
-    flexDirection: 'column',
-    gap: 6,
-    minWidth: 0,
-    padding: 16,
-  },
-  kpiGrid: {
-    display: 'grid',
-    gap: 12,
-    gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))',
-  },
   mutedValue: {
     color: cssVar.colorTextTertiary,
     fontSize: 12,
@@ -109,37 +97,6 @@ export const DualCredit = ({
   );
 };
 
-export const KpiGrid = ({ children }: { children: ReactNode }) => (
-  <div {...stylex.props(styles.kpiGrid)}>{children}</div>
-);
-
-export const KpiCard = ({
-  label,
-  value,
-  sub,
-  footer,
-}: {
-  footer?: ReactNode;
-  label: ReactNode;
-  sub?: ReactNode;
-  value: ReactNode;
-}) => (
-  <Block {...stylex.props(styles.kpi)} variant="outlined">
-    <Text fontSize={12} type="secondary">
-      {label}
-    </Text>
-    <Text strong fontSize={22} style={{ lineHeight: 1.25 }}>
-      {value}
-    </Text>
-    {sub && <span {...stylex.props(styles.mutedValue)}>{sub}</span>}
-    {footer && (
-      <Flexbox style={{ marginTop: 'auto', paddingTop: 4 }} width="100%">
-        {footer}
-      </Flexbox>
-    )}
-  </Block>
-);
-
 export const BudgetBar = ({
   limit,
   used,
@@ -198,30 +155,31 @@ export const Panel = ({
   description,
   extra,
   children,
+  bleed,
+  className,
 }: {
+  bleed?: boolean;
   children: ReactNode;
+  className?: string;
   description?: ReactNode;
   extra?: ReactNode;
   title: ReactNode;
 }) => (
-  <Block className={aicoPanelStyles.section} variant="outlined">
-    <Flexbox gap={12} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-      <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
-        <Flexbox gap={2} style={{ minWidth: 0 }}>
-          <Text strong as="h2" fontSize={16} style={{ margin: 0 }}>
-            {title}
-          </Text>
-          {description && (
-            <Text fontSize={12} type="secondary">
-              {description}
-            </Text>
-          )}
-        </Flexbox>
-        {extra}
+  <Surface
+    bleed={bleed}
+    className={className ? `${orgStyles.surface} ${className}` : orgStyles.surface}
+    description={description ? <span className={orgStyles.hint}>{description}</span> : undefined}
+    extra={extra}
+    title={<span className={orgStyles.h2}>{title}</span>}
+  >
+    {bleed ? (
+      children
+    ) : (
+      <Flexbox gap={12} style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+        {children}
       </Flexbox>
-      {children}
-    </Flexbox>
-  </Block>
+    )}
+  </Surface>
 );
 
 export const PeriodInput = ({

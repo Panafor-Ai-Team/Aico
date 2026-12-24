@@ -1,10 +1,22 @@
-import { Button, Flexbox, Icon, Input, Select, Table, Tag, Text } from '@lobehub/ui';
+import {
+  Block,
+  Button,
+  Empty,
+  Flexbox,
+  Icon,
+  Input,
+  List,
+  Select,
+  Table,
+  Tag,
+  Text,
+} from '@lobehub/ui';
+import { type MetricItem, MetricStrip, Surface } from '@lobehub/ui/dashboard';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
 import {
   AlertTriangleIcon,
   CheckCircle2Icon,
-  CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   InboxIcon,
@@ -13,23 +25,14 @@ import {
   UsersIcon,
   WalletIcon,
 } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
-import { aicoPanelStyles } from '@/features/AicoPanels';
 import { OrgReport } from '@/features/OrgReporting';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
-import {
-  BudgetBar,
-  creditSummary,
-  Directory,
-  DualCredit,
-  KpiCard,
-  KpiGrid,
-  Panel,
-} from './Controls';
+import { BudgetBar, creditSummary, Directory, DualCredit, Panel } from './Controls';
 import {
   companionUnit,
   destinations,
@@ -40,66 +43,11 @@ import {
   teamFilterProps,
   workspacePath,
 } from './policy';
+import { orgStyles } from './styles';
 import type { Member, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 
 const styles = stylex.create({
-  attentionGrid: {
-    display: 'grid',
-    gap: 10,
-    gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))',
-  },
-  attentionItem: {
-    alignItems: 'center',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    color: cssVar.colorText,
-    display: 'flex',
-    gap: 10,
-    justifyContent: 'space-between',
-    paddingBlock: 10,
-    paddingInline: 12,
-    textDecoration: 'none',
-    backgroundColor: { 'default': cssVar.colorFillTertiary, ':hover': cssVar.colorFillSecondary },
-  },
-  stepRow: {
-    alignItems: 'center',
-    borderColor: cssVar.colorBorderSecondary,
-    borderRadius: cssVar.borderRadius,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    color: cssVar.colorText,
-    display: 'flex',
-    gap: 10,
-    justifyContent: 'space-between',
-    paddingBlock: 10,
-    paddingInline: 12,
-    textDecoration: 'none',
-    backgroundColor: { 'default': null, ':hover': cssVar.colorFillTertiary },
-  },
-  stepRowDone: {
-    opacity: 0.72,
-  },
-  stepBadge: {
-    alignItems: 'center',
-    borderColor: cssVar.colorBorder,
-    borderRadius: 999,
-    borderStyle: 'solid',
-    borderWidth: 1,
-    color: cssVar.colorTextSecondary,
-    display: 'inline-flex',
-    fontSize: 12,
-    height: 24,
-    justifyContent: 'center',
-    width: 24,
-  },
-  stepBadgeDone: {
-    backgroundColor: cssVar.colorSuccessBg,
-    borderColor: cssVar.colorSuccess,
-    color: cssVar.colorSuccess,
-  },
   bottomGrid: {
     display: 'grid',
     gap: 16,
@@ -285,16 +233,77 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     { label: t('workspace.askAi.q3'), tool: 'topics' },
   ];
 
+  const figure = (value: ReactNode, note?: ReactNode) => (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <span className={orgStyles.kpi}>{value}</span>
+      {note && <span className={orgStyles.hint}>{note}</span>}
+    </span>
+  );
+
+  const usedHint =
+    usedMicro === null
+      ? undefined
+      : allocatedMicro > 0
+        ? `${usedRatio.toLocaleString(i18n.language, { style: 'percent' })} · ${creditSummary(
+            usedMicro,
+            i18n.language,
+            altUnit,
+            12,
+          )}`
+        : creditSummary(usedMicro, i18n.language, altUnit, 12);
+
+  const kpis: MetricItem[] = [
+    data.manager && data.wallet !== null
+      ? {
+          label: t('org.stat.unallocated'),
+          value: figure(
+            creditSummary(data.wallet, i18n.language, unit, 16),
+            creditSummary(data.wallet, i18n.language, altUnit, 12),
+          ),
+        }
+      : {
+          label: t('workspace.capacity'),
+          value: figure(
+            teamCapRemaining === null
+              ? t('workspace.unlimited')
+              : creditSummary(teamCapRemaining, i18n.language, unit, 16),
+            teamCapRemaining === null
+              ? undefined
+              : creditSummary(teamCapRemaining, i18n.language, altUnit, 12),
+          ),
+        },
+    {
+      label: t('org.stat.allocated'),
+      value: figure(
+        creditSummary(allocatedMicro, i18n.language, unit, 16),
+        creditSummary(allocatedMicro, i18n.language, altUnit, 12),
+      ),
+    },
+    {
+      label: t('org.stat.used'),
+      value:
+        usedMicro === null
+          ? '—'
+          : figure(creditSummary(usedMicro, i18n.language, unit, 16), usedHint),
+    },
+    {
+      label: t('org.stat.members'),
+      value: figure(scopedMembers.length.toLocaleString(i18n.language), undefined),
+      hint: (
+        <span className={orgStyles.hint}>
+          {t('workspace.teamsCount', { count: scopedTeams.length })} ·{' '}
+          <Link to={link('members')}>{t('org.tabs.members')}</Link>
+        </span>
+      ),
+    },
+  ];
+
   return (
     <>
       <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
         <Flexbox gap={2}>
-          <Text strong as="h1" fontSize={20} style={{ margin: 0 }}>
-            {orgName}
-          </Text>
-          <Text fontSize={12} type="secondary">
-            {t('workspace.overviewSubtitle')}
-          </Text>
+          <span className={orgStyles.h1}>{orgName}</span>
+          <span className={orgStyles.hint}>{t('workspace.overviewSubtitle')}</span>
         </Flexbox>
         {teams.length > 1 && (
           <Select
@@ -311,71 +320,23 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         )}
       </Flexbox>
 
-      <KpiGrid>
-        {data.manager && data.wallet !== null ? (
-          <KpiCard
-            label={t('org.stat.unallocated')}
-            sub={creditSummary(data.wallet, i18n.language, altUnit, 12)}
-            value={creditSummary(data.wallet, i18n.language, unit, 18)}
-          />
-        ) : (
-          <KpiCard
-            label={t('workspace.capacity')}
-            sub={
-              teamCapRemaining === null
-                ? undefined
-                : creditSummary(teamCapRemaining, i18n.language, altUnit, 12)
-            }
-            value={
-              teamCapRemaining === null
-                ? t('workspace.unlimited')
-                : creditSummary(teamCapRemaining, i18n.language, unit, 18)
-            }
-          />
-        )}
-        <KpiCard
-          label={t('org.stat.allocated')}
-          sub={creditSummary(allocatedMicro, i18n.language, altUnit, 12)}
-          value={creditSummary(allocatedMicro, i18n.language, unit, 18)}
-        />
-        <KpiCard
-          label={t('org.stat.used')}
-          value={usedMicro === null ? '—' : creditSummary(usedMicro, i18n.language, unit, 18)}
-          sub={
-            usedMicro === null ? undefined : allocatedMicro > 0 ? (
-              <span style={{ alignItems: 'center', display: 'inline-flex', gap: 6 }}>
-                <span>{usedRatio.toLocaleString(i18n.language, { style: 'percent' })}</span>
-                <span>·</span>
-                {creditSummary(usedMicro, i18n.language, altUnit, 12)}
-              </span>
-            ) : (
-              creditSummary(usedMicro, i18n.language, altUnit, 12)
-            )
-          }
-        />
-        <KpiCard
-          label={t('org.stat.members')}
-          sub={t('workspace.teamsCount', { count: scopedTeams.length })}
-          value={scopedMembers.length.toLocaleString(i18n.language)}
-          footer={
-            <Link style={{ fontSize: 12 }} to={link('members')}>
-              {t('org.tabs.members')}
-            </Link>
-          }
-        />
-      </KpiGrid>
+      <MetricStrip items={kpis} variant="split" />
 
       {showSetup && (
-        <Panel
-          title={t('workspace.setup')}
-          description={t('workspace.setup.progress', {
-            done: completedSteps.toLocaleString(i18n.language),
-            total: setupSteps.length.toLocaleString(i18n.language),
-          })}
+        <Surface
+          title={<span className={orgStyles.h2}>{t('workspace.setup')}</span>}
+          description={
+            <span className={orgStyles.hint}>
+              {t('workspace.setup.progress', {
+                done: completedSteps.toLocaleString(i18n.language),
+                total: setupSteps.length.toLocaleString(i18n.language),
+              })}
+            </span>
+          }
           extra={
             <Button
               size="small"
-              type="text"
+              variant="ghost"
               onClick={() => {
                 setSetupDismissed(true);
                 try {
@@ -389,46 +350,31 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
             </Button>
           }
         >
-          <Flexbox gap={8}>
-            {setupSteps.map((step, index) => (
-              <Link
-                key={step.key}
-                to={step.to}
-                {...stylex.props(styles.stepRow, step.done && styles.stepRowDone)}
-              >
-                <Flexbox horizontal align="center" gap={10}>
-                  <span {...stylex.props(styles.stepBadge, step.done && styles.stepBadgeDone)}>
-                    {step.done ? (
-                      <Icon icon={CheckIcon} size={13} />
-                    ) : (
-                      (index + 1).toLocaleString(i18n.language)
-                    )}
-                  </span>
-                  <Text
-                    strong={!step.done}
-                    style={step.done ? { textDecoration: 'line-through' } : undefined}
-                    type={step.done ? 'secondary' : undefined}
-                  >
-                    {step.label}
-                  </Text>
-                </Flexbox>
-                <Icon icon={ChevronIcon} size={15} />
-              </Link>
-            ))}
-          </Flexbox>
-        </Panel>
+          <List
+            items={setupSteps.map((step, index) => ({
+              avatar: step.done ? (
+                <Icon color={cssVar.colorSuccess} icon={CheckCircle2Icon} size={22} />
+              ) : (
+                <span className={orgStyles.stepBadge}>
+                  {(index + 1).toLocaleString(i18n.language)}
+                </span>
+              ),
+              extra: step.done ? undefined : <Icon icon={ChevronIcon} size={15} />,
+              href: step.to,
+              key: step.key,
+              label: step.label,
+              style: step.done ? { opacity: 0.72 } : undefined,
+            }))}
+          />
+        </Surface>
       )}
 
       {destinations(data)['ai-manager'] && (
-        <Panel
-          description={t('workspace.askAiHint')}
-          title={
-            <Flexbox horizontal align="center" gap={6}>
-              <Icon icon={SparklesIcon} size={16} />
-              <span>{t('workspace.askAiTitle')}</span>
-            </Flexbox>
-          }
-        >
+        <Block gap={12} padding={16} variant="outlined">
+          <Flexbox horizontal align="baseline" gap={12} wrap="wrap">
+            <span className={orgStyles.h2}>{t('workspace.askAiTitle')}</span>
+            <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
+          </Flexbox>
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -441,6 +387,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
                   aria-label={t('workspace.askAiTitle')}
                   dir="auto"
                   placeholder={t('workspace.askAiPlaceholder')}
+                  prefix={<Icon icon={SparklesIcon} size={16} />}
                   value={aiPrompt}
                   onChange={(event) => setAiPrompt(event.target.value)}
                 />
@@ -448,7 +395,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
               <Button
                 htmlType="submit"
                 icon={<Icon icon={SendHorizontalIcon} size={15} />}
-                type="default"
+                type="primary"
               >
                 {t('workspace.ai')}
               </Button>
@@ -456,45 +403,36 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
           </form>
           <Flexbox horizontal gap={8} wrap="wrap">
             {aiQuickPrompts.map((item) => (
-              <Button
-                key={item.tool}
-                size="small"
-                type="default"
-                onClick={() => openAi({ tool: item.tool })}
-              >
+              <Button key={item.tool} size="small" onClick={() => openAi({ tool: item.tool })}>
                 {item.label}
               </Button>
             ))}
           </Flexbox>
-        </Panel>
+        </Block>
       )}
 
-      <Panel title={t('workspace.attention.title')}>
+      <Surface title={<span className={orgStyles.h2}>{t('workspace.attention.title')}</span>}>
         {attentionItems.length > 0 ? (
-          <div {...stylex.props(styles.attentionGrid)}>
-            {attentionItems.map((item) => (
-              <Link key={item.label} {...stylex.props(styles.attentionItem)} to={item.to}>
-                <Flexbox horizontal align="center" gap={10}>
-                  <Icon icon={item.icon} size={16} />
-                  <Text strong>{item.label}</Text>
-                </Flexbox>
-                <Icon icon={ChevronIcon} size={15} />
-              </Link>
-            ))}
-          </div>
+          <List
+            items={attentionItems.map((item) => ({
+              extra: <Icon icon={ChevronIcon} size={15} />,
+              href: item.to,
+              icon: item.icon,
+              key: item.label,
+              label: item.label,
+            }))}
+          />
         ) : (
-          <Flexbox horizontal align="center" gap={8}>
-            <Icon icon={CheckCircle2Icon} size={16} />
-            <Text type="secondary">{t('workspace.attention.allClear')}</Text>
-          </Flexbox>
+          <Empty icon={CheckCircle2Icon} title={t('workspace.attention.allClear')} />
         )}
-      </Panel>
+      </Surface>
 
       {data.reportingEnabled && (
         <OrgReport orgId={orgId} teamId={teamId} unit={unit} zone={data.zone ?? undefined} />
       )}
 
       <Panel
+        bleed
         description={t('workspace.limitsTableHint')}
         title={t('workspace.limitsTableTitle')}
         extra={
@@ -515,86 +453,87 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         }
       >
         {mobile ? (
-          <Directory
-            empty={t('workspace.emptyMembers')}
-            rows={filteredLimits}
-            render={(member: Member) => (
-              <Flexbox gap={6}>
-                <Flexbox horizontal align="center" justify="space-between">
-                  <Link to={link('members', member.id)}>{member.name}</Link>
-                  <Tag size="small">
-                    {(member.teamId && teamNames.get(member.teamId)) || t('org.unspecifiedTeam')}
-                  </Tag>
-                </Flexbox>
-                <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
-              </Flexbox>
-            )}
-          />
-        ) : (
-          <div className={aicoPanelStyles.tableScroll}>
-            <Table<Member>
-              dataSource={filteredLimits}
-              pagination={{ hideOnSinglePage: true, pageSize: 8, showSizeChanger: false }}
-              rowKey="id"
-              scroll={{ x: 760 }}
-              size="small"
-              columns={[
-                {
-                  key: 'member',
-                  title: t('org.member'),
-                  sorter: (a, b) => a.name.localeCompare(b.name),
-                  render: (_, member) => <Link to={link('members', member.id)}>{member.name}</Link>,
-                },
-                {
-                  key: 'team',
-                  title: t('org.team'),
-                  render: (_, member) => (
-                    <Text type="secondary">
+          <Flexbox gap={12} padding={16}>
+            <Directory
+              empty={t('workspace.emptyMembers')}
+              rows={filteredLimits}
+              render={(member: Member) => (
+                <Flexbox gap={6}>
+                  <Flexbox horizontal align="center" justify="space-between">
+                    <Link to={link('members', member.id)}>{member.name}</Link>
+                    <Tag size="small">
                       {(member.teamId && teamNames.get(member.teamId)) || t('org.unspecifiedTeam')}
-                    </Text>
-                  ),
-                },
-                {
-                  key: 'limit',
-                  title: t('org.columns.limit'),
-                  sorter: (a, b) => a.amount - b.amount,
-                  render: (_, member) => <DualCredit micro={member.amount} unit={unit} />,
-                },
-                {
-                  key: 'used',
-                  title: t('org.columns.used'),
-                  sorter: (a, b) => (a.spent ?? 0) - (b.spent ?? 0),
-                  render: (_, member) =>
-                    member.spent === null ? (
-                      <Text type="secondary">—</Text>
-                    ) : (
-                      <DualCredit micro={member.spent} unit={unit} />
-                    ),
-                },
-                {
-                  key: 'remaining',
-                  title: t('workspace.remaining'),
-                  sorter: (a, b) =>
-                    Math.max(0, a.amount - (a.spent ?? 0)) - Math.max(0, b.amount - (b.spent ?? 0)),
-                  render: (_, member) =>
-                    member.spent === null ? (
-                      <Text type="secondary">—</Text>
-                    ) : (
-                      <DualCredit micro={Math.max(0, member.amount - member.spent)} unit={unit} />
-                    ),
-                },
-                {
-                  key: 'renewal',
-                  title: t('workspace.renewal'),
-                  render: (_, member) => (
-                    <Text fontSize={12} type="secondary">
-                      {member.renewal ? localDate(member.renewal, i18n.language) : '—'}
-                    </Text>
-                  ),
-                },
-              ]}
+                    </Tag>
+                  </Flexbox>
+                  <BudgetBar limit={member.amount} unit={unit} used={member.spent} />
+                </Flexbox>
+              )}
             />
-          </div>
+          </Flexbox>
+        ) : (
+          <Table<Member>
+            className={orgStyles.table}
+            dataSource={filteredLimits}
+            pagination={{ hideOnSinglePage: true, pageSize: 8, showSizeChanger: false }}
+            rowKey="id"
+            scroll={{ x: 760 }}
+            size="small"
+            columns={[
+              {
+                key: 'member',
+                title: t('org.member'),
+                sorter: (a, b) => a.name.localeCompare(b.name),
+                render: (_, member) => <Link to={link('members', member.id)}>{member.name}</Link>,
+              },
+              {
+                key: 'team',
+                title: t('org.team'),
+                render: (_, member) => (
+                  <Text type="secondary">
+                    {(member.teamId && teamNames.get(member.teamId)) || t('org.unspecifiedTeam')}
+                  </Text>
+                ),
+              },
+              {
+                key: 'limit',
+                title: t('org.columns.limit'),
+                sorter: (a, b) => a.amount - b.amount,
+                render: (_, member) => <DualCredit micro={member.amount} unit={unit} />,
+              },
+              {
+                key: 'used',
+                title: t('org.columns.used'),
+                sorter: (a, b) => (a.spent ?? 0) - (b.spent ?? 0),
+                render: (_, member) =>
+                  member.spent === null ? (
+                    <Text type="secondary">—</Text>
+                  ) : (
+                    <DualCredit micro={member.spent} unit={unit} />
+                  ),
+              },
+              {
+                key: 'remaining',
+                title: t('workspace.remaining'),
+                sorter: (a, b) =>
+                  Math.max(0, a.amount - (a.spent ?? 0)) - Math.max(0, b.amount - (b.spent ?? 0)),
+                render: (_, member) =>
+                  member.spent === null ? (
+                    <Text type="secondary">—</Text>
+                  ) : (
+                    <DualCredit micro={Math.max(0, member.amount - member.spent)} unit={unit} />
+                  ),
+              },
+              {
+                key: 'renewal',
+                title: t('workspace.renewal'),
+                render: (_, member) => (
+                  <Text fontSize={12} type="secondary">
+                    {member.renewal ? localDate(member.renewal, i18n.language) : '—'}
+                  </Text>
+                ),
+              },
+            ]}
+          />
         )}
       </Panel>
 

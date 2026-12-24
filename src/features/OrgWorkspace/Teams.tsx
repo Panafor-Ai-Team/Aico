@@ -1,5 +1,6 @@
 import { Flexbox, Input, Select, Switch, Table, Text } from '@lobehub/ui';
-import { useState } from 'react';
+import { MetricStrip } from '@lobehub/ui/dashboard';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router';
 
@@ -18,8 +19,6 @@ import {
   Directory,
   DualCredit,
   Failure,
-  KpiCard,
-  KpiGrid,
   Panel,
   PeriodInput,
 } from './Controls';
@@ -33,6 +32,7 @@ import {
   parseSeats,
   workspacePath,
 } from './policy';
+import { orgStyles } from './styles';
 import type { Period, Team, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
 import { useWorkspaceTab, WorkspaceTabs } from './WorkspaceTabs';
@@ -44,32 +44,42 @@ const TeamSummary = ({ team, data }: TeamProps) => {
   const altUnit = companionUnit(unit);
   const { t, i18n } = useTranslation('aico');
   const count = data.members.filter((row) => row.teamId === team.id).length;
+  const figure = (value: ReactNode, note?: ReactNode) => (
+    <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0 }}>
+      <span className={orgStyles.kpi}>{value}</span>
+      {note && <span className={orgStyles.hint}>{note}</span>}
+    </span>
+  );
   return (
-    <KpiGrid>
-      <KpiCard
-        label={t('org.stat.members')}
-        sub={team.seats !== null ? `/ ${team.seats.toLocaleString(i18n.language)}` : undefined}
-        value={count.toLocaleString(i18n.language)}
-      />
-      <KpiCard
-        label={t('org.stat.allocated')}
-        sub={creditSummary(team.committed, i18n.language, altUnit)}
-        value={creditSummary(team.committed, i18n.language, unit)}
-      />
-      <KpiCard
-        label={t('workspace.capacity')}
-        sub={
-          team.cap === null
-            ? undefined
-            : creditSummary(team.cap - team.committed, i18n.language, altUnit)
-        }
-        value={
-          team.cap === null
-            ? t('workspace.unlimited')
-            : creditSummary(team.cap - team.committed, i18n.language, unit)
-        }
-      />
-    </KpiGrid>
+    <MetricStrip
+      size="small"
+      variant="split"
+      items={[
+        {
+          label: t('org.stat.members'),
+          value: figure(count.toLocaleString(i18n.language), undefined),
+          hint: team.seats !== null ? `/ ${team.seats.toLocaleString(i18n.language)}` : undefined,
+        },
+        {
+          label: t('org.stat.allocated'),
+          value: figure(
+            creditSummary(team.committed, i18n.language, unit),
+            creditSummary(team.committed, i18n.language, altUnit),
+          ),
+        },
+        {
+          label: t('workspace.capacity'),
+          value: figure(
+            team.cap === null
+              ? t('workspace.unlimited')
+              : creditSummary(team.cap - team.committed, i18n.language, unit),
+            team.cap === null
+              ? undefined
+              : creditSummary(team.cap - team.committed, i18n.language, altUnit),
+          ),
+        },
+      ]}
+    />
   );
 };
 
@@ -146,17 +156,26 @@ const TeamTable = ({
   );
   const remaining = (team: Team) => (team.cap === null ? Infinity : team.cap - team.committed);
   return (
-    <Panel title={t('org.tabs.teams')}>
-      <Input
-        aria-label={t('workspace.search')}
-        placeholder={t('workspace.search')}
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-      />
+    <Panel
+      bleed
+      title={t('org.tabs.teams')}
+      extra={
+        <Input
+          aria-label={t('workspace.search')}
+          placeholder={t('workspace.search')}
+          style={{ width: 220 }}
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      }
+    >
       {filtered.length === 0 ? (
-        <Text role="status">{t('workspace.noMatches')}</Text>
+        <Text role="status" style={{ padding: 16 }}>
+          {t('workspace.noMatches')}
+        </Text>
       ) : (
         <Table
+          className={orgStyles.table}
           dataSource={filtered}
           pagination={{ pageSize: 12, showSizeChanger: false }}
           rowKey="id"
@@ -422,9 +441,10 @@ export const TeamWorkspace = (props: TeamProps) => {
       {(data.manager || data.managedTeamIds.length > 1) && (
         <Link to={workspacePath(orgId, 'teams', search)}>{t('org.tabs.teams')}</Link>
       )}
-      <Panel title={team.name}>
-        <TeamSummary {...props} />
-      </Panel>
+      <Text strong as="h2" className={orgStyles.h2}>
+        {team.name}
+      </Text>
+      <TeamSummary {...props} />
       <WorkspaceTabs activeKey={active} items={tabs} onChange={setTab} />
       {active === 'report' && (
         <>

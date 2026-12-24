@@ -11,14 +11,10 @@ import { localDay, reportPreset, validRange } from './dates';
 
 export type ReportProps = ReportScope & { unit?: CreditUnit; zone?: string | null };
 
-export const DateRange = ({
-  scope: { unit: _unit, zone, ...scope },
-  children,
-}: {
-  children: (query: ReportQuery, select: (from: string, to: string) => void) => ReactNode;
-  scope: ReportProps;
-}) => {
-  const { i18n, t } = useTranslation('orgReporting');
+const presetKeys = ['week', 'month', 'previous', 'quarter'] as const;
+
+export const useReportRange = (zone?: string | null) => {
+  const { i18n } = useTranslation('orgReporting');
   const [params, setParams] = useSearchParams();
   const [showCustom, setShowCustom] = useState(false);
   const todayZone = zone || 'Asia/Tehran';
@@ -32,30 +28,45 @@ export const DateRange = ({
     setParams(next);
   };
   const valid = validRange(from, to);
-  const matchesPreset = (['week', 'month', 'previous', 'quarter'] as const).some((preset) => {
+  const presets = presetKeys.map((preset) => {
     const range = reportPreset(preset, i18n.language, todayZone);
-    return range.from === from && range.to === to;
+    return { from: range.from, preset, to: range.to };
   });
+  const matchesPreset = presets.some((preset) => preset.from === from && preset.to === to);
+  return { from, matchesPreset, presets, select, setShowCustom, showCustom, to, valid };
+};
+
+export type ReportRange = ReturnType<typeof useReportRange>;
+
+export const DateRange = ({
+  scope: { unit: _unit, zone, ...scope },
+  children,
+}: {
+  children: (query: ReportQuery, select: (from: string, to: string) => void) => ReactNode;
+  scope: ReportProps;
+}) => {
+  const { i18n, t } = useTranslation('orgReporting');
+  const { from, matchesPreset, presets, select, setShowCustom, showCustom, to, valid } =
+    useReportRange(zone);
 
   return (
     <Flexbox gap={12}>
       <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
         <Flexbox horizontal align="center" gap={6} wrap="wrap">
-          {(['week', 'month', 'previous', 'quarter'] as const).map((preset) => {
-            const range = reportPreset(preset, i18n.language, todayZone);
-            const active = range.from === from && range.to === to;
+          {presets.map((preset) => {
+            const active = preset.from === from && preset.to === to;
             return (
               <Button
                 aria-pressed={active}
-                key={preset}
+                key={preset.preset}
                 size="small"
                 type={active ? 'default' : 'text'}
                 onClick={() => {
                   setShowCustom(false);
-                  select(range.from, range.to);
+                  select(preset.from, preset.to);
                 }}
               >
-                {t(`date.${preset}`)}
+                {t(`date.${preset.preset}`)}
               </Button>
             );
           })}

@@ -1,7 +1,8 @@
 'use client';
 
-import { Block, Button, Flexbox, Text } from '@lobehub/ui';
-import * as stylex from '@stylexjs/stylex';
+import { Button, Flexbox, Progress, Text } from '@lobehub/ui';
+import { Surface } from '@lobehub/ui/dashboard';
+import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from 'react-router';
@@ -16,8 +17,7 @@ import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
 
 import { type CreditUnit, formatCredit } from './policy';
-
-const styles = stylex.create({ meter: { width: '100%', height: 12 } });
+import { orgStyles } from './styles';
 
 export default function MemberHome({
   children,
@@ -55,19 +55,20 @@ export default function MemberHome({
   return (
     <SettingContainer {...container}>
       <Flexbox className={aicoPanelStyles.page} gap={16}>
-        <Block className={aicoPanelStyles.section} variant="outlined">
+        <Surface
+          title={<span className={orgStyles.h2}>{t('org.myQuota')}</span>}
+          extra={
+            <Button
+              loading={isValidating}
+              size="small"
+              type="text"
+              onClick={() => void Promise.all([mutate(), onRefresh?.()]).catch(() => undefined)}
+            >
+              {t('org.quotaRefresh')}
+            </Button>
+          }
+        >
           <Flexbox aria-busy={isValidating} gap={16}>
-            <Flexbox horizontal align="center" gap={8} justify="space-between" wrap="wrap">
-              <Text strong fontSize={20}>
-                {t('org.myQuota')}
-              </Text>
-              <Button
-                loading={isValidating}
-                onClick={() => void Promise.all([mutate(), onRefresh?.()]).catch(() => undefined)}
-              >
-                {t('org.quotaRefresh')}
-              </Button>
-            </Flexbox>
             {error || !orgId ? (
               <Text role="alert">{t('org.quotaFailed')}</Text>
             ) : isLoading || !data ? (
@@ -93,11 +94,12 @@ export default function MemberHome({
                           }),
                         })}
                       </Text>
-                      <progress
+                      <Progress
                         aria-label={t('org.myQuota')}
-                        {...stylex.props(styles.meter)}
-                        max={100}
-                        value={data.percent}
+                        percent={data.percent}
+                        showInfo={false}
+                        strokeColor={cssVar.colorInfo}
+                        variant="inset"
                       />
                       {unit === 'usd' ? (
                         <bdi dir="ltr">
@@ -132,7 +134,7 @@ export default function MemberHome({
               </>
             )}
           </Flexbox>
-        </Block>
+        </Surface>
         {data && !error && children?.(status)}
       </Flexbox>
     </SettingContainer>

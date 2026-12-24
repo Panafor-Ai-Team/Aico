@@ -1,6 +1,8 @@
 import { Tabs } from '@lobehub/ui';
 import { useSearchParams } from 'react-router';
 
+import { orgStyles } from './styles';
+
 export const useWorkspaceTab = (
   name: 'membersTab' | 'teamTab' | 'financeTab' | 'settingsTab',
   fallback: string,
@@ -26,11 +28,12 @@ export const WorkspaceTabs = ({
   items: { key: string; label: string }[];
   onChange: (tab: string) => void;
 }) => (
-  <div style={{ overflowX: 'auto', minWidth: 0 }}>
+  <div className={orgStyles.tabsBar}>
     <Tabs
       activeKey={activeKey}
       items={items}
       style={{ minWidth: 'max-content' }}
+      variant="square"
       onChange={onChange}
     />
   </div>

@@ -94,7 +94,16 @@ const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) =>
       return <Assistants orgId={orgId} teamId={scope} />;
     }
     case 'ai-manager': {
-      return <AiManager orgId={orgId} teamId={scope} unit={unit} zone={data.zone ?? undefined} />;
+      return (
+        <AiManager
+          orgId={orgId}
+          orgWide={data.manager}
+          teamId={scope}
+          teams={data.teams.filter((row) => data.manager || data.managedTeamIds.includes(row.id))}
+          unit={unit}
+          zone={data.zone ?? undefined}
+        />
+      );
     }
     case 'finance': {
       return <Finance {...props} teamId={scope} />;
