@@ -4,7 +4,7 @@
 
 - **Active Task & Sub-step:** PANACHAT-295 · Horizontal organization tabs and token artwork · In Progress.
 - **Baseline:** feat/panachat-295-horizontal-panel from canary 747b4573ea. PR #1021 merged. PR #1024 covers preview infrastructure separately.
-- **Panel changes:** WorkspaceHeader, WorkspacePage, WorkspaceReport, WorkspaceSummary and OrgHoverPanel replace the section sidebar with horizontal links, shared reporting controls and a hoverable home panel. PiTokenIcon uses the original WebP. Web UI only. AI Manager server work remains separate.
+- **Panel changes:** WorkspaceHeader, WorkspacePage, WorkspaceReport, WorkspaceSummary and OrgHoverPanel replace the section sidebar with horizontal links, shared reporting controls and a hoverable home panel. PiTokenIcon uses the original WebP. This branch uses the existing canary AI Manager interface. Server work remains separate.
 - **Verification:** bun run check passed 134 tests across 19 files. Isolated Chromium checks with fixture data verified eight links on a single row, decoded artwork and hover and keyboard controls in both directions at 390, 768 and 1280 px.
 - **Previous organization work:**
 - **Done vs. Verified:**
