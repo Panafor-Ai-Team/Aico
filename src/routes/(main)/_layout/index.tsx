@@ -33,6 +33,7 @@ import { styles } from './style';
 
 const CloudBanner = dynamic(() => import('@/features/AlertBanner/CloudBanner'));
 const GlobalApprovalNotification = dynamic(() => import('@/features/GlobalApprovalNotification'));
+const PanayarCoachmark = dynamic(() => import('@/features/Home/PanayarCoachmark'));
 
 // The Electron shell (title bar, tab bridges, overlays, zoom HUD) lives in
 // index.desktop.tsx; only the auth recovery pair stays here so a desktop build
@@ -75,6 +76,7 @@ const Layout: FC = () => {
           <RegisterHotkeys />
           <CmdkLazy />
           <GlobalApprovalNotification />
+          <PanayarCoachmark />
         </Suspense>
       </WorkspaceContextSlot>
     </HotkeysProvider>

@@ -1,5 +1,23 @@
 # وضعیت پاناچت
 
+## Active Handoff — 2026-12-26 (`PANACHAT-310` · Conversational Panayar Onboarding & Workspace Coachmark)
+
+- **Active Task & Sub-step:** `PANACHAT-310` / `D-008` — Redesigned classic onboarding flow (`FullName → Interests → Panayar`) + Program UI Language step + real Panayar Inbox history persistence + right-sidebar RTL coachmark + real Marketplace/Skills/Composio recommendations on branch `feat/panayar-onboarding-step` (rebased onto `canary` at `33f2907460`, PR #1030, Issue #1029) — `در حال انجام` (CI re-run pending push; hidden 3rd Panayar wallet queued next in stacked PR).
+- **Done vs. Verified:**
+  - Fixed empty-input RTL direction (`getTextDirectionFromFirstStrong(value) ?? resolveAppDirection(i18n.language)` + `textAlign: 'start'`) in `InterestsStep` (`InterestsStep.tsx`, `InterestsStep.style.ts`, `InterestsStep.test.tsx`) and `PanayarStep` (`PanayarStep/index.tsx`, `PanayarStep/style.ts`, `PanayarStep/index.test.tsx`).
+  - Converted Step 2 (`src/features/Onboarding/steps/ResponseLanguageStep.tsx`, `ResponseLanguageStep.test.tsx`) to **Program / App UI Language** using `visibleLocaleOptions` (`fa-IR`, `en-US`, `fr-FR`) with immediate live `useGlobalStore.switchLocale` + `preloadLang`, while persisting `responseLanguage: ''` on Next to satisfy `commonStepsCompleted`.
+  - Streamlined Classic onboarding (`packages/types/src/user/onboarding.ts`, `src/features/Onboarding/Classic/{index,legacyStep}.{ts,tsx}`) to `CLASSIC_ONBOARDING_MAX_STEP = 3` (`FullName → Interests → Panayar`), remapping legacy steps `> 3` onto `PanayarStep`.
+  - Built conversational `PanayarStep` (`src/features/Onboarding/steps/PanayarStep/`):
+    - Persists the onboarding conversation into the user's real Inbox (`پانایار`) agent as a real Topic + ordered Messages (`persistConversation.ts`, `persistConversation.test.ts`), initializing the builtin inbox agent lazily when needed so clicking **پانایار** in the sidebar opens directly into the past onboarding chat.
+    - Strictly real recommendations (`recommendations.ts`, `PanayarPromptCard.tsx`): real Marketplace Agents via `interestsToCategoryHints` + `installMarketplaceAgents` + `refreshAgentList`, real workspace/builtin Skills toggled via `toggleInboxAgentDefaultPlugin`, and real Composio Connections via `COMPOSIO_APP_TYPES` + `useComposioOAuth` + `useComposioServerActions` (hidden when `enableComposio` is off).
+  - Fixed right-sidebar RTL Panayar anchor & arrow placement (`src/features/HomeSidebar/Body/Agent/List/AgentItem/index.tsx`, `InboxItem.tsx`, `src/features/Home/PanayarCoachmark/index.tsx`, `index.test.tsx`):
+    - Attached `data-panayar-target="sidebar-panayar"` on signed-in `AgentItem` (`slug === INBOX_SESSION_ID`) and linked directly to `AGENT_CHAT_TOPIC_URL(inboxId, inboxTopicId, false)` via one-shot `panayar-onboarding-topic-id-v1`.
+    - Added `ResizeObserver` + `MutationObserver` + right/left sidebar detection so RTL renders the callout card beside the right sidebar with a right-pointing arrow (`→`) straight into the circled `پانایار` row plus a direct **Open Panayar** button.
+  - Synced all `interests.sentence*`, `responseLanguage.app*`, and `panayar.*` i18n keys across `packages/locales/src/default/onboarding.ts` and `locales/{en-US,fa-IR,fr-FR,zh-CN}/onboarding.json` and dropped unused placeholder recommendation keys.
+  - **Verified locally:** `lobe-design/scripts/lint-lobe.mjs` (`0 FAIL, 0 WARN` across 8 modified UI/style files), static i18n key parity (`72` static `t()` keys across 4 JSON locales, `0 missing`, all 16 files `<= 1200` lines).
+  - **CI / Runtime:** Prior commit `af1e21440e` passed GitHub Actions **Type Check**, **Aico Tests**, and **PR Preview**; pushing updated commits for fresh CI verification (local `vitest` / `tsrs` unavailable on this Windows host without `node_modules`/`bun`).
+- **Exact Next Step:** Confirm green **Type Check** and **Aico Tests** on PR #1030, then implement the hidden capped 3rd Panayar fallback wallet (`panayar_wallets` migration + `AicoUsageLedgerModel` + `AicoManagedPolicy` + invisible client gate) on stacked branch `feat/panayar-hidden-wallet`.
+
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress
