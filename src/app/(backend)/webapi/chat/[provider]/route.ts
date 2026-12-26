@@ -1,5 +1,5 @@
 import { toLiveManagedModelId } from '@lobechat/business-const';
-import { REQUEST_TOPIC_ID_HEADER } from '@lobechat/const';
+import { REQUEST_AGENT_ID_HEADER, REQUEST_TOPIC_ID_HEADER } from '@lobechat/const';
 import { type ChatCompletionErrorPayload } from '@lobechat/model-runtime';
 import { AGENT_RUNTIME_ERROR_SET, awaitFirstResponseChunk } from '@lobechat/model-runtime';
 import { ChatErrorType } from '@lobechat/types';
@@ -22,6 +22,7 @@ import {
 import { getLedgerConfig } from '@/server/services/aico/ledger/config';
 import { getManagedChatPricingForPayload } from '@/server/services/aico/ledger/pricing';
 import { AicoManagedPolicy, AicoManagedPolicyError } from '@/server/services/aico/managedPolicy';
+import { isPanayarChatRequestEligible } from '@/server/services/aico/panayarWallet';
 import { resolveManagedPricingContext } from '@/server/services/aico/usageMultiplier';
 import { AicoOpenRouterKeyService } from '@/server/services/openrouter/keyService';
 import { type ChatStreamPayload } from '@/types/openai/chat';
@@ -293,10 +294,21 @@ export const POST = checkAuth(async (req: Request, { params, userId, serverDB })
       // Single policy boundary: `AicoManagedPolicy` resolves the funded
       // wallet/budget, runs the model allow-list check (assertModelAllowed),
       // and injects the managed key — no env/BYOK fallback.
+      // Panayar hidden-wallet eligibility is verified strictly from PostgreSQL
+      // (`topics` -> `agents.slug = 'inbox'` owned by `userId`), never trusted
+      // from client billing headers.
+      const topicIdHeader = req.headers.get(REQUEST_TOPIC_ID_HEADER) ?? undefined;
+      const agentIdHeader = req.headers.get(REQUEST_AGENT_ID_HEADER) ?? undefined;
+      const panayarEligible = await isPanayarChatRequestEligible(serverDB, userId, {
+        agentId: agentIdHeader,
+        topicId: topicIdHeader,
+      });
+
       const modelRuntime = await withSetupTimeout(
         initModelRuntimeForRequest(serverDB, userId, provider, {
           billingContext,
           modelId: data.model,
+          panayarEligible,
           workspaceId,
         }),
         'init-runtime',

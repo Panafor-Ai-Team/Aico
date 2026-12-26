@@ -6,6 +6,13 @@ export type AicoBillingContext =
   | { source: 'personal' }
   | { source: 'organization'; organizationId: string };
 
+/**
+ * Server-internal billing context. Includes the hidden `panayar` subsidy wallet
+ * which is NEVER accepted from client requests (`parseAicoBillingContext` always
+ * rejects `'panayar'`).
+ */
+export type InternalManagedBillingContext = AicoBillingContext | { source: 'panayar' };
+
 export const parseAicoBillingContext = (raw: unknown): AicoBillingContext => {
   if (!raw || typeof raw !== 'object') {
     throw new Error('BILLING_CONTEXT_REQUIRED');

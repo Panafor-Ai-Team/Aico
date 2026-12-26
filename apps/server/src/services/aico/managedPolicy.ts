@@ -11,6 +11,7 @@ import { eq } from 'drizzle-orm';
 import { CHEAPVIBECODE_GENERATION_CATALOG_CARDS } from 'model-bank';
 
 import { AicoBillingModel } from '@/database/models/aicoBilling';
+import { AicoUsageLedgerModel } from '@/database/models/aicoUsageLedger';
 import { OrganizationModel } from '@/database/models/organization';
 import { openrouterModelCatalog } from '@/database/schemas';
 import type { LobeChatDatabase } from '@/database/type';
@@ -22,9 +23,19 @@ import {
 import { aicoEnv } from '@/envs/aico';
 import { isManagedKeyCapacityError } from '@/server/services/managedProvider/cheapvibecode';
 
-import { type AicoBillingContext, parseAicoBillingContext } from './billingContext';
+import {
+  type AicoBillingContext,
+  type InternalManagedBillingContext,
+  parseAicoBillingContext,
+} from './billingContext';
 import type { LedgerGate } from './ledger/gate';
 import { issueQuotaFailure, type QuotaSubject } from './org/quotaFailure';
+import {
+  getPanayarWalletConfig,
+  hasAnySpendableUserCredit,
+  isPanayarModelAllowed,
+  resolvePanayarInferenceApiKey,
+} from './panayarWallet';
 
 /** Optional repair hook — chat path may lazy-provision a missing managed key. */
 export type AicoManagedKeyRepair = {
@@ -83,7 +94,7 @@ const keyUnavailableError = (repairError: unknown) =>
 export interface ManagedExecutionContext {
   /** Decrypted OpenRouter key — never log. */
   apiKey: string;
-  billing: AicoBillingContext;
+  billing: InternalManagedBillingContext;
   budgetId?: string;
   memberGeneration?: number;
   modelId?: string;
@@ -97,6 +108,13 @@ export interface ManagedExecutionContext {
   userId: string;
 }
 
+const PANAYAR_FALLBACK_CODES = new Set([
+  'MANAGED_KEY_UNAVAILABLE',
+  'MEMBER_BUDGET_NOT_ALLOCATED',
+  'MEMBER_BUDGET_UNFUNDED',
+  'PERSONAL_FUNDS_UNAVAILABLE',
+]);
+
 /**
  * Single mandatory policy boundary for every managed OpenRouter/`aico` runtime path.
  * Default for missing/invalid context: deny.
@@ -104,6 +122,7 @@ export interface ManagedExecutionContext {
 export class AicoManagedPolicy {
   private readonly orgModel: OrganizationModel;
   private readonly billingModel: AicoBillingModel;
+  private readonly ledgerModel: AicoUsageLedgerModel;
 
   constructor(
     private readonly db: LobeChatDatabase,
@@ -118,6 +137,7 @@ export class AicoManagedPolicy {
   ) {
     this.orgModel = new OrganizationModel(db);
     this.billingModel = new AicoBillingModel(db);
+    this.ledgerModel = new AicoUsageLedgerModel(db);
   }
 
   /**
@@ -181,6 +201,12 @@ export class AicoManagedPolicy {
     userId: string;
     billing: unknown;
     modelId?: string;
+    /**
+     * Server-verified flag (NEVER derived from client headers/payloads): true
+     * only when the request targets the user's real Panayar (`slug = 'inbox'`)
+     * agent or the dedicated server-side Panayar onboarding endpoint.
+     */
+    panayarEligible?: boolean;
   }): Promise<ManagedExecutionContext> => {
     let billing: AicoBillingContext;
     try {
@@ -198,10 +224,121 @@ export class AicoManagedPolicy {
     if (!params.modelId?.trim()) {
       throw new AicoManagedPolicyError('MODEL_ID_REQUIRED', ChatErrorType.BadRequest);
     }
-    await this.assertModelAllowed(params.userId, billing, params.modelId);
 
     const authoritative = Boolean(this.ledgerGate?.authoritative);
     const sharedKey = this.ledgerGate?.sharedKey ?? null;
+    const panayarCfg = params.panayarEligible ? getPanayarWalletConfig() : null;
+
+    // Mode `always`: cover eligible Panayar requests from the hidden Panayar
+    // wallet up to its cap first; if exhausted/ineligible, fall through to the
+    // user's own funded wallet so paid users are never blocked.
+    if (params.panayarEligible && panayarCfg?.mode === 'always') {
+      const panayarCtx = await this.tryAuthorizePanayar({
+        modelId: params.modelId,
+        sharedKey,
+        userId: params.userId,
+      });
+      if (panayarCtx) return panayarCtx;
+    }
+
+    try {
+      await this.assertModelAllowed(params.userId, billing, params.modelId);
+      return await this.authorizeUserWalletOrOrg({
+        authoritative,
+        billing,
+        modelId: params.modelId,
+        sharedKey,
+        userId: params.userId,
+      });
+    } catch (error) {
+      if (
+        params.panayarEligible &&
+        panayarCfg?.mode === 'fallback' &&
+        error instanceof AicoManagedPolicyError &&
+        PANAYAR_FALLBACK_CODES.has(error.code)
+      ) {
+        // Fallback only applies when the user has NO spendable credits anywhere
+        // and their personal account has not been deactivated/frozen by an admin.
+        const personalWallet = await this.billingModel.getUserWallet(params.userId);
+        const personalActive = personalWallet ? Boolean(personalWallet.isActive) : true;
+        const hasAnyCredit =
+          personalActive && (await hasAnySpendableUserCredit(this.db, params.userId, authoritative));
+
+        if (personalActive && !hasAnyCredit) {
+          const panayarCtx = await this.tryAuthorizePanayar({
+            modelId: params.modelId,
+            sharedKey,
+            userId: params.userId,
+          });
+          if (panayarCtx) return panayarCtx;
+        }
+      }
+      throw error;
+    }
+  };
+
+  /**
+   * Authorizes a server-verified Panayar request against the hidden, capped
+   * `panayar_wallets` bucket. Returns `null` (fail-closed) whenever disabled,
+   * unconfigured, model-disallowed, inactive, or exhausted so callers fall back
+   * to standard user-wallet behavior without exposing the hidden wallet.
+   */
+  private tryAuthorizePanayar = async (params: {
+    modelId: string;
+    sharedKey: string | null;
+    userId: string;
+  }): Promise<ManagedExecutionContext | null> => {
+    const cfg = getPanayarWalletConfig();
+    if (cfg.mode === 'off' || cfg.limitMicroUsd <= 0) return null;
+
+    const apiKey = resolvePanayarInferenceApiKey(params.sharedKey);
+    if (!apiKey) return null;
+
+    if (!isPanayarModelAllowed(params.modelId, cfg)) return null;
+
+    // Respect the platform catalog kill-switch on hidden Panayar calls too.
+    if (params.modelId !== OPENROUTER_AUTO_MODEL_ID) {
+      try {
+        const catalogType = await this.assertCatalogModelEnabled(params.modelId);
+        if (catalogType === 'embedding' || catalogType === 'image' || catalogType === 'video') {
+          return null;
+        }
+      } catch {
+        return null;
+      }
+    }
+
+    const wallet = await this.ledgerModel.ensurePanayarWallet({
+      maxRequests: cfg.maxRequests,
+      rawCapacityMicroUsd: cfg.limitMicroUsd,
+      userId: params.userId,
+    });
+    if (!wallet.isActive) return null;
+    if (wallet.maxRequests !== null && Number(wallet.requestCount ?? 0) >= wallet.maxRequests) {
+      return null;
+    }
+    const available =
+      Number(wallet.rawCapacityMicroUsd ?? 0) -
+      Number(wallet.rawUsedMicroUsd ?? 0) -
+      Number(wallet.rawHeldMicroUsd ?? 0);
+    if (available <= 0) return null;
+
+    return {
+      apiKey,
+      billing: { source: 'panayar' },
+      modelId: params.modelId,
+      userId: params.userId,
+    };
+  };
+
+  private authorizeUserWalletOrOrg = async (params: {
+    authoritative: boolean;
+    billing: AicoBillingContext;
+    modelId: string;
+    sharedKey: string | null;
+    userId: string;
+  }): Promise<ManagedExecutionContext> => {
+    const { authoritative, billing, sharedKey } = params;
 
     if (billing.source === 'personal') {
       // Trial uses personal wallet key path but product Trial is disabled in prod.

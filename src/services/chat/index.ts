@@ -37,7 +37,11 @@ import { resolveAgentConnectorActivation } from '@/helpers/toolEngineering/conne
 import { isUserMemoryAllowedByServer } from '@/helpers/userMemoryAvailability';
 import { oneShotRelay } from '@/services/llmRelay';
 import { getAgentStoreState } from '@/store/agent';
-import { agentChatConfigSelectors, agentSelectors } from '@/store/agent/selectors';
+import {
+  agentChatConfigSelectors,
+  agentSelectors,
+  builtinAgentSelectors,
+} from '@/store/agent/selectors';
 import { aiProviderSelectors, getAiInfraStoreState } from '@/store/aiInfra';
 import { getToolStoreState } from '@/store/tool';
 import { runtimeUninstalledBuiltinTools } from '@/store/tool/slices/builtin/projection';
@@ -484,7 +488,11 @@ class ChatService {
     // server can pick the personal vs org key (credits are never pooled).
     const { assertAicoBillingAllowsChat, refreshAicoBillingBalance } =
       await import('@/features/AicoBilling');
-    const aicoBilling = await assertAicoBillingAllowsChat(provider, options?.expectedPayer);
+    const inboxAgentId = builtinAgentSelectors.inboxAgentId(getAgentStoreState());
+    const isPanayarChat = Boolean(agentId && inboxAgentId && agentId === inboxAgentId);
+    const aicoBilling = await assertAicoBillingAllowsChat(provider, options?.expectedPayer, {
+      allowPanayarSubsidy: isPanayarChat,
+    });
     const requestBody = aicoBilling ? { ...payload, aicoBilling } : payload;
 
     const onFinish: FetchSSEOptions['onFinish'] | undefined = aicoBilling

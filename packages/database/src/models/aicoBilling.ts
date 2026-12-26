@@ -696,7 +696,7 @@ export class AicoBillingModel {
       })
       .from(usageLogs)
       .leftJoin(usageHolds, eq(usageHolds.id, usageLogs.holdId))
-      .where(eq(usageLogs.userId, userId))
+      .where(and(eq(usageLogs.userId, userId), ne(usageLogs.billingSource, 'panayar')))
       .orderBy(desc(usageLogs.createdAt))
       .limit(limit);
   };

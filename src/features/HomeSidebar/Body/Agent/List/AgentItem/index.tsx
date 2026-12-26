@@ -1,3 +1,4 @@
+import { AGENT_CHAT_TOPIC_URL, INBOX_SESSION_ID } from '@lobechat/const';
 import type { SidebarAgentItem } from '@lobechat/types';
 import { agentDisplayName, agentSecondaryDisplayName } from '@lobechat/types';
 import { ActionIcon, Spin } from '@lobehub/ui';
@@ -19,6 +20,11 @@ import {
   useLazyMenuItems,
   usePublishMenuItems,
 } from '@/features/NavPanel/components/useLazyMenuItems';
+import {
+  clearPanayarOnboardingTopicId,
+  peekPanayarHandoff,
+  peekPanayarOnboardingTopicId,
+} from '@/features/Onboarding/steps/PanayarStep/handoff';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { useChatStore } from '@/store/chat';
@@ -274,6 +280,52 @@ const AgentItemBody = memo<AgentItemBodyProps>(
       [dropdownMenu, id, showVisibilityLock],
     );
 
+    const isInbox = slug === INBOX_SESSION_ID;
+    const handleLinkClick = useCallback(() => {
+      if (isInbox) clearPanayarOnboardingTopicId();
+      onNavigate?.();
+    }, [isInbox, onNavigate]);
+
+    const linkNode = (
+      <WorkspaceLink
+        aria-label={displayTitle}
+        to={agentUrl}
+        onClick={handleLinkClick}
+        // The link, not NavItem, takes the keyboard focus; see `lazyActions`.
+        onFocus={arm}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={rowHover.onMouseLeave}
+        onPointerEnter={arm}
+      >
+        <NavItem
+          actions={lazyActions(renderActions)}
+          className={className}
+          contextMenuItems={dropdownMenu}
+          disabled={isUpdating}
+          draggable={!isUpdating}
+          extra={pinIcon}
+          icon={avatarIcon}
+          key={id}
+          style={style}
+          title={
+            roleTag ? (
+              <>
+                {displayTitle}
+                <span style={{ fontSize: 12, marginInlineStart: 6, opacity: 0.6 }}>
+                  {roleTag}
+                </span>
+              </>
+            ) : (
+              displayTitle
+            )
+          }
+          onDoubleClick={handleDoubleClick}
+          onDragEnd={handleDragEnd}
+          onDragStart={handleDragStart}
+        />
+      </WorkspaceLink>
+    );
+
     return (
       <>
         {armed && (
@@ -290,43 +342,7 @@ const AgentItemBody = memo<AgentItemBodyProps>(
             visibility={visibility}
           />
         )}
-        <WorkspaceLink
-          aria-label={displayTitle}
-          to={agentUrl}
-          onClick={onNavigate}
-          // The link, not NavItem, takes the keyboard focus; see `lazyActions`.
-          onFocus={arm}
-          onMouseEnter={handleMouseEnter}
-          onMouseLeave={rowHover.onMouseLeave}
-          onPointerEnter={arm}
-        >
-          <NavItem
-            actions={lazyActions(renderActions)}
-            className={className}
-            contextMenuItems={dropdownMenu}
-            disabled={isUpdating}
-            draggable={!isUpdating}
-            extra={pinIcon}
-            icon={avatarIcon}
-            key={id}
-            style={style}
-            title={
-              roleTag ? (
-                <>
-                  {displayTitle}
-                  <span style={{ fontSize: 12, marginInlineStart: 6, opacity: 0.6 }}>
-                    {roleTag}
-                  </span>
-                </>
-              ) : (
-                displayTitle
-              )
-            }
-            onDoubleClick={handleDoubleClick}
-            onDragEnd={handleDragEnd}
-            onDragStart={handleDragStart}
-          />
-        </WorkspaceLink>
+        {isInbox ? <div data-panayar-target={'sidebar-panayar'}>{linkNode}</div> : linkNode}
       </>
     );
   },
@@ -342,7 +358,14 @@ AgentItemBody.displayName = 'AgentItemBody';
  * `useNavigate`, which re-renders on every navigation.
  */
 const AgentItem = memo<AgentItemProps>((props) => {
-  const agentUrl = usePreservedAgentUrl(props.item.id);
+  const preservedUrl = usePreservedAgentUrl(props.item.id);
+  const inboxTopicId =
+    props.item.slug === INBOX_SESSION_ID
+      ? (peekPanayarOnboardingTopicId() ?? peekPanayarHandoff()?.inboxTopicId)
+      : undefined;
+  const agentUrl = inboxTopicId
+    ? AGENT_CHAT_TOPIC_URL(props.item.id, inboxTopicId, false)
+    : preservedUrl;
   return <AgentItemBody agentUrl={agentUrl} {...props} />;
 });
 

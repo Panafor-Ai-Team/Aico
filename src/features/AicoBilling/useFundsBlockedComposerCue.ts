@@ -17,8 +17,8 @@ import { useAicoBillingChatGate } from './useAicoBillingChatGate';
  * is unlocked (`?poolVade=1`, typed code `poolvade`, or prior localStorage).
  * Does not restart while already playing.
  */
-export const useFundsBlockedComposerCue = () => {
-  const { blocked } = useAicoBillingChatGate();
+export const useFundsBlockedComposerCue = (agentId?: string) => {
+  const { blocked } = useAicoBillingChatGate(agentId);
   const soundEnabled = useFundsBlockedSoundEnabled();
   const previousLengthRef = useRef(0);
   const codeSequenceRef = useRef(INITIAL_FUNDS_BLOCKED_SOUND_CODE_SEQUENCE);

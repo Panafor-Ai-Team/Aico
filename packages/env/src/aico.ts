@@ -177,6 +177,38 @@ declare global {
       AICO_ORG_USAGE_ATTRIBUTION?: string;
       AICO_ORG_WORKSPACE?: string;
       /**
+       * Optional dedicated upstream inference key for the hidden Panayar wallet.
+       * When unset, falls back to `AICO_SHARED_INFERENCE_API_KEY`. Never expose to clients.
+       */
+      AICO_PANAYAR_INFERENCE_API_KEY?: string;
+      /**
+       * Optional comma-separated model allow-list for the hidden Panayar wallet.
+       * Empty allows any enabled catalog chat model within the Panayar cap.
+       */
+      AICO_PANAYAR_WALLET_ALLOWED_MODELS?: string;
+      /**
+       * Per-user raw micro-USD cap for the hidden Panayar wallet.
+       * Default 100,000 ($0.10 raw). Set to 0 to disable grants.
+       */
+      AICO_PANAYAR_WALLET_LIMIT_MICRO_USD?: string;
+      /**
+       * Max output tokens enforced per Panayar-subsidized chat request so one turn
+       * cannot drain the hidden wallet cap. Default 2048.
+       */
+      AICO_PANAYAR_WALLET_MAX_OUTPUT_TOKENS?: string;
+      /**
+       * Maximum total requests per user on the hidden Panayar wallet.
+       * Default 20. Set to 0 for micro-USD cap only.
+       */
+      AICO_PANAYAR_WALLET_MAX_REQUESTS?: string;
+      /**
+       * Hidden 3rd Panayar-only wallet mode:
+       * - `off`: disabled
+       * - `fallback` (default): covers Panayar only when the user has no spendable credits
+       * - `always`: covers Panayar up to the hidden cap even for funded users
+       */
+      AICO_PANAYAR_WALLET_MODE?: string;
+      /**
        * Reconcile's wallet and org ledger checks look at transactions from this
        * instant on; older rows are summarised, not re-checked. For history that
        * can no longer be repaired (breaks that a past bug wrote and that new
@@ -291,6 +323,21 @@ export const getAicoConfig = () => {
       AICO_ORG_TEAM_ARCHIVE: z.boolean().default(false),
       AICO_ORG_USAGE_ATTRIBUTION: z.boolean().default(false),
       AICO_ORG_WORKSPACE: z.boolean().default(false),
+      AICO_PANAYAR_INFERENCE_API_KEY: z.string().optional(),
+      AICO_PANAYAR_WALLET_ALLOWED_MODELS: z.string().optional(),
+      AICO_PANAYAR_WALLET_LIMIT_MICRO_USD: z.coerce
+        .number()
+        .int()
+        .nonnegative()
+        .default(100_000),
+      AICO_PANAYAR_WALLET_MAX_OUTPUT_TOKENS: z.coerce
+        .number()
+        .int()
+        .min(256)
+        .max(32_000)
+        .default(2048),
+      AICO_PANAYAR_WALLET_MAX_REQUESTS: z.coerce.number().int().nonnegative().default(20),
+      AICO_PANAYAR_WALLET_MODE: z.enum(['off', 'fallback', 'always']).default('fallback'),
       AICO_BILLING_LEDGER_MODE: z.enum(['off', 'shadow', 'enforce']).default('off'),
       AICO_CONTROL_PLANE_SERVICE_TOKEN: z.string().optional(),
       AICO_CONTROL_PLANE_URL: z.string().url().optional(),
@@ -367,6 +414,15 @@ export const getAicoConfig = () => {
       AICO_ORG_TEAM_ARCHIVE: process.env.AICO_ORG_TEAM_ARCHIVE === '1',
       AICO_ORG_USAGE_ATTRIBUTION: process.env.AICO_ORG_USAGE_ATTRIBUTION === '1',
       AICO_ORG_WORKSPACE: process.env.AICO_ORG_WORKSPACE === '1',
+      AICO_PANAYAR_INFERENCE_API_KEY: process.env.AICO_PANAYAR_INFERENCE_API_KEY || undefined,
+      AICO_PANAYAR_WALLET_ALLOWED_MODELS:
+        process.env.AICO_PANAYAR_WALLET_ALLOWED_MODELS || undefined,
+      AICO_PANAYAR_WALLET_LIMIT_MICRO_USD:
+        process.env.AICO_PANAYAR_WALLET_LIMIT_MICRO_USD || undefined,
+      AICO_PANAYAR_WALLET_MAX_OUTPUT_TOKENS:
+        process.env.AICO_PANAYAR_WALLET_MAX_OUTPUT_TOKENS || undefined,
+      AICO_PANAYAR_WALLET_MAX_REQUESTS: process.env.AICO_PANAYAR_WALLET_MAX_REQUESTS || undefined,
+      AICO_PANAYAR_WALLET_MODE: process.env.AICO_PANAYAR_WALLET_MODE || 'fallback',
       AICO_BILLING_LEDGER_MODE: process.env.AICO_BILLING_LEDGER_MODE || 'off',
       AICO_CONTROL_PLANE_SERVICE_TOKEN: process.env.AICO_CONTROL_PLANE_SERVICE_TOKEN,
       AICO_CONTROL_PLANE_URL: process.env.AICO_CONTROL_PLANE_URL,

@@ -51,6 +51,7 @@ const prefixes = {
   organizationTeams: 'oteam',
   organizations: 'org',
   orSyncRuns: 'orsr',
+  panayarWallets: 'pwlt',
   platformAdmins: 'padm',
   platformAdminSessions: 'opsess',
   platformAdminUsers: 'opusr',

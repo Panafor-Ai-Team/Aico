@@ -178,4 +178,20 @@ describe('assertAicoBillingAllowsChat', () => {
 
     await expect(assertAicoBillingAllowsChat('aico')).resolves.toEqual({ source: 'personal' });
   });
+
+  it('allows 0-credit Panayar chat only when allowPanayarSubsidy and panayarSubsidyAvailable are both true', async () => {
+    setAicoBillingContext({ source: 'personal' });
+    getMyBillingSources.mockResolvedValue({
+      ...fundedSources,
+      panayarSubsidyAvailable: true,
+    });
+
+    // Ordinary non-Panayar chat stays blocked
+    await expect(assertAicoBillingAllowsChat('aico')).rejects.toThrow('PERSONAL_FUNDS_UNAVAILABLE');
+
+    // Panayar chat passes silently while keeping standard billing context shape
+    await expect(
+      assertAicoBillingAllowsChat('aico', undefined, { allowPanayarSubsidy: true }),
+    ).resolves.toEqual({ source: 'personal' });
+  });
 });

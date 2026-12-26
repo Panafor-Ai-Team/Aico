@@ -588,6 +588,8 @@ export const initModelRuntimeFromDB = async (
     modelId?: string;
     orgAssistant?: OrgAssistantContext;
     orgTurnId?: string;
+    /** Server-verified Panayar Inbox / onboarding eligibility (never from client payload). */
+    panayarEligible?: boolean;
     videoTaskId?: string;
   },
 ): Promise<ModelRuntime> => {
@@ -660,6 +662,7 @@ export const initModelRuntimeFromDB = async (
     const authorized = await policy.authorize({
       billing: options.billingContext,
       modelId: options.modelId,
+      panayarEligible: options.panayarEligible,
       userId,
     });
     trialRequestReserved = authorized.trialRequestReserved === true;

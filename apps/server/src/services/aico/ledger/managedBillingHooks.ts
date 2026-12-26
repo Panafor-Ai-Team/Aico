@@ -17,6 +17,7 @@ import { aicoEnv } from '@/envs/aico';
 
 import { AicoManagedPolicyError, type ManagedExecutionContext } from '../managedPolicy';
 import { linkOrganizationTurn } from '../org/usageTurnLinks';
+import { getPanayarWalletConfig } from '../panayarWallet';
 import { sendSecurityAlert } from '../securityAlert';
 import { getCachedUsageMultiplierBp } from '../usageMultiplier';
 import { getLedgerConfig, type LedgerConfig } from './config';
@@ -125,6 +126,7 @@ export const createManagedBillingHooks = (params: {
   videoTaskId?: string;
 }): ModelRuntimeHooks | undefined => {
   const { authorized, db, gate } = params;
+  const isPanayar = authorized.billing.source === 'panayar';
   const captureAttribution =
     authorized.billing.source === 'organization' && aicoEnv.AICO_ORG_USAGE_ATTRIBUTION;
   const { orgAssistant } = params;
@@ -138,7 +140,9 @@ export const createManagedBillingHooks = (params: {
       authorized.orgMemberId !== orgAssistant.memberId)
   )
     throw new Error('ASSISTANT_UNAVAILABLE');
-  if (gate.mode === 'off')
+  // Hidden Panayar wallets have no per-user upstream key brake, so their holds
+  // MUST ALWAYS be enforced even when the global ledger mode is `off` or `shadow`.
+  if (!isPanayar && gate.mode === 'off')
     return captureAttribution
       ? createProviderUsageHooks(db, authorized, params.videoTaskId)
       : undefined;
@@ -152,9 +156,10 @@ export const createManagedBillingHooks = (params: {
     ...params.deps,
   };
   const { config: cfg, ledger } = deps;
-  const enforce = gate.mode === 'enforce';
+  const enforce = isPanayar || gate.mode === 'enforce';
   const isOrg = authorized.billing.source === 'organization';
-  const billingSource = isOrg ? 'organization' : 'personal';
+  const billingSource = isPanayar ? 'panayar' : isOrg ? 'organization' : 'personal';
+  const panayarMaxOutputTokens = isPanayar ? getPanayarWalletConfig().maxOutputTokens : null;
   const handles = new WeakMap<object, Handle>();
 
   const isUncapped = (rates: ManagedModelRates | null) =>
@@ -168,6 +173,7 @@ export const createManagedBillingHooks = (params: {
     });
 
   const subject = (): HoldSubject => {
+    if (isPanayar) return { type: 'panayar', userId: authorized.userId };
     if (!isOrg) return { type: 'wallet', userId: authorized.userId };
     if (!authorized.budgetId || !authorized.orgId || !authorized.orgMemberId) {
       throw policyError('MEMBER_BUDGET_NOT_ALLOCATED');
@@ -217,6 +223,10 @@ export const createManagedBillingHooks = (params: {
       }
       case 'renewal_blocked': {
         return policyError('MEMBER_BUDGET_RENEWAL_BLOCKED');
+      }
+      case 'request_limit': {
+        // Keep the hidden Panayar wallet invisible: surface standard funds error.
+        return policyError('PERSONAL_FUNDS_UNAVAILABLE');
       }
     }
   };
@@ -302,7 +312,7 @@ export const createManagedBillingHooks = (params: {
         billingSource,
         estInputTokens: estInput,
         holdRawMicroUsd: holdRaw,
-        maxOpenHolds: cfg.maxOpenHolds,
+        maxOpenHolds: isPanayar ? 1 : cfg.maxOpenHolds,
         maxOutputTokens: maxOutput,
         modelId,
         modelMultiplierBp: rates.modelBp,
@@ -555,10 +565,17 @@ export const createManagedBillingHooks = (params: {
         let maxOutput = 0;
         const uncapped = isUncapped(rates);
         if (rates) {
+          const requestedMax =
+            panayarMaxOutputTokens !== null
+              ? Math.min(payload.max_tokens ?? panayarMaxOutputTokens, panayarMaxOutputTokens)
+              : payload.max_tokens;
           const sentMax = resolveMaxOutputTokens({
-            defaultMax: cfg.defaultMaxOutputTokens,
+            defaultMax:
+              panayarMaxOutputTokens !== null
+                ? Math.min(cfg.defaultMaxOutputTokens, panayarMaxOutputTokens)
+                : cfg.defaultMaxOutputTokens,
             modelMax: rates.maxOutputTokens,
-            requested: payload.max_tokens,
+            requested: requestedMax,
           });
           payload.max_tokens = sentMax;
           maxOutput = holdOutputFor(rates, sentMax);
@@ -586,6 +603,7 @@ export const createManagedBillingHooks = (params: {
     beforeCreateVideo: async (payload) => notMetered('video', payload.model),
 
     beforeEmbeddings: async (payload) => {
+      if (isPanayar) throw policyError('PERSONAL_FUNDS_UNAVAILABLE');
       const rates = await deps.rates.model(db, payload.model).catch((error) => {
         if (enforce) throw policyError('PLATFORM_CAPACITY_EXHAUSTED:ledger_error');
         console.warn('[aico-ledger] pricing lookup failed', (error as Error)?.message);
@@ -605,6 +623,7 @@ export const createManagedBillingHooks = (params: {
     },
 
     beforeGenerateObject: async (payload) => {
+      if (isPanayar) throw policyError('PERSONAL_FUNDS_UNAVAILABLE');
       // Priced like chat so an auto id resolves to its routed (or dearest) model.
       const priced = await deps.rates
         .chat(db, payload as unknown as ChatStreamPayload)

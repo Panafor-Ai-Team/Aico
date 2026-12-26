@@ -13,9 +13,9 @@ describe('remapLegacyClassicStep', () => {
     expect(remapLegacyClassicStep(3)).toBe(2);
   });
 
-  it('lands any later legacy step on ProSettings, never the trailing agent picker', () => {
+  it('lands any later legacy step on the final Panayar step', () => {
     for (const raw of [4, 5, 6, 7]) {
-      expect(remapLegacyClassicStep(raw)).toBe(CLASSIC_ONBOARDING_MAX_STEP - 1);
+      expect(remapLegacyClassicStep(raw)).toBe(CLASSIC_ONBOARDING_MAX_STEP);
     }
   });
 });

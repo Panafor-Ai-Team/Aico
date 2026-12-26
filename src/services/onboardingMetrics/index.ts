@@ -4,6 +4,12 @@ export const ONBOARDING_METRICS_EVENTS = {
   COMPLETED: 'onboarding_completed',
   MARKETPLACE_PICKED: 'onboarding_marketplace_picked',
   MARKETPLACE_SHOWN: 'onboarding_marketplace_shown',
+  PANAYAR_DISCOVERY_ANSWERED: 'onboarding_panayar_discovery_answered',
+  PANAYAR_ERROR: 'onboarding_panayar_error',
+  PANAYAR_PROMPT_COPIED: 'onboarding_panayar_prompt_copied',
+  PANAYAR_PROMPT_GENERATED: 'onboarding_panayar_prompt_generated',
+  PANAYAR_SKIP_UNLOCKED: 'onboarding_panayar_skip_unlocked',
+  PANAYAR_STARTER_SELECTED: 'onboarding_panayar_starter_selected',
   PROFILE_CONFIRMED: 'onboarding_profile_confirmed',
   PROFILE_VIEWED: 'onboarding_profile_viewed',
   STARTED: 'onboarding_started',
@@ -18,6 +24,12 @@ export const ONBOARDING_METRICS_SPM = {
   COMPLETED: 'onboarding.completed',
   MARKETPLACE_PICKED: 'onboarding.marketplace.picked',
   MARKETPLACE_SHOWN: 'onboarding.marketplace.shown',
+  PANAYAR_DISCOVERY_ANSWERED: 'onboarding.panayar.discovery.answered',
+  PANAYAR_ERROR: 'onboarding.panayar.error',
+  PANAYAR_PROMPT_COPIED: 'onboarding.panayar.prompt.copied',
+  PANAYAR_PROMPT_GENERATED: 'onboarding.panayar.prompt.generated',
+  PANAYAR_SKIP_UNLOCKED: 'onboarding.panayar.skip.unlocked',
+  PANAYAR_STARTER_SELECTED: 'onboarding.panayar.starter.selected',
   PROFILE_CONFIRMED: 'onboarding.profile.confirmed',
   PROFILE_VIEWED: 'onboarding.profile.viewed',
   STARTED: 'onboarding.started',
@@ -59,6 +71,7 @@ export type OnboardingStep =
   | 'interests'
   | 'learn_your_world'
   | 'messenger'
+  | 'panayar'
   | 'profile'
   | 'prosettings'
   | 'response_language'
@@ -232,5 +245,91 @@ export const trackOnboardingMarketplacePicked = (payload: MarketplacePickedPaylo
   emit(ONBOARDING_METRICS_EVENTS.MARKETPLACE_PICKED, {
     ...payload,
     spm: ONBOARDING_METRICS_SPM.MARKETPLACE_PICKED,
+  });
+};
+
+export interface PanayarStarterSelectedPayload extends Record<string, unknown> {
+  interestCount: number;
+  source: 'custom_goal' | 'interest' | 'no_goal' | 'universal';
+  starterId: string;
+}
+
+export const trackOnboardingPanayarStarterSelected = (
+  payload: PanayarStarterSelectedPayload,
+): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_STARTER_SELECTED, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_STARTER_SELECTED,
+  });
+};
+
+export interface PanayarDiscoveryAnsweredPayload extends Record<string, unknown> {
+  endedEarly: boolean;
+  inputMode: 'chip' | 'free_text';
+  questionIndex: number;
+}
+
+export const trackOnboardingPanayarDiscoveryAnswered = (
+  payload: PanayarDiscoveryAnsweredPayload,
+): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_DISCOVERY_ANSWERED, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_DISCOVERY_ANSWERED,
+  });
+};
+
+export interface PanayarPromptGeneratedPayload extends Record<string, unknown> {
+  durationMs: number;
+  followUpCount: number;
+  modelVerificationStatus: 'fallback_verified' | 'unverified' | 'verified';
+  path: 'custom_goal' | 'discovery' | 'starter';
+  recommendedModelId?: string;
+  recommendedSection: string;
+}
+
+export const trackOnboardingPanayarPromptGenerated = (
+  payload: PanayarPromptGeneratedPayload,
+): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_PROMPT_GENERATED, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_PROMPT_GENERATED,
+  });
+};
+
+export interface PanayarPromptCopiedPayload extends Record<string, unknown> {
+  copyCount: number;
+  path: 'custom_goal' | 'discovery' | 'starter';
+  recommendedModelId?: string;
+  recommendedSection: string;
+}
+
+export const trackOnboardingPanayarPromptCopied = (payload: PanayarPromptCopiedPayload): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_PROMPT_COPIED, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_PROMPT_COPIED,
+  });
+};
+
+export interface PanayarSkipUnlockedPayload extends Record<string, unknown> {
+  unlockMs: number;
+}
+
+export const trackOnboardingPanayarSkipUnlocked = (payload: PanayarSkipUnlockedPayload): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_SKIP_UNLOCKED, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_SKIP_UNLOCKED,
+  });
+};
+
+export interface PanayarErrorPayload extends Record<string, unknown> {
+  attemptCount: number;
+  errorCategory: 'network' | 'server' | 'timeout' | 'unauthorized';
+  retryable: boolean;
+}
+
+export const trackOnboardingPanayarError = (payload: PanayarErrorPayload): void => {
+  emit(ONBOARDING_METRICS_EVENTS.PANAYAR_ERROR, {
+    ...payload,
+    spm: ONBOARDING_METRICS_SPM.PANAYAR_ERROR,
   });
 };

@@ -9,6 +9,8 @@ import {
   organizations,
   orgGrantEvents,
   orgUsageEvents,
+  type PanayarWalletItem,
+  panayarWallets,
   type UsageHoldItem,
   usageHolds,
   usageLogs,
@@ -50,6 +52,7 @@ import {
 export const LEDGER_STATE_ID = 'default';
 
 export type HoldSubject =
+  | { type: 'panayar'; userId: string }
   | { type: 'wallet'; userId: string }
   | { budgetId: string; orgId: string; orgMemberId: string; type: 'budget'; userId: string };
 
@@ -75,13 +78,13 @@ export interface SettleResult {
   unchargedMicroUsd?: number;
 }
 
-/** `available` is in the subject's unit: raw for a wallet, billed for a budget. */
+/** `available` is in the subject's unit: raw for wallet/panayar, billed for budget. */
 export type HoldRefusal =
   | { available: number; reason: 'funds' }
-  | { reason: 'concurrency' | 'inactive' | 'not_found' | 'renewal_blocked' };
+  | { reason: 'concurrency' | 'inactive' | 'not_found' | 'renewal_blocked' | 'request_limit' };
 
 export interface PlaceHoldParams {
-  billingSource: 'organization' | 'personal';
+  billingSource: 'organization' | 'panayar' | 'personal';
   captureAttribution?: boolean;
   estInputTokens: number;
   /** Raw micro-USD; the budget hold is this with `multiplierBp` applied. */
@@ -165,6 +168,47 @@ const settlementStatusFor = (reason: SettleReason): string => {
 export class AicoUsageLedgerModel {
   constructor(private readonly db: LobeChatDatabase) {}
 
+  // ─── Panayar hidden wallet ───────────────────────────────────────────
+
+  getPanayarWallet = async (userId: string): Promise<PanayarWalletItem | undefined> => {
+    const [row] = await this.db
+      .select()
+      .from(panayarWallets)
+      .where(eq(panayarWallets.userId, userId))
+      .limit(1);
+    return row;
+  };
+
+  /**
+   * Idempotently provisions a user's hidden Panayar wallet with the configured
+   * raw micro-USD cap and optional max request count. Never overwrites existing
+   * spend or an operator-deactivated row.
+   */
+  ensurePanayarWallet = async (params: {
+    maxRequests: number | null;
+    rawCapacityMicroUsd: number;
+    userId: string;
+  }): Promise<PanayarWalletItem> => {
+    const existing = await this.getPanayarWallet(params.userId);
+    if (existing) return existing;
+
+    const [created] = await this.db
+      .insert(panayarWallets)
+      .values({
+        maxRequests: params.maxRequests,
+        rawCapacityMicroUsd: nonNegInt(params.rawCapacityMicroUsd),
+        userId: params.userId,
+      })
+      .onConflictDoNothing({ target: panayarWallets.userId })
+      .returning();
+
+    if (created) return created;
+
+    const raced = await this.getPanayarWallet(params.userId);
+    if (!raced) throw new Error('PANAYAR_WALLET_PROVISION_FAILED');
+    return raced;
+  };
+
   // ─── Place ───────────────────────────────────────────────────────────
 
   placeHold = async (params: PlaceHoldParams): Promise<PlaceHoldResult> => {
@@ -178,7 +222,30 @@ export class AicoUsageLedgerModel {
 
       let budgetEpoch: number | null = null;
 
-      if (subject.type === 'wallet') {
+      if (subject.type === 'panayar') {
+        const rows = await tx
+          .update(panayarWallets)
+          .set({
+            openHolds: sql`${panayarWallets.openHolds} + 1`,
+            rawHeldMicroUsd: sql`${panayarWallets.rawHeldMicroUsd} + ${holdRaw}`,
+            requestCount: sql`${panayarWallets.requestCount} + 1`,
+            updatedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(panayarWallets.userId, subject.userId),
+              eq(panayarWallets.isActive, true),
+              lt(panayarWallets.openHolds, maxOpen),
+              sql`(${panayarWallets.maxRequests} IS NULL OR ${panayarWallets.requestCount} < ${panayarWallets.maxRequests})`,
+              sql`${panayarWallets.rawCapacityMicroUsd} - ${panayarWallets.rawUsedMicroUsd} - ${panayarWallets.rawHeldMicroUsd} >= ${holdRaw}`,
+            ),
+          )
+          .returning({ id: panayarWallets.id });
+
+        if (rows.length === 0) {
+          return { ok: false, refusal: await this.classifyPanayarRefusal(tx, subject, maxOpen) };
+        }
+      } else if (subject.type === 'wallet') {
         const rows = await tx
           .update(userWallets)
           .set({
@@ -286,6 +353,22 @@ export class AicoUsageLedgerModel {
     const { subject } = params;
     const holdBilled = nonNegInt(params.holdBilledMicroUsd);
     const maxOpen = Math.max(1, toInt(params.maxOpenHolds));
+
+    if (subject.type === 'panayar') {
+      const wallet = await this.getPanayarWallet(subject.userId);
+      if (!wallet) return { reason: 'not_found' };
+      if (!wallet.isActive) return { reason: 'inactive' };
+      if (toInt(wallet.openHolds) >= maxOpen) return { reason: 'concurrency' };
+      if (wallet.maxRequests !== null && toInt(wallet.requestCount) >= toInt(wallet.maxRequests)) {
+        return { reason: 'request_limit' };
+      }
+      const available =
+        toInt(wallet.rawCapacityMicroUsd) -
+        toInt(wallet.rawUsedMicroUsd) -
+        toInt(wallet.rawHeldMicroUsd);
+      if (available < holdBilled) return { available: Math.max(0, available), reason: 'funds' };
+      return null;
+    }
 
     if (subject.type === 'wallet') {
       const wallet = await this.db.query.userWallets.findFirst({
@@ -440,7 +523,7 @@ export class AicoUsageLedgerModel {
       orgMemberId: subject.type === 'budget' ? subject.orgMemberId : null,
       pricedModelId: params.pricedModelId,
       subjectType: subject.type,
-      unit: subject.type === 'wallet' ? 'raw' : 'billed',
+      unit: subject.type === 'budget' ? 'billed' : 'raw',
       userId: subject.userId,
     } as const;
   };
@@ -460,9 +543,11 @@ export class AicoUsageLedgerModel {
    */
   private settleExpiredForSubject = async (tx: Transaction, subject: HoldSubject) => {
     const subjectFilter =
-      subject.type === 'wallet'
-        ? and(eq(usageHolds.userId, subject.userId), eq(usageHolds.subjectType, 'wallet'))
-        : eq(usageHolds.budgetId, subject.budgetId);
+      subject.type === 'panayar'
+        ? and(eq(usageHolds.userId, subject.userId), eq(usageHolds.subjectType, 'panayar'))
+        : subject.type === 'wallet'
+          ? and(eq(usageHolds.userId, subject.userId), eq(usageHolds.subjectType, 'wallet'))
+          : eq(usageHolds.budgetId, subject.budgetId);
 
     const expired = await tx
       .select({ id: usageHolds.id })
@@ -481,6 +566,29 @@ export class AicoUsageLedgerModel {
     for (const { id } of expired) {
       await this.settleInTx(tx, id, { reason: 'expired' });
     }
+  };
+
+  private classifyPanayarRefusal = async (
+    tx: Transaction,
+    subject: Extract<HoldSubject, { type: 'panayar' }>,
+    maxOpen: number,
+  ): Promise<HoldRefusal> => {
+    const [wallet] = await tx
+      .select()
+      .from(panayarWallets)
+      .where(eq(panayarWallets.userId, subject.userId))
+      .limit(1);
+    if (!wallet) return { reason: 'not_found' };
+    if (!wallet.isActive) return { reason: 'inactive' };
+    if (toInt(wallet.openHolds) >= maxOpen) return { reason: 'concurrency' };
+    if (wallet.maxRequests !== null && toInt(wallet.requestCount) >= toInt(wallet.maxRequests)) {
+      return { reason: 'request_limit' };
+    }
+    const available =
+      toInt(wallet.rawCapacityMicroUsd) -
+      toInt(wallet.rawUsedMicroUsd) -
+      toInt(wallet.rawHeldMicroUsd);
+    return { available: Math.max(0, available), reason: 'funds' };
   };
 
   private classifyWalletRefusal = async (
@@ -731,7 +839,22 @@ export class AicoUsageLedgerModel {
 
     if (hold.mode !== 'enforce') return { settled: true };
 
-    if (hold.subjectType === 'wallet') {
+    if (hold.subjectType === 'panayar') {
+      const releaseRequest =
+        params.reason === 'released_rejected' || params.reason === 'not_metered';
+      await tx
+        .update(panayarWallets)
+        .set({
+          openHolds: sql`GREATEST(0, ${panayarWallets.openHolds} - 1)`,
+          rawHeldMicroUsd: sql`GREATEST(0, ${panayarWallets.rawHeldMicroUsd} - ${nonNegInt(hold.holdRawMicroUsd)})`,
+          rawUsedMicroUsd: sql`${panayarWallets.rawUsedMicroUsd} + ${chargedRaw}`,
+          ...(releaseRequest
+            ? { requestCount: sql`GREATEST(0, ${panayarWallets.requestCount} - 1)` }
+            : {}),
+          updatedAt: new Date(),
+        })
+        .where(eq(panayarWallets.userId, hold.userId));
+    } else if (hold.subjectType === 'wallet') {
       const [wallet] = await tx
         .update(userWallets)
         .set({

@@ -57,6 +57,11 @@ export type AicoBillingSource = AicoPersonalBillingSource | AicoOrganizationBill
 export type AicoBillingSourcesResponse = {
   /** Server `AICO_CVC_TOKENS_PER_USD`; absent in responses cached by older builds. */
   cvcTokensPerUsd?: number;
+  /**
+   * Opaque server hint: true only when the hidden Panayar-only fallback subsidy
+   * can cover Panayar chat for this user. Never exposes any balance or wallet.
+   */
+  panayarSubsidyAvailable?: boolean;
   preferredBillingSource: 'personal' | 'organization';
   preferredOrganizationId: string | null;
   sources: AicoBillingSource[];
@@ -79,30 +84,49 @@ export type AicoBillingChatBlockReason =
   | 'MEMBER_BUDGET_INACTIVE'
   | 'MEMBER_BUDGET_NOT_ALLOCATED';
 
+const PANAYAR_SUBSIDY_BYPASSABLE_REASONS = new Set<AicoBillingChatBlockReason>([
+  'MANAGED_KEY_UNAVAILABLE',
+  'MEMBER_BUDGET_INACTIVE',
+  'MEMBER_BUDGET_NOT_ALLOCATED',
+  'MEMBER_BUDGET_RENEWAL_BLOCKED',
+  'MEMBER_BUDGET_UNFUNDED',
+  'PERSONAL_FUNDS_UNAVAILABLE',
+]);
+
 /**
- * Selected source with $0 (or no key) cannot chat, unless personal + active trial.
+ * Selected source with $0 (or no key) cannot chat, unless personal + active trial
+ * or chatting on Panayar with the hidden server-verified Panayar subsidy active.
  * Mirrors server `AicoManagedPolicy.authorize` personal/org funds checks.
  */
 export const getBillingChatBlockReason = (
   source: AicoBillingSource | undefined,
-  options: { trialActive: boolean },
+  options: { panayarSubsidyAvailable?: boolean; trialActive: boolean },
 ): AicoBillingChatBlockReason | null => {
-  if (!source) return 'PERSONAL_FUNDS_UNAVAILABLE';
+  const applyPanayarSubsidy = (
+    reason: AicoBillingChatBlockReason,
+  ): AicoBillingChatBlockReason | null =>
+    options.panayarSubsidyAvailable && PANAYAR_SUBSIDY_BYPASSABLE_REASONS.has(reason)
+      ? null
+      : reason;
+
+  if (!source) return applyPanayarSubsidy('PERSONAL_FUNDS_UNAVAILABLE');
 
   if (source.source === 'organization' && !source.budgetAllocated) {
-    return 'MEMBER_BUDGET_NOT_ALLOCATED';
+    return applyPanayarSubsidy('MEMBER_BUDGET_NOT_ALLOCATED');
   }
 
   if (source.source === 'organization' && source.renewalBlocked) {
-    return 'MEMBER_BUDGET_RENEWAL_BLOCKED';
+    return applyPanayarSubsidy('MEMBER_BUDGET_RENEWAL_BLOCKED');
   }
 
   if (!source.isActive) {
-    return source.source === 'personal' ? 'PERSONAL_WALLET_INACTIVE' : 'MEMBER_BUDGET_INACTIVE';
+    return source.source === 'personal'
+      ? 'PERSONAL_WALLET_INACTIVE'
+      : applyPanayarSubsidy('MEMBER_BUDGET_INACTIVE');
   }
 
   if (!source.hasManagedKey) {
-    return 'MANAGED_KEY_UNAVAILABLE';
+    return applyPanayarSubsidy('MANAGED_KEY_UNAVAILABLE');
   }
 
   const remaining = Number(source.remainingMicroUsd ?? 0);
@@ -110,12 +134,14 @@ export const getBillingChatBlockReason = (
 
   if (source.source === 'personal' && options.trialActive) return null;
 
-  return source.source === 'personal' ? 'PERSONAL_FUNDS_UNAVAILABLE' : 'MEMBER_BUDGET_UNFUNDED';
+  return applyPanayarSubsidy(
+    source.source === 'personal' ? 'PERSONAL_FUNDS_UNAVAILABLE' : 'MEMBER_BUDGET_UNFUNDED',
+  );
 };
 
 export const canChatWithBillingSource = (
   source: AicoBillingSource | undefined,
-  options: { trialActive: boolean },
+  options: { panayarSubsidyAvailable?: boolean; trialActive: boolean },
 ): boolean => getBillingChatBlockReason(source, options) === null;
 
 export const billingContextKey = (ctx: AicoBillingContext): string =>

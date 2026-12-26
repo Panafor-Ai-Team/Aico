@@ -18,6 +18,7 @@ import { authedProcedure, router } from '@/libs/trpc/lambda';
 import { serverDatabase } from '@/libs/trpc/lambda/middleware';
 import { getTomanPerUsd } from '@/server/services/aico/fxService';
 import { isSharedInferenceKey } from '@/server/services/aico/ledger/config';
+import { isPanayarSubsidyAvailableForUser } from '@/server/services/aico/panayarWallet';
 import {
   cvcTokensPerUsd,
   piFromBilledMicro,
@@ -322,6 +323,28 @@ export const aicoBillingRouter = router({
         source: 'organization';
       }>;
 
+      const hasUserSpendableCredit =
+        (personal.isActive && personal.hasManagedKey && personalRemaining > 0) ||
+        trialActive ||
+        organizationSources.some(
+          (src) =>
+            src.isActive &&
+            src.budgetAllocated &&
+            !src.renewalBlocked &&
+            src.hasManagedKey &&
+            Number(src.remainingMicroUsd ?? 0) > 0,
+        );
+
+      // Opaque boolean only — never expose hidden Panayar wallet existence or balance in `sources[]`.
+      const panayarSubsidyAvailable = await isPanayarSubsidyAvailableForUser(
+        ctx.serverDB,
+        ctx.userId,
+        {
+          hasUserSpendableCredit,
+          personalWalletActive: Boolean(wallet.isActive),
+        },
+      ).catch(() => false);
+
       log(
         '[PERF] getMyBillingSources orgs took=%dms count=%d syncLive=%s total=%dms',
         Date.now() - orgStart,
@@ -333,6 +356,7 @@ export const aicoBillingRouter = router({
         // Lets the picker convert catalog prices back to CVC's published multiplier
         // at the same rate the catalog was derived with.
         cvcTokensPerUsd: cvcTokensPerUsd(),
+        panayarSubsidyAvailable,
         preferredBillingSource: wallet.preferredBillingSource as 'personal' | 'organization',
         preferredOrganizationId: wallet.preferredOrganizationId,
         sources: [personal, ...organizationSources],

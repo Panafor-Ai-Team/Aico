@@ -122,6 +122,8 @@ export interface InitModelRuntimeForRequestOptions {
   /** Shorter deadlines for a latency-sensitive call (input completion). */
   deadlines?: Partial<LlmRelayDeadlines>;
   modelId?: string;
+  /** Server-verified Panayar Inbox eligibility (never from client payload). */
+  panayarEligible?: boolean;
   workspaceId?: string;
 }
 
@@ -141,11 +143,17 @@ export const initModelRuntimeForRequest = async (
   db: LobeChatDatabase,
   userId: string,
   provider: string,
-  { billingContext, deadlines, modelId, workspaceId }: InitModelRuntimeForRequestOptions = {},
+  {
+    billingContext,
+    deadlines,
+    modelId,
+    panayarEligible,
+    workspaceId,
+  }: InitModelRuntimeForRequestOptions = {},
 ): Promise<RequestModelRuntime> => {
   const runtimeOptions =
-    billingContext !== undefined || modelId !== undefined
-      ? { billingContext, modelId }
+    billingContext !== undefined || modelId !== undefined || panayarEligible !== undefined
+      ? { billingContext, modelId, panayarEligible }
       : undefined;
   const relay = await resolveProviderRelay({ db, provider, userId, workspaceId });
   if (!relay) return initModelRuntimeFromDB(db, userId, provider, workspaceId, runtimeOptions);

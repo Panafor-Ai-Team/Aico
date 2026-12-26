@@ -1,5 +1,20 @@
 # وضعیت پاناچت
 
+## Active Handoff — 2026-12-26 (`PANACHAT-310` · Panayar Onboarding + Hidden 3rd Panayar Wallet)
+
+- **Active Task & Sub-step:** `PANACHAT-310` / `D-008` — Two-PR delivery:
+  - **PR #1030** (`feat/panayar-onboarding-step`, `ee7c5496bd`, `Fixes #1029`): RTL inputs, Step 2 Program UI Language, real Panayar Inbox conversation persistence, right-sidebar RTL coachmark & arrow placement, and real Marketplace/Skills/Composio recommendations — **CI GREEN** (`Type Check` passed 1m58s, `Aico billing, migration and security suites` passed 5m4s).
+  - **PR #2** (`feat/panayar-hidden-wallet`, stacked on `ee7c5496bd`, Red Zone — Billing/Ledger/Migration): hidden, capped 3rd Panayar-only fallback wallet (`panayar_wallets`) + server-verified authorization + invisible client composer gate — `در حال انجام` (opening PR for full CI + ParadeDB migration/schemaDrift verification).
+- **Done vs. Verified (PR #2 — Hidden 3rd Panayar Wallet):**
+  - Added `panayar_wallets` table (`packages/database/src/schemas/aico/wallets.ts`, `idGenerator.ts`), idempotent Aico migration (`packages/database/migrations-aico/20261226150000_add_panayar_wallets.sql`), journal entry (`meta/_journal.json`), and Drizzle v7 baseline snapshot (`meta/20261226150000_snapshot.json`).
+  - Added server-only env controls (`packages/env/src/aico.ts`): `AICO_PANAYAR_WALLET_MODE` (`off | fallback | always`, default `fallback`), `AICO_PANAYAR_WALLET_LIMIT_MICRO_USD` (default `100_000`), `AICO_PANAYAR_WALLET_MAX_REQUESTS` (default `20`), `AICO_PANAYAR_WALLET_MAX_OUTPUT_TOKENS` (default `2048`), `AICO_PANAYAR_WALLET_ALLOWED_MODELS`, and `AICO_PANAYAR_INFERENCE_API_KEY`.
+  - Extended `AicoUsageLedgerModel` (`packages/database/src/models/aicoUsageLedger.ts`), `attribution.ts`, and `createManagedBillingHooks` (`managedBillingHooks.ts`) with atomic hold-and-settle for `subject.type = 'panayar'` (always enforced even when global ledger mode is `off`/`shadow`, concurrency=1, request cap with refund on `released_rejected`, chat-only, completely isolated from `user_wallets`, `wallet_transactions`, `org_usage_events`, and excluded from `/wallet` `listUserUsage`).
+  - Added unforgeable server-side Panayar eligibility (`apps/server/src/services/aico/panayarWallet.ts`, `managedPolicy.ts`, `ModelRuntime/index.ts`, `oneShot.ts`, `ServerLLMTransport.ts`, `/webapi/chat/[provider]/route.ts`, and dedicated `panayarOnboarding.generatePrompt` tRPC router) — `parseAicoBillingContext` strictly rejects client-sent `'panayar'`; eligibility is verified strictly in PostgreSQL (`agents.slug = 'inbox'` owned by `userId`).
+  - Wired 100% invisible client gate (`aicoBilling.getMyBillingSources` returns only opaque boolean `panayarSubsidyAvailable`, never exposes `panayar` in `sources[]` or any balance; `useAicoBillingChatGate`, `useBusinessChatInputSendAreaPrefix`, `EditorInput`, `ChatInput`, `resolveBillingForRequest`, and `chatService` unblock Send solely on Panayar when subsidy is available).
+  - Added Red-Zone tests (`aicoUsageLedger.panayar.test.ts`, `managedPolicy.panayar.test.ts`, `useAicoBillingChatGate.test.ts`, `resolveBillingForRequest.test.ts`, `panayarGuide.test.ts`).
+  - **Not run locally:** `vitest`, `tsrs`, and `schemaDrift.ts` were not run locally (no `node_modules`/`bun` on this Windows host); verifying via GitHub Actions CI (`Type Check`, `Aico Tests`, `Migration Ledger / ParadeDB`).
+- **Exact Next Step:** Push `feat/panayar-hidden-wallet`, open PR #2, verify all CI checks pass, and share live preview + visibility follow-up with the owner.
+
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress

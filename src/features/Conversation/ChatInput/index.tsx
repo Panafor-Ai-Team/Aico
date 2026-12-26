@@ -330,7 +330,7 @@ const ChatInput = memo<ChatInputProps>(
     // Input stays enabled during agent execution — messages are queued.
     // When disableQueue is set (e.g. onboarding), block sending while loading.
     // disableSend hard-blocks regardless of content (host surface is read-only).
-    const billingSendDisabled = useBusinessChatInputSendDisabled();
+    const billingSendDisabled = useBusinessChatInputSendDisabled(context.agentId);
     // Uploads in flight do not block: the send is queued until they settle (see
     // `queueSendWhileUploading`).
     const disabled =
@@ -373,7 +373,7 @@ const ChatInput = memo<ChatInputProps>(
       isWorktreePending,
       storeApi,
     ]);
-    const businessAlerts = useBusinessChatInputAlerts();
+    const businessAlerts = useBusinessChatInputAlerts(context.agentId);
     const businessSendAreaPrefix = getBusinessChatInputSendAreaPrefix(sendAreaPrefix);
 
     // Send handler - gets message, clears editor immediately, then sends
