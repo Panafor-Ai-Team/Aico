@@ -480,14 +480,20 @@ const ManagerSession = ({
     [orgId, teamId],
   );
   const { i18n } = useTranslation('orgReporting');
+  const managed = workspace.data.aiManagerChatEnabled;
+  const minLength = managed ? 1 : 2;
+  const maxLength = managed ? 8000 : 400;
   const [question, setQuestion] = useState(() => {
     const tool = searchParams.get('tool') as ManagerTool;
     return (searchParams.get('q') ?? (tools.includes(tool) ? t(`prompt.${tool}`) : '')).slice(
       0,
-      8000,
+      maxLength,
     );
   });
-  const [selected, setSelected] = useState<{ id: string }>();
+  const [selected, setSelected] = useState<{
+    id: string;
+    narrative?: Awaited<ReturnType<typeof service.askReport>>['narrative'];
+  }>();
   // Keep free text in memory only. History persists scoped report references.
   type Turn = Awaited<ReturnType<typeof service.ask>> & { question: string; applied?: boolean };
   const [turns, setTurns] = useState(() => new Map<string, Turn>());
@@ -511,12 +517,23 @@ const ManagerSession = ({
   const ask = async (tool?: ManagerTool) => {
     if (busy) return;
     const text = tool ? t(`prompt.${tool}`) : question.trim();
-    if (!tool && text.length < 1) return;
+    if (!tool && text.length < minLength) return;
     setBusy(tool ?? 'question');
     setFailure(undefined);
     setSelected(undefined);
     setAsked(text);
     try {
+      if (!managed) {
+        const report = await service.askReport({
+          query,
+          threadId: active?.threadId,
+          ...(tool ? { tool } : { question: text }),
+        });
+        await revalidate();
+        setSelected({ id: report.answerId, narrative: report.narrative });
+        if (!tool) setQuestion('');
+        return;
+      }
       const result = await service.ask({
         tool,
         question: text,
@@ -703,6 +720,9 @@ const ManagerSession = ({
                       {t(`prompt.${active.tool}`)}
                     </Text>
                   )}
+                  {selected?.narrative && (
+                    <Text>{t(`manager.narrative.${selected.narrative}`)}</Text>
+                  )}
                   {active.tool === 'recommendations' ? (
                     <OrgRecommendations {...scope} answerId={active.id} />
                   ) : (
@@ -741,7 +761,11 @@ const ManagerSession = ({
                 {avatar}
                 <div {...stylex.props(styles.body)}>
                   <Text role="alert" type="danger">
-                    {t(`manager.${failure}`)}
+                    {t(
+                      managed && failure === 'failed'
+                        ? 'manager.chat.failed'
+                        : `manager.${failure}`,
+                    )}
                   </Text>
                 </div>
               </div>
@@ -753,7 +777,9 @@ const ManagerSession = ({
               </span>
               <div {...stylex.props(styles.welcomeText)}>
                 <h2 className={orgStyles.h2}>{t('manager.welcome')}</h2>
-                <p className={orgStyles.hint}>{t('manager.hint')}</p>
+                <p className={orgStyles.hint}>
+                  {t(managed ? 'manager.chat.hint' : 'manager.hint')}
+                </p>
               </div>
               <div {...stylex.props(styles.prompts)}>
                 {tools.map((tool) => (
@@ -776,30 +802,30 @@ const ManagerSession = ({
           {...stylex.props(styles.composer)}
           onSubmit={(event) => {
             event.preventDefault();
-            if (question.trim().length >= 1) void ask();
+            if (question.trim().length >= minLength) void ask();
           }}
         >
           <Flexbox horizontal align="end" gap={8}>
             <div {...stylex.props(styles.inputWrap)}>
               <TextArea
-                aria-label={t('manager.question')}
+                aria-label={t(managed ? 'manager.chat.question' : 'manager.question')}
                 autoSize={{ maxRows: 5, minRows: 1 }}
                 disabled={Boolean(busy)}
-                maxLength={8000}
-                placeholder={t('manager.input')}
+                maxLength={maxLength}
+                placeholder={t(managed ? 'manager.chat.input' : 'manager.input')}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    if (!busy && question.trim().length >= 1) void ask();
+                    if (!busy && question.trim().length >= minLength) void ask();
                   }
                 }}
               />
             </div>
             <Button
               aria-label={t('manager.send')}
-              disabled={Boolean(busy) || question.trim().length < 1}
+              disabled={Boolean(busy) || question.trim().length < minLength}
               htmlType="submit"
               icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={16} />}
               loading={busy === 'question'}
@@ -807,7 +833,9 @@ const ManagerSession = ({
               type="primary"
             />
           </Flexbox>
-          <p className={orgStyles.hint}>{t('manager.readOnly')}</p>
+          <p className={orgStyles.hint}>
+            {t(managed ? 'manager.chat.readOnly' : 'manager.readOnly')}
+          </p>
         </form>
       </Block>
 
@@ -860,10 +888,11 @@ const ManagerWorkspace = ({
       key={JSON.stringify({
         orgId,
         teamId,
+        managed: workspace.data.aiManagerChatEnabled,
         actor: workspace.data.id,
         generation: workspace.data.generation,
         role: workspace.data.role,
-        managed: workspace.data.managedTeamIds,
+        managedTeams: workspace.data.managedTeamIds,
       })}
     />
   );

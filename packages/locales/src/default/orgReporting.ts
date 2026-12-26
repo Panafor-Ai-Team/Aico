@@ -28,7 +28,8 @@ export default {
   'manager.apply': 'Confirm change',
   'manager.review': 'Review the proposed change',
   'manager.ask': 'Ask about this period',
-  'manager.question': 'Ask AI Manager',
+  'manager.question': 'Ask a question about the selected report',
+  'manager.chat.question': 'Ask AI Manager',
   'manager.placeholder': 'How much did we spend?',
   'manager.period':
     'From {{from}} to {{to}}. Choose dates above. Leave out names and private details.',
@@ -46,9 +47,11 @@ export default {
   'manager.context.reset': 'Back to whole organization',
   'manager.context.team': 'Team {{team}}',
   'manager.customRange': 'Custom dates',
-  'manager.input': 'Ask anything or request a change…',
+  'manager.input': 'Ask about budgets, teams or members…',
+  'manager.chat.input': 'Ask anything or request a change…',
   'manager.range': 'Report period',
-  'manager.readOnly':
+  'manager.readOnly': 'Analysis only. No budget ever changes from this chat.',
+  'manager.chat.readOnly':
     'Review changes before confirming. Chat text stays in this session. Only report references are saved.',
   'manager.send': 'Send',
   'manager.thinking': 'Looking at the data…',
@@ -92,10 +95,13 @@ export default {
   'manager.confirm': 'Delete this thread and all its follow-up questions?',
   'manager.delete': 'Delete thread',
   'manager.empty': 'No chats yet',
-  'manager.failed':
+  'manager.failed': 'Could not open this answer. Refresh your access and try again.',
+  'manager.chat.failed':
     'Could not answer. Check your organization budget, DeepSeek access and permissions.',
   'manager.hint':
-    'DeepSeek uses your question and authorized workspace data. Usage is charged to your organization budget.',
+    'Choose a question about this scope. Answers use current reports only. No model processes your data.',
+  'manager.chat.hint':
+    'DeepSeek receives your message and authorized data. MiniMax may receive them if DeepSeek fails. Calls use your organization budget.',
   'manager.history': 'Previous chats · 30 days',
   'manager.new': 'New chat',
   'manager.source': 'Open source report',

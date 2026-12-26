@@ -5,7 +5,8 @@
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress
 - **Baseline** — feat/panachat-295-ai-manager from canary d0869da742. The horizontal panel has landed. This branch only changes AI Manager.
 - **Changed** — managerChat and orgAiManagerService use managed DeepSeek V4.1 Flash and one MiniMax M3.1 Flash fallback. Recheck access and organization allocation per attempt. ManagerProposal uses existing user-confirmed organization procedures.
-- **Verification** — Earlier scoped checks passed 63 tests and type checking. Independent review identified timeout masking settlement failure. Fixed and regression tested. Fresh branch checks and security review pending.
+- **Verification** — Local bun run check --test passed 157 tests. The organization router suite passed 27 tests. Four locales include all 22 action labels and five chat messages. Provider mocked. Browser acceptance requires an authenticated staging organization with isolated model access.
+- **Red Zone** — Independent review covered tenant isolation and organization billing. Fixed timeout masking settlement failure. H-01 reproduced with the original tool request. Restored askOrgManager and separated chatWithOrgManager. Both flag states now tested for legacy and managed calls. Verify final sign-off in the PR before QA.
 - **Next** — Verify staging with both model grants, settlement, lost access and confirmed changes. Keep managed chat disabled until rollout approval.
 - **Previous panel** — Horizontal tabs and token artwork landed in #1025. The earlier verification covered 134 tests and fixture navigation at 390, 768 and 1280 px in both directions.
 - **Previous organization work:**

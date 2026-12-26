@@ -50,6 +50,7 @@ const h = vi.hoisted(() => ({
   sendMail: vi.fn().mockResolvedValue(undefined),
   archive: false,
   workspace: false,
+  managerChat: false,
   financialMutations: false,
   paused: false,
   assistants: false,
@@ -65,6 +66,15 @@ vi.mock('@/envs/aico', async (importOriginal) => {
     ...mod,
     aicoEnv: {
       ...mod.aicoEnv,
+      get AICO_ORG_AI_MANAGER_ENABLED() {
+        return h.workspace;
+      },
+      get AICO_ORG_REPORTS_ENABLED() {
+        return h.workspace;
+      },
+      get AICO_ORG_AI_MANAGER_CHAT_ENABLED() {
+        return h.managerChat;
+      },
       get AICO_ORG_WORKSPACE() {
         return h.workspace;
       },
@@ -107,6 +117,7 @@ const usd = (n: number) => Math.round(n * 1_000_000);
 beforeEach(async () => {
   h.archive = false;
   h.workspace = false;
+  h.managerChat = false;
   h.financialMutations = false;
   h.paused = false;
   h.assistants = false;
@@ -971,3 +982,42 @@ it('builds manager proposals from real organization schemas without delegating c
   ).toThrow();
   expect(() => catalog.parse('decideQuota', { confirmSelf: true })).toThrow();
 });
+
+it.each([false, true])(
+  'keeps legacy questions and tools off organization billing (chat=%s)',
+  async (enabled) => {
+    h.assistants = h.authoritative = h.workspace = true;
+    h.managerChat = enabled;
+    const manager = await import('@/server/services/aico/org/managerChat');
+    const chat = vi.spyOn(manager, 'managedChat').mockResolvedValue('Hello');
+    try {
+      const { id: orgId } = await new OrganizationModel(testDB).createOrganization({
+        name: 'Managed chat',
+        ownerUserId: ownerId,
+      });
+      const caller = organizationRouter.createCaller(createTestContext(ownerId));
+      const query = { orgId, from: '2026-12-01', to: '2026-12-02' };
+      expect(await caller.workspace({ orgId })).toMatchObject({
+        aiManagerEnabled: true,
+        aiManagerChatEnabled: enabled,
+      });
+      await expect(caller.askOrgManager({ query, tool: 'summary' })).resolves.toMatchObject({
+        tool: 'summary',
+      });
+      await expect(caller.askOrgManager({ query, question: 'summary' })).resolves.toMatchObject({
+        tool: 'summary',
+      });
+      expect(chat).not.toHaveBeenCalled();
+      const result = caller.chatWithOrgManager({ query, question: 'Hello' });
+      if (enabled) {
+        await expect(result).resolves.toMatchObject({ reply: 'Hello' });
+        expect(chat).toHaveBeenCalledOnce();
+      } else {
+        await expect(result).rejects.toThrow('ORG_REPORT_FORBIDDEN');
+        expect(chat).not.toHaveBeenCalled();
+      }
+    } finally {
+      chat.mockRestore();
+    }
+  },
+);

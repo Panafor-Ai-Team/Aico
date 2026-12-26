@@ -2,8 +2,9 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import { type actionCatalog, chatInput } from '@/server/services/aico/org/managerChat';
-import { selectManagerTool } from '@/server/services/aico/org/managerQuestions';
+import { managerQuestion, selectManagerTool } from '@/server/services/aico/org/managerQuestions';
 import {
+  answerManager,
   chatWithManager,
   deleteManagerThread,
   managerTool,
@@ -49,6 +50,29 @@ const setOrgReportPreferences = procedure
 
 export const reportingProcedures = (procedures: Parameters<typeof actionCatalog>[1]) => ({
   askOrgManager: procedure
+    .input(
+      z
+        .object({
+          query: reportInput,
+          tool: managerTool.optional(),
+          question: managerQuestion.optional(),
+          threadId: threadId.optional(),
+        })
+        .strict()
+        .refine(({ tool, question }) => (tool === undefined) !== (question === undefined), {
+          message: 'SELECT_ONE_MANAGER_INPUT',
+        }),
+    )
+    .mutation(({ ctx, input }) =>
+      answerManager(
+        ctx.serverDB,
+        ctx.userId,
+        input.query,
+        input.tool ?? selectManagerTool(input.question!, input.query),
+        input.threadId,
+      ),
+    ),
+  chatWithOrgManager: procedure
     .input(
       chatInput
         .extend({ query: reportInput, tool: managerTool.optional(), threadId: threadId.optional() })
