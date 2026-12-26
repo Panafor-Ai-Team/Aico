@@ -240,14 +240,14 @@ export async function verifyComputer({
         return answer;
       };
     });
-    await open();
+    await guest.getByRole('button', { name: 'Desktop control', exact: true }).click();
+    await expect(stop).toHaveCount(0);
     await allow('Cancel');
     await expect(enable).toBeEnabled();
     await expect(stop).toHaveCount(0);
     await allow('Allow this session');
     await expect(stop).toBeVisible({ timeout: 20000 });
     await page.getByRole('button', { name: 'Close panel', exact: true }).click();
-    await menu.getByRole('button', { name: 'Close', exact: true }).click();
     await submitPrompt(guest, exercise);
     await terminalRun(page, scope, exercise);
     await expect.poll(() => textAt('clicked')).toBe('yes');
@@ -276,8 +276,8 @@ do {
   Start-Sleep -Milliseconds 150
 } while ((Get-Date) -lt $deadline)
 if ([StopKeys]::GetForegroundWindow() -ne $target) {throw 'The external test window must have focus before global Stop'}
-foreach ($k in @(17,18,16,123)) { [StopKeys]::keybd_event($k,0,0,0) }
-foreach ($k in @(123,16,18,17)) { [StopKeys]::keybd_event($k,0,2,0) }
+foreach ($k in @(16,27)) { [StopKeys]::keybd_event($k,0,0,0) }
+foreach ($k in @(27,16)) { [StopKeys]::keybd_event($k,0,2,0) }
 `;
     await promisify(execFile)(ps, [...baseArgs, '-EncodedCommand', encoded(hotkey)], {
       env: { ...process.env, PANABOT_PAD_HWND: String(target.window_id) },

@@ -484,30 +484,47 @@ export function Conversation(props: {
         avatarMood={props.avatarMood}
         titleSelected={props.threadId === MAIN_THREAD_ID}
         threads={
-          <ThreadHeader
-            activeId={props.threadId}
-            archived={[]}
-            canStartNew={!props.agent.archived}
-            tabs={props.threads.filter(({ id }) => id === props.threadId || !closedTabs().has(id))}
-            threads={props.threads}
-            onClose={setTabClosed}
-            onMove={() => undefined}
-            onNew={props.newThread}
-            onOpen={props.selectThread}
-            onRestore={props.selectThread}
-            onCloseOthers={(id) =>
-              setClosedTabs(
-                new Set(props.threads.filter((item) => item.id !== id).map((item) => item.id)),
-              )
-            }
-            onCloseToTheRight={(id) => {
-              const index = props.threads.findIndex((item) => item.id === id);
-              setClosedTabs(
-                (current) =>
-                  new Set([...current, ...props.threads.slice(index + 1).map((item) => item.id)]),
-              );
-            }}
-          />
+          <>
+            <Show when={props.state.computerControlSupported && !props.agent.archived}>
+              <Button
+                class="no-drag"
+                size="sm"
+                type="button"
+                variant="ghost"
+                onClick={() =>
+                  request({ botId: props.agent.id, panel: 'device', type: 'openPanel' })
+                }
+              >
+                {copy().desktopControl}
+              </Button>
+            </Show>
+            <ThreadHeader
+              activeId={props.threadId}
+              archived={[]}
+              canStartNew={!props.agent.archived}
+              threads={props.threads}
+              tabs={props.threads.filter(
+                ({ id }) => id === props.threadId || !closedTabs().has(id),
+              )}
+              onClose={setTabClosed}
+              onMove={() => undefined}
+              onNew={props.newThread}
+              onOpen={props.selectThread}
+              onRestore={props.selectThread}
+              onCloseOthers={(id) =>
+                setClosedTabs(
+                  new Set(props.threads.filter((item) => item.id !== id).map((item) => item.id)),
+                )
+              }
+              onCloseToTheRight={(id) => {
+                const index = props.threads.findIndex((item) => item.id === id);
+                setClosedTabs(
+                  (current) =>
+                    new Set([...current, ...props.threads.slice(index + 1).map((item) => item.id)]),
+                );
+              }}
+            />
+          </>
         }
         onOpenSettings={props.edit}
         onSettingsIntent={() => undefined}

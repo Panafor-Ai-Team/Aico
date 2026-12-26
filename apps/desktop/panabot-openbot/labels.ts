@@ -28,6 +28,7 @@ const en = {
   billing: 'The selected workspace has no available model credit.',
   browser: 'Browser',
   cancel: 'Cancel',
+  desktopControl: 'Desktop control',
   device: 'Computer tools',
   edit: 'Agent settings',
   profileConflict:
@@ -119,6 +120,7 @@ const fa: typeof en = {
   billing: 'اعتبار این فضای کاری برای استفاده از مدل کافی نیست.',
   browser: 'مرورگر',
   cancel: 'انصراف',
+  desktopControl: 'کنترل رایانه',
   device: 'ابزارهای این رایانه',
   edit: 'تنظیمات ایجنت',
   profileConflict:
@@ -210,6 +212,7 @@ const fr: typeof en = {
   billing: 'L’espace de travail sélectionné ne dispose pas de crédit pour le modèle.',
   browser: 'Navigateur',
   cancel: 'Annuler',
+  desktopControl: 'Contrôle du bureau',
   device: 'Outils de cet ordinateur',
   edit: 'Paramètres de l’agent',
   profileConflict:
