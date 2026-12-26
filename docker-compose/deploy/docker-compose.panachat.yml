@@ -58,8 +58,8 @@ services:
       - 'AICO_ORG_ASSISTANT_RUNS=${AICO_ORG_ASSISTANT_RUNS-1}'
       - 'AICO_ORG_CLASSIFIER_ENABLED=${AICO_ORG_CLASSIFIER_ENABLED-1}'
       - 'AICO_ORG_AI_MANAGER_ENABLED=${AICO_ORG_AI_MANAGER_ENABLED-1}'
-      # Only local classification and deterministic AI Manager tools are approved.
-      - 'AICO_ORG_CLASSIFIER_MODEL_ENABLED=0'
+      # Require a fresh operator opt-in and a pinned deployment for nightly processing.
+      - 'AICO_ORG_CLASSIFIER_MODEL_ENABLED=${PANACHAT_NIGHTLY_CLASSIFIER_ENABLED-0}'
       - 'AICO_ORG_AI_MANAGER_MODEL_ENABLED=0'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${PANACHAT_DB_NAME}'
       # env_file can leak DATABASE_DRIVER=neon; Neon WS fails against compose Postgres.

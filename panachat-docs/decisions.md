@@ -2,16 +2,21 @@
 
 ## فهرست تصمیم‌های جاری
 
-| شناسه | موضوع |
-| --- | --- |
-| D-008 | پانایار در آنبوردینگ و اولین خروجی |
-| D-007 | PanaChat product guide |
-| D-006 | Urgent organization redesign and reporting |
-| D-005 | Reporting scope and conversation privacy |
-| D-004 | Organization redesign and two assistant roles |
-| D-003 | Personal and organization top-ups |
-| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی |
-| D-001 | انتقال حسابداری مصرف به پاناکن |
+| شناسه | موضوع                                           |
+| ----- | ----------------------------------------------- |
+| D-009 | Nightly organization analysis and quota billing |
+| D-008 | پانایار در آنبوردینگ و اولین خروجی              |
+| D-007 | PanaChat product guide                          |
+| D-006 | Urgent organization redesign and reporting      |
+| D-005 | Reporting scope and conversation privacy        |
+| D-004 | Organization redesign and two assistant roles   |
+| D-003 | Personal and organization top-ups               |
+| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی                 |
+| D-001 | انتقال حسابداری مصرف به پاناکن                  |
+
+## D-009 — Nightly organization analysis and quota billing
+
+On 2026-12-26 the product owner selected the same member’s organization quota for measured nightly classification costs. Itemize the cost in quota history without a separate notification. Require a successful paid request the next local day on the original grant. Never fall back to personal funds. Start analysis after organization midnight. D-005 privacy and deployment review still apply. This decision does not enable live processing or individual sensitive reports.
 
 ## D-008 — راهنمایی کاربر تا اولین خروجی با پانایار
 

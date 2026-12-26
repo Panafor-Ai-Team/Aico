@@ -3,6 +3,9 @@ import { sql } from 'drizzle-orm';
 import type { LobeChatDatabase } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 
+import { linkDeadline, sameDay } from './classifierClock';
+import { configuredClassifier } from './orgAiProvider';
+
 interface BoundTurn {
   holdId: string;
   orgId: string;
@@ -20,14 +23,15 @@ export async function linkOrganizationTurn(db: LobeChatDatabase, turn: BoundTurn
     !aicoEnv.AICO_ORG_USAGE_ATTRIBUTION ||
     !aicoEnv.AICO_ORG_REPORTS_ENABLED ||
     !aicoEnv.AICO_ORG_CLASSIFIER_MODEL_ENABLED ||
-    !aicoEnv.AICO_ORG_CLASSIFIER_ENABLED
+    !aicoEnv.AICO_ORG_CLASSIFIER_ENABLED ||
+    !configuredClassifier()
   )
     return;
   await db.execute(sql`
    INSERT INTO org_usage_turn_links
    (operation_id,org_id,org_member_id,generation,topic_id,turn_id,message_id,source_revision,segment_id,expires_at)
    SELECT e.operation_id,e.org_id,e.org_member_id,e.member_generation,a.topic_id,a.id,m.id,m.updated_at,
-          a.id,e.authorized_at + interval '30 minutes'
+          a.id,${linkDeadline}
    FROM org_usage_events e
    JOIN usage_holds h ON h.id=e.hold_id AND h.org_id=e.org_id AND h.org_member_id=e.org_member_id
     AND h.member_generation=e.member_generation AND h.user_id=${turn.userId} AND h.billing_source='organization'
@@ -48,7 +52,7 @@ export async function linkOrganizationTurn(db: LobeChatDatabase, turn: BoundTurn
     AND m.workspace_id IS NULL AND m.role='user' AND m.thread_id IS NULL AND m.group_id IS NULL
     AND m.is_deleted IS NOT TRUE AND m.updated_at=m.created_at AND m.created_at<=a.created_at
     AND m.created_at>=member.joined_at AND m.created_at>=e.authorized_at - interval '30 minutes'
-   WHERE e.hold_id=${turn.holdId} AND e.org_id=${turn.orgId} AND e.org_member_id=${turn.orgMemberId}
+   WHERE ${sameDay} AND e.assistant_id IS NULL AND e.work_category IS NULL AND e.hold_id=${turn.holdId} AND e.org_id=${turn.orgId} AND e.org_member_id=${turn.orgMemberId}
     AND e.mode='enforce' AND e.operation='chat' AND e.team_id IS NOT NULL AND e.reporting_date IS NOT NULL
     AND e.authorized_at>=a.created_at AND e.authorized_at>clock_timestamp()-interval '30 minutes'
    ON CONFLICT (operation_id) DO NOTHING

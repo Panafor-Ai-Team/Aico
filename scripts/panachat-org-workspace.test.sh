@@ -21,6 +21,8 @@ flags = ("WORKSPACE", "TEAM_ARCHIVE", "USAGE_ATTRIBUTION", "FINANCIAL_MUTATIONS"
          "REPORTS_ENABLED", "ASSISTANT_RUNS", "AI_MANAGER_ENABLED", "CLASSIFIER_ENABLED")
 expected = {"AICO_ORG_" + name: "1" for name in flags}
 expected.update(AICO_ORG_AI_MANAGER_MODEL_ENABLED="0", AICO_ORG_CLASSIFIER_MODEL_ENABLED="0")
+if sys.argv[1] == "nightly":
+    expected.update(AICO_ORG_CLASSIFIER_MODEL_ENABLED="1")
 if sys.argv[1] == "overrides":
     expected.update(AICO_ORG_WORKSPACE="0", AICO_ORG_FINANCIAL_MUTATIONS="0",
                     AICO_ORG_TEAM_ARCHIVE="")
@@ -32,6 +34,9 @@ for name in ("panachat-blue", "panachat-green"):
 ' "$mode"
 }
 render_workspace defaults
+printf '%s\n' PANACHAT_NIGHTLY_CLASSIFIER_ENABLED=1 >"$tmp/infra"
+render_workspace nightly
+: >"$tmp/infra"
 render_workspace defaults -f docker-compose.panaken.yml
 # Operator kill switches win. Stale model opt-ins must not enable external calls.
 printf '%s\n' AICO_ORG_FINANCIAL_MUTATIONS=0 AICO_ORG_WORKSPACE=1 AICO_ORG_AI_MANAGER_MODEL_ENABLED=1 >"$tmp/app"

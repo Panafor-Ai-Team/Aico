@@ -41,6 +41,8 @@ const deployment = z
   .strict();
 
 export const classifier = deployment.extend({
+  funding: z.enum(['platform', 'member']),
+
   version: z.literal(1),
   threshold: z.number().positive().max(1),
   calibrationId: z.string().regex(/^[a-f0-9]{64}$/),
@@ -80,7 +82,7 @@ export function deploymentPin(feature: 'classifier' | 'manager', raw: unknown) {
   return createHash('sha256')
     .update(
       JSON.stringify([
-        'org-ai-deployment-v1',
+        feature === 'classifier' ? 'nightly-v1-6h' : 'org-ai-deployment-v1',
         feature,
         ordered,
         maxOutput,

@@ -4,6 +4,7 @@ import { and, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
+  orgAnalysisFees,
   orgClassifierJobs as jobs,
   orgUsageClassifications,
 } from '@/database/schemas/aicoOrganization';
@@ -11,6 +12,7 @@ import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 
 import { sendSecurityAlert } from '../securityAlert';
+import { overnight } from './classifierClock';
 import { configuredClassifier } from './orgAiProvider';
 import { classificationVersion, reportingEnabled } from './orgReportingService';
 import {
@@ -27,7 +29,7 @@ const policy = z
     model: name,
     provider: name,
     region: name,
-    funding: z.literal('platform'),
+    funding: z.enum(['platform', 'member']),
     retention: z.literal(false),
     training: z.literal(false),
     threshold: z.number().positive().max(1),
@@ -71,7 +73,8 @@ async function enqueue(db: LobeChatDatabase) {
  INSERT INTO org_classifier_jobs(operation_id,version)
  SELECT k.operation_id,${classificationVersion}
  FROM org_usage_turn_links k JOIN org_usage_events e ON e.operation_id=k.operation_id
- WHERE k.expires_at>clock_timestamp() AND e.operation='chat' AND e.mode='enforce'
+ JOIN organizations o ON o.id=e.org_id AND o.status='active'
+ WHERE ${overnight()} AND e.operation='chat' AND e.mode='enforce'
    AND e.completed_at IS NOT NULL AND e.outcome='usage' AND e.assistant_id IS NULL
    AND NOT EXISTS (SELECT 1 FROM org_usage_classifications c WHERE c.operation_id=e.operation_id AND c.version=${classificationVersion})
    AND NOT EXISTS (SELECT 1 FROM org_classifier_jobs j WHERE j.operation_id=e.operation_id AND j.version=${classificationVersion})
@@ -174,8 +177,8 @@ async function readInput(tx: Transaction, lease: Lease) {
   AND m.message_group_id IS NULL AND m.is_deleted IS NOT TRUE AND m.updated_at=k.source_revision AND m.updated_at=m.created_at AND m.created_at<=a.created_at
   AND m.created_at>=member.joined_at AND m.created_at>=e.authorized_at-interval '30 minutes'
   AND octet_length(m.content) BETWEEN 1 AND 8192
- WHERE k.operation_id=${lease.operationId} AND k.expires_at>clock_timestamp()
-  AND e.operation_id='hold:'||h.id AND e.authorized_at>=a.created_at AND e.authorized_at>clock_timestamp()-interval '30 minutes'
+ WHERE k.operation_id=${lease.operationId} AND ${overnight()}
+  AND e.operation_id='hold:'||h.id AND e.authorized_at>=a.created_at AND e.authorized_at<=k.created_at + interval '1 second' AND e.authorized_at>=k.created_at-interval '30 minutes'
   AND NOT EXISTS (SELECT 1 FROM messages_files f WHERE f.message_id=m.id)
   AND NOT EXISTS (SELECT 1 FROM org_usage_classifications c WHERE c.operation_id=e.operation_id AND c.version=${classificationVersion})
  FOR SHARE`);
@@ -228,6 +231,15 @@ async function readInput(tx: Transaction, lease: Lease) {
       )
       .digest('hex');
     return {
+      fee: {
+        budgetId,
+        epoch: budgetEpoch,
+        memberId: row.memberId,
+        generation: row.generation,
+        teamId: row.teamId,
+        day: row.localDay,
+        zoneVersion,
+      },
       text: content,
       key: windows[0].key,
       orgId: row.orgId,
@@ -278,6 +290,18 @@ async function classify(adapter: ApprovedClassifier, text: string, config: Appro
       adapter.predict({ instruction: classifierInstruction, text, signal: controller.signal }),
       timeout,
     ]);
+    if (config.funding === 'member') {
+      const measured = z
+        .object({
+          result: z.unknown(),
+          micro: z.number().int().safe().min(0).max(config.maxMicroUsd),
+        })
+        .strict()
+        .safeParse(response);
+      if (!measured.success) return { failure: 'invalid' as const };
+      const result = validateClassification(measured.data.result, config.threshold);
+      return result ? { result, micro: measured.data.micro } : { failure: 'invalid' as const };
+    }
     const result = validateClassification(response, config.threshold);
     return result ? { result } : { failure: 'invalid' as const };
   } catch {
@@ -340,6 +364,18 @@ export async function runClassifierWorker(
         })
         .onConflictDoNothing()
         .returning({ id: orgUsageClassifications.id });
+      if (records.length && 'micro' in outcome && outcome.micro && outcome.micro > 0) {
+        await tx
+          .insert(orgAnalysisFees)
+          .values({
+            ...current.fee,
+            orgId: current.orgId,
+            sample: current.sample,
+            model: config.model,
+            micro: outcome.micro,
+          })
+          .onConflictDoNothing();
+      }
       return records.length;
     });
     if (inserted && outcome.result) {

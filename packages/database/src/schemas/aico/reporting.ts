@@ -159,3 +159,32 @@ export const orgClassifierBudgetDays = pgTable(
     check('org_classifier_budget_positive', sql`${t.reserved}>=0`),
   ],
 );
+
+// One measured inference per organization and sealed prompt, even if a tool
+// loop produced several holds. No message IDs, labels or content in billing.
+export const orgAnalysisFees = pgTable(
+  'org_analysis_fees',
+  {
+    sample: text('sample').primaryKey(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    memberId: text('member_id')
+      .notNull()
+      .references(() => organizationMembers.id, { onDelete: 'cascade' }),
+    generation: integer('generation').notNull(),
+    teamId: text('team_id').notNull(),
+    budgetId: text('budget_id').notNull(),
+    epoch: integer('epoch').notNull(),
+    zoneVersion: integer('zone_version').notNull(),
+    day: date('day').notNull(),
+    model: text('model').notNull(),
+    micro: bigint('micro', { mode: 'number' }).notNull(),
+    logId: text('log_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index('org_analysis_grant').on(t.orgId, t.memberId, t.budgetId, t.epoch, t.day),
+    check('org_analysis_positive', sql`${t.micro} > 0`),
+  ],
+);

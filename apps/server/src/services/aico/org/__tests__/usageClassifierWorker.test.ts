@@ -1,13 +1,18 @@
 // @vitest-environment node
 import { getTestDB } from '@lobechat/database/test-utils';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
 import { agentOperations } from '@/database/schemas/agentOperations';
 import {
+  aicoLedgerState,
+  memberBudgets,
+  orgAnalysisFees,
   organizationMembers,
   organizations,
+  organizationTeamMembers,
+  organizationTeams,
   orgClassifierBudgetDays,
   orgClassifierJobs,
   orgUsageClassifications,
@@ -19,7 +24,10 @@ import {
 import { messages } from '@/database/schemas/message';
 import { topics } from '@/database/schemas/topic';
 
+import { collectAnalysisFees } from '../analysisFees';
+import { clock } from '../classifierClock';
 import { deploymentPin } from '../orgAiDeployment';
+import * as provider from '../orgAiProvider';
 import { calibrationPin, classifierInstruction } from '../usageClassifierService';
 import { type ApprovedClassifier, runClassifierWorker } from '../usageClassifierWorker';
 import { linkOrganizationTurn } from '../usageTurnLinks';
@@ -48,6 +56,10 @@ const clean = async () => {
 };
 beforeEach(async () => {
   await clean();
+  vi.spyOn(provider, 'configuredClassifier').mockReturnValue(fixture());
+  vi.spyOn(clock, 'now').mockReturnValue(
+    sql`((e.reporting_date+1)::timestamp AT TIME ZONE o.reporting_time_zone)`,
+  );
   await seedUsers(
     db,
     ['owner', 'a'].map((id) => ({ id, email: id + '@example.com' })),
@@ -104,7 +116,7 @@ beforeEach(async () => {
     orgId: 'org',
     orgMemberId: 'a',
     memberGeneration: 1,
-    reportingDate: '2026-02-10',
+    reportingDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tehran' }).format(now - 1000),
     reportingTimeZoneVersion: 1,
     teamId: 'blue',
     authorizedAt: new Date(now - 1000),
@@ -150,6 +162,7 @@ beforeEach(async () => {
   await linkOrganizationTurn(db, turn);
 });
 afterEach(async () => {
+  vi.restoreAllMocks();
   flags.AICO_ORG_REPORTS_ENABLED = true;
   flags.AICO_ORG_CLASSIFIER_MODEL_ENABLED = true;
   flags.AICO_ORG_CLASSIFIER_DAILY_MICRO_USD = 100;
@@ -204,6 +217,7 @@ it.each(['AICO_ORG_CLASSIFIER_MODEL_ENABLED', 'AICO_ORG_REPORTS_ENABLED'] as con
 it('does no work without approval, an isolated credential, funding and an enabled adapter', async () => {
   const predict = vi.fn(async () => valid);
   const adapter = fixture(predict);
+  vi.mocked(provider.configuredClassifier).mockRestore();
   expect(await runClassifierWorker(db)).toEqual({ enabled: false });
   for (const mismatch of [
     { approvalId: 'stale' },
@@ -499,6 +513,7 @@ it('aborts an unresponsive provider and reserves the attempt without publishing'
 }, 15000);
 
 it('reserves platform credit before configured transport and publishes only verified labels once', async () => {
+  vi.mocked(provider.configuredClassifier).mockRestore();
   const manifest = {
     ...fixture().policy,
     origin: 'https://regional.example.test',
@@ -537,4 +552,144 @@ it('reserves platform credit before configured transport and publishes only veri
     vi.unstubAllGlobals();
     for (const key of Object.keys(config)) Reflect.deleteProperty(flags, key);
   }
+});
+
+it('waits for local midnight and never bills duplicate holds for a single prompt', async () => {
+  await addSecondHold();
+  const predict = vi.fn(async () => ({ result: valid, micro: 7 }));
+  const adapter = fixture(predict);
+  adapter.policy.funding = 'member';
+  vi.mocked(clock.now).mockReturnValueOnce(sql`e.authorized_at`);
+  await runClassifierWorker(db, adapter);
+  expect(predict).not.toHaveBeenCalled();
+  expect(await jobs()).toEqual([]);
+  await runClassifierWorker(db, adapter);
+  await runClassifierWorker(db, adapter);
+  expect(predict).toHaveBeenCalledOnce();
+  expect(await db.select().from(orgAnalysisFees)).toMatchObject([
+    { micro: 7, logId: null, orgId: 'org', memberId: 'a', budgetId: 'budget-a', epoch: 0 },
+  ]);
+});
+
+it('refuses unmeasured member charges', async () => {
+  const adapter = fixture();
+  adapter.policy.funding = 'member';
+  await runClassifierWorker(db, adapter);
+  expect(await db.select().from(orgAnalysisFees)).toEqual([]);
+  expect(await publications()).toEqual([]);
+});
+
+it('charges the original grant once after a successful next-day chat, respecting reserved funds', async () => {
+  await db
+    .insert(organizationTeams)
+    .values({ id: 'blue', orgId: 'org', slug: 'blue', name: 'blue' });
+  await db.insert(organizationTeamMembers).values({ teamId: 'blue', orgMemberId: 'a' });
+  await db.insert(memberBudgets).values({
+    id: 'budget-a',
+    orgId: 'org',
+    orgMemberId: 'a',
+    periodAmountMicroUsd: 110,
+    settledUsageMicroUsd: 100,
+    heldMicroUsd: 5,
+  });
+  await db
+    .insert(aicoLedgerState)
+    .values({ id: 'default', snapshotCompletedAt: new Date() })
+    .onConflictDoUpdate({
+      target: aicoLedgerState.id,
+      set: { snapshotCompletedAt: new Date(), paused: false },
+    });
+  const pending = {
+    orgId: 'org',
+    memberId: 'a',
+    teamId: 'blue',
+    generation: 1,
+    epoch: 0,
+    budgetId: 'budget-a',
+    zoneVersion: 1,
+    model: 'deepseek',
+    micro: 7,
+    day: sql`(now() AT TIME ZONE 'Asia/Tehran')::date-1`,
+  };
+  await db.insert(orgAnalysisFees).values([
+    { ...pending, sample: 'eligible' },
+    { ...pending, epoch: 1, sample: 'different-cycle' },
+    { ...pending, generation: 2, sample: 'rejoined' },
+  ]);
+  expect(await db.transaction(collectAnalysisFees)).toBe(0);
+  await db.update(memberBudgets).set({ heldMicroUsd: 0 });
+  await db.update(usageLogs).set({ settlementStatus: 'pending' });
+  expect(await db.transaction(collectAnalysisFees)).toBe(0);
+  await db.update(usageLogs).set({ settlementStatus: 'synchronized' });
+  // An exhausted grant at the front of the queue must not block a funded one.
+  await db.insert(organizationMembers).values({
+    id: 'owner-member',
+    orgId: 'org',
+    userId: 'owner',
+    role: 'member',
+    status: 'active',
+  });
+  await db.insert(organizationTeamMembers).values({ teamId: 'blue', orgMemberId: 'owner-member' });
+  await db.insert(memberBudgets).values({
+    id: 'aaa-empty',
+    orgId: 'org',
+    orgMemberId: 'owner-member',
+    periodAmountMicroUsd: 1,
+    settledUsageMicroUsd: 1,
+  });
+  const [log] = await db.select().from(usageLogs);
+  const [event] = await db.select().from(orgUsageEvents);
+  const exhausted = { budgetId: 'aaa-empty', orgMemberId: 'owner-member', holdId: 'blocked' };
+  await db.insert(usageLogs).values({ ...log, ...exhausted, id: 'blocked-log', userId: 'owner' });
+  await db
+    .insert(orgUsageEvents)
+    .values({ ...event, ...exhausted, operationId: 'blocked-event', usageLogId: 'blocked-log' });
+  await db.insert(orgAnalysisFees).values(
+    Array.from({ length: 500 }, (_, i) => ({
+      ...pending,
+      memberId: 'owner-member',
+      budgetId: 'aaa-empty',
+      sample: 'blocked-' + i,
+    })),
+  );
+  expect(await db.transaction(collectAnalysisFees)).toBe(1);
+  expect(await db.transaction(collectAnalysisFees)).toBe(0);
+  expect(await db.select().from(memberBudgets).orderBy(memberBudgets.id)).toMatchObject([
+    { settledUsageMicroUsd: 1 },
+    { settledUsageMicroUsd: 107 },
+  ]);
+  expect(
+    await db.select().from(orgAnalysisFees).where(eq(orgAnalysisFees.logId, 'paid')),
+  ).toMatchObject([{ sample: 'eligible' }]);
+  expect(await db.select().from(usageLogs).where(eq(usageLogs.id, 'paid'))).toMatchObject([
+    { costMicroUsd: 100 },
+  ]);
+  // A receipt at 23:59 must still qualify on the first tick after a two-day outage.
+  const late = {
+    holdId: 'late',
+    reportingDate: sql`(now() AT TIME ZONE 'Asia/Tehran')::date-3`,
+    authorizedAt: sql`((now() AT TIME ZONE 'Asia/Tehran')::date - interval '2 days 1 minute') AT TIME ZONE 'Asia/Tehran'`,
+  };
+  await db.insert(usageLogs).values({ ...log, ...late, id: 'late-log' });
+  await db.insert(orgUsageEvents).values({
+    ...event,
+    ...late,
+    operationId: 'late-event',
+    usageLogId: 'late-log',
+    completedAt: late.authorizedAt,
+  });
+  await db.insert(orgAnalysisFees).values({
+    ...pending,
+    day: sql`(now() AT TIME ZONE 'Asia/Tehran')::date-4`,
+    sample: 'late-fee',
+    micro: 2,
+  });
+  expect(await db.transaction(collectAnalysisFees)).toBe(1);
+  expect(await db.transaction(collectAnalysisFees)).toBe(0);
+  expect(
+    await db.select().from(orgAnalysisFees).where(eq(orgAnalysisFees.logId, 'late-log')),
+  ).toMatchObject([{ sample: 'late-fee' }]);
+  expect(
+    await db.select().from(memberBudgets).where(eq(memberBudgets.id, 'budget-a')),
+  ).toMatchObject([{ settledUsageMicroUsd: 109 }]);
 });

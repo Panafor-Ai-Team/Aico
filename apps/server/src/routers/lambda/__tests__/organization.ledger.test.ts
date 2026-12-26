@@ -11,6 +11,7 @@ import { aicoSecurityAuditLogs, users } from '@/database/schemas';
 import {
   aicoKeyOutbox,
   memberBudgets,
+  orgAnalysisFees,
   platformAdminUsers,
   userWallets,
   walletTransactions,
@@ -664,18 +665,42 @@ it('scopes personal quota to the active actor, excluding future prepayments and 
   const userId = 'self-member';
   await seedUsers(testDB, [{ id: userId, email: 'self@example.org' }]);
   const member = await model.assignManager({ orgId, userId, role: 'member' });
-  await testDB.insert(memberBudgets).values({
+  const [grant] = await testDB
+    .insert(memberBudgets)
+    .values({
+      orgId,
+      orgMemberId: member.id,
+      periodAmountMicroUsd: 0,
+      reservedMicroUsd: 500,
+      pendingPeriodAmountMicroUsd: 100,
+      settledUsageMicroUsd: 100,
+      heldMicroUsd: 100,
+    })
+    .returning();
+  const fee = {
     orgId,
-    orgMemberId: member.id,
-    periodAmountMicroUsd: 0,
-    reservedMicroUsd: 500,
-    pendingPeriodAmountMicroUsd: 100,
-    settledUsageMicroUsd: 100,
-    heldMicroUsd: 100,
-  });
+    memberId: member.id,
+    generation: member.membershipGeneration,
+    teamId: 'blue',
+    budgetId: grant.id,
+    epoch: grant.ledgerEpoch,
+    zoneVersion: 1,
+    model: 'deepseek',
+    micro: 7,
+    day: '2026-12-24',
+  };
+  await testDB.insert(orgAnalysisFees).values([
+    { ...fee, sample: 'paid', logId: 'receipt' },
+    { ...fee, sample: 'pending' },
+    { ...fee, sample: 'previous', epoch: grant.ledgerEpoch + 1, logId: 'other' },
+  ]);
   const owner = organizationRouter.createCaller(createTestContext(ownerId));
   const self = organizationRouter.createCaller(createTestContext(userId));
-  expect(await owner.getMyQuota({ orgId })).toMatchObject({ remainingPi: '0', status: null });
+  expect(await owner.getMyQuota({ orgId })).toMatchObject({
+    analysis: [],
+    remainingPi: '0',
+    status: null,
+  });
   const forgedInput = { orgMemberId: member.id, orgId };
   await expect(owner.getMyQuota(forgedInput)).rejects.toMatchObject({ code: 'BAD_REQUEST' });
   await expect(self.getMyQuota({ orgId: 'other' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
@@ -693,7 +718,9 @@ it('scopes personal quota to the active actor, excluding future prepayments and 
     remainingMicroUsd: '200',
     remainingPi: '4000',
   });
+  expect(data.analysis).toEqual([{ day: '2026-12-24', micro: '7', pi: '140' }]);
   expect(Object.keys(data).sort()).toEqual([
+    'analysis',
     'estimated',
     'orgName',
     'percent',

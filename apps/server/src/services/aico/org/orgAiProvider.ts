@@ -40,7 +40,10 @@ const envelope = z.object({
       message: z.object({ content: z.string().min(1).max(2048) }),
     }),
   ]),
-  usage: z.object({ total_tokens: z.number().int().safe().positive() }),
+  usage: z.object({
+    cost_micro_usd: z.number().int().nonnegative().safe().optional(),
+    total_tokens: z.number().int().safe().positive(),
+  }),
 });
 
 const unavailable = () => new Error('ORG_PLATFORM_UNAVAILABLE');
@@ -70,7 +73,7 @@ async function readReply(response: Response) {
 }
 
 async function complete(
-  config: Deployment,
+  config: Omit<Deployment, 'funding'> & { funding: 'platform' | 'member' },
   key: string,
   system: string,
   input: string,
@@ -107,7 +110,7 @@ async function complete(
     const reply = await readReply(response);
     if (reply.model !== config.model || reply.usage.total_tokens > maxTokens) throw unavailable();
     const result: unknown = JSON.parse(reply.choices[0].message.content);
-    return { result, tokens: reply.usage.total_tokens };
+    return { result, micro: reply.usage.cost_micro_usd, tokens: reply.usage.total_tokens };
   } catch {
     // Provider errors, invalid JSON and validation diagnostics can echo input.
     throw unavailable();
@@ -126,6 +129,8 @@ export function configuredClassifier(): ApprovedClassifier | undefined {
   if (
     !config.success ||
     config.data.version !== classificationVersion ||
+    (config.data.funding === 'member' &&
+      !/^(?:deepseek\/)?deepseek-[a-z0-9.-]+$/i.test(config.data.model)) ||
     deploymentPin('classifier', config.data) !== aicoEnv.AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN ||
     config.data.approvalId !== aicoEnv.AICO_ORG_CLASSIFIER_APPROVAL_ID ||
     calibrationPin(config.data) !== aicoEnv.AICO_ORG_CLASSIFIER_CALIBRATION_PIN ||
@@ -141,7 +146,7 @@ export function configuredClassifier(): ApprovedClassifier | undefined {
     async predict({ instruction, text, signal }) {
       if (instruction !== classifierInstruction || !text.trim() || Buffer.byteLength(text) > 8192)
         throw unavailable();
-      const { result } = await complete(
+      const { result, micro } = await complete(
         { ...policy, origin },
         key,
         instruction,
@@ -149,6 +154,10 @@ export function configuredClassifier(): ApprovedClassifier | undefined {
         classifierTokenLimit,
         signal,
       );
+      if (policy.funding === 'member') {
+        if (micro === undefined || micro > policy.maxMicroUsd) throw unavailable();
+        return { result, micro };
+      }
       return result;
     },
   };

@@ -125,6 +125,30 @@ export default function MemberHome({
                       <PiAmount estimated={data.estimated} value={data.remainingPi} />
                     )}
                   </Flexbox>
+                  {data.analysis?.map((fee) => (
+                    <Flexbox
+                      horizontal
+                      align="center"
+                      gap={8}
+                      justify="space-between"
+                      key={fee.day}
+                    >
+                      <Text type="secondary">
+                        {t('org.analysisFee')} · <bdi>{fee.day}</bdi>
+                      </Text>
+                      {unit === 'usd' ? (
+                        <bdi dir="ltr">
+                          {new Intl.NumberFormat(i18n.language, {
+                            style: 'currency',
+                            currency: 'USD',
+                            maximumFractionDigits: 6,
+                          }).format(Number(fee.micro) / 1_000_000)}
+                        </bdi>
+                      ) : (
+                        <PiAmount value={fee.pi} />
+                      )}
+                    </Flexbox>
+                  ))}
                   {status !== 'active' && (
                     <Text>
                       {status === 'renewal_pending'
