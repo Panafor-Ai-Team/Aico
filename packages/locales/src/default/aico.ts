@@ -378,6 +378,7 @@ export default {
   'org.quotaUpdated': 'Budget updated {{time}}',
   'org.quotaRenewal': 'Next renewal {{time}}',
   'org.quotaMissing': 'No quota assigned yet. Contact an organization manager.',
+  'org.analysisFee': 'Usage analysis',
   'org.quotaTeam': 'Team · {{team}}',
   'org.archive': 'Archive team',
   'org.archiveDestination': 'Choose a destination team',

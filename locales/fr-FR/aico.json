@@ -97,6 +97,7 @@
   "org.amountPi": "Plafond périodique (π)",
   "org.amountToman": "Montant (toman)",
   "org.amountUsd": "Plafond périodique ($ US)",
+  "org.analysisFee": "Analyse de la consommation",
   "org.archive": "Archiver l’équipe",
   "org.archiveDestination": "Choisir l’équipe de destination",
   "org.archiveEffect": "Les membres actifs rejoindront l’équipe sélectionnée et utiliseront les modèles qu’elle autorise. Leurs budgets et leur historique seront conservés. Les invitations en attente pour cette équipe seront annulées.",

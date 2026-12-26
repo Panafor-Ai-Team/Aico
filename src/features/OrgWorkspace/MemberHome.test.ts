@@ -51,6 +51,7 @@ vi.mock('@/libs/swr', () => ({
       ...state,
       data: {
         orgName: 'Quota org',
+        analysis: [{ day: '2026-12-23', micro: '7', pi: '140' }],
         teamName: 'Studio',
         status: 'active',
         percent: 50,
@@ -101,11 +102,13 @@ it.each([
   });
   expect(await screen.findByText(messages['org.myQuota'])).toBeTruthy();
   expect(container.textContent).toContain('Studio');
+  expect(container.textContent).toContain(messages['org.analysisFee']);
+  expect(container.textContent).toContain('2026-12-23');
   expect(screen.getByRole('link', { name: /Sales writer/ }).getAttribute('href')).toBe(
     '/org/org-id/assistants?assistantId=assistant-1',
   );
   expect(container.textContent).not.toContain('org.quota');
-  expect(screen.getByAltText('π')).toBeTruthy();
+  expect(screen.getAllByAltText('π')).toHaveLength(2);
   expect(container.textContent).not.toContain('$');
   rerender(view('usd'));
   expect(screen.queryByAltText('π')).toBeNull();

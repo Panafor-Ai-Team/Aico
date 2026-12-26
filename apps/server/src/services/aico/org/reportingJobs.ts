@@ -13,6 +13,9 @@ import {
 import type { LobeChatDatabase, Transaction } from '@/database/type';
 import { aicoEnv } from '@/envs/aico';
 
+import { getLedgerConfig } from '../ledger/config';
+import { collectAnalysisFees } from './analysisFees';
+import { configuredClassifier } from './orgAiProvider';
 import {
   authorizeReport,
   classificationVersion,
@@ -227,6 +230,14 @@ export async function runReportingJobs(db: LobeChatDatabase, adapter?: ApprovedC
   if (!reportingEnabled()) return { expired, classified: 0, delivered: 0 };
   const delivered = await db.transaction((tx) => deliverReports(tx, now));
   const classified = await db.transaction(classifyShortcuts);
-  const classifier = await runClassifierWorker(db, adapter);
+  const deployment = adapter ?? configuredClassifier();
+  const classifier = await runClassifierWorker(db, deployment);
+  if (
+    classifier.enabled &&
+    deployment?.policy.funding === 'member' &&
+    getLedgerConfig().mode === 'enforce'
+  ) {
+    await db.transaction(collectAnalysisFees);
+  }
   return { expired, classified, delivered, classifier };
 }

@@ -97,6 +97,7 @@
   "org.amountPi": "周期上限（π）",
   "org.amountToman": "金额（ تومان）",
   "org.amountUsd": "周期上限（美元）",
+  "org.analysisFee": "用量分析",
   "org.archive": "归档团队",
   "org.archiveDestination": "选择目标团队",
   "org.archiveEffect": "活跃成员将移至所选团队并使用该团队的模型权限。预算和使用历史将保留。该团队的待处理邀请将被撤销。",

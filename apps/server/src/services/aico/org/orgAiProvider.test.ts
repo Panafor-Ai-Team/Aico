@@ -294,3 +294,24 @@ it('accepts a reordered manifest while rejecting swapped deployment approvals', 
   expect(configuredManager().approved).toBe(false);
   expect(configuredClassifier()).toBeUndefined();
 });
+
+it('requires measured DeepSeek gateway cost within the pinned ceiling for member funding', async () => {
+  const manifest = { ...classification, model: 'deepseek-chat', funding: 'member' };
+  Object.assign(settings, {
+    AICO_ORG_CLASSIFIER_DEPLOYMENT_PIN: deploymentPin('classifier', manifest),
+    AICO_ORG_CLASSIFIER_CALIBRATION_PIN: calibrationPin(manifest),
+    AICO_ORG_CLASSIFIER_PROVIDER_POLICY: JSON.stringify(manifest),
+  });
+  const reply = (cost?: number) =>
+    response(predicted, {
+      model: manifest.model,
+      usage: { total_tokens: 70, cost_micro_usd: cost },
+    });
+  request
+    .mockResolvedValueOnce(reply(7))
+    .mockResolvedValueOnce(reply())
+    .mockResolvedValueOnce(reply(16));
+  await expect(classify()).resolves.toEqual({ result: predicted, micro: 7 });
+  await expect(classify()).rejects.toThrow();
+  await expect(classify()).rejects.toThrow();
+});

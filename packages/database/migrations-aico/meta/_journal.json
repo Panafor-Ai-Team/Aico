@@ -245,6 +245,13 @@
       "when": 1798125575292,
       "tag": "20261224151935_backfill_org_reporting_zone",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1798264313780,
+      "tag": "20261226055153_org_analysis_fees",
+      "breakpoints": true
     }
   ],
   "version": "6"

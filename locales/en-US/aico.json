@@ -97,6 +97,7 @@
   "org.amountPi": "Period cap (π)",
   "org.amountToman": "Amount (toman)",
   "org.amountUsd": "Period cap (USD)",
+  "org.analysisFee": "Usage analysis",
   "org.archive": "Archive team",
   "org.archiveDestination": "Choose a destination team",
   "org.archiveEffect": "Active members will move to the selected team and use its model permissions. Their budgets and past usage will be kept. Pending invitations to this team will be revoked.",

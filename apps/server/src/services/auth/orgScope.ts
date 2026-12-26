@@ -19,6 +19,15 @@ export async function readOwnQuota(db: LobeChatDatabase, userId: string, orgId: 
   const useHolds = await isLedgerAuthoritative(db);
   const [row] = await db
     .select({
+      analysis: sql<string>`coalesce((select json_agg(line order by line.day desc) from (
+        select f.day::text AS day, sum(f.micro)::text AS micro
+        from org_analysis_fees f
+        where f.org_id=${organizations.id} and f.member_id=${organizationMembers.id}
+          and f.generation=${organizationMembers.membershipGeneration}
+          and f.budget_id=${memberBudgets.id} and f.epoch=${memberBudgets.ledgerEpoch}
+          and f.log_id is not null
+        group by f.day
+      ) line),'[]'::json)::text`,
       orgName: organizations.name,
       teamName: organizationTeams.name,
       isActive: memberBudgets.isActive,
@@ -63,6 +72,13 @@ export async function readOwnQuota(db: LobeChatDatabase, userId: string, orgId: 
   const left = limit - BigInt(row.settled) - (useHolds ? BigInt(row.held) : 0n);
   const available = row.isActive && row.status === 'active' && left > 0n ? left : 0n;
   return {
+    analysis: (JSON.parse(row.analysis ?? '[]') as { day: string; micro: string }[]).map(
+      ({ day, micro }) => ({
+        day,
+        micro,
+        pi: walletTokensFromMicroUsd(BigInt(micro)),
+      }),
+    ),
     orgName: row.orgName,
     teamName: row.teamName,
     renewal: row.renewal?.toISOString() ?? null,

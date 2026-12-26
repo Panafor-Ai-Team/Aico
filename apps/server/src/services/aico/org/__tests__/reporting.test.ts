@@ -37,6 +37,7 @@ import {
   readManagerHistory,
   requireManagerAnswer,
 } from '../orgAiManagerService';
+import * as provider from '../orgAiProvider';
 import { readRecommendations } from '../orgRecommendations';
 import { authorizeReport, readOrgReport } from '../orgReportingService';
 import { exportReport } from '../reportExport';
@@ -412,7 +413,7 @@ it('links only fresh matching organization turns, and expires references when re
     orgId: 'org',
     orgMemberId: 'a',
     memberGeneration: 1,
-    reportingDate: query.from,
+    reportingDate: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tehran' }).format(now - 1000),
     reportingTimeZoneVersion: 1,
     teamId: 'blue',
     authorizedAt: new Date(now - 1000),
@@ -433,6 +434,9 @@ it('links only fresh matching organization turns, and expires references when re
     expiresAt: new Date(now + 60000),
   });
   await db.insert(orgUsageEvents).values({ ...at, operationId: 'event', holdId: 'held' });
+  const approved = vi
+    .spyOn(provider, 'configuredClassifier')
+    .mockReturnValue({} as NonNullable<ReturnType<typeof provider.configuredClassifier>>);
   const read = () => db.select().from(orgUsageTurnLinks);
   await linkOrganizationTurn(db, turn);
   expect(await read()).toEqual([]);
@@ -455,6 +459,7 @@ it('links only fresh matching organization turns, and expires references when re
     { messageId: 'user-a', topicId: 'test-topic', operationId: 'event', generation: 1 },
   ]);
   expect(JSON.stringify(await read())).not.toContain('never store');
+  approved.mockRestore();
   await db.update(orgUsageTurnLinks).set({ expiresAt: new Date(0) });
   await db.insert(orgBudgetRequests).values({
     orgId: 'org',

@@ -2,8 +2,15 @@
 
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
-- **Active Task & Sub-step:** PANACHAT-295 · Horizontal organization tabs and token artwork · In Progress.
-- **Baseline:** feat/panachat-295-horizontal-panel from canary 747b4573ea. PR #1021 merged. PR #1024 covers preview infrastructure separately.
+- **Active Task & Sub-step:** PANACHAT-295 · Nightly organization chat categories · Submitted for human review.
+- **Baseline:** feat/panachat-295-nightly-categories at d0869da742, separate worktree panachat-nightly. No deployment.
+- **Changes:** Server org classifier clock, turn links, worker, deployment, provider, reporting jobs, analysis fees, quota scope and tests. Database reporting schema, 20261226055153 migration, snapshot and journal. MemberHome and test, aico source and four locales. Compose, workspace smoke test, archive rollout and handoff docs.
+- **Done:** See D-009. Require fresh approval before creating references. Process only the closed local day during the six-hour window. Itemize metered fees after a paid next-day receipt on the original member grant. No personal fallback or extra notification.
+- **Verified locally:** Targeted bun run check over 21 files passed 118 tests on d0869da742 with both token icons checked. A final focused rerun passed 30 tests including a two-day reporting outage. bun run type-check (before panel integration), git diff --check, migration schema drift and bash scripts/panachat-org-workspace.test.sh passed. Synthetic fixtures only.
+- **Red Zone:** Reviewed same-member grant isolation, ledger epoch, prepayments, holds, duplicates, failed requests, exhausted grants and delayed settlement. Cross-model security review r06 approved code snapshot c9c4bbdc31. H-01 and M-01 resolved. Release remains on hold pending migration and provider metering verification.
+- **Gotchas:** The existing five-minute tick processes up to five jobs. Check pilot throughput and missed coverage. References may persist up to 30 hours. Require a newly pinned, calibrated gateway returning measured costs.
+- **Exact next step:** Validate metering and midnight coverage in an isolated synthetic pilot before any live enablement.
+- **Previous panel work:** PR #1025 merged into canary.
 - **Panel changes:** WorkspaceHeader, WorkspacePage, WorkspaceReport, WorkspaceSummary and OrgHoverPanel replace the section sidebar with horizontal links, shared reporting controls and a hoverable home panel. PiTokenIcon uses the original WebP. This branch uses the existing canary AI Manager interface. Server work remains separate.
 - **Verification:** bun run check passed 134 tests across 19 files. Isolated Chromium checks with fixture data verified eight links on a single row, decoded artwork and hover and keyboard controls in both directions at 390, 768 and 1280 px.
 - **Previous organization work:**
