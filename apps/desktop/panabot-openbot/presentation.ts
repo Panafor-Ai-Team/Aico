@@ -115,7 +115,25 @@ export function attachment(file: PanabotAttachment): DraftAttachment {
   };
 }
 
-export function runMessages(run: PanabotRun, partial: string | undefined): AgentMessage[] {
+export function sendPrompt(text: string, files: PanabotAttachment[], fallback: string) {
+  return text.trim() || (files.length ? fallback : '');
+}
+
+export function activityStatus(run: PanabotRun | undefined, sending: boolean, delayed: boolean) {
+  if (run?.status === 'running') return delayed ? 'noProgress' : 'processing';
+  if (run?.status === 'queued') return 'queuedMessage';
+  if (sending) return delayed ? 'sendDelayed' : 'sendingMessage';
+}
+
+export function currentRun(runs: PanabotRun[]) {
+  return runs.find((run) => run.status === 'running') ?? runs.find(isRunning) ?? runs.at(-1);
+}
+
+export function runMessages(
+  run: PanabotRun,
+  partial: string | undefined,
+  files?: ReadonlyMap<string, PanabotAttachment>,
+): AgentMessage[] {
   const createdAt = new Date(run.createdAt).toISOString();
   const prompt: AgentMessage = {
     author: 'you',
@@ -126,6 +144,12 @@ export function runMessages(run: PanabotRun, partial: string | undefined): Agent
     time: '',
     turnId: run.id,
   };
+  if (files && run.attachmentIds?.length) {
+    prompt.attachments = run.attachmentIds.flatMap((id) => {
+      const file = files.get(id);
+      return file ? [attachment(file)] : [];
+    });
+  }
   const text = run.result
     ? readAssistantText(run.result).text
     : run.status === 'running'

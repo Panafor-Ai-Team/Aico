@@ -29,6 +29,7 @@ const INSTALL_HANDOFF_TIMEOUT = 60 * 1000;
 export class UpdaterManager {
   private app: AppCore;
   private checking: boolean = false;
+  private firstCheckAttempt = false;
   private downloading: boolean = false;
   private updateAvailable: boolean = false;
   private currentChannel: UpdateChannel = UPDATE_CHANNEL;
@@ -182,7 +183,17 @@ export class UpdaterManager {
 
     try {
       this.engine.configure(this.currentChannel);
-      await this.engine.checkForUpdates();
+      this.firstCheckAttempt = true;
+      try {
+        await this.engine.checkForUpdates();
+      } catch (error) {
+        if (this.isStaleCheck() || !this.canRetryCheck(error)) throw error;
+        this.firstCheckAttempt = false;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        if (!this.isStaleCheck()) await this.engine.checkForUpdates();
+      } finally {
+        this.firstCheckAttempt = false;
+      }
     } catch (error) {
       if (this.isStaleCheck()) return;
 
@@ -462,6 +473,8 @@ export class UpdaterManager {
     });
 
     engine.on('error', async (err) => {
+      // electron-updater emits before rejecting the same check promise.
+      if (this.canRetryCheck(err)) return;
       this.downloading = false;
       if (this.isStaleCheck()) return;
       const message = err instanceof Error ? err.message : String(err);
@@ -545,6 +558,18 @@ export class UpdaterManager {
       return true;
     }
     return false;
+  }
+
+  private canRetryCheck(error: unknown) {
+    return (
+      this.firstCheckAttempt &&
+      this.stage === 'checking' &&
+      this.engine?.kind === 'electron-updater' &&
+      error instanceof Error &&
+      /\b(?:ERR_(?:NETWORK_CHANGED|CONNECTION_RESET|CONNECTION_CLOSED|TIMED_OUT|CONNECTION_TIMED_OUT|NAME_NOT_RESOLVED)|ECONNRESET|ETIMEDOUT|EAI_AGAIN|HttpError: 50[234])\b/i.test(
+        error.message,
+      )
+    );
   }
 
   private isMissingUpdateManifestError(error: unknown): boolean {

@@ -187,8 +187,8 @@ describe('UpdaterManager', () => {
     it('should configure autoUpdater properties', async () => {
       await updaterManager.initialize();
 
-      // QA U04: background download is on (updaterConfig.app.autoDownloadUpdate).
-      expect(autoUpdater.autoDownload).toBe(true);
+      // The manager starts the background download exactly once.
+      expect(autoUpdater.autoDownload).toBe(false);
       expect(autoUpdater.autoInstallOnAppQuit).toBe(false);
       expect(autoUpdater.channel).toBe('stable');
       expect(autoUpdater.allowPrerelease).toBe(false);
@@ -474,6 +474,34 @@ describe('UpdaterManager', () => {
       await Promise.all([firstCheck, secondCheck]);
 
       expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
+    });
+
+    it('recovers from a transient Windows connection reset without flashing an error', async () => {
+      const error = new Error('net::ERR_CONNECTION_RESET');
+      vi.mocked(autoUpdater.checkForUpdates)
+        .mockImplementationOnce(async () => {
+          registeredEvents.get('error')?.(error);
+          throw error;
+        })
+        .mockImplementationOnce(async () => {
+          registeredEvents.get('update-not-available')?.({ version: '1.0.13' });
+          return null;
+        });
+      const check = updaterManager.checkForUpdates({ manual: true });
+      await vi.advanceTimersByTimeAsync(1000);
+      await check;
+      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+      expect(mockBroadcast).not.toHaveBeenCalledWith('updateError', expect.anything());
+      expect(updaterManager.getUpdaterState().stage).toBe('latest');
+    });
+
+    it('reports persistent network failures after one retry', async () => {
+      vi.mocked(autoUpdater.checkForUpdates).mockRejectedValue(new Error('net::ERR_TIMED_OUT'));
+      const check = updaterManager.checkForUpdates();
+      await vi.advanceTimersByTimeAsync(1000);
+      await check;
+      expect(autoUpdater.checkForUpdates).toHaveBeenCalledTimes(2);
+      expect(updaterManager.getUpdaterState().stage).toBe('error');
     });
 
     it('should broadcast updaterStateChanged with error stage when check fails', async () => {

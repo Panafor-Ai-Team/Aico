@@ -22,17 +22,21 @@ import type {
   PanabotRun,
 } from '../src/common/panabot/contracts';
 import { DEFAULT_PANABOT_SKILLS, skillSlug } from '../src/common/panabot/defaultSkills';
+import { AgentPortrait } from './AgentPortrait';
 import type { WorkspaceClient } from './client';
 import type { EmbeddedWorkspace, WorkspaceDraft } from './contract';
 import { createFileDrop } from './fileDrop';
 import { labelsFor } from './labels';
 import {
+  activityStatus,
   agentProfile,
   attachment,
+  currentRun,
   isRunning,
   runMessages,
   runReasonLabel,
   runTask,
+  sendPrompt,
   visibleRunErrorDetail,
 } from './presentation';
 import { RunAnswer } from './RunAnswer';
@@ -148,6 +152,25 @@ export function Conversation(props: {
     return [...runs.values()].sort((a, b) => a.createdAt - b.createdAt);
   });
   const latest = () => visibleRuns().at(-1);
+  const activeRun = createMemo(() => currentRun(visibleRuns()));
+  const [sendingKey, setSendingKey] = createSignal<string>();
+  const [delayed, setDelayed] = createSignal(false);
+  const sending = () => sendingKey() === props.draftKey;
+  const activity = () => activityStatus(activeRun(), sending(), delayed());
+  // Polling can repeat the same snapshot. Only actual progress resets the timer.
+  const heartbeat = createMemo(() => {
+    const run = activeRun();
+    if (run?.status !== 'running') return sending() ? props.draftKey : undefined;
+    const progress = props.client.progress();
+    const live = progress?.id === run.id ? progress : undefined;
+    return JSON.stringify([run.id, run.updatedAt, live?.activeTool, live?.text]);
+  });
+  createEffect(heartbeat, (key) => {
+    setDelayed(false);
+    if (!key) return;
+    const timer = window.setTimeout(() => setDelayed(true), 30_000);
+    return () => window.clearTimeout(timer);
+  });
   const attentionRun = () => {
     const message = props.focusRun?.messageId;
     return (
@@ -158,10 +181,17 @@ export function Conversation(props: {
       latest()
     );
   };
+  const attachments = createMemo(
+    () => new Map(props.state.snapshot.attachments.map((file) => [file.id, file] as const)),
+  );
   const messages = createMemo(() => {
     const progress = props.client.progress();
     return visibleRuns().flatMap((run) => {
-      const entries = runMessages(run, progress?.id === run.id ? progress.text : undefined);
+      const entries = runMessages(
+        run,
+        progress?.id === run.id ? progress.text : undefined,
+        attachments(),
+      );
       const reply = entries[1];
       if (reply && run.result) {
         reply.attachments = props.state.snapshot.artifacts
@@ -276,7 +306,7 @@ export function Conversation(props: {
   async function send(text: string) {
     const key = props.draftKey;
     const sent = props.draft;
-    const prompt = text.trim();
+    const prompt = sendPrompt(text, sent.files, copy().filePrompt);
     if (!prompt || !canAttach() || remembering()) return false;
     setAttachmentNotice(undefined);
     setMemoryNotice(undefined);
@@ -316,6 +346,7 @@ export function Conversation(props: {
       }
     }
     if (!hasModel()) return false;
+    setSendingKey(key);
     try {
       await props.client.command({
         attachmentIds: sent.files.map(({ id }) => id),
@@ -332,6 +363,8 @@ export function Conversation(props: {
     } catch {
       props.error();
       return false;
+    } finally {
+      setSendingKey(undefined);
     }
   }
 
@@ -395,7 +428,7 @@ export function Conversation(props: {
   );
   const activeTool = () => {
     const progress = props.client.progress();
-    const last = latest();
+    const last = activeRun();
     return progress && last && progress.id === last.id ? progress.activeTool : undefined;
   };
   const askSide = async () => {
@@ -424,7 +457,7 @@ export function Conversation(props: {
     }
   };
   const activeTask = () => {
-    const last = latest();
+    const last = activeRun();
     return last ? runTask(last, last.status === 'failed' ? reasonLabel(last) : undefined) : null;
   };
   const setTabClosed = (id: string) => {
@@ -435,7 +468,7 @@ export function Conversation(props: {
   return (
     <section
       class="conversation-panel panabot-conversation"
-      data-agent-working={latest()?.status === 'running' ? '' : undefined}
+      data-agent-working={activeRun()?.status === 'running' ? '' : undefined}
       data-archived={props.agent.archived ? '' : undefined}
       data-empty-chat={!visibleRuns().length && !loading() && !historyFailed() ? '' : undefined}
       onDragEnter={fileDrop.over}
@@ -517,6 +550,16 @@ export function Conversation(props: {
             <Show when={!props.agent.archived && props.state.models.length && !hasModel()}>
               <div class="composer-notice panabot-run-notice" role="status">
                 <span class="panabot-run-notice-message">{copy().chooseModelToSend}</span>
+              </div>
+            </Show>
+            <Show
+              when={
+                activeRun()?.status === 'running' &&
+                visibleRuns().some((run) => run.status === 'queued')
+              }
+            >
+              <div class="composer-notice panabot-run-notice" role="status">
+                <span class="panabot-run-notice-message">{copy().queuedMessage}</span>
               </div>
             </Show>
             <Show when={attentionRun()}>
@@ -620,6 +663,18 @@ export function Conversation(props: {
                   {copy()[notice()]}
                 </div>
               )}
+            </Show>
+            <Show when={activity()}>
+              <div class="panabot-tool-badge panabot-activity" role="status">
+                <AgentPortrait
+                  class="panabot-group-avatar"
+                  mood="working"
+                  portrait={props.agent.portrait}
+                  seed={props.agent.id}
+                />
+                <span aria-hidden="true" class="panabot-tool-badge-dot" />
+                <span>{copy()[activity()!]}</span>
+              </div>
             </Show>
             <Show when={activeTool()}>
               {(tool) => (
@@ -756,7 +811,7 @@ export function Conversation(props: {
           }));
         }}
         onStop={() => {
-          const run = latest();
+          const run = activeRun();
           if (run && isRunning(run)) command({ id: run.id, type: 'cancelRun' });
         }}
       />

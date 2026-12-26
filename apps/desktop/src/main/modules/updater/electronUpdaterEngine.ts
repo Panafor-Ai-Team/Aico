@@ -6,7 +6,7 @@ import { getDesktopEnv } from '@/env';
 import type { LogLevel } from '@/utils/structuredLog';
 import { writeStructuredLog } from '@/utils/structuredLog';
 
-import { GITHUB_UPDATE_REPO, UPDATE_SERVER_URL, updaterConfig } from './configs';
+import { GITHUB_UPDATE_REPO, UPDATE_SERVER_URL } from './configs';
 import type { UpdateEngine } from './engine';
 
 autoUpdater.autoInstallOnAppQuit = false;
@@ -31,10 +31,9 @@ export const electronUpdaterEngine: UpdateEngine = {
   configure: (channel) => {
     log.transports.file.level = 'info';
     autoUpdater.logger = updaterLogger;
-    // QA U04: honor the configured background download — when the installed
-    // build is behind the published release, the update downloads silently
-    // and the installer's restart prompt opens immediately on Update.
-    autoUpdater.autoDownload = updaterConfig.app.autoDownloadUpdate;
+    // UpdaterManager already starts the download on update-available.
+    // A second automatic request can race it and bypass install-later.
+    autoUpdater.autoDownload = false;
     autoUpdater.forceDevUpdateConfig = isDev || getDesktopEnv().FORCE_DEV_UPDATE_CONFIG;
     autoUpdater.allowPrerelease = channel !== 'stable';
     if (!autoUpdater.forceDevUpdateConfig) {

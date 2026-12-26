@@ -1,0 +1,10 @@
+.panabot-tool-badge.panabot-activity {
+  direction: inherit;
+  text-align: start;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panabot-activity .panabot-tool-badge-dot {
+    animation: none;
+  }
+}

@@ -1,4 +1,10 @@
 const en = {
+  filePrompt: 'Please review the attached files.',
+  processing: 'Processing…',
+  noProgress: 'No new progress for 30 seconds',
+  sendingMessage: 'Sending message…',
+  sendDelayed: 'Still waiting for confirmation',
+  queuedMessage: 'Message queued',
   attaching: 'Attaching files…',
   attachmentError: 'Some files could not be attached. Check their format and size.',
   attachmentLimit: 'You can attach up to 8 files per message.',
@@ -84,6 +90,12 @@ const en = {
   walletLastKnown: 'Last known balance',
 };
 const fa: typeof en = {
+  filePrompt: 'لطفاً فایل‌های پیوست را بررسی کن.',
+  processing: 'در حال پردازش…',
+  noProgress: '۳۰ ثانیه است که پیشرفت تازه‌ای گزارش نشده',
+  sendingMessage: 'در حال ارسال پیام…',
+  sendDelayed: 'هنوز تأیید ارسال نرسیده',
+  queuedMessage: 'پیام در صف انتظار است',
   attaching: 'در حال پیوست کردن فایل‌ها…',
   attachmentError: 'برخی فایل‌ها پیوست نشدند. قالب و حجم آن‌ها را بررسی کنید.',
   attachmentLimit: 'به هر پیام می‌توانید حداکثر ۸ فایل پیوست کنید.',
@@ -169,6 +181,12 @@ const fa: typeof en = {
   walletLastKnown: 'آخرین موجودی ثبت‌شده',
 };
 const fr: typeof en = {
+  filePrompt: 'Merci d’examiner les fichiers joints.',
+  processing: 'Traitement en cours…',
+  noProgress: 'Aucune progression depuis 30 secondes',
+  sendingMessage: 'Envoi du message…',
+  sendDelayed: 'En attente de confirmation de l’envoi',
+  queuedMessage: 'Message en attente',
   attaching: 'Ajout des fichiers…',
   attachmentError: 'Impossible de joindre certains fichiers. Vérifiez leur format et leur taille.',
   attachmentLimit: 'Vous pouvez joindre jusqu’à 8 fichiers par message.',
