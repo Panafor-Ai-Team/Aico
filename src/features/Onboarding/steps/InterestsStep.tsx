@@ -1,9 +1,10 @@
 'use client';
 
-import { normalizeInterestsForStorage } from '@lobechat/const';
-import { Block, Button, cssVar, Flexbox, Icon, Input, Text } from '@lobehub/ui';
-import { BriefcaseIcon, Undo2Icon } from 'lucide-react';
-import { memo, useCallback, useMemo, useRef, useState } from 'react';
+import { isInterestAreaKey, normalizeInterestsForStorage } from '@lobechat/const';
+import { Block, Button, cssVar, Flexbox, Icon, Text } from '@lobehub/ui';
+import * as stylex from '@stylexjs/stylex';
+import { Undo2Icon } from 'lucide-react';
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
@@ -12,6 +13,10 @@ import { userProfileSelectors } from '@/store/user/selectors';
 import LobeMessage from '../components/LobeMessage';
 import type { InterestAreaKey } from '../config';
 import { INTEREST_AREAS } from '../config';
+import { styles } from './InterestsStep.style';
+
+const SENTENCE_BASE_HEIGHT = 44;
+const SENTENCE_MAX_HEIGHT = 154;
 
 interface InterestsStepProps {
   onBack: () => void;
@@ -20,16 +25,56 @@ interface InterestsStepProps {
 
 const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
   const { t } = useTranslation('onboarding');
+  const sentenceId = useId();
   const existingInterests = useUserStore(userProfileSelectors.interests);
   const updateInterests = useUserStore((s) => s.updateInterests);
 
-  const [selectedInterests, setSelectedInterests] = useState<string[]>(() =>
-    normalizeInterestsForStorage(existingInterests),
+  const normalizedExisting = useMemo(
+    () => normalizeInterestsForStorage(existingInterests),
+    [existingInterests],
   );
-  const [customInput, setCustomInput] = useState('');
-  const [showCustomInput, setShowCustomInput] = useState(false);
+
+  const [selectedInterests, setSelectedInterests] = useState<string[]>(() =>
+    normalizedExisting.filter((item) => isInterestAreaKey(item)),
+  );
+  const [sentenceInput, setSentenceInput] = useState<string>(() =>
+    normalizedExisting.filter((item) => !isInterestAreaKey(item)).join(' '),
+  );
   const [isNavigating, setIsNavigating] = useState(false);
   const isNavigatingRef = useRef(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const syncTextareaHeight = useCallback((animate: boolean) => {
+    const el = textareaRef.current;
+    if (!el) return;
+
+    const prevHeight = el.style.height || `${SENTENCE_BASE_HEIGHT}px`;
+    el.style.transition = 'none';
+    el.style.height = `${SENTENCE_BASE_HEIGHT}px`;
+
+    const measured =
+      el.value.length === 0
+        ? SENTENCE_BASE_HEIGHT
+        : Math.min(Math.max(el.scrollHeight, SENTENCE_BASE_HEIGHT), SENTENCE_MAX_HEIGHT);
+    const nextHeight = `${measured}px`;
+
+    if (animate && prevHeight !== nextHeight) {
+      el.style.height = prevHeight;
+      void el.offsetHeight;
+      el.style.transition = '';
+      el.style.height = nextHeight;
+    } else {
+      el.style.height = nextHeight;
+      void el.offsetHeight;
+      el.style.transition = '';
+    }
+
+    el.style.overflowY = el.scrollHeight > SENTENCE_MAX_HEIGHT ? 'auto' : 'hidden';
+  }, []);
+
+  useEffect(() => {
+    syncTextareaHeight(false);
+  }, [syncTextareaHeight]);
 
   const areas = useMemo(
     () =>
@@ -46,31 +91,22 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
     );
   }, []);
 
-  const handleAddCustom = useCallback(() => {
-    const trimmed = customInput.trim();
-    if (trimmed && !selectedInterests.includes(trimmed)) {
-      setSelectedInterests((prev) => [...prev, trimmed]);
-      setCustomInput('');
-    }
-  }, [customInput, selectedInterests]);
-
   const handleNext = useCallback(() => {
     if (isNavigatingRef.current) return;
     isNavigatingRef.current = true;
     setIsNavigating(true);
 
-    // Include custom input value if "other" is active and has content
     const finalInterests = [...selectedInterests];
-    const trimmedCustom = customInput.trim();
-    if (showCustomInput && trimmedCustom) {
-      finalInterests.push(trimmedCustom);
+    const trimmedSentence = sentenceInput.trim();
+    if (trimmedSentence) {
+      finalInterests.push(trimmedSentence);
     }
 
     const uniqueInterests = normalizeInterestsForStorage(finalInterests);
 
     updateInterests(uniqueInterests);
     onNext();
-  }, [selectedInterests, customInput, showCustomInput, updateInterests, onNext]);
+  }, [selectedInterests, sentenceInput, updateInterests, onNext]);
 
   const handleBack = useCallback(() => {
     if (isNavigatingRef.current) return;
@@ -112,44 +148,29 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
             </Block>
           );
         })}
-        <Block
-          clickable
-          horizontal
-          gap={8}
-          padding={12}
-          variant={'outlined'}
-          style={
-            showCustomInput
-              ? { background: cssVar.colorFillSecondary, borderColor: cssVar.colorFillSecondary }
-              : {}
-          }
-          onClick={() => setShowCustomInput(!showCustomInput)}
-        >
-          <Icon color={cssVar.colorTextSecondary} icon={BriefcaseIcon} size={16} />
-          <Text fontSize={15} weight={500}>
-            {t('interests.area.other')}
-          </Text>
-        </Block>
       </Flexbox>
-      {showCustomInput && (
-        <Input
-          autoFocus
-          placeholder={t('interests.placeholder')}
-          size="large"
-          title={t('interests.hint')}
-          value={customInput}
-          prefix={
-            <Icon
-              color={cssVar.colorTextDescription}
-              icon={BriefcaseIcon}
-              style={{ marginInline: 8 }}
-            />
-          }
-          onChange={(e) => setCustomInput(e.target.value)}
-          onPressEnter={handleAddCustom}
+
+      <div {...stylex.props(styles.sentenceGroup)}>
+        <label htmlFor={sentenceId} {...stylex.props(styles.sentenceLabel)}>
+          {t('interests.sentenceLabel')}
+        </label>
+        <textarea
+          dir={'auto'}
+          id={sentenceId}
+          placeholder={t('interests.sentencePlaceholder')}
+          ref={textareaRef}
+          rows={1}
+          value={sentenceInput}
+          {...stylex.props(styles.sentenceInput)}
+          onChange={(event) => {
+            setSentenceInput(event.target.value);
+            syncTextareaHeight(true);
+          }}
         />
-      )}
-      <Flexbox horizontal justify={'space-between'} style={{ marginTop: 32 }}>
+        <span {...stylex.props(styles.sentenceHint)}>{t('interests.sentenceHint')}</span>
+      </div>
+
+      <Flexbox horizontal justify={'space-between'} style={{ marginTop: 24 }}>
         <Button
           disabled={isNavigating}
           icon={Undo2Icon}

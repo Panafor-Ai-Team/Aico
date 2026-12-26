@@ -67,10 +67,16 @@ const SendButton = memo(() => {
       renderSend(queued || !!dispatching)
     );
 
-  if (!canCreate) return <Tooltip title={reason}>{button}</Tooltip>;
-  if (viewOnly) return <Tooltip title={t('permission.viewOnlySendTip')}>{button}</Tooltip>;
-  if (loadingHint) return <Tooltip title={loadingHint}>{button}</Tooltip>;
-  return button;
+  const wrappedButton = (
+    <span data-panayar-target={'composer-send'} style={{ display: 'inline-flex' }}>
+      {button}
+    </span>
+  );
+
+  if (!canCreate) return <Tooltip title={reason}>{wrappedButton}</Tooltip>;
+  if (viewOnly) return <Tooltip title={t('permission.viewOnlySendTip')}>{wrappedButton}</Tooltip>;
+  if (loadingHint) return <Tooltip title={loadingHint}>{wrappedButton}</Tooltip>;
+  return wrappedButton;
 });
 
 SendButton.displayName = 'SendButton';

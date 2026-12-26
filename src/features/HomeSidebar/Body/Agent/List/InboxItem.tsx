@@ -67,25 +67,27 @@ const InboxItem = memo<InboxItemProps>(({ className, style }) => {
   );
 
   return (
-    <WorkspaceLink aria-label={inboxAgentTitle} to={inboxUrl}>
-      <NavItem
-        className={className}
-        style={style}
-        title={inboxAgentTitle}
-        icon={
-          isLoading ? (
-            <span {...stylex.props(styles.wrapper)}>
-              {avatarNode}
-              <span {...stylex.props(styles.runningBadge)}>
-                <Spin size={9} style={{ color: 'inherit' }} />
+    <div data-panayar-target={'sidebar-panayar'}>
+      <WorkspaceLink aria-label={inboxAgentTitle} to={inboxUrl}>
+        <NavItem
+          className={className}
+          style={style}
+          title={inboxAgentTitle}
+          icon={
+            isLoading ? (
+              <span {...stylex.props(styles.wrapper)}>
+                {avatarNode}
+                <span {...stylex.props(styles.runningBadge)}>
+                  <Spin size={9} style={{ color: 'inherit' }} />
+                </span>
               </span>
-            </span>
-          ) : (
-            avatarNode
-          )
-        }
-      />
-    </WorkspaceLink>
+            ) : (
+              avatarNode
+            )
+          }
+        />
+      </WorkspaceLink>
+    </div>
   );
 });
 

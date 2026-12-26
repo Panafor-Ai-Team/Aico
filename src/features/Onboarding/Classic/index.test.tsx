@@ -14,11 +14,9 @@ const metrics = vi.hoisted(() => ({
 const mocks = vi.hoisted(() => ({
   commonStepsCompleted: true,
   currentStep: 1,
-  enableComposio: true,
   goToNextStep: vi.fn(),
   goToPreviousStep: vi.fn(),
   isUserStateInit: true,
-  serverConfigInit: true,
   setOnboardingStep: vi.fn(),
 }));
 
@@ -34,12 +32,12 @@ vi.mock('@/features/Onboarding/Layout', () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-vi.mock('@/features/Onboarding/steps/AgentPickerStep', () => ({
+vi.mock('@/features/Onboarding/steps/PanayarStep', () => ({
   default: ({ onBack }: { onBack: () => void }) => (
     <div>
-      AgentPickerStep
+      PanayarStep
       <button type="button" onClick={onBack}>
-        agent-back
+        panayar-back
       </button>
     </div>
   ),
@@ -73,40 +71,9 @@ vi.mock('@/features/Onboarding/steps/InterestsStep', () => ({
   ),
 }));
 
-vi.mock('@/features/Onboarding/steps/ProSettingsStep', () => ({
-  default: ({ onBack, onNext }: { onBack: () => void; onNext: () => void }) => (
-    <div>
-      ProSettingsStep
-      <button type="button" onClick={onBack}>
-        pro-back
-      </button>
-      <button type="button" onClick={onNext}>
-        pro-next
-      </button>
-    </div>
-  ),
-}));
-
 vi.mock('@/services/onboardingMetrics', () => ({
   trackOnboardingStepCompleted: metrics.trackOnboardingStepCompleted,
   trackOnboardingStepViewed: metrics.trackOnboardingStepViewed,
-}));
-
-vi.mock('@/store/serverConfig', () => ({
-  serverConfigSelectors: {
-    enableComposio: (s: { serverConfig: { enableComposio?: boolean } }) =>
-      s.serverConfig.enableComposio || false,
-  },
-  useServerConfigStore: <T,>(
-    selector: (state: {
-      serverConfig: { enableComposio: boolean };
-      serverConfigInit: boolean;
-    }) => T,
-  ) =>
-    selector({
-      serverConfig: { enableComposio: mocks.enableComposio },
-      serverConfigInit: mocks.serverConfigInit,
-    }),
 }));
 
 vi.mock('@/store/user', () => ({
@@ -147,11 +114,9 @@ const renderClassic = () =>
 beforeEach(() => {
   mocks.commonStepsCompleted = true;
   mocks.currentStep = 1;
-  mocks.enableComposio = true;
   mocks.goToNextStep.mockReset();
   mocks.goToPreviousStep.mockReset();
   mocks.isUserStateInit = true;
-  mocks.serverConfigInit = true;
   mocks.setOnboardingStep.mockReset();
   metrics.trackOnboardingStepCompleted.mockReset();
   metrics.trackOnboardingStepViewed.mockReset();
@@ -186,90 +151,39 @@ describe('ClassicOnboardingPage', () => {
     expect(mocks.goToNextStep).toHaveBeenCalledTimes(1);
   });
 
-  it('skips ProSettings when moving forward from interests without Composio', () => {
+  it('advances directly from Interests to the final Panayar step', () => {
     mocks.currentStep = 2;
-    mocks.enableComposio = false;
 
     renderClassic();
     fireEvent.click(screen.getByText('interests-next'));
 
     expect(metrics.trackOnboardingStepCompleted).toHaveBeenCalledWith({
       flow: 'classic',
-      skippedNextStep: 'prosettings',
       step: 'interests',
       stepIndex: 2,
     });
-    expect(mocks.goToNextStep).toHaveBeenCalledTimes(2);
+    expect(mocks.goToNextStep).toHaveBeenCalledTimes(1);
   });
 
-  it('moves back from the agent picker to interests when ProSettings is skipped', () => {
+  it('navigates back from the Panayar step to Interests', () => {
     mocks.currentStep = CLASSIC_ONBOARDING_MAX_STEP;
-    mocks.enableComposio = false;
 
     renderClassic();
-    fireEvent.click(screen.getByText('agent-back'));
+    expect(screen.getByText('PanayarStep')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('panayar-back'));
 
-    expect(mocks.goToPreviousStep).toHaveBeenCalledTimes(2);
+    expect(mocks.goToPreviousStep).toHaveBeenCalledTimes(1);
   });
 
-  it('waits for server config before deciding whether to skip ProSettings', () => {
-    mocks.currentStep = 2;
-    mocks.enableComposio = false;
-    mocks.serverConfigInit = false;
-
-    renderClassic();
-    fireEvent.click(screen.getByText('interests-next'));
-
-    expect(mocks.goToNextStep).toHaveBeenCalled();
-  });
-
-  it('shows loading at ProSettings until server config initializes', () => {
-    mocks.currentStep = 3;
-    mocks.enableComposio = false;
-    mocks.serverConfigInit = false;
+  it('remaps a legacy out-of-range persisted step onto Panayar', async () => {
+    mocks.currentStep = CLASSIC_ONBOARDING_MAX_STEP + 1;
 
     renderClassic();
 
-    expect(screen.getByText('Loading:ClassicOnboarding/serverConfig')).toBeInTheDocument();
-    expect(mocks.goToNextStep).not.toHaveBeenCalled();
-  });
-
-  it('skips a persisted ProSettings step when Composio is disabled', async () => {
-    mocks.currentStep = 3;
-    mocks.enableComposio = false;
-
-    renderClassic();
-
-    await waitFor(() => expect(mocks.goToNextStep).toHaveBeenCalledTimes(1));
-    expect(metrics.trackOnboardingStepCompleted).toHaveBeenCalledWith({
-      action: 'auto_skip',
-      flow: 'classic',
-      skipped: true,
-      step: 'prosettings',
-      stepIndex: 3,
-    });
-    expect(screen.queryByText('ProSettingsStep')).not.toBeInTheDocument();
-  });
-
-  it('does not skip while shared prefix steps are incomplete', async () => {
-    mocks.commonStepsCompleted = false;
-    mocks.currentStep = 3;
-    mocks.enableComposio = false;
-
-    renderClassic();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(mocks.goToNextStep).not.toHaveBeenCalled();
-  });
-
-  it('renders a renderable step for a legacy out-of-range persisted step', async () => {
-    mocks.currentStep = 5;
-
-    renderClassic();
-
-    expect(screen.getByText('ProSettingsStep')).toBeInTheDocument();
-    expect(screen.queryByText('AgentPickerStep')).not.toBeInTheDocument();
-    await waitFor(() => expect(mocks.setOnboardingStep).toHaveBeenCalledWith(3));
+    expect(screen.getByText('PanayarStep')).toBeInTheDocument();
+    await waitFor(() =>
+      expect(mocks.setOnboardingStep).toHaveBeenCalledWith(CLASSIC_ONBOARDING_MAX_STEP),
+    );
   });
 
   it('leaves an in-range persisted step untouched', () => {
@@ -277,23 +191,7 @@ describe('ClassicOnboardingPage', () => {
 
     renderClassic();
 
-    expect(screen.getByText('AgentPickerStep')).toBeInTheDocument();
+    expect(screen.getByText('PanayarStep')).toBeInTheDocument();
     expect(mocks.setOnboardingStep).not.toHaveBeenCalled();
-  });
-
-  it('keeps ProSettings in the flow when Composio is enabled', () => {
-    mocks.currentStep = 3;
-    mocks.enableComposio = true;
-
-    renderClassic();
-    fireEvent.click(screen.getByText('pro-next'));
-
-    expect(screen.getByText('ProSettingsStep')).toBeInTheDocument();
-    expect(metrics.trackOnboardingStepCompleted).toHaveBeenCalledWith({
-      flow: 'classic',
-      step: 'prosettings',
-      stepIndex: 3,
-    });
-    expect(mocks.goToNextStep).toHaveBeenCalled();
   });
 });

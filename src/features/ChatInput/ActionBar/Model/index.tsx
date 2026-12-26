@@ -1,6 +1,6 @@
 import { BRANDING_NAME, isRetiredManagedModel } from '@lobechat/business-const';
 import { Alert, Tooltip } from '@lobehub/ui';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AGENT_SHARE_ALLOWED_PROVIDERS } from '@/business/agent-share';
@@ -102,10 +102,16 @@ const ModelSwitch = memo(() => {
   if (!canDisplayModel)
     return isModelLoading ? <SkeletonBar height={28} radius={6} width={96} /> : null;
 
+  const wrapModelTarget = (node: ReactNode) => (
+    <span data-panayar-target={'composer-model'} style={{ display: 'inline-flex' }}>
+      {node}
+    </span>
+  );
+
   // Model + effort in one menu, so the two settings that decide how a turn runs
   // are picked in the same place (see SelectorMenu).
   if (effort.hasReasoningParams)
-    return (
+    return wrapModelTarget(
       <SelectorMenu
         canSelectModel={canSelectModel}
         displayName={displayName}
@@ -118,13 +124,13 @@ const ModelSwitch = memo(() => {
         onModelChange={handleModelChange}
       >
         {trigger}
-      </SelectorMenu>
+      </SelectorMenu>,
     );
 
   // Locked: say which model is pinned AND why it can't be changed here — the
   // bare model name used to leave the inert chip unexplained.
   if (!canSelectModel)
-    return (
+    return wrapModelTarget(
       <Tooltip
         title={
           disabledReason
@@ -133,10 +139,10 @@ const ModelSwitch = memo(() => {
         }
       >
         {trigger}
-      </Tooltip>
+      </Tooltip>,
     );
 
-  return (
+  return wrapModelTarget(
     <ModelSwitchPanel
       enabledList={enabledList}
       model={model}
@@ -147,7 +153,7 @@ const ModelSwitch = memo(() => {
       onModelChange={handleModelChange}
     >
       {trigger}
-    </ModelSwitchPanel>
+    </ModelSwitchPanel>,
   );
 });
 

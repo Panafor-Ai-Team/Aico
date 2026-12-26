@@ -7,10 +7,9 @@ import { Navigate, useNavigate } from 'react-router';
 
 import Loading from '@/components/Loading/BrandTextLoading';
 import OnboardingContainer from '@/features/Onboarding/Layout';
-import AgentPickerStep from '@/features/Onboarding/steps/AgentPickerStep';
 import FullNameStep from '@/features/Onboarding/steps/FullNameStep';
 import InterestsStep from '@/features/Onboarding/steps/InterestsStep';
-import ProSettingsStep from '@/features/Onboarding/steps/ProSettingsStep';
+import PanayarStep from '@/features/Onboarding/steps/PanayarStep';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { useOnboardingAgentTemplates } from '@/hooks/useOnboardingAgentTemplates';
 import { useSingleton } from '@/hooks/useSingleton';
@@ -18,20 +17,19 @@ import {
   trackOnboardingStepCompleted,
   trackOnboardingStepViewed,
 } from '@/services/onboardingMetrics';
-import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
 import { useUserStore } from '@/store/user';
 import { onboardingSelectors } from '@/store/user/selectors';
 
 import { isLegacyClassicStep, remapLegacyClassicStep } from './legacyStep';
 
+const FULL_NAME_STEP = 1;
 const INTERESTS_STEP = 2;
-const PRO_SETTINGS_STEP = 3;
+const PANAYAR_STEP = CLASSIC_ONBOARDING_MAX_STEP;
 
 const CLASSIC_STEP_TRACKING = {
-  1: { flow: 'classic', step: 'fullname', stepIndex: 1 },
+  [FULL_NAME_STEP]: { flow: 'classic', step: 'fullname', stepIndex: 1 },
   [INTERESTS_STEP]: { flow: 'classic', step: 'interests', stepIndex: 2 },
-  [PRO_SETTINGS_STEP]: { flow: 'classic', step: 'prosettings', stepIndex: 3 },
-  [CLASSIC_ONBOARDING_MAX_STEP]: { flow: 'classic', step: 'agentpicker', stepIndex: 4 },
+  [PANAYAR_STEP]: { flow: 'classic', step: 'panayar', stepIndex: 3 },
 } as const;
 
 const getClassicStepTrackingPayload = (step: number) =>
@@ -55,13 +53,10 @@ const ClassicOnboardingPage = memo(() => {
     s.goToPreviousStep,
     s.setOnboardingStep,
   ]);
-  const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
-  const serverConfigInit = useServerConfigStore((s) => s.serverConfigInit);
-  const shouldSkipProSettingsStep = serverConfigInit && !enableComposio;
-  const autoSkippedStepKeys = useSingleton(() => new Set<string>());
   const viewedStepKeys = useSingleton(() => new Set<string>());
   const legacyRemappedRef = useRef(false);
 
+  // Warm marketplace templates so Panayar can offer tailored real agent additions.
   useOnboardingAgentTemplates(isUserStateInit && commonStepsCompleted);
 
   useEffect(() => {
@@ -83,92 +78,24 @@ const ClassicOnboardingPage = memo(() => {
   }, [navigate]);
 
   useEffect(() => {
-    if (
-      !isUserStateInit ||
-      !commonStepsCompleted ||
-      currentStep !== PRO_SETTINGS_STEP ||
-      !shouldSkipProSettingsStep
-    ) {
-      return;
-    }
-
-    const payload = CLASSIC_STEP_TRACKING[PRO_SETTINGS_STEP];
-    if (autoSkippedStepKeys.has(payload.step)) return;
-
-    autoSkippedStepKeys.add(payload.step);
-    trackOnboardingStepCompleted({
-      ...payload,
-      action: 'auto_skip',
-      skipped: true,
-    });
-    goToNextStep();
-  }, [
-    autoSkippedStepKeys,
-    commonStepsCompleted,
-    currentStep,
-    goToNextStep,
-    isUserStateInit,
-    shouldSkipProSettingsStep,
-  ]);
-
-  useEffect(() => {
     if (!isUserStateInit || !commonStepsCompleted) return;
-    if (currentStep === PRO_SETTINGS_STEP && (!serverConfigInit || shouldSkipProSettingsStep)) {
-      return;
-    }
 
-    const payload = getClassicStepTrackingPayload(currentStep);
+    const payload = getClassicStepTrackingPayload(renderableStep);
     if (!payload || viewedStepKeys.has(payload.step)) return;
 
     viewedStepKeys.add(payload.step);
     trackOnboardingStepViewed(payload);
-  }, [
-    commonStepsCompleted,
-    currentStep,
-    isUserStateInit,
-    serverConfigInit,
-    shouldSkipProSettingsStep,
-    viewedStepKeys,
-  ]);
+  }, [commonStepsCompleted, isUserStateInit, renderableStep, viewedStepKeys]);
 
   const goToNextStepFromFullName = useCallback(() => {
-    trackOnboardingStepCompleted(CLASSIC_STEP_TRACKING[1]);
+    trackOnboardingStepCompleted(CLASSIC_STEP_TRACKING[FULL_NAME_STEP]);
     goToNextStep();
   }, [goToNextStep]);
 
   const goToNextStepFromInterests = useCallback(() => {
-    trackOnboardingStepCompleted(
-      shouldSkipProSettingsStep
-        ? {
-            ...CLASSIC_STEP_TRACKING[INTERESTS_STEP],
-            skippedNextStep: 'prosettings',
-          }
-        : CLASSIC_STEP_TRACKING[INTERESTS_STEP],
-    );
-
-    if (shouldSkipProSettingsStep) {
-      goToNextStep();
-      goToNextStep();
-      return;
-    }
-
-    goToNextStep();
-  }, [goToNextStep, shouldSkipProSettingsStep]);
-
-  const goToNextStepFromProSettings = useCallback(() => {
-    trackOnboardingStepCompleted(CLASSIC_STEP_TRACKING[PRO_SETTINGS_STEP]);
+    trackOnboardingStepCompleted(CLASSIC_STEP_TRACKING[INTERESTS_STEP]);
     goToNextStep();
   }, [goToNextStep]);
-
-  const goToPreviousStepFromAgentPicker = useCallback(() => {
-    if (shouldSkipProSettingsStep) {
-      goToPreviousStep();
-      goToPreviousStep();
-      return;
-    }
-
-    goToPreviousStep();
-  }, [goToPreviousStep, shouldSkipProSettingsStep]);
 
   if (!isUserStateInit) {
     return <Loading debugId="ClassicOnboarding" />;
@@ -180,7 +107,7 @@ const ClassicOnboardingPage = memo(() => {
 
   const renderStep = () => {
     switch (renderableStep) {
-      case 1: {
+      case FULL_NAME_STEP: {
         return (
           <FullNameStep onBack={backToResponseLanguageStep} onNext={goToNextStepFromFullName} />
         );
@@ -188,14 +115,8 @@ const ClassicOnboardingPage = memo(() => {
       case INTERESTS_STEP: {
         return <InterestsStep onBack={goToPreviousStep} onNext={goToNextStepFromInterests} />;
       }
-      case PRO_SETTINGS_STEP: {
-        if (!serverConfigInit) return <Loading debugId="ClassicOnboarding/serverConfig" />;
-        if (shouldSkipProSettingsStep) return null;
-
-        return <ProSettingsStep onBack={goToPreviousStep} onNext={goToNextStepFromProSettings} />;
-      }
-      case CLASSIC_ONBOARDING_MAX_STEP: {
-        return <AgentPickerStep onBack={goToPreviousStepFromAgentPicker} />;
+      case PANAYAR_STEP: {
+        return <PanayarStep onBack={goToPreviousStep} />;
       }
       default: {
         return null;
@@ -203,7 +124,7 @@ const ClassicOnboardingPage = memo(() => {
     }
   };
 
-  const contentMaxWidth = renderableStep === CLASSIC_ONBOARDING_MAX_STEP ? 780 : 600;
+  const contentMaxWidth = renderableStep === PANAYAR_STEP ? 660 : 600;
 
   return (
     <OnboardingContainer>

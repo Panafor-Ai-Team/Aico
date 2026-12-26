@@ -1,7 +1,7 @@
 'use client';
 
 import { createStaticStyles, cx, Flexbox } from '@lobehub/ui';
-import { lazy, memo, Suspense, useCallback, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { useHomeUsageWidgetActive } from '@/business/client/features/HomeUsageWidget';
 import { useHomePromoLine } from '@/business/client/features/useHomePromoLine';
@@ -14,6 +14,7 @@ import { EntityLinkHostProvider } from '@/features/EntityLink/host';
  */
 import HomeInbox from '@/features/HomeInbox';
 import type { RailContentState } from '@/features/HomeInbox/railContentState';
+import { peekPanayarHandoff } from '@/features/Onboarding/steps/PanayarStep/handoff';
 import { useCacheScope } from '@/libs/swr/useCacheScope';
 import { useChatStore } from '@/store/chat';
 import { chatPortalSelectors } from '@/store/chat/selectors';
@@ -414,6 +415,32 @@ const Home = memo(() => {
     },
     [handleInputValueChange],
   );
+
+  // Pre-fill the Home composer (without auto-sending) when arriving from Panayar's
+  // "Use this prompt" handoff. Retries briefly until the progressive editor mounts.
+  const panayarPrefilledRef = useRef(false);
+  useEffect(() => {
+    if (panayarPrefilledRef.current) return;
+    const handoff = peekPanayarHandoff();
+    if (!handoff || handoff.mode !== 'use_prompt' || !handoff.prompt?.trim()) return;
+
+    const prompt = handoff.prompt;
+    panayarPrefilledRef.current = true;
+    handleInputValueChange(prompt);
+
+    let attempts = 0;
+    const syncToEditor = () => {
+      const editor = useChatStore.getState().mainInputEditor;
+      if (editor?.instance) {
+        editor.instance.setDocument('markdown', prompt);
+        if (window.innerWidth > 768) editor.focus();
+        return;
+      }
+      attempts += 1;
+      if (attempts < 20) window.setTimeout(syncToEditor, 120);
+    };
+    syncToEditor();
+  }, [handleInputValueChange]);
 
   // FloatingPanel portals to the app element, so where this sits in the tree
   // doesn't affect its viewport-anchored position. Mounted in both layouts: the

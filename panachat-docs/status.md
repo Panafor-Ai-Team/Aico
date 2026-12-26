@@ -1,5 +1,23 @@
 # وضعیت پاناچت
 
+## Active Handoff — 2026-12-26 (`PANACHAT-310` · Conversational Panayar Onboarding & Workspace Coachmark)
+
+- **Active Task & Sub-step:** `PANACHAT-310` / `D-008` — Redesigned classic onboarding flow (`FullName → Interests → Panayar`) + conversational Panayar assistant + workspace pre-fill & hand-drawn coachmarks on branch `feat/panayar-onboarding-step` (rebased onto `canary` at `33f2907460`, PR #1030, Issue #1029) — `منتظر بررسی` (unit tests / type-check pending CI or dependency install).
+- **Done vs. Verified:**
+  - Updated `InterestsStep` (`src/features/Onboarding/steps/InterestsStep.tsx`, `InterestsStep.style.ts`, `InterestsStep.test.tsx`) to include an always-visible single-line `44px` auto-growing sentence input alongside the 17 canonical interest chips, hydrated cleanly on back navigation and stored via `normalizeInterestsForStorage`.
+  - Streamlined Classic onboarding (`packages/types/src/user/onboarding.ts`, `src/features/Onboarding/Classic/{index,legacyStep}.{ts,tsx}`) to `CLASSIC_ONBOARDING_MAX_STEP = 3` (`FullName → Interests → Panayar`), remapping legacy steps `> 3` onto `PanayarStep`.
+  - Built conversational `PanayarStep` (`src/features/Onboarding/steps/PanayarStep/`: `index.tsx`, `PanayarPromptCard.tsx`, `panayarGuide.ts`, `recommendations.ts`, `handoff.ts`, `workspaceModels.ts`, `useSkipUnlockTimer.ts`, `style.ts`, `types.ts`):
+    - Typing dots + waving hand greeting referencing Step 2 interests/sentence; empty-interests path asks to fill Panayar in or skip (3-second gated).
+    - Option A oversized pill Yes/No buttons with calm time cue; Skip unlocks after 3 seconds only on Panayar with in-place state update (no flashing).
+    - Yes → 3 focused follow-up questions with single-line chips, desktop `1–4` shortcuts, and free-text composer → tailored work example + ready-to-use prompt (no model recommendation; weaves user's own sentence directly when provided), animated in-place Copy button, optional tailored Agent/Skill/Connection recommendations (auto-hiding Connections when `enableComposio` is off), and primary "Use this prompt" CTA.
+  - Wired workspace handoff (`src/features/Home/index.tsx`, `src/features/Home/PanayarCoachmark/`, `src/routes/(main)/_layout/index.tsx`, and `data-panayar-target` anchors on `InboxItem`, `SendButton`, and `ModelSwitch`):
+    - "Use this prompt" pre-fills the Home composer without auto-sending and draws an animated hand-drawn circle + upward arrow below the composer pointing to the Model Selector (when unset) or Send button (when set).
+    - "No" / "Skip" draws an animated hand-drawn circle + RTL/LTR-aware arrow pointing to **پانایار** in the real sidebar.
+  - Synced all `interests.sentence*` and `panayar.*` i18n keys across `packages/locales/src/default/onboarding.ts` and `locales/{en-US,fa-IR,fr-FR,zh-CN}/onboarding.json`, and updated unit tests (`Classic/index.test.tsx`, `legacyStep.test.ts`, `InterestsStep.test.tsx`, `PanayarStep/{handoff,panayarGuide,recommendations,workspaceModels,index}.test.ts(x)`).
+  - **Verified locally:** `lobe-design/scripts/lint-lobe.mjs` (`0 FAIL, 0 WARN` across 13 files), static i18n key parity across all 5 locale files (`0 missing`).
+  - **Not run locally:** `vitest`, `bun run check`, and `bun run check --type` were **not executed** because `node_modules`, `bun`, and `pnpm` are not installed in this Windows checkout; rely on GitHub Actions CI on PR #1030 + live preview QA.
+- **Exact Next Step:** Review CI checks on PR #1030 and run live Persian/RTL acceptance on the deployed preview per `PANACHAT-310`.
+
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress
