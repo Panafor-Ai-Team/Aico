@@ -6,6 +6,7 @@
 
 ## Set global build ENV
 ARG NODEJS_VERSION="24"
+ARG PREVIEW_RUNTIME=scratch
 
 ## Base image for all building stages
 FROM node:${NODEJS_VERSION}-slim AS base
@@ -47,7 +48,7 @@ RUN set -e && \
     find packages \( -name package.json -o -path '*/scripts/build-native.mjs' \) -not -path '*/node_modules/*' -exec cp --parents {} /out/ \;
 
 ## Builder image, install all the dependencies and build the app
-FROM base AS builder
+FROM base AS build-input
 
 ARG USE_CN_MIRROR
 ARG NEXT_PUBLIC_BASE_PATH
@@ -121,6 +122,17 @@ RUN node -e "const actual = require('./node_modules/better-auth/package.json').v
 RUN pnpm exec tsx scripts/dockerPrebuild.mts
 RUN rm -rf src/app/desktop "src/app/(backend)/trpc/desktop"
 
+# Preview-only stages. BuildKit skips both for the normal production target.
+FROM build-input AS preview-ui
+RUN pnpm run build:spa && pnpm run build:spa:mobile && \
+    PREVIEW_TEMPLATE_DIR=/templates pnpm run build:spa:copy
+
+FROM ${PREVIEW_RUNTIME} AS fast-preview
+COPY --chown=1001:1001 --from=preview-ui /app/public/_spa /app/public/_spa
+COPY --chown=1001:1001 --from=preview-ui /templates /app/preview-templates
+ENV PANACHAT_PREVIEW_TEMPLATES=1
+
+FROM build-input AS builder
 # run build standalone for docker version
 RUN npm run build:docker \
     && node scripts/docker/assert-server-artifacts.mjs .next/standalone .next/static public/_spa public/_spa-auth public/_spa-share public/_spa-workbench
@@ -167,7 +179,8 @@ RUN set -eux; \
 ## Production image. Not flattened: one layer per part (--link keeps each layer
 ## independent of the ones before it), ownership set via --chown instead of
 ## `chown -R`, which would duplicate the whole tree into another layer.
-FROM busybox:latest
+FROM busybox:latest AS runtime
+LABEL io.panafor.preview-templates="1"
 LABEL io.panafor.permission-schema="member" io.panafor.panaken="1"
 
 COPY --link --from=base /distroless/ /

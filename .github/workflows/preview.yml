@@ -6,7 +6,7 @@ name: PR Preview
 #     SearXNG) on throwaway /tmp env files and fresh named volumes,
 #   - exposes the app and object storage through Cloudflare quick tunnels so
 #     the URL works from outside the runner,
-#   - upserts one PR comment with the URL, then holds the job open (max 6 h).
+#   - upserts one PR comment with the URL, then holds the job open (5 h after seeding).
 # A push cancels the previous run through the concurrency group; closing the PR
 # cancels it too. Nothing survives the run.
 #
@@ -19,7 +19,7 @@ name: PR Preview
 on:
   pull_request:
     branches: [canary]
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened, ready_for_review, closed]
 
 # A new push (or the close event) cancels the previous preview. The close run
 # exists only to kill the sleeping job; its own job is skipped.
@@ -29,6 +29,7 @@ concurrency:
 
 permissions:
   contents: read
+  packages: read
   pull-requests: write
 
 env:
@@ -56,29 +57,77 @@ jobs:
             exit 1
           fi
 
-      - name: Free disk space
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/az /opt/hostedtoolcache/CodeQL
+      - name: Free disk space in parallel
+        run: |
+          nohup bash -c 'sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/az /opt/hostedtoolcache/CodeQL && touch "$RUNNER_TEMP/preview-clean"' >"$RUNNER_TEMP/cleanup.log" 2>&1 </dev/null &
+          echo "CLEAN_PID=$!" >> "$GITHUB_ENV"
 
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+      - name: Select preview mode
+        id: mode
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+          FORCE_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'full-preview') }}
+        run: |
+          mode=$(node scripts/preview/select-mode.mjs) || mode=full
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "PREVIEW_MODE=full" >> "$GITHUB_ENV"
 
+      - name: Fetch matching backend for UI drafts
+        if: steps.mode.outputs.mode == 'fast'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          READ_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          export DOCKER_CONFIG=$(mktemp -d)
+          trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/panachat:$BASE_SHA"
+          if docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$READ_TOKEN" &&
+             docker pull "$image" &&
+             [[ "$(docker inspect -f '{{ index .Config.Labels "io.panafor.preview-templates" }}' "$image")" == 1 ]]; then
+            echo "PREVIEW_RUNTIME=$image" >> "$GITHUB_ENV"
+            echo "PREVIEW_MODE=fast" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Compatible base image unavailable, using the full build"
+          fi
+
+      - name: Wait for disk cleanup
+        run: |
+          set -euo pipefail
+          while kill -0 "$CLEAN_PID" 2>/dev/null; do sleep 1; done
+          test -f "$RUNNER_TEMP/preview-clean" || { cat "$RUNNER_TEMP/cleanup.log"; exit 1; }
+          echo "Preview mode: $PREVIEW_MODE" >> "$GITHUB_STEP_SUMMARY"
+
+      # Use Docker's local builder to reuse the pulled layers without a second
+      # copy of the standalone server in a separate BuildKit container.
       - name: Build app image
         uses: docker/build-push-action@v7
         with:
+          builder: default
           context: .
           file: ./Dockerfile
           load: true
           push: false
           tags: panachat:preview
-          # Measured on this PR: 374 s without cache-to, 743 s cold + 819 s warm
-          # with `mode=max`. Exporting the whole cache costs more than it saves,
-          # because the PR sha changes the source layer on every run.
+          target: ${{ env.PREVIEW_MODE == 'fast' && 'fast-preview' || 'runtime' }}
+          build-args: PREVIEW_RUNTIME=${{ env.PREVIEW_RUNTIME || 'scratch' }}
           platforms: linux/amd64
 
       - name: Reclaim build cache
-        run: docker buildx prune -af
+        run: |
+          # Only block boot when disk is tight. The loaded image remains in use.
+          if (( $(df -Pk / | awk 'NR==2 {print $4}') < 8388608 )); then
+            docker buildx prune --builder default -af
+          else
+            nohup docker buildx prune --builder default -af >"$RUNNER_TEMP/prune.log" 2>&1 </dev/null &
+          fi
 
       - name: Start Cloudflare quick tunnels
         run: |
@@ -274,15 +323,15 @@ jobs:
           echo "Preview: $APP_URL" >> "$GITHUB_STEP_SUMMARY"
           cat > /tmp/preview-comment.md <<EOF
           <!-- panachat-preview -->
-          ## Preview ready — SHA ${{ github.event.pull_request.head.sha }}
+          ## Preview ready ($PREVIEW_MODE) — SHA ${{ github.event.pull_request.head.sha }}
 
           **$APP_URL**
 
           - Sign in as \`$PREVIEW_EMAIL\` using the team preview password. Sign-up is closed: every other email is rejected.
           - Wallet: \`$WALLET_MICRO_USD\` µUSD (1,000,000 µUSD = 1 USD), read from the shared CVC key at boot. It is not renewed per run and only goes down; when the key is empty, chat stops until it is topped up.
           - Fresh database, Redis, and object storage on the runner. Nothing from production, and nothing survives the run.
-          - No production server, DNS record, or deploy workflow is involved. The URL dies on the next push (a new preview replaces it) or after ~6 hours.
-          - Expired? \`gh run rerun <run-id>\` boots it again from the cached image, without rebuilding from scratch.
+          - No production server, DNS record, or deploy workflow is involved. The URL dies on the next push (a new preview replaces it) or after 5 hours.
+          - Expired? \`gh run rerun <run-id>\` rebuilds it. Add the full-preview label before pushing to force a full build.
           EOF
 
           REPO="${{ github.repository }}"
