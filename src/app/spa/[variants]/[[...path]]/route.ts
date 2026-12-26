@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+
 import { APPLE_APP_STORE_ID, BRANDING_NAME, ORG_NAME } from '@lobechat/business-const';
 import { OG_URL } from '@lobechat/const';
 import urlJoin from 'url-join';
@@ -36,6 +38,15 @@ const isDev = process.env.NODE_ENV === 'development';
 
 async function getTemplate(isMobile: boolean): Promise<string> {
   if (isDev) return fetchViteDevTemplate();
+
+  // The PR runner overlays both Vite bundles on a matching, prebuilt server.
+  // Fail closed instead of rendering the base revision if a template is missing.
+  if (process.env.PANACHAT_PREVIEW_TEMPLATES === '1') {
+    return readFile(
+      isMobile ? '/app/preview-templates/mobile.html' : '/app/preview-templates/desktop.html',
+      'utf8',
+    );
+  }
 
   const { desktopHtmlTemplate, mobileHtmlTemplate } = await import('./spaHtmlTemplates');
 
