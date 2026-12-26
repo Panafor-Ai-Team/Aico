@@ -52,6 +52,7 @@ import {
 import type { AicoBillingContext } from '@/server/services/aico/billingContext';
 import { resolvePreferredGenerationBilling } from '@/server/services/aico/generationBilling';
 import { AicoManagedPolicy } from '@/server/services/aico/managedPolicy';
+import { isPanayarInboxAgent } from '@/server/services/aico/panayarWallet';
 
 import type { RuntimeExecutorContext } from '../context';
 import { log, sleep } from '../executorHelpers';
@@ -692,6 +693,8 @@ export class ServerLLMTransport implements LLMTransport {
       return initModelRuntimeFromDB(serverDB, userId, provider, workspaceId);
     }
 
+    const panayarEligible = await isPanayarInboxAgent(serverDB, userId, this.ctx.agentId);
+
     return initModelRuntimeFromDB(serverDB, userId, provider, workspaceId, {
       billingContext: await this.getBillingContext(),
       ...(turn &&
@@ -701,6 +704,7 @@ export class ServerLLMTransport implements LLMTransport {
           orgTurnId: this.ctx.operationId,
         }),
       modelId: toLiveManagedModelId(model),
+      panayarEligible,
     });
   }
 

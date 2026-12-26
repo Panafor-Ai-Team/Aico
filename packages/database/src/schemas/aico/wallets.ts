@@ -130,6 +130,43 @@ export const userWallets = pgTable(
 export type UserWalletItem = typeof userWallets.$inferSelect;
 export type NewUserWallet = typeof userWallets.$inferInsert;
 
+/**
+ * Hidden, platform-subsidized per-user credit bucket reserved exclusively for
+ * Panayar (the in-app Inbox guide and Panayar onboarding helper).
+ *
+ * Completely isolated from `user_wallets`, `wallet_transactions`, and
+ * organization billing/reports. Never exposed in user-facing wallet APIs.
+ * Gated in raw micro-USD (`rawCapacityMicroUsd - rawUsedMicroUsd - rawHeldMicroUsd`)
+ * plus an optional `maxRequests` cap under atomic ledger holds.
+ */
+export const panayarWallets = pgTable(
+  'panayar_wallets',
+  {
+    id: text('id')
+      .$defaultFn(() => idGenerator('panayarWallets'))
+      .notNull()
+      .primaryKey(),
+    userId: text('user_id')
+      .references(() => users.id, { onDelete: 'cascade' })
+      .notNull(),
+    rawCapacityMicroUsd: bigint('raw_capacity_micro_usd', { mode: 'number' })
+      .notNull()
+      .default(0),
+    rawUsedMicroUsd: bigint('raw_used_micro_usd', { mode: 'number' }).notNull().default(0),
+    rawHeldMicroUsd: bigint('raw_held_micro_usd', { mode: 'number' }).notNull().default(0),
+    openHolds: integer('open_holds').notNull().default(0),
+    requestCount: integer('request_count').notNull().default(0),
+    maxRequests: integer('max_requests'),
+    isActive: boolean('is_active').notNull().default(true),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex('panayar_wallets_user_id_uidx').on(t.userId)],
+);
+
+export type PanayarWalletItem = typeof panayarWallets.$inferSelect;
+export type NewPanayarWallet = typeof panayarWallets.$inferInsert;
+
 export const walletTransactions = pgTable(
   'wallet_transactions',
   {

@@ -8,10 +8,10 @@ import { useTranslation } from 'react-i18next';
 import { BillingSourceSwitcher, useAicoBillingChatGate } from '@/features/AicoBilling';
 import { useWorkspaceAwareNavigate } from '@/features/Workspace/useWorkspaceAwareNavigate';
 
-const FundsBlockedAlert = memo(() => {
+const FundsBlockedAlert = memo<{ agentId?: string }>(({ agentId }) => {
   const { t } = useTranslation('aico');
   const navigate = useWorkspaceAwareNavigate();
-  const { blocked, blockReason, loadFailed, retry, showTrialCta } = useAicoBillingChatGate();
+  const { blocked, blockReason, loadFailed, retry, showTrialCta } = useAicoBillingChatGate(agentId);
 
   if (loadFailed)
     return (
@@ -66,10 +66,11 @@ FundsBlockedAlert.displayName = 'FundsBlockedAlert';
 
 export const useBusinessChatInputCostEstimateAlert = (): ReactNode => null;
 
-export const useBusinessChatInputAlerts = (): ReactNode => createElement(FundsBlockedAlert);
+export const useBusinessChatInputAlerts = (agentId?: string): ReactNode =>
+  createElement(FundsBlockedAlert, { agentId });
 
-export const useBusinessChatInputSendDisabled = (): boolean => {
-  const { blocked } = useAicoBillingChatGate();
+export const useBusinessChatInputSendDisabled = (agentId?: string): boolean => {
+  const { blocked } = useAicoBillingChatGate(agentId);
   return blocked;
 };
 

@@ -1,5 +1,8 @@
 'use client';
 
+import { useAgentStore } from '@/store/agent';
+import { builtinAgentSelectors } from '@/store/agent/selectors';
+
 import {
   type AicoBillingChatBlockReason,
   canChatWithBillingSource,
@@ -19,8 +22,9 @@ export type AicoBillingChatGate = {
   trialAvailable: boolean;
 };
 
-export const useAicoBillingChatGate = (): AicoBillingChatGate => {
+export const useAicoBillingChatGate = (agentId?: string): AicoBillingChatGate => {
   const { activeSource, data, error, isLoading, mutate } = useAicoBillingSources();
+  const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
 
   if (isLoading || !data || !activeSource) {
     const loadFailed = !isLoading && (data ? data.sources.length === 0 : Boolean(error));
@@ -44,8 +48,16 @@ export const useAicoBillingChatGate = (): AicoBillingChatGate => {
 
   const trialActive = Boolean(data.trialActive);
   const trialAvailable = Boolean(data.trialAvailable);
-  const blockReason = getBillingChatBlockReason(activeSource, { trialActive });
-  const blocked = !canChatWithBillingSource(activeSource, { trialActive });
+  const isPanayarAgent = Boolean(agentId && inboxAgentId && agentId === inboxAgentId);
+  const panayarSubsidyAvailable = isPanayarAgent && Boolean(data.panayarSubsidyAvailable);
+  const blockReason = getBillingChatBlockReason(activeSource, {
+    panayarSubsidyAvailable,
+    trialActive,
+  });
+  const blocked = !canChatWithBillingSource(activeSource, {
+    panayarSubsidyAvailable,
+    trialActive,
+  });
 
   return {
     blocked,

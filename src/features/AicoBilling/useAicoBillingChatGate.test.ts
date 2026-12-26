@@ -65,4 +65,43 @@ describe('useAicoBillingChatGate', () => {
     const { result } = renderHook(() => useAicoBillingChatGate());
     expect(result.current.blocked).toBe(true);
   });
+
+  it('unblocks Send silently ONLY for Panayar (inbox agent) when panayarSubsidyAvailable is true', async () => {
+    const { useAgentStore } = await import('@/store/agent');
+    useAgentStore.setState({ builtinAgentIdMap: { inbox: 'agt-panayar-inbox' } });
+
+    const emptyPersonal = {
+      hasManagedKey: false,
+      isActive: true,
+      remainingMicroUsd: '0',
+      remainingPi: '0',
+      remainingToman: '0',
+      remainingUsd: '0.000000',
+      source: 'personal' as const,
+      usageKnown: true,
+    };
+
+    useAicoBillingSources.mockReturnValue({
+      activeSource: emptyPersonal,
+      data: {
+        panayarSubsidyAvailable: true,
+        preferredBillingSource: 'personal',
+        preferredOrganizationId: null,
+        sources: [emptyPersonal],
+        trialActive: false,
+        trialAvailable: false,
+      },
+      isLoading: false,
+    });
+
+    // Panayar agent -> unblocked silently!
+    const panayarGate = renderHook(() => useAicoBillingChatGate('agt-panayar-inbox'));
+    expect(panayarGate.result.current.blocked).toBe(false);
+    expect(panayarGate.result.current.blockReason).toBeNull();
+
+    // Ordinary non-Panayar agent -> strictly blocked!
+    const otherGate = renderHook(() => useAicoBillingChatGate('agt-other-coder'));
+    expect(otherGate.result.current.blocked).toBe(true);
+    expect(otherGate.result.current.blockReason).toBe('MANAGED_KEY_UNAVAILABLE');
+  });
 });

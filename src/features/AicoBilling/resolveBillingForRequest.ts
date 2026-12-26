@@ -105,6 +105,7 @@ export const resolveAicoBillingForRequest = async (
 export const assertAicoBillingAllowsChat = async (
   provider: string,
   expectedPayer?: AicoBillingContext,
+  options?: { allowPanayarSubsidy?: boolean },
 ): Promise<AicoBillingContext | undefined> => {
   if (!isManagedProvider(provider)) return undefined;
 
@@ -114,7 +115,10 @@ export const assertAicoBillingAllowsChat = async (
   if (!matchesQueuedPayer(expectedPayer, context)) throw new Error('BILLING_SOURCE_CHANGED');
 
   const source = findBillingSource(data.sources, context);
-  const reason = getBillingChatBlockReason(source, { trialActive: data.trialActive });
+  const reason = getBillingChatBlockReason(source, {
+    panayarSubsidyAvailable: Boolean(options?.allowPanayarSubsidy && data.panayarSubsidyAvailable),
+    trialActive: data.trialActive,
+  });
   if (reason) {
     throw new Error(reason);
   }

@@ -1,7 +1,4 @@
-import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
-import { RequestTrigger } from '@lobechat/types';
-
-import { chatService } from '@/services/chat';
+import { lambdaClient } from '@/libs/trpc/client';
 
 import type {
   PanayarDiscoveryAnswer,
@@ -159,48 +156,6 @@ export const buildDeterministicPanayarResult = (params: {
   };
 };
 
-const buildSystemPrompt = (params: RequestPanayarGuidanceParams): string => {
-  const brandName = getLocalizedBrandingName(params.locale);
-  const guideName = getLocalizedBrandingInboxName(params.locale);
-
-  const languageRule = isPersian(params.locale)
-    ? 'Write all strings in natural, warm, polite Persian ("شما" register).'
-    : isFrench(params.locale)
-      ? 'Write all strings in natural, polite French ("vous" register).'
-      : 'Write all strings in clear, natural English.';
-
-  return [
-    `You are ${guideName}, the in-app onboarding guide for ${brandName}.`,
-    'Rules:',
-    '- Version 1 ONLY guides and writes a ready-to-use starter prompt. Do NOT execute the task or suggest a specific AI model.',
-    '- Never mention LobeHub, LobeChat, or internal identifiers.',
-    `- ${languageRule}`,
-    params.userSentence?.trim()
-      ? '- The user already described their real context/goal. Weave it directly into tailoredPrompt so no empty [brackets] are needed.'
-      : '- Keep at most one short [bracketed] placeholder for their real topic/product if needed.',
-    '',
-    'Return ONLY valid JSON with these exact keys:',
-    '{"workExample":"<1-2 concise sentences showing the concrete result for their work>","tailoredPrompt":"<a clear, ready-to-run prompt>"}',
-  ].join('\n');
-};
-
-const buildUserPrompt = (params: RequestPanayarGuidanceParams): string => {
-  const parts: string[] = [];
-  if (params.interests.length > 0) {
-    parts.push(`Selected interests: ${params.interests.join(', ')}`);
-  }
-  if (params.userSentence?.trim()) {
-    parts.push(`User's own words: ${params.userSentence.trim()}`);
-  }
-  if (params.answers.length > 0) {
-    parts.push(
-      '3 follow-up answers:\n' +
-        params.answers.map((a, i) => `Q${i + 1}: ${a.question}\nA${i + 1}: ${a.answer}`).join('\n'),
-    );
-  }
-  return parts.join('\n\n') || 'Build a practical starter prompt for daily work.';
-};
-
 export const requestPanayarGuidance = async (
   params: RequestPanayarGuidanceParams,
 ): Promise<PanayarGuideResult> => {
@@ -210,79 +165,56 @@ export const requestPanayarGuidance = async (
     userSentence: params.userSentence,
   });
 
+  if (params.signal?.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
   const runnerModel = pickPrimaryWorkspaceModel(
     params.verifiedModels,
     params.preferredModel,
     params.preferredProvider,
   );
 
-  // If no verified chat model is active yet, return the deterministic tailored prompt immediately.
-  if (!runnerModel) return fallback;
-
-  const internalAbort = new AbortController();
-  let timedOut = false;
-
-  const onExternalAbort = () => internalAbort.abort();
-  params.signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  const timeoutId = window.setTimeout(() => {
-    timedOut = true;
-    internalAbort.abort();
-  }, PANAYAR_GUIDE_TIMEOUT_MS);
-
-  let streamedText = '';
-  let capturedError: { content?: unknown; error: Error } | null = null;
-
+  // Route through the dedicated server-side Panayar onboarding tRPC endpoint
+  // (fixed system prompt, capped tokens, backed by the hidden Panayar wallet
+  // so brand-new 0-credit users still get tailored live prompts).
   try {
-    await chatService.fetchPresetTaskResult({
-      abortController: internalAbort,
-      onError: (error, errorContent) => {
-        capturedError = { content: errorContent, error };
-      },
-      onFinish: async (text) => {
-        if (text.trim()) streamedText = text;
-      },
-      onMessageHandle: (chunk) => {
-        if (chunk.type === 'text') streamedText += chunk.text;
-      },
-      params: {
-        messages: [
-          { content: buildSystemPrompt(params), role: 'system' },
-          { content: buildUserPrompt(params), role: 'user' },
-        ],
-        model: runnerModel.id,
-        provider: runnerModel.providerId,
-      },
-      trigger: RequestTrigger.Onboarding,
-    });
-  } catch {
-    // Graceful fallback keeps onboarding moving smoothly without blocking the user.
-    if (params.signal?.aborted && !timedOut) {
+    const serverResult = await Promise.race([
+      lambdaClient.panayarOnboarding.generatePrompt.mutate({
+        answers: [...params.answers],
+        interests: [...params.interests],
+        locale: params.locale,
+        model: runnerModel?.id,
+        userSentence: params.userSentence,
+      }),
+      new Promise<null>((resolve) => {
+        const timer = window.setTimeout(() => resolve(null), PANAYAR_GUIDE_TIMEOUT_MS);
+        params.signal?.addEventListener(
+          'abort',
+          () => {
+            window.clearTimeout(timer);
+            resolve(null);
+          },
+          { once: true },
+        );
+      }),
+    ]);
+
+    if (params.signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
-    return fallback;
-  } finally {
-    window.clearTimeout(timeoutId);
-    params.signal?.removeEventListener('abort', onExternalAbort);
+
+    if (serverResult?.tailoredPrompt?.trim() && serverResult?.workExample?.trim()) {
+      return {
+        tailoredPrompt: serverResult.tailoredPrompt.trim(),
+        workExample: serverResult.workExample.trim(),
+      };
+    }
+  } catch (error) {
+    if ((error as DOMException)?.name === 'AbortError' || params.signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
   }
 
-  if (params.signal?.aborted && !timedOut) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-
-  if (timedOut || capturedError) {
-    return fallback;
-  }
-
-  const parsed = extractJsonObject(streamedText);
-  return {
-    tailoredPrompt:
-      typeof parsed?.tailoredPrompt === 'string' && parsed.tailoredPrompt.trim()
-        ? parsed.tailoredPrompt.trim()
-        : fallback.tailoredPrompt,
-    workExample:
-      typeof parsed?.workExample === 'string' && parsed.workExample.trim()
-        ? parsed.workExample.trim()
-        : fallback.workExample,
-  };
+  return fallback;
 };

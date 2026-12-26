@@ -99,9 +99,9 @@ const HomeEditorInput = memo<HomeEditorInputProps>(
     placeholder,
     send,
   }) => {
-    const billingSendDisabled = useBusinessChatInputSendDisabled();
-    const businessAlerts = useBusinessChatInputAlerts();
-    const { onMarkdownContentChange: withFundsBlockedCue } = useFundsBlockedComposerCue();
+    const billingSendDisabled = useBusinessChatInputSendDisabled(agentId);
+    const businessAlerts = useBusinessChatInputAlerts(agentId);
+    const { onMarkdownContentChange: withFundsBlockedCue } = useFundsBlockedComposerCue(agentId);
     const handleMarkdownContentChange = useMemo(
       () => withFundsBlockedCue(onValueChange),
       [onValueChange, withFundsBlockedCue],

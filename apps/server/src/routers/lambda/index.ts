@@ -102,6 +102,7 @@ import { notificationRouter } from './notification';
 import { oauthAppRouter } from './oauthApp';
 import { oauthDeviceFlowRouter } from './oauthDeviceFlow';
 import { organizationRouter } from './organization';
+import { panayarOnboardingRouter } from './panayarOnboarding';
 import { pluginRouter } from './plugin';
 import { projectRouter } from './project';
 import { projectReviewRouter } from './projectReview';
@@ -223,6 +224,7 @@ export const lambdaRouter = router({
   oauthApp: oauthAppRouter,
   oauthDeviceFlow: oauthDeviceFlowRouter,
   organization: organizationRouter,
+  panayarOnboarding: panayarOnboardingRouter,
   // platformAdmin lives on @aico/control-plane only — never mount on the product lambda.
   plugin: pluginRouter,
   project: projectRouter,

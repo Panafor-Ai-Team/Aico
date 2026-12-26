@@ -7,17 +7,21 @@ import {
   requestPanayarGuidance,
 } from './panayarGuide';
 
-const fetchPresetTaskResult = vi.hoisted(() => vi.fn());
+const generatePromptMutate = vi.hoisted(() => vi.fn());
 
-vi.mock('@/services/chat', () => ({
-  chatService: {
-    fetchPresetTaskResult,
+vi.mock('@/libs/trpc/client', () => ({
+  lambdaClient: {
+    panayarOnboarding: {
+      generatePrompt: {
+        mutate: (...args: unknown[]) => generatePromptMutate(...args),
+      },
+    },
   },
 }));
 
 describe('panayarGuide', () => {
   beforeEach(() => {
-    fetchPresetTaskResult.mockReset();
+    generatePromptMutate.mockReset();
   });
 
   it('extracts JSON from fenced markdown blocks', () => {
@@ -55,7 +59,9 @@ describe('panayarGuide', () => {
     expect(res.tailoredPrompt).not.toContain('[');
   });
 
-  it('returns the deterministic fallback immediately when no workspace models are verified', async () => {
+  it('falls back cleanly to the deterministic localized builder when the server returns null', async () => {
+    generatePromptMutate.mockResolvedValue(null);
+
     const res = await requestPanayarGuidance({
       answers: [
         { answer: 'Marketing Lead', question: 'Q1' },
@@ -67,19 +73,15 @@ describe('panayarGuide', () => {
       verifiedModels: [],
     });
 
-    expect(fetchPresetTaskResult).not.toHaveBeenCalled();
+    expect(generatePromptMutate).toHaveBeenCalledTimes(1);
     expect(res.tailoredPrompt).toContain('Marketing Lead');
     expect(res.workExample).toContain('Drafting emails');
   });
 
-  it('returns the model JSON response when chatService succeeds', async () => {
-    fetchPresetTaskResult.mockImplementation(async ({ onFinish }) => {
-      await onFinish(
-        JSON.stringify({
-          tailoredPrompt: 'یک کپشن کوتاه برای فروشگاه من بنویس.',
-          workExample: 'سه گزینهٔ کوتاه برای کپشن محصول شما آماده می‌شود.',
-        }),
-      );
+  it('returns the server-generated prompt from panayarOnboarding.generatePrompt even with 0-credit users', async () => {
+    generatePromptMutate.mockResolvedValue({
+      tailoredPrompt: 'یک کپشن کوتاه برای فروشگاه من بنویس.',
+      workExample: 'سه گزینهٔ کوتاه برای کپشن محصول شما آماده می‌شود.',
     });
 
     const res = await requestPanayarGuidance({
@@ -101,6 +103,12 @@ describe('panayarGuide', () => {
       ],
     });
 
+    expect(generatePromptMutate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        locale: 'fa-IR',
+        model: 'gpt-4.1-mini',
+      }),
+    );
     expect(res.tailoredPrompt).toBe('یک کپشن کوتاه برای فروشگاه من بنویس.');
     expect(res.workExample).toBe('سه گزینهٔ کوتاه برای کپشن محصول شما آماده می‌شود.');
   });

@@ -31,8 +31,11 @@ export async function readAuthorization(
   >,
 ) {
   const { subject } = params;
-  if (subject.type === 'wallet') {
-    if (params.orgAssistant || params.billingSource !== 'personal')
+  if (subject.type === 'wallet' || subject.type === 'panayar') {
+    if (params.orgAssistant) throw new Error('INVALID_BILLING_SUBJECT');
+    if (subject.type === 'wallet' && params.billingSource !== 'personal')
+      throw new Error('INVALID_BILLING_SUBJECT');
+    if (subject.type === 'panayar' && params.billingSource !== 'panayar')
       throw new Error('INVALID_BILLING_SUBJECT');
     return null;
   }
