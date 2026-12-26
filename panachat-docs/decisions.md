@@ -2,16 +2,31 @@
 
 ## فهرست تصمیم‌های جاری
 
-| شناسه | موضوع |
-| --- | --- |
-| D-008 | پانایار در آنبوردینگ و اولین خروجی |
-| D-007 | PanaChat product guide |
-| D-006 | Urgent organization redesign and reporting |
-| D-005 | Reporting scope and conversation privacy |
-| D-004 | Organization redesign and two assistant roles |
-| D-003 | Personal and organization top-ups |
-| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی |
-| D-001 | انتقال حسابداری مصرف به پاناکن |
+| شناسه | موضوع                                                         |
+| ----- | ------------------------------------------------------------- |
+| D-011 | AI Manager primary and fallback models                        |
+| D-009 | Wallet-backed AI Manager with delegated workspace permissions |
+| D-008 | پانایار در آنبوردینگ و اولین خروجی                            |
+| D-007 | PanaChat product guide                                        |
+| D-006 | Urgent organization redesign and reporting                    |
+| D-005 | Reporting scope and conversation privacy                      |
+| D-004 | Organization redesign and two assistant roles                 |
+| D-003 | Personal and organization top-ups                             |
+| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی                               |
+| D-001 | انتقال حسابداری مصرف به پاناکن                                |
+
+## D-011 — AI Manager primary and fallback models
+
+- **Date and status** — 2026-12-26 | Implemented locally, extends D-009
+- **Decision** — Use managed DeepSeek V4.1 Flash first. Allow one MiniMax M3.1 Flash attempt for a transient provider failure or empty response. Recheck scope and model grants against the same organization allocation. Never retry a denied action, failed settlement or lost access.
+- **Source** — Owner request for PANACHAT-295.
+
+## D-009 — Wallet-backed AI Manager with delegated workspace permissions
+
+- **Date and status** — 2026-12-26 | Product direction, rollout pending
+- **Decision** — Answer free-form questions with managed DeepSeek. Charge the authenticated user's organization allocation under existing team limits. Selecting a reporting team changes the data scope. It cannot redirect charges to a different payer.
+- **Access** — AI Manager must operate within the current user's organization permissions. Keep D-005 privacy boundaries and enforce permissions on every read and confirmed change. The user reviews proposed changes before execution.
+- **Source** — Owner request in the PANACHAT-295 follow-up.
 
 ## D-008 — راهنمایی کاربر تا اولین خروجی با پانایار
 

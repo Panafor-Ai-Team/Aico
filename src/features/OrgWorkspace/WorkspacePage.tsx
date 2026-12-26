@@ -102,6 +102,7 @@ const Screen = ({ section, ...props }: WorkspaceProps & { section: Section }) =>
           teamId={scope}
           teams={data.teams.filter((row) => data.manager || data.managedTeamIds.includes(row.id))}
           unit={unit}
+          workspace={props}
           zone={data.zone ?? undefined}
         />
       );

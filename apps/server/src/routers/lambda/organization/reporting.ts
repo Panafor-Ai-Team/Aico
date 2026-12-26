@@ -1,9 +1,11 @@
 import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
+import { type actionCatalog, chatInput } from '@/server/services/aico/org/managerChat';
 import { managerQuestion, selectManagerTool } from '@/server/services/aico/org/managerQuestions';
 import {
   answerManager,
+  chatWithManager,
   deleteManagerThread,
   managerTool,
   readManagerHistory,
@@ -35,7 +37,18 @@ const procedure = orgProcedure.use(async ({ next }) => {
 const orgOnly = reportScope.pick({ orgId: true });
 const threadId = z.string().uuid();
 
-export const reportingProcedures = {
+const setOrgReportPreferences = procedure
+  .input(
+    orgOnly.extend({
+      cadence: z.enum(['off', 'weekly', 'monthly']),
+      threshold: z.number().int().safe().positive().nullable(),
+    }),
+  )
+  .mutation(({ ctx, input: { orgId, ...preferences } }) =>
+    ctx.serverDB.transaction((tx) => reportPreferences(tx, ctx.userId, orgId, preferences)),
+  );
+
+export const reportingProcedures = (procedures: Parameters<typeof actionCatalog>[1]) => ({
   askOrgManager: procedure
     .input(
       z
@@ -59,6 +72,32 @@ export const reportingProcedures = {
         input.threadId,
       ),
     ),
+  chatWithOrgManager: procedure
+    .input(
+      chatInput
+        .extend({ query: reportInput, tool: managerTool.optional(), threadId: threadId.optional() })
+        .strict(),
+    )
+    .mutation(({ ctx, input }) => {
+      let tool = input.tool;
+      if (!tool) {
+        // A report card is optional context, never a gate on free-form questions.
+        try {
+          tool = selectManagerTool(input.question, input.query);
+        } catch {
+          tool = 'summary';
+        }
+      }
+      return chatWithManager(
+        ctx.serverDB,
+        ctx.userId,
+        input.query,
+        tool,
+        input,
+        { ...procedures, setOrgReportPreferences },
+        input.threadId,
+      );
+    }),
   deleteOrgManagerThread: procedure
     .input(reportScope.extend({ threadId }))
     .mutation(({ ctx, input }) =>
@@ -119,14 +158,5 @@ export const reportingProcedures = {
     .query(({ ctx, input }) =>
       ctx.serverDB.transaction((tx) => reportPreferences(tx, ctx.userId, input.orgId)),
     ),
-  setOrgReportPreferences: procedure
-    .input(
-      orgOnly.extend({
-        cadence: z.enum(['off', 'weekly', 'monthly']),
-        threshold: z.number().int().safe().positive().nullable(),
-      }),
-    )
-    .mutation(({ ctx, input: { orgId, ...preferences } }) =>
-      ctx.serverDB.transaction((tx) => reportPreferences(tx, ctx.userId, orgId, preferences)),
-    ),
-};
+  setOrgReportPreferences,
+});

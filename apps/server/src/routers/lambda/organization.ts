@@ -160,7 +160,7 @@ const mapInviteError = (error: unknown): never => {
   });
 };
 
-export const organizationRouter = router({
+const organizationProcedures = {
   create: orgProcedure
     .input(
       z.object({ name: z.string().min(1).max(120), slug: z.string().min(1).max(80).optional() }),
@@ -772,7 +772,6 @@ export const organizationRouter = router({
   ...workspaceProcedures,
   ...quotaFailureProcedures,
   ...assistantProcedures,
-  ...reportingProcedures,
   allocateMemberCredit: orgProcedure
     .input(
       z.object({
@@ -1093,6 +1092,11 @@ export const organizationRouter = router({
         status: result.organization.status,
       };
     }),
+};
+
+export const organizationRouter = router({
+  ...organizationProcedures,
+  ...reportingProcedures(organizationProcedures),
 });
 
 export type OrganizationRouter = typeof organizationRouter;

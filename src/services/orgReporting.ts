@@ -8,7 +8,10 @@ export type ManagerTool = NonNullable<Parameters<typeof api.askOrgManager.mutate
 export type Schedule = Awaited<ReturnType<typeof api.getOrgReportPreferences.query>>;
 
 export const orgReportingService = {
-  ask: (input: Parameters<typeof api.askOrgManager.mutate>[0]) => api.askOrgManager.mutate(input),
+  ask: (input: Parameters<typeof api.chatWithOrgManager.mutate>[0]) =>
+    api.chatWithOrgManager.mutate(input),
+  askReport: (input: Parameters<typeof api.askOrgManager.mutate>[0]) =>
+    api.askOrgManager.mutate(input),
   forget: (input: Parameters<typeof api.deleteOrgManagerThread.mutate>[0]) =>
     api.deleteOrgManagerThread.mutate(input),
   history: (scope: ReportScope) => api.getOrgManagerHistory.query(scope),
