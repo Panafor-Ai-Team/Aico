@@ -5,8 +5,8 @@
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress
 - **Baseline** — fix/panachat-295-manager-questions from canary 284a53f596 after #1027 merged.
 - **Changed** — Default managed chat on. Hide both text inputs without chat. Route explicit presets to askOrgManager and typed questions to chatWithOrgManager only. Remove the misleading date prompt. Block model calls when the ledger is paused.
-- **Verification** — A temporary UI harness reproduced the disabled input and preset routing failures. All three cases passed after the fix. scripts/panachat-org-workspace.test.sh passed on both slots with and without the Panaken overlay.
-- **Red Zone** — Organization billing and tenant isolation. The previous review verified the legacy payer boundary in #1027. Follow-up review pending.
+- **Verification** — Local bun run check --lint --test --type passed 91 tests with clean types and lint. One file had no linter. A temporary UI harness reproduced the disabled input and preset routing failures. All three cases passed after the fix. scripts/panachat-org-workspace.test.sh passed on both slots with and without the Panaken overlay.
+- **Red Zone** — Organization billing and tenant isolation. The previous review verified the legacy payer boundary in #1027. Independent review approved e8fa898ab2. Release remains on hold for staging and owner acceptance.
 - **Next** — Verify authorized DeepSeek and MiniMax usage, settlement, revoked access and confirmed actions on isolated staging. Explicit chat disablement still wins. No live calls or deployment.
 - **Previous panel** — Horizontal tabs and token artwork landed in #1025. The earlier verification covered 134 tests and fixture navigation at 390, 768 and 1280 px in both directions.
 - **Previous organization work:**
