@@ -23,8 +23,59 @@ import { isMacOS } from '@/utils/platform';
 import { NavPanelDensityContext } from '../density';
 import { useNavPanelSizeChangeHandler } from '../hooks/useNavPanel';
 import { BACK_BUTTON_ID } from './BackButton';
+import { OrgHoverPanel } from './OrgHoverPanel';
 
 const draggableStyles = createStaticStyles(({ css, cssVar }) => ({
+  rail: css`
+    position: relative;
+    z-index: 20;
+    flex: 0 0 52px;
+    height: 100%;
+    background: ${cssVar.colorBgLayout};
+    border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
+  `,
+  trigger: css`
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 18px;
+    width: 100%;
+    height: 100%;
+    padding: 16px 0;
+    border: 0;
+    color: ${cssVar.colorTextSecondary};
+    background: transparent;
+    cursor: pointer;
+    &:focus-visible {
+      outline: 2px solid ${cssVar.colorPrimary};
+      outline-offset: -3px;
+    }
+  `,
+  flyout: css`
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    display: flex;
+    flex-direction: column;
+    max-width: calc(100vw - 24px);
+    background: ${cssVar.colorBgLayout};
+    border-inline-end: 1px solid ${cssVar.colorBorderSecondary};
+    box-shadow: ${cssVar.boxShadowSecondary};
+    transition:
+      opacity 0.16s ease,
+      transform 0.16s ease;
+    &[inert] {
+      opacity: 0;
+      transform: translateX(-10px);
+      pointer-events: none;
+    }
+    &:dir(rtl)[inert] {
+      transform: translateX(10px);
+    }
+    @media (prefers-reduced-motion: reduce) {
+      transition: none;
+    }
+  `,
   content: css`
     position: relative;
 
@@ -146,8 +197,45 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
   }
 
   const defaultSize = { height: '100%', width: defaultWidthRef.current };
-  const isHomeActive = activeContent.key === 'home';
+  const isOrg = activeContent.key === 'org' || activeContent.key === 'pending:org';
+  const isHomeActive = isOrg || activeContent.key === 'home';
 
+  const content = (
+    <NavPanelDensityContext value={interfaceDensity}>
+      <div className={draggableStyles.inner}>
+        {/* Home stays mounted while a route-owned panel is active so its list
+            state survives the round trip. Activity keeps the fibers but not the
+            visibility, so the layer is force-hidden like HomeLayout does. */}
+        {homeContent && (
+          <Activity mode={isHomeActive ? 'visible' : 'hidden'} name="NavPanelHome">
+            <div
+              className={draggableStyles.layer}
+              style={isHomeActive ? undefined : hiddenLayerStyle}
+            >
+              {homeContent}
+            </div>
+          </Activity>
+        )}
+        {!isHomeActive && (
+          <div className={draggableStyles.layer} key={activeContent.key}>
+            {activeContent.node}
+          </div>
+        )}
+      </div>
+      <Suspense fallback={null}>
+        <NavPanelUpgradeEntry />
+      </Suspense>
+      <Suspense>
+        <Footer />
+      </Suspense>
+    </NavPanelDensityContext>
+  );
+  if (isOrg)
+    return (
+      <OrgHoverPanel styles={draggableStyles} width={defaultSize.width}>
+        {content}
+      </OrgHoverPanel>
+    );
   return (
     <DraggablePanel
       className={draggableStyles.panel}
@@ -163,34 +251,7 @@ export const NavPanelDraggable = memo<NavPanelDraggableProps>(({ activeContent, 
       onExpandChange={togglePanel}
       onSizeDragging={handleSizeChange}
     >
-      <NavPanelDensityContext value={interfaceDensity}>
-        <div className={draggableStyles.inner}>
-          {/* Home stays mounted while a route-owned panel is active so its list
-            state survives the round trip. Activity keeps the fibers but not the
-            visibility, so the layer is force-hidden like HomeLayout does. */}
-          {homeContent && (
-            <Activity mode={isHomeActive ? 'visible' : 'hidden'} name="NavPanelHome">
-              <div
-                className={draggableStyles.layer}
-                style={isHomeActive ? undefined : hiddenLayerStyle}
-              >
-                {homeContent}
-              </div>
-            </Activity>
-          )}
-          {!isHomeActive && (
-            <div className={draggableStyles.layer} key={activeContent.key}>
-              {activeContent.node}
-            </div>
-          )}
-        </div>
-        <Suspense fallback={null}>
-          <NavPanelUpgradeEntry />
-        </Suspense>
-        <Suspense>
-          <Footer />
-        </Suspense>
-      </NavPanelDensityContext>
+      {content}
     </DraggablePanel>
   );
 });

@@ -123,7 +123,7 @@ export const formatCredit = (micro: number | string, language: string, unit: Cre
   return /^(fa|ar)(-|$)/i.test(language) ? '\u2066' + text + '\u2069' : text;
 };
 
-/** Compact π numeric magnitude without the trailing symbol, for pairing with the π suffix text. */
+/** Compact π numeric magnitude without the trailing symbol, for pairing with `<PiTokenIcon />`. */
 export const compactPiNumber = (micro: number | string, language: string) => {
   if (typeof micro === 'number' ? !Number.isSafeInteger(micro) : !/^-?\d+$/.test(micro)) return '—';
   const tokens = BigInt(walletTokensFromMicroUsd(micro));

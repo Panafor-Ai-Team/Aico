@@ -2,10 +2,10 @@
 
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
-- **Active Task & Sub-step:** PANACHAT-295 · Faster PR previews · In Progress. Organization UI PR #1021 merged.
-- **Baseline:** perf/fast-pr-preview from canary 747b4573ea.
-- **Preview workflow:** Internal draft PRs limited to approved SPA paths can reuse a matching canary server and rebuild Vite desktop and mobile. Unknown paths, shared features, missing images, ready PRs and the full-preview label select the full build. Both modes seed isolated services.
-- **Preview checks:** 47 local tests passed. Actionlint and shell syntax passed. Mocked registry failures selected full. The first compatible canary image requires this change to land. Hosted timing remains unverified.
+- **Active Task & Sub-step:** PANACHAT-295 · Horizontal organization tabs and token artwork · In Progress.
+- **Baseline:** feat/panachat-295-horizontal-panel from canary 747b4573ea. PR #1021 merged. PR #1024 covers preview infrastructure separately.
+- **Panel changes:** WorkspaceHeader, WorkspacePage, WorkspaceReport, WorkspaceSummary and OrgHoverPanel replace the section sidebar with horizontal links, shared reporting controls and a hoverable home panel. PiTokenIcon uses the original WebP. This branch uses the existing canary AI Manager interface. Server work remains separate.
+- **Verification:** bun run check passed 134 tests across 19 files. Isolated Chromium checks with fixture data verified eight links on a single row, decoded artwork and hover and keyboard controls in both directions at 390, 768 and 1280 px.
 - **Previous organization work:**
 - **Done vs. Verified:**
   - Constrained stretched forms, search inputs, date fields, selects, and `Switch` controls across `OrgWorkspace`, `OrgReporting`, `OrgAssistants`, and `OrgAdmin/MemberBudgetField`, and fixed RTL right-alignment for `dir="ltr"` inputs and placeholders.
@@ -18,7 +18,7 @@
     - Added regression tests in `aicoOrgReadiness.test.ts`, `aicoUsageLedger.test.ts`, and `reporting.test.ts`.
   - Verified locally: `schemaDrift.ts` (`35 Aico migrations compared`, 0 drift), `migrationLayout`/`migrationLedger`/`imageLayout` (`3 files · 23/23 passed`), `aicoOrgReadiness` + `aicoUsageLedger` (`2 files · 26/26 passed`), `reporting.test.ts` (`21/21 passed`), `organization.ledger.test.ts` (`24/24 passed`), `bun run check` (`12 files · lint clean · tests 50 passed`), and `bun run check --type` (`types clean`).
 - **Gotchas / Traps:** Keep `direction: ltr; text-align: right;` on `&:dir(rtl) input::placeholder` for LTR-formatted placeholders. Production `panachat-green` currently runs with `AICO_BILLING_LEDGER_MODE=shadow`, so after fixing `ORG_ZONE_REQUIRED` reports load cleanly without errors, while billed chart totals stay `0` until the separate Red-Zone ledger cutover to `enforce` is performed.
-- **Exact Next Step:** Check the full PR build, then measure a qualifying organization UI draft against a compatible canary image. Verify desktop and mobile serve the new assets.
+- **Exact Next Step:** Verify the preview for this branch at /org/org\_preview\_demo/overview as the seeded owner. Check tabs, hover, the narrow drawer and the token icon.
 
 ## ادامهٔ کار — 2026-12-22
 

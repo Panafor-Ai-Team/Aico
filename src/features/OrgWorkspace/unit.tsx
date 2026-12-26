@@ -1,8 +1,10 @@
 'use client';
 
-import { Segmented } from '@lobehub/ui';
+import { Flexbox, Segmented } from '@lobehub/ui';
 import { createContext, type ReactNode, use, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+
+import { PiTokenIcon } from '@/features/AicoBilling/PiTokenIcon';
 
 import { type CreditUnit } from './policy';
 
@@ -101,7 +103,15 @@ export const UnitSwitcher = () => {
       value={unit}
       options={[
         { label: '$', value: 'usd' },
-        { label: 'π', value: 'pi' },
+        {
+          label: (
+            <Flexbox horizontal align="center" gap={4}>
+              <PiTokenIcon size={13} />
+              <span>π</span>
+            </Flexbox>
+          ),
+          value: 'pi',
+        },
       ]}
       onChange={(next) => setUnit(next as CreditUnit)}
     />

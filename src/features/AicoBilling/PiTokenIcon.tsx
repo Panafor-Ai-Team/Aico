@@ -12,19 +12,21 @@ interface PiTokenIconProps {
 }
 
 export const PiTokenIcon = memo<PiTokenIconProps>(({ className, size = 14, style }) => (
-  <span
+  <img
+    alt="π"
     className={className}
+    draggable={false}
+    height={size}
+    src={PI_TOKEN_ICON_SRC}
+    width={size}
     style={{
       display: 'inline-block',
       flexShrink: 0,
-      fontSize: size,
-      lineHeight: 1,
+      objectFit: 'contain',
       verticalAlign: 'middle',
       ...style,
     }}
-  >
-    π
-  </span>
+  />
 ));
 
 PiTokenIcon.displayName = 'PiTokenIcon';

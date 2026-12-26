@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { OrgHoverPanel } from './components/OrgHoverPanel';
 import NavPanel from './index';
 import { NavPanelPortal } from './NavPanelPortal';
 import {
@@ -59,10 +60,33 @@ vi.mock('@/features/HomeSidebar/Content', () => ({
   default: () => <div>Home sidebar</div>,
 }));
 
+vi.mock('@/hooks/useNavLayout', () => ({ useNavLayout: () => ({ topNavItems: [] }) }));
+
 describe('NavPanel', () => {
   beforeEach(() => {
     pathname = '/lobe-team/settings/general';
     clearNavPanelRegistry();
+  });
+
+  it('keeps the organization flyout inert until opened and restores focus on Escape', () => {
+    render(
+      <OrgHoverPanel styles={{ rail: 'rail', trigger: 'trigger', flyout: 'flyout' }} width={260}>
+        <a href="/home">Home</a>
+      </OrgHoverPanel>,
+    );
+    const trigger = screen.getByRole('button');
+    const content = screen.getByText('Home');
+    expect(content.parentElement).toHaveAttribute('inert');
+    fireEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    expect(content.parentElement).not.toHaveAttribute('inert');
+    content.focus();
+    fireEvent.keyDown(content, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(trigger);
+    fireEvent.pointerDown(document.body);
+    expect(content.parentElement).toHaveAttribute('inert');
   });
 
   it('releases the panel width on a narrow organization page and restores it on resize', () => {
@@ -74,8 +98,8 @@ describe('NavPanel', () => {
     try {
       render(
         <>
-          <NavPanelPortal navKey="org">
-            <div>Organization sidebar</div>
+          <NavPanelPortal navKey="home">
+            <div>Home sidebar</div>
           </NavPanelPortal>
           <NavPanel />
         </>,
@@ -86,7 +110,8 @@ describe('NavPanel', () => {
         query.matches = false;
         query.dispatchEvent(new Event('change'));
       });
-      expect(screen.getByText('Organization sidebar')).toBeInTheDocument();
+      expect(screen.getByText('Home sidebar')).toBeInTheDocument();
+      expect(screen.getByTestId('nav-panel')).toHaveAttribute('data-nav-key', 'org');
     } finally {
       vi.unstubAllGlobals();
     }

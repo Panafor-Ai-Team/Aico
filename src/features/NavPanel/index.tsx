@@ -26,7 +26,7 @@ const NavPanel = memo(() => {
     getActiveContent,
     getActiveContent,
   );
-  const activeContent = registeredContent
+  const routeContent = registeredContent
     ? { key: activeNavKey, node: registeredContent.node }
     : { key: `pending:${activeNavKey}`, node: <NavPanelFallback navKey={activeNavKey} /> };
   const getHomeContent = () => getNavPanelRegistrySnapshot().get('home')?.node;
@@ -35,6 +35,9 @@ const NavPanel = memo(() => {
     getHomeContent,
     getHomeContent,
   );
+
+  const activeContent =
+    activeNavKey === 'org' && homeContent ? { key: 'org', node: homeContent } : routeContent;
 
   return (
     <>

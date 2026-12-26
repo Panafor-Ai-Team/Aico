@@ -19,13 +19,6 @@ vi.mock('react-router', async () => {
     useParams: () => ({ orgId: 'org-id' }),
   };
 });
-vi.mock('@/features/Setting/SettingContainer', () => ({
-  default: ({ children }: { children: unknown }) => children,
-}));
-vi.mock('@/features/AicoPanels', () => ({
-  aicoPanelStyles: {},
-  useAicoPanelContainerProps: () => ({}),
-}));
 vi.mock('@/store/user', () => ({ useUserStore: () => 'user' }));
 vi.mock('@/store/user/selectors', () => ({ userProfileSelectors: {} }));
 vi.mock('@/libs/trpc/client', () => ({ lambdaClient: {} }));
@@ -112,10 +105,10 @@ it.each([
     '/org/org-id/assistants?assistantId=assistant-1',
   );
   expect(container.textContent).not.toContain('org.quota');
-  expect(container.textContent).toContain('π');
+  expect(screen.getByAltText('π')).toBeTruthy();
   expect(container.textContent).not.toContain('$');
   rerender(view('usd'));
-  expect(container.textContent).not.toContain('π');
+  expect(screen.queryByAltText('π')).toBeNull();
   expect(container.textContent).toContain('≈ ');
   expect(container.textContent).toContain(
     new Intl.NumberFormat(lng, {

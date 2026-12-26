@@ -175,26 +175,36 @@ const Topics = ({ report, unit }: { report: ReportResult; unit: CreditUnit }) =>
   );
 };
 
-export const ReportView = ({
+export function useUsageReport(query: ReportQuery, answerId?: string) {
+  return useFetchReport('usage', service.report, { ...query, answerId });
+}
+
+export const ReportView = (props: {
+  query: ReportQuery;
+  answerId?: string;
+  tool?: ManagerTool;
+  citation?: string;
+  unit?: CreditUnit;
+}) => {
+  const result = useUsageReport(props.query, props.answerId);
+  return <ReportBody {...props} result={result} />;
+};
+
+export const ReportBody = ({
   query,
   tool,
   citation,
-  answerId,
+  result,
   unit,
 }: {
-  answerId?: string;
+  result: ReturnType<typeof useUsageReport>;
   citation?: string;
   query: ReportQuery;
   tool?: ManagerTool;
   unit?: CreditUnit;
 }) => {
   const { t, i18n } = useTranslation('orgReporting');
-  const {
-    error,
-    data: r,
-    revalidate,
-    isValidating,
-  } = useFetchReport('usage', service.report, { ...query, answerId });
+  const { error, data: r, revalidate, isValidating } = result;
   if (error) return <Failure retry={revalidate} />;
   if (!r) return <SkeletonBar height={80} width={220} />;
   const displayUnit = unit ?? r.displayUnit;

@@ -7,7 +7,6 @@ import {
   Input,
   List,
   SearchBar,
-  Select,
   Table,
   Tag,
   Text,
@@ -25,44 +24,28 @@ import {
   UsersIcon,
   WalletIcon,
 } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 
-import { OrgReport } from '@/features/OrgReporting';
 import { useIsMobile } from '@/hooks/useIsMobile';
 
-import {
-  BudgetBar,
-  CompanionCredit,
-  creditSummary,
-  Directory,
-  DualCredit,
-  Panel,
-  Person,
-  PersonAvatar,
-} from './Controls';
-import {
-  destinations,
-  invitePath,
-  localDate,
-  openRequest,
-  teamFilterProps,
-  workspacePath,
-} from './policy';
+import { BudgetBar, Directory, DualCredit, Panel, Person, PersonAvatar } from './Controls';
+import { destinations, invitePath, localDate, openRequest, workspacePath } from './policy';
 import { orgStyles } from './styles';
 import type { Member, WorkspaceProps } from './types';
 import { useOrgDisplayUnit } from './unit';
+import { OverviewReport } from './WorkspaceReport';
 
 export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: string }) => {
-  const { data, orgId, orgName } = props;
+  const { data, orgId } = props;
   const { unit } = useOrgDisplayUnit();
   const { t, i18n } = useTranslation('aico');
   const navigate = useNavigate();
   const mobile = useIsMobile();
   const isRtl = /^(fa|ar)(-|$)/i.test(i18n.language);
   const ChevronIcon = isRtl ? ChevronLeftIcon : ChevronRightIcon;
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const [aiPrompt, setAiPrompt] = useState('');
   const [memberQuery, setMemberQuery] = useState('');
   const storageKey = 'org-setup:' + orgId + ':' + data.id;
@@ -83,19 +66,6 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
   );
   const teamNames = new Map(data.teams.map((team) => [team.id, team.name]));
 
-  const allocatedMicro = scopedMembers.reduce((sum, row) => sum + row.amount, 0);
-  const hasAllSpend = scopedMembers.every((row) => row.spent !== null);
-  const usedMicro = hasAllSpend
-    ? scopedMembers.reduce((sum, row) => sum + (row.spent ?? 0), 0)
-    : null;
-  const usedRatio = allocatedMicro > 0 && usedMicro !== null ? usedMicro / allocatedMicro : 0;
-
-  const cappedTeams = scopedTeams.filter((team) => team.cap !== null);
-  const teamCapRemaining =
-    cappedTeams.length > 0
-      ? cappedTeams.reduce((sum, team) => sum + Math.max(0, (team.cap ?? 0) - team.committed), 0)
-      : null;
-
   const pending = data.requests.filter(
     (row) =>
       (data.manager || row.orgMemberId !== data.id) &&
@@ -106,9 +76,6 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     (row) => row.amount > 0 && row.spent !== null && row.spent / row.amount >= 0.9,
   );
   const noBudgetMembers = scopedMembers.filter((row) => row.amount === 0);
-  const fundedMembersCount = scopedMembers.filter((row) => row.amount > 0).length;
-  const activeMembersCount = scopedMembers.filter((row) => (row.spent ?? 0) > 0).length;
-
   const link = (
     section: 'finance' | 'ai-manager' | 'teams' | 'members' | 'assistants',
     id?: string,
@@ -194,112 +161,8 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
     { label: t('workspace.askAi.q3'), tool: 'topics' },
   ];
 
-  const renderCompanionCredit = (micro: number | string) => (
-    <CompanionCredit micro={micro} unit={unit} />
-  );
-
-  const kpiCards: {
-    companion?: ReactNode;
-    key: string;
-    label: string;
-    meta?: ReactNode;
-    value: ReactNode;
-  }[] = [
-    data.manager && data.wallet !== null
-      ? {
-          companion: renderCompanionCredit(data.wallet),
-          key: 'unallocated',
-          label: t('org.stat.unallocated'),
-          meta: t('org.walletTitle'),
-          value: creditSummary(data.wallet, i18n.language, unit, 22),
-        }
-      : {
-          companion:
-            teamCapRemaining === null ? undefined : renderCompanionCredit(teamCapRemaining),
-          key: 'capacity',
-          label: t('workspace.capacity'),
-          meta: t('workspace.teamsCount', { count: scopedTeams.length }),
-          value:
-            teamCapRemaining === null
-              ? t('workspace.unlimited')
-              : creditSummary(teamCapRemaining, i18n.language, unit, 22),
-        },
-    {
-      companion: renderCompanionCredit(allocatedMicro),
-      key: 'allocated',
-      label: t('org.stat.allocated'),
-      meta: t('workspace.kpi.fundedMembers', {
-        count: fundedMembersCount.toLocaleString(i18n.language),
-      }),
-      value: creditSummary(allocatedMicro, i18n.language, unit, 22),
-    },
-    {
-      companion: usedMicro === null ? undefined : renderCompanionCredit(usedMicro),
-      key: 'used',
-      label: t('org.stat.used'),
-      meta:
-        usedMicro !== null && allocatedMicro > 0
-          ? t('workspace.kpi.ofCycleBudget', {
-              percent: usedRatio.toLocaleString(i18n.language, { style: 'percent' }),
-            })
-          : undefined,
-      value: usedMicro === null ? '—' : creditSummary(usedMicro, i18n.language, unit, 22),
-    },
-    {
-      companion: hasAllSpend
-        ? t('workspace.kpi.activeMembers', {
-            count: activeMembersCount.toLocaleString(i18n.language),
-          })
-        : t('workspace.kpi.fundedMembers', {
-            count: fundedMembersCount.toLocaleString(i18n.language),
-          }),
-      key: 'members',
-      label: t('org.stat.members'),
-      meta: (
-        <>
-          {t('workspace.teamsCount', { count: scopedTeams.length })} ·{' '}
-          <Link to={link('members')}>{t('org.tabs.members')}</Link>
-        </>
-      ),
-      value: scopedMembers.length.toLocaleString(i18n.language),
-    },
-  ];
-
   return (
     <>
-      <Flexbox horizontal align="center" gap={12} justify="space-between" wrap="wrap">
-        <Flexbox gap={2}>
-          <span className={orgStyles.h1}>{orgName}</span>
-          <span className={orgStyles.hint}>{t('workspace.overviewSubtitle')}</span>
-        </Flexbox>
-        {teams.length > 1 && (
-          <div className={orgStyles.compactField}>
-            <Select
-              showSearch
-              label={t('org.team')}
-              {...teamFilterProps(teams, t('workspace.allTeams'), teamId)}
-              onChange={(value) => {
-                const next = new URLSearchParams(params);
-                if (value) next.set('teamId', value);
-                else next.delete('teamId');
-                setParams(next);
-              }}
-            />
-          </div>
-        )}
-      </Flexbox>
-
-      <div className={orgStyles.kpiGrid}>
-        {kpiCards.map((card) => (
-          <div className={orgStyles.kpiCard} key={card.key}>
-            <span className={orgStyles.kpiLabel}>{card.label}</span>
-            <span className={orgStyles.kpiValue}>{card.value}</span>
-            {card.companion && <span className={orgStyles.kpiCompanion}>{card.companion}</span>}
-            {card.meta && <span className={orgStyles.kpiMeta}>{card.meta}</span>}
-          </div>
-        ))}
-      </div>
-
       {showSetup && (
         <Surface
           title={<span className={orgStyles.h2}>{t('workspace.setup')}</span>}
@@ -347,10 +210,10 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         </Surface>
       )}
 
-      <div className={destinations(data)['ai-manager'] ? orgStyles.twoColGrid : undefined}>
+      <Flexbox gap={12}>
         {destinations(data)['ai-manager'] && (
           <Block gap={12} padding={16} variant="outlined">
-            <Flexbox gap={2}>
+            <Flexbox horizontal align="baseline" gap={12} wrap="wrap">
               <span className={orgStyles.h2}>{t('workspace.askAiTitle')}</span>
               <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
             </Flexbox>
@@ -400,6 +263,7 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
         >
           {attentionItems.length > 0 ? (
             <List
+              className={orgStyles.attention}
               items={attentionItems.map((item) => ({
                 extra: <Icon icon={ChevronIcon} size={15} />,
                 href: item.to,
@@ -412,11 +276,9 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
             <Empty icon={CheckCircle2Icon} title={t('workspace.attention.allClear')} />
           )}
         </Surface>
-      </div>
+      </Flexbox>
 
-      {data.reportingEnabled && (
-        <OrgReport orgId={orgId} teamId={teamId} unit={unit} zone={data.zone ?? undefined} />
-      )}
+      {data.reportingEnabled && <OverviewReport unit={unit} />}
 
       <Panel
         bleed

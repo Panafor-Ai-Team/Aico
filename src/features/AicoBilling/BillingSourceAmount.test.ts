@@ -76,18 +76,19 @@ it('updates visible and accessible units on role change without trusting cached 
   const label = () => remainingLabel(cached, 'en-US', result.current(cached));
   const view = () =>
     createElement(BillingSourceAmount, { source: cached, unit: result.current(cached) });
-  const { container, rerender } = render(view());
+  const { container, rerender, queryByAltText } = render(view());
   expect(result.current(personal)).toBe('pi');
   expect(result.current(other)).toBe('pi');
   expect(label()).toBe('≈ $1.000001');
   expect(container.textContent).toBe(label());
-  expect(container.textContent).not.toContain('π');
+  expect(queryByAltText('π')).toBeNull();
 
   swr.mockReturnValue({ data: [{ id: 'org1', myRole: 'member' }] });
   refresh();
   rerender(view());
   expect(label()).toBe('≈ 20M π');
-  expect(container.textContent).toBe('≈ 20Mπ');
+  expect(container.textContent).toBe('≈ 20M');
+  expect(queryByAltText('π')).toBeTruthy();
 
   for (const state of [
     { data: [] },
@@ -99,7 +100,7 @@ it('updates visible and accessible units on role change without trusting cached 
     rerender(view());
     expect(label()).toBe('—');
     expect(container.textContent).toBe(label());
-    expect(container.textContent).not.toContain('π');
+    expect(queryByAltText('π')).toBeNull();
     expect(result.current(personal)).toBe('pi');
   }
 });
