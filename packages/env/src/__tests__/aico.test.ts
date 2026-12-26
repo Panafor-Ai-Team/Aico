@@ -78,3 +78,18 @@ describe('organization platform model clients', () => {
     },
   );
 });
+
+describe('organization manager chat', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it.each([undefined, '', '0', 'true', '1'])(
+    'defaults to enabled and respects explicit overrides (%s)',
+    async (value) => {
+      vi.stubEnv('AICO_ORG_AI_MANAGER_CHAT_ENABLED', value);
+      const { getAicoConfig } = await import('../aico');
+      expect(getAicoConfig().AICO_ORG_AI_MANAGER_CHAT_ENABLED).toBe(
+        value === undefined || value === '1',
+      );
+    },
+  );
+});

@@ -10,7 +10,7 @@ export type Schedule = Awaited<ReturnType<typeof api.getOrgReportPreferences.que
 export const orgReportingService = {
   ask: (input: Parameters<typeof api.chatWithOrgManager.mutate>[0]) =>
     api.chatWithOrgManager.mutate(input),
-  askReport: (input: Parameters<typeof api.askOrgManager.mutate>[0]) =>
+  askReport: (input: { query: ReportQuery; threadId?: string; tool: ManagerTool }) =>
     api.askOrgManager.mutate(input),
   forget: (input: Parameters<typeof api.deleteOrgManagerThread.mutate>[0]) =>
     api.deleteOrgManagerThread.mutate(input),

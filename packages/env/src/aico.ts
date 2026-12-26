@@ -247,7 +247,7 @@ export const getAicoConfig = () => {
       AICO_ALLOW_TRIAL: z.boolean().optional().default(false),
       AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN: z.string().optional(),
       AICO_ORG_AI_MANAGER_PROVIDER_POLICY: z.string().optional(),
-      AICO_ORG_AI_MANAGER_CHAT_ENABLED: z.boolean().default(false),
+      AICO_ORG_AI_MANAGER_CHAT_ENABLED: z.boolean().default(true),
       AICO_ORG_AI_MANAGER_MODEL_ENABLED: z.boolean().default(false),
       AICO_ORG_AI_MANAGER_CREDENTIAL_REF: z.string().optional(),
       AICO_ORG_AI_MANAGER_APPROVAL_ID: z.string().optional(),
@@ -342,7 +342,8 @@ export const getAicoConfig = () => {
       AICO_ALLOW_TRIAL: process.env.AICO_ALLOW_TRIAL === '1',
       AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN: process.env.AICO_ORG_AI_MANAGER_DEPLOYMENT_PIN,
       AICO_ORG_AI_MANAGER_PROVIDER_POLICY: process.env.AICO_ORG_AI_MANAGER_PROVIDER_POLICY,
-      AICO_ORG_AI_MANAGER_CHAT_ENABLED: process.env.AICO_ORG_AI_MANAGER_CHAT_ENABLED === '1',
+      AICO_ORG_AI_MANAGER_CHAT_ENABLED:
+        (process.env.AICO_ORG_AI_MANAGER_CHAT_ENABLED ?? '1') === '1',
       AICO_ORG_AI_MANAGER_MODEL_ENABLED: process.env.AICO_ORG_AI_MANAGER_MODEL_ENABLED === '1',
       AICO_ORG_AI_MANAGER_CREDENTIAL_REF: process.env.AICO_ORG_AI_MANAGER_CREDENTIAL_REF,
       AICO_ORG_AI_MANAGER_APPROVAL_ID: process.env.AICO_ORG_AI_MANAGER_APPROVAL_ID,

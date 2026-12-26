@@ -3,11 +3,11 @@
 ## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
 - **Active Task & Sub-step** — PANACHAT-295 · AI Manager · In Progress
-- **Baseline** — feat/panachat-295-ai-manager from canary d0869da742. The horizontal panel has landed. This branch only changes AI Manager.
-- **Changed** — managerChat and orgAiManagerService use managed DeepSeek V4.1 Flash and one MiniMax M3.1 Flash fallback. Recheck access and organization allocation per attempt. ManagerProposal uses existing user-confirmed organization procedures.
-- **Verification** — Local bun run check --test passed 157 tests. The organization router suite passed 27 tests. Four locales include all 22 action labels and five chat messages. Provider mocked. Browser acceptance requires an authenticated staging organization with isolated model access.
-- **Red Zone** — Independent review covered tenant isolation and organization billing. Fixed timeout masking settlement failure. H-01 reproduced with the original tool request. Restored askOrgManager and separated chatWithOrgManager. Both flag states now tested for legacy and managed calls. Verify final sign-off in the PR before QA.
-- **Next** — Verify staging with both model grants, settlement, lost access and confirmed changes. Keep managed chat disabled until rollout approval.
+- **Baseline** — fix/panachat-295-manager-questions from canary 284a53f596 after #1027 merged.
+- **Changed** — Default managed chat on. Hide both text inputs without chat. Route explicit presets to askOrgManager and typed questions to chatWithOrgManager only. Remove the misleading date prompt. Block model calls when the ledger is paused.
+- **Verification** — Local bun run check --lint --test --type passed 91 tests with clean types and lint. One file had no linter. A temporary UI harness reproduced the disabled input and preset routing failures. All three cases passed after the fix. scripts/panachat-org-workspace.test.sh passed on both slots with and without the Panaken overlay.
+- **Red Zone** — Organization billing and tenant isolation. The previous review verified the legacy payer boundary in #1027. Independent review approved e8fa898ab2. Release remains on hold for staging and owner acceptance.
+- **Next** — Verify authorized DeepSeek and MiniMax usage, settlement, revoked access and confirmed actions on isolated staging. Explicit chat disablement still wins. No live calls or deployment.
 - **Previous panel** — Horizontal tabs and token artwork landed in #1025. The earlier verification covered 134 tests and fixture navigation at 390, 768 and 1280 px in both directions.
 - **Previous organization work:**
 - **Done vs. Verified:**

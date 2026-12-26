@@ -33,8 +33,6 @@ export default {
   'manager.placeholder': 'How much did we spend?',
   'manager.period':
     'From {{from}} to {{to}}. Choose dates above. Leave out names and private details.',
-  'manager.unsupported':
-    'Choose the dates above and ask about spending, trends, topics, members, assistants or recommendations.',
   'manager.limit': 'Too many questions. Try again in a minute.',
   'manager.narrative.period': 'These figures cover the selected dates and scope.',
   'manager.narrative.coverage': 'Check report coverage before comparing categories.',
@@ -98,8 +96,7 @@ export default {
   'manager.failed': 'Could not open this answer. Refresh your access and try again.',
   'manager.chat.failed':
     'Could not answer. Check your organization budget, DeepSeek access and permissions.',
-  'manager.hint':
-    'Choose a question about this scope. Answers use current reports only. No model processes your data.',
+  'manager.hint': 'Model chat is unavailable. Choose a preset report.',
   'manager.chat.hint':
     'DeepSeek receives your message and authorized data. MiniMax may receive them if DeepSeek fails. Calls use your organization budget.',
   'manager.history': 'Previous chats · 30 days',
