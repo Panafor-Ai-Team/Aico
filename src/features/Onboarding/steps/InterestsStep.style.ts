@@ -37,6 +37,7 @@ export const styles = stylex.create({
     fontSize: '14px',
     lineHeight: '24px',
     color: cssVar.colorText,
+    textAlign: 'start',
 
     backgroundColor: cssVar.colorFillQuaternary,
     outline: {

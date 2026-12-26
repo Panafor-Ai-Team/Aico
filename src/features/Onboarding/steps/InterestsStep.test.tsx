@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({
+    i18n: { language: 'fa-IR' },
     t: (key: string) =>
       (
         ({
@@ -98,5 +99,16 @@ describe('InterestsStep', () => {
     expect(screen.getByPlaceholderText('I want to write captions...')).toHaveValue(
       'Review pull requests faster',
     );
+  });
+
+  it('defaults the empty sentence input direction to RTL for Persian and flips when LTR text is typed', async () => {
+    const user = userEvent.setup();
+    render(<InterestsStep onBack={vi.fn()} onNext={vi.fn()} />);
+
+    const textarea = screen.getByPlaceholderText('I want to write captions...');
+    expect(textarea).toHaveAttribute('dir', 'rtl');
+
+    await user.type(textarea, 'Write weekly reports');
+    expect(textarea).toHaveAttribute('dir', 'ltr');
   });
 });

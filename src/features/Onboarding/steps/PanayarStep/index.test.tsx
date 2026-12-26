@@ -1,16 +1,26 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { clearPanayarHandoff, peekPanayarHandoff } from './handoff';
+import {
+  clearPanayarHandoff,
+  clearPanayarOnboardingTopicId,
+  peekPanayarHandoff,
+} from './handoff';
 import PanayarStep, { clearPanayarOnboardingDraft } from './index';
 import { clearPanayarSkipUnlockTimer, PANAYAR_SKIP_UNLOCK_MS } from './useSkipUnlockTimer';
 
 const navigate = vi.fn();
 const finishOnboarding = vi.fn().mockResolvedValue(undefined);
+const toggleInboxAgentDefaultPlugin = vi.fn().mockResolvedValue(undefined);
 const copyToClipboard = vi.fn().mockResolvedValue(undefined);
 const requestPanayarGuidance = vi.fn();
 const useFetchAiProviderRuntimeState = vi.fn();
 const installMarketplaceAgents = vi.fn().mockResolvedValue(undefined);
+const refreshAgentList = vi.fn().mockResolvedValue(undefined);
+const persistPanayarOnboardingConversation = vi.fn().mockResolvedValue('topic-inbox-onb');
+const useInitBuiltinAgent = vi.fn();
+const useFetchAgentSkills = vi.fn();
+const useFetchUserComposioConnections = vi.fn();
 
 const metrics = vi.hoisted(() => ({
   trackOnboardingCompleted: vi.fn(),
@@ -27,6 +37,7 @@ const userState = {
   fullName: 'سارا',
   interests: ['marketing'] as string[],
   isLogin: true,
+  toggleInboxAgentDefaultPlugin,
 };
 
 const aiInfraState = {
@@ -39,6 +50,13 @@ const aiInfraState = {
     },
   ],
   useFetchAiProviderRuntimeState,
+};
+
+const toolState = {
+  builtinSkills: [],
+  composioServers: [],
+  useFetchAgentSkills,
+  useFetchUserComposioConnections,
 };
 
 vi.mock('react-router', () => ({
@@ -69,9 +87,49 @@ vi.mock('@/services/installMarketplaceAgents', () => ({
   installMarketplaceAgents: (...args: unknown[]) => installMarketplaceAgents(...args),
 }));
 
+vi.mock('@/store/agent', () => ({
+  useAgentStore: (selector: (s: { inboxAgentId: string; useInitBuiltinAgent: typeof useInitBuiltinAgent }) => unknown) =>
+    selector({ inboxAgentId: 'agt-inbox-1', useInitBuiltinAgent }),
+}));
+
+vi.mock('@/store/agent/selectors', () => ({
+  builtinAgentSelectors: {
+    inboxAgentId: (s: { inboxAgentId: string }) => s.inboxAgentId,
+  },
+}));
+
+vi.mock('@/store/home', () => ({
+  useHomeStore: {
+    getState: () => ({
+      refreshAgentList,
+    }),
+  },
+}));
+
+vi.mock('@/store/tool', () => ({
+  useToolStore: (selector: (s: typeof toolState) => unknown) => selector(toolState),
+}));
+
+vi.mock('@/store/tool/slices/agentSkills/selectors', () => ({
+  agentSkillsSelectors: {
+    getAgentSkills: () => [],
+  },
+}));
+
+vi.mock('@/store/tool/slices/composioStore', () => ({
+  ComposioServerStatus: {
+    ACTIVE: 'ACTIVE',
+    ERROR: 'ERROR',
+    PENDING_AUTH: 'PENDING_AUTH',
+  },
+  composioStoreSelectors: {
+    getServers: () => [],
+  },
+}));
+
 vi.mock('@/store/serverConfig', () => ({
   serverConfigSelectors: {
-    enableComposio: () => true,
+    enableComposio: () => false,
   },
   useServerConfigStore: (selector: (s: unknown) => unknown) => selector({}),
 }));
@@ -122,13 +180,20 @@ vi.mock('./panayarGuide', async (importOriginal) => {
   };
 });
 
+vi.mock('./persistConversation', () => ({
+  persistPanayarOnboardingConversation: (...args: unknown[]) =>
+    persistPanayarOnboardingConversation(...args),
+}));
+
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
   clearPanayarSkipUnlockTimer();
   clearPanayarOnboardingDraft();
   clearPanayarHandoff();
+  clearPanayarOnboardingTopicId();
   userState.interests = ['marketing'];
+  persistPanayarOnboardingConversation.mockResolvedValue('topic-inbox-onb');
 });
 
 afterEach(() => {
@@ -137,7 +202,17 @@ afterEach(() => {
 });
 
 describe('PanayarStep', () => {
-  it('shows Skip disabled initially, unlocks after 3s, and saves find_panayar handoff on skip', async () => {
+  it('defaults the empty composer direction to RTL for Persian and flips on LTR input', () => {
+    render(<PanayarStep onBack={vi.fn()} />);
+
+    const composer = screen.getByLabelText('panayar.chat.composerPlaceholder');
+    expect(composer).toHaveAttribute('dir', 'rtl');
+
+    fireEvent.change(composer, { target: { value: 'Hello Panayar' } });
+    expect(composer).toHaveAttribute('dir', 'ltr');
+  });
+
+  it('shows Skip disabled initially, unlocks after 3s, persists inbox topic, and saves find_panayar handoff on skip', async () => {
     vi.useFakeTimers();
     render(<PanayarStep onBack={vi.fn()} />);
 
@@ -158,7 +233,11 @@ describe('PanayarStep', () => {
     fireEvent.click(unlockedSkip);
 
     await waitFor(() => expect(finishOnboarding).toHaveBeenCalledTimes(1));
-    expect(peekPanayarHandoff()?.mode).toBe('find_panayar');
+    expect(persistPanayarOnboardingConversation).toHaveBeenCalledTimes(1);
+    expect(peekPanayarHandoff()).toMatchObject({
+      inboxTopicId: 'topic-inbox-onb',
+      mode: 'find_panayar',
+    });
     expect(navigate).toHaveBeenCalledWith('/');
   });
 
@@ -208,20 +287,26 @@ describe('PanayarStep', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'panayar.result.usePrompt' }));
     await waitFor(() => expect(finishOnboarding).toHaveBeenCalledTimes(1));
+    expect(persistPanayarOnboardingConversation).toHaveBeenCalledTimes(1);
     expect(peekPanayarHandoff()).toMatchObject({
+      inboxTopicId: 'topic-inbox-onb',
       mode: 'use_prompt',
       prompt: 'پرامپت آماده برای کمپین',
     });
     expect(navigate).toHaveBeenCalledWith('/');
   });
 
-  it('saves find_panayar handoff immediately when clicking No on the opening ask', async () => {
+  it('saves find_panayar handoff and persists conversation when clicking No on the opening ask', async () => {
     render(<PanayarStep onBack={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: 'panayar.chat.optNo' }));
 
     await waitFor(() => expect(finishOnboarding).toHaveBeenCalledTimes(1));
-    expect(peekPanayarHandoff()?.mode).toBe('find_panayar');
+    expect(persistPanayarOnboardingConversation).toHaveBeenCalledTimes(1);
+    expect(peekPanayarHandoff()).toMatchObject({
+      inboxTopicId: 'topic-inbox-onb',
+      mode: 'find_panayar',
+    });
     expect(navigate).toHaveBeenCalledWith('/');
   });
 });

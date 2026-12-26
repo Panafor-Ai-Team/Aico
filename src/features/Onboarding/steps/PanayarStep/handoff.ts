@@ -3,13 +3,50 @@ export type PanayarHandoffMode = 'find_panayar' | 'use_prompt';
 export interface PanayarWorkspaceHandoff {
   createdAt: number;
   followUpTask?: string;
+  /** Persisted real Inbox topic containing the user's Panayar onboarding conversation. */
+  inboxTopicId?: string;
   mode: PanayarHandoffMode;
   prompt?: string;
-  savedConnections?: string[];
 }
 
 const HANDOFF_STORAGE_KEY = 'panayar-workspace-handoff-v1';
+const ONBOARDING_TOPIC_STORAGE_KEY = 'panayar-onboarding-topic-id-v1';
 const HANDOFF_TTL_MS = 15 * 60 * 1000;
+
+export const writePanayarOnboardingTopicId = (topicId: string): void => {
+  try {
+    sessionStorage.setItem(
+      ONBOARDING_TOPIC_STORAGE_KEY,
+      JSON.stringify({ createdAt: Date.now(), topicId }),
+    );
+  } catch {
+    // ignore storage failures
+  }
+};
+
+export const peekPanayarOnboardingTopicId = (): string | undefined => {
+  try {
+    const raw = sessionStorage.getItem(ONBOARDING_TOPIC_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as { createdAt?: number; topicId?: string };
+    if (!parsed?.topicId) return undefined;
+    if (Date.now() - (parsed.createdAt ?? 0) > HANDOFF_TTL_MS) {
+      sessionStorage.removeItem(ONBOARDING_TOPIC_STORAGE_KEY);
+      return undefined;
+    }
+    return parsed.topicId;
+  } catch {
+    return undefined;
+  }
+};
+
+export const clearPanayarOnboardingTopicId = (): void => {
+  try {
+    sessionStorage.removeItem(ONBOARDING_TOPIC_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+};
 
 export const writePanayarHandoff = (
   payload: Omit<PanayarWorkspaceHandoff, 'createdAt'>,
@@ -20,6 +57,9 @@ export const writePanayarHandoff = (
       createdAt: Date.now(),
     };
     sessionStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify(entry));
+    if (payload.inboxTopicId) {
+      writePanayarOnboardingTopicId(payload.inboxTopicId);
+    }
   } catch {
     // ignore storage failures in private/restricted contexts
   }

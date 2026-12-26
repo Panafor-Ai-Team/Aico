@@ -275,6 +275,7 @@ export const styles = stylex.create({
     fontSize: '14px',
     lineHeight: '22px',
     color: cssVar.colorText,
+    textAlign: 'start',
 
     backgroundColor: 'transparent',
     outline: {

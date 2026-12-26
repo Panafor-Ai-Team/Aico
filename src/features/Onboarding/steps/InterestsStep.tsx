@@ -9,6 +9,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useUserStore } from '@/store/user';
 import { userProfileSelectors } from '@/store/user/selectors';
+import { getTextDirectionFromFirstStrong, resolveAppDirection } from '@/utils/textDirection';
 
 import LobeMessage from '../components/LobeMessage';
 import type { InterestAreaKey } from '../config';
@@ -24,7 +25,7 @@ interface InterestsStepProps {
 }
 
 const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
-  const { t } = useTranslation('onboarding');
+  const { i18n, t } = useTranslation('onboarding');
   const sentenceId = useId();
   const existingInterests = useUserStore(userProfileSelectors.interests);
   const updateInterests = useUserStore((s) => s.updateInterests);
@@ -155,7 +156,7 @@ const InterestsStep = memo<InterestsStepProps>(({ onBack, onNext }) => {
           {t('interests.sentenceLabel')}
         </label>
         <textarea
-          dir={'auto'}
+          dir={getTextDirectionFromFirstStrong(sentenceInput) ?? resolveAppDirection(i18n.language)}
           id={sentenceId}
           placeholder={t('interests.sentencePlaceholder')}
           ref={textareaRef}

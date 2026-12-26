@@ -1,9 +1,10 @@
 'use client';
 
 import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
-import { isInterestAreaKey } from '@lobechat/const';
+import { INBOX_SESSION_ID, isInterestAreaKey } from '@lobechat/const';
 import { Button, copyToClipboard, Flexbox, Icon, Text, toast } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
+import isEqual from 'fast-deep-equal';
 import { ArrowUpIcon, Clock3Icon, SparklesIcon } from 'lucide-react';
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,8 +23,13 @@ import {
   trackOnboardingPanayarSkipUnlocked,
   trackOnboardingStepCompleted,
 } from '@/services/onboardingMetrics';
+import { useAgentStore } from '@/store/agent';
+import { builtinAgentSelectors } from '@/store/agent/selectors';
 import { useAiInfraStore } from '@/store/aiInfra';
+import { useHomeStore } from '@/store/home';
 import { serverConfigSelectors, useServerConfigStore } from '@/store/serverConfig';
+import { useToolStore } from '@/store/tool';
+import { agentSkillsSelectors } from '@/store/tool/slices/agentSkills/selectors';
 import { useUserStore } from '@/store/user';
 import {
   authSelectors,
@@ -31,14 +37,17 @@ import {
   userProfileSelectors,
 } from '@/store/user/selectors';
 import { resolvePostOnboardingTargetUrl } from '@/utils/onboardingRedirect';
+import { getTextDirectionFromFirstStrong, resolveAppDirection } from '@/utils/textDirection';
 
 import OnboardingBackButton from '../OnboardingBackButton';
 import { writePanayarHandoff } from './handoff';
 import { PANAYAR_FOLLOWUP_COUNT, requestPanayarGuidance } from './panayarGuide';
 import PanayarPromptCard from './PanayarPromptCard';
+import { persistPanayarOnboardingConversation } from './persistConversation';
 import {
   buildPanayarRecommendations,
   type PanayarRecommendationItem,
+  type PanayarSkillCandidate,
 } from './recommendations';
 import { styles } from './style';
 import type {
@@ -111,19 +120,54 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
   const isLogin = useUserStore(authSelectors.isLogin);
   const defaultAgentConfig = useUserStore(settingsSelectors.defaultAgentConfig);
   const finishOnboarding = useUserStore((s) => s.finishOnboarding);
+  const toggleInboxAgentDefaultPlugin = useUserStore((s) => s.toggleInboxAgentDefaultPlugin);
   const enableComposio = useServerConfigStore(serverConfigSelectors.enableComposio);
+  const inboxAgentId = useAgentStore(builtinAgentSelectors.inboxAgentId);
+  const useInitBuiltinAgent = useAgentStore((s) => s.useInitBuiltinAgent);
+  useInitBuiltinAgent(INBOX_SESSION_ID, { isLogin });
 
   const useFetchAiProviderRuntimeState = useAiInfraStore((s) => s.useFetchAiProviderRuntimeState);
   useFetchAiProviderRuntimeState(isLogin);
   const enabledChatModelList = useAiInfraStore((s) => s.enabledChatModelList);
   const enabledAiModels = useAiInfraStore((s) => s.enabledAiModels);
 
+  // Hydrate real marketplace templates, real workspace skills, and real Composio connections.
   const { data: marketplaceTemplates = [] } = useOnboardingAgentTemplates(true);
+  const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
+  const useFetchUserComposioConnections = useToolStore((s) => s.useFetchUserComposioConnections);
+  useFetchAgentSkills(isLogin);
+  useFetchUserComposioConnections(Boolean(enableComposio && isLogin));
+  const installedAgentSkills = useToolStore(agentSkillsSelectors.getAgentSkills, isEqual);
+  const builtinSkills = useToolStore((s) => s.builtinSkills, isEqual);
 
   const verifiedModels = useMemo(
     () => collectVerifiedWorkspaceChatModels(enabledChatModelList, enabledAiModels),
     [enabledChatModelList, enabledAiModels],
   );
+
+  const availableSkills = useMemo<PanayarSkillCandidate[]>(() => {
+    const seen = new Set<string>();
+    const list: PanayarSkillCandidate[] = [];
+    for (const s of installedAgentSkills) {
+      if (!s.identifier || seen.has(s.identifier)) continue;
+      seen.add(s.identifier);
+      list.push({
+        description: s.description ?? s.manifest?.description,
+        identifier: s.identifier,
+        name: s.name,
+      });
+    }
+    for (const b of builtinSkills ?? []) {
+      if (!b.identifier || seen.has(b.identifier)) continue;
+      seen.add(b.identifier);
+      list.push({
+        description: b.description,
+        identifier: b.identifier,
+        name: b.name,
+      });
+    }
+    return list;
+  }, [builtinSkills, installedAgentSkills]);
 
   const interestKeys = useMemo(
     () => interests.filter((item) => isInterestAreaKey(item)),
@@ -290,45 +334,62 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
         answers,
         connectionsEnabled: Boolean(enableComposio),
         interests: [...interests, filledSentence].filter(Boolean),
+        skills: availableSkills,
         templates: marketplaceTemplates,
       }),
-    [answers, enableComposio, filledSentence, interests, marketplaceTemplates],
+    [answers, availableSkills, enableComposio, filledSentence, interests, marketplaceTemplates],
   );
 
   const completeOnboarding = useCallback(
-    async (mode: 'find_panayar' | 'use_prompt', promptToUse?: string) => {
+    async (
+      mode: 'find_panayar' | 'use_prompt',
+      promptToUse?: string,
+      snapshotMessages?: PanayarChatMessage[],
+    ) => {
       if (finishingRef.current) return;
       finishingRef.current = true;
       setIsFinishing(true);
       abortControllerRef.current?.abort();
 
       try {
-        if (mode === 'use_prompt') {
-          const templateIds = recommendations
-            .filter((item) => item.kind === 'agent' && item.templateId && addedRecIds.includes(item.id))
-            .map((item) => item.templateId as string);
+        // 1. Install any real marketplace agents selected by the user and refresh sidebar list.
+        const templateIds = recommendations
+          .filter(
+            (item) =>
+              item.kind === 'agent' && item.templateId && addedRecIds.includes(item.id),
+          )
+          .map((item) => item.templateId as string);
 
-          if (templateIds.length > 0) {
-            try {
-              await installMarketplaceAgents(templateIds);
-            } catch (err) {
-              console.error('[PanayarStep] optional agent install failed', err);
-            }
+        if (templateIds.length > 0) {
+          try {
+            await installMarketplaceAgents(templateIds);
+            void useHomeStore.getState().refreshAgentList();
+          } catch (err) {
+            console.error('[PanayarStep] optional agent install failed', err);
           }
-
-          const savedConnections = recommendations
-            .filter((item) => item.kind === 'connection' && addedRecIds.includes(item.id))
-            .map((item) => item.titleOverride || t(item.titleKey as any));
-
-          writePanayarHandoff({
-            followUpTask: answers[1],
-            mode: 'use_prompt',
-            prompt: promptToUse || generatedPrompt,
-            savedConnections,
-          });
-        } else {
-          writePanayarHandoff({ mode: 'find_panayar' });
         }
+
+        // 2. Persist the onboarding conversation into the user's real Inbox (Panayar) topic
+        //    so clicking Panayar in the right sidebar opens straight into our past conversation.
+        const historyMessages = snapshotMessages ?? messages;
+        const inboxTopicId = await persistPanayarOnboardingConversation({
+          exampleHeading: t('panayar.result.exampleHeading'),
+          inboxAgentId,
+          messages: historyMessages,
+          promptHeading: t('panayar.result.promptHeading'),
+          title: t('panayar.chat.historyTopicTitle', { appName: brandName }),
+        });
+
+        writePanayarHandoff({
+          ...(mode === 'use_prompt'
+            ? {
+                followUpTask: answers[1],
+                prompt: promptToUse || generatedPrompt,
+              }
+            : {}),
+          inboxTopicId,
+          mode,
+        });
 
         await finishOnboarding();
         clearPanayarSkipUnlockTimer();
@@ -363,9 +424,12 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
     [
       addedRecIds,
       answers,
+      brandName,
       copied,
       finishOnboarding,
       generatedPrompt,
+      inboxAgentId,
+      messages,
       navigate,
       recommendations,
       t,
@@ -471,12 +535,13 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
       setComposerText('');
       if (composerRef.current) composerRef.current.style.height = '36px';
 
-      setMessages((prev) => [
-        ...prev.map((m) =>
+      const nextMessages: PanayarChatMessage[] = [
+        ...messages.map((m) =>
           m.chips || m.choicePair ? { ...m, chips: undefined, choicePair: undefined } : m,
         ),
         { id: makeId('user'), role: 'user', text },
-      ]);
+      ];
+      setMessages(nextMessages);
       scrollFeedToBottom();
 
       if (stage === 'empty-optin') {
@@ -484,7 +549,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
           optionId === 'fill-skip' ||
           /^(نه|رد|رد کردن|فعلا رد|فعلاً رد|skip|no|nope|non)[\s!]*$/i.test(text);
         if (isSkip) {
-          void completeOnboarding('find_panayar');
+          void completeOnboarding('find_panayar', undefined, nextMessages);
           return;
         }
         const isYes =
@@ -523,7 +588,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
           optionId === 'opt-no' ||
           /^(نه|نخیر|نه ممنون|no|nope|no thanks|non)[\s!]*$/i.test(text);
         if (isNo) {
-          void completeOnboarding('find_panayar');
+          void completeOnboarding('find_panayar', undefined, nextMessages);
           return;
         }
 
@@ -618,6 +683,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
       generateFinalPrompt,
       isFinishing,
       isTyping,
+      messages,
       scrollFeedToBottom,
       stage,
       stepSentence,
@@ -697,25 +763,32 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
 
   const handleToggleRec = useCallback(
     (item: PanayarRecommendationItem) => {
-      const title = item.titleOverride || t(item.titleKey as any);
-      setAddedRecIds((prev) => {
-        const exists = prev.includes(item.id);
-        if (exists) {
-          toast.success(t('panayar.recommendations.removedToast', { title }));
-          return prev.filter((id) => id !== item.id);
-        }
-        toast.success(
-          item.kind === 'connection'
-            ? t('panayar.recommendations.savedConnectionToast', { title })
-            : t('panayar.recommendations.addedToast', { title }),
-        );
-        return [...prev, item.id];
-      });
+      const exists = addedRecIds.includes(item.id);
+      const nextAdded = !exists;
+
+      setAddedRecIds((prev) =>
+        nextAdded ? [...prev, item.id] : prev.filter((id) => id !== item.id),
+      );
+
+      // Real Skill wiring: immediately toggle the real skill plugin on the user's default/inbox agent.
+      if (item.kind === 'skill' && item.identifier) {
+        void toggleInboxAgentDefaultPlugin(item.identifier, nextAdded).catch((error) => {
+          console.error('[PanayarStep] failed to toggle skill plugin:', error);
+        });
+      }
+
+      toast.success(
+        nextAdded
+          ? t('panayar.recommendations.addedToast', { title: item.title })
+          : t('panayar.recommendations.removedToast', { title: item.title }),
+      );
     },
-    [t],
+    [addedRecIds, t, toggleInboxAgentDefaultPlugin],
   );
 
   const markVariant = isDark ? 'mark-dark' : 'mark-light';
+  const composerDir =
+    getTextDirectionFromFirstStrong(composerText) ?? resolveAppDirection(i18n.language);
 
   return (
     <div {...stylex.props(styles.chatRoot)}>
@@ -870,7 +943,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
         <div {...stylex.props(styles.composerBox)}>
           <textarea
             aria-label={t('panayar.chat.composerPlaceholder')}
-            dir={'auto'}
+            dir={composerDir}
             disabled={isTyping || isFinishing}
             placeholder={t('panayar.chat.composerPlaceholder')}
             ref={composerRef}

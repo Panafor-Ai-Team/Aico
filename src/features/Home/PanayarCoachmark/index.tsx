@@ -1,18 +1,21 @@
 'use client';
 
 import { getLocalizedBrandingInboxName, getLocalizedBrandingName } from '@lobechat/business-const';
+import { AGENT_CHAT_TOPIC_URL, AGENT_CHAT_URL } from '@lobechat/const';
 import { Button, Flexbox, Icon, Text } from '@lobehub/ui';
 import * as stylex from '@stylexjs/stylex';
 import { XIcon } from 'lucide-react';
 import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 
 import {
   clearPanayarHandoff,
+  clearPanayarOnboardingTopicId,
   type PanayarWorkspaceHandoff,
   peekPanayarHandoff,
+  peekPanayarOnboardingTopicId,
 } from '@/features/Onboarding/steps/PanayarStep/handoff';
 import { collectVerifiedWorkspaceChatModels } from '@/features/Onboarding/steps/PanayarStep/workspaceModels';
 import { useAgentStore } from '@/store/agent';
@@ -27,6 +30,27 @@ interface TargetRect {
   top: number;
   width: number;
 }
+
+const CALLOUT_CARD_WIDTH = 340;
+const ARROW_GAP = 94;
+
+const findVisibleTarget = (selector: string): Element | null => {
+  const candidates = document.querySelectorAll(selector);
+  for (const el of candidates) {
+    const box = el.getBoundingClientRect();
+    if (
+      box.width > 12 &&
+      box.height > 12 &&
+      box.right > 0 &&
+      box.left < window.innerWidth &&
+      box.bottom > 0 &&
+      box.top < window.innerHeight
+    ) {
+      return el;
+    }
+  }
+  return null;
+};
 
 const HandCircleSvg = ({ height, width }: { height: number; width: number }) => {
   const padX = 10;
@@ -71,12 +95,12 @@ const CurvedUpArrowSvg = ({ curveSide }: { curveSide: 'left' | 'right' }) => {
   );
 };
 
-const SidebarArrowSvg = ({ isRtl }: { isRtl: boolean }) => {
-  // In RTL, sidebar sits on the right -> curve left-to-right (→) into the sidebar.
-  // In LTR, sidebar sits on the left -> curve right-to-left (←) into the sidebar.
-  const d = isRtl
-    ? 'M 6 36 C 28 40, 56 30, 82 14 M 71 10 L 84 13 L 77 26'
-    : 'M 84 36 C 62 40, 34 30, 8 14 M 19 10 L 6 13 L 13 26';
+const SidebarArrowSvg = ({ pointRight }: { pointRight: boolean }) => {
+  // When sidebar sits on the right (RTL), curve left-to-right (→) into the circled Panayar row.
+  // When sidebar sits on the left (LTR), curve right-to-left (←) into the circled Panayar row.
+  const d = pointRight
+    ? 'M 6 36 C 28 38, 56 28, 82 18 M 71 11 L 84 17 L 74 28'
+    : 'M 84 36 C 62 38, 34 28, 8 18 M 19 11 L 6 17 L 16 28';
   return (
     <svg aria-hidden={'true'} fill={'none'} height={54} viewBox={'0 0 90 54'} width={90}>
       <path
@@ -93,6 +117,7 @@ const SidebarArrowSvg = ({ isRtl }: { isRtl: boolean }) => {
 const PanayarCoachmark = memo(() => {
   const { t, i18n } = useTranslation('onboarding');
   const { pathname } = useLocation();
+  const navigate = useNavigate();
   const [handoff, setHandoff] = useState<PanayarWorkspaceHandoff | null>(() => peekPanayarHandoff());
   const [rect, setRect] = useState<TargetRect | null>(null);
 
@@ -120,6 +145,18 @@ const PanayarCoachmark = memo(() => {
     setHandoff(null);
   }, []);
 
+  const openPanayarConversation = useCallback(() => {
+    const topicId = handoff?.inboxTopicId ?? peekPanayarOnboardingTopicId();
+    clearPanayarOnboardingTopicId();
+    dismiss();
+    if (!inboxAgentId) return;
+    navigate(
+      topicId
+        ? AGENT_CHAT_TOPIC_URL(inboxAgentId, topicId, false)
+        : AGENT_CHAT_URL(inboxAgentId, false),
+    );
+  }, [dismiss, handoff?.inboxTopicId, inboxAgentId, navigate]);
+
   useEffect(() => {
     setHandoff(peekPanayarHandoff());
   }, [pathname]);
@@ -144,27 +181,51 @@ const PanayarCoachmark = memo(() => {
       return;
     }
 
+    let observedEl: Element | null = null;
+    let resizeObserver: ResizeObserver | null = null;
+
     const measure = () => {
-      const el = document.querySelector(targetSelector);
+      const el = findVisibleTarget(targetSelector);
       if (!el) {
         setRect(null);
         return;
       }
-      const box = el.getBoundingClientRect();
-      if (box.width < 4 || box.height < 4) {
-        setRect(null);
-        return;
+
+      if (el !== observedEl) {
+        resizeObserver?.disconnect();
+        observedEl = el;
+        if (typeof ResizeObserver !== 'undefined') {
+          resizeObserver = new ResizeObserver(measure);
+          resizeObserver.observe(el);
+        }
       }
-      setRect({
-        height: box.height,
-        left: box.left,
-        top: box.top,
-        width: box.width,
+
+      const box = el.getBoundingClientRect();
+      setRect((prev) => {
+        if (
+          prev &&
+          Math.abs(prev.left - box.left) < 1 &&
+          Math.abs(prev.top - box.top) < 1 &&
+          Math.abs(prev.width - box.width) < 1 &&
+          Math.abs(prev.height - box.height) < 1
+        ) {
+          return prev;
+        }
+        return {
+          height: box.height,
+          left: box.left,
+          top: box.top,
+          width: box.width,
+        };
       });
     };
 
     measure();
-    const pollId = window.setInterval(measure, 350);
+    const pollId = window.setInterval(measure, 300);
+    const mutationObserver =
+      typeof MutationObserver !== 'undefined' ? new MutationObserver(measure) : null;
+    mutationObserver?.observe(document.body, { childList: true, subtree: true });
+
     window.addEventListener('resize', measure);
     window.addEventListener('scroll', measure, true);
 
@@ -178,7 +239,8 @@ const PanayarCoachmark = memo(() => {
         handoff.mode === 'find_panayar' &&
         target.closest('[data-panayar-target="sidebar-panayar"]')
       ) {
-        dismiss();
+        // Defer clear slightly so the WorkspaceLink click reads `inboxTopicId` first.
+        window.setTimeout(dismiss, 0);
       }
       if (
         handoff.mode === 'use_prompt' &&
@@ -194,6 +256,8 @@ const PanayarCoachmark = memo(() => {
 
     return () => {
       window.clearInterval(pollId);
+      resizeObserver?.disconnect();
+      mutationObserver?.disconnect();
       window.removeEventListener('resize', measure);
       window.removeEventListener('scroll', measure, true);
       window.removeEventListener('keydown', handleKeyDown);
@@ -203,20 +267,27 @@ const PanayarCoachmark = memo(() => {
 
   if (!handoff || typeof document === 'undefined') return null;
 
-  const isRtl =
-    document.documentElement.dir === 'rtl' || i18n.language?.startsWith('fa') || false;
   const brandName = getLocalizedBrandingName(i18n.language);
   const guideName = getLocalizedBrandingInboxName(i18n.language);
 
   if (handoff.mode === 'find_panayar') {
-    const cardLeft = rect
-      ? isRtl
-        ? Math.max(16, rect.left - 340 - 94)
-        : Math.min(window.innerWidth - 356, rect.left + rect.width + 94)
-      : undefined;
-    const cardTop = rect
-      ? Math.max(20, Math.min(window.innerHeight - 220, rect.top - 10))
-      : undefined;
+    const isOnRightSide = rect ? rect.left + rect.width / 2 > window.innerWidth / 2 : false;
+    const fitsBesideSidebar =
+      rect !== null &&
+      (isOnRightSide
+        ? rect.left - ARROW_GAP - CALLOUT_CARD_WIDTH >= 12
+        : rect.left + rect.width + ARROW_GAP + CALLOUT_CARD_WIDTH <= window.innerWidth - 12);
+
+    const cardLeft =
+      rect && fitsBesideSidebar
+        ? isOnRightSide
+          ? Math.max(16, rect.left - ARROW_GAP - CALLOUT_CARD_WIDTH - 4)
+          : Math.min(window.innerWidth - CALLOUT_CARD_WIDTH - 16, rect.left + rect.width + ARROW_GAP + 4)
+        : undefined;
+    const cardTop =
+      rect && fitsBesideSidebar
+        ? Math.max(16, Math.min(window.innerHeight - 210, rect.top - 8))
+        : undefined;
 
     const cardContent = (
       <div role={'dialog'} {...stylex.props(styles.calloutCard)}>
@@ -236,7 +307,12 @@ const PanayarCoachmark = memo(() => {
         <Text fontSize={13} type={'secondary'}>
           {t('panayar.coachmark.findDesc', { appName: brandName, guideName })}
         </Text>
-        <Flexbox horizontal justify={'flex-end'}>
+        <Flexbox horizontal gap={8} justify={'flex-end'}>
+          {(handoff.inboxTopicId || peekPanayarOnboardingTopicId()) && inboxAgentId && (
+            <Button size={'small'} variant={'outlined'} onClick={openPanayarConversation}>
+              {t('panayar.coachmark.openChat', { guideName })}
+            </Button>
+          )}
           <Button size={'small'} variant={'primary'} onClick={dismiss}>
             {t('panayar.coachmark.gotIt')}
           </Button>
@@ -263,19 +339,19 @@ const PanayarCoachmark = memo(() => {
           </div>
         )}
 
-        {rect && cardLeft !== undefined && cardTop !== undefined ? (
+        {rect && fitsBesideSidebar && cardLeft !== undefined && cardTop !== undefined ? (
           <>
             <div
               style={{
-                left: isRtl ? rect.left - 94 : rect.left + rect.width + 6,
+                left: isOnRightSide ? rect.left - ARROW_GAP : rect.left + rect.width + 4,
                 overflow: 'visible',
                 pointerEvents: 'none',
                 position: 'fixed',
-                top: rect.top + 2,
+                top: Math.max(8, rect.top + rect.height / 2 - 22),
                 zIndex: 1099,
               }}
             >
-              <SidebarArrowSvg isRtl={isRtl} />
+              <SidebarArrowSvg pointRight={isOnRightSide} />
             </div>
             <div
               style={{
@@ -298,7 +374,7 @@ const PanayarCoachmark = memo(() => {
   }
 
   // mode === 'use_prompt': highlight Model Selector (if unset) or Send button (if set),
-  // placed cleanly BELOW the composer so it never overlaps the pre-filled prompt text.
+  // anchored cleanly BELOW the composer so it never overlaps the pre-filled prompt text.
   if (!rect) return null;
 
   const noteText = isModelUnset
@@ -307,10 +383,12 @@ const PanayarCoachmark = memo(() => {
 
   const centerX = rect.left + rect.width / 2;
   const alignRight = centerX > window.innerWidth * 0.55;
-  const stackTop = Math.min(window.innerHeight - 96, rect.top + rect.height + 10);
-  const stackLeft = alignRight
-    ? Math.max(16, rect.left + rect.width - 300)
-    : Math.max(16, Math.min(window.innerWidth - 320, rect.left - 8));
+  const arrowTop = Math.min(window.innerHeight - 100, rect.top + rect.height + 10);
+  const arrowLeft = Math.max(16, Math.min(window.innerWidth - 62, centerX - 23));
+  const noteTop = Math.min(window.innerHeight - 56, arrowTop + 38);
+  const noteLeft = alignRight
+    ? Math.max(16, Math.min(window.innerWidth - 340, rect.left + rect.width - 310))
+    : Math.max(16, Math.min(window.innerWidth - 340, rect.left - 8));
 
   return createPortal(
     <>
@@ -331,31 +409,35 @@ const PanayarCoachmark = memo(() => {
 
       <div
         style={{
-          left: stackLeft,
+          left: arrowLeft,
           pointerEvents: 'none',
           position: 'fixed',
-          top: stackTop,
+          top: arrowTop,
           zIndex: 1100,
         }}
       >
-        <div
-          {...stylex.props(
-            styles.notePointerStack,
-            alignRight ? styles.notePointerStackEnd : styles.notePointerStackStart,
-          )}
-        >
-          <CurvedUpArrowSvg curveSide={alignRight ? 'right' : 'left'} />
-          <div role={'status'} {...stylex.props(styles.calloutNote)}>
-            <span>{noteText}</span>
-            <button
-              aria-label={t('panayar.coachmark.dismiss')}
-              type={'button'}
-              {...stylex.props(styles.dismissIconBtn)}
-              onClick={dismiss}
-            >
-              <Icon icon={XIcon} size={13} />
-            </button>
-          </div>
+        <CurvedUpArrowSvg curveSide={alignRight ? 'right' : 'left'} />
+      </div>
+
+      <div
+        style={{
+          left: noteLeft,
+          pointerEvents: 'none',
+          position: 'fixed',
+          top: noteTop,
+          zIndex: 1100,
+        }}
+      >
+        <div role={'status'} {...stylex.props(styles.calloutNote)}>
+          <span>{noteText}</span>
+          <button
+            aria-label={t('panayar.coachmark.dismiss')}
+            type={'button'}
+            {...stylex.props(styles.dismissIconBtn)}
+            onClick={dismiss}
+          >
+            <Icon icon={XIcon} size={13} />
+          </button>
         </div>
       </div>
     </>,

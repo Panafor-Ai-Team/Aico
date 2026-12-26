@@ -6,8 +6,11 @@ import { Undo2Icon } from 'lucide-react';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { localeOptions } from '@/locales/resources';
+import { type Locales, visibleLocaleOptions } from '@/locales/resources';
+import { useGlobalStore } from '@/store/global';
+import { globalGeneralSelectors } from '@/store/global/selectors';
 import { useUserStore } from '@/store/user';
+import { preloadLang } from '@/utils/client/preloadLang';
 
 import LobeMessage from '../components/LobeMessage';
 
@@ -16,16 +19,36 @@ interface ResponseLanguageStepProps {
   onNext: () => Promise<void> | void;
 }
 
-const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }) => {
-  const { t } = useTranslation(['onboarding', 'common', 'setting']);
-  const setSettings = useUserStore((s) => s.setSettings);
-
-  const [value, setValue] = useState(
-    () => useUserStore.getState().settings?.general?.responseLanguage || 'auto',
+const resolveInitialUiLocale = (currentLanguage: string): Locales => {
+  const exact = visibleLocaleOptions.find((opt) => opt.value === currentLanguage);
+  if (exact) return exact.value;
+  const prefix = visibleLocaleOptions.find((opt) =>
+    currentLanguage.toLowerCase().startsWith(opt.value.slice(0, 2).toLowerCase()),
   );
+  return prefix?.value ?? visibleLocaleOptions[0].value;
+};
+
+const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }) => {
+  const { t } = useTranslation(['onboarding', 'common']);
+  const setSettings = useUserStore((s) => s.setSettings);
+  const [currentLanguage, switchLocale] = useGlobalStore((s) => [
+    globalGeneralSelectors.currentLanguage(s),
+    s.switchLocale,
+  ]);
+
+  const [value, setValue] = useState<Locales>(() => resolveInitialUiLocale(currentLanguage));
   const [isNavigating, setIsNavigating] = useState(false);
   const [hasError, setHasError] = useState(false);
   const isNavigatingRef = useRef(false);
+
+  const handleLanguageChange = useCallback(
+    (nextLocale: Locales) => {
+      setValue(nextLocale);
+      preloadLang(nextLocale);
+      switchLocale(nextLocale);
+    },
+    [switchLocale],
+  );
 
   const handleNext = useCallback(async () => {
     if (isNavigatingRef.current) return;
@@ -33,19 +56,17 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
     setIsNavigating(true);
     setHasError(false);
     try {
-      // This write is the sole gate for the whole onboarding flow
-      // (`commonStepsCompleted` keys off `responseLanguage`), so it must be able
-      // to fail: on error reset the navigating lock so the user can retry
-      // instead of being stuck with both buttons permanently disabled
-      //
-      await setSettings({ general: { responseLanguage: value === 'auto' ? '' : value } });
+      // Persist the chosen app UI language while keeping AI reply language as
+      // auto-match (''), which also satisfies the shared-prefix `commonStepsCompleted` gate.
+      switchLocale(value);
+      await setSettings({ general: { responseLanguage: '' } });
       await onNext();
     } catch {
       setHasError(true);
       isNavigatingRef.current = false;
       setIsNavigating(false);
     }
-  }, [value, setSettings, onNext]);
+  }, [value, switchLocale, setSettings, onNext]);
 
   const handleBack = useCallback(() => {
     if (isNavigatingRef.current) return;
@@ -55,7 +76,11 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
   }, [onBack]);
 
   const sentences = useMemo(
-    () => [t('responseLanguage.title'), t('responseLanguage.title2'), t('responseLanguage.title3')],
+    () => [
+      t('responseLanguage.appTitle'),
+      t('responseLanguage.appTitle2'),
+      t('responseLanguage.appTitle3'),
+    ],
     [t],
   );
 
@@ -64,44 +89,39 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
       <LobeMessage sentences={sentences} />
       <Flexbox horizontal align={'center'} gap={12}>
         <Select
-          showSearch
-          size="large"
+          size={'large'}
           value={value}
           optionRender={(item) => (
-            <Flexbox key={item.value}>
-              <Text>{item.label}</Text>
-              {item.value !== 'auto' && (
-                <Text fontSize={12} type={'secondary'}>
-                  {t(`lang.${item.value}` as any, { ns: 'common' })}
-                </Text>
-              )}
+            <Flexbox
+              gap={2}
+              key={item.value}
+              onMouseEnter={() => preloadLang(String(item.value))}
+            >
+              <Text weight={500}>{item.label}</Text>
+              <Text fontSize={12} type={'secondary'}>
+                {t(`lang.${item.value}` as any, { ns: 'common' })}
+              </Text>
             </Flexbox>
           )}
-          options={[
-            {
-              label: t('settingCommon.responseLanguage.matchPrompt', { ns: 'setting' }),
-              value: 'auto',
-            },
-            ...localeOptions,
-          ]}
+          options={visibleLocaleOptions}
           style={{
-            fontSize: 20,
-            fontWeight: 'bold',
+            fontSize: 18,
+            fontWeight: 600,
             width: '100%',
           }}
-          onChange={setValue}
+          onChange={(next) => handleLanguageChange(next as Locales)}
         />
         <SendButton
           disabled={isNavigating}
-          type="primary"
+          type={'primary'}
           style={{
             zoom: 1.5,
           }}
           onClick={handleNext}
         />
       </Flexbox>
-      <Text style={{ fontSize: 12 }} type="secondary">
-        {t('responseLanguage.matchPromptHint')}
+      <Text style={{ fontSize: 12 }} type={'secondary'}>
+        {t('responseLanguage.appLanguageHint')}
       </Text>
       {hasError && (
         <Text style={{ color: cssVar.colorError, fontSize: 12 }}>

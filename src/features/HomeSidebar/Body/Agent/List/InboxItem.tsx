@@ -1,6 +1,6 @@
 'use client';
 
-import { DEFAULT_INBOX_AVATAR } from '@lobechat/const';
+import { AGENT_CHAT_TOPIC_URL, DEFAULT_INBOX_AVATAR } from '@lobechat/const';
 import { Spin } from '@lobehub/ui';
 import { cssVar } from '@lobehub/ui/stylex/cssVar.stylex';
 import * as stylex from '@stylexjs/stylex';
@@ -10,6 +10,11 @@ import { memo } from 'react';
 import Avatar from '@/components/Avatar';
 import { resolveInboxAgentRouteId } from '@/features/AgentRoute/useResolvedAgentRouteId';
 import NavItem from '@/features/NavPanel/components/NavItem';
+import {
+  clearPanayarOnboardingTopicId,
+  peekPanayarHandoff,
+  peekPanayarOnboardingTopicId,
+} from '@/features/Onboarding/steps/PanayarStep/handoff';
 import WorkspaceLink from '@/features/Workspace/WorkspaceLink';
 import { usePrefetchAgent } from '@/hooks/usePrefetchAgent';
 import { useAgentStore } from '@/store/agent';
@@ -57,7 +62,12 @@ const InboxItem = memo<InboxItemProps>(({ className, style }) => {
   const prefetchAgent = usePrefetchAgent();
   const inboxAgentTitle = useAgentStore(agentSelectors.inboxAgentDisplayName);
   const inboxAgentAvatar = inboxMeta.avatar || DEFAULT_INBOX_AVATAR;
-  const inboxUrl = usePreservedAgentUrl(inboxRouteAgentId);
+  const preservedInboxUrl = usePreservedAgentUrl(inboxRouteAgentId);
+  const handoffTopicId = peekPanayarOnboardingTopicId() ?? peekPanayarHandoff()?.inboxTopicId;
+  const inboxUrl =
+    handoffTopicId && inboxAgentId
+      ? AGENT_CHAT_TOPIC_URL(inboxAgentId, handoffTopicId, false)
+      : preservedInboxUrl;
 
   // Prefetch agent layout chunk and data eagerly since Lobe AI is almost always clicked
   if (inboxAgentId) prefetchAgent(inboxAgentId);
@@ -68,7 +78,11 @@ const InboxItem = memo<InboxItemProps>(({ className, style }) => {
 
   return (
     <div data-panayar-target={'sidebar-panayar'}>
-      <WorkspaceLink aria-label={inboxAgentTitle} to={inboxUrl}>
+      <WorkspaceLink
+        aria-label={inboxAgentTitle}
+        to={inboxUrl}
+        onClick={() => clearPanayarOnboardingTopicId()}
+      >
         <NavItem
           className={className}
           style={style}
