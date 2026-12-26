@@ -38,6 +38,7 @@ import { SkeletonBar } from '@/components/Skeleton';
 import { Failure } from '@/features/OrgWorkspace/Controls';
 import { type CreditUnit, workspacePath } from '@/features/OrgWorkspace/policy';
 import { orgStyles } from '@/features/OrgWorkspace/styles';
+import type { WorkspaceProps } from '@/features/OrgWorkspace/types';
 import {
   type ManagerTool,
   orgReportingService as service,
@@ -47,6 +48,7 @@ import {
 
 import { type ReportProps, type ReportRange, useReportRange } from './DateRange';
 import { localDay, relativeTime } from './dates';
+import { ManagerProposal } from './ManagerProposal';
 import { OrgRecommendations } from './OrgRecommendations';
 import { ReportView } from './ReportView';
 import { useFetchReport } from './useFetchReport';
@@ -202,6 +204,7 @@ const tools: ManagerTool[] = [
 
 type HistoryItem = Awaited<ReturnType<typeof service.history>>[number];
 type ManagerProps = ReportProps & {
+  workspace: WorkspaceProps;
   orgWide?: boolean;
   teams?: { id: string; name: string }[];
 };
@@ -448,6 +451,7 @@ const HistoryPanel = ({
 };
 
 const ManagerSession = ({
+  workspace,
   orgId,
   orgWide,
   range,
@@ -461,6 +465,7 @@ const ManagerSession = ({
   teamId?: string;
   teams: { id: string; name: string }[];
   unit?: CreditUnit;
+  workspace: WorkspaceProps;
 }) => {
   const { t } = useTranslation('orgReporting');
   const { t: tAico } = useTranslation('aico');
@@ -474,49 +479,24 @@ const ManagerSession = ({
     () => (teamId ? { orgId, teamId } : { orgId }),
     [orgId, teamId],
   );
-  const [question, setQuestion] = useState(() => (searchParams.get('q') ?? '').slice(0, 400));
-  const [selected, setSelected] = useState<{
-    id: string;
-    narrative?: Awaited<ReturnType<typeof service.ask>>['narrative'];
-    question?: string;
-  }>();
+  const { i18n } = useTranslation('orgReporting');
+  const [question, setQuestion] = useState(() => {
+    const tool = searchParams.get('tool') as ManagerTool;
+    return (searchParams.get('q') ?? (tools.includes(tool) ? t(`prompt.${tool}`) : '')).slice(
+      0,
+      8000,
+    );
+  });
+  const [selected, setSelected] = useState<{ id: string }>();
+  // Keep free text in memory only. History persists scoped report references.
+  type Turn = Awaited<ReturnType<typeof service.ask>> & { question: string; applied?: boolean };
+  const [turns, setTurns] = useState(() => new Map<string, Turn>());
   const [asked, setAsked] = useState<string>();
   const [busy, setBusy] = useState<ManagerTool | 'question'>();
   const [failure, setFailure] = useState<'unsupported' | 'failed' | 'limit'>();
   const [historyOpen, setHistoryOpen] = useState(false);
-  const autoToolRan = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const { data, error, revalidate } = useFetchReport('history', service.history, scope);
-
-  // Auto-run an allowlisted starter tool when navigated from Overview's quick suggestions.
-  const initialTool = searchParams.get('tool');
-  useEffect(() => {
-    if (autoToolRan.current || !data || !initialTool) return;
-    if (!tools.includes(initialTool as ManagerTool)) return;
-    autoToolRan.current = true;
-    const tool = initialTool as ManagerTool;
-    let alive = true;
-    void (async () => {
-      const prompt = t(`prompt.${tool}`);
-      setBusy(tool);
-      setFailure(undefined);
-      setSelected(undefined);
-      setAsked(prompt);
-      try {
-        const result = await service.ask({ query, tool });
-        await revalidate();
-        if (alive)
-          setSelected({ id: result.answerId, narrative: result.narrative, question: prompt });
-      } catch {
-        if (alive) setFailure('failed');
-      } finally {
-        if (alive) setBusy(undefined);
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [data, initialTool, query, revalidate, t]);
 
   // A tool result is only renderable while its thread is still in the
   // server-authorized history for these exact filters. Reread on every open.
@@ -531,19 +511,39 @@ const ManagerSession = ({
   const ask = async (tool?: ManagerTool) => {
     if (busy) return;
     const text = tool ? t(`prompt.${tool}`) : question.trim();
-    if (!tool && text.length < 2) return;
+    if (!tool && text.length < 1) return;
     setBusy(tool ?? 'question');
     setFailure(undefined);
     setSelected(undefined);
     setAsked(text);
     try {
       const result = await service.ask({
-        ...(tool ? { tool } : { question: text }),
+        tool,
+        question: text,
+        language: i18n.language,
+        unit,
+        history: active
+          ? data
+              ?.filter((item) => item.threadId === active.threadId)
+              .flatMap((item) => {
+                const turn = turns.get(item.id);
+                return turn ? [{ question: turn.question, reply: turn.reply }] : [];
+              })
+              .slice(0, 4)
+              .reverse()
+          : undefined,
         query,
         threadId: active?.threadId,
       });
       await revalidate();
-      setSelected({ id: result.answerId, narrative: result.narrative, question: text });
+      setTurns(
+        (previous) =>
+          new Map([
+            ...Array.from(previous).slice(-29),
+            [result.answerId, { ...result, question: text }],
+          ]),
+      );
+      setSelected({ id: result.answerId });
       if (!tool) setQuestion('');
     } catch (cause) {
       setSelected(undefined);
@@ -583,6 +583,10 @@ const ManagerSession = ({
       onOk: async () => {
         try {
           await service.forget({ ...scope, threadId: item.threadId });
+          setTurns(
+            (previous) =>
+              new Map([...previous].filter(([, entry]) => entry.threadId !== item.threadId)),
+          );
           if (active?.threadId === item.threadId) {
             setSelected(undefined);
             setAsked(undefined);
@@ -633,7 +637,8 @@ const ManagerSession = ({
   const sourceTo =
     active?.tool === 'recommendations' && source ? `${source}&financeTab=recommendations` : source;
 
-  const questionText = selected?.question ?? asked;
+  const turn = active ? turns.get(active.id) : undefined;
+  const questionText = turn?.question ?? asked;
   const bubble = questionText ? (
     <div {...stylex.props(styles.userRow)}>
       <Block variant="filled" {...stylex.props(styles.userBubble)}>
@@ -672,11 +677,31 @@ const ManagerSession = ({
               <div {...stylex.props(styles.message)}>
                 {avatar}
                 <div {...stylex.props(styles.body)}>
-                  <Text strong fontSize={16}>
-                    {t(`prompt.${active.tool}`)}
-                  </Text>
-                  {selected?.narrative && (
-                    <Text>{t(`manager.narrative.${selected.narrative}`)}</Text>
+                  {turn ? (
+                    <>
+                      <div dir="auto" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+                        {turn.reply}
+                      </div>
+                      {turn.applied && <Text role="status">{t('manager.applied')}</Text>}
+                      {turn.action && (
+                        <ManagerProposal
+                          action={turn.action}
+                          key={active.id}
+                          unit={unit}
+                          workspace={workspace}
+                          onDone={(applied) => {
+                            setTurns((previous) =>
+                              new Map(previous).set(active.id, { ...turn, action: null, applied }),
+                            );
+                            if (applied) void workspace.refresh().catch(() => undefined);
+                          }}
+                        />
+                      )}
+                    </>
+                  ) : (
+                    <Text strong fontSize={16}>
+                      {t(`prompt.${active.tool}`)}
+                    </Text>
                   )}
                   {active.tool === 'recommendations' ? (
                     <OrgRecommendations {...scope} answerId={active.id} />
@@ -751,7 +776,7 @@ const ManagerSession = ({
           {...stylex.props(styles.composer)}
           onSubmit={(event) => {
             event.preventDefault();
-            if (question.trim().length >= 2) void ask();
+            if (question.trim().length >= 1) void ask();
           }}
         >
           <Flexbox horizontal align="end" gap={8}>
@@ -760,21 +785,21 @@ const ManagerSession = ({
                 aria-label={t('manager.question')}
                 autoSize={{ maxRows: 5, minRows: 1 }}
                 disabled={Boolean(busy)}
-                maxLength={400}
+                maxLength={8000}
                 placeholder={t('manager.input')}
                 value={question}
                 onChange={(event) => setQuestion(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
-                    if (!busy && question.trim().length >= 2) void ask();
+                    if (!busy && question.trim().length >= 1) void ask();
                   }
                 }}
               />
             </div>
             <Button
               aria-label={t('manager.send')}
-              disabled={Boolean(busy) || question.trim().length < 2}
+              disabled={Boolean(busy) || question.trim().length < 1}
               htmlType="submit"
               icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={16} />}
               loading={busy === 'question'}
@@ -800,6 +825,7 @@ const ManagerSession = ({
 };
 
 const ManagerWorkspace = ({
+  workspace,
   orgId,
   orgWide = false,
   teamId,
@@ -824,13 +850,21 @@ const ManagerWorkspace = ({
     );
   return (
     <ManagerSession
-      key={JSON.stringify({ orgId, teamId })}
       orgId={orgId}
       orgWide={orgWide}
       range={range}
       teamId={teamId}
       teams={teams}
       unit={unit}
+      workspace={workspace}
+      key={JSON.stringify({
+        orgId,
+        teamId,
+        actor: workspace.data.id,
+        generation: workspace.data.generation,
+        role: workspace.data.role,
+        managed: workspace.data.managedTeamIds,
+      })}
     />
   );
 };

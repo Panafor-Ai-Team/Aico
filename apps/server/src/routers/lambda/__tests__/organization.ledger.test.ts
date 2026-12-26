@@ -950,3 +950,24 @@ it('allows org admins to appoint and demote other org admins while protecting ow
   const afterDemote = await adminCaller.workspace({ orgId });
   expect(afterDemote?.members.find((m) => m.id === teamLead.id)?.role).toBe('member');
 });
+
+it('builds manager proposals from real organization schemas without delegating confirmation', async () => {
+  const { actionCatalog, availableActions } =
+    await import('@/server/services/aico/org/managerChat');
+  const access = {
+    orgId: 'org',
+    actor: { role: 'owner', manager: true },
+    organizationWide: true,
+  } as Parameters<typeof actionCatalog>[0];
+  const catalog = actionCatalog(access, organizationRouter._def.procedures);
+  expect(Object.keys(catalog.schemas)).toEqual(availableActions(access));
+  expect(catalog.parse('deleteOrganization', {}).input).toEqual({ orgId: 'org' });
+  expect(catalog.parse('createTeam', { name: 'Blue', orgId: 'forged' }).input).toEqual({
+    orgId: 'org',
+    name: 'Blue',
+  });
+  expect(() =>
+    catalog.parse('applyWorkspaceEdit', { memberIds: ['m'], preview: 'forged' }),
+  ).toThrow();
+  expect(() => catalog.parse('decideQuota', { confirmSelf: true })).toThrow();
+});

@@ -61,6 +61,7 @@ services:
       # Only local classification and deterministic AI Manager tools are approved.
       - 'AICO_ORG_CLASSIFIER_MODEL_ENABLED=0'
       - 'AICO_ORG_AI_MANAGER_MODEL_ENABLED=0'
+      - 'AICO_ORG_AI_MANAGER_CHAT_ENABLED=${AICO_ORG_AI_MANAGER_CHAT_ENABLED-0}'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${PANACHAT_DB_NAME}'
       # env_file can leak DATABASE_DRIVER=neon; Neon WS fails against compose Postgres.
       - 'DATABASE_DRIVER=node'

@@ -98,7 +98,11 @@ export const workspaceProcedures = {
       ...snapshot,
       fundingEnabled: aicoEnv.AICO_ORG_FINANCIAL_MUTATIONS === true && ledgerReady,
       reportingEnabled,
-      aiManagerEnabled: reportingEnabled && aicoEnv.AICO_ORG_AI_MANAGER_ENABLED,
+      aiManagerEnabled:
+        reportingEnabled &&
+        ledgerReady &&
+        aicoEnv.AICO_ORG_AI_MANAGER_ENABLED &&
+        aicoEnv.AICO_ORG_AI_MANAGER_CHAT_ENABLED,
       assistantsEnabled:
         aicoEnv.AICO_ORG_USAGE_ATTRIBUTION && aicoEnv.AICO_ORG_ASSISTANT_RUNS && ledgerReady,
     };

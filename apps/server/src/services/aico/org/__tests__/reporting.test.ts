@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { cleanupAicoTables, seedUsers } from '@/database/models/__tests__/aico.phase2.helpers';
 import { agentOperations } from '@/database/schemas/agentOperations';
+import { orgAssistants } from '@/database/schemas/aico/assistants';
 import {
   memberBudgetCycles,
   memberBudgets,
@@ -33,6 +34,7 @@ import { topics } from '@/database/schemas/topic';
 import {
   answerManager,
   askManager,
+  chatWithManager,
   deleteManagerThread,
   readManagerHistory,
   requireManagerAnswer,
@@ -44,6 +46,7 @@ import { reportPreferences, runReportingJobs } from '../reportingJobs';
 import { linkOrganizationTurn } from '../usageTurnLinks';
 
 const flags = vi.hoisted(() => ({
+  AICO_ORG_AI_MANAGER_CHAT_ENABLED: true,
   AICO_ORG_AI_MANAGER_DAILY_MICRO_USD: 100,
   AICO_ORG_AI_MANAGER_DAILY_TOKENS: 500,
   AICO_ORG_AI_MANAGER_MAX_TOKENS: 100,
@@ -1030,3 +1033,135 @@ it('defaults reporting zone for active legacy organizations with null zone colum
   );
   expect(history).toEqual([]);
 });
+
+it('limits DeepSeek context to the managed team and withholds the reply after revocation', async () => {
+  const manager = await import('../managerChat');
+  const mock = vi
+    .spyOn(manager, 'managedChat')
+    .mockImplementation(async (_db, _actor, _org, _chat, context) => {
+      const data = context as {
+        workspace: { teams: { id: string }[]; members: { id: string }[]; wallet?: number };
+      };
+      expect(data.workspace.teams.map((team: { id: string }) => team.id)).toEqual(['blue']);
+      expect(data.workspace.wallet).toBeUndefined();
+      expect(data.workspace.members.map((member: { id: string }) => member.id).sort()).toEqual([
+        'a',
+        'b',
+        'c',
+      ]);
+      await db.delete(organizationTeamAdmins);
+      return 'This must not be returned';
+    });
+  try {
+    const ask = (user: string) =>
+      chatWithManager(db, user, query, 'summary', { question: 'What is next?' }, {});
+    await expect(ask('outsider')).rejects.toThrow();
+    expect(mock).not.toHaveBeenCalled();
+    await expect(ask('lead')).rejects.toThrow('ORG_REPORT_FORBIDDEN');
+    expect(mock).toHaveBeenCalledOnce();
+    expect(await db.select().from(orgManagerThreads)).toHaveLength(0);
+  } finally {
+    mock.mockRestore();
+  }
+});
+
+it('keeps cycle spend and grants out of prompts and binds budget revocation to the original grant', async () => {
+  await db.insert(orgAssistants).values({
+    orgId: 'org',
+    creatorId: 'owner',
+    creatorGeneration: 1,
+    editorId: 'owner',
+    editorGeneration: 1,
+    name: 'Unassigned assistant',
+    category: 'general',
+    model: 'test',
+    instructions: 'private prompt',
+  });
+  const manager = await import('../managerChat');
+  const { z } = await import('zod');
+  const mock = vi.spyOn(manager, 'managedChat').mockResolvedValue(
+    JSON.stringify({
+      reply: 'Review',
+      action: { name: 'revokeMemberBudget', input: { orgMemberId: 'a', grant: 'model-chosen' } },
+    }),
+  );
+  const procedures = {
+    revokeMemberBudget: {
+      _def: {
+        inputs: [
+          z.object({ orgId: z.string(), orgMemberId: z.string(), grant: z.string().optional() }),
+        ],
+      },
+    },
+  };
+  try {
+    const result = await chatWithManager(
+      db,
+      'owner',
+      { ...query, teamId: 'blue' },
+      'summary',
+      { question: 'Reclaim the allowance' },
+      procedures,
+    );
+    const payload = JSON.stringify(mock.mock.calls[0][4]);
+    expect(payload).not.toContain('budget-a');
+    expect(payload).not.toContain('"spent"');
+    expect(payload).not.toContain('"held"');
+    expect(payload).not.toContain('green');
+    expect(payload).not.toContain('Unassigned assistant');
+    expect(result.action?.input.grant).toContain('budget-a');
+    expect(result.action?.input.orgId).toBe('org');
+    expect(await db.select().from(memberBudgets)).toHaveLength(1);
+    mock.mockResolvedValue('A different reply');
+    const next = await chatWithManager(
+      db,
+      'owner',
+      query,
+      'summary',
+      { question: 'What is my balance?' },
+      procedures,
+    );
+    expect(next.reply).toBe('A different reply');
+    expect(mock.mock.calls[1][4]).toMatchObject({ workspace: { wallet: 0 } });
+    expect(JSON.stringify(mock.mock.calls[1][4])).toContain('Unassigned assistant');
+    expect(JSON.stringify(mock.mock.calls[1][4])).not.toContain('private prompt');
+  } finally {
+    mock.mockRestore();
+  }
+});
+
+it.each([false, true])(
+  'rechecks manager privileges before MiniMax fallback (revoked=%s)',
+  async (revoked) => {
+    const manager = await import('../managerChat');
+    const mock = vi
+      .spyOn(manager, 'managedChat')
+      .mockImplementationOnce(async () => {
+        if (revoked) await db.delete(organizationTeamAdmins);
+        throw new manager.ManagerUnavailable();
+      })
+      .mockResolvedValueOnce('Hello');
+    try {
+      const result = chatWithManager(db, 'lead', query, 'summary', { question: 'Hello' }, {});
+      if (revoked) {
+        await expect(result).rejects.toThrow('ORG_REPORT_FORBIDDEN');
+        expect(mock).toHaveBeenCalledOnce();
+      } else {
+        await expect(result).resolves.toMatchObject({ reply: 'Hello', action: null });
+        expect(mock).toHaveBeenCalledTimes(2);
+        const [primary, fallback] = mock.mock.calls;
+        expect(primary[6]).toBe('deepseek-v4.1-flash-1017');
+        expect(fallback.slice(1, 4)).toEqual(primary.slice(1, 4));
+        // The report timestamp is regenerated on each authorized read.
+        expect(fallback[4]).toMatchObject({
+          workspace: (primary[4] as { workspace: unknown }).workspace,
+        });
+        expect(fallback[5]).toEqual(primary[5]);
+        expect(fallback[6]).toBe('minimax-m3.1-flash');
+        expect(await db.select().from(orgManagerThreads)).toHaveLength(1);
+      }
+    } finally {
+      mock.mockRestore();
+    }
+  },
+);
