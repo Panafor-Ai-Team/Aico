@@ -309,7 +309,7 @@ const PanayarCoachmark = memo(() => {
         </Text>
         <Flexbox horizontal gap={8} justify={'flex-end'}>
           {(handoff.inboxTopicId || peekPanayarOnboardingTopicId()) && inboxAgentId && (
-            <Button size={'small'} variant={'outlined'} onClick={openPanayarConversation}>
+            <Button size={'small'} variant={'outline'} onClick={openPanayarConversation}>
               {t('panayar.coachmark.openChat', { guideName })}
             </Button>
           )}

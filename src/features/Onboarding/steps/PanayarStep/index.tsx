@@ -135,7 +135,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
   const { data: marketplaceTemplates = [] } = useOnboardingAgentTemplates(true);
   const useFetchAgentSkills = useToolStore((s) => s.useFetchAgentSkills);
   const useFetchUserComposioConnections = useToolStore((s) => s.useFetchUserComposioConnections);
-  useFetchAgentSkills(isLogin);
+  useFetchAgentSkills(Boolean(isLogin));
   useFetchUserComposioConnections(Boolean(enableComposio && isLogin));
   const installedAgentSkills = useToolStore(agentSkillsSelectors.getAgentSkills, isEqual);
   const builtinSkills = useToolStore((s) => s.builtinSkills, isEqual);

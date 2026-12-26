@@ -95,7 +95,7 @@ const ResponseLanguageStep = memo<ResponseLanguageStepProps>(({ onBack, onNext }
             <Flexbox
               gap={2}
               key={item.value}
-              onMouseEnter={() => preloadLang(String(item.value))}
+              onMouseEnter={() => preloadLang(item.value as Locales)}
             >
               <Text weight={500}>{item.label}</Text>
               <Text fontSize={12} type={'secondary'}>
