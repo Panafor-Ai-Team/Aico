@@ -157,19 +157,19 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
     (ctxSummary: string, isAfterFill = false): PanayarChatMessage => {
       const trimmedName = fullName?.trim();
       const text = isAfterFill
-        ? t('panayar.chat.afterFillOptIn', { appName: brandName, context: ctxSummary })
+        ? t('panayar.chat.afterFillOptIn', { appName: brandName, summary: ctxSummary })
         : ctxSummary
           ? trimmedName
             ? t('panayar.chat.greetingWithContextAndName', {
                 appName: brandName,
-                context: ctxSummary,
                 guideName,
                 name: trimmedName,
+                summary: ctxSummary,
               })
             : t('panayar.chat.greetingWithContext', {
                 appName: brandName,
-                context: ctxSummary,
                 guideName,
+                summary: ctxSummary,
               })
           : trimmedName
             ? t('panayar.chat.greetingNoContextWithName', {
@@ -538,7 +538,7 @@ const PanayarStep = ({ onBack }: PanayarStepProps) => {
           id: makeId('q1'),
           role: 'assistant',
           text: ctx
-            ? t('panayar.chat.q1WithContext', { context: ctx })
+            ? t('panayar.chat.q1WithContext', { summary: ctx })
             : t('panayar.chat.q1NoContext'),
         }));
         return;
