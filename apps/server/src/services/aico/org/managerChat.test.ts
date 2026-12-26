@@ -8,9 +8,16 @@ import type { LobeChatDatabase } from '@/database/type';
 import { actionCatalog, managedChat, parseReply } from './managerChat';
 import type { ReportAccess } from './orgReportingService';
 
-const { init, ledger } = vi.hoisted(() => ({ init: vi.fn(), ledger: vi.fn() }));
+const { init, ledger, paused } = vi.hoisted(() => ({
+  init: vi.fn(),
+  ledger: vi.fn(),
+  paused: vi.fn(),
+}));
 vi.mock('@/server/modules/ModelRuntime', () => ({ initModelRuntimeFromDB: init }));
-vi.mock('@/server/services/aico/ledger/state', () => ({ isLedgerAuthoritative: ledger }));
+vi.mock('@/server/services/aico/ledger/state', () => ({
+  isLedgerAuthoritative: ledger,
+  isLedgerPaused: paused,
+}));
 
 it('routes free-form questions to managed DeepSeek on the authenticated organization budget and drains settlement', async () => {
   const db = {} as LobeChatDatabase;
@@ -35,6 +42,10 @@ it('routes free-form questions to managed DeepSeek on the authenticated organiza
   });
   expect(chat.mock.calls[0][0].model).toMatch(/^deepseek-/);
   expect(chat.mock.calls[0][0].messages.at(-1).content).toContain(question);
+  paused.mockResolvedValueOnce(true);
+  await expect(managedChat(db, 'actor', 'org', { question }, {}, {})).rejects.toThrow(
+    'LEDGER_REQUIRED',
+  );
   ledger.mockResolvedValue(false);
   await expect(managedChat(db, 'actor', 'org', { question }, {}, {})).rejects.toThrow(
     'LEDGER_REQUIRED',

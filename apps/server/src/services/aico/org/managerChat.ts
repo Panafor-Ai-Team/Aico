@@ -4,7 +4,7 @@ import { TRPCError } from '@trpc/server';
 import { z } from 'zod';
 
 import type { LobeChatDatabase } from '@/database/type';
-import { isLedgerAuthoritative } from '@/server/services/aico/ledger/state';
+import { isLedgerAuthoritative, isLedgerPaused } from '@/server/services/aico/ledger/state';
 
 import type { ReportAccess } from './orgReportingService';
 
@@ -191,7 +191,7 @@ export async function managedChat(
   schemas: Record<string, unknown>,
   model: (typeof managerModels)[number] = managerModels[0],
 ) {
-  if (!(await isLedgerAuthoritative(db)))
+  if (!(await isLedgerAuthoritative(db)) || (await isLedgerPaused(db)))
     throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'LEDGER_REQUIRED' });
   const { initModelRuntimeFromDB } = await import('@/server/modules/ModelRuntime');
   const runtime = await initModelRuntimeFromDB(db, userId, DEFAULT_PROVIDER, undefined, {

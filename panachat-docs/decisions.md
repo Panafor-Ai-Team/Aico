@@ -2,18 +2,25 @@
 
 ## فهرست تصمیم‌های جاری
 
-| شناسه | موضوع                                                         |
-| ----- | ------------------------------------------------------------- |
-| D-011 | AI Manager primary and fallback models                        |
-| D-009 | Wallet-backed AI Manager with delegated workspace permissions |
-| D-008 | پانایار در آنبوردینگ و اولین خروجی                            |
-| D-007 | PanaChat product guide                                        |
-| D-006 | Urgent organization redesign and reporting                    |
-| D-005 | Reporting scope and conversation privacy                      |
-| D-004 | Organization redesign and two assistant roles                 |
-| D-003 | Personal and organization top-ups                             |
-| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی                               |
-| D-001 | انتقال حسابداری مصرف به پاناکن                                |
+| شناسه | موضوع                                                             |
+| ----- | ----------------------------------------------------------------- |
+| D-012 | AI Manager chat defaults on with preset-only access when disabled |
+| D-011 | AI Manager primary and fallback models                            |
+| D-009 | Wallet-backed AI Manager with delegated workspace permissions     |
+| D-008 | پانایار در آنبوردینگ و اولین خروجی                                |
+| D-007 | PanaChat product guide                                            |
+| D-006 | Urgent organization redesign and reporting                        |
+| D-005 | Reporting scope and conversation privacy                          |
+| D-004 | Organization redesign and two assistant roles                     |
+| D-003 | Personal and organization top-ups                                 |
+| D-002 | ارزیابی جداگانهٔ سرویس‌های خارجی                                   |
+| D-001 | انتقال حسابداری مصرف به پاناکن                                    |
+
+## D-012 — AI Manager chat defaults on with preset-only access when disabled
+
+- **Date and status** — 2026-12-26 | Implemented locally, extends D-011
+- **Decision** — Enable organization-funded chat by default wherever AI Manager and billing are available. Only explicit presets can run without managed chat in the workspace. Never substitute a preset for a failed model answer. Keep legacy reporting calls outside organization-funded chat.
+- **Source** — Owner clarification after a valid date range produced an unsupported-question prompt.
 
 ## D-011 — AI Manager primary and fallback models
 

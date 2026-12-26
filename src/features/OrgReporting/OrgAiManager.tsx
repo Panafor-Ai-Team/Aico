@@ -49,6 +49,7 @@ import {
 import { type ReportProps, type ReportRange, useReportRange } from './DateRange';
 import { localDay, relativeTime } from './dates';
 import { ManagerProposal } from './ManagerProposal';
+import { managerRequest } from './managerRequest';
 import { OrgRecommendations } from './OrgRecommendations';
 import { ReportView } from './ReportView';
 import { useFetchReport } from './useFetchReport';
@@ -481,15 +482,11 @@ const ManagerSession = ({
   );
   const { i18n } = useTranslation('orgReporting');
   const managed = workspace.data.aiManagerChatEnabled;
-  const minLength = managed ? 1 : 2;
-  const maxLength = managed ? 8000 : 400;
-  const [question, setQuestion] = useState(() => {
-    const tool = searchParams.get('tool') as ManagerTool;
-    return (searchParams.get('q') ?? (tools.includes(tool) ? t(`prompt.${tool}`) : '')).slice(
-      0,
-      maxLength,
-    );
-  });
+  const maxLength = 8000;
+  const initialTool = searchParams.get('tool');
+  const [question, setQuestion] = useState(() =>
+    managed ? (searchParams.get('q') ?? '').slice(0, maxLength) : '',
+  );
   const [selected, setSelected] = useState<{
     id: string;
     narrative?: Awaited<ReturnType<typeof service.askReport>>['narrative'];
@@ -499,7 +496,7 @@ const ManagerSession = ({
   const [turns, setTurns] = useState(() => new Map<string, Turn>());
   const [asked, setAsked] = useState<string>();
   const [busy, setBusy] = useState<ManagerTool | 'question'>();
-  const [failure, setFailure] = useState<'unsupported' | 'failed' | 'limit'>();
+  const [failure, setFailure] = useState<'chat.failed' | 'failed' | 'limit'>();
   const [historyOpen, setHistoryOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   const { data, error, revalidate } = useFetchReport('history', service.history, scope);
@@ -516,27 +513,26 @@ const ManagerSession = ({
 
   const ask = async (tool?: ManagerTool) => {
     if (busy) return;
-    const text = tool ? t(`prompt.${tool}`) : question.trim();
-    if (!tool && text.length < minLength) return;
+    const request = managerRequest(managed, question, tool);
+    if (!request) return;
+    const text = request.kind === 'report' ? t(`prompt.${request.tool}`) : request.question;
     setBusy(tool ?? 'question');
     setFailure(undefined);
     setSelected(undefined);
     setAsked(text);
     try {
-      if (!managed) {
+      if (request.kind === 'report') {
         const report = await service.askReport({
           query,
           threadId: active?.threadId,
-          ...(tool ? { tool } : { question: text }),
+          tool: request.tool,
         });
         await revalidate();
         setSelected({ id: report.answerId, narrative: report.narrative });
-        if (!tool) setQuestion('');
         return;
       }
       const result = await service.ask({
-        tool,
-        question: text,
+        question: request.question,
         language: i18n.language,
         unit,
         history: active
@@ -561,16 +557,12 @@ const ManagerSession = ({
           ]),
       );
       setSelected({ id: result.answerId });
-      if (!tool) setQuestion('');
+      setQuestion('');
     } catch (cause) {
       setSelected(undefined);
       const error = cause as { message?: string; data?: { code?: string } };
       setFailure(
-        error?.message === 'MANAGER_QUESTION_UNSUPPORTED'
-          ? 'unsupported'
-          : error?.data?.code === 'TOO_MANY_REQUESTS'
-            ? 'limit'
-            : 'failed',
+        error?.data?.code === 'TOO_MANY_REQUESTS' ? 'limit' : tool ? 'failed' : 'chat.failed',
       );
     } finally {
       setBusy(undefined);
@@ -761,11 +753,7 @@ const ManagerSession = ({
                 {avatar}
                 <div {...stylex.props(styles.body)}>
                   <Text role="alert" type="danger">
-                    {t(
-                      managed && failure === 'failed'
-                        ? 'manager.chat.failed'
-                        : `manager.${failure}`,
-                    )}
+                    {t(`manager.${failure}`)}
                   </Text>
                 </div>
               </div>
@@ -787,6 +775,7 @@ const ManagerSession = ({
                     disabled={Boolean(busy)}
                     key={tool}
                     size="small"
+                    type={initialTool === tool ? 'primary' : 'default'}
                     variant="secondary"
                     onClick={() => void ask(tool)}
                   >
@@ -798,45 +787,49 @@ const ManagerSession = ({
           )}
         </div>
 
-        <form
-          {...stylex.props(styles.composer)}
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (question.trim().length >= minLength) void ask();
-          }}
-        >
-          <Flexbox horizontal align="end" gap={8}>
-            <div {...stylex.props(styles.inputWrap)}>
-              <TextArea
-                aria-label={t(managed ? 'manager.chat.question' : 'manager.question')}
-                autoSize={{ maxRows: 5, minRows: 1 }}
-                disabled={Boolean(busy)}
-                maxLength={maxLength}
-                placeholder={t(managed ? 'manager.chat.input' : 'manager.input')}
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    if (!busy && question.trim().length >= minLength) void ask();
-                  }
-                }}
+        {managed && (
+          <form
+            {...stylex.props(styles.composer)}
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (question.trim()) void ask();
+            }}
+          >
+            <Flexbox horizontal align="end" gap={8}>
+              <div {...stylex.props(styles.inputWrap)}>
+                <TextArea
+                  aria-label={t('manager.chat.question')}
+                  autoSize={{ maxRows: 5, minRows: 1 }}
+                  disabled={Boolean(busy)}
+                  maxLength={maxLength}
+                  placeholder={t('manager.chat.input')}
+                  value={question}
+                  onChange={(event) => setQuestion(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (
+                      event.key === 'Enter' &&
+                      !event.shiftKey &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      event.preventDefault();
+                      if (!busy && question.trim()) void ask();
+                    }
+                  }}
+                />
+              </div>
+              <Button
+                aria-label={t('manager.send')}
+                disabled={Boolean(busy) || !question.trim()}
+                htmlType="submit"
+                icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={16} />}
+                loading={busy === 'question'}
+                size="large"
+                type="primary"
               />
-            </div>
-            <Button
-              aria-label={t('manager.send')}
-              disabled={Boolean(busy) || question.trim().length < minLength}
-              htmlType="submit"
-              icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={16} />}
-              loading={busy === 'question'}
-              size="large"
-              type="primary"
-            />
-          </Flexbox>
-          <p className={orgStyles.hint}>
-            {t(managed ? 'manager.chat.readOnly' : 'manager.readOnly')}
-          </p>
-        </form>
+            </Flexbox>
+            <p className={orgStyles.hint}>{t('manager.chat.readOnly')}</p>
+          </form>
+        )}
       </Block>
 
       <Drawer

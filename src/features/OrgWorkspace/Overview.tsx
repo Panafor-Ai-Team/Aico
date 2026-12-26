@@ -215,33 +215,39 @@ export const Overview = ({ teamId, ...props }: WorkspaceProps & { teamId?: strin
           <Block gap={12} padding={16} variant="outlined">
             <Flexbox horizontal align="baseline" gap={12} wrap="wrap">
               <span className={orgStyles.h2}>{t('workspace.askAiTitle')}</span>
-              <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
+              {data.aiManagerChatEnabled && (
+                <span className={orgStyles.hint}>{t('workspace.askAiHint')}</span>
+              )}
             </Flexbox>
-            <form
-              onSubmit={(event) => {
-                event.preventDefault();
-                openAi({ prompt: aiPrompt });
-              }}
-            >
-              <Flexbox horizontal gap={8}>
-                <Flexbox flex={1} style={{ minWidth: 0 }}>
-                  <Input
-                    aria-label={t('workspace.askAiTitle')}
-                    placeholder={t('workspace.askAiPlaceholder')}
-                    prefix={<Icon icon={SparklesIcon} size={16} />}
-                    value={aiPrompt}
-                    onChange={(event) => setAiPrompt(event.target.value)}
+            {data.aiManagerChatEnabled && (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  openAi({ prompt: aiPrompt });
+                }}
+              >
+                <Flexbox horizontal gap={8}>
+                  <Flexbox flex={1} style={{ minWidth: 0 }}>
+                    <Input
+                      aria-label={t('workspace.askAiTitle')}
+                      placeholder={t('workspace.askAiPlaceholder')}
+                      prefix={<Icon icon={SparklesIcon} size={16} />}
+                      value={aiPrompt}
+                      onChange={(event) => setAiPrompt(event.target.value)}
+                    />
+                  </Flexbox>
+                  <Button
+                    aria-label={t('workspace.ai')}
+                    disabled={!aiPrompt.trim()}
+                    htmlType="submit"
+                    type="primary"
+                    icon={
+                      <Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={15} />
+                    }
                   />
                 </Flexbox>
-                <Button
-                  aria-label={t('workspace.ai')}
-                  disabled={!aiPrompt.trim()}
-                  htmlType="submit"
-                  icon={<Icon className={orgStyles.rtlIcon} icon={SendHorizontalIcon} size={15} />}
-                  type="primary"
-                />
-              </Flexbox>
-            </form>
+              </form>
+            )}
             <Flexbox horizontal gap={8} wrap="wrap">
               {aiQuickPrompts.map((item) => (
                 <Button

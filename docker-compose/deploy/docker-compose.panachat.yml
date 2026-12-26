@@ -58,10 +58,10 @@ services:
       - 'AICO_ORG_ASSISTANT_RUNS=${AICO_ORG_ASSISTANT_RUNS-1}'
       - 'AICO_ORG_CLASSIFIER_ENABLED=${AICO_ORG_CLASSIFIER_ENABLED-1}'
       - 'AICO_ORG_AI_MANAGER_ENABLED=${AICO_ORG_AI_MANAGER_ENABLED-1}'
-      # Only local classification and deterministic AI Manager tools are approved.
+      # Platform-funded models stay off. Managed chat uses organization allocations.
       - 'AICO_ORG_CLASSIFIER_MODEL_ENABLED=0'
       - 'AICO_ORG_AI_MANAGER_MODEL_ENABLED=0'
-      - 'AICO_ORG_AI_MANAGER_CHAT_ENABLED=${AICO_ORG_AI_MANAGER_CHAT_ENABLED-0}'
+      - 'AICO_ORG_AI_MANAGER_CHAT_ENABLED=${AICO_ORG_AI_MANAGER_CHAT_ENABLED-1}'
       - 'DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@postgresql:5432/${PANACHAT_DB_NAME}'
       # env_file can leak DATABASE_DRIVER=neon; Neon WS fails against compose Postgres.
       - 'DATABASE_DRIVER=node'
