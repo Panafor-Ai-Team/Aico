@@ -51,7 +51,7 @@ describe('piToken rate formatting', () => {
     expect(formatIsolatedCoefficient(rate)).toBe(`\u2066${text}×\u2069`);
   });
 
-  it('formats π amounts without the symbol for adjacent suffix display', () => {
+  it('formats π amounts without the symbol for icon-based display', () => {
     expect(formatPiAmount(50)).toBe('50');
     expect(formatPiAmount(1250)).toBe('1.25K');
     expect(formatPiAmount(0.5)).toBe('0.5');

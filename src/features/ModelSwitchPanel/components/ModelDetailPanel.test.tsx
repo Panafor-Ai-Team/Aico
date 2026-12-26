@@ -255,8 +255,7 @@ describe('ModelDetailPanel pricing', () => {
     expect(container).not.toHaveTextContent('$');
     expect(container).toHaveTextContent('~');
     expect(container).toHaveTextContent('/img');
-    expect(container).toHaveTextContent('π');
-    expect(container.querySelector('img[alt="π"]')).not.toBeInTheDocument();
+    expect(container.querySelector('img[alt="π"]')).toBeInTheDocument();
   });
 
   it('renders branding provider token pricing in dollars', () => {

@@ -1,9 +1,12 @@
 # وضعیت پاناچت
 
-## Active Handoff — 2026-12-24 (`PANACHAT-295`)
+## Active Handoff — 2026-12-26 (`PANACHAT-295`)
 
-- **Active Task & Sub-step:** `PANACHAT-295` (PR #1021 — Organization Workspace UI redesign) — `In Progress` (PR preview QA).
-- **Baseline:** Branch `feat/panachat-295-org-ui-redesign` (base `canary`), updated after `98f898c008`.
+- **Active Task & Sub-step:** PANACHAT-295 · Horizontal organization tabs and token artwork · In Progress.
+- **Baseline:** feat/panachat-295-horizontal-panel from canary 747b4573ea. PR #1021 merged. PR #1024 covers preview infrastructure separately.
+- **Panel changes:** WorkspaceHeader, WorkspacePage, WorkspaceReport, WorkspaceSummary and OrgHoverPanel replace the section sidebar with horizontal links, shared reporting controls and a hoverable home panel. PiTokenIcon uses the original WebP. Web UI only. AI Manager server work remains separate.
+- **Verification:** bun run check passed 134 tests across 19 files. Isolated Chromium checks with fixture data verified eight links on a single row, decoded artwork and hover and keyboard controls in both directions at 390, 768 and 1280 px.
+- **Previous organization work:**
 - **Done vs. Verified:**
   - Constrained stretched forms, search inputs, date fields, selects, and `Switch` controls across `OrgWorkspace`, `OrgReporting`, `OrgAssistants`, and `OrgAdmin/MemberBudgetField`, and fixed RTL right-alignment for `dir="ltr"` inputs and placeholders.
   - Added Finance badge visibility on the `requests` tab and clear-on-open seen tracking (`OrgSeenProvider` in `seen.tsx`), full left-aligned LTR Org ID display and removal of the bottom `/wallet` link in `Sidebar.tsx`, top-header `NotificationBell` Popover (`Notifications.tsx`), redesigned 4-card Overview KPI grid, and updated `readWorkspace` (`packages/database/src/models/organization/workspace.ts`) so active seeded `org_assistants` mark `hasConfiguredAssistant` complete and auto-close setup.
@@ -15,7 +18,7 @@
     - Added regression tests in `aicoOrgReadiness.test.ts`, `aicoUsageLedger.test.ts`, and `reporting.test.ts`.
   - Verified locally: `schemaDrift.ts` (`35 Aico migrations compared`, 0 drift), `migrationLayout`/`migrationLedger`/`imageLayout` (`3 files · 23/23 passed`), `aicoOrgReadiness` + `aicoUsageLedger` (`2 files · 26/26 passed`), `reporting.test.ts` (`21/21 passed`), `organization.ledger.test.ts` (`24/24 passed`), `bun run check` (`12 files · lint clean · tests 50 passed`), and `bun run check --type` (`types clean`).
 - **Gotchas / Traps:** Keep `direction: ltr; text-align: right;` on `&:dir(rtl) input::placeholder` for LTR-formatted placeholders. Production `panachat-green` currently runs with `AICO_BILLING_LEDGER_MODE=shadow`, so after fixing `ORG_ZONE_REQUIRED` reports load cleanly without errors, while billed chart totals stay `0` until the separate Red-Zone ledger cutover to `enforce` is performed.
-- **Exact Next Step:** Merge PR #1021 to deploy the automatic reporting-zone backfill migration + fallbacks (and decide whether to run the same idempotent `UPDATE organizations` on production ahead of merge, plus plan the separate `shadow -> enforce` ledger cutover per `ORG_ARCHIVE_ROLLOUT.md`).
+- **Exact Next Step:** Verify the preview for this branch at /org/org\_preview\_demo/overview as the seeded owner. Check tabs, hover, the narrow drawer and the token icon.
 
 ## ادامهٔ کار — 2026-12-22
 
